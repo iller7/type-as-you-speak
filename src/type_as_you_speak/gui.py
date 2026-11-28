@@ -551,7 +551,7 @@ class SettingsWindow(QMainWindow):
                     lines.append(line.rstrip())
             p.wait(timeout=3600)
             self._log_download(name, p.returncode, lines)
-            tail = [l for l in (self._dl_line or "").splitlines() if l.strip()]
+            tail = [line for line in (self._dl_line or "").splitlines() if line.strip()]
             if p.returncode == 0:
                 self._dl_result = (True, "done")
             else:
@@ -570,8 +570,8 @@ class SettingsWindow(QMainWindow):
             with open(log, "a", encoding="utf-8") as f:
                 f.write(f"\n=== {datetime.datetime.now().isoformat(timespec='seconds')}"
                         f" model={name!r} exit={exit_code} ===\n")
-                for l in lines[-50:]:
-                    f.write(l + "\n")
+                for line in lines[-50:]:
+                    f.write(line + "\n")
         except Exception:
             pass
 
@@ -812,7 +812,7 @@ class SettingsWindow(QMainWindow):
         if isinstance(widget, QCheckBox):
             return widget.isChecked()
         if isinstance(widget, QPlainTextEdit):
-            return [l.strip() for l in widget.toPlainText().splitlines() if l.strip()]
+            return [line.strip() for line in widget.toPlainText().splitlines() if line.strip()]
         if isinstance(widget, QDoubleSpinBox):
             return round(widget.value(), 2)
         if isinstance(widget, QSpinBox):
@@ -931,9 +931,9 @@ class SettingsWindow(QMainWindow):
                     # how to read it) — a GUI Save must not strip them.
                     try:
                         header = []
-                        for l in target.read_text(encoding="utf-8").splitlines():
-                            if l.strip().startswith("#") or not l.strip():
-                                header.append(l)
+                        for line in target.read_text(encoding="utf-8").splitlines():
+                            if line.strip().startswith("#") or not line.strip():
+                                header.append(line)
                             else:
                                 break
                         if header:

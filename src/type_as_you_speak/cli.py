@@ -354,7 +354,7 @@ def _log_model_line() -> str:
 def _log_tail(n: int = 6) -> list[str]:
     try:
         with open(_logfile(), "r", encoding="utf-8", errors="replace") as f:
-            return [l.rstrip("\n") for l in f.readlines()][-n:]
+            return [line.rstrip("\n") for line in f.readlines()][-n:]
     except OSError:
         return []
 
