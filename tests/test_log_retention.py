@@ -47,8 +47,10 @@ def test_missing_log_is_a_noop(tmp_path, monkeypatch):
     cli._bounded_log(state / "never-written.log")  # must not raise
 
 
-@pytest.mark.skipif(os.name == "nt",
-                    reason="cmd_toggle is Linux-only (main() gates it; see test_daemon.py)")
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="cmd_toggle is Linux-only (main() gates it; see test_daemon.py)",
+)
 def test_toggle_caps_the_previous_sessions_log_before_launching(tmp_path, monkeypatch):
     log = _state(tmp_path, monkeypatch) / "live.log"
     log.write_bytes(b"x" * (cli.MAX_LOG_BYTES + 1))
