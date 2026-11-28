@@ -7,7 +7,10 @@ writer, and never break a startup. Truncation (not deletion) keeps the inode
 and the 0600 mode, so a writer holding an O_APPEND descriptor cannot be left
 with an invisible, growing orphan file."""
 
+import os
 from types import SimpleNamespace
+
+import pytest
 
 from type_as_you_speak import cli
 
@@ -25,7 +28,10 @@ def test_oversized_log_is_truncated(tmp_path, monkeypatch):
     log.chmod(0o600)
     cli._bounded_log(log)
     assert log.stat().st_size == 0
-    assert log.stat().st_mode & 0o777 == 0o600, "truncation must preserve the mode"
+    if os.name != "nt":
+        # chmod is a no-op on Windows (only the read-only bit applies), so the
+        # mode is only guaranteed on POSIX (see test_privacy.py's skip).
+        assert log.stat().st_mode & 0o777 == 0o600, "truncation must preserve the mode"
 
 
 def test_small_log_is_untouched(tmp_path, monkeypatch):
@@ -41,6 +47,8 @@ def test_missing_log_is_a_noop(tmp_path, monkeypatch):
     cli._bounded_log(state / "never-written.log")  # must not raise
 
 
+@pytest.mark.skipif(os.name == "nt",
+                    reason="cmd_toggle is Linux-only (main() gates it; see test_daemon.py)")
 def test_toggle_caps_the_previous_sessions_log_before_launching(tmp_path, monkeypatch):
     log = _state(tmp_path, monkeypatch) / "live.log"
     log.write_bytes(b"x" * (cli.MAX_LOG_BYTES + 1))
