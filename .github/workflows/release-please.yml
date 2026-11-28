@@ -9,6 +9,13 @@ on:
         description: "Version to release as (empty = derive from the merged work)"
         required: false
         default: ""
+  # Fallback for the merge → release hop: the auto-merge is performed with
+  # GITHUB_TOKEN, and webhook events from that token do not start new workflow
+  # runs. A schedule run that finds a merged release PR still awaiting its
+  # release turns it into the draft release + tag. Idle sweeps cost one API
+  # call and no action run.
+  schedule:
+    - cron: "*/15 * * * *"
 
 permissions:
   contents: read
@@ -25,7 +32,25 @@ jobs:
       contents: write
       pull-requests: write
     steps:
+      - name: Find merged release work awaiting its release (schedule fallback)
+        id: sweep
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          number="$(gh pr list --state merged --label 'autorelease: pending' \
+            --limit 1 --json number --jq '.[0].number // empty' || true)"
+          if [ -n "${number}" ]; then
+            echo "Merged release PR #${number} awaits its release — running release-please."
+            echo 'skip=false' >> "${GITHUB_OUTPUT}"
+          else
+            echo 'No merged, unreleased release PR — idle sweep.'
+            echo 'skip=true' >> "${GITHUB_OUTPUT}"
+          fi
       - uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4
+        if: steps.sweep.outputs.skip != 'true'
         with:
           release-as: ${{ github.event.inputs['release-as'] || '' }}
 
@@ -84,3 +109,47 @@ jobs:
         env:
           PR_NUMBER: ${{ steps.pr.outputs.number }}
         run: gh pr merge "${PR_NUMBER}" --squash --auto
+
+  # release-please creates the draft release and (with force-tag-creation)
+  # the vX.Y.Z tag in the run above. The tag push that would normally start
+  # the publish workflow is suppressed when it is made with GITHUB_TOKEN, so
+  # give the tag trigger a short window to start publish and dispatch it
+  # explicitly if it has not. A workflow_dispatch is exempt from that
+  # suppression, which keeps the draft → sealed chain automatic.
+  ensure-publish:
+    needs: release-please
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Ensure the publish pipeline runs for the new tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version="$(jq -r '."."' .release-please-manifest.json)"
+          tag="v${version}"
+          git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1 || {
+            echo "No ${tag} tag on the remote — nothing to publish."; exit 0; }
+          state="$(gh release view "${tag}" --json isDraft --jq .isDraft 2>/dev/null || echo missing)"
+          [ "${state}" = "true" ] || { echo "Release ${tag} is not a draft (state=${state}) — nothing to publish."; exit 0; }
+          deadline=$(( $(date +%s) + 90 ))
+          while [ "$(date +%s)" -lt "${deadline}" ]; do
+            if gh run list --workflow publish.yml --limit 10 --json headBranch \
+                 --jq ".[] | select(.headBranch == \"${tag}\")" | grep -q .; then
+              echo "Publish workflow already running for ${tag}."
+              exit 0
+            fi
+            sleep 10
+          done
+          # Re-check: the release may have been sealed while we waited.
+          state="$(gh release view "${tag}" --json isDraft --jq .isDraft 2>/dev/null || echo missing)"
+          [ "${state}" = "true" ] || { echo "Release ${tag} is no longer a draft (state=${state}) — nothing to publish."; exit 0; }
+          echo "No publish run started for ${tag} — dispatching (GITHUB_TOKEN webhook-suppression fallback)."
+          gh workflow run publish.yml -f "tag=${tag}"

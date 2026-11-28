@@ -3,12 +3,21 @@ name: publish
 on:
   push:
     tags: ["v*"]
+  # Dispatched by the release-please workflow when the tag push is suppressed
+  # (the tag is created with GITHUB_TOKEN, whose webhook events do not start
+  # new workflow runs). The tag input names the release to build and seal.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (vX.Y.Z)"
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -24,6 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.inputs.tag || github.ref_name }}
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
@@ -34,7 +44,9 @@ jobs:
           enable-cache: false
       - run: uv sync --locked
       - name: Validate release tag
-        run: uv run --locked python scripts/check-release.py --tag "$GITHUB_REF_NAME"
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: uv run --locked python scripts/check-release.py --tag "${RELEASE_TAG}"
       - run: uv run --locked python -m build --no-isolation
       - run: uv run --locked twine check dist/*.whl dist/*.tar.gz
       - run: uv run --locked python scripts/check-dist.py
@@ -58,6 +70,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.inputs.tag || github.ref_name }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -80,4 +93,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: bash scripts/publish-release.sh "$GITHUB_REF_NAME" dist
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: bash scripts/publish-release.sh "${RELEASE_TAG}" dist

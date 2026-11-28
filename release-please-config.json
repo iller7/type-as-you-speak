@@ -3,6 +3,7 @@
     ".": {
       "release-type": "python",
       "draft": true,
+      "force-tag-creation": true,
       "extra-files": [
         {"path": "packaging/fedora/type-as-you-speak.spec", "type": "generic"},
         {"path": "packaging/aur/PKGBUILD.in", "type": "generic"},
