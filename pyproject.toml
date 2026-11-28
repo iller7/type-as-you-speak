@@ -67,4 +67,9 @@ target-version = "py311"
 line-length = 88
 
 [tool.ruff.lint]
-select = ["E9", "F63", "F7", "F82"]
+select = ["E", "F", "W"]
+# E501 (line length) is owned by `ruff format`, which the CI gate already
+# runs — ruff excludes it from its default selection for exactly this
+# reason, and enforcing it here would fight the formatter over strings
+# and comments it cannot wrap.
+ignore = ["E501"]
