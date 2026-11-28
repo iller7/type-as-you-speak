@@ -80,6 +80,23 @@ jobs:
             exit 0
           fi
           echo "number=${number}" >> "${GITHUB_OUTPUT}"
+      # The action requests an auto-merge on the PR it creates, which would
+      # merge (and release) as soon as the checks pass. Merging the release
+      # PR is the release decision, made by a human when ready, so remove the
+      # request here — while the checks are still red, well before it could
+      # fire. A later run of this job repeats the check idempotently.
+      - name: Remove the auto-merge request (the merge is the human decision)
+        if: steps.pr.outputs.number != ''
+        env:
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+        run: |
+          set -euo pipefail
+          if gh pr view "${PR_NUMBER}" --json autoMergeRequest --jq .autoMergeRequest | grep -q .; then
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/auto_merge"
+            echo 'Removed the auto-merge request.'
+          else
+            echo 'No auto-merge request to remove.'
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.pr.outputs.number != ''
         with:
@@ -107,12 +124,13 @@ jobs:
           fi
 
   # release-please creates the draft release and (with force-tag-creation)
-  # the vX.Y.Z tag in the run above, and the draft can lag the tag. The tag
-  # push that would normally start the publish workflow is suppressed when it
-  # is made with GITHUB_TOKEN, so poll the draft's state (failing loudly if
-  # it never appears), give the tag trigger a short window to start publish,
-  # and dispatch it explicitly if it has not. A workflow_dispatch is exempt
-  # from that suppression, which keeps the draft → sealed chain automatic.
+  # the vX.Y.Z tag in the run above. The tag push that would normally start
+  # the publish workflow is suppressed when it is made with GITHUB_TOKEN, so
+  # dispatch publish explicitly if it is not already running. The draft's
+  # state is the decision input, but a subtlety decides the check: draft
+  # releases are invisible to GITHUB_TOKEN (github/cli#3037) while published
+  # ones are queryable — so "queryable" means already public (done), and
+  # "tag present but not queryable" means a draft awaiting publish.
   ensure-publish:
     needs: release-please
     runs-on: ubuntu-24.04
@@ -134,33 +152,19 @@ jobs:
           tag="v${version}"
           git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1 || {
             echo "No ${tag} tag on the remote — nothing to publish."; exit 0; }
-          # The draft can lag the tag, so an early "missing" is not yet an
-          # answer: poll until it is a draft, sealed, or the window is over.
-          state="missing"
-          deadline=$(( $(date +%s) + 120 ))
-          while [ "$(date +%s)" -lt "${deadline}" ]; do
-            state="$(gh release view "${tag}" --json isDraft --jq .isDraft 2>/dev/null || echo missing)"
-            case "${state}" in
-              true) break ;;
-              false) echo "Release ${tag} is sealed — nothing to publish."; exit 0 ;;
-            esac
-            sleep 10
-          done
-          if [ "${state}" != "true" ]; then
-            echo "Release ${tag} never became queryable (state=${state}) — publish it manually: Actions → publish → tag=${tag}" >&2
-            exit 1
+          # A *published* release is queryable; a draft is not, to
+          # GITHUB_TOKEN — so a queryable release is already public.
+          if gh release view "${tag}" --json isDraft --jq .isDraft 2>/dev/null | grep -qx false; then
+            echo "Release ${tag} is already published — nothing to publish."
+            exit 0
           fi
-          deadline=$(( $(date +%s) + 90 ))
-          while [ "$(date +%s)" -lt "${deadline}" ]; do
-            if gh run list --workflow publish.yml --limit 10 --json headBranch \
-                 --jq ".[] | select(.headBranch == \"${tag}\")" | grep -q .; then
-              echo "Publish workflow already running for ${tag}."
-              exit 0
-            fi
-            sleep 10
-          done
-          # Re-check: the release may have been sealed while we waited.
-          state="$(gh release view "${tag}" --json isDraft --jq .isDraft 2>/dev/null || echo missing)"
-          [ "${state}" = "true" ] || { echo "Release ${tag} is no longer a draft (state=${state}) — nothing to publish."; exit 0; }
-          echo "No publish run started for ${tag} — dispatching (GITHUB_TOKEN webhook-suppression fallback)."
+          # Otherwise the tag awaits its publish (a draft, or a tag still
+          # without its release). Dispatch unless a run is already in
+          # flight; publish's per-tag concurrency group serialises the rest.
+          if gh run list --workflow publish.yml --limit 10 --json headBranch \
+               --jq ".[] | select(.headBranch == \"${tag}\")" | grep -q .; then
+            echo "Publish workflow already running for ${tag}."
+            exit 0
+          fi
+          echo "Tag ${tag} awaits its publish — dispatching (the tag push is GITHUB_TOKEN-webhook-suppressed)."
           gh workflow run publish.yml -f "tag=${tag}"
