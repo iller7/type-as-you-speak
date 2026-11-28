@@ -53,6 +53,24 @@ def _logfile() -> Path:
     return path
 
 
+# Per-log size bound (bytes). Logs are append-only and are truncated only at
+# moments when we are about to become — or launch — their writer: detached
+# sessions and GUI children inherit the open descriptor, so deleting a file a
+# writer still holds would leave an invisible, growing orphan (#26).
+# Truncating keeps the inode and the 0600 mode; O_APPEND writers continue at
+# the new EOF without gaps.
+MAX_LOG_BYTES = 5 * 1024 * 1024
+
+
+def _bounded_log(path: Path) -> None:
+    """Cap log growth. Never breaks startup: errors are ignored."""
+    try:
+        if path.stat().st_size > MAX_LOG_BYTES:
+            os.truncate(path, 0)
+    except OSError:
+        pass
+
+
 # ---- environment (safe when launched from a trimmed agent) --------------------
 def _prepare_env() -> None:
     """Restore a known-good runtime so ffmpeg (Pulse), ydotool and wl-copy all
@@ -465,6 +483,7 @@ def cmd_start(_args) -> int:
         # Per-run model override. Must be set BEFORE the engine is imported —
         # the engine reads its config (and DICTATE_MODEL) at import time.
         os.environ["DICTATE_MODEL"] = _args.model
+    _bounded_log(_logfile())   # cap the previous sessions' log before appending
     _write_pid(os.getpid())
     _log_line(f"START (foreground) pid={os.getpid()}")
     _duck_restore_stale()   # a hard-killed session may have left output ducked
@@ -523,6 +542,7 @@ def cmd_toggle(_args) -> int:
     env = _privacy.python_environment()
     if getattr(_args, "model", None):
         env["DICTATE_MODEL"] = _args.model   # the engine picks this up via DICTATE_MODEL
+    _bounded_log(_logfile())   # cap the previous sessions' log before appending
     try:
         out = open(_logfile(), "ab")
     except OSError as e:
@@ -870,7 +890,9 @@ def cmd_gui(_args) -> int:
     lifetime of the window."""
     if getattr(_args, "detach", False):
         try:
-            out = open(_state_dir() / "gui.log", "ab")
+            gui_log = _state_dir() / "gui.log"
+            _bounded_log(gui_log)   # cap the previous window's log before appending
+            out = open(gui_log, "ab")
             subprocess.Popen(
                 [sys.executable, "-m", "type_as_you_speak", "gui"],
                 stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
