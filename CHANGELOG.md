@@ -2,6 +2,58 @@
 
 All notable changes to **type-as-you-speak** are documented here. New entries are generated automatically by [release-please](https://github.com/googleapis/release-please) from the Conventional Commit titles of merged pull requests; the same entry becomes the GitHub release notes, so the two never drift. The project follows [Semantic Versioning](https://semver.org/). Do not hand-edit entries above the pre-automation history.
 
+## [0.6.0](https://github.com/iller7/type-as-you-speak/compare/v0.5.4...v0.6.0) (2026-11-28)
+
+
+### Features
+
+* app identity + CPU packaging for all distribution channels (0.5.0) ([6776c71](https://github.com/iller7/type-as-you-speak/commit/6776c71dc1f3dd6d02613dd256e106836f960faf))
+* **audio:** duck background audio instead of muting it ([3108004](https://github.com/iller7/type-as-you-speak/commit/3108004ada82c67c6cc1020fd1a2afcc97cf4779))
+* **dictation:** external hotwords file (hotwords_file) ([9e6ea7e](https://github.com/iller7/type-as-you-speak/commit/9e6ea7eb7afb107844a965949aa74da0f4f2c517))
+* **gui:** language-first model slider; fix(applet): dead buttons, stuck menu, compact popup; cpu name in status ([69c1eca](https://github.com/iller7/type-as-you-speak/commit/69c1ecac237726b9089ef7847201bc8bd95c77e4))
+* **gui:** model availability + download, device radios, language list, tooltips ([6bfad99](https://github.com/iller7/type-as-you-speak/commit/6bfad99db511bced91120c9031f0fa7474ac4126))
+* **gui:** settings window (tays gui) + machine-readable status --json ([e82c312](https://github.com/iller7/type-as-you-speak/commit/e82c312fb5854739cd3767e9435d09efde5f54ab))
+* **gui:** tabs, flagged languages, AMD/ROCm device, context help, exact status ([57d0239](https://github.com/iller7/type-as-you-speak/commit/57d0239e809693748c24c69e7592e1cc8921c54a))
+* new SVG icon + automated release pipeline (0.5.1) ([20ad5ac](https://github.com/iller7/type-as-you-speak/commit/20ad5ac89086d6bf01e21543058b41d0ed46c9e9))
+* **privacy:** enforce strict offline dictation by default ([#49](https://github.com/iller7/type-as-you-speak/issues/49)) ([d7cc029](https://github.com/iller7/type-as-you-speak/commit/d7cc029745fd2ac18dcc24e3f9eabdfcd8a5c573))
+* tays keybind — per-desktop Dictation-key setup ([10e76c9](https://github.com/iller7/type-as-you-speak/commit/10e76c94e5be5fd8315932402a890328851169f9))
+* tays models + per-run --model; default is now small.en ([b8e920d](https://github.com/iller7/type-as-you-speak/commit/b8e920dc32d61ec38d34086b7c028255a01614ba))
+* X11 support (detect-and-choose clipboard tool) ([4adeb53](https://github.com/iller7/type-as-you-speak/commit/4adeb53ae69e69f2e47b97fc6391ffe86e0108ff))
+
+
+### Bug Fixes
+
+* **applet:** icon theme install, fresh package id, gui --detach; gui: one-list Corrections, plain-English help ([0c2726a](https://github.com/iller7/type-as-you-speak/commit/0c2726aabdecdc972af2151628fb2939e6fc8313))
+* **applet:** use Kirigami.LinkButton — PC3 does not export it ([e15bae0](https://github.com/iller7/type-as-you-speak/commit/e15bae0ed89d58d603050cc06a2ac7cced06a800))
+* **applet:** use Kirigami.LinkButton — PC3 does not export it ([45fe988](https://github.com/iller7/type-as-you-speak/commit/45fe98886dbfd34366f6f73a5cd956768e42744e))
+* **ci:** audit script cd depth (scripts/ is one level); zizmor v1.32.0 ([9fa9d68](https://github.com/iller7/type-as-you-speak/commit/9fa9d686cb688c21df060f3310f6767b1916998c))
+* **ci:** build sdist/wheel with python -m build directly ([40af35a](https://github.com/iller7/type-as-you-speak/commit/40af35afc1797bf70a4ad12bbbb864238bf2f782))
+* **ci:** provide setuptools before the --no-build-isolation deb build ([d2aa88a](https://github.com/iller7/type-as-you-speak/commit/d2aa88ace8fccf7e32f910f7a193949e806a1904))
+* **ci:** pypa/build@1.6.1 (v0 tag does not exist) ([11f4f7f](https://github.com/iller7/type-as-you-speak/commit/11f4f7ff38063a2265921b841d051fb6592618e8))
+* **cli:** single-instance start guard; applet Qt.env fix; gui round 3 ([e1b3090](https://github.com/iller7/type-as-you-speak/commit/e1b309046865ff059ae4eced772936e7adfdb0d4))
+* **dictation:** drop hotword prompt leaks (segment-level guard) ([d7ca3ed](https://github.com/iller7/type-as-you-speak/commit/d7ca3ed5e05c1e6c3b59a2fed2611e0a23caee5a))
+* **dictation:** drop trailing hallucinations stamped faster than speech ([f9bec3f](https://github.com/iller7/type-as-you-speak/commit/f9bec3f044fc1289a6a2a772bfa17683f78e844e))
+* **dictation:** hotwords bias, calmer tripwire, VAD-checked tail ([bb00722](https://github.com/iller7/type-as-you-speak/commit/bb007228a615ca67a3926a9a4247532d9add325e))
+* **dictation:** stop degenerate decodes when the GPU is contended ([0eb2eb2](https://github.com/iller7/type-as-you-speak/commit/0eb2eb299eee5ac5aa3084466b1bc277b065fbd8))
+* **dictation:** stop tail recovery re-decoding silence (the 'Hi.' bug) ([f5e4722](https://github.com/iller7/type-as-you-speak/commit/f5e4722b54c59bcefbbf6a7ac36e0439541f4ce2))
+* **gui:** download result clobbered by next status tick; wrong cache name ([7be52a8](https://github.com/iller7/type-as-you-speak/commit/7be52a8e7e781b522cf9acaedcb1cbb75c99e8cd))
+* keep diagnostic metadata private ([#67](https://github.com/iller7/type-as-you-speak/issues/67)) ([81e398d](https://github.com/iller7/type-as-you-speak/commit/81e398d6651b233cafa3978d1afcad5a0fe33931))
+* **packaging:** support Fedora 45 native ONNX runtime ([#46](https://github.com/iller7/type-as-you-speak/issues/46)) ([858e3f6](https://github.com/iller7/type-as-you-speak/commit/858e3f6f21f8898f216d01cecdc6d63751fd4de5))
+* **privacy:** disable inference dependency telemetry before initialization ([#47](https://github.com/iller7/type-as-you-speak/issues/47)) ([0fd2caa](https://github.com/iller7/type-as-you-speak/commit/0fd2caa3b30bc4b3a0599b56ba6e207f062873b7))
+* report dictation readiness accurately ([#65](https://github.com/iller7/type-as-you-speak/issues/65)) ([c54c564](https://github.com/iller7/type-as-you-speak/commit/c54c564dd706728f76534ccd0456293478a6f4fb))
+* resume verified draft release uploads ([#69](https://github.com/iller7/type-as-you-speak/issues/69)) ([8789c6a](https://github.com/iller7/type-as-you-speak/commit/8789c6a07363be60a5598fb7de2060b74fdee60a))
+* strip Whisper hallucinations anywhere, not just at the tail ([874acd3](https://github.com/iller7/type-as-you-speak/commit/874acd3ff84bed84ab7f7e3c19a9f706dd1aed74))
+
+
+### Documentation
+
+* add maintained backlog and local project guidance ([#3](https://github.com/iller7/type-as-you-speak/issues/3)) ([89e3204](https://github.com/iller7/type-as-you-speak/commit/89e32045b0e8ebb9a37a5193e0b1b7adddbd3359))
+* add the hotword leak guard to the CHANGELOG ([f70cd12](https://github.com/iller7/type-as-you-speak/commit/f70cd122bbf9a777ae4d30261cb1b5957493096e))
+* explain CI validation scope ([#63](https://github.com/iller7/type-as-you-speak/issues/63)) ([408be0d](https://github.com/iller7/type-as-you-speak/commit/408be0d06355bd95b515459c4c3688b677736547))
+* record audio ducking in the CHANGELOG ([6b1a30a](https://github.com/iller7/type-as-you-speak/commit/6b1a30a9bf2a17eec4b9c78503c1cdb30f3fe135))
+* record the post-0.5.1 dictation fixes + hotwords in CHANGELOG ([80cdae0](https://github.com/iller7/type-as-you-speak/commit/80cdae0201b7e6a62c603624a17134a1e8756a80))
+* RELEASES.md — default branch is master ([ed196b3](https://github.com/iller7/type-as-you-speak/commit/ed196b30847c52af9c67b3ee58bc37c429233b54))
+
 ## [0.5.4](https://github.com/iller7/type-as-you-speak/compare/v0.5.3...v0.5.4) (2026-11-28)
 
 
