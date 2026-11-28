@@ -9,11 +9,11 @@ on:
         description: "Version to release as (empty = derive from the merged work)"
         required: false
         default: ""
-  # Fallback for the merge → release hop: the auto-merge is performed with
-  # GITHUB_TOKEN, and webhook events from that token do not start new workflow
-  # runs. A schedule run that finds a merged release PR still awaiting its
-  # release turns it into the draft release + tag. Idle sweeps cost one API
-  # call and no action run.
+  # Fallback for the merge → release hop: merging the release PR normally
+  # starts this workflow (a human merge is not webhook-suppressed), and the
+  # action then turns the merged, still-unreleased PR into the draft release
+  # + tag. A schedule run covers the edge case where that did not happen.
+  # Idle sweeps cost one API call and no action run.
   schedule:
     - cron: "*/15 * * * *"
 
@@ -56,7 +56,8 @@ jobs:
 
   # Finishes what the action started: uv.lock must track the bumped project
   # version (uv lock --check proves CI's `uv sync --locked` would reject the
-  # stale one), then the release is merged as soon as the required checks pass.
+  # stale one). The release PR itself is left open: merging it is the release
+  # decision, made by a human when ready (the standard release-please model).
   finish-release:
     needs: release-please
     runs-on: ubuntu-24.04
@@ -104,11 +105,6 @@ jobs:
             git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
               'HEAD:release-please--branches--master'
           fi
-      - name: Auto-merge the release once the required checks pass
-        if: steps.pr.outputs.number != ''
-        env:
-          PR_NUMBER: ${{ steps.pr.outputs.number }}
-        run: gh pr merge "${PR_NUMBER}" --squash --auto
 
   # release-please creates the draft release and (with force-tag-creation)
   # the vX.Y.Z tag in the run above. The tag push that would normally start
