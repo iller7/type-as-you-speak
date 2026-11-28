@@ -9,11 +9,11 @@ on:
         description: "Version to release as (empty = derive from the merged work)"
         required: false
         default: ""
-  # Fallback for the merge → release hop: the auto-merge is performed with
-  # GITHUB_TOKEN, and webhook events from that token do not start new workflow
-  # runs. A schedule run that finds a merged release PR still awaiting its
-  # release turns it into the draft release + tag. Idle sweeps cost one API
-  # call and no action run.
+  # Fallback for the merge → release hop: merging the release PR normally
+  # starts this workflow (a human merge is not webhook-suppressed), and the
+  # action then turns the merged, still-unreleased PR into the draft release
+  # + tag. A schedule run covers the edge case where that did not happen.
+  # Idle sweeps cost one API call and no action run.
   schedule:
     - cron: "*/15 * * * *"
 
@@ -56,7 +56,8 @@ jobs:
 
   # Finishes what the action started: uv.lock must track the bumped project
   # version (uv lock --check proves CI's `uv sync --locked` would reject the
-  # stale one), then the release is merged as soon as the required checks pass.
+  # stale one). The release PR itself is left open: merging it is the release
+  # decision, made by a human when ready (the standard release-please model).
   finish-release:
     needs: release-please
     runs-on: ubuntu-24.04
@@ -104,18 +105,14 @@ jobs:
             git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
               'HEAD:release-please--branches--master'
           fi
-      - name: Auto-merge the release once the required checks pass
-        if: steps.pr.outputs.number != ''
-        env:
-          PR_NUMBER: ${{ steps.pr.outputs.number }}
-        run: gh pr merge "${PR_NUMBER}" --squash --auto
 
   # release-please creates the draft release and (with force-tag-creation)
-  # the vX.Y.Z tag in the run above. The tag push that would normally start
-  # the publish workflow is suppressed when it is made with GITHUB_TOKEN, so
-  # give the tag trigger a short window to start publish and dispatch it
-  # explicitly if it has not. A workflow_dispatch is exempt from that
-  # suppression, which keeps the draft → sealed chain automatic.
+  # the vX.Y.Z tag in the run above, and the draft can lag the tag. The tag
+  # push that would normally start the publish workflow is suppressed when it
+  # is made with GITHUB_TOKEN, so poll the draft's state (failing loudly if
+  # it never appears), give the tag trigger a short window to start publish,
+  # and dispatch it explicitly if it has not. A workflow_dispatch is exempt
+  # from that suppression, which keeps the draft → sealed chain automatic.
   ensure-publish:
     needs: release-please
     runs-on: ubuntu-24.04
@@ -137,8 +134,22 @@ jobs:
           tag="v${version}"
           git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1 || {
             echo "No ${tag} tag on the remote — nothing to publish."; exit 0; }
-          state="$(gh release view "${tag}" --json isDraft --jq .isDraft 2>/dev/null || echo missing)"
-          [ "${state}" = "true" ] || { echo "Release ${tag} is not a draft (state=${state}) — nothing to publish."; exit 0; }
+          # The draft can lag the tag, so an early "missing" is not yet an
+          # answer: poll until it is a draft, sealed, or the window is over.
+          state="missing"
+          deadline=$(( $(date +%s) + 120 ))
+          while [ "$(date +%s)" -lt "${deadline}" ]; do
+            state="$(gh release view "${tag}" --json isDraft --jq .isDraft 2>/dev/null || echo missing)"
+            case "${state}" in
+              true) break ;;
+              false) echo "Release ${tag} is sealed — nothing to publish."; exit 0 ;;
+            esac
+            sleep 10
+          done
+          if [ "${state}" != "true" ]; then
+            echo "Release ${tag} never became queryable (state=${state}) — publish it manually: Actions → publish → tag=${tag}" >&2
+            exit 1
+          fi
           deadline=$(( $(date +%s) + 90 ))
           while [ "$(date +%s)" -lt "${deadline}" ]; do
             if gh run list --workflow publish.yml --limit 10 --json headBranch \
