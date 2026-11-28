@@ -2,6 +2,13 @@
 
 All notable changes to **type-as-you-speak** are documented here. New entries are generated automatically by [release-please](https://github.com/googleapis/release-please) from the Conventional Commit titles of merged pull requests; the same entry becomes the GitHub release notes, so the two never drift. The project follows [Semantic Versioning](https://semver.org/). Do not hand-edit entries above the pre-automation history.
 
+## [0.5.7](https://github.com/iller7/type-as-you-speak/compare/v0.5.6...v0.5.7) (2026-11-28)
+
+
+### Documentation
+
+* correct the release-as escape-hatch guidance ([#94](https://github.com/iller7/type-as-you-speak/issues/94)) ([3f54581](https://github.com/iller7/type-as-you-speak/commit/3f5458186cfbb9592e669e721442af2b01bec20f))
+
 ## [0.5.6](https://github.com/iller7/type-as-you-speak/compare/v0.5.5...v0.5.6) (2026-11-28)
 
 
