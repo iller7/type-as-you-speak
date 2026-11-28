@@ -566,7 +566,9 @@ class SettingsWindow(QMainWindow):
         try:
             d = cli._state_dir()
             d.mkdir(parents=True, exist_ok=True)
-            with open(d / "model-download.log", "a", encoding="utf-8") as f:
+            log = d / "model-download.log"
+            cli._bounded_log(log)   # cap the previous downloads' log before appending
+            with open(log, "a", encoding="utf-8") as f:
                 f.write(f"\n=== {datetime.datetime.now().isoformat(timespec='seconds')}"
                         f" model={name!r} exit={exit_code} ===\n")
                 for l in lines[-50:]:
