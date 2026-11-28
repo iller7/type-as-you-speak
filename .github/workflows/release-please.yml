@@ -80,6 +80,23 @@ jobs:
             exit 0
           fi
           echo "number=${number}" >> "${GITHUB_OUTPUT}"
+      # The action requests an auto-merge on the PR it creates, which would
+      # merge (and release) as soon as the checks pass. Merging the release
+      # PR is the release decision, made by a human when ready, so remove the
+      # request here — while the checks are still red, well before it could
+      # fire. A later run of this job repeats the check idempotently.
+      - name: Remove the auto-merge request (the merge is the human decision)
+        if: steps.pr.outputs.number != ''
+        env:
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+        run: |
+          set -euo pipefail
+          if gh pr view "${PR_NUMBER}" --json autoMergeRequest --jq .autoMergeRequest | grep -q .; then
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/auto_merge"
+            echo 'Removed the auto-merge request.'
+          else
+            echo 'No auto-merge request to remove.'
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.pr.outputs.number != ''
         with:
