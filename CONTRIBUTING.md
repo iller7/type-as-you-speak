@@ -32,6 +32,8 @@ Keep transcription and configuration independent of desktop integrations. Future
 
 ## PR workflow and documentation
 
+Name branches `<type>/<short-kebab-name>` using a Conventional Commit type: `feat/`, `fix/`, `ci/`, `docs/`, `refactor/`, `test/`, `chore/`, `build/`, `security/`. The prefix is functional, not cosmetic: the labeler maps `fix/` to `bug` and `feat/` to `enhancement`, so it drives PR labelling. Examples: `fix/session-readiness`, `ci/relevant-change-validation`, `docs/branch-naming`.
+
 Create a PR for completed work rather than leaving it only on a feature branch. When merging is authorised, squash-merge after required checks pass — the repository is squash-only, keeping history linear as release-please expects — or enable auto-merge; authors cannot approve their own PRs. Confirm the merged state and sync master before starting the next piece of work. Do not bypass protections or fabricate an approval.
 
 Write Markdown paragraphs and list items on single source lines, with visual wrapping in the editor. The repository configures Prettier to avoid hard wrapping. Indent two spaces by default, four for Python, and use tabs in Makefiles. Focused user guides live in docs/; the README should remain a short entry point.
@@ -42,10 +44,11 @@ Releases run on [release-please](https://github.com/googleapis/release-please), 
 
 1. Merged pull requests with Conventional Commit titles accumulate releasable work. After each merge the `release-please` workflow opens or updates one release PR: the next Semantic Versioning number derived from the commit types (`fix` → patch, `feat` → minor, breaking → major), every version file bumped, and the new `CHANGELOG.md` section.
 2. The same workflow syncs `uv.lock` to the new version and merges the release PR automatically as soon as the required checks pass — CI is the release gate.
-3. On merge, release-please creates the GitHub Release **as a draft** with the release notes (the same content as the new changelog section) and pushes the `vX.Y.Z` tag.
-4. The tag triggers the `publish` workflow: shared checks, wheel/sdist/`.deb`/`.rpm` builds, `SHA256SUMS` and GitHub build provenance. Only when every asset is verified does it upload them and seal the draft — a release is public only when complete, and a published release is never modified.
+3. On merge, release-please creates the GitHub Release **as a draft** with the release notes (the same content as the new changelog section) and creates the `vX.Y.Z` tag — the config sets `force-tag-creation` because GitHub does not tag draft releases on its own.
+4. Two GitHub behaviours break that hand-off, so the workflow covers them explicitly: the auto-merge and the tag are made with `GITHUB_TOKEN`, and webhook events from that token do not start workflow runs. A 15-minute schedule sweep (one idle API call, no run) re-runs release-please for a merged release PR that still awaits its release, and the `ensure-publish` job waits for the tag-triggered `publish` run and dispatches it with the tag if it never started.
+5. The tag triggers the `publish` workflow: shared checks, wheel/sdist/`.deb`/`.rpm` builds, `SHA256SUMS` and GitHub build provenance. Only when every asset is verified does it upload them and seal the draft — a release is public only when complete, and a published release is never modified.
 
-No version numbers, notes or tags are typed by hand. To force a release or a specific version: Actions → `release-please` → Run workflow (optionally with `release-as`). Rollback policy: never replace a published artifact — ship a new patch. AUR publication (rendering `@SOURCE_SHA256@` from the published source archive and submitting the recipe) and Flathub/Copr/PyPI publication remain separate explicit steps after a release.
+No version numbers, notes or tags are typed by hand. To force a release or a specific version: Actions → `release-please` → Run workflow (optionally with `release-as`). To publish an already-tagged release whose publish run never started: Actions → `publish` → Run workflow with the `tag` input. Rollback policy: never replace a published artifact — ship a new patch. AUR publication (rendering `@SOURCE_SHA256@` from the published source archive and submitting the recipe) and Flathub/Copr/PyPI publication remain separate explicit steps after a release.
 
 ## Licensing contributions
 
