@@ -736,7 +736,7 @@ def cmd_setup(_args) -> int:
             try:
                 hotwords_path.write_text(sample.read_text())
                 print(f"  [ok  ] starter hotwords -> {hotwords_path}")
-                print(f"          (enable it with `hotwords_file` in your config)")
+                print("          (enable it with `hotwords_file` in your config)")
             except OSError:
                 pass
     elif hotwords_path.is_file():
@@ -744,14 +744,13 @@ def cmd_setup(_args) -> int:
 
     print("\nKeybind: bind your Dictation key to a *toggle* (press to start, press again to stop).")
     print("  Run `tays keybind` for copy-paste steps for your desktop (KDE/GNOME/Sway/…).")
-    print(f"\nThen just try:  tays start   (or:  tays status)")
+    print("\nThen just try:  tays start   (or:  tays status)")
     if getattr(_args, "download_model", False):
         return cmd_download(argparse.Namespace(model=None))
     return 0
 
 
 def _sample_config_text() -> str:
-    import textwrap
     lines = ["# type-as-you-speak — sample config", ""]
     for key, val in _config.DEFAULTS.items():
         if key == "hallucination_tails":

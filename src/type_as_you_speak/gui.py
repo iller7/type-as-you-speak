@@ -18,7 +18,6 @@ Saving writes ``~/.config/type-as-you-speak/config.toml`` with ``tomlkit`` in a 
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import threading
