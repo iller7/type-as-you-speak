@@ -3,19 +3,14 @@ name: release-please
 on:
   push:
     branches: [master]
+  # Manual escape hatch (documented release-please option): force a release,
+  # optionally at a specific version, without waiting for merged work.
   workflow_dispatch:
     inputs:
       release-as:
         description: "Version to release as (empty = derive from the merged work)"
         required: false
         default: ""
-  # Fallback for the merge → release hop: merging the release PR normally
-  # starts this workflow (a human merge is not webhook-suppressed), and the
-  # action then turns the merged, still-unreleased PR into the draft release
-  # + tag. A schedule run covers the edge case where that did not happen.
-  # Idle sweeps cost one API call and no action run.
-  schedule:
-    - cron: "*/15 * * * *"
 
 permissions:
   contents: read
@@ -32,139 +27,14 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - name: Find merged release work awaiting its release (schedule fallback)
-        id: sweep
-        if: github.event_name == 'schedule'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          number="$(gh pr list --state merged --label 'autorelease: pending' \
-            --limit 1 --json number --jq '.[0].number // empty' || true)"
-          if [ -n "${number}" ]; then
-            echo "Merged release PR #${number} awaits its release — running release-please."
-            echo 'skip=false' >> "${GITHUB_OUTPUT}"
-          else
-            echo 'No merged, unreleased release PR — idle sweep.'
-            echo 'skip=true' >> "${GITHUB_OUTPUT}"
-          fi
+      # Runs under the repo-scoped PAT the release-please docs prescribe
+      # (RELEASE_PLEASE_TOKEN), not GITHUB_TOKEN: the release PR is then
+      # created as you (its CI runs normally, no approval dance), and the
+      # vX.Y.Z tag the action creates is not webhook-suppressed, so the
+      # `publish` workflow fires natively on the tag push.
+      # This workflow never merges anything: the release PR stays open until
+      # you merge it — merging it is the release decision.
       - uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4
-        if: steps.sweep.outputs.skip != 'true'
         with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
           release-as: ${{ github.event.inputs['release-as'] || '' }}
-
-  # Finishes what the action started: uv.lock must track the bumped project
-  # version (uv lock --check proves CI's `uv sync --locked` would reject the
-  # stale one). The release PR itself is left open: merging it is the release
-  # decision, made by a human when ready (the standard release-please model).
-  finish-release:
-    needs: release-please
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-      pull-requests: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - name: Find the open release PR
-        id: pr
-        run: |
-          set -euo pipefail
-          number="$(gh pr list --head 'release-please--branches--master' \
-            --state open --json number --jq '.[0].number // empty')"
-          if [ -z "${number}" ]; then
-            echo 'No open release PR — nothing to finish.'
-            exit 0
-          fi
-          echo "number=${number}" >> "${GITHUB_OUTPUT}"
-      # The action requests an auto-merge on the PR it creates, which would
-      # merge (and release) as soon as the checks pass. Merging the release
-      # PR is the release decision, made by a human when ready, so remove the
-      # request here — while the checks are still red, well before it could
-      # fire. A later run of this job repeats the check idempotently.
-      - name: Remove the auto-merge request (the merge is the human decision)
-        if: steps.pr.outputs.number != ''
-        env:
-          PR_NUMBER: ${{ steps.pr.outputs.number }}
-        run: |
-          set -euo pipefail
-          if gh pr view "${PR_NUMBER}" --json autoMergeRequest --jq .autoMergeRequest | grep -q .; then
-            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/auto_merge"
-            echo 'Removed the auto-merge request.'
-          else
-            echo 'No auto-merge request to remove.'
-          fi
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.pr.outputs.number != ''
-        with:
-          ref: release-please--branches--master
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        if: steps.pr.outputs.number != ''
-        with:
-          version: "0.13.9"
-          enable-cache: false
-      - name: Sync uv.lock to the bumped project version
-        if: steps.pr.outputs.number != ''
-        run: |
-          set -euo pipefail
-          uv lock
-          if git diff --quiet -- uv.lock; then
-            echo 'uv.lock already in sync.'
-          else
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add uv.lock
-            git commit -m 'build: sync uv.lock with the release version'
-            git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
-              'HEAD:release-please--branches--master'
-          fi
-
-  # release-please creates the draft release and (with force-tag-creation)
-  # the vX.Y.Z tag in the run above. The tag push that would normally start
-  # the publish workflow is suppressed when it is made with GITHUB_TOKEN, so
-  # dispatch publish explicitly if it is not already running. The draft's
-  # state is the decision input, but a subtlety decides the check: draft
-  # releases are invisible to GITHUB_TOKEN (github/cli#3037) while published
-  # ones are queryable — so "queryable" means already public (done), and
-  # "tag present but not queryable" means a draft awaiting publish.
-  ensure-publish:
-    needs: release-please
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      actions: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Ensure the publish pipeline runs for the new tag
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          version="$(jq -r '."."' .release-please-manifest.json)"
-          tag="v${version}"
-          git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1 || {
-            echo "No ${tag} tag on the remote — nothing to publish."; exit 0; }
-          # A *published* release is queryable; a draft is not, to
-          # GITHUB_TOKEN — so a queryable release is already public.
-          if gh release view "${tag}" --json isDraft --jq .isDraft 2>/dev/null | grep -qx false; then
-            echo "Release ${tag} is already published — nothing to publish."
-            exit 0
-          fi
-          # Otherwise the tag awaits its publish (a draft, or a tag still
-          # without its release). Dispatch unless a run is already in
-          # flight; publish's per-tag concurrency group serialises the rest.
-          if gh run list --workflow publish.yml --limit 10 --json headBranch \
-               --jq ".[] | select(.headBranch == \"${tag}\")" | grep -q .; then
-            echo "Publish workflow already running for ${tag}."
-            exit 0
-          fi
-          echo "Tag ${tag} awaits its publish — dispatching (the tag push is GITHUB_TOKEN-webhook-suppressed)."
-          gh workflow run publish.yml -f "tag=${tag}"
