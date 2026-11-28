@@ -1,10 +1,10 @@
 {
+  "signoff": "Faizal Sahebdin <iller7@gmail.com>",
   "packages": {
     ".": {
       "release-type": "python",
       "draft": true,
       "force-tag-creation": true,
-      "signoff": "Faizal Sahebdin <iller7@gmail.com>",
       "extra-files": [
         {"path": "packaging/fedora/type-as-you-speak.spec", "type": "generic"},
         {"path": "packaging/aur/PKGBUILD.in", "type": "generic"},
