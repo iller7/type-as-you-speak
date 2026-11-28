@@ -24,7 +24,7 @@ Read `TODO.md` before substantial work. It is a concise roadmap to GitHub Issues
 - Start from current master, implement on a feature branch and open a PR for completed work. Do not report delivery complete while leaving changes only on a branch with no PR.
 - Use a Conventional Commit PR title and the repository PR template. Include purpose, checks, remaining gaps and rollback. This personal GitHub project does not require an Orgvue/Azure DevOps ticket.
 - Complete relevant tests, package checks and available CI before requesting review. Use an independent code review for substantial changes when the available local tooling permits it; do not require a cloud agent to do so.
-- When the user authorises merging, use normal PR merge or auto-merge after required checks pass. GitHub does not allow authors to approve their own PRs. Never fabricate approval, switch identities to self-approve, bypass checks or weaken protection to force a merge.
+- When the user authorises merging, squash-merge after required checks pass. Auto-merge is disabled at the repository level, so a merge is always an explicit human act. GitHub does not allow authors to approve their own PRs. Never fabricate approval, switch identities to self-approve, bypass checks or weaken protection to force a merge.
 - Confirm the PR's merged state and sync master before starting the next piece of work. A merge is not a release; publishing packages, changing the licence or performing a major migration needs the corresponding explicit decision.
 - Put proposed review comments in the conversation first. Publish PR comments/reviews only when explicitly requested. Never post directly to Microsoft Teams.
 

@@ -18,4 +18,4 @@ Confirm diagnostics contain no dictated text, audio, hotwords, secrets or person
 
 Refs #<!-- issue number; use Closes only when all acceptance criteria are met -->
 
-Link the GitHub issue, record verification evidence and remaining follow-ups there. Distinguish implementation, CI verification, desktop QA and release publication. Use the normal PR/auto-merge workflow when merging is authorised; no self-approval or protection bypass.
+Link the GitHub issue, record verification evidence and remaining follow-ups there. Distinguish implementation, CI verification, desktop QA and release publication. When merging is authorised, squash-merge after the required checks pass; no self-approval or protection bypass.

@@ -3,9 +3,9 @@ name: publish
 on:
   push:
     tags: ["v*"]
-  # Dispatched by the release-please workflow when the tag push is suppressed
-  # (the tag is created with GITHUB_TOKEN, whose webhook events do not start
-  # new workflow runs). The tag input names the release to build and seal.
+  # Manual escape hatch: build and seal an already-tagged release when its
+  # tag push did not start this workflow (a cancelled or never-triggered
+  # run). The tag input names the release to build and seal.
   workflow_dispatch:
     inputs:
       tag:
