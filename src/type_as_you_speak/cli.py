@@ -16,6 +16,11 @@ Commands
 The session is always managed via a PID file in the XDG state dir
 (~/.local/state/type-as-you-speak/live.pid), so start/stop/status are
 consistent no matter how `tays` was launched.
+
+Single-instance: on POSIX, `start` and the settings window each hold an
+exclusive flock on their state file (live.pid / gui.pid); the kernel
+releases the lock when the holder dies, so a hard-killed session or
+window self-heals with no stale-lock cleanup.
 """
 import argparse
 import json
@@ -27,6 +32,9 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+if os.name == "posix":
+    import fcntl
 
 from . import __version__
 from . import config as _config
@@ -344,9 +352,63 @@ def _is_running() -> tuple[bool, int | None]:
     return False, None
 
 
-def _write_pid(pid: int) -> None:
+def _read_pid_file(path: Path) -> int | None:
+    """Read a pid from any pidfile in the state dir (None if absent/invalid)."""
+    try:
+        return int(path.read_text().strip())
+    except (OSError, ValueError):
+        return None
+
+
+class _NullLock:
+    """Placeholder lock handle on Windows, where flock is unavailable."""
+
+    def close(self) -> None:
+        pass
+
+
+def _acquire_lock(filename: str, pid: int | None = None):
+    """Take the single-instance lock on <state_dir>/<filename>.
+
+    POSIX: an exclusive, non-blocking flock on the file — the kernel
+    releases it when the holding process exits (even if hard-killed), so
+    a dead session or window self-heals with no stale-lock cleanup. The
+    holder's pid is written into the file so status and refusal messages
+    can name it.
+
+    Windows: no flock — falls back to the pidfile-liveness check
+    (documented limitation: a narrow start/start race remains).
+
+    Returns an open handle (call _release_lock to give it up), or None
+    if a live process already holds the lock.
+    """
     _state_dir()
-    _pidfile().write_text(f"{pid}\n")
+    path = _state_dir() / filename
+    if os.name == "posix":
+        f = path.open("a+")
+        try:
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            f.close()
+            return None
+        if pid is not None:
+            f.seek(0)
+            f.truncate()
+            f.write(f"{pid}\n")
+            f.flush()   # other fds (status, refusal messages) must see it
+        return f
+    existing = _read_pid_file(path)
+    if existing is not None and existing != os.getpid() and _alive(existing):
+        return None
+    if pid is not None:
+        path.write_text(f"{pid}\n")
+    return _NullLock()
+
+
+def _release_lock(lock) -> None:
+    """Give up a lock from _acquire_lock (no-op when it is None)."""
+    if lock is not None:
+        lock.close()
 
 
 def _remove_pid() -> None:
@@ -489,12 +551,15 @@ def cmd_start(_args) -> int:
             print(str(error), file=sys.stderr)
             return 2
     _prepare_env()
-    running, running_pid = _is_running()
-    if running:
+    lock = _acquire_lock("live.pid", os.getpid())
+    if lock is None:
         # Single-instance: a second engine would listen to the same mic and
         # both would type into the focused window — everything typed twice.
         # (Observed: two sessions interleaved in live.log, phrases stamped
         # 2-3x each.) The correct action is 'tays stop' or 'tays toggle'.
+        # The flock makes this check atomic: a concurrent `start` that lost
+        # the race gets None here instead of slipping past our check.
+        running_pid = _read_pid() or "?"
         if getattr(_args, "json", False):
             print(json.dumps(_status_dict()))
         else:
@@ -506,7 +571,6 @@ def cmd_start(_args) -> int:
         # the engine reads its config (and DICTATE_MODEL) at import time.
         os.environ["DICTATE_MODEL"] = _args.model
     _bounded_log(_logfile())   # cap the previous sessions' log before appending
-    _write_pid(os.getpid())
     _log_line(f"START (foreground) pid={os.getpid()}")
     _duck_restore_stale()   # a hard-killed session may have left output ducked
     _duck_on(os.getpid())
@@ -516,6 +580,7 @@ def cmd_start(_args) -> int:
         engine.CFG["strict_offline"] = strict_offline
         return engine.main()
     finally:
+        _release_lock(lock)
         _remove_pid()
         _duck_off()  # engine already restores on exit; idempotent safety net
 
@@ -923,18 +988,32 @@ def cmd_gui(_args) -> int:
             print(f"type-as-you-speak: failed to launch GUI: {e!r}",
                   file=sys.stderr)
             return 1
+    # Single-instance: only one settings window — a second one could race
+    # the first over the same config file. Checked before the GUI is
+    # imported so the refusal works even where the 'gui' extra is missing.
+    lock = _acquire_lock("gui.pid", os.getpid())
+    if lock is None:
+        holder = _read_pid_file(_state_dir() / "gui.pid") or "?"
+        print(f"type-as-you-speak: settings already open (pid {holder}) "
+              f"— not opening a second window")
+        _notify("Settings already open",
+                "A settings window is already open; not opening a second one.")
+        return 0
     try:
-        from . import gui
-    except ImportError as e:
-        missing = e.name or "PySide6"
-        print("The settings GUI needs the 'gui' extra "
-              f"(missing: {missing}).", file=sys.stderr)
-        print("Install it with:  pip install 'type-as-you-speak[gui]'",
-              file=sys.stderr)
-        print("Or edit the config directly: "
-              f"{_config.user_config_path()}", file=sys.stderr)
-        return 1
-    return gui.main()
+        try:
+            from . import gui
+        except ImportError as e:
+            missing = e.name or "PySide6"
+            print("The settings GUI needs the 'gui' extra "
+                  f"(missing: {missing}).", file=sys.stderr)
+            print("Install it with:  pip install 'type-as-you-speak[gui]'",
+                  file=sys.stderr)
+            print("Or edit the config directly: "
+                  f"{_config.user_config_path()}", file=sys.stderr)
+            return 1
+        return gui.main()
+    finally:
+        _release_lock(lock)
 
 
 def build_parser() -> argparse.ArgumentParser:
