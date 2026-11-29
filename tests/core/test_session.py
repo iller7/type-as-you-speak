@@ -325,6 +325,103 @@ def test_append_only_mode_keeps_the_old_commit_behaviour(session, monkeypatch):
     assert session.typed == ["the 7 jobs"]
 
 
+def test_append_only_first_reading_is_held(session, monkeypatch):
+    # #120: append-only commits are gated the same way as provisional ones —
+    # a word commits only once it has survived a re-decode. The first reading
+    # sets the baseline (nothing typed); the confirming second reading commits
+    # the whole stable prefix.
+    monkeypatch.setattr(engine, "PROVISIONAL_TYPED", False)
+    monkeypatch.setattr(engine, "TRANSCRIBE_EVERY_S", 0.5)
+    monkeypatch.setattr(engine, "COMMIT_LAG_S", 0.1)
+    readings = [
+        "the line and jobs",  # 1: baseline — held
+        "the line and jobs",  # 2: confirmed — commits
+        "jobs",  # 3: final tail (echo of committed — dropped)
+    ]
+    ends = [1.0, 1.0, 0.8]
+    results = iter(segment(r, end=e) for r, e in zip(readings, ends))
+    status = session.run(
+        chunks=[np.ones(16000, dtype=np.float32)] * 2,
+        decode=lambda *_: iter([next(results)]),
+    )
+    assert status == 0
+    assert session.typed == ["the line and jobs"]
+
+
+def test_append_only_revised_word_holds_until_confirmed(session, monkeypatch):
+    # The #120 case in miniature: the model flips "match" -> "mesh" between
+    # passes. The stable prefix commits when the second reading confirms it,
+    # but the disputed word must never commit alongside its older variant —
+    # it waits until it itself has survived a re-decode.
+    monkeypatch.setattr(engine, "PROVISIONAL_TYPED", False)
+    monkeypatch.setattr(engine, "TRANSCRIBE_EVERY_S", 0.5)
+    monkeypatch.setattr(engine, "COMMIT_LAG_S", 0.1)
+    readings = [
+        "I was thinking about the Newcastle match",  # 1: baseline — held
+        "I was thinking about the Newcastle mesh last",  # 2: prefix commits; "mesh" holds
+        "mesh last",  # 3: final — "mesh" now confirmed
+    ]
+    ends = [1.0, 1.0, 0.8]
+    results = iter(segment(r, end=e) for r, e in zip(readings, ends))
+    status = session.run(
+        chunks=[np.ones(16000, dtype=np.float32)] * 2,
+        decode=lambda *_: iter([next(results)]),
+    )
+    assert status == 0
+    # No blend: the disputed word did not land with the prefix, and the old
+    # variant ("match") never landed either.
+    assert session.typed[0] == "I was thinking about the Newcastle"
+    assert "mesh" not in session.typed[0]
+    assert "match" not in " ".join(session.typed)
+
+
+def test_append_only_final_round_takes_unconfirmed_words(session, monkeypatch):
+    # The final pass (commit_lag = 0) bypasses the confirmation gate: whatever
+    # the model reads at the end of the sentence is what lands — progress
+    # over purity, even for a word that never survived a re-decode.
+    monkeypatch.setattr(engine, "PROVISIONAL_TYPED", False)
+    monkeypatch.setattr(engine, "TRANSCRIBE_EVERY_S", 0.5)
+    monkeypatch.setattr(engine, "COMMIT_LAG_S", 0.1)
+    readings = [
+        "the quick brown fox",  # 1: baseline — held
+        "the quick brown fox",  # 2: final pass — taken whole
+    ]
+    ends = [1.0, 1.0]
+    results = iter(segment(r, end=e) for r, e in zip(readings, ends))
+    status = session.run(
+        chunks=[np.ones(16000, dtype=np.float32)],
+        decode=lambda *_: iter([next(results)]),
+    )
+    assert status == 0
+    assert session.typed == ["the quick brown fox"]
+
+
+def test_append_only_force_bypasses_the_gate(session, monkeypatch):
+    # A reading that churns forever (no word ever survives a re-decode) would
+    # otherwise hold the session up: the max-pending guard force-commits the
+    # current best reading whole, so progress is never blocked by the gate.
+    monkeypatch.setattr(engine, "PROVISIONAL_TYPED", False)
+    monkeypatch.setattr(engine, "TRANSCRIBE_EVERY_S", 0.5)
+    monkeypatch.setattr(engine, "COMMIT_LAG_S", 0.1)
+    monkeypatch.setattr(engine, "MAX_PENDING_S", 3.0)  # trip the guard quickly
+    readings = [
+        "alpha beta",  # 1: baseline — held
+        "gamma delta",  # 2: churn — held
+        "alpha beta",  # 3: churn — held
+        "gamma delta",  # 4: pending exceeds the guard — force commit
+        "delta",  # 5: final read (echo of committed — dropped)
+        "delta",  # 6: tail-recovery decode of the same (echo — stripped)
+    ]
+    ends = [1.0] * 6
+    results = iter(segment(r, end=e) for r, e in zip(readings, ends))
+    status = session.run(
+        chunks=[np.ones(16000, dtype=np.float32)] * 4,
+        decode=lambda *_: iter([next(results)]),
+    )
+    assert status == 0
+    assert session.typed == ["gamma delta"]
+
+
 def test_rewrite_failure_falls_back_to_append_only(session, monkeypatch):
     # If the settle burst can't be delivered (ydotool down) the session must
     # not retry it forever and must not strand the sentence: the on-screen
