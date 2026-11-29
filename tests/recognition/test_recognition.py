@@ -46,7 +46,9 @@ def recognition_model(pytestconfig):
         offline.setattr(socket, "create_connection", no_network)
         from type_as_you_speak import engine
 
-        offline.setattr(engine, "CFG", {**engine.CFG, "strict_offline": True})
+        offline.setattr(
+            engine.runtime, "CFG", {**engine.runtime.CFG, "strict_offline": True}
+        )
         if device == "cuda":
             engine._preload_nvidia()
         model = engine._load_model(
@@ -90,7 +92,7 @@ def recognized(recognition_model, monkeypatch, tmp_path, pytestconfig):
     monkeypatch.setattr(engine.subprocess, "run", blocked)
     monkeypatch.setattr(engine.subprocess, "Popen", blocked)
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    monkeypatch.setattr(engine, "build_model", lambda: recognition_model)
+    monkeypatch.setattr(engine.models, "build_model", lambda: recognition_model)
     original = recognition_model.transcribe
     monkeypatch.setattr(
         recognition_model,
@@ -101,9 +103,9 @@ def recognized(recognition_model, monkeypatch, tmp_path, pytestconfig):
     def no_fallback(*args, **kwargs):
         pytest.fail("Explicit hardware recognition must not load a fallback model")
 
-    monkeypatch.setattr(engine, "_load_model", no_fallback)
-    monkeypatch.setattr(engine, "notify_done", lambda: None)
-    monkeypatch.setattr(engine, "notify_ready", lambda: None)
+    monkeypatch.setattr(engine.models, "_load_model", no_fallback)
+    monkeypatch.setattr(engine.typing, "notify_done", lambda: None)
+    monkeypatch.setattr(engine.typing, "notify_ready", lambda: None)
     settings = dict(
         SR=16000,
         CHUNK_S=0.3,
@@ -121,10 +123,12 @@ def recognized(recognition_model, monkeypatch, tmp_path, pytestconfig):
         _stop={"flag": False},
         RUNTIME={"model": "tiny.en", "device": device},
     )
+    # Patch the owner module: the session (session.py) reads these knobs via
+    # `runtime.<name>`, so the facade binding (engine.<name>) would not reach it.
     for name, value in settings.items():
-        monkeypatch.setattr(engine, name, value)
+        monkeypatch.setattr(engine.runtime, name, value)
     monkeypatch.setattr(
-        engine,
+        engine.runtime,
         "WHISPER_HALLUCINATION_TAILS",
         list(engine._cfgmod.DEFAULTS["hallucination_tails"]),
     )
@@ -143,7 +147,7 @@ def recognized(recognition_model, monkeypatch, tmp_path, pytestconfig):
         return True
 
     monkeypatch.setattr(
-        engine,
+        engine.typing,
         "make_type",
         lambda: (lambda t: typed.append(t) or True, lambda: None, fake_rewrite),
     )
@@ -161,7 +165,7 @@ def recognized(recognition_model, monkeypatch, tmp_path, pytestconfig):
         status = engine.run_session(reader, time.time())
         elapsed = time.perf_counter() - start
         support().verified_backend(recognition_model, device)
-        assert engine.RUNTIME["device"] == device, (
+        assert engine.runtime.RUNTIME["device"] == device, (
             "Session changed the requested device"
         )
         return status, "".join(typed), elapsed

@@ -19,9 +19,9 @@ from type_as_you_speak import cli
 def test_running_process_without_confirmed_readiness_is_preparing(
     monkeypatch, tmp_path, live
 ):
-    monkeypatch.setattr(cli, "_is_running", lambda: (True, 123))
-    monkeypatch.setattr(cli, "_state_dir", lambda: tmp_path)
-    monkeypatch.setattr(cli, "_cpu_name", lambda: None)
+    monkeypatch.setattr(cli.system, "_is_running", lambda: (True, 123))
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(cli.status, "_cpu_name", lambda: None)
     (tmp_path / "live.json").write_text(json.dumps(live))
     status = cli._status_dict()
     assert status["running"] is True
@@ -29,21 +29,23 @@ def test_running_process_without_confirmed_readiness_is_preparing(
 
 
 def test_matching_live_session_can_report_listening(monkeypatch, tmp_path):
-    monkeypatch.setattr(cli, "_is_running", lambda: (True, 123))
-    monkeypatch.setattr(cli, "_state_dir", lambda: tmp_path)
-    monkeypatch.setattr(cli, "_cpu_name", lambda: None)
+    monkeypatch.setattr(cli.system, "_is_running", lambda: (True, 123))
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(cli.status, "_cpu_name", lambda: None)
     (tmp_path / "live.json").write_text(json.dumps({"pid": 123, "state": "listening"}))
     assert cli._status_dict()["state"] == "listening"
 
 
 def test_detached_launch_does_not_announce_listening(monkeypatch, tmp_path, capsys):
     events = []
-    monkeypatch.setattr(cli, "_prepare_env", lambda: None)
-    monkeypatch.setattr(cli, "_is_running", lambda: (False, None))
-    monkeypatch.setattr(cli, "_logfile", lambda: tmp_path / "session.log")
-    monkeypatch.setattr(cli, "_log_line", lambda _: None)
+    monkeypatch.setattr(cli.system, "_prepare_env", lambda: None)
+    monkeypatch.setattr(cli.system, "_is_running", lambda: (False, None))
+    monkeypatch.setattr(cli.system, "_logfile", lambda: tmp_path / "session.log")
+    monkeypatch.setattr(cli.system, "_log_line", lambda _: None)
     monkeypatch.setattr(cli.time, "sleep", lambda _: None)
-    monkeypatch.setattr(cli, "_notify", lambda summary, body: events.append(summary))
+    monkeypatch.setattr(
+        cli.system, "_notify", lambda summary, body: events.append(summary)
+    )
 
     def launch(*args, **kwargs):
         events.append("launch")
@@ -56,14 +58,16 @@ def test_detached_launch_does_not_announce_listening(monkeypatch, tmp_path, caps
 
 
 def test_json_launch_remains_json_only(monkeypatch, tmp_path, capsys):
-    monkeypatch.setattr(cli, "_prepare_env", lambda: None)
-    monkeypatch.setattr(cli, "_is_running", lambda: (False, None))
-    monkeypatch.setattr(cli, "_logfile", lambda: tmp_path / "session.log")
-    monkeypatch.setattr(cli, "_log_line", lambda _: None)
+    monkeypatch.setattr(cli.system, "_prepare_env", lambda: None)
+    monkeypatch.setattr(cli.system, "_is_running", lambda: (False, None))
+    monkeypatch.setattr(cli.system, "_logfile", lambda: tmp_path / "session.log")
+    monkeypatch.setattr(cli.system, "_log_line", lambda _: None)
     monkeypatch.setattr(cli.time, "sleep", lambda _: None)
-    monkeypatch.setattr(cli, "_notify", lambda *a: pytest.fail("parent notification"))
     monkeypatch.setattr(
-        cli, "_status_dict", lambda: {"running": True, "state": "preparing"}
+        cli.system, "_notify", lambda *a: pytest.fail("parent notification")
+    )
+    monkeypatch.setattr(
+        cli.status, "_status_dict", lambda: {"running": True, "state": "preparing"}
     )
     monkeypatch.setattr(
         cli.subprocess,

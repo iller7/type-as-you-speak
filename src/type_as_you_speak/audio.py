@@ -1,0 +1,132 @@
+# SPDX-FileCopyrightText: 2026 Faizal Sahebdin
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Audio capture: the pre-speech ring buffer (onset margin, #116) and the
+16 kHz mono float32 reader (mic via ffmpeg, or a DICTATE_WAV file). A drainer
+thread keeps collecting while the model loads, so no early speech is lost."""
+import os
+import subprocess
+import threading
+import time
+
+from . import runtime
+
+
+class Preroll:
+    """A ring of the most recent pre-speech audio, capped at cap_samples.
+
+    Before the first VAD-positive chunk the old code dropped every chunk,
+    so a soft sentence onset could be lost (#116). The ring keeps the last
+    cap_samples of pre-speech audio; the first speech chunk seeds the
+    pending buffer with it, and silence_bounds trims the leading silence
+    before decode, so the retained margin costs nothing at decode time."""
+
+    def __init__(self, cap_samples: int):
+        self.cap = cap_samples
+        self._buf: list = []
+        self._size = 0
+
+    def feed(self, chunk) -> None:
+        self._buf.append(chunk)
+        self._size += chunk.size
+        while self._size > self.cap and self._buf:
+            self._size -= self._buf.pop(0).size
+
+    def pop(self) -> tuple[list, float]:
+        """Return (chunks, oldest first; total seconds) and empty the ring."""
+        out, total = self._buf, self._size
+        self._buf = []
+        self._size = 0
+        return out, total / runtime.SR
+
+
+class AudioReader:
+    """Reads 16 kHz mono float32 audio in CHUNK_BYTES units, from the mic
+    (ffmpeg) or from a wav file (DICTATE_WAV). A drainer thread keeps
+    collecting while the model loads, so no early speech is lost."""
+
+    def __init__(self):
+        import numpy as np
+        self._np = np
+        self._buf = bytearray()
+        self._lock = threading.Lock()
+        self._closed = False
+        self._src = os.environ.get("DICTATE_WAV", "")
+        input_dev = os.environ.get("DICTATE_INPUT", "default")
+        if self._src:
+            self._proc = subprocess.Popen(
+                ["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", self._src,
+                 "-ar", str(runtime.SR), "-ac", "1", "-f", "f32le", "-"],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            self._fh = self._proc.stdout
+        else:
+            self._proc = subprocess.Popen(
+                ["ffmpeg", "-hide_banner", "-loglevel", "error",
+                 "-f", "pulse", "-i", input_dev,
+                 "-ar", str(runtime.SR), "-ac", "1", "-f", "f32le", "-"],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            # IMPORTANT: _drain() reads the raw fd (os.read), bypassing the
+            # BufferedReader — that blocks read(n) until n full bytes arrive,
+            # delivering audio in 1 s quanta and starving the session.
+            self._fh = self._proc.stdout
+        self._thread = threading.Thread(target=self._drain, daemon=True)
+        self._thread.start()
+
+    def _drain(self):
+        cap = int(runtime.PREBUF_CAP_S * runtime.SR * 4)
+        self._drain_exit = "running"
+        fd = self._fh.fileno()
+        while not self._closed:
+            try:
+                # os.read() on a pipe returns as soon as >=1 byte is
+                # available. BufferedReader.read(n) would block until n full
+                # bytes arrive, delivering audio in 1 s quanta.
+                data = os.read(fd, 65536)
+            except (OSError, ValueError) as e:
+                self._drain_exit = f"read error: {e!r}"
+                break
+            if not data:
+                self._drain_exit = "EOF"
+                break
+            with self._lock:
+                self._buf.extend(data)
+                if len(self._buf) > cap:
+                    del self._buf[: len(self._buf) - cap]
+        if self._proc is not None:
+            rc = self._proc.poll()
+            if rc is not None:
+                self._drain_exit += f" ffmpeg_exit={rc}"
+        self._eof = True
+
+    def read_chunk(self, timeout_s=1.0):
+        """Return up to CHUNK_BYTES of float32 audio, or None at end."""
+        deadline = time.time() + timeout_s
+        while True:
+            with self._lock:
+                ended = self._thread is not None and not self._thread.is_alive()
+                if len(self._buf) >= runtime.CHUNK_BYTES or (ended and self._buf):
+                    count = min(len(self._buf), runtime.CHUNK_BYTES)
+                    if count % 4:
+                        raise ValueError("Incomplete float32 audio frame at end of source")
+                    data = bytes(self._buf[:count])
+                    del self._buf[:count]
+                else:
+                    data = None
+            if data is not None:
+                return self._np.frombuffer(data, dtype=self._np.float32)
+            # none in buffer yet
+            with self._lock:
+                empty = len(self._buf) == 0
+            if empty and self._thread is not None and not self._thread.is_alive():
+                return None  # source ended
+            if time.time() > deadline:
+                return None  # no audio arriving (mic dead?)
+            time.sleep(0.01)
+
+    def close(self):
+        self._closed = True
+        if self._proc is not None:
+            try:
+                self._proc.terminate()
+                self._proc.wait(timeout=2)
+            except Exception:
+                self._proc.kill()

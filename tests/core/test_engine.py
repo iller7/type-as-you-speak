@@ -30,7 +30,7 @@ def _fake_session(chunks, timeout_s, monkeypatch, tmp_path):
             return None
         out = chunks[consumed[0]]
         consumed[0] += 1
-        clock[0] += engine.CHUNK_S
+        clock[0] += engine.runtime.CHUNK_S
         return out
 
     reader = SimpleNamespace(
@@ -71,11 +71,11 @@ def _fake_session(chunks, timeout_s, monkeypatch, tmp_path):
         RUNTIME={"model": "fake", "device": "cpu"},
     )
     for name, value in settings.items():
-        monkeypatch.setattr(engine, name, value)
-    monkeypatch.setattr(engine, "notify_done", lambda: None)
-    monkeypatch.setattr(engine, "notify_ready", lambda: None)
+        monkeypatch.setattr(engine.runtime, name, value)
+    monkeypatch.setattr(engine.typing, "notify_done", lambda: None)
+    monkeypatch.setattr(engine.typing, "notify_ready", lambda: None)
     monkeypatch.setattr(
-        engine,
+        engine.typing,
         "make_type",
         lambda: (
             lambda text: typed.append(text) or True,

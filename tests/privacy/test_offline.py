@@ -32,7 +32,9 @@ def test_guard_failure_stops_start_before_helpers_or_microphone(monkeypatch, cap
         raise RuntimeError("network protection unavailable")
 
     monkeypatch.setattr(offline, "enforce", fail)
-    monkeypatch.setattr(cli, "_prepare_env", lambda: pytest.fail("helpers started"))
+    monkeypatch.setattr(
+        cli.system, "_prepare_env", lambda: pytest.fail("helpers started")
+    )
     monkeypatch.setattr(cli._config, "load_config", lambda: {"strict_offline": True})
     assert cli.cmd_start(SimpleNamespace()) == 2
     assert "network protection unavailable" in capsys.readouterr().err
@@ -124,9 +126,9 @@ def test_generated_setup_config_preserves_strict_default():
     "live", [None, {"strict_offline": False, "network_guard": False}]
 )
 def test_status_uses_active_privacy_not_the_saved_checkbox(monkeypatch, live):
-    monkeypatch.setattr(cli, "_is_running", lambda: (True, 123))
-    monkeypatch.setattr(cli, "_read_live_state", lambda pid: live)
-    monkeypatch.setattr(cli, "_cpu_name", lambda: None)
+    monkeypatch.setattr(cli.system, "_is_running", lambda: (True, 123))
+    monkeypatch.setattr(cli.status, "_read_live_state", lambda pid: live)
+    monkeypatch.setattr(cli.status, "_cpu_name", lambda: None)
     monkeypatch.setattr(
         cli._config,
         "load_config",
@@ -209,16 +211,20 @@ def test_uncached_strict_model_does_not_open_the_microphone(monkeypatch, capsys)
 
     monkeypatch.setattr(offline, "enforce", lambda: None)
     monkeypatch.setattr(offline, "active", lambda: True)
-    monkeypatch.setattr(engine, "CFG", {**engine.CFG, "strict_offline": True})
-    monkeypatch.setattr(engine, "RUNTIME", {})
+    monkeypatch.setattr(
+        engine.runtime, "CFG", {**engine.runtime.CFG, "strict_offline": True}
+    )
+    monkeypatch.setattr(engine.runtime, "RUNTIME", {})
     monkeypatch.setattr(engine.signal, "signal", lambda *args: None)
-    monkeypatch.setattr(engine, "_preload_nvidia", lambda: None)
+    monkeypatch.setattr(engine.models, "_preload_nvidia", lambda: None)
 
     def missing():
         raise RuntimeError("Use tays download before strict offline dictation")
 
-    monkeypatch.setattr(engine, "build_model", missing)
-    monkeypatch.setattr(engine, "AudioReader", lambda: pytest.fail("microphone opened"))
+    monkeypatch.setattr(engine.models, "build_model", missing)
+    monkeypatch.setattr(
+        engine.audio, "AudioReader", lambda: pytest.fail("microphone opened")
+    )
     assert engine.main() == 2
     assert "tays download" in capsys.readouterr().err
 
@@ -229,15 +235,15 @@ def test_successful_start_enforces_policy_before_session_helpers(monkeypatch):
     events = []
     monkeypatch.setattr(cli._config, "load_config", lambda: {"strict_offline": True})
     monkeypatch.setattr(offline, "enforce", lambda: events.append("guard"))
-    monkeypatch.setattr(cli, "_prepare_env", lambda: events.append("helpers"))
+    monkeypatch.setattr(cli.system, "_prepare_env", lambda: events.append("helpers"))
     monkeypatch.setattr(
-        cli, "_acquire_lock", lambda filename, pid=None: cli._NullLock()
+        cli.lifecycle, "_acquire_lock", lambda filename, pid=None: cli._NullLock()
     )
-    monkeypatch.setattr(cli, "_remove_pid", lambda: None)
-    monkeypatch.setattr(cli, "_log_line", lambda *args: None)
-    monkeypatch.setattr(cli, "_duck_restore_stale", lambda: None)
-    monkeypatch.setattr(cli, "_duck_on", lambda pid: None)
-    monkeypatch.setattr(cli, "_duck_off", lambda: None)
+    monkeypatch.setattr(cli.system, "_remove_pid", lambda: None)
+    monkeypatch.setattr(cli.system, "_log_line", lambda *args: None)
+    monkeypatch.setattr(cli.system, "_duck_restore_stale", lambda: None)
+    monkeypatch.setattr(cli.system, "_duck_on", lambda pid: None)
+    monkeypatch.setattr(cli.system, "_duck_off", lambda: None)
     monkeypatch.setattr(engine, "main", lambda: events.append("engine") or 0)
     assert cli.cmd_start(SimpleNamespace()) == 0
     assert events == ["guard", "helpers", "engine"]
