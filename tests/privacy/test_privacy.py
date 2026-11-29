@@ -24,9 +24,6 @@ def test_dry_run_does_not_log_dictation(monkeypatch, capsys):
 
 def test_session_diagnostics_do_not_include_transcripts(monkeypatch, capsys):
     # Privacy contract: the live log is diagnostics — char counts, not text.
-    # The one exception is the explicit investigation switch (issue #118),
-    # pinned in test_decoded_text_logging_is_explicit below.
-    monkeypatch.setattr(engine, "LOG_DECODED_TEXT", False)
     secret = "confidential customer account"
     word = SimpleNamespace(word=secret, start=0.0, end=0.8)
     segment = SimpleNamespace(text=secret, start=0.0, end=0.8, words=[word])
@@ -63,52 +60,6 @@ def test_session_diagnostics_do_not_include_transcripts(monkeypatch, capsys):
     output = capsys.readouterr().err
     assert secret not in output
     assert "chars" in output
-
-
-def test_decoded_text_logging_is_explicit(monkeypatch, capsys):
-    # Issue #118 (stray-word investigation): the user has consciously opted
-    # in to the decoded text appearing in the LOCAL log (state dir 0700,
-    # live.log 0600) so the injecting path can be identified per decode. It
-    # is tagged by source ("[decode:main]" vs "[decode:tail-recovery]"), and
-    # log_decoded_text = false restores the contract pinned in the test
-    # above.
-    monkeypatch.setattr(engine, "LOG_DECODED_TEXT", True)
-    secret = "confidential customer account"
-    word = SimpleNamespace(word=secret, start=0.0, end=0.8)
-    segment = SimpleNamespace(text=secret, start=0.0, end=0.8, words=[word])
-    model = SimpleNamespace(transcribe=lambda *a, **kw: ([segment], None))
-    chunks = iter([np.ones(16000, dtype=np.float32), None])
-    reader = SimpleNamespace(
-        read_chunk=lambda **kw: next(chunks),
-        close=lambda: None,
-        _src=None,
-        _buf=b"",
-        _thread=SimpleNamespace(is_alive=lambda: False),
-    )
-    typed = []
-    monkeypatch.setattr(engine, "_preload_nvidia", lambda: None)
-    monkeypatch.setattr(engine, "build_model", lambda: model)
-    monkeypatch.setattr(
-        engine, "get_vad", lambda: lambda a: np.ones((len(a) + 511) // 512)
-    )
-    monkeypatch.setattr(engine, "_write_live_state", lambda: None)
-    monkeypatch.setattr(
-        engine,
-        "make_type",
-        lambda: (
-            lambda text: typed.append(text) or True,
-            lambda: None,
-            lambda bs, text: typed.append(text) or True,
-        ),
-    )
-    monkeypatch.setattr(engine, "notify_done", lambda: None)
-    monkeypatch.setattr(engine, "notify_ready", lambda: None)
-    monkeypatch.setattr(engine, "_stop", {"flag": False})
-    assert engine.run_session(reader, engine.time.time()) == 0
-    assert secret in " ".join(typed)
-    output = capsys.readouterr().err
-    assert secret in output
-    assert "[decode:main]" in output
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX file permissions")
