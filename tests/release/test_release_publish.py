@@ -36,7 +36,7 @@ elif cmd == 'upload' and os.environ.get('TAYS_UPLOAD_FAIL') == '1':
 
 
 def run_publisher(tmp_path, env_overrides):
-    script = Path(__file__).resolve().parents[1] / "scripts/publish-release.sh"
+    script = Path(__file__).resolve().parents[2] / "scripts/publish-release.sh"
     fake = tmp_path / "gh"
     fake.write_text(FAKE_GH)
     fake.chmod(0o755)
@@ -191,7 +191,7 @@ def test_empty_inventory_fails_before_contacting_github(tmp_path):
     fake.chmod(0o755)
     assets = tmp_path / "assets"
     assets.mkdir()
-    script = Path(__file__).resolve().parents[1] / "scripts/publish-release.sh"
+    script = Path(__file__).resolve().parents[2] / "scripts/publish-release.sh"
     result = subprocess.run(
         ["bash", str(script), "v9.9.9", str(assets)],
         env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},

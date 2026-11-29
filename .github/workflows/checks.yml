@@ -27,7 +27,7 @@ jobs:
           version: "0.13.9"
           enable-cache: false
       - run: uv sync --locked
-      - run: uv run --locked pytest tests/test_ci_policy.py
+      - run: uv run --locked pytest tests/ci/test_ci_policy.py
       - run: uv run --locked ruff check src scripts tests
       - run: uv run --locked ruff format --check scripts/*.py tests
       - run: uv run --locked python scripts/check-release.py
@@ -98,7 +98,7 @@ jobs:
         env:
           TAYS_TEST_MODEL_DIR: ${{ runner.temp }}/tays-recognition-model
           HF_HUB_OFFLINE: "1"
-        run: uv run --locked pytest -m recognition tests/test_recognition.py -q -s
+        run: uv run --locked pytest -m recognition tests/recognition/test_recognition.py -q -s
       - name: Reject native network activity during strict inference
         if: runner.os == 'Linux' && matrix.python == '3.14'
         env:

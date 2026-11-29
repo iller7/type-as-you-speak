@@ -37,7 +37,7 @@ COPY --from=smoke /opt/type-as-you-speak/pydeps /installed-pydeps
 COPY --from=smoke /native-onnx-version /native-onnx-version
 RUN PYTHONPATH=/installed-pydeps python -c 'from pathlib import Path; import onnxruntime; assert onnxruntime.__version__ == Path("/native-onnx-version").read_text()'
 RUN python scripts/prepare-test-model.py --output /tmp/recognition-model && \
-    HF_HUB_OFFLINE=1 python -m pytest -m recognition tests/test_recognition.py -q -s \
+    HF_HUB_OFFLINE=1 python -m pytest -m recognition tests/recognition/test_recognition.py -q -s \
       -o pythonpath=/installed-pydeps --recognition-installed-path /installed-pydeps --recognition-model /tmp/recognition-model && \
     rm -rf /tmp/recognition-model
 RUN mkdir /out && SBOM="/out/fedora$(rpm -E %fedora)-dependencies.cdx.json" && \

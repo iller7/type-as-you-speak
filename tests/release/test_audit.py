@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "audit.py"
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "audit.py"
 
 
 def load_audit():

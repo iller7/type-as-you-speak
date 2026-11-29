@@ -121,7 +121,7 @@ def probe(model):
                 str(Path(directory) / "pytest"),
                 "-m",
                 "recognition",
-                str(ROOT / "tests/test_recognition.py"),
+                str(ROOT / "tests/recognition/test_recognition.py"),
                 "--recognition-model",
                 str(model),
             ]
