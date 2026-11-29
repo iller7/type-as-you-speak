@@ -660,12 +660,17 @@ class SettingsWindow(QMainWindow):
         else:
             cuda_tip = TIPS["device"]
             rocm_tip = TIPS["device_rocm"]
+        # The detected card name goes in the tooltip, not the button label:
+        # "GPU — CUDA (NVIDIA GeForce RTX 5090)" as a label stretched the
+        # whole settings window ~150 px wider per detected card.
+        if nv:
+            cuda_tip = cuda_tip + self.tr(" Detected: {g}.").format(g=nv)
+        if amd:
+            rocm_tip = rocm_tip + self.tr(" Detected: {g}.").format(g=amd)
         options: list[tuple[str, str, str, bool]] = [
             ("auto", self.tr("Auto"), TIPS["device"], True),
-            ("cuda", (f"GPU — CUDA ({nv})" if nv else self.tr("GPU — CUDA (NVIDIA)")),
-             cuda_tip, cuda_ok),
-            ("rocm", (f"GPU — ROCm ({amd})" if amd else self.tr("GPU — ROCm (AMD)")),
-             rocm_tip, rocm_ok),
+            ("cuda", self.tr("GPU — CUDA (NVIDIA)"), cuda_tip, cuda_ok),
+            ("rocm", self.tr("GPU — ROCm (AMD)"), rocm_tip, rocm_ok),
             ("cpu", self.tr("CPU"), TIPS["device"], True),
         ]
         dev_row = QHBoxLayout()
