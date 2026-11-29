@@ -101,6 +101,11 @@ no_repeat_ngram_size = 2
 # segments). true = older Whisper behaviour.
 condition_on_previous_text = false
 
+# Diagnostics (stray-word investigation, issue #118): log the actual decoded
+# text of every decode — tagged main vs tail-recovery — to the live log.
+# Set to false to silence; no code change needed.
+log_decoded_text = true
+
 # Bias the decoder toward words it otherwise mishears — proper nouns, jargon,
 # names ("Nvidia" -> "and video", "Jensen Huang" -> "Jensen Wan"). Plain
 # string, separate entries with commas. Leave empty to disable.
