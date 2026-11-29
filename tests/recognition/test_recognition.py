@@ -123,8 +123,10 @@ def recognized(recognition_model, monkeypatch, tmp_path, pytestconfig):
         _stop={"flag": False},
         RUNTIME={"model": "tiny.en", "device": device},
     )
+    # Patch the owner module: the session (session.py) reads these knobs via
+    # `runtime.<name>`, so the facade binding (engine.<name>) would not reach it.
     for name, value in settings.items():
-        monkeypatch.setattr(engine, name, value)
+        monkeypatch.setattr(engine.runtime, name, value)
     monkeypatch.setattr(
         engine.runtime,
         "WHISPER_HALLUCINATION_TAILS",
