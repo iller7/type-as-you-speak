@@ -30,7 +30,7 @@ Bind `tays toggle` to a spare key. Press it to start dictation and press it agai
 
 Linux is the current target. Fedora 45 has a native-RPM Python 3.15 profile; ordinary PyPI-only installs use Python 3.11–3.14. Native-package CI and real-desktop verification have different scopes; see the [distribution guide](packaging/README.md). Flatpak is experimental, and macOS/Windows desktop ports remain open.
 
-[GitHub Issues](https://github.com/iller7/type-as-you-speak/issues) owns tasks and status; [TODO.md](TODO.md) is the concise roadmap. [GitHub Releases](https://github.com/iller7/type-as-you-speak/releases) contains downloads and the automatic changelog.
+[GitHub Issues](https://github.com/iller7/type-as-you-speak/issues) owns tasks and status. [GitHub Releases](https://github.com/iller7/type-as-you-speak/releases) contains downloads and the automatic changelog.
 
 ## Contributing
 

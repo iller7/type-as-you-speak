@@ -1,6 +1,6 @@
 # Project guidance
 
-Read `TODO.md` before substantial work. It is a concise roadmap to GitHub Issues, the source of truth for tasks and status. Use `CONTRIBUTING.md` for verification and `.agents/guides/python-desktop.md` when working on Python, Qt, audio or Linux integration.
+GitHub Issues is the source of truth for tasks, priorities and status. Use `CONTRIBUTING.md` for verification and `.agents/guides/python-desktop.md` when working on Python, Qt, audio or Linux integration.
 
 ## Working principles
 
@@ -9,7 +9,7 @@ Read `TODO.md` before substantial work. It is a concise roadmap to GitHub Issues
 - Python is the current implementation, not a permanent decision. Keep the Python/Rust/hybrid and desktop-shell decisions in GitHub Issues open until measured evidence and the maintainer's preference settle them.
 - Use the main checkout and short-lived branches. Never create, enter or use Git worktrees. Preserve unrelated changes.
 - Never publish internal project strategy, monetisation discussions or agent planning documents. Keep `docs/project-direction.md` private and ignored if retained locally.
-- Keep temporary agent plans, specifications, transcripts and execution logs outside the repository. Keep TODO.md as a short, stable roadmap linking to issue queries; do not duplicate live issue status.
+- Keep temporary agent plans, specifications, transcripts and execution logs outside the repository. Do not duplicate live issue status in repository files.
 
 ## Backlog upkeep
 
@@ -17,7 +17,7 @@ Read `TODO.md` before substantial work. It is a concise roadmap to GitHub Issues
 - Use priority:P0 through priority:P3 labels. Use status:in-progress or status:needs-decision where applicable; unlabelled open issues are queued. Remove obsolete status labels when a decision is made, work stops or the task closes.
 - Every PR must reference an issue: use `Refs #123` for partial progress and `Closes #123` only when all acceptance criteria are met. Automated dependency PRs also need a linked tracking issue before merging; create/link one rather than bypassing the convention.
 - Preserve unresolved verification gaps in the issue. Distinguish implementation, CI verification, desktop QA, merging and release publication. A build does not prove microphone, focus, input or GPU compatibility.
-- Keep TODO.md concise and use query links rather than a manually synchronised status table. Completion history is in closed issues, PRs and Git history.
+- Use GitHub issue queries rather than a manually synchronised status table in the repository. Completion history is in closed issues, PRs and Git history.
 
 ## Pull requests and merging
 

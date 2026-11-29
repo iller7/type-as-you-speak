@@ -1,6 +1,6 @@
 # Python desktop development
 
-This guide works with a local model and ordinary CLI tools. Read AGENTS.md and TODO.md first. It describes the current Python app; it does not decide the future language or UI framework.
+This guide works with a local model and ordinary CLI tools. Read AGENTS.md first. It describes the current Python app; it does not decide the future language or UI framework.
 
 ## Start with the relevant boundary
 
