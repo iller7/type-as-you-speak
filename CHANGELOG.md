@@ -2,6 +2,20 @@
 
 All notable changes to **type-as-you-speak** are documented here. New entries are generated automatically by [release-please](https://github.com/googleapis/release-please) from the Conventional Commit titles of merged pull requests; the same entry becomes the GitHub release notes, so the two never drift. The project follows [Semantic Versioning](https://semver.org/). Do not hand-edit entries above the pre-automation history.
 
+## [0.5.7](https://github.com/iller7/type-as-you-speak/compare/v0.5.6...v0.5.7) (2026-11-29)
+
+
+### Bug Fixes
+
+* persist correction lists before the config references them ([#103](https://github.com/iller7/type-as-you-speak/issues/103)) ([1b8cbd6](https://github.com/iller7/type-as-you-speak/commit/1b8cbd64fae428b99849725e8ab34b1131cbc9d1)), closes [#4](https://github.com/iller7/type-as-you-speak/issues/4)
+
+
+### Documentation
+
+* correct the release-as escape-hatch guidance ([#94](https://github.com/iller7/type-as-you-speak/issues/94)) ([3f54581](https://github.com/iller7/type-as-you-speak/commit/3f5458186cfbb9592e669e721442af2b01bec20f))
+* remove the remaining TODO.md references ([#102](https://github.com/iller7/type-as-you-speak/issues/102)) ([f7f6853](https://github.com/iller7/type-as-you-speak/commit/f7f6853fb1574496709d353ac3a386de11b5a320))
+* retire TODO.md; GitHub Issues is the tracker ([#101](https://github.com/iller7/type-as-you-speak/issues/101)) ([b89b684](https://github.com/iller7/type-as-you-speak/commit/b89b68425cedc1126049f6bd2835e6efd37a6993))
+
 ## [0.5.6](https://github.com/iller7/type-as-you-speak/compare/v0.5.5...v0.5.6) (2026-11-28)
 
 
