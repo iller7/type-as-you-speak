@@ -1,0 +1,182 @@
+import json
+import subprocess
+
+import pytest
+
+
+@pytest.fixture
+def settings(monkeypatch, tmp_path):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.delenv("DICTATE_STRICT_OFFLINE", raising=False)
+    from PySide6.QtWidgets import QApplication
+    from type_as_you_speak import gui
+
+    application = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(gui, "_nvidia_gpu", lambda: None)
+    monkeypatch.setattr(gui, "_amd_gpu", lambda: None)
+    monkeypatch.setattr(gui, "_gpu_count", lambda: 0)
+    monkeypatch.setattr(gui, "_model_available", lambda name: False)
+    monkeypatch.setattr(
+        gui.SettingsWindow,
+        "_tays",
+        lambda *args: subprocess.CompletedProcess(
+            [], 0, json.dumps({"running": False})
+        ),
+    )
+    # Record dialogs instead of running a modal event loop (offscreen + no
+    # interaction), so failure paths are testable and assertions can check
+    # which message was shown.
+    dialogs = []
+    record = lambda *args: dialogs.append(args)  # noqa: E731
+    monkeypatch.setattr(gui.QMessageBox, "critical", record)
+    monkeypatch.setattr(gui.QMessageBox, "warning", record)
+    monkeypatch.setattr(gui.QMessageBox, "information", record)
+    window = gui.SettingsWindow()
+    window._dialogs = dialogs
+    yield window
+    window._timer.stop()
+    window.close()
+    assert application is not None
+
+
+def _cfg():
+    from type_as_you_speak import config
+
+    return config.load_config()
+
+
+# ---- A. single source of truth: file target vs inline settings --------------
+
+
+def test_save_with_file_target_writes_file_and_clears_inline(settings, tmp_path):
+    target = tmp_path / "lists" / "hotwords.txt"
+    settings._fields["hotwords_file"].setText(str(target))
+    settings.hw_area.setPlainText("alpha\nbeta")
+    settings.save()
+    assert target.is_file(), "the list file was not created"
+    stored = {
+        line.strip()
+        for line in target.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    }
+    assert stored == {"alpha", "beta"}
+    cfg = _cfg()
+    assert str(cfg.get("hotwords", "")).strip() == "", (
+        "inline copy must be cleared once a file target holds the list"
+    )
+    assert str(cfg.get("hotwords_file", "")).strip() == str(target)
+
+
+def test_save_preserves_list_file_header_comments(settings, tmp_path):
+    target = tmp_path / "hotwords.txt"
+    target.write_text(
+        "# Hotwords for dictation\n# One per line, comma/semicolon free.\n\noldword\n",
+        encoding="utf-8",
+    )
+    settings._fields["hotwords_file"].setText(str(target))
+    settings.hw_area.setPlainText("newword")
+    settings.save()
+    text = target.read_text(encoding="utf-8")
+    assert text.startswith("# Hotwords for dictation"), "header comments were stripped"
+    assert "# One per line, comma/semicolon free." in text
+    assert "newword" in text
+    assert "oldword" not in text, "old content should be replaced by the editor's"
+
+
+def test_switch_file_inline_file_roundtrips_without_dangling_reference(
+    settings, tmp_path
+):
+    target = tmp_path / "hotwords.txt"
+    # 1) save to a file
+    settings._fields["hotwords_file"].setText(str(target))
+    settings.hw_area.setPlainText("word1")
+    settings.save()
+    assert target.is_file()
+    # 2) move the list back into the inline settings
+    settings._fields["hotwords_file"].setText("")
+    settings.hw_area.setPlainText("word1\nword2")
+    settings.save()
+    cfg = _cfg()
+    assert str(cfg.get("hotwords_file", "")).strip() == "", (
+        "the file reference should clear when the list moves inline"
+    )
+    inline = str(cfg.get("hotwords", ""))
+    assert "word1" in inline and "word2" in inline
+    # 3) back to a file — no reference may be left pointing at a missing file
+    settings._fields["hotwords_file"].setText(str(target))
+    settings.hw_area.setPlainText("word2\nword3")
+    settings.save()
+    cfg = _cfg()
+    ref = str(cfg.get("hotwords_file", "")).strip()
+    assert ref == str(target) and target.is_file()
+    assert "word3" in target.read_text(encoding="utf-8")
+
+
+# ---- B. failure paths --------------------------------------------------------
+
+
+def test_unwritable_config_path_leaves_no_partial_config(settings, monkeypatch):
+    from pathlib import Path
+    from type_as_you_speak import config
+
+    cfg_path = config.user_config_path()
+    settings._fields["strict_offline"].setChecked(True)
+    settings.save()
+    before = cfg_path.read_bytes()
+    assert cfg_path.is_file()
+
+    original = Path.write_text
+
+    def deny(path, data, encoding=None, **kwargs):
+        if Path(path) == cfg_path:
+            raise PermissionError(13, "Permission denied", str(path))
+        return original(path, data, encoding=encoding, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", deny)
+    settings._fields["strict_offline"].setChecked(False)
+    settings.save()
+
+    after = cfg_path.read_bytes()
+    assert after == before, "config changed despite the write failing"
+    import tomllib
+
+    tomllib.loads(after.decode("utf-8"))  # still valid TOML
+    assert any("Save failed" in str(a) for a in settings._dialogs)
+
+
+def test_failed_list_file_write_leaves_no_dangling_reference(settings, tmp_path):
+    from type_as_you_speak import config
+
+    # Make the list file's parent a regular file, so it can never be written.
+    blocker = tmp_path / "block"
+    blocker.write_text("i am a file, not a directory", encoding="utf-8")
+    target = blocker / "hotwords.txt"
+
+    settings._fields["hotwords_file"].setText(str(target))
+    settings.hw_area.setPlainText("keepme")
+    settings.save()
+
+    cfg = config.load_config()
+    ref = str(cfg.get("hotwords_file", "")).strip()
+    assert ref != str(target), (
+        "config was left pointing at a corrections file that could not be "
+        "written — the list would be silently lost"
+    )
+    assert any("Save failed" in str(a) for a in settings._dialogs)
+
+
+# ---- B. round-trip guard -----------------------------------------------------
+
+
+def test_save_then_reload_roundtrips(settings, tmp_path):
+    target = tmp_path / "hotwords.txt"
+    settings._fields["hotwords_file"].setText(str(target))
+    settings.hw_area.setPlainText("round")
+    settings._fields["strict_offline"].setChecked(False)
+    settings.save()
+
+    settings.reload()
+    assert settings._fields["strict_offline"].isChecked() is False
+    assert "round" in settings.hw_area.toPlainText()
+    assert str(settings._fields["hotwords_file"].text()).strip() == str(target)
