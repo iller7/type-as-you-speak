@@ -282,6 +282,17 @@ def _restore_duck(st: dict) -> None:
     _clear_duck_state()
 
 
+def _done_bell() -> None:
+    """'Done' bell at the volume-restore moment (#117). Never raises: a bell
+    must never break the stop path."""
+    from . import bell
+    cfg = _config.load_config()
+    if not cfg.get("bell", True):
+        return
+    override = str(cfg.get("bell_done") or "")
+    bell.play(override or bell.bundled("done"), _log_line)
+
+
 def _duck_off() -> None:
     """Restore background audio after a session ends (no-op if nothing ducked)."""
     if _dry():
@@ -294,6 +305,7 @@ def _duck_off() -> None:
         return  # a live session still owns the duck state
     _restore_duck(st)
     _log_line("output volume restored")
+    _done_bell()
 
 
 def _duck_restore_stale() -> None:

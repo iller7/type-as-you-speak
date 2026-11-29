@@ -24,10 +24,12 @@ from pathlib import Path
 # ---- configuration ----------------------------------------------------------
 # All tunables live in config.py (defaults in config/default.toml), overridable by the user config file or DICTATE_* env vars. Loaded once at import so the rest of this file can keep reading plain module globals.
 try:
+    from . import bell
     from . import config as _cfgmod
     from . import privacy as _privacy
     from . import offline as _offline
 except ImportError:      # also allow running the file directly
+    import bell
     import config as _cfgmod
     import privacy as _privacy
     import offline as _offline
@@ -146,6 +148,8 @@ def load_hotwords(inline, path):
             out.append(e)
     return ", ".join(out)
 
+BELL = bool(CFG.get("bell", True))              # audible go/done cue (#117)
+BELL_READY_FILE = str(CFG.get("bell_ready") or bell.bundled("ready"))
 MODEL_NAME = CFG["model_name"]                  # any faster-whisper model
 LANG = CFG["language"]
 TYPE_MS = int(CFG["type_ms"])                   # ydotool ms per key
@@ -685,6 +689,10 @@ def notify_ready():
     from .cli import _notify
 
     _notify("Listening…", "Speak now — it types as you talk; press the key again to stop.")
+    if BELL:
+        # "Go" bell. Plays at the (ducked) session volume by design — the
+        # bundled file is full-scale, so it stays clearly audible (#117).
+        bell.play(BELL_READY_FILE, _log)
 
 
 def notify_done():

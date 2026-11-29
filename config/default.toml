@@ -143,3 +143,14 @@ hallucination_tails_file = ""
 # hard-mute behaviour.
 duck_volume_pct = 5     # duck the default sink to this % (0 = hard mute)
 duck_ramp_ms = 400      # fade time per ramp, ms (smoothness of the dip/restore)
+
+# ---- session bell (audible go/done cue) ---------------------------------------
+# An audible cue at the two moments tays changes the system audio state:
+# a "go" chime when dictation is ready, a "done" chime when the output volume
+# is restored. false = silent (the desktop notifications still appear).
+bell = true
+
+# Custom chime WAVs. "" = the bundled sounds. Point at any WAV to swap
+# the sound — no code change needed.
+bell_ready = ""
+bell_done = ""

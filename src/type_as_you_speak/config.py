@@ -59,6 +59,14 @@ DEFAULTS = {
     # duck_volume_pct = 0 restores the old hard-mute behaviour.
     "duck_volume_pct": 5,
     "duck_ramp_ms": 400,
+    # Session bell: an audible cue at the two moments tays changes the system
+    # audio state — a "go" chime when dictation is ready and a "done" chime
+    # when the output volume is restored. false = silent (the desktop
+    # notifications still appear).
+    "bell": True,
+    # Custom chime WAVs ("": the bundled sounds). "ready" = go, "done" = done.
+    "bell_ready": "",
+    "bell_done": "",
     # Whisper "end-of-speech" hallucinations: when it hits trailing silence it emits a
     # stock closing line (or re-emits your last phrase). These trailing phrases are
     # stripped before typing (see clean_hallucinations in engine.py). Add any you spot.
@@ -107,6 +115,7 @@ _ENV_MAP = {
     "DICTATE_TAILS_FILE": ("hallucination_tails_file", str),
     "DICTATE_DUCK_VOLUME_PCT": ("duck_volume_pct", int),
     "DICTATE_DUCK_RAMP_MS": ("duck_ramp_ms", int),
+    "DICTATE_BELL": ("bell", _env_bool),
 }
 
 

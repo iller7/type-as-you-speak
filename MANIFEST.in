@@ -1,6 +1,7 @@
 include LICENSE NOTICE COMMERCIAL.md README.md CHANGELOG.md CONTRIBUTING.md CODE_OF_CONDUCT.md SUPPORT.md SECURITY.md AGENTS.md pyproject.toml uv.lock
 include install.sh Makefile .python-version .dockerignore .editorconfig .prettierrc.json .prettierignore
 recursive-include src *.py
+recursive-include src *.wav
 recursive-include data *.desktop *.xml *.svg *.png
 recursive-include config *.toml *.txt
 recursive-include applet *.json *.qml *.svg
