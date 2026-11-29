@@ -56,8 +56,8 @@ def test_toggle_caps_the_previous_sessions_log_before_launching(tmp_path, monkey
     log.write_bytes(b"x" * (cli.MAX_LOG_BYTES + 1))
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "runtime"))
     monkeypatch.setattr(cli.time, "sleep", lambda _: None)
-    monkeypatch.setattr(cli, "_notify", lambda *a, **kw: None)
-    monkeypatch.setattr(cli, "_duck_off", lambda *a, **kw: None)
+    monkeypatch.setattr(cli.system, "_notify", lambda *a, **kw: None)
+    monkeypatch.setattr(cli.system, "_duck_off", lambda *a, **kw: None)
     monkeypatch.setattr(cli, "_privacy", SimpleNamespace(python_environment=lambda: {}))
     launched = []
 

@@ -22,7 +22,7 @@ def _install_fake_gui(monkeypatch, calls: list) -> None:
 
 @pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
 def test_second_acquire_is_denied_while_held(tmp_path, monkeypatch):
-    monkeypatch.setattr(cli, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
     holder = cli._acquire_lock("live.pid", 1111)
     try:
         assert holder is not None
@@ -35,7 +35,7 @@ def test_second_acquire_is_denied_while_held(tmp_path, monkeypatch):
 
 @pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
 def test_lock_is_released_when_the_holder_closes(tmp_path, monkeypatch):
-    monkeypatch.setattr(cli, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
     holder = cli._acquire_lock("live.pid", 1111)
     assert cli._acquire_lock("live.pid", 2222) is None
     cli._release_lock(holder)  # what the kernel does when the process dies
@@ -46,13 +46,13 @@ def test_lock_is_released_when_the_holder_closes(tmp_path, monkeypatch):
 
 @pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
 def test_cmd_start_refuses_a_live_holder(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(cli, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
     holder = cli._acquire_lock("live.pid", 12345)
     try:
         monkeypatch.setattr(
             cli._config, "load_config", lambda: {"strict_offline": False}
         )
-        monkeypatch.setattr(cli, "_prepare_env", lambda: None)
+        monkeypatch.setattr(cli.system, "_prepare_env", lambda: None)
         assert cli.cmd_start(SimpleNamespace()) == 0
     finally:
         cli._release_lock(holder)
@@ -64,13 +64,13 @@ def test_cmd_start_refuses_a_live_holder(tmp_path, monkeypatch, capsys):
 
 @pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
 def test_cmd_gui_refuses_without_calling_gui_main(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(cli, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
     holder = cli._acquire_lock("gui.pid", 999)
     try:
         calls = []
         _install_fake_gui(monkeypatch, calls)
         monkeypatch.setattr(
-            cli, "_notify", lambda summary, body: calls.append("notify")
+            cli.system, "_notify", lambda summary, body: calls.append("notify")
         )
         assert cli.cmd_gui(SimpleNamespace()) == 0
     finally:
@@ -81,7 +81,7 @@ def test_cmd_gui_refuses_without_calling_gui_main(tmp_path, monkeypatch, capsys)
 
 @pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
 def test_cmd_gui_holds_the_lock_for_gui_mains_lifetime(tmp_path, monkeypatch):
-    monkeypatch.setattr(cli, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
     observed = {}
 
     def fake_main():

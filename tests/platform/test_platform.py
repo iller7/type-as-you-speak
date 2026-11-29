@@ -19,7 +19,7 @@ POSIX_ONLY = pytest.mark.skipif(
 @pytest.fixture
 def no_daemon(monkeypatch):
     """_prepare_env must not spawn a real ydotoold in tests."""
-    monkeypatch.setattr(cli, "_ensure_ydotool_daemon", lambda: None)
+    monkeypatch.setattr(cli.system, "_ensure_ydotool_daemon", lambda: None)
 
 
 @pytest.fixture
@@ -131,7 +131,7 @@ def test_toggle_command_never_returns_retired_wrappers(monkeypatch, tmp_path):
 @pytest.mark.parametrize("platform", ["darwin", "win32"])
 def test_linux_commands_fail_clearly_on_other_platforms(monkeypatch, capsys, platform):
     monkeypatch.setattr(
-        cli,
+        cli.system,
         "_prepare_env",
         lambda: pytest.fail("Unsupported platforms must not prepare a Linux session"),
     )
