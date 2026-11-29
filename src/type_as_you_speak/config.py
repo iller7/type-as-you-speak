@@ -40,6 +40,10 @@ DEFAULTS = {
     # ("Cl- Cl- Cl-") and re-emitted phrases. These two suppress that at the source.
     "no_repeat_ngram_size": 2,      # 0 = off; block repeated N-grams (kills the repetition loops)
     "condition_on_previous_text": False,  # don't let whisper re-emit earlier segments in a call
+    # Diagnostics: log the actual decoded text of every decode, tagged by
+    # source (main decode vs tail-recovery), to the live log. Aid for the
+    # stray-word investigation (#118); set false to silence (no code change).
+    "log_decoded_text": True,
     # Bias the decoder toward words it otherwise mishears (proper nouns, jargon,
     # names). Plain string, separate entries with commas; "" = off.
     "hotwords": "",
@@ -95,6 +99,7 @@ _ENV_MAP = {
     "DICTATE_SILENCE_TIMEOUT_S": ("silence_timeout_s", float),
     "DICTATE_NO_REPEAT_NGRAM_SIZE": ("no_repeat_ngram_size", int),
     "DICTATE_CONDITION_ON_PREVIOUS_TEXT": ("condition_on_previous_text", _env_bool),
+    "DICTATE_LOG_DECODED_TEXT": ("log_decoded_text", _env_bool),
     "DICTATE_HOTWORDS": ("hotwords", str),
     "DICTATE_HOTWORDS_FILE": ("hotwords_file", str),
     "DICTATE_TAILS_FILE": ("hallucination_tails_file", str),

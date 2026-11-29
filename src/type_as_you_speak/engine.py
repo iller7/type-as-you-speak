@@ -162,6 +162,7 @@ MAX_SESSION_S = float(CFG["max_session_s"])     # safety cap only (10 min)
 PREBUF_CAP_S = float(CFG["prebuf_cap_s"])
 NO_REPEAT_NGRAM_SIZE = int(CFG["no_repeat_ngram_size"])
 CONDITION_ON_PREVIOUS_TEXT = bool(CFG["condition_on_previous_text"])
+LOG_DECODED_TEXT = bool(CFG.get("log_decoded_text", True))  # #118 diagnostics
 HOTWORDS = load_hotwords(str(CFG["hotwords"]).strip(),
                          str(CFG.get("hotwords_file", "")).strip())
 HOTWORD_ENTRIES = [e.strip() for e in HOTWORDS.split(",") if e.strip()]
@@ -738,14 +739,17 @@ def run_session(reader, t0, prepared=None):
             _write_live_state()
             _log(f"{reason} — cpu small.en for the rest of this session")
 
-    def transcribe(audio, prompt):
+    def transcribe(audio, prompt, source="main"):
         """GPU model first; if it OOMs mid-session (or was engaged as the
         fallback after unstable decodes), use the CPU model instead. Word
         timestamps let us commit at word granularity (only words older than
         the commit lag are finalised). no_repeat_ngram_size +
         condition_on_previous_text keep the decode from looping/re-emitting
         under GPU contention (config `no_repeat_ngram_size`,
-        `condition_on_previous_text`)."""
+        `condition_on_previous_text`).
+        `source` tags the decode in the live log ("main" vs "tail-recovery")
+        so each decoded text can be attributed to the path that produced it
+        (stray-word investigation, issue #118)."""
         kwargs = dict(language=LANG, vad_filter=False, word_timestamps=True,
                       no_repeat_ngram_size=NO_REPEAT_NGRAM_SIZE,
                       condition_on_previous_text=CONDITION_ON_PREVIOUS_TEXT)
@@ -753,15 +757,28 @@ def run_session(reader, t0, prepared=None):
             kwargs["hotwords"] = HOTWORDS
         if prompt:
             kwargs["initial_prompt"] = prompt
-        if _cpu_fallback[0] is not None:
-            return _cpu_fallback[0].transcribe(audio, **kwargs)
-        try:
-            segments, info = model.transcribe(audio, **kwargs)
+
+        def _decode(m):
+            segments, info = m.transcribe(audio, **kwargs)
             # Inference runs when the segment generator is consumed.
-            return list(segments), info
+            segs = list(segments)
+            if LOG_DECODED_TEXT:
+                # The actual decoded text, raw — before echo-strip and
+                # hallucination cleaning — so the log shows exactly what
+                # Whisper produced, per path.
+                text = " ".join(s.text.strip() for s in segs)
+                _log(f"[decode:{source}] {text!r} "
+                     f"(dur={len(audio) / SR:.2f}s, "
+                     f"prompt={'yes' if prompt else 'no'})")
+            return segs, info
+
+        if _cpu_fallback[0] is not None:
+            return _decode(_cpu_fallback[0])
+        try:
+            return _decode(model)
         except Exception:
             engage_cpu_fallback("GPU transcribe failed")
-            return _cpu_fallback[0].transcribe(audio, **kwargs)
+            return _decode(_cpu_fallback[0])
 
     def speech_prob(chunk):
         arr = chunk
@@ -916,12 +933,19 @@ def run_session(reader, t0, prepared=None):
         # in the log). A silent tail is VAD-certified, so it is consumed.
         if commit_lag == 0.0 and dur - covered > 0.7:
             tail = segment[max(0, int(covered * SR)):]
-            if speech_fraction(vad, tail) >= TAIL_SPEECH_FRACTION:
+            # Log the measured speech fraction either way: it is the
+            # near-silence evidence for the stray-word investigation (#118)
+            # — a fraction just over the 0.10 gate means we re-decoded a
+            # mostly-silent tail.
+            fraction = speech_fraction(vad, tail)
+            if fraction >= TAIL_SPEECH_FRACTION:
                 base = norm(committed + " " + stable_text)
                 tail_prompt = " ".join(base.split()[-PROMPT_TAIL_WORDS:])
-                _log(f"tail recovery: {dur - covered:.2f}s untranscribed")
+                _log(f"tail recovery: {dur - covered:.2f}s untranscribed "
+                     f"(speech {fraction:.2f})")
                 try:
-                    segs2 = list(transcribe(tail, tail_prompt)[0])
+                    segs2 = list(transcribe(tail, tail_prompt,
+                                            source="tail-recovery")[0])
                 except Exception as e:
                     segs2 = []
                     _log(f"tail transcribe error: {type(e).__name__}")
@@ -933,10 +957,13 @@ def run_session(reader, t0, prepared=None):
                     stable_text = norm((stable_text + " " + t2).strip())
                     covered = dur
                     _log(f"tail recovered: {len(t2)} chars")
+                    if LOG_DECODED_TEXT:
+                        _log(f"tail recovered text: {t2!r}")
             else:
                 skipped = dur - covered
                 covered = dur
-                _log(f"tail silent ({skipped:.2f}s, VAD) — not re-decoded")
+                _log(f"tail silent ({skipped:.2f}s, VAD {fraction:.2f}) — "
+                     f"not re-decoded")
 
         # Strip Whisper end-of-speech hallucinations before typing (a stock
         # closing line and/or a trailing "X X" repeat). If the region turned
