@@ -1856,7 +1856,7 @@ wheels = [
 
 [[package]]
 name = "type-as-you-speak"
-version = "0.5.7"  # x-release-please-version
+version = "0.6.0"  # x-release-please-version
 source = { editable = "." }
 dependencies = [
     { name = "faster-whisper" },

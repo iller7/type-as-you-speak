@@ -2,6 +2,27 @@
 
 All notable changes to **type-as-you-speak** are documented here. New entries are generated automatically by [release-please](https://github.com/googleapis/release-please) from the Conventional Commit titles of merged pull requests; the same entry becomes the GitHub release notes, so the two never drift. The project follows [Semantic Versioning](https://semver.org/). Do not hand-edit entries above the pre-automation history.
 
+## [0.6.0](https://github.com/iller7/type-as-you-speak/compare/v0.5.7...v0.6.0) (2026-11-29)
+
+
+### Features
+
+* auto-stop the session after a silence timeout (default 20s) ([#108](https://github.com/iller7/type-as-you-speak/issues/108)) ([f9f6562](https://github.com/iller7/type-as-you-speak/commit/f9f6562e6f7cc656fea29ee02d7d4a6c894baf4f))
+* log decoded text per decode path for the stray-word investigation ([#118](https://github.com/iller7/type-as-you-speak/issues/118)) ([#119](https://github.com/iller7/type-as-you-speak/issues/119)) ([8a49d5e](https://github.com/iller7/type-as-you-speak/commit/8a49d5ea60e39e9b006cea31da76042043ee3d46))
+* provisional live dictation text — show and correct while speaking ([#114](https://github.com/iller7/type-as-you-speak/issues/114)) ([bc6fa2c](https://github.com/iller7/type-as-you-speak/commit/bc6fa2c43b1a71ec592474501638bbd6daccacf4))
+
+
+### Bug Fixes
+
+* enforce single-instance for sessions and the settings window ([#121](https://github.com/iller7/type-as-you-speak/issues/121)) ([9048130](https://github.com/iller7/type-as-you-speak/commit/9048130485b0bff581b9b62f40949211eeb637fb))
+* keep the sentence onset in a pre-roll ring instead of discarding it ([#116](https://github.com/iller7/type-as-you-speak/issues/116)) ([#123](https://github.com/iller7/type-as-you-speak/issues/123)) ([e34ce45](https://github.com/iller7/type-as-you-speak/commit/e34ce45bb4a24104c40ad70d8ced674faa9ad9a4))
+* stop the detected GPU name from stretching the settings window ([#112](https://github.com/iller7/type-as-you-speak/issues/112)) ([7e6162d](https://github.com/iller7/type-as-you-speak/commit/7e6162d6918e1aae2499ba51149baefaba7387a1)), closes [#111](https://github.com/iller7/type-as-you-speak/issues/111)
+
+
+### Documentation
+
+* warn that a strong hotword bias can insert the word at sentence ends ([#125](https://github.com/iller7/type-as-you-speak/issues/125)) ([1625c80](https://github.com/iller7/type-as-you-speak/commit/1625c80c73cb8d99e86ffebcfd55e4510648e26b))
+
 ## [0.5.7](https://github.com/iller7/type-as-you-speak/compare/v0.5.6...v0.5.7) (2026-11-29)
 
 
