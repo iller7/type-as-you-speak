@@ -95,7 +95,11 @@ def test_decoded_text_logging_is_explicit(monkeypatch, capsys):
     monkeypatch.setattr(
         engine,
         "make_type",
-        lambda: (lambda text: typed.append(text) or True, lambda: None),
+        lambda: (
+            lambda text: typed.append(text) or True,
+            lambda: None,
+            lambda bs, text: typed.append(text) or True,
+        ),
     )
     monkeypatch.setattr(engine, "notify_done", lambda: None)
     monkeypatch.setattr(engine, "notify_ready", lambda: None)
