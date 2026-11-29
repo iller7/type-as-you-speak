@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  actions: read  # ceiling for the reusable workflows we call (docker layer cache)
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}

@@ -5,7 +5,7 @@ on:
 
 permissions:
   contents: read
-  actions: write  # docker layer cache (type=gha)
+  actions: read  # docker layer cache (type=gha); cache saves are governed by the cache token
 
 jobs:
   # One job per family: the distros share a single checkout and docker daemon
