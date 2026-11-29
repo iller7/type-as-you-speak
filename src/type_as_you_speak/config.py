@@ -26,6 +26,7 @@ DEFAULTS = {
     # streaming (Mac-like) behaviour
     "chunk_s": 0.3,                 # audio chunk size (loop pacing)
     "vad_threshold": 0.5,           # mean Silero probability that counts as speech
+    "preroll_s": 2.0,              # pre-speech audio retained so a soft sentence onset isn't clipped
     "transcribe_every_s": 0.9,      # re-transcribe the pending audio this often while talking
     "commit_lag_s": 1.2,            # hold this much recent audio uncommitted (words finalise with context)
     "silence_commit_s": 1.0,        # after this much silence, commit the remaining tail
