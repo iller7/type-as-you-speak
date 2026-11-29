@@ -104,6 +104,9 @@ condition_on_previous_text = false
 # Bias the decoder toward words it otherwise mishears — proper nouns, jargon,
 # names ("Nvidia" -> "and video", "Jensen Huang" -> "Jensen Wan"). Plain
 # string, separate entries with commas. Leave empty to disable.
+# Warning: a strong bias can also make the decoder INSERT the word where you
+# never said it (notably at sentence ends / trailing silence) — if a hotword
+# appears out of nowhere, remove it from the list rather than adding more.
 hotwords = ""
 
 # Optional: a text file of hotwords (one per line, '#' comments and blank
