@@ -154,6 +154,7 @@ VAD_THRESHOLD = float(CFG["vad_threshold"])     # mean Silero prob that is speec
 TRANSCRIBE_EVERY_S = float(CFG["transcribe_every_s"])  # re-transcribe cadence
 COMMIT_LAG_S = float(CFG["commit_lag_s"])       # words finalise with sentence context
 SILENCE_COMMIT_S = float(CFG["silence_commit_s"])
+SILENCE_TIMEOUT_S = float(CFG["silence_timeout_s"])  # 0 = off (stay open until the key)
 MIN_PENDING_S = float(CFG["min_pending_s"])
 MAX_PENDING_S = float(CFG["max_pending_s"])
 PROMPT_TAIL_WORDS = int(CFG["prompt_tail_words"])
@@ -1000,17 +1001,25 @@ def run_session(reader, t0, prepared=None):
         if speech_prob(chunk) >= VAD_THRESHOLD:
             last_speech = now
 
+        # Auto-stop on sustained silence (silence_timeout_s, 0 = off). Measured
+        # from the last speech chunk, or from session start if there was none —
+        # a pressed-and-forgotten session ends too. Breaking here takes the
+        # same teardown as a key-press stop: final commit below, then the
+        # parent restores the ducked volume and clears state.
+        since_speech = last_speech if last_speech is not None else session_start
+        if SILENCE_TIMEOUT_S > 0 and now - since_speech >= SILENCE_TIMEOUT_S:
+            _log(f"auto-stop: {now - since_speech:.0f}s of silence")
+            break
+
         if last_speech is None:
             # No word yet — discard the pre-roll so we don't buffer minutes of
-            # silence; the session simply keeps listening (no auto-end).
+            # silence.
             pending, pending_dur = [], 0.0
             continue
 
         pending.append(chunk)
         pending_dur += CHUNK_S
 
-        # No auto-stop on silence: stay open (output muted) until the
-        # dictation key is pressed again (SIGTERM) or MAX_SESSION_S is hit.
         silent_for = now - last_speech
         # One transcription round per TRANSCRIBE_EVERY_S wall time (GPU is
         # busy; this also avoids hammering when a round couldn't commit).

@@ -29,6 +29,7 @@ DEFAULTS = {
     "transcribe_every_s": 0.9,      # re-transcribe the pending audio this often while talking
     "commit_lag_s": 1.2,            # hold this much recent audio uncommitted (words finalise with context)
     "silence_commit_s": 1.0,        # after this much silence, commit the remaining tail
+    "silence_timeout_s": 20.0,      # auto-end the session after this much silence (0 = off)
     "min_pending_s": 0.7,           # don't transcribe less than this of pending audio
     "max_pending_s": 8.0,           # safety cap: force progress if pending keeps growing
     "prompt_tail_words": 12,        # committed words used as context for the next chunk
@@ -91,6 +92,7 @@ _ENV_MAP = {
     "DICTATE_CPU_THREADS": ("cpu_threads", int),
     "DICTATE_COMMIT_LAG_S": ("commit_lag_s", float),
     "DICTATE_TRANSCRIBE_EVERY_S": ("transcribe_every_s", float),
+    "DICTATE_SILENCE_TIMEOUT_S": ("silence_timeout_s", float),
     "DICTATE_NO_REPEAT_NGRAM_SIZE": ("no_repeat_ngram_size", int),
     "DICTATE_CONDITION_ON_PREVIOUS_TEXT": ("condition_on_previous_text", _env_bool),
     "DICTATE_HOTWORDS": ("hotwords", str),

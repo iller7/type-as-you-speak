@@ -51,6 +51,27 @@ def test_invalid_environment_override_preserves_a_valid_file_value(
     assert config.load_config()["cpu_threads"] == 4
 
 
+def test_silence_timeout_default_environment_and_zero(tmp_path, monkeypatch):
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert config.load_config()["silence_timeout_s"] == 20.0
+    monkeypatch.setenv("DICTATE_SILENCE_TIMEOUT_S", "45")
+    assert config.load_config()["silence_timeout_s"] == 45.0
+    # 0 is a meaningful value (off), not an invalid one.
+    monkeypatch.setenv("DICTATE_SILENCE_TIMEOUT_S", "0")
+    assert config.load_config()["silence_timeout_s"] == 0.0
+
+
+def test_invalid_silence_timeout_keeps_default(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("DICTATE_SILENCE_TIMEOUT_S", "never")
+    assert (
+        config.load_config()["silence_timeout_s"]
+        == config.DEFAULTS["silence_timeout_s"]
+    )
+
+
 def test_malformed_toml_does_not_prevent_environment_recovery(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     path = config.user_config_path()
