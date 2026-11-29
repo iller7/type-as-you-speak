@@ -25,34 +25,38 @@ def segment(text="Hello world.", end=0.8):
 @pytest.fixture
 def session(monkeypatch, tmp_path):
     clock = SimpleNamespace(now=1000.0)
-    monkeypatch.setattr(engine, "time", SimpleNamespace(time=lambda: clock.now))
-    monkeypatch.setattr(engine, "CHUNK_S", 1.0)
-    monkeypatch.setattr(engine, "TRANSCRIBE_EVERY_S", 100000.0)
-    monkeypatch.setattr(engine, "MIN_PENDING_S", 0.7)
-    monkeypatch.setattr(engine, "MAX_PENDING_S", 8.0)
-    monkeypatch.setattr(engine, "MAX_SESSION_S", 600.0)
-    monkeypatch.setattr(engine, "VAD_THRESHOLD", 0.5)
-    monkeypatch.setattr(engine, "LANG", "en")
-    monkeypatch.setattr(engine, "HOTWORDS", "")
-    monkeypatch.setattr(engine, "HOTWORD_ENTRIES", [])
-    monkeypatch.setattr(engine, "_stop", {"flag": False})
-    monkeypatch.setattr(engine, "RUNTIME", {"model": "base.en", "device": "cuda"})
-    monkeypatch.setattr(engine, "_preload_nvidia", lambda: None)
+    monkeypatch.setattr(engine.session, "time", SimpleNamespace(time=lambda: clock.now))
+    monkeypatch.setattr(engine.runtime, "CHUNK_S", 1.0)
+    monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 100000.0)
+    monkeypatch.setattr(engine.runtime, "MIN_PENDING_S", 0.7)
+    monkeypatch.setattr(engine.runtime, "MAX_PENDING_S", 8.0)
+    monkeypatch.setattr(engine.runtime, "MAX_SESSION_S", 600.0)
+    monkeypatch.setattr(engine.runtime, "VAD_THRESHOLD", 0.5)
+    monkeypatch.setattr(engine.runtime, "LANG", "en")
+    monkeypatch.setattr(engine.runtime, "HOTWORDS", "")
+    monkeypatch.setattr(engine.runtime, "HOTWORD_ENTRIES", [])
+    monkeypatch.setattr(engine.runtime, "_stop", {"flag": False})
+    monkeypatch.setattr(
+        engine.runtime, "RUNTIME", {"model": "base.en", "device": "cuda"}
+    )
+    monkeypatch.setattr(engine.models, "_preload_nvidia", lambda: None)
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    monkeypatch.setattr(engine, "WHISPER_HALLUCINATION_TAILS", ["thanks for watching"])
-    monkeypatch.setattr(engine, "PROVISIONAL_TYPED", True)
+    monkeypatch.setattr(
+        engine.runtime, "WHISPER_HALLUCINATION_TAILS", ["thanks for watching"]
+    )
+    monkeypatch.setattr(engine.runtime, "PROVISIONAL_TYPED", True)
     notified, typed, decoded, ready, phases = [], [], [], [], []
     monkeypatch.setattr(
-        engine,
+        engine.typing,
         "notify_ready",
-        lambda: ready.append(engine.RUNTIME["state"]),
+        lambda: ready.append(engine.runtime.RUNTIME["state"]),
         raising=False,
     )
-    monkeypatch.setattr(engine, "notify_done", lambda: notified.append(True))
+    monkeypatch.setattr(engine.typing, "notify_done", lambda: notified.append(True))
     # (type_text, type_space, rewrite(backspaces, text)) — rewrite captures
     # the provisional path; type_text the append-only path.
     monkeypatch.setattr(
-        engine,
+        engine.typing,
         "make_type",
         lambda: (
             lambda t: typed.append(t) or True,
@@ -65,7 +69,7 @@ def session(monkeypatch, tmp_path):
         blocks = np.asarray(audio).reshape(-1, 512)
         return (np.max(np.abs(blocks), axis=1) > 0).astype(np.float32)
 
-    monkeypatch.setattr(engine, "get_vad", lambda: vad)
+    monkeypatch.setattr(engine.models, "get_vad", lambda: vad)
 
     def run(chunks=None, decode=None, stop=False):
         chunks = iter(
@@ -73,7 +77,7 @@ def session(monkeypatch, tmp_path):
         )
 
         def read_chunk(**kwargs):
-            phases.append(engine.RUNTIME.get("state"))
+            phases.append(engine.runtime.RUNTIME.get("state"))
             clock.now += 1
             if stop:
                 engine._on_signal(None, None)
@@ -94,7 +98,7 @@ def session(monkeypatch, tmp_path):
             return (decode(audio, kwargs) if decode else iter([segment()])), None
 
         monkeypatch.setattr(
-            engine, "build_model", lambda: SimpleNamespace(transcribe=transcribe)
+            engine.models, "build_model", lambda: SimpleNamespace(transcribe=transcribe)
         )
         return engine.run_session(reader, clock.now)
 
@@ -127,7 +131,7 @@ def test_stop_signal_flushes_pending_words_without_completion_notification(sessi
 
 def test_failed_input_does_not_report_a_successful_session(session, monkeypatch):
     monkeypatch.setattr(
-        engine,
+        engine.typing,
         "make_type",
         lambda: (lambda _: False, lambda: None, lambda bs, text: False),
     )
@@ -148,8 +152,8 @@ def test_missing_word_timestamps_do_not_type_unverified_segment_text(session):
 
 
 def test_streaming_commits_preserve_spaces_and_strip_prompt_echo(session, monkeypatch):
-    monkeypatch.setattr(engine, "TRANSCRIBE_EVERY_S", 0.5)
-    monkeypatch.setattr(engine, "COMMIT_LAG_S", 0.1)
+    monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 0.5)
+    monkeypatch.setattr(engine.runtime, "COMMIT_LAG_S", 0.1)
     # Three readings for the three rounds: the mid rounds confirm "Hello"
     # (gate: it was in the previous reading) and preview "world."; the
     # final round re-reads the overlapping tail — covering the whole region
@@ -193,8 +197,8 @@ def test_inference_failure_retries_on_cpu_without_typing_partial_results(
     )
     assert session.run(decode=fail) == 0
     assert session.typed == ["Recovered words."]
-    assert engine.RUNTIME["device"] == "cpu"
-    assert engine.RUNTIME["model"] == "small.en"
+    assert engine.runtime.RUNTIME["device"] == "cpu"
+    assert engine.runtime.RUNTIME["model"] == "small.en"
     state = json.loads(engine._live_state_file().read_text())
     assert (state["model"], state["device"]) == ("small.en", "cpu")
 
@@ -206,10 +210,12 @@ def test_engine_failure_closes_reader_restores_audio_and_clears_state(
     monkeypatch, failure
 ):
     cleaned = []
-    monkeypatch.setattr(engine, "CFG", {**engine.CFG, "strict_offline": False})
+    monkeypatch.setattr(
+        engine.runtime, "CFG", {**engine.runtime.CFG, "strict_offline": False}
+    )
     monkeypatch.setattr(engine.signal, "signal", lambda *a: None)
     monkeypatch.setattr(
-        engine,
+        engine.audio,
         "AudioReader",
         lambda: SimpleNamespace(close=lambda: cleaned.append("reader")),
     )
@@ -217,9 +223,11 @@ def test_engine_failure_closes_reader_restores_audio_and_clears_state(
     def fail(*args, **kwargs):
         raise failure
 
-    monkeypatch.setattr(engine, "run_session", fail)
-    monkeypatch.setattr(engine, "unmute_out", lambda: cleaned.append("audio"))
-    monkeypatch.setattr(engine, "_clear_live_state", lambda: cleaned.append("state"))
+    monkeypatch.setattr(engine.session, "run_session", fail)
+    monkeypatch.setattr(engine.typing, "unmute_out", lambda: cleaned.append("audio"))
+    monkeypatch.setattr(
+        engine.runtime, "_clear_live_state", lambda: cleaned.append("state")
+    )
     with pytest.raises(type(failure), match=str(failure)):
         engine.main()
     assert cleaned == ["reader", "audio", "state"]
@@ -234,7 +242,7 @@ def test_listening_requires_first_audio_and_is_announced_once(session):
 def test_capture_eof_never_announces_listening(session):
     assert session.run(chunks=[]) == 3
     assert session.ready == []
-    assert engine.RUNTIME["state"] == "preparing"
+    assert engine.runtime.RUNTIME["state"] == "preparing"
 
 
 def test_stop_during_capture_does_not_announce_listening(session):
@@ -243,17 +251,21 @@ def test_stop_during_capture_does_not_announce_listening(session):
 
 
 def test_stop_during_model_preparation_does_not_open_capture(monkeypatch):
-    monkeypatch.setattr(engine, "CFG", {**engine.CFG, "strict_offline": True})
-    monkeypatch.setattr(engine, "_stop", {"flag": False})
+    monkeypatch.setattr(
+        engine.runtime, "CFG", {**engine.runtime.CFG, "strict_offline": True}
+    )
+    monkeypatch.setattr(engine.runtime, "_stop", {"flag": False})
     monkeypatch.setattr(engine._offline, "enforce", lambda: None)
     monkeypatch.setattr(engine.signal, "signal", lambda *a: None)
-    monkeypatch.setattr(engine, "_preload_nvidia", lambda: None)
-    monkeypatch.setattr(engine, "_clear_live_state", lambda: None)
-    monkeypatch.setattr(engine, "_write_live_state", lambda: None)
-    monkeypatch.setattr(engine, "build_model", lambda: engine._on_signal(None, None))
-    monkeypatch.setattr(engine, "get_vad", lambda: None)
+    monkeypatch.setattr(engine.models, "_preload_nvidia", lambda: None)
+    monkeypatch.setattr(engine.runtime, "_clear_live_state", lambda: None)
+    monkeypatch.setattr(engine.runtime, "_write_live_state", lambda: None)
     monkeypatch.setattr(
-        engine, "AudioReader", lambda: pytest.fail("capture after stop")
+        engine.models, "build_model", lambda: engine._on_signal(None, None)
+    )
+    monkeypatch.setattr(engine.models, "get_vad", lambda: None)
+    monkeypatch.setattr(
+        engine.audio, "AudioReader", lambda: pytest.fail("capture after stop")
     )
     assert engine.main() == 3
 
@@ -268,7 +280,7 @@ def test_stop_during_typing_setup_never_announces_listening(session, monkeypatch
         engine._on_signal(None, None)
         return lambda _: True, lambda: None, lambda bs, text: True
 
-    monkeypatch.setattr(engine, "make_type", stop_before_capture)
+    monkeypatch.setattr(engine.typing, "make_type", stop_before_capture)
     assert session.run() == 3
     assert session.ready == []
     assert session.phases == []
@@ -280,8 +292,10 @@ def test_preview_grows_live_and_settles_on_the_final_pass(session, monkeypatch):
     # differently ("line and jobs" -> "7 jobs"), the revision lands as ONE
     # settle burst at the pause — no mid-sentence erasures, and the screen
     # ends as one clean sentence, not a duplicated one (issue #113, v4).
-    monkeypatch.setattr(engine, "TRANSCRIBE_EVERY_S", 0.5)
-    monkeypatch.setattr(engine, "COMMIT_LAG_S", 100.0)  # nothing finalises mid-loop
+    monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 0.5)
+    monkeypatch.setattr(
+        engine.runtime, "COMMIT_LAG_S", 100.0
+    )  # nothing finalises mid-loop
     typed = []
     calls = []
 
@@ -290,7 +304,7 @@ def test_preview_grows_live_and_settles_on_the_final_pass(session, monkeypatch):
         return True
 
     monkeypatch.setattr(
-        engine,
+        engine.typing,
         "make_type",
         lambda: (lambda t: typed.append(t) or True, lambda: None, fake_rewrite),
     )
@@ -311,9 +325,9 @@ def test_preview_grows_live_and_settles_on_the_final_pass(session, monkeypatch):
 def test_append_only_mode_keeps_the_old_commit_behaviour(session, monkeypatch):
     # provisional_typed = false: nothing is typed until words finalise, and
     # what is typed is never rewritten.
-    monkeypatch.setattr(engine, "PROVISIONAL_TYPED", False)
-    monkeypatch.setattr(engine, "TRANSCRIBE_EVERY_S", 0.5)
-    monkeypatch.setattr(engine, "COMMIT_LAG_S", 100.0)
+    monkeypatch.setattr(engine.runtime, "PROVISIONAL_TYPED", False)
+    monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 0.5)
+    monkeypatch.setattr(engine.runtime, "COMMIT_LAG_S", 100.0)
     readings = ["the", "the line", "the line and", "the line and jobs", "the 7 jobs"]
     ends = [1.0, 2.0, 3.0, 4.0, 3.9]  # words must stay inside the region
     results = iter(segment(r, end=e) for r, e in zip(readings, ends))
@@ -330,9 +344,9 @@ def test_append_only_first_reading_is_held(session, monkeypatch):
     # a word commits only once it has survived a re-decode. The first reading
     # sets the baseline (nothing typed); the confirming second reading commits
     # the whole stable prefix.
-    monkeypatch.setattr(engine, "PROVISIONAL_TYPED", False)
-    monkeypatch.setattr(engine, "TRANSCRIBE_EVERY_S", 0.5)
-    monkeypatch.setattr(engine, "COMMIT_LAG_S", 0.1)
+    monkeypatch.setattr(engine.runtime, "PROVISIONAL_TYPED", False)
+    monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 0.5)
+    monkeypatch.setattr(engine.runtime, "COMMIT_LAG_S", 0.1)
     readings = [
         "the line and jobs",  # 1: baseline — held
         "the line and jobs",  # 2: confirmed — commits
@@ -353,9 +367,9 @@ def test_append_only_revised_word_holds_until_confirmed(session, monkeypatch):
     # passes. The stable prefix commits when the second reading confirms it,
     # but the disputed word must never commit alongside its older variant —
     # it waits until it itself has survived a re-decode.
-    monkeypatch.setattr(engine, "PROVISIONAL_TYPED", False)
-    monkeypatch.setattr(engine, "TRANSCRIBE_EVERY_S", 0.5)
-    monkeypatch.setattr(engine, "COMMIT_LAG_S", 0.1)
+    monkeypatch.setattr(engine.runtime, "PROVISIONAL_TYPED", False)
+    monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 0.5)
+    monkeypatch.setattr(engine.runtime, "COMMIT_LAG_S", 0.1)
     readings = [
         "I was thinking about the Newcastle match",  # 1: baseline — held
         "I was thinking about the Newcastle mesh last",  # 2: prefix commits; "mesh" holds
@@ -379,9 +393,9 @@ def test_append_only_final_round_takes_unconfirmed_words(session, monkeypatch):
     # The final pass (commit_lag = 0) bypasses the confirmation gate: whatever
     # the model reads at the end of the sentence is what lands — progress
     # over purity, even for a word that never survived a re-decode.
-    monkeypatch.setattr(engine, "PROVISIONAL_TYPED", False)
-    monkeypatch.setattr(engine, "TRANSCRIBE_EVERY_S", 0.5)
-    monkeypatch.setattr(engine, "COMMIT_LAG_S", 0.1)
+    monkeypatch.setattr(engine.runtime, "PROVISIONAL_TYPED", False)
+    monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 0.5)
+    monkeypatch.setattr(engine.runtime, "COMMIT_LAG_S", 0.1)
     readings = [
         "the quick brown fox",  # 1: baseline — held
         "the quick brown fox",  # 2: final pass — taken whole
@@ -400,10 +414,10 @@ def test_append_only_force_bypasses_the_gate(session, monkeypatch):
     # A reading that churns forever (no word ever survives a re-decode) would
     # otherwise hold the session up: the max-pending guard force-commits the
     # current best reading whole, so progress is never blocked by the gate.
-    monkeypatch.setattr(engine, "PROVISIONAL_TYPED", False)
-    monkeypatch.setattr(engine, "TRANSCRIBE_EVERY_S", 0.5)
-    monkeypatch.setattr(engine, "COMMIT_LAG_S", 0.1)
-    monkeypatch.setattr(engine, "MAX_PENDING_S", 3.0)  # trip the guard quickly
+    monkeypatch.setattr(engine.runtime, "PROVISIONAL_TYPED", False)
+    monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 0.5)
+    monkeypatch.setattr(engine.runtime, "COMMIT_LAG_S", 0.1)
+    monkeypatch.setattr(engine.runtime, "MAX_PENDING_S", 3.0)  # trip the guard quickly
     readings = [
         "alpha beta",  # 1: baseline — held
         "gamma delta",  # 2: churn — held
@@ -427,8 +441,8 @@ def test_rewrite_failure_falls_back_to_append_only(session, monkeypatch):
     # not retry it forever and must not strand the sentence: the on-screen
     # text becomes the baseline, the final words commit append-only, and the
     # session completes (issue #113 degraded mode).
-    monkeypatch.setattr(engine, "TRANSCRIBE_EVERY_S", 0.5)
-    monkeypatch.setattr(engine, "COMMIT_LAG_S", 100.0)
+    monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 0.5)
+    monkeypatch.setattr(engine.runtime, "COMMIT_LAG_S", 100.0)
     typed = []
     calls = []
 
@@ -437,7 +451,7 @@ def test_rewrite_failure_falls_back_to_append_only(session, monkeypatch):
         return False  # the settle burst never lands
 
     monkeypatch.setattr(
-        engine,
+        engine.typing,
         "make_type",
         lambda: (lambda t: typed.append(t) or True, lambda: None, fake_rewrite),
     )
@@ -470,8 +484,10 @@ def test_churning_reading_commits_only_confirmed_words(session, monkeypatch):
     # it (survived a re-decode, per the commit gate), and only then is one
     # settle burst spent correcting it. The screen ends as one clean
     # sentence, with neither variant duplicated (issue #113).
-    monkeypatch.setattr(engine, "TRANSCRIBE_EVERY_S", 0.5)
-    monkeypatch.setattr(engine, "COMMIT_LAG_S", 0.1)  # words cross the lag quickly;
+    monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 0.5)
+    monkeypatch.setattr(
+        engine.runtime, "COMMIT_LAG_S", 0.1
+    )  # words cross the lag quickly;
     #                                                 # confirmation is the gate
     events = []
 
@@ -484,7 +500,7 @@ def test_churning_reading_commits_only_confirmed_words(session, monkeypatch):
         return True
 
     monkeypatch.setattr(
-        engine,
+        engine.typing,
         "make_type",
         lambda: (fake_type, lambda: None, fake_rewrite),
     )

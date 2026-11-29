@@ -209,16 +209,20 @@ def test_uncached_strict_model_does_not_open_the_microphone(monkeypatch, capsys)
 
     monkeypatch.setattr(offline, "enforce", lambda: None)
     monkeypatch.setattr(offline, "active", lambda: True)
-    monkeypatch.setattr(engine, "CFG", {**engine.CFG, "strict_offline": True})
-    monkeypatch.setattr(engine, "RUNTIME", {})
+    monkeypatch.setattr(
+        engine.runtime, "CFG", {**engine.runtime.CFG, "strict_offline": True}
+    )
+    monkeypatch.setattr(engine.runtime, "RUNTIME", {})
     monkeypatch.setattr(engine.signal, "signal", lambda *args: None)
-    monkeypatch.setattr(engine, "_preload_nvidia", lambda: None)
+    monkeypatch.setattr(engine.models, "_preload_nvidia", lambda: None)
 
     def missing():
         raise RuntimeError("Use tays download before strict offline dictation")
 
-    monkeypatch.setattr(engine, "build_model", missing)
-    monkeypatch.setattr(engine, "AudioReader", lambda: pytest.fail("microphone opened"))
+    monkeypatch.setattr(engine.models, "build_model", missing)
+    monkeypatch.setattr(
+        engine.audio, "AudioReader", lambda: pytest.fail("microphone opened")
+    )
     assert engine.main() == 2
     assert "tays download" in capsys.readouterr().err
 

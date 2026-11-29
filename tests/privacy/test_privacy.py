@@ -37,14 +37,14 @@ def test_session_diagnostics_do_not_include_transcripts(monkeypatch, capsys):
         _thread=SimpleNamespace(is_alive=lambda: False),
     )
     typed = []
-    monkeypatch.setattr(engine, "_preload_nvidia", lambda: None)
-    monkeypatch.setattr(engine, "build_model", lambda: model)
+    monkeypatch.setattr(engine.models, "_preload_nvidia", lambda: None)
+    monkeypatch.setattr(engine.models, "build_model", lambda: model)
     monkeypatch.setattr(
-        engine, "get_vad", lambda: lambda a: np.ones((len(a) + 511) // 512)
+        engine.models, "get_vad", lambda: lambda a: np.ones((len(a) + 511) // 512)
     )
-    monkeypatch.setattr(engine, "_write_live_state", lambda: None)
+    monkeypatch.setattr(engine.runtime, "_write_live_state", lambda: None)
     monkeypatch.setattr(
-        engine,
+        engine.typing,
         "make_type",
         lambda: (
             lambda text: typed.append(text) or True,
@@ -52,9 +52,9 @@ def test_session_diagnostics_do_not_include_transcripts(monkeypatch, capsys):
             lambda bs, text: typed.append(text) or True,
         ),
     )
-    monkeypatch.setattr(engine, "notify_done", lambda: None)
-    monkeypatch.setattr(engine, "notify_ready", lambda: None)
-    monkeypatch.setattr(engine, "_stop", {"flag": False})
+    monkeypatch.setattr(engine.typing, "notify_done", lambda: None)
+    monkeypatch.setattr(engine.typing, "notify_ready", lambda: None)
+    monkeypatch.setattr(engine.runtime, "_stop", {"flag": False})
     assert engine.run_session(reader, engine.time.time()) == 0
     assert secret in " ".join(typed)
     output = capsys.readouterr().err
@@ -222,13 +222,13 @@ def test_unreadable_phrase_files_do_not_log_private_paths(
 
 
 def test_gpu_load_failure_does_not_log_exception_payload(monkeypatch, capsys):
-    monkeypatch.setattr(engine, "CFG", {**engine.CFG, "device": "cuda"})
-    monkeypatch.setattr(engine, "_detect_gpu_name", lambda: None)
+    monkeypatch.setattr(engine.runtime, "CFG", {**engine.runtime.CFG, "device": "cuda"})
+    monkeypatch.setattr(engine.runtime, "_detect_gpu_name", lambda: None)
 
     def fail(*args, **kwargs):
         raise RuntimeError("private access-token and customer phrase")
 
-    monkeypatch.setattr(engine, "_load_model", fail)
+    monkeypatch.setattr(engine.models, "_load_model", fail)
     with pytest.raises(RuntimeError, match="device=cuda"):
         engine.build_model()
     output = capsys.readouterr().err
@@ -241,7 +241,7 @@ def test_live_metadata_is_atomic_and_private(monkeypatch, tmp_path):
     import json
 
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    monkeypatch.setattr(engine, "RUNTIME", {"state": "preparing"})
+    monkeypatch.setattr(engine.runtime, "RUNTIME", {"state": "preparing"})
     target = engine._live_state_file()
     target.parent.mkdir(mode=0o755)
     target.write_text('{"state":"old"}')
