@@ -1,8 +1,131 @@
+import os
+import shutil
+import socket as _socket
 import sys
+import tempfile
 
 import pytest
 
 from type_as_you_speak import cli
+
+# These exercise POSIX-only APIs (os.getuid, AF_UNIX sockets) that don't exist
+# on Windows. They keep running on macOS; rework them when Windows support lands.
+POSIX_ONLY = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="POSIX-only APIs (os.getuid, AF_UNIX) — port when Windows support lands",
+)
+
+
+@pytest.fixture
+def no_daemon(monkeypatch):
+    """_prepare_env must not spawn a real ydotoold in tests."""
+    monkeypatch.setattr(cli, "_ensure_ydotool_daemon", lambda: None)
+
+
+@pytest.fixture
+def short_runtime_dir():
+    """A short tmp dir — macOS caps AF_UNIX paths at 104 bytes and the
+    default pytest tmp path already exceeds that."""
+    base = "/tmp" if os.path.isdir("/tmp") else None
+    d = tempfile.mkdtemp(prefix="tays-socks", dir=base)
+    yield d
+    shutil.rmtree(d, ignore_errors=True)
+
+
+def _bind_wayland_socket(runtime_dir: str, name: str = "wayland-0") -> None:
+    listener = _socket.socket(_socket.AF_UNIX)
+    listener.bind(os.path.join(runtime_dir, name))
+    listener.close()
+
+
+# ---- _detect_wayland_display ---------------------------------------------------
+
+
+@POSIX_ONLY
+def test_detect_wayland_display_finds_live_socket(short_runtime_dir):
+    _bind_wayland_socket(short_runtime_dir)
+    with open(os.path.join(short_runtime_dir, "wayland-1"), "w") as f:
+        f.write("a regular file, not a socket")
+    assert cli._detect_wayland_display(short_runtime_dir) == "wayland-0"
+
+
+def test_detect_wayland_display_none_when_absent(tmp_path):
+    assert cli._detect_wayland_display(str(tmp_path)) is None
+    assert cli._detect_wayland_display("/nonexistent/runtime/dir") is None
+
+
+# ---- _prepare_env (stripped-launcher hardening) --------------------------------
+
+
+@POSIX_ONLY
+def test_prepare_env_detects_wayland_when_unset(
+    no_daemon, monkeypatch, short_runtime_dir
+):
+    _bind_wayland_socket(short_runtime_dir)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", short_runtime_dir)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    cli._prepare_env()
+    assert os.environ["WAYLAND_DISPLAY"] == "wayland-0"
+
+
+@POSIX_ONLY
+def test_prepare_env_keeps_existing_wayland_display(no_daemon, monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-9")
+    cli._prepare_env()
+    assert os.environ["WAYLAND_DISPLAY"] == "wayland-9"
+
+
+@POSIX_ONLY
+def test_prepare_env_adds_missing_standard_dirs(no_daemon, monkeypatch):
+    monkeypatch.setenv("PATH", "/opt/project/bin")
+    cli._prepare_env()
+    parts = os.environ["PATH"].split(os.pathsep)
+    assert "/opt/project/bin" in parts  # existing entries preserved
+    assert "/usr/bin" in parts and "/usr/sbin" in parts
+
+
+@POSIX_ONLY
+def test_prepare_env_recovers_absent_path(no_daemon, monkeypatch):
+    monkeypatch.delenv("PATH", raising=False)
+    cli._prepare_env()
+    assert "/usr/bin" in os.environ["PATH"].split(os.pathsep)
+
+
+# ---- _toggle_command (keybind text) ---------------------------------------------
+
+
+def test_toggle_command_uses_tays_override(monkeypatch):
+    monkeypatch.setenv("TAYS", "/opt/custom/tays")
+    assert cli._toggle_command() == "/opt/custom/tays toggle"
+
+
+def test_toggle_command_prefers_path_lookup(monkeypatch):
+    monkeypatch.delenv("TAYS", raising=False)
+    monkeypatch.setattr(cli.shutil, "which", lambda name: "/usr/local/bin/tays")
+    assert cli._toggle_command() == "/usr/local/bin/tays toggle"
+
+
+@POSIX_ONLY
+def test_toggle_command_falls_back_to_install_default(monkeypatch):
+    monkeypatch.delenv("TAYS", raising=False)
+    monkeypatch.setattr(cli.shutil, "which", lambda name: None)
+    monkeypatch.setenv("HOME", "/home/tester")
+    assert cli._toggle_command() == "/home/tester/.local/bin/tays toggle"
+
+
+def test_toggle_command_never_returns_retired_wrappers(monkeypatch, tmp_path):
+    wrapper = tmp_path / "dictate.sh"
+    wrapper.write_text("#!/bin/sh\n")
+    wrapper.chmod(0o755)
+    monkeypatch.delenv("TAYS", raising=False)
+    monkeypatch.setattr(cli.shutil, "which", lambda name: None)
+    result = cli._toggle_command()
+    assert "dictate.sh" not in result
+    assert "tays-toggle.sh" not in result
+
+
+# ---- platform gate ---------------------------------------------------------------
 
 
 @pytest.mark.parametrize("platform", ["darwin", "win32"])

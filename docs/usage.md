@@ -25,7 +25,7 @@ Easiest: `tays keybind` prints the exact steps for your desktop (auto-detects KD
 
 - **OpenLogi:** the `KeyDictation` action → _Run shell command_ → `tays toggle`.
 - **KDE:** _System Settings → Keyboard → Custom Shortcuts_ → new shortcut, action _Run command/URL_ → `tays toggle`.
-- **Any compositor:** point its keybinding at `tays toggle` (the repo also ships `bin/tays-toggle.sh`, which sets a safe environment first — useful when the key is triggered from a background agent).
+- **Any compositor:** point its keybinding at `tays toggle` (it restores a stripped environment itself, so it also works when triggered from a background agent).
 
 ## Settings window
 

@@ -6,7 +6,7 @@
 #   2. creates a venv and installs the Python package (faster-whisper, …)
 #   3. puts `tays` on your PATH (~/.local/bin/tays)
 #   4. makes sure the ydotool daemon (a systemd *user* service) is running
-#   5. writes a sample config and installs the Dictation-key toggle script
+#   5. writes a sample config
 #   6. (optional, --applet) installs the KDE Plasma panel applet + its icon
 #
 # It is idempotent — run it again any time to update to the latest code.
@@ -201,8 +201,8 @@ EOF
   fi
 fi
 
-# ---- 5. config + keybind helper ----------------------------------------------
-say "Installing config and keybind helper"
+# ---- 5. config ----------------------------------------------------------------
+say "Installing config"
 CFG_DIR="$HOME/.config/type-as-you-speak"
 CFG_FILE="$CFG_DIR/config.toml"
 if [ ! -f "$CFG_FILE" ] && [ -f "$SCRIPT_DIR/config/default.toml" ]; then
@@ -211,14 +211,6 @@ if [ ! -f "$CFG_FILE" ] && [ -f "$SCRIPT_DIR/config/default.toml" ]; then
   ok "wrote sample config -> $CFG_FILE"
 else
   ok "config present at $CFG_FILE (left untouched)"
-fi
-
-TOGGLE_SRC="$SCRIPT_DIR/bin/tays-toggle.sh"
-TOGGLE_DST="$BIN_DIR/tays-toggle.sh"
-if [ -f "$TOGGLE_SRC" ]; then
-  cp "$TOGGLE_SRC" "$TOGGLE_DST"
-  chmod +x "$TOGGLE_DST"
-  ok "installed Dictation-key helper -> $TOGGLE_DST"
 fi
 
 # ---- 6. optional: KDE Plasma panel applet (./install.sh --applet) -------------

@@ -38,7 +38,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends shellcheck
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           "$(go env GOPATH)/bin/actionlint"
-          shellcheck install.sh bin/*.sh scripts/*.sh packaging/*.sh packaging/deb/*.sh
+          shellcheck install.sh scripts/*.sh packaging/*.sh packaging/deb/*.sh
       - name: Check distribution metadata
         run: |
           uv run --locked python -m build --no-isolation
