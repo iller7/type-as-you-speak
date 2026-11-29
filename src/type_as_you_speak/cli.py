@@ -72,16 +72,38 @@ def _bounded_log(path: Path) -> None:
 
 
 # ---- environment (safe when launched from a trimmed agent) --------------------
+def _ensure_path() -> None:
+    """Make the standard tool directories reachable. Launchers (hardware
+    keys, background agents) may hand us a stripped or absent PATH in which
+    case ydotool, wl-copy and friends would not be found. Existing entries
+    keep their priority; only missing directories are added."""
+    dirs = (os.path.expanduser("~/.local/bin"),
+            "/usr/local/sbin", "/usr/local/bin", "/usr/sbin",
+            "/usr/bin", "/sbin", "/bin")
+    have = [d for d in os.environ.get("PATH", "").split(os.pathsep) if d]
+    missing = [d for d in dirs if d not in have]
+    if missing:
+        os.environ["PATH"] = os.pathsep.join(missing + have)
+
+
+def _detect_wayland_display(runtime_dir: str) -> str | None:
+    """The live Wayland socket in the runtime dir (usually exactly one),
+    or None when this session has none (X11, no compositor, …)."""
+    for sock in sorted(Path(runtime_dir).glob("wayland-*")):
+        if sock.is_socket():
+            return sock.name
+    return None
+
+
 def _prepare_env() -> None:
     """Restore a known-good runtime so ffmpeg (Pulse), ydotool and wl-copy all
     work even when we're started by a background agent with a stripped env."""
+    _ensure_path()
     os.environ.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
     if not os.environ.get("WAYLAND_DISPLAY"):
-        rt = os.environ.get("XDG_RUNTIME_DIR", "")
-        for sock in sorted(Path(rt).glob("wayland-*")):
-            if sock.is_socket():
-                os.environ["WAYLAND_DISPLAY"] = sock.name
-                break
+        name = _detect_wayland_display(os.environ["XDG_RUNTIME_DIR"])
+        if name:
+            os.environ["WAYLAND_DISPLAY"] = name
     os.environ.setdefault(
         "YDOTOOL_SOCKET", f"{os.environ['XDG_RUNTIME_DIR']}/.ydotool_socket")
     _ensure_ydotool_daemon()
@@ -786,13 +808,13 @@ def _detect_de() -> str:
 
 
 def _toggle_command() -> str:
-    """The single command to bind to a key. Prefer the env-safe wrappers your
-    setup already provides, else fall back to the CLI."""
-    home = os.path.expanduser("~")
-    for cand in (f"{home}/.local/bin/dictate.sh", f"{home}/.local/bin/tays-toggle.sh"):
-        if os.path.isfile(cand) and os.access(cand, os.X_OK):
-            return cand
-    return "tays toggle"
+    """The single command to bind to a key. `tays toggle` is self-sufficient
+    — it restores a stripped environment itself — so bind the CLI directly.
+    Lookup order: explicit TAYS override, PATH, the install.sh default."""
+    exe = (os.environ.get("TAYS")
+           or shutil.which("tays")
+           or os.path.expanduser("~/.local/bin/tays"))
+    return f"{exe} toggle"
 
 
 _KEYBIND_STEPS = {

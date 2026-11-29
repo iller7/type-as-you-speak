@@ -4,7 +4,6 @@ recursive-include src *.py
 recursive-include data *.desktop *.xml *.svg *.png
 recursive-include config *.toml *.txt
 recursive-include applet *.json *.qml *.svg
-recursive-include bin *.sh
 recursive-include scripts *.py *.sh
 recursive-include packaging *.sh *.spec *.json *.md *.Dockerfile control PKGBUILD.in
 recursive-include tests *.py
