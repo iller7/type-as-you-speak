@@ -129,10 +129,23 @@ def recognized(recognition_model, monkeypatch, tmp_path, pytestconfig):
         list(engine._cfgmod.DEFAULTS["hallucination_tails"]),
     )
     typed = []
+
+    def fake_type(text):
+        typed.append(text)
+        return True
+
+    def fake_backspace(n):
+        while n > 0 and typed:
+            if len(typed[-1]) <= n:
+                n -= len(typed[-1])
+                typed.pop()
+            else:
+                typed[-1] = typed[-1][:-n]
+
     monkeypatch.setattr(
         engine,
         "make_type",
-        lambda: (lambda text: typed.append(text) or True, lambda: None),
+        lambda: (fake_type, lambda: None, fake_backspace),
     )
 
     def run(audio):

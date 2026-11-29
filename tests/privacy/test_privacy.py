@@ -14,7 +14,7 @@ from type_as_you_speak import cli, engine
 def test_dry_run_does_not_log_dictation(monkeypatch, capsys):
     monkeypatch.setenv("DICTATE_DRY_RUN", "1")
     monkeypatch.setenv("YDOTOOL_SOCKET", "/unused")
-    type_text, _ = engine.make_type()
+    type_text, _, _ = engine.make_type()
     assert type_text("private account number 123456")
     output = capsys.readouterr().err
     assert "private account" not in output
@@ -45,7 +45,7 @@ def test_session_diagnostics_do_not_include_transcripts(monkeypatch, capsys):
     monkeypatch.setattr(
         engine,
         "make_type",
-        lambda: (lambda text: typed.append(text) or True, lambda: None),
+        lambda: (lambda text: typed.append(text) or True, lambda: None, lambda n: True),
     )
     monkeypatch.setattr(engine, "notify_done", lambda: None)
     monkeypatch.setattr(engine, "notify_ready", lambda: None)
@@ -74,7 +74,7 @@ def test_dry_run_does_not_require_linux_user_ids(monkeypatch):
     monkeypatch.setenv("DICTATE_DRY_RUN", "1")
     monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
     monkeypatch.delattr(os, "getuid", raising=False)
-    type_text, _ = engine.make_type()
+    type_text, _, _ = engine.make_type()
     assert type_text("portable dry run")
 
 

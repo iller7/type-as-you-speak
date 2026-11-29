@@ -49,7 +49,9 @@ def session(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(engine, "notify_done", lambda: notified.append(True))
     monkeypatch.setattr(
-        engine, "make_type", lambda: (lambda t: typed.append(t) or True, lambda: None)
+        engine,
+        "make_type",
+        lambda: (lambda t: typed.append(t) or True, lambda: None, lambda n: True),
     )
 
     def vad(audio):
@@ -117,7 +119,9 @@ def test_stop_signal_flushes_pending_words_without_completion_notification(sessi
 
 
 def test_failed_input_does_not_report_a_successful_session(session, monkeypatch):
-    monkeypatch.setattr(engine, "make_type", lambda: (lambda _: False, lambda: None))
+    monkeypatch.setattr(
+        engine, "make_type", lambda: (lambda _: False, lambda: None, lambda n: True)
+    )
     assert session.run() == 3
     assert session.typed == []
 
@@ -247,9 +251,107 @@ def test_empty_audio_chunks_do_not_announce_listening(session):
 def test_stop_during_typing_setup_never_announces_listening(session, monkeypatch):
     def stop_before_capture():
         engine._on_signal(None, None)
-        return lambda _: True, lambda: None
+        return lambda _: True, lambda: None, lambda n: True
 
     monkeypatch.setattr(engine, "make_type", stop_before_capture)
     assert session.run() == 3
     assert session.ready == []
     assert session.phases == []
+
+
+def test_provisional_tail_is_rewritten_in_place_when_revised(session, monkeypatch):
+    # The sentence appears live as it is spoken (each round extends the
+    # preview), and when the final pass reads the same audio differently
+    # ("line and jobs" -> "7 jobs"), only the revised part is erased and
+    # retyped — the screen ends as one clean sentence, not a duplicated one
+    # (issue #113).
+    monkeypatch.setattr(engine, "TRANSCRIBE_EVERY_S", 0.5)
+    monkeypatch.setattr(engine, "COMMIT_LAG_S", 100.0)  # nothing finalises mid-loop
+    calls = []
+
+    def fake_type(text):
+        calls.append(("type", text))
+        return True
+
+    def fake_backspace(n):
+        calls.append(("backspace", n))
+        return True
+
+    monkeypatch.setattr(
+        engine, "make_type", lambda: (fake_type, lambda: None, fake_backspace)
+    )
+    readings = ["the", "the line", "the line and", "the line and jobs", "the 7 jobs"]
+    ends = [1.0, 2.0, 3.0, 4.0, 3.9]  # words must stay inside the region
+    results = iter(segment(r, end=e) for r, e in zip(readings, ends))
+    status = session.run(
+        chunks=[np.ones(16000, dtype=np.float32)] * 4,
+        decode=lambda *_: iter([next(results)]),
+    )
+    assert status == 0
+    # Rounds 1-4 show the growing reading (plain append, no backspaces);
+    # the final pass revises "line and jobs" -> "7 jobs": erase 13 chars
+    # after the shared "the " and retype "7 jobs".
+    assert calls == [
+        ("type", "the"),
+        ("type", " line"),
+        ("type", " and"),
+        ("type", " jobs"),
+        ("backspace", 13),
+        ("type", "7 jobs"),
+    ]
+
+
+def test_append_only_mode_keeps_the_old_commit_behaviour(session, monkeypatch):
+    # provisional_typed = false: nothing is typed until words finalise, and
+    # what is typed is never rewritten.
+    monkeypatch.setattr(engine, "PROVISIONAL_TYPED", False)
+    monkeypatch.setattr(engine, "TRANSCRIBE_EVERY_S", 0.5)
+    monkeypatch.setattr(engine, "COMMIT_LAG_S", 100.0)
+    readings = ["the", "the line", "the line and", "the line and jobs", "the 7 jobs"]
+    ends = [1.0, 2.0, 3.0, 4.0, 3.9]  # words must stay inside the region
+    results = iter(segment(r, end=e) for r, e in zip(readings, ends))
+    status = session.run(
+        chunks=[np.ones(16000, dtype=np.float32)] * 4,
+        decode=lambda *_: iter([next(results)]),
+    )
+    assert status == 0
+    assert session.typed == ["the 7 jobs"]
+
+
+def test_backspace_failure_falls_back_to_append_only(session, monkeypatch):
+    # If ydotool can't deliver a backspace the session must not retry the
+    # erasure forever: the text already on screen becomes the baseline and
+    # commits continue append-only, so the sentence still completes
+    # (issue #113 degraded mode).
+    monkeypatch.setattr(engine, "TRANSCRIBE_EVERY_S", 0.5)
+    monkeypatch.setattr(engine, "COMMIT_LAG_S", 100.0)
+    calls = []
+
+    def fake_type(text):
+        calls.append(("type", text))
+        return True
+
+    def fake_backspace(n):
+        calls.append(("backspace", n))
+        return False
+
+    monkeypatch.setattr(
+        engine, "make_type", lambda: (fake_type, lambda: None, fake_backspace)
+    )
+    readings = [
+        "the line",
+        "the line and jobs",
+        "the 7 jobs",
+        "the 7 jobs",
+        "the 7 jobs",
+    ]
+    ends = [2.0, 3.0, 3.9, 3.9, 3.9]
+    results = iter(segment(r, end=e) for r, e in zip(readings, ends))
+    status = session.run(
+        chunks=[np.ones(16000, dtype=np.float32)] * 4,
+        decode=lambda *_: iter([next(results)]),
+    )
+    # The erasure is attempted exactly once, then the session commits the
+    # finalised words append-only and finishes.
+    assert [c for c in calls if c[0] == "backspace"] == [("backspace", 13)]
+    assert status == 0

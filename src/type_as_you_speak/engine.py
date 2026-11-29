@@ -154,6 +154,7 @@ VAD_THRESHOLD = float(CFG["vad_threshold"])     # mean Silero prob that is speec
 TRANSCRIBE_EVERY_S = float(CFG["transcribe_every_s"])  # re-transcribe cadence
 COMMIT_LAG_S = float(CFG["commit_lag_s"])       # words finalise with sentence context
 SILENCE_COMMIT_S = float(CFG["silence_commit_s"])
+PROVISIONAL_TYPED = bool(CFG.get("provisional_typed", True))  # live preview + in-place corrections
 SILENCE_TIMEOUT_S = float(CFG["silence_timeout_s"])  # 0 = off (stay open until the key)
 MIN_PENDING_S = float(CFG["min_pending_s"])
 MAX_PENDING_S = float(CFG["max_pending_s"])
@@ -195,6 +196,17 @@ WHISPER_HALLUCINATION_TAILS = load_tail_lines(
 def norm(s):
     """Collapse any whitespace runs to single spaces."""
     return " ".join(s.split())
+
+
+def render_delta(displayed, desired):
+    """Keystrokes to rewrite what is on screen (`displayed`) into `desired`:
+    (backspaces, suffix). The shared prefix is kept in place; everything
+    after it is deleted and retyped — so a one-word fix costs a handful of
+    keys, not a full re-type (issue #113)."""
+    i, n = 0, min(len(displayed), len(desired))
+    while i < n and displayed[i] == desired[i]:
+        i += 1
+    return len(displayed) - i, desired[i:]
 
 
 def _wordkey(x):
@@ -625,7 +637,28 @@ def make_type():
         _run(["ydotool", "type", "--key-delay", str(TYPE_MS),
               "--key-hold", str(TYPE_MS), " "])
 
-    return type_text, type_space
+    def backspace(n):
+        """Emit n BackSpace key events (KEY_BACKSPACE = 8) in one ydotool
+        call — the in-place correction half of provisional typing. No
+        clipboard fallback: if ydotool is down we can't delete, so we report
+        failure and the caller retries the round (append-only is the
+        degraded mode, never a half-erased sentence)."""
+        if n <= 0:
+            return True
+        if dry:
+            _log(f"dry-run backspace: {n}")
+            return True
+        try:
+            subprocess.run(
+                ["ydotool", "key", "--key-delay", str(TYPE_MS)] + ["8"] * n,
+                timeout=30, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, check=True)
+            return True
+        except Exception as e:
+            _log(f"ydotool backspace failed: {type(e).__name__}")
+            return False
+
+    return type_text, type_space, backspace
 
 
 def unmute_out():
@@ -710,20 +743,25 @@ def run_session(reader, t0, prepared=None):
             pass
 
     warmup()
-    type_text, type_space = make_type()
+    type_text, type_space, backspace = make_type()
 
     # ---- streaming state ----------------------------------------------------
     # pending: audio heard but not yet committed; re-transcribed each round.
     # committed: everything typed so far; seeds the next transcription as
     # context so Whisper continues your sentence instead of restarting it.
+    # typed_total: the exact text currently on screen (committed + the live
+    # preview tail) — provisional typing rewrites this in place, so we must
+    # know precisely what is already there to compute each delta (#113).
     pending = []
     pending_dur = 0.0
     committed = ""
+    typed_total = ""
     last_speech = None
     last_round_at = 0.0
     session_start = time.time()
     typed_any = False
     _cpu_fallback = [None]
+    provisional_ok = [True]   # flips False if backspaces become unavailable
 
     def engage_cpu_fallback(reason):
         """Build the CPU fallback model once; every round after this uses it.
@@ -820,7 +858,7 @@ def run_session(reader, t0, prepared=None):
         `commit_lag`. The tail stays pending and is re-transcribed next round
         with more context, so words finalise with the sentence, not with our
         cut — that is what keeps punctuation and word choice accurate."""
-        nonlocal pending, pending_dur, last_round_at
+        nonlocal pending, pending_dur, last_round_at, committed, typed_total, typed_any
         if not pending:
             return
         audio = np.concatenate(pending)
@@ -873,19 +911,32 @@ def run_session(reader, t0, prepared=None):
         # with more context). This also works for one long unbroken phrase,
         # where segment-end filtering could never finalise anything.
         limit = dur - commit_lag
-        stable_words = [w for w in words if w.end <= limit]
-        if not stable_words:
+        if PROVISIONAL_TYPED:
+            # Live preview (#113): show the model's reading as soon as it has
+            # one — even before any word crossed the commit lag — and let
+            # each later round rewrite it in place as the reading changes.
+            # Words finalise (and audio is consumed) only once they cross the
+            # lag. provisional_typed = false keeps the old append-only path.
+            all_words = guard_trailing(words, segment, vad)
+            if not all_words:
+                return                    # hallucination-only round — re-try next
             if commit_lag == 0.0:
-                stable_words = words      # final commit: take everything
+                stable_words = all_words  # final commit: take everything
             else:
-                return                    # nothing finalised yet — re-try next round
-        # Drop trailing hallucinations: stamped faster than speech can go
-        # ("All right." on 0.14 s) or with no speech energy in their span
-        # ("ships." on 0.18 s over silence). Same guard the tail recovery
-        # path below uses.
-        stable_words = guard_trailing(stable_words, segment, vad)
-        if not stable_words:
-            return                        # hallucination-only round — re-try next
+                stable_words = [w for w in all_words if w.end <= limit]
+        else:
+            stable_words = [w for w in words if w.end <= limit]
+            if not stable_words:
+                if commit_lag == 0.0:
+                    stable_words = words      # final commit: take everything
+                else:
+                    return  # nothing finalised yet — re-try next round
+            # Drop trailing hallucinations: stamped faster than speech can go
+            # ("All right." on 0.14 s) or with no speech energy in their span
+            # ("ships." on 0.18 s over silence).
+            stable_words = guard_trailing(stable_words, segment, vad)
+            if not stable_words:
+                return                    # hallucination-only round — re-try next
         parts = []
         for w in stable_words:
             p = w.word.strip()
@@ -902,9 +953,29 @@ def run_session(reader, t0, prepared=None):
         if has_repetition_loop(parts):
             engage_cpu_fallback("GPU decode produced a repetition loop")
         stable_text = norm(" ".join(parts))
-        covered = stable_words[-1].end
+        covered = stable_words[-1].end if stable_words else 0.0
         if prompt:
             stable_text = norm(strip_echo(prompt, stable_text))
+        # Provisional typing (#113): the model's current reading of the words
+        # that are still tentative (newer than the commit lag). Showing it
+        # live — and letting the next round revise it in place — is what makes
+        # the sentence appear while it finalises. Off (provisional_typed =
+        # false) it stays empty and behaviour is exactly the old append-only.
+        tail_text = ""
+        if PROVISIONAL_TYPED:
+            stable_ids = {id(w) for w in stable_words}
+            tail_parts = []
+            for w in all_words:
+                if id(w) in stable_ids:
+                    continue
+                p = w.word.strip()
+                if not p:
+                    continue
+                if p.startswith("-") and tail_parts:
+                    tail_parts[-1] += p
+                else:
+                    tail_parts.append(p)
+            tail_text = norm(" ".join(tail_parts))
 
         # --- tail recovery (final commits only) ------------------------------
         # GPU decodes can silently stop before the audio does (observed with
@@ -938,13 +1009,24 @@ def run_session(reader, t0, prepared=None):
                 covered = dur
                 _log(f"tail silent ({skipped:.2f}s, VAD) — not re-decoded")
 
+        # The full sentence as the model currently reads it: the finalised
+        # part plus the tentative tail (empty in append-only mode).
+        full_text = (norm((stable_text + " " + tail_text).strip())
+                     if tail_text else stable_text)
+
         # Strip Whisper end-of-speech hallucinations before typing (a stock
         # closing line and/or a trailing "X X" repeat). If the region turned
         # out to be hallucination-only (whisper filling silence), drop the
         # covered audio so we don't re-transcribe the same silence and
         # re-hallucinate on every round.
         stable_text = clean_hallucinations(stable_text)
-        if not stable_text:
+        full_text = clean_hallucinations(full_text)
+        if not stable_text and stable_words:
+            # The round had finalisable words but every one of them cleaned
+            # away as hallucination — drop the covered audio so we don't
+            # re-transcribe the same silence and re-hallucinate on every
+            # round. (A preview round with nothing finalised yet keeps its
+            # audio: the words are still inside the commit lag.)
             drop = start + int(min(dur, covered) * SR) + 80
             keep = audio[drop:] if drop < len(audio) else np.zeros(0, dtype=np.float32)
             if keep.size >= 1600:
@@ -953,17 +1035,69 @@ def run_session(reader, t0, prepared=None):
                 pending, pending_dur = [], 0.0
             _log("hallucination-only region dropped (nothing typed)")
             return
-        if committed:
+        if committed and (stable_text or full_text):
             # Continuation fixes: whisper treats every transcription as the
             # start of a new sentence, so it capitalises the first word and
             # sometimes prepends a stray period. Both are wrong mid-sentence.
-            if stable_text[:1] in ".!?":
-                stable_text = norm(stable_text.lstrip(".!?"))
-                if not stable_text:
+            # (stable_text heads full_text, so the fixes apply to both.)
+            head = (stable_text or full_text)[:1]
+            if head in ".!?":
+                if stable_text:
+                    stable_text = norm(stable_text.lstrip(".!?"))
+                full_text = norm(full_text.lstrip(".!?"))
+                if not full_text:
                     return
             last_char = committed.rstrip()[-1]
-            if last_char not in ".!?'\"" and stable_text[:1].isupper():
-                stable_text = stable_text[0].lower() + stable_text[1:]
+            if last_char not in ".!?'\"" and head.isupper():
+                if stable_text:
+                    stable_text = stable_text[0].lower() + stable_text[1:]
+                full_text = full_text[0].lower() + full_text[1:]
+        if PROVISIONAL_TYPED and provisional_ok[0]:
+            # Live preview: rewrite what is on screen into the model's
+            # current best reading — delta only (backspace from the first
+            # difference, retype the rest). If a backspace can't be
+            # delivered (ydotool down) the screen becomes the baseline and
+            # the session goes append-only: the next round's echo-strip
+            # then anchors on it, so nothing on screen is typed twice and
+            # nothing is erased half-way.
+            if not full_text:
+                return                        # nothing to show this round
+            desired = (full_text if not committed
+                       else norm(committed + " " + full_text))
+            if desired != typed_total:
+                backspaces, suffix = render_delta(typed_total, desired)
+                ok = backspace(backspaces) if backspaces else True
+                if ok and suffix:
+                    ok = type_text(suffix)
+                if not ok:
+                    if backspaces:
+                        provisional_ok[0] = False
+                        committed = norm(typed_total)
+                        _log("backspace unavailable — append-only for the "
+                             "rest of this session")
+                    else:
+                        _log(f"preview render failed (suffix={len(suffix)}c) "
+                             f"— retrying next round")
+                    return
+                typed_total = desired
+            if stable_text:
+                committed = (norm(committed + " " + stable_text)
+                             if committed else norm(stable_text))
+                typed_any = True
+                _log(f"preview: finalised +{len(stable_text)}c, "
+                     f"tentative {len(tail_text)}c")
+                # Drop the covered audio; keep the rest (a little overlap so
+                # the boundary word can't be lost) for the next round.
+                drop = start + int(min(dur, covered) * SR) + 80
+                keep = audio[drop:] if drop < len(audio) else np.zeros(0, dtype=np.float32)
+                if keep.size >= 1600:
+                    pending, pending_dur = [keep], keep.size / SR
+                else:
+                    pending, pending_dur = [], 0.0
+            else:
+                _log(f"preview: {len(full_text)}c on screen, "
+                     f"nothing finalised yet")
+            return
         if not commit(stable_text):
             return
         # Drop the covered audio; keep the rest (a little overlap so the
