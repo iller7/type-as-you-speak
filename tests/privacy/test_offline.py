@@ -230,8 +230,9 @@ def test_successful_start_enforces_policy_before_session_helpers(monkeypatch):
     monkeypatch.setattr(cli._config, "load_config", lambda: {"strict_offline": True})
     monkeypatch.setattr(offline, "enforce", lambda: events.append("guard"))
     monkeypatch.setattr(cli, "_prepare_env", lambda: events.append("helpers"))
-    monkeypatch.setattr(cli, "_is_running", lambda: (False, None))
-    monkeypatch.setattr(cli, "_write_pid", lambda pid: None)
+    monkeypatch.setattr(
+        cli, "_acquire_lock", lambda filename, pid=None: cli._NullLock()
+    )
     monkeypatch.setattr(cli, "_remove_pid", lambda: None)
     monkeypatch.setattr(cli, "_log_line", lambda *args: None)
     monkeypatch.setattr(cli, "_duck_restore_stale", lambda: None)
