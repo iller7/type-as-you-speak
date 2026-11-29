@@ -33,6 +33,11 @@ DEFAULTS = {
     # in place (backspace + retype) when a later pass revises a word — the
     # Mac-style behaviour. False = append-only commits (the old behaviour).
     "provisional_typed": True,
+    # How fast an in-place correction burst runs (ms per key). Corrections are
+    # one fast erase-and-retype pass, separate from your normal typing speed,
+    # so the text settles instead of visibly re-typing. Raise (e.g. to your
+    # type_ms) if an app drops characters mid-correction.
+    "provisional_correct_ms": 5,
     "silence_timeout_s": 20.0,      # auto-end the session after this much silence (0 = off)
     "min_pending_s": 0.7,           # don't transcribe less than this of pending audio
     "max_pending_s": 8.0,           # safety cap: force progress if pending keeps growing
@@ -96,6 +101,7 @@ _ENV_MAP = {
     "DICTATE_CPU_THREADS": ("cpu_threads", int),
     "DICTATE_COMMIT_LAG_S": ("commit_lag_s", float),
     "DICTATE_PROVISIONAL_TYPED": ("provisional_typed", _env_bool),
+    "DICTATE_PROVISIONAL_CORRECT_MS": ("provisional_correct_ms", int),
     "DICTATE_TRANSCRIBE_EVERY_S": ("transcribe_every_s", float),
     "DICTATE_SILENCE_TIMEOUT_S": ("silence_timeout_s", float),
     "DICTATE_NO_REPEAT_NGRAM_SIZE": ("no_repeat_ngram_size", int),

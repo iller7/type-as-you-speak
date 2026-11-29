@@ -65,6 +65,12 @@ silence_commit_s = 1.0
 # change, in batches after a pause).
 provisional_typed = true
 
+# Speed of in-place corrections (ms per key), separate from type_ms above:
+# a correction is one fast erase-and-retype burst, so the text settles
+# instead of visibly re-typing. Raise this (e.g. to your type_ms) if an app
+# drops characters in the middle of a correction.
+provisional_correct_ms = 5
+
 # After this much silence, end the session itself: the mic is released and the
 # volume restored, exactly like pressing the key again. Short pauses inside a
 # paragraph are safe — the count resets on every bit of detected speech.

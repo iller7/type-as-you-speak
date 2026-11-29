@@ -73,7 +73,11 @@ def _fake_session(chunks, timeout_s, monkeypatch, tmp_path):
     monkeypatch.setattr(
         engine,
         "make_type",
-        lambda: (lambda text: typed.append(text) or True, lambda: None, lambda n: True),
+        lambda: (
+            lambda text: typed.append(text) or True,
+            lambda: None,
+            lambda bs, text: typed.append(text) or True,
+        ),
     )
     status = engine.run_session(reader, clock[0], prepared=(fake_model, fake_vad))
     return status, consumed[0], "".join(typed)

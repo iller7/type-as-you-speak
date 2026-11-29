@@ -130,22 +130,22 @@ def recognized(recognition_model, monkeypatch, tmp_path, pytestconfig):
     )
     typed = []
 
-    def fake_type(text):
-        typed.append(text)
-        return True
-
-    def fake_backspace(n):
-        while n > 0 and typed:
-            if len(typed[-1]) <= n:
-                n -= len(typed[-1])
+    def fake_rewrite(bs, text):
+        # Model the screen: erase `bs` chars from the end, then insert.
+        while bs > 0 and typed:
+            if len(typed[-1]) <= bs:
+                bs -= len(typed[-1])
                 typed.pop()
             else:
-                typed[-1] = typed[-1][:-n]
+                typed[-1] = typed[-1][:-bs]
+        if text:
+            typed.append(text)
+        return True
 
     monkeypatch.setattr(
         engine,
         "make_type",
-        lambda: (fake_type, lambda: None, fake_backspace),
+        lambda: (lambda t: typed.append(t) or True, lambda: None, fake_rewrite),
     )
 
     def run(audio):

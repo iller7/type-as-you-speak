@@ -40,6 +40,7 @@ def session(monkeypatch, tmp_path):
     monkeypatch.setattr(engine, "_preload_nvidia", lambda: None)
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     monkeypatch.setattr(engine, "WHISPER_HALLUCINATION_TAILS", ["thanks for watching"])
+    monkeypatch.setattr(engine, "PROVISIONAL_TYPED", True)
     notified, typed, decoded, ready, phases = [], [], [], [], []
     monkeypatch.setattr(
         engine,
@@ -48,10 +49,16 @@ def session(monkeypatch, tmp_path):
         raising=False,
     )
     monkeypatch.setattr(engine, "notify_done", lambda: notified.append(True))
+    # (type_text, type_space, rewrite(backspaces, text)) — rewrite captures
+    # the provisional path; type_text the append-only path.
     monkeypatch.setattr(
         engine,
         "make_type",
-        lambda: (lambda t: typed.append(t) or True, lambda: None, lambda n: True),
+        lambda: (
+            lambda t: typed.append(t) or True,
+            lambda: None,
+            lambda bs, text: typed.append(text) or True,
+        ),
     )
 
     def vad(audio):
@@ -120,7 +127,9 @@ def test_stop_signal_flushes_pending_words_without_completion_notification(sessi
 
 def test_failed_input_does_not_report_a_successful_session(session, monkeypatch):
     monkeypatch.setattr(
-        engine, "make_type", lambda: (lambda _: False, lambda: None, lambda n: True)
+        engine,
+        "make_type",
+        lambda: (lambda _: False, lambda: None, lambda bs, text: False),
     )
     assert session.run() == 3
     assert session.typed == []
@@ -141,7 +150,13 @@ def test_missing_word_timestamps_do_not_type_unverified_segment_text(session):
 def test_streaming_commits_preserve_spaces_and_strip_prompt_echo(session, monkeypatch):
     monkeypatch.setattr(engine, "TRANSCRIBE_EVERY_S", 0.5)
     monkeypatch.setattr(engine, "COMMIT_LAG_S", 0.1)
-    results = iter([segment("Hello"), segment("Hello world.", end=0.9)])
+    # Three readings for the three rounds: the mid rounds confirm "Hello"
+    # (gate: it was in the previous reading) and preview "world."; the
+    # final round re-reads the overlapping tail — covering the whole region
+    # so no further tail-recovery decode is needed.
+    results = iter(
+        [segment("Hello"), segment("Hello world.", end=0.9), segment("world.", end=1.3)]
+    )
     assert (
         session.run(
             chunks=[np.ones(16000, dtype=np.float32)] * 2,
@@ -251,7 +266,7 @@ def test_empty_audio_chunks_do_not_announce_listening(session):
 def test_stop_during_typing_setup_never_announces_listening(session, monkeypatch):
     def stop_before_capture():
         engine._on_signal(None, None)
-        return lambda _: True, lambda: None, lambda n: True
+        return lambda _: True, lambda: None, lambda bs, text: True
 
     monkeypatch.setattr(engine, "make_type", stop_before_capture)
     assert session.run() == 3
@@ -263,22 +278,18 @@ def test_provisional_tail_is_rewritten_in_place_when_revised(session, monkeypatc
     # The sentence appears live as it is spoken (each round extends the
     # preview), and when the final pass reads the same audio differently
     # ("line and jobs" -> "7 jobs"), only the revised part is erased and
-    # retyped — the screen ends as one clean sentence, not a duplicated one
-    # (issue #113).
+    # retyped in ONE fast burst — the screen ends as one clean sentence,
+    # not a duplicated one (issue #113).
     monkeypatch.setattr(engine, "TRANSCRIBE_EVERY_S", 0.5)
     monkeypatch.setattr(engine, "COMMIT_LAG_S", 100.0)  # nothing finalises mid-loop
     calls = []
 
-    def fake_type(text):
-        calls.append(("type", text))
-        return True
-
-    def fake_backspace(n):
-        calls.append(("backspace", n))
+    def fake_rewrite(bs, text):
+        calls.append((bs, text))
         return True
 
     monkeypatch.setattr(
-        engine, "make_type", lambda: (fake_type, lambda: None, fake_backspace)
+        engine, "make_type", lambda: (lambda t: True, lambda: None, fake_rewrite)
     )
     readings = ["the", "the line", "the line and", "the line and jobs", "the 7 jobs"]
     ends = [1.0, 2.0, 3.0, 4.0, 3.9]  # words must stay inside the region
@@ -288,16 +299,15 @@ def test_provisional_tail_is_rewritten_in_place_when_revised(session, monkeypatc
         decode=lambda *_: iter([next(results)]),
     )
     assert status == 0
-    # Rounds 1-4 show the growing reading (plain append, no backspaces);
-    # the final pass revises "line and jobs" -> "7 jobs": erase 13 chars
-    # after the shared "the " and retype "7 jobs".
+    # Rounds 1-4 show the growing reading (plain append, zero backspaces);
+    # the final pass revises "line and jobs" -> "7 jobs": one burst of 13
+    # erases + "7 jobs".
     assert calls == [
-        ("type", "the"),
-        ("type", " line"),
-        ("type", " and"),
-        ("type", " jobs"),
-        ("backspace", 13),
-        ("type", "7 jobs"),
+        (0, "the"),
+        (0, " line"),
+        (0, " and"),
+        (0, " jobs"),
+        (13, "7 jobs"),
     ]
 
 
@@ -318,25 +328,21 @@ def test_append_only_mode_keeps_the_old_commit_behaviour(session, monkeypatch):
     assert session.typed == ["the 7 jobs"]
 
 
-def test_backspace_failure_falls_back_to_append_only(session, monkeypatch):
-    # If ydotool can't deliver a backspace the session must not retry the
-    # erasure forever: the text already on screen becomes the baseline and
-    # commits continue append-only, so the sentence still completes
-    # (issue #113 degraded mode).
+def test_rewrite_failure_falls_back_to_append_only(session, monkeypatch):
+    # If the correction burst can't be delivered (ydotool down) the session
+    # must not retry it forever: the on-screen text becomes the baseline and
+    # commits continue append-only, so the sentence still completes (issue
+    # #113 degraded mode).
     monkeypatch.setattr(engine, "TRANSCRIBE_EVERY_S", 0.5)
     monkeypatch.setattr(engine, "COMMIT_LAG_S", 100.0)
     calls = []
 
-    def fake_type(text):
-        calls.append(("type", text))
-        return True
-
-    def fake_backspace(n):
-        calls.append(("backspace", n))
-        return False
+    def fake_rewrite(bs, text):
+        calls.append((bs, text))
+        return bs == 0  # appends land; erasures do not
 
     monkeypatch.setattr(
-        engine, "make_type", lambda: (fake_type, lambda: None, fake_backspace)
+        engine, "make_type", lambda: (lambda t: True, lambda: None, fake_rewrite)
     )
     readings = [
         "the line",
@@ -351,7 +357,52 @@ def test_backspace_failure_falls_back_to_append_only(session, monkeypatch):
         chunks=[np.ones(16000, dtype=np.float32)] * 4,
         decode=lambda *_: iter([next(results)]),
     )
-    # The erasure is attempted exactly once, then the session commits the
-    # finalised words append-only and finishes.
-    assert [c for c in calls if c[0] == "backspace"] == [("backspace", 13)]
+    # The erasing burst is attempted exactly once, then the session commits
+    # the finalised words append-only and finishes.
+    assert [c for c in calls if c[0] > 0] == [(13, "7 jobs")]
     assert status == 0
+
+
+def test_churning_reading_commits_only_confirmed_words(session, monkeypatch):
+    # The 2026-11-29 regression, in miniature: the model's reading of the
+    # same audio flips between two variants ("I just couldn't..." then
+    # "They just couldn't..."). Under the commit gate a word only commits
+    # after it survives a re-decode, so the disputed first word is never
+    # committed until the reading agrees with itself — and the screen ends
+    # as one clean sentence, with no variant duplicated (issue #113).
+    monkeypatch.setattr(engine, "TRANSCRIBE_EVERY_S", 0.5)
+    monkeypatch.setattr(engine, "COMMIT_LAG_S", 0.1)  # words cross the lag quickly;
+    #                                                 # confirmation is the gate
+    calls = []
+
+    def fake_rewrite(bs, text):
+        calls.append((bs, text))
+        return True
+
+    monkeypatch.setattr(
+        engine, "make_type", lambda: (lambda t: True, lambda: None, fake_rewrite)
+    )
+    readings = [
+        "I just couldn't",  # 1: displayed only
+        "They just couldn't",  # 2: "They" still disputed
+        "They just couldn't get going",  # 3: prefix confirmed
+        "They just couldn't get going tactically",  # 4: grows, confirmed
+        "going tactically",  # 5: final — the tail
+    ]
+    ends = [0.9, 2.0, 3.0, 4.0, 1.0]
+    results = iter(segment(r, end=e) for r, e in zip(readings, ends))
+    status = session.run(
+        chunks=[np.ones(16000, dtype=np.float32)] * 4,
+        decode=lambda *_: iter([next(results)]),
+    )
+    # Rebuild the screen from the bursts: the disputed "I" is corrected in
+    # place (one small erase), everything else appends, and the final tail
+    # ("going tactically") is stripped against the committed words — the
+    # screen is the clean sentence, with neither "I" nor a repeated "going".
+    screen = ""
+    for bs, text in calls:
+        screen = screen[: len(screen) - bs] + text if bs else screen + text
+    assert status == 0
+    assert screen == "They just couldn't get going tactically"
+    # Exactly one erasing burst, and it is the "I" -> "They" fix (15 chars).
+    assert [bs for bs, _ in calls if bs > 0] == [15]
