@@ -15,7 +15,6 @@ ROOT_DOCUMENTS = {
     "CODE_OF_CONDUCT.md",
     "SUPPORT.md",
     "SECURITY.md",
-    "TODO.md",
     "CHANGELOG.md",
 }
 DOCUMENT_SUFFIXES = {
