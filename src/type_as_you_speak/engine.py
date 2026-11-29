@@ -163,7 +163,6 @@ MAX_SESSION_S = float(CFG["max_session_s"])     # safety cap only (10 min)
 PREBUF_CAP_S = float(CFG["prebuf_cap_s"])
 NO_REPEAT_NGRAM_SIZE = int(CFG["no_repeat_ngram_size"])
 CONDITION_ON_PREVIOUS_TEXT = bool(CFG["condition_on_previous_text"])
-LOG_DECODED_TEXT = bool(CFG.get("log_decoded_text", True))  # #118 diagnostics
 HOTWORDS = load_hotwords(str(CFG["hotwords"]).strip(),
                          str(CFG.get("hotwords_file", "")).strip())
 HOTWORD_ENTRIES = [e.strip() for e in HOTWORDS.split(",") if e.strip()]
@@ -787,17 +786,14 @@ def run_session(reader, t0, prepared=None):
             _write_live_state()
             _log(f"{reason} — cpu small.en for the rest of this session")
 
-    def transcribe(audio, prompt, source="main"):
+    def transcribe(audio, prompt):
         """GPU model first; if it OOMs mid-session (or was engaged as the
         fallback after unstable decodes), use the CPU model instead. Word
         timestamps let us commit at word granularity (only words older than
         the commit lag are finalised). no_repeat_ngram_size +
         condition_on_previous_text keep the decode from looping/re-emitting
         under GPU contention (config `no_repeat_ngram_size`,
-        `condition_on_previous_text`).
-        `source` tags the decode in the live log ("main" vs "tail-recovery")
-        so each decoded text can be attributed to the path that produced it
-        (stray-word investigation, issue #118)."""
+        `condition_on_previous_text`)."""
         kwargs = dict(language=LANG, vad_filter=False, word_timestamps=True,
                       no_repeat_ngram_size=NO_REPEAT_NGRAM_SIZE,
                       condition_on_previous_text=CONDITION_ON_PREVIOUS_TEXT)
@@ -809,16 +805,7 @@ def run_session(reader, t0, prepared=None):
         def _decode(m):
             segments, info = m.transcribe(audio, **kwargs)
             # Inference runs when the segment generator is consumed.
-            segs = list(segments)
-            if LOG_DECODED_TEXT:
-                # The actual decoded text, raw — before echo-strip and
-                # hallucination cleaning — so the log shows exactly what
-                # Whisper produced, per path.
-                text = " ".join(s.text.strip() for s in segs)
-                _log(f"[decode:{source}] {text!r} "
-                     f"(dur={len(audio) / SR:.2f}s, "
-                     f"prompt={'yes' if prompt else 'no'})")
-            return segs, info
+            return list(segments), info
 
         if _cpu_fallback[0] is not None:
             return _decode(_cpu_fallback[0])
@@ -1057,8 +1044,7 @@ def run_session(reader, t0, prepared=None):
                 _log(f"tail recovery: {dur - covered:.2f}s untranscribed "
                      f"(speech {fraction:.2f})")
                 try:
-                    segs2 = list(transcribe(tail, tail_prompt,
-                                            source="tail-recovery")[0])
+                    segs2 = list(transcribe(tail, tail_prompt)[0])
                 except Exception as e:
                     segs2 = []
                     _log(f"tail transcribe error: {type(e).__name__}")
@@ -1070,8 +1056,6 @@ def run_session(reader, t0, prepared=None):
                     stable_text = norm((stable_text + " " + t2).strip())
                     covered = dur
                     _log(f"tail recovered: {len(t2)} chars")
-                    if LOG_DECODED_TEXT:
-                        _log(f"tail recovered text: {t2!r}")
             else:
                 skipped = dur - covered
                 covered = dur
