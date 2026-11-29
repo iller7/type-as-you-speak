@@ -1,4 +1,113 @@
+from types import SimpleNamespace
+
+import numpy as np
+
 from type_as_you_speak import engine
+
+CHUNK_SAMPLES = 4800  # 0.3 s at 16 kHz
+
+
+def _sine_chunk():
+    """A 'speech' chunk: distinguishable from silence for the fake VAD."""
+    return (np.sin(np.arange(CHUNK_SAMPLES) * 0.01) * 0.5).astype(np.float32)
+
+
+def _fake_session(chunks, timeout_s, monkeypatch, tmp_path):
+    """Run the real session loop with a fake model, a content-based fake VAD,
+    and a fake clock that advances one CHUNK_S per chunk — so the silence
+    timeout is deterministic and no model download is needed.
+
+    Returns (status, chunks_consumed, typed_text)."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    clock = [1_000_000.0]
+    monkeypatch.setattr(engine.time, "time", lambda: clock[0])
+
+    consumed = [0]
+
+    def read_chunk(**kwargs):
+        if consumed[0] >= len(chunks):
+            return None
+        out = chunks[consumed[0]]
+        consumed[0] += 1
+        clock[0] += engine.CHUNK_S
+        return out
+
+    reader = SimpleNamespace(
+        read_chunk=read_chunk,
+        close=lambda: None,
+        _src="",
+        _buf=b"",
+        _thread=SimpleNamespace(is_alive=lambda: False),
+    )
+
+    def fake_vad(arr):
+        p = 0.9 if float(np.max(np.abs(arr))) > 0.1 else 0.0
+        return np.full(max(1, len(arr) // 512), p, dtype=np.float32)
+
+    fake_model = SimpleNamespace(
+        transcribe=lambda audio, **kw: (iter(()), SimpleNamespace())
+    )
+
+    typed = []
+    settings = dict(
+        SR=16000,
+        CHUNK_S=0.3,
+        TRANSCRIBE_EVERY_S=1e12,  # no re-transcribe rounds mid-loop
+        MIN_PENDING_S=0.7,
+        MAX_SESSION_S=600,
+        VAD_THRESHOLD=0.5,
+        LANG="en",
+        PROMPT_TAIL_WORDS=12,
+        HOTWORDS="",
+        HOTWORD_ENTRIES=[],
+        NO_REPEAT_NGRAM_SIZE=2,
+        CONDITION_ON_PREVIOUS_TEXT=False,
+        SILENCE_TIMEOUT_S=timeout_s,
+        _stop={"flag": False},
+        RUNTIME={"model": "fake", "device": "cpu"},
+    )
+    for name, value in settings.items():
+        monkeypatch.setattr(engine, name, value)
+    monkeypatch.setattr(engine, "notify_done", lambda: None)
+    monkeypatch.setattr(engine, "notify_ready", lambda: None)
+    monkeypatch.setattr(
+        engine,
+        "make_type",
+        lambda: (lambda text: typed.append(text) or True, lambda: None),
+    )
+    status = engine.run_session(reader, clock[0], prepared=(fake_model, fake_vad))
+    return status, consumed[0], "".join(typed)
+
+
+def test_session_auto_stops_after_silence_without_any_speech(monkeypatch, tmp_path):
+    # 30 s of silence is offered; with a 1 s timeout the loop must break on
+    # its own long before the audio runs out (chunk 4, at t=1.2 s).
+    chunks = [np.zeros(CHUNK_SAMPLES, dtype=np.float32) for _ in range(100)]
+    status, consumed, typed = _fake_session(chunks, 1.0, monkeypatch, tmp_path)
+    assert status == 3  # session ended, nothing typed
+    assert typed == ""
+    assert consumed == 4
+
+
+def test_session_auto_stop_resets_on_speech(monkeypatch, tmp_path):
+    # 8 speech chunks, then long silence: the timeout counts from the LAST
+    # speech chunk, so the break lands 4 silence chunks later (t=+1.2 s),
+    # not after 1 s from session start.
+    chunks = [_sine_chunk() for _ in range(8)]
+    chunks += [np.zeros(CHUNK_SAMPLES, dtype=np.float32) for _ in range(100)]
+    status, consumed, typed = _fake_session(chunks, 1.0, monkeypatch, tmp_path)
+    assert status == 3
+    assert typed == ""
+    assert consumed == 12  # 8 speech + 3 tolerated silence chunks
+
+
+def test_silence_timeout_zero_keeps_the_old_behaviour(monkeypatch, tmp_path):
+    # 0 = off: the loop runs until the audio source ends (all 6 chunks).
+    chunks = [np.zeros(CHUNK_SAMPLES, dtype=np.float32) for _ in range(6)]
+    status, consumed, typed = _fake_session(chunks, 0.0, monkeypatch, tmp_path)
+    assert status == 3
+    assert typed == ""
+    assert consumed == 6
 
 
 def test_hallucination_filter_preserves_real_words():

@@ -50,6 +50,7 @@ _SPIN_INT = {
 _SPIN_FLOAT = {
     "commit_lag_s": (0.1, 5.0, 0.1),
     "transcribe_every_s": (0.3, 3.0, 0.1),
+    "silence_timeout_s": (0.0, 600.0, 5.0),
 }
 
 # Model slider: the standard models, smallest → largest, as notches.
@@ -205,6 +206,12 @@ TIPS = {
     "transcribe_every_s": ("How often it re-listens to what you've just said "
                            "while you keep talking, so it can adjust the "
                            "wording as the sentence grows."),
+    "silence_timeout_s": ("If you stop talking for this long, dictation ends "
+                          "on its own: the microphone is released and the "
+                          "volume is brought back. A short pause inside a "
+                          "paragraph is fine — the count restarts every time "
+                          "it hears you. 0 = it never ends on its own; it "
+                          "waits for the key."),
     "duck_volume_pct": ("How quiet the music and other sound get while you're "
                         "talking, as a percentage of the original volume: 100 = "
                         "don't touch it, 50 = half as loud, 0 = completely off. "
@@ -687,6 +694,8 @@ class SettingsWindow(QMainWindow):
         f.addRow(self.tr("Type speed (ms/key):"), self._spin("type_ms"))
         f.addRow(self.tr("Commit lag (s):"), self._dspin("commit_lag_s"))
         f.addRow(self.tr("Transcribe every (s):"), self._dspin("transcribe_every_s"))
+        f.addRow(self.tr("Stop after silence (s — 0 = off):"),
+                 self._dspin("silence_timeout_s"))
         return g
 
     def _audio_group(self) -> QGroupBox:

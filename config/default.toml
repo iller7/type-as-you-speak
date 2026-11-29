@@ -58,6 +58,12 @@ commit_lag_s = 1.2
 # punctuation lands here).
 silence_commit_s = 1.0
 
+# After this much silence, end the session itself: the mic is released and the
+# volume restored, exactly like pressing the key again. Short pauses inside a
+# paragraph are safe — the count resets on every bit of detected speech.
+# 0 = off (the session stays open until the key is pressed).
+silence_timeout_s = 20.0
+
 # Don't transcribe less than this much pending audio (seconds).
 min_pending_s = 0.7
 
