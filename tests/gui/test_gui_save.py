@@ -13,10 +13,10 @@ def settings(monkeypatch, tmp_path):
     from type_as_you_speak import gui
 
     application = QApplication.instance() or QApplication([])
-    monkeypatch.setattr(gui, "_nvidia_gpu", lambda: None)
-    monkeypatch.setattr(gui, "_amd_gpu", lambda: None)
-    monkeypatch.setattr(gui, "_gpu_count", lambda: 0)
-    monkeypatch.setattr(gui, "_model_available", lambda name: False)
+    monkeypatch.setattr(gui.gui_system, "_nvidia_gpu", lambda: None)
+    monkeypatch.setattr(gui.gui_system, "_amd_gpu", lambda: None)
+    monkeypatch.setattr(gui.gui_system, "_gpu_count", lambda: 0)
+    monkeypatch.setattr(gui.gui_system, "_model_available", lambda name: False)
     monkeypatch.setattr(
         gui.SettingsWindow,
         "_tays",
