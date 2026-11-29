@@ -898,28 +898,10 @@ class SettingsWindow(QMainWindow):
             lists.append((Path(p).expanduser() if p else None, lines))
         (hw_target, hw_lines), (tl_target, tl_lines) = lists
 
-        try:
-            if path.is_file():
-                doc = tomlkit.parse(path.read_text(encoding="utf-8"))
-            else:
-                # No file yet: seed the full sample (all keys, with comments),
-                # then apply the values below.
-                doc = tomlkit.parse(cli._sample_config_text())
-            for key, widget in self._fields.items():
-                if key == "strict_offline" and "DICTATE_STRICT_OFFLINE" in os.environ:
-                    continue
-                doc[key] = self._value_for(key, widget)
-            doc["device"] = self._device_value()
-            doc["hotwords"] = "" if hw_target else ",".join(hw_lines)
-            doc["hallucination_tails"] = [] if tl_target else list(tl_lines)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(tomlkit.dumps(doc), encoding="utf-8")
-        except Exception as e:
-            QMessageBox.critical(self, self.tr("Save failed"),
-                                 self.tr("Could not write {p}:").format(p=path) + f"\n{e}")
-            return
-
-        # Write the list files (creating them if needed).
+        # Write the list files first, before the config points at them: if a
+        # file cannot be written, the save is aborted and the config is left
+        # untouched, so it never references a file that does not exist and the
+        # inline copy is not cleared out from under the user.
         try:
             for target, lines in ((hw_target, hw_lines), (tl_target, tl_lines)):
                 if target is None:
@@ -942,9 +924,30 @@ class SettingsWindow(QMainWindow):
                         pass
                 target.write_text(body, encoding="utf-8")
         except Exception as e:
-            QMessageBox.warning(self, self.tr("Save"),
-                                self.tr("Config saved, but a list file could not "
-                                        "be written: {e}").format(e=e))
+            QMessageBox.critical(self, self.tr("Save failed"),
+                                 self.tr("Could not write the corrections file: "
+                                         "{e}").format(e=e))
+            return
+
+        try:
+            if path.is_file():
+                doc = tomlkit.parse(path.read_text(encoding="utf-8"))
+            else:
+                # No file yet: seed the full sample (all keys, with comments),
+                # then apply the values below.
+                doc = tomlkit.parse(cli._sample_config_text())
+            for key, widget in self._fields.items():
+                if key == "strict_offline" and "DICTATE_STRICT_OFFLINE" in os.environ:
+                    continue
+                doc[key] = self._value_for(key, widget)
+            doc["device"] = self._device_value()
+            doc["hotwords"] = "" if hw_target else ",".join(hw_lines)
+            doc["hallucination_tails"] = [] if tl_target else list(tl_lines)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(tomlkit.dumps(doc), encoding="utf-8")
+        except Exception as e:
+            QMessageBox.critical(self, self.tr("Save failed"),
+                                 self.tr("Could not write {p}:").format(p=path) + f"\n{e}")
             return
         self.statusBar().showMessage(
             self.tr("Saved to {p} — applies to the next session.").format(p=str(path)))
