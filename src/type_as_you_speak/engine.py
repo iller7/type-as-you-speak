@@ -970,53 +970,37 @@ def run_session(reader, t0, prepared=None):
         # with more context). This also works for one long unbroken phrase,
         # where segment-end filtering could never finalise anything.
         limit = dur - commit_lag
-        if PROVISIONAL_TYPED:
-            # Live preview (#113): show the model's reading as soon as it has
-            # one — even before any word crossed the commit lag — and let
-            # each later round rewrite it in place as the reading changes.
-            #
-            # Commit gate (the chaos-killer): a word may be COMMITTED (locked
-            # in + its audio consumed) only once it has survived a re-decode —
-            # it appears in the previous round's reading too — AND has crossed
-            # the commit lag. Whisper's reading of the same audio can change
-            # wholesale between rounds, so a word seen in only one round is
-            # provisional: it may be displayed (and quietly corrected), but a
-            # word and its contradictory revision can never both be committed.
-            # force_commit (max-pending guard / final round) bypasses the
-            # gate and takes the current best reading whole.
-            all_words = guard_trailing(words, segment, vad)
-            if not all_words:
-                return                    # hallucination-only round — re-try next
-            if commit_lag == 0.0 or force_commit:
-                stable_words = all_words  # settle on the current best reading
-            elif prev_reading[0] is None:
-                stable_words = []         # first reading: display, confirm next round
-            else:
-                # Contiguous confirmed prefix: scan from the first word while
-                # each word survived the re-decode (it was in the previous
-                # reading too). A single revised word in the middle stops the
-                # scan — commits are always a prefix, because the audio is
-                # consumed up to the last committed word.
-                past_lag = [w for w in all_words if w.end <= limit]
-                prev = {p.strip() for p in prev_reading[0]}
-                i = 0
-                while i < len(past_lag) and past_lag[i].word.strip() in prev:
-                    i += 1
-                stable_words = past_lag[:i]
-            prev_reading[0] = [w.word for w in all_words]
+        # Commit gate (#113, and now the append-only path too — #120): a word
+        # may be COMMITTED (locked in + its audio consumed) only once it has
+        # survived a re-decode — it appears in the previous round's reading
+        # too — AND has crossed the commit lag. Whisper's reading of the same
+        # audio can flip a boundary word between rounds ("Newcastle match" ->
+        # "Newcastle mesh"), so a word seen in only one round is provisional:
+        # in live-preview mode it is displayed (and quietly corrected), in
+        # append-only mode it simply waits one round — either way, a word and
+        # its contradictory revision can never both be committed.
+        # force_commit (max-pending guard / final round) bypasses the gate
+        # and takes the current best reading whole.
+        all_words = guard_trailing(words, segment, vad)
+        if not all_words:
+            return                    # hallucination-only round — re-try next
+        if commit_lag == 0.0 or force_commit:
+            stable_words = all_words  # settle on the current best reading
+        elif prev_reading[0] is None:
+            stable_words = []         # first reading: display/hold, confirm next round
         else:
-            stable_words = [w for w in words if w.end <= limit]
-            if not stable_words:
-                if commit_lag == 0.0:
-                    stable_words = words      # final commit: take everything
-                else:
-                    return  # nothing finalised yet — re-try next round
-            # Drop trailing hallucinations: stamped faster than speech can go
-            # ("All right." on 0.14 s) or with no speech energy in their span
-            # ("ships." on 0.18 s over silence).
-            stable_words = guard_trailing(stable_words, segment, vad)
-            if not stable_words:
-                return                    # hallucination-only round — re-try next
+            # Contiguous confirmed prefix: scan from the first word while
+            # each word survived the re-decode (it was in the previous
+            # reading too). A single revised word in the middle stops the
+            # scan — commits are always a prefix, because the audio is
+            # consumed up to the last committed word.
+            past_lag = [w for w in all_words if w.end <= limit]
+            prev = {p.strip() for p in prev_reading[0]}
+            i = 0
+            while i < len(past_lag) and past_lag[i].word.strip() in prev:
+                i += 1
+            stable_words = past_lag[:i]
+        prev_reading[0] = [w.word for w in all_words]
         parts = []
         for w in stable_words:
             p = w.word.strip()
