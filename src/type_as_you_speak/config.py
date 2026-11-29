@@ -49,6 +49,8 @@ DEFAULTS = {
     "condition_on_previous_text": False,  # don't let whisper re-emit earlier segments in a call
     # Bias the decoder toward words it otherwise mishears (proper nouns, jargon,
     # names). Plain string, separate entries with commas; "" = off.
+    # Warning: a strong bias can also make the decoder INSERT the word where
+    # you never said it (notably at sentence ends) — remove it if that happens.
     "hotwords": "",
     # Optional text file of hotwords (one per line, '#' comments and blank
     # lines ignored) — shareable with other users. Combined with the inline
