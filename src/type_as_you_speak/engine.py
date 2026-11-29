@@ -154,8 +154,7 @@ VAD_THRESHOLD = float(CFG["vad_threshold"])     # mean Silero prob that is speec
 TRANSCRIBE_EVERY_S = float(CFG["transcribe_every_s"])  # re-transcribe cadence
 COMMIT_LAG_S = float(CFG["commit_lag_s"])       # words finalise with sentence context
 SILENCE_COMMIT_S = float(CFG["silence_commit_s"])
-PROVISIONAL_TYPED = bool(CFG.get("provisional_typed", True))  # live preview + in-place corrections
-PROVISIONAL_CORRECT_MS = int(CFG.get("provisional_correct_ms", 5))  # fast correction burst speed
+PROVISIONAL_TYPED = bool(CFG.get("provisional_typed", True))  # live preview; the sentence settles at the pause
 SILENCE_TIMEOUT_S = float(CFG["silence_timeout_s"])  # 0 = off (stay open until the key)
 MIN_PENDING_S = float(CFG["min_pending_s"])
 MAX_PENDING_S = float(CFG["max_pending_s"])
@@ -642,12 +641,12 @@ def make_type():
               "--key-hold", str(TYPE_MS), " "])
 
     def rewrite(n_backspaces, text):
-        """In-place correction burst (#113): erase n_backspaces chars then
-        type `text`, both at the fast correction delay (default 5ms) — one
-        settle, not a visible key-by-key retype at typing speed. The erase
-        half has no clipboard fallback: if it can't be delivered we report
-        failure and the caller switches the session to append-only (never a
-        half-erased sentence)."""
+        """Settle burst (#113): erase n_backspaces chars then type `text`,
+        both at the user's typing speed (type_ms) — the only correction
+        moment, at the pause, when the app is idle and can keep up. The
+        erase half has no clipboard fallback: if it can't be delivered we
+        report failure and the caller switches the session to append-only
+        (never a half-erased sentence)."""
         if n_backspaces > 0:
             if dry:
                 _log(f"dry-run rewrite: erase {n_backspaces}")
@@ -655,14 +654,14 @@ def make_type():
                 try:
                     subprocess.run(
                         ["ydotool", "key",
-                         "--key-delay", str(PROVISIONAL_CORRECT_MS)] + ["8"] * n_backspaces,
+                         "--key-delay", str(TYPE_MS)] + ["8"] * n_backspaces,
                         timeout=30, stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL, check=True)
                 except Exception as e:
                     _log(f"ydotool rewrite erase failed: {type(e).__name__}")
                     return False
         if text:
-            if not _type(text, PROVISIONAL_CORRECT_MS):
+            if not _type(text, TYPE_MS):
                 return False
         if dry and text:
             _log(f"dry-run rewrite: +{len(text)} chars")
@@ -1106,35 +1105,74 @@ def run_session(reader, t0, prepared=None):
                     stable_text = stable_text[0].lower() + stable_text[1:]
                 full_text = full_text[0].lower() + full_text[1:]
         if PROVISIONAL_TYPED and provisional_ok[0]:
-            # Live preview: rewrite what is on screen into the model's
-            # current best reading — one fast burst (erase to the first
-            # difference + retype, at the correction delay) — then commit
-            # only the gate-confirmed words (stable across re-decodes and
-            # past the lag). If the burst can't be delivered (ydotool down)
-            # the on-screen text becomes the baseline and the session goes
-            # append-only: the next round's echo-strip anchors on it, so
+            # Live preview (#113, v4): while you speak, the screen only GROWS
+            # — new words are appended as the model reads them, at your
+            # typing speed. When a later reading revises what is on screen we
+            # touch nothing: the target app drops keys around erase+retype
+            # bursts (2026-11-29 live tests, at both 20ms and 5ms), so there
+            # are no mid-sentence corrections — the correction waits for the
+            # settle.
+            #
+            # Settle (the one allowed correction): a round that commits words
+            # (gate-confirmed: survived a re-decode + past the lag) or ends
+            # the sentence (silence/final/force round) rewrites the screen to
+            # the model's current best reading in one burst at typing speed,
+            # while you have paused and the app is idle. That is when the
+            # sentence settles. If the burst can't be delivered (ydotool
+            # down) the on-screen text becomes the baseline and the session
+            # goes append-only: the next round's echo-strip anchors on it, so
             # nothing on screen is typed twice and nothing is half-erased.
             if not full_text:
                 return                        # nothing to show this round
-            desired = (full_text if not committed
-                       else norm(committed + " " + full_text))
-            if desired != typed_total:
-                backspaces, suffix = render_delta(typed_total, desired)
-                ok = rewrite(backspaces, suffix)
-                if not ok:
-                    if backspaces:
-                        provisional_ok[0] = False
-                        # The erase may have landed; the retype did not.
-                        # Resync our screen model to the erased state and
-                        # continue append-only from there.
-                        committed = norm(typed_total[:max(0, len(typed_total) - backspaces)])
-                        _log("rewrite unavailable — append-only for the "
-                             "rest of this session")
-                    else:
-                        _log(f"preview render failed (suffix={len(suffix)}c) "
-                             f"— retrying next round")
-                    return
-                typed_total = desired
+            target = (full_text if not committed
+                      else norm(committed + " " + full_text))
+            if target != typed_total:
+                if target.startswith(typed_total):
+                    # Pure growth: append the new words at typing speed.
+                    if not type_text(target[len(typed_total):]):
+                        _log(f"preview render failed "
+                             f"(suffix={len(target) - len(typed_total)}c) — "
+                             f"retrying next round")
+                        return
+                    typed_total = target
+                elif stable_text or commit_lag == 0.0 or force_commit:
+                    # Settle: this round commits words (or ends the sentence),
+                    # so the final reading must be on screen — one rewrite
+                    # burst (erase to the first difference + retype) at
+                    # typing speed.
+                    backspaces, suffix = render_delta(typed_total, target)
+                    ok = rewrite(backspaces, suffix)
+                    if not ok:
+                        if backspaces:
+                            provisional_ok[0] = False
+                            # The erase may have landed; the retype did not.
+                            # Resync our screen model to the erased state and
+                            # continue append-only from there.
+                            committed = norm(typed_total[:max(0, len(typed_total) - backspaces)])
+                            _log("rewrite unavailable — append-only for the "
+                                 "rest of this session")
+                            # Deliver this round's words through the
+                            # append-only path so the sentence still
+                            # completes (degraded mode: never a half-erased
+                            # sentence, never a stuck one).
+                            if not commit(stable_text):
+                                return
+                            drop = start + int(min(dur, covered) * SR) + 80
+                            keep = audio[drop:] if drop < len(audio) else np.zeros(0, dtype=np.float32)
+                            pending, pending_dur = ([keep], keep.size / SR) if keep.size >= 1600 else ([], 0.0)
+                        else:
+                            _log(f"settle render failed (suffix={len(suffix)}c) "
+                                 "— retrying next round")
+                        return
+                    typed_total = target
+                    _log(f"settle: screen settled to {len(target)}c "
+                         f"({backspaces} erased, {len(suffix)} typed)")
+                else:
+                    # The preview reading churned and nothing commits this
+                    # round: hold the screen. The correction settles on the
+                    # next committing/silence round.
+                    _log(f"preview churned — screen holds "
+                         f"({len(typed_total)}c on screen, {len(target)}c read)")
             if stable_text:
                 committed = (norm(committed + " " + stable_text)
                              if committed else norm(stable_text))

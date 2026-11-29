@@ -274,14 +274,15 @@ def test_stop_during_typing_setup_never_announces_listening(session, monkeypatch
     assert session.phases == []
 
 
-def test_provisional_tail_is_rewritten_in_place_when_revised(session, monkeypatch):
-    # The sentence appears live as it is spoken (each round extends the
-    # preview), and when the final pass reads the same audio differently
-    # ("line and jobs" -> "7 jobs"), only the revised part is erased and
-    # retyped in ONE fast burst — the screen ends as one clean sentence,
-    # not a duplicated one (issue #113).
+def test_preview_grows_live_and_settles_on_the_final_pass(session, monkeypatch):
+    # The sentence appears live as it is spoken (each round appends new
+    # words at typing speed), and when the final pass reads the same audio
+    # differently ("line and jobs" -> "7 jobs"), the revision lands as ONE
+    # settle burst at the pause — no mid-sentence erasures, and the screen
+    # ends as one clean sentence, not a duplicated one (issue #113, v4).
     monkeypatch.setattr(engine, "TRANSCRIBE_EVERY_S", 0.5)
     monkeypatch.setattr(engine, "COMMIT_LAG_S", 100.0)  # nothing finalises mid-loop
+    typed = []
     calls = []
 
     def fake_rewrite(bs, text):
@@ -289,7 +290,9 @@ def test_provisional_tail_is_rewritten_in_place_when_revised(session, monkeypatc
         return True
 
     monkeypatch.setattr(
-        engine, "make_type", lambda: (lambda t: True, lambda: None, fake_rewrite)
+        engine,
+        "make_type",
+        lambda: (lambda t: typed.append(t) or True, lambda: None, fake_rewrite),
     )
     readings = ["the", "the line", "the line and", "the line and jobs", "the 7 jobs"]
     ends = [1.0, 2.0, 3.0, 4.0, 3.9]  # words must stay inside the region
@@ -299,16 +302,10 @@ def test_provisional_tail_is_rewritten_in_place_when_revised(session, monkeypatc
         decode=lambda *_: iter([next(results)]),
     )
     assert status == 0
-    # Rounds 1-4 show the growing reading (plain append, zero backspaces);
-    # the final pass revises "line and jobs" -> "7 jobs": one burst of 13
-    # erases + "7 jobs".
-    assert calls == [
-        (0, "the"),
-        (0, " line"),
-        (0, " and"),
-        (0, " jobs"),
-        (13, "7 jobs"),
-    ]
+    # Rounds 1-4 grow the preview (plain appends); the final pass revises
+    # "line and jobs" -> "7 jobs": one settle burst of 13 erases + "7 jobs".
+    assert typed == ["the", " line", " and", " jobs"]
+    assert calls == [(13, "7 jobs")]
 
 
 def test_append_only_mode_keeps_the_old_commit_behaviour(session, monkeypatch):
@@ -329,20 +326,23 @@ def test_append_only_mode_keeps_the_old_commit_behaviour(session, monkeypatch):
 
 
 def test_rewrite_failure_falls_back_to_append_only(session, monkeypatch):
-    # If the correction burst can't be delivered (ydotool down) the session
-    # must not retry it forever: the on-screen text becomes the baseline and
-    # commits continue append-only, so the sentence still completes (issue
-    # #113 degraded mode).
+    # If the settle burst can't be delivered (ydotool down) the session must
+    # not retry it forever and must not strand the sentence: the on-screen
+    # text becomes the baseline, the final words commit append-only, and the
+    # session completes (issue #113 degraded mode).
     monkeypatch.setattr(engine, "TRANSCRIBE_EVERY_S", 0.5)
     monkeypatch.setattr(engine, "COMMIT_LAG_S", 100.0)
+    typed = []
     calls = []
 
     def fake_rewrite(bs, text):
         calls.append((bs, text))
-        return bs == 0  # appends land; erasures do not
+        return False  # the settle burst never lands
 
     monkeypatch.setattr(
-        engine, "make_type", lambda: (lambda t: True, lambda: None, fake_rewrite)
+        engine,
+        "make_type",
+        lambda: (lambda t: typed.append(t) or True, lambda: None, fake_rewrite),
     )
     readings = [
         "the line",
@@ -357,52 +357,70 @@ def test_rewrite_failure_falls_back_to_append_only(session, monkeypatch):
         chunks=[np.ones(16000, dtype=np.float32)] * 4,
         decode=lambda *_: iter([next(results)]),
     )
-    # The erasing burst is attempted exactly once, then the session commits
-    # the finalised words append-only and finishes.
-    assert [c for c in calls if c[0] > 0] == [(13, "7 jobs")]
+    # The preview grows normally; the churning rounds hold the screen; the
+    # settle burst is attempted exactly once (at the pause) and fails; the
+    # final words then commit append-only and the session completes.
+    assert typed == ["the line", " and jobs", " the 7 jobs"]
+    assert calls == [(13, "7 jobs")]
     assert status == 0
 
 
 def test_churning_reading_commits_only_confirmed_words(session, monkeypatch):
     # The 2026-11-29 regression, in miniature: the model's reading of the
     # same audio flips between two variants ("I just couldn't..." then
-    # "They just couldn't..."). Under the commit gate a word only commits
-    # after it survives a re-decode, so the disputed first word is never
-    # committed until the reading agrees with itself — and the screen ends
-    # as one clean sentence, with no variant duplicated (issue #113).
+    # "They just couldn't..."). v4 handles it without any mid-sentence
+    # erasure: the disputed first word holds on screen until a round CONFIRMS
+    # it (survived a re-decode, per the commit gate), and only then is one
+    # settle burst spent correcting it. The screen ends as one clean
+    # sentence, with neither variant duplicated (issue #113).
     monkeypatch.setattr(engine, "TRANSCRIBE_EVERY_S", 0.5)
     monkeypatch.setattr(engine, "COMMIT_LAG_S", 0.1)  # words cross the lag quickly;
     #                                                 # confirmation is the gate
-    calls = []
+    events = []
+
+    def fake_type(t):
+        events.append(("type", t))
+        return True
 
     def fake_rewrite(bs, text):
-        calls.append((bs, text))
+        events.append(("rewrite", bs, text))
         return True
 
     monkeypatch.setattr(
-        engine, "make_type", lambda: (lambda t: True, lambda: None, fake_rewrite)
+        engine,
+        "make_type",
+        lambda: (fake_type, lambda: None, fake_rewrite),
     )
+    # Readings model the audio trim: after "They just couldn't" commits,
+    # the following rounds decode only the still-pending tail audio. The
+    # final round triggers a tail-recovery decode (untranscribed tail),
+    # which re-reads the same "tactically" and is stripped as an echo.
     readings = [
-        "I just couldn't",  # 1: displayed only
-        "They just couldn't",  # 2: "They" still disputed
-        "They just couldn't get going",  # 3: prefix confirmed
-        "They just couldn't get going tactically",  # 4: grows, confirmed
-        "going tactically",  # 5: final — the tail
+        "I just couldn't",  # 1: preview (displayed, unconfirmed)
+        "They just couldn't",  # 2: "They" disputed — screen holds
+        "They just couldn't get going",  # 3: prefix confirmed -> settle corrects "I"
+        "get going tactically",  # 4: tail audio; "get going" confirmed
+        "tactically",  # 5: final — the remaining tail
+        "tactically",  # 6: tail-recovery decode of the same
     ]
-    ends = [0.9, 2.0, 3.0, 4.0, 1.0]
+    ends = [0.9, 2.0, 3.0, 1.2, 0.5, 0.8]
     results = iter(segment(r, end=e) for r, e in zip(readings, ends))
     status = session.run(
         chunks=[np.ones(16000, dtype=np.float32)] * 4,
         decode=lambda *_: iter([next(results)]),
     )
-    # Rebuild the screen from the bursts: the disputed "I" is corrected in
-    # place (one small erase), everything else appends, and the final tail
-    # ("going tactically") is stripped against the committed words — the
-    # screen is the clean sentence, with neither "I" nor a repeated "going".
+    # Rebuild the screen in delivery order: the disputed "I" holds on screen
+    # (rounds 1-2), is corrected by exactly one settle burst (15 erases) when
+    # round 3 confirms the prefix, and everything else grows as plain
+    # appends — no duplicate, no stale variant left.
     screen = ""
-    for bs, text in calls:
-        screen = screen[: len(screen) - bs] + text if bs else screen + text
+    for ev in events:
+        if ev[0] == "type":
+            screen += ev[1]
+        else:
+            bs, text = ev[1], ev[2]
+            screen = screen[: len(screen) - bs] + text if bs else screen + text
     assert status == 0
     assert screen == "They just couldn't get going tactically"
-    # Exactly one erasing burst, and it is the "I" -> "They" fix (15 chars).
-    assert [bs for bs, _ in calls if bs > 0] == [15]
+    # Exactly one settle burst, and it is the "I" -> "They" fix (15 chars).
+    assert [ev[1] for ev in events if ev[0] == "rewrite" and ev[1] > 0] == [15]
