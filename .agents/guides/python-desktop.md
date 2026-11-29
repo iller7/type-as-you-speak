@@ -18,7 +18,7 @@ Keep meaningful boundaries visible. Split large modules when a concrete change n
 
 ```sh
 make setup
-uv run --locked pytest tests/test_config.py
+uv run --locked pytest tests/core/test_config.py
 make check
 make build
 ```

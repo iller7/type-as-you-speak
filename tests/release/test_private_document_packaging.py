@@ -8,7 +8,7 @@ import tarfile
 
 
 def test_source_build_excludes_private_notes(tmp_path):
-    root = Path(__file__).resolve().parents[1]
+    root = Path(__file__).resolve().parents[2]
     source = tmp_path / "source"
     source.mkdir()
     for name in (

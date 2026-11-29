@@ -64,7 +64,7 @@ Run the same two stages locally on Linux, Windows or macOS, using a writable mod
 
 ```sh
 uv run --locked python scripts/prepare-test-model.py --output PATH_TO_MODEL_DIRECTORY
-uv run --locked pytest -m recognition tests/test_recognition.py --recognition-model PATH_TO_MODEL_DIRECTORY -q -s
+uv run --locked pytest -m recognition tests/recognition/test_recognition.py --recognition-model PATH_TO_MODEL_DIRECTORY -q -s
 ```
 
 The first command deliberately uses the network to obtain and verify model files. The second requires those local files, blocks Python network connections and desktop commands, and does not use a microphone. Normal pytest runs exclude recognition tests and never download models. A missing or corrupt model fails an explicitly requested recognition run; it is not silently skipped.
@@ -81,7 +81,7 @@ Prepare the public model once, then select the GPU explicitly:
 
 ```sh
 uv run --locked python scripts/prepare-test-model.py --output PATH_TO_MODEL_DIRECTORY
-uv run --locked pytest -m recognition tests/test_recognition.py --recognition-model PATH_TO_MODEL_DIRECTORY --recognition-device cuda -q -s
+uv run --locked pytest -m recognition tests/recognition/test_recognition.py --recognition-model PATH_TO_MODEL_DIRECTORY --recognition-device cuda -q -s
 ```
 
 The test requests float16 inference and checks the loaded CTranslate2 model's actual device and compute type before recognition. Unsupported hardware, missing GPU libraries, a CPU/precision fallback or any attempt to load a session fallback model fails the run; none is treated as a skip or a GPU pass. Without `--recognition-device cuda`, the existing default remains CPU int8. An int8 CPU model may report its resolved type as `int8_float32`.

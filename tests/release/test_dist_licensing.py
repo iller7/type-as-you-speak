@@ -8,7 +8,7 @@ import pytest
 
 def checker():
     spec = importlib.util.spec_from_file_location(
-        "dist_check", Path(__file__).resolve().parents[1] / "scripts/check-dist.py"
+        "dist_check", Path(__file__).resolve().parents[2] / "scripts/check-dist.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

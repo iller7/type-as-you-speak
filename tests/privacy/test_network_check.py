@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts/check-inference-network.py"
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts/check-inference-network.py"
 
 
 def checker():
