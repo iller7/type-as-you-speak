@@ -151,6 +151,7 @@ LANG = CFG["language"]
 TYPE_MS = int(CFG["type_ms"])                   # ydotool ms per key
 CHUNK_S = float(CFG["chunk_s"])                 # audio chunk size (loop pacing)
 VAD_THRESHOLD = float(CFG["vad_threshold"])     # mean Silero prob that is speech
+PREROLL_S = float(CFG["preroll_s"])             # pre-speech audio retained (onset margin)
 TRANSCRIBE_EVERY_S = float(CFG["transcribe_every_s"])  # re-transcribe cadence
 COMMIT_LAG_S = float(CFG["commit_lag_s"])       # words finalise with sentence context
 SILENCE_COMMIT_S = float(CFG["silence_commit_s"])
@@ -183,6 +184,34 @@ def hotword_leak(text, min_distinct=3):
 SR = 16000                                       # Whisper requires 16 kHz mono
 CHUNK_SAMPLES = SR * CHUNK_S
 CHUNK_BYTES = int(CHUNK_SAMPLES) * 4
+
+
+class Preroll:
+    """A ring of the most recent pre-speech audio, capped at cap_samples.
+
+    Before the first VAD-positive chunk the old code dropped every chunk,
+    so a soft sentence onset could be lost (#116). The ring keeps the last
+    cap_samples of pre-speech audio; the first speech chunk seeds the
+    pending buffer with it, and silence_bounds trims the leading silence
+    before decode, so the retained margin costs nothing at decode time."""
+
+    def __init__(self, cap_samples: int):
+        self.cap = cap_samples
+        self._buf: list = []
+        self._size = 0
+
+    def feed(self, chunk) -> None:
+        self._buf.append(chunk)
+        self._size += chunk.size
+        while self._size > self.cap and self._buf:
+            self._size -= self._buf.pop(0).size
+
+    def pop(self) -> tuple[list, float]:
+        """Return (chunks, oldest first; total seconds) and empty the ring."""
+        out, total = self._buf, self._size
+        self._buf = []
+        self._size = 0
+        return out, total / SR
 
 # Whisper "end-of-speech" hallucinations: on trailing silence it emits a stock
 # closing line (or re-emits your last phrase). These trailing phrases are
@@ -748,6 +777,10 @@ def run_session(reader, t0, prepared=None):
         try:
             import numpy as np
             model.transcribe(np.zeros(SR * 2, dtype=np.float32), language=LANG)
+            # Warm the VAD model too: a cold first scoring on the first real
+            # chunk is part of the onset-clip mechanism (#116).
+            for _ in range(3):
+                vad(np.zeros(SR, dtype=np.float32))
         except Exception:
             pass
 
@@ -763,6 +796,7 @@ def run_session(reader, t0, prepared=None):
     # know precisely what is already there to compute each delta (#113).
     pending = []
     pending_dur = 0.0
+    preroll = Preroll(int(PREROLL_S * SR))   # pre-speech onset margin (#116)
     committed = ""
     typed_total = ""
     last_speech = None
@@ -1236,7 +1270,18 @@ def run_session(reader, t0, prepared=None):
         if reader._src and os.environ.get("DICTATE_REALTIME"):
             time.sleep(CHUNK_S)
 
-        if speech_prob(chunk) >= VAD_THRESHOLD:
+        prob = speech_prob(chunk)
+        if prob >= VAD_THRESHOLD:
+            if last_speech is None:
+                # First speech of the session: seed pending with the retained
+                # pre-roll so a soft sentence onset isn't lost (#116), and log
+                # the window so any residual clip is measurable.
+                kept, kept_dur = preroll.pop()
+                _log(f"first speech after {now - session_start:.2f}s "
+                     f"(pre-roll kept {len(kept)} chunks / {kept_dur:.2f}s "
+                     f"of a {PREROLL_S:.1f}s ring, chunk VAD {prob:.2f})")
+                pending.extend(kept)
+                pending_dur = kept_dur
             last_speech = now
 
         # Auto-stop on sustained silence (silence_timeout_s, 0 = off). Measured
@@ -1250,9 +1295,10 @@ def run_session(reader, t0, prepared=None):
             break
 
         if last_speech is None:
-            # No word yet — discard the pre-roll so we don't buffer minutes of
-            # silence.
-            pending, pending_dur = [], 0.0
+            # No word yet — retain the last preroll_s (not the whole pre-roll)
+            # so a soft sentence onset isn't dropped before the first
+            # VAD-positive chunk (#116).
+            preroll.feed(chunk)
             continue
 
         pending.append(chunk)

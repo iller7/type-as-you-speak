@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from type_as_you_speak import engine
 
@@ -44,11 +45,13 @@ def _fake_session(chunks, timeout_s, monkeypatch, tmp_path):
         p = 0.9 if float(np.max(np.abs(arr))) > 0.1 else 0.0
         return np.full(max(1, len(arr) // 512), p, dtype=np.float32)
 
-    fake_model = SimpleNamespace(
-        transcribe=lambda audio, **kw: (iter(()), SimpleNamespace())
-    )
-
     typed = []
+    audios = []
+    fake_model = SimpleNamespace(
+        transcribe=lambda audio, **kw: (
+            audios.append(audio) or (iter(()), SimpleNamespace())
+        )
+    )
     settings = dict(
         SR=16000,
         CHUNK_S=0.3,
@@ -56,6 +59,7 @@ def _fake_session(chunks, timeout_s, monkeypatch, tmp_path):
         MIN_PENDING_S=0.7,
         MAX_SESSION_S=600,
         VAD_THRESHOLD=0.5,
+        PREROLL_S=2.0,
         LANG="en",
         PROMPT_TAIL_WORDS=12,
         HOTWORDS="",
@@ -80,14 +84,14 @@ def _fake_session(chunks, timeout_s, monkeypatch, tmp_path):
         ),
     )
     status = engine.run_session(reader, clock[0], prepared=(fake_model, fake_vad))
-    return status, consumed[0], "".join(typed)
+    return status, consumed[0], "".join(typed), audios
 
 
 def test_session_auto_stops_after_silence_without_any_speech(monkeypatch, tmp_path):
     # 30 s of silence is offered; with a 1 s timeout the loop must break on
     # its own long before the audio runs out (chunk 4, at t=1.2 s).
     chunks = [np.zeros(CHUNK_SAMPLES, dtype=np.float32) for _ in range(100)]
-    status, consumed, typed = _fake_session(chunks, 1.0, monkeypatch, tmp_path)
+    status, consumed, typed, _ = _fake_session(chunks, 1.0, monkeypatch, tmp_path)
     assert status == 3  # session ended, nothing typed
     assert typed == ""
     assert consumed == 4
@@ -99,7 +103,7 @@ def test_session_auto_stop_resets_on_speech(monkeypatch, tmp_path):
     # not after 1 s from session start.
     chunks = [_sine_chunk() for _ in range(8)]
     chunks += [np.zeros(CHUNK_SAMPLES, dtype=np.float32) for _ in range(100)]
-    status, consumed, typed = _fake_session(chunks, 1.0, monkeypatch, tmp_path)
+    status, consumed, typed, _ = _fake_session(chunks, 1.0, monkeypatch, tmp_path)
     assert status == 3
     assert typed == ""
     assert consumed == 12  # 8 speech + 3 tolerated silence chunks
@@ -108,10 +112,50 @@ def test_session_auto_stop_resets_on_speech(monkeypatch, tmp_path):
 def test_silence_timeout_zero_keeps_the_old_behaviour(monkeypatch, tmp_path):
     # 0 = off: the loop runs until the audio source ends (all 6 chunks).
     chunks = [np.zeros(CHUNK_SAMPLES, dtype=np.float32) for _ in range(6)]
-    status, consumed, typed = _fake_session(chunks, 0.0, monkeypatch, tmp_path)
+    status, consumed, typed, _ = _fake_session(chunks, 0.0, monkeypatch, tmp_path)
     assert status == 3
     assert typed == ""
     assert consumed == 6
+
+
+def test_preroll_ring_keeps_the_newest_within_the_cap():
+    ring = engine.Preroll(cap_samples=CHUNK_SAMPLES * 2)
+    a = np.zeros(CHUNK_SAMPLES, dtype=np.float32)
+    b = np.ones(CHUNK_SAMPLES, dtype=np.float32)
+    ring.feed(a)
+    ring.feed(b)
+    chunks, dur = ring.pop()
+    assert chunks == [a, b]  # oldest first
+    assert dur == pytest.approx(2 * CHUNK_SAMPLES / engine.SR)
+    assert ring.pop() == ([], 0.0)  # emptied
+
+
+def test_preroll_ring_drops_the_oldest_beyond_the_cap():
+    ring = engine.Preroll(cap_samples=CHUNK_SAMPLES * 2)
+    for i in range(3):  # 3 chunks over a 2-chunk cap
+        ring.feed(np.full(CHUNK_SAMPLES, i + 1, dtype=np.float32))
+    chunks, dur = ring.pop()
+    assert len(chunks) == 2
+    assert chunks[0][0] == 2.0  # the 1.0 chunk was dropped
+    assert dur == pytest.approx(2 * CHUNK_SAMPLES / engine.SR)
+
+
+def test_first_round_seeds_the_preroll_onset(monkeypatch, tmp_path):
+    # A soft sentence onset: the first chunk scores below the VAD threshold,
+    # so the old code discarded it and clipped the word start (#116). The
+    # pre-roll ring must keep it, so the first decode starts with that audio.
+    chunks = [np.zeros(CHUNK_SAMPLES, dtype=np.float32)]  # pre-speech
+    chunks += [_sine_chunk() for _ in range(4)]  # speech
+    status, consumed, typed, audios = _fake_session(chunks, 0.0, monkeypatch, tmp_path)
+    assert status == 3
+    # exactly one real decode (the other transcribe call is the warmup)
+    decodes = [a for a in audios if float(np.max(np.abs(a))) > 0.1]
+    assert len(decodes) == 1
+    seg = decodes[0]
+    # The decode carries the pre-roll: one chunk longer than the 4 speech
+    # chunks, and the leading silence is intact (the onset margin).
+    assert seg.size == 5 * CHUNK_SAMPLES
+    assert float(np.max(np.abs(seg[:CHUNK_SAMPLES]))) < 0.1
 
 
 def test_hallucination_filter_preserves_real_words():

@@ -45,6 +45,11 @@ chunk_s = 0.3
 # Mean Silero probability (0..1) that counts as speech. Leave at 0.5.
 vad_threshold = 0.5
 
+# How much pre-speech audio to retain before the first word (seconds). This is
+# the buffer that keeps a soft sentence start from being clipped before the
+# VAD first fires. Lower = tighter buffer, higher = more safe margin.
+preroll_s = 2.0
+
 # Re-transcribe the pending audio this often while you keep talking (seconds).
 transcribe_every_s = 0.9
 
