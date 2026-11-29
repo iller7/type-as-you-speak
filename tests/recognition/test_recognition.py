@@ -129,10 +129,23 @@ def recognized(recognition_model, monkeypatch, tmp_path, pytestconfig):
         list(engine._cfgmod.DEFAULTS["hallucination_tails"]),
     )
     typed = []
+
+    def fake_rewrite(bs, text):
+        # Model the screen: erase `bs` chars from the end, then insert.
+        while bs > 0 and typed:
+            if len(typed[-1]) <= bs:
+                bs -= len(typed[-1])
+                typed.pop()
+            else:
+                typed[-1] = typed[-1][:-bs]
+        if text:
+            typed.append(text)
+        return True
+
     monkeypatch.setattr(
         engine,
         "make_type",
-        lambda: (lambda text: typed.append(text) or True, lambda: None),
+        lambda: (lambda t: typed.append(t) or True, lambda: None, fake_rewrite),
     )
 
     def run(audio):

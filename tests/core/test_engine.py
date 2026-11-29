@@ -73,7 +73,11 @@ def _fake_session(chunks, timeout_s, monkeypatch, tmp_path):
     monkeypatch.setattr(
         engine,
         "make_type",
-        lambda: (lambda text: typed.append(text) or True, lambda: None),
+        lambda: (
+            lambda text: typed.append(text) or True,
+            lambda: None,
+            lambda bs, text: typed.append(text) or True,
+        ),
     )
     status = engine.run_session(reader, clock[0], prepared=(fake_model, fake_vad))
     return status, consumed[0], "".join(typed)
@@ -120,3 +124,19 @@ def test_hallucination_filter_preserves_real_words():
 def test_repetition_detection_distinguishes_a_loop_from_normal_speech():
     assert engine.has_repetition_loop(["hello", "hello", "hello", "hello"])
     assert not engine.has_repetition_loop(["the", "meeting", "starts", "now"])
+
+
+def test_render_delta_keeps_the_shared_prefix_and_rewrites_the_rest():
+    # Growth: no backspaces, just the new suffix.
+    assert engine.render_delta("", "Hello") == (0, "Hello")
+    assert engine.render_delta("He", "Hello") == (0, "llo")
+    # Mid-word correction: erase only the divergent tail.
+    assert engine.render_delta("Helto", "Hello") == (2, "lo")
+    assert engine.render_delta("Hullo", "Hello") == (4, "ello")
+    # The #113 case: a revised word costs a handful of keys, not a re-type.
+    assert engine.render_delta("the line and jobs", "the line 7 jobs") == (8, "7 jobs")
+    # No change: nothing to do.
+    assert engine.render_delta("the line 7 jobs", "the line 7 jobs") == (0, "")
+    # Full rewrite.
+    assert engine.render_delta("a long sentence here", "short") == (20, "short")
+    assert engine.render_delta("", "") == (0, "")
