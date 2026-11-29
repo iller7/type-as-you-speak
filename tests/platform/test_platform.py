@@ -15,6 +15,7 @@ def no_daemon(monkeypatch):
 
 # ---- _detect_wayland_display ---------------------------------------------------
 
+
 def test_detect_wayland_display_finds_live_socket(tmp_path):
     listener = _socket.socket(_socket.AF_UNIX)
     listener.bind(str(tmp_path / "wayland-0"))
@@ -29,6 +30,7 @@ def test_detect_wayland_display_none_when_absent(tmp_path):
 
 
 # ---- _prepare_env (stripped-launcher hardening) --------------------------------
+
 
 def test_prepare_env_detects_wayland_when_unset(no_daemon, monkeypatch, tmp_path):
     listener = _socket.socket(_socket.AF_UNIX)
@@ -51,7 +53,7 @@ def test_prepare_env_adds_missing_standard_dirs(no_daemon, monkeypatch):
     monkeypatch.setenv("PATH", "/opt/project/bin")
     cli._prepare_env()
     parts = os.environ["PATH"].split(os.pathsep)
-    assert "/opt/project/bin" in parts          # existing entries preserved
+    assert "/opt/project/bin" in parts  # existing entries preserved
     assert "/usr/bin" in parts and "/usr/sbin" in parts
 
 
@@ -62,6 +64,7 @@ def test_prepare_env_recovers_absent_path(no_daemon, monkeypatch):
 
 
 # ---- _toggle_command (keybind text) ---------------------------------------------
+
 
 def test_toggle_command_uses_tays_override(monkeypatch):
     monkeypatch.setenv("TAYS", "/opt/custom/tays")
@@ -94,6 +97,7 @@ def test_toggle_command_never_returns_retired_wrappers(monkeypatch, tmp_path):
 
 
 # ---- platform gate ---------------------------------------------------------------
+
 
 @pytest.mark.parametrize("platform", ["darwin", "win32"])
 def test_linux_commands_fail_clearly_on_other_platforms(monkeypatch, capsys, platform):
