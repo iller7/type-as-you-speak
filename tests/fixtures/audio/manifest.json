@@ -24,5 +24,92 @@
     "dataset_card_revision": "71cacbfb7e2354c4226d01e70d77d5fca3d04ba1",
     "retrieval": "https://datasets-server.huggingface.co/rows?dataset=openslr/librispeech_asr&config=clean&split=test&offset=0&length=2",
     "source_flac_sha256": "9ce35224156f071ab58eb7feb8a5ceae600f6f9f353da2a6cbf797b6b1ac8a23"
+  },
+  "recordings": [
+    {
+      "id": "librispeech-test-clean-6930-75918-0000",
+      "path": "6930-75918-0000.wav",
+      "sha256": "103c3f15eb3715ebc6243d142244128a3ac39b6bfae315baa6b8dc4a8be14aa8",
+      "license": "CC-BY-4.0",
+      "reference": "CONCORD RETURNED TO ITS PLACE AMIDST THE TENTS",
+      "max_wer": 0.25,
+      "max_cer": 0.15,
+      "sample_rate": 16000,
+      "duration_s": 3.5,
+      "speaker_id": 6930,
+      "source": "https://www.openslr.org/12/",
+      "dataset_card_revision": "71cacbfb7e2354c4226d01e70d77d5fca3d04ba1",
+      "retrieval": "https://datasets-server.huggingface.co/rows?dataset=openslr/librispeech_asr&config=clean&split=test&offset=0&length=2",
+      "source_flac_sha256": "9ce35224156f071ab58eb7feb8a5ceae600f6f9f353da2a6cbf797b6b1ac8a23"
+    },
+    {
+      "id": "librispeech-test-clean-121-127105-0023",
+      "path": "121-127105-0023.wav",
+      "sha256": "a8965ee6dd9d2a7c0b59e02c3a50e93a717c509412b3960c04126beb1da92759",
+      "license": "CC-BY-4.0",
+      "reference": "LET ME SAY HERE DISTINCTLY TO HAVE DONE WITH IT THAT THIS NARRATIVE FROM AN EXACT TRANSCRIPT OF MY OWN MADE MUCH LATER IS WHAT I SHALL PRESENTLY GIVE",
+      "max_wer": 0.1,
+      "max_cer": 0.05,
+      "sample_rate": 16000,
+      "duration_s": 10.91,
+      "speaker_id": 121,
+      "source": "https://www.openslr.org/12/",
+      "dataset_card_revision": "71cacbfb7e2354c4226d01e70d77d5fca3d04ba1",
+      "retrieval": "https://datasets-server.huggingface.co/rows?dataset=openslr/librispeech_asr&config=clean&split=test&offset=2600&length=100",
+      "source_flac_sha256": "4b3979253bd95e23eca3dff699c225d223be8895b3db1d3579ac100191aafb5a"
+    },
+    {
+      "id": "librispeech-test-clean-260-123288-0001",
+      "path": "260-123288-0001.wav",
+      "sha256": "4539fcf2e6c4154c4dec46fc6f6045dee39f9b35b4d49058a6ecfe9a1969fdad",
+      "license": "CC-BY-4.0",
+      "reference": "THE WEATHER IF WE MAY USE THAT TERM WILL CHANGE BEFORE LONG",
+      "max_wer": 0.25,
+      "max_cer": 0.1,
+      "sample_rate": 16000,
+      "duration_s": 5.08,
+      "speaker_id": 260,
+      "source": "https://www.openslr.org/12/",
+      "dataset_card_revision": "71cacbfb7e2354c4226d01e70d77d5fca3d04ba1",
+      "retrieval": "https://datasets-server.huggingface.co/rows?dataset=openslr/librispeech_asr&config=clean&split=test&offset=200&length=100",
+      "source_flac_sha256": "33c861a44b105c982218ae750143e6ff03e43f5edb64b98ec9f15494c39a35c3"
+    },
+    {
+      "id": "pause-composite-6930-260",
+      "path": "pause-composite.wav",
+      "sha256": "61fca6d54e61c87a7e8b1e17734bac350809d20328e118960019f94e9db14668",
+      "license": "CC-BY-4.0",
+      "reference": "CONCORD RETURNED TO ITS PLACE AMIDST THE TENTS THE WEATHER IF WE MAY USE THAT TERM WILL CHANGE BEFORE LONG",
+      "max_wer": 0.25,
+      "max_cer": 0.1,
+      "sample_rate": 16000,
+      "duration_s": 10.59,
+      "speaker_id": "6930+260",
+      "derived": true,
+      "derivation": "6930-75918-0000.wav + 2.0s of digital silence + 260-123288-0001.wav; no trimming or amplification of the component audio",
+      "source": "https://www.openslr.org/12/",
+      "dataset_card_revision": "71cacbfb7e2354c4226d01e70d77d5fca3d04ba1"
+    }
+  ],
+  "noise_profiles": [
+    {
+      "id": "gaussian-seeded",
+      "std": 0.002,
+      "seed": 0,
+      "description": "zero-mean Gaussian noise, NumPy default_rng(seed)"
+    },
+    {
+      "id": "colored-1over-f",
+      "std": 0.002,
+      "seed": 0,
+      "description": "deterministic 1/f (pink-ish) spectral shape via rFFT of seeded Gaussian noise, normalized to the same std as the Gaussian profile"
+    }
+  ],
+  "latency_rtf_budget": 30,
+  "streaming": {
+    "recording": "librispeech-test-clean-121-127105-0023",
+    "max_wer": 0.25,
+    "max_cer": 0.1,
+    "note": "the live streaming cadence run commits words over growing partial context, so tiny.en's per-round readings can drift a few words versus the single-pass reading; this band tolerates that documented trade-off while still rejecting word duplication/loss at scale"
   }
 }
