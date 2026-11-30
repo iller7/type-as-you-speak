@@ -21,7 +21,8 @@ COPY --from=build /work/dist/*.deb /packages/
 COPY --from=build /work/dist/*.cdx.json /packages/
 COPY --from=build /work/scripts/check-input-helper.py /tmp/check-input-helper.py
 RUN apt-get update && apt-get install -y --no-install-recommends /packages/*.deb && \
-    tays --version && tays --help && \
+    test "$(tays --version)" = "type-as-you-speak $(dpkg-query --show --showformat='${Version}' type-as-you-speak)" && \
+    tays --help && \
     PY="$(sed -n '1s/^#!//p' /usr/bin/tays)" && "$PY" -c 'import sys; sys.path.insert(0,"/opt/type-as-you-speak/pydeps"); import numpy, onnxruntime, faster_whisper; from PySide6.QtWidgets import QApplication; app=QApplication([])' && \
     PATH="/opt/type-as-you-speak/bin:$PATH" PYTHONPATH=/opt/type-as-you-speak/pydeps "$PY" /tmp/check-input-helper.py
 FROM scratch AS artifacts
