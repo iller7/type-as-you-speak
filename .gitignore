@@ -36,3 +36,13 @@ _build/
 
 # Private local project notes
 /docs/project-direction.md
+
+# Generated documentation and Ruby build state
+docs/_site/
+docs/.jekyll-cache/
+docs/.sass-cache/
+docs/.bundle/
+docs/vendor/
+docs/_includes/generated/
+docs/_data/build.json
+docs/assets/generated/

@@ -1,10 +1,11 @@
 ---
 title: "Installation"
+nav_order: 1
 ---
 
 # Installation
 
-This guide describes the current source checkout. [v0.5.3](https://github.com/iller7/type-as-you-speak/releases/tag/v0.5.3) is published with strict offline controls; later source changes may not be included in that release. Desktop/GPU acceptance remains in progress.
+This guide describes the current source checkout. Download binaries from [the latest published release](https://github.com/iller7/type-as-you-speak/releases/latest); unreleased source changes may differ. Desktop/GPU acceptance remains in progress.
 
 ## Requirements
 
@@ -47,19 +48,21 @@ This gets you the `tays` command. You still need the OS prerequisites above (esp
 
 ### Option C — ready-made Linux packages (CPU-validated)
 
-[v0.5.3](https://github.com/iller7/type-as-you-speak/releases/tag/v0.5.3) provides distro-specific Debian 12/13, Ubuntu 24.04/26.04 and Fedora 44/45 packages, plus a wheel and source archive. Choose the asset matching your distro, version and x86-64 architecture. These packages passed clean-install/CPU checks; real desktop/GPU acceptance remains open. GitHub release downloads are separate from AUR/Copr/Flathub/PyPI publication.
+[The latest release](https://github.com/iller7/type-as-you-speak/releases/latest) provides distro-specific Debian 12/13, Ubuntu 24.04/26.04 and Fedora 44/45 packages, plus a wheel and source archive. Choose the asset matching your distro, version and x86-64 architecture. These packages passed clean-install/CPU checks; real desktop/GPU acceptance remains open. GitHub release downloads are separate from AUR/Copr/Flathub/PyPI publication.
 
 Download the selected package and `SHA256SUMS` from the same release. Verify its checksum before installing; the following commands use the Ubuntu 24.04 asset as an example:
 
 ```sh
-gh release verify v0.5.3 --repo iller7/type-as-you-speak
-gh release download v0.5.3 --repo iller7/type-as-you-speak --pattern SHA256SUMS --pattern 'type-as-you-speak_0.5.3_ubuntu24.04_amd64.deb'
+tag="$(gh release view --repo iller7/type-as-you-speak --json tagName --jq .tagName)"
+package="type-as-you-speak_${tag#v}_ubuntu24.04_amd64.deb"
+gh release verify "$tag" --repo iller7/type-as-you-speak
+gh release download "$tag" --repo iller7/type-as-you-speak --pattern SHA256SUMS --pattern "$package"
 sha256sum --check --ignore-missing SHA256SUMS
-gh attestation verify type-as-you-speak_0.5.3_ubuntu24.04_amd64.deb --repo iller7/type-as-you-speak --signer-workflow iller7/type-as-you-speak/.github/workflows/release.yml --source-ref refs/tags/v0.5.3 --deny-self-hosted-runners
-sudo apt install ./type-as-you-speak_0.5.3_ubuntu24.04_amd64.deb
+gh attestation verify "$package" --repo iller7/type-as-you-speak --signer-workflow iller7/type-as-you-speak/.github/workflows/publish.yml --source-ref "refs/tags/$tag" --deny-self-hosted-runners
+sudo apt install "./$package"
 ```
 
-For a matching Fedora RPM, verify the selected file the same way and install it with `sudo dnf install ./SELECTED_PACKAGE.rpm`. Run commands separately and stop on any verification failure. Note the `--signer-workflow` path: this v0.5.3 example was signed by `.github/workflows/release.yml`; from v0.5.4 on the publish workflow is `.github/workflows/publish.yml`, so use that path when verifying newer releases. GitHub CLI verification requires a current `gh`; a checksum confirms matching bytes, while attestation verification also checks the producing repository/workflow. Neither replaces desktop compatibility testing.
+For a matching Fedora RPM, verify the selected file the same way and install it with `sudo dnf install ./SELECTED_PACKAGE.rpm`. Run commands separately and stop on any verification failure. GitHub CLI verification requires a current `gh`; a checksum confirms matching bytes, while attestation verification also checks the producing repository/workflow. Neither replaces desktop compatibility testing.
 
 Package-channel builds are currently **validated for CPU inference**. Building without a GPU does not establish whether the installed backend can accelerate on a target machine; packaged GPU operation remains unverified. Source installs allow you to supply compatible GPU runtime libraries, but still need the [explicit hardware recognition check](testing.md#explicit-gpu-recognition).
 

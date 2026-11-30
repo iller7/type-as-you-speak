@@ -1,0 +1,55 @@
+name: pages
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - docs/**
+      - config/default.toml
+      - src/type_as_you_speak/**
+      - data/icons/type-as-you-speak.svg
+      - scripts/prepare-docs.py
+      - scripts/check-site.py
+      - .github/workflows/docs-build.yml
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+  # Releases published with GITHUB_TOKEN do not emit a triggering release event.
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- success/same-repo guard; fresh master build, no triggering-run code or artifacts
+    workflows: [publish]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: >-
+      github.ref == 'refs/heads/master' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        (github.event.workflow_run.event == 'push' ||
+         github.event.workflow_run.event == 'workflow_dispatch')))
+    # Always build github.sha from master, never the triggering release's source or artifacts.
+    uses: ./.github/workflows/docs-build.yml # zizmor: ignore[self-repository] -- actionlint requires the documented relative syntax
+    with:
+      upload: true
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deployment

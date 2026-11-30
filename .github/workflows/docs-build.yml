@@ -1,0 +1,58 @@
+name: docs-build
+
+on:
+  workflow_call:
+    inputs:
+      upload:
+        description: Upload the validated site for a Pages deployment
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.14"
+      - uses: ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4 # v1.346.0
+        with:
+          ruby-version: "3.3.14"
+          bundler-cache: true
+          working-directory: docs
+      - name: Read the latest public release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          release_json="$RUNNER_TEMP/docs-release.json"
+          release_error="$RUNNER_TEMP/docs-release-error.txt"
+          if gh api "repos/$GH_REPO/releases/latest" > "$release_json" 2> "$release_error"; then
+            echo "Latest public release metadata downloaded."
+          elif grep -q '(HTTP 404)' "$release_error"; then
+            echo "No public release found; using the repository release link."
+            printf '{}\n' > "$release_json"
+          else
+            cat "$release_error" >&2
+            exit 1
+          fi
+      - name: Generate public references
+        run: python scripts/prepare-docs.py --release-json "$RUNNER_TEMP/docs-release.json"
+      - name: Build Jekyll site
+        working-directory: docs
+        run: bundle exec jekyll build --strict_front_matter --baseurl /type-as-you-speak
+      - name: Check generated links
+        run: python scripts/check-site.py docs/_site --baseurl /type-as-you-speak
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+        if: inputs.upload
+        with:
+          path: docs/_site
+          retention-days: 1

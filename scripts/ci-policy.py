@@ -21,6 +21,8 @@ DOCUMENT_SUFFIXES = {
     ".md",
     ".html",
     ".css",
+    ".js",
+    ".scss",
     ".svg",
     ".png",
     ".jpg",
@@ -45,7 +47,7 @@ def documentation_only(changes: list[tuple[str, str, str]]) -> bool:
         path = PurePosixPath(name)
         if path.is_absolute() or ".." in path.parts or str(path) != name:
             return False
-        if name in ROOT_DOCUMENTS:
+        if name in ROOT_DOCUMENTS or name in {"docs/Gemfile", "docs/Gemfile.lock"}:
             continue
         if (
             len(path.parts) > 1
