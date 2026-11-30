@@ -19,8 +19,10 @@ FROM ${BASE_IMAGE} AS smoke
 ENV DEBIAN_FRONTEND=noninteractive QT_QPA_PLATFORM=offscreen
 COPY --from=build /work/dist/*.deb /packages/
 COPY --from=build /work/dist/*.cdx.json /packages/
+COPY --from=build /work/scripts/check-input-helper.py /tmp/check-input-helper.py
 RUN apt-get update && apt-get install -y --no-install-recommends /packages/*.deb && \
     tays --version && tays --help && \
-    PY="$(sed -n '1s/^#!//p' /usr/bin/tays)" && "$PY" -c 'import sys; sys.path.insert(0,"/opt/type-as-you-speak/pydeps"); import numpy, onnxruntime, faster_whisper; from PySide6.QtWidgets import QApplication; app=QApplication([])'
+    PY="$(sed -n '1s/^#!//p' /usr/bin/tays)" && "$PY" -c 'import sys; sys.path.insert(0,"/opt/type-as-you-speak/pydeps"); import numpy, onnxruntime, faster_whisper; from PySide6.QtWidgets import QApplication; app=QApplication([])' && \
+    PATH="/opt/type-as-you-speak/bin:$PATH" PYTHONPATH=/opt/type-as-you-speak/pydeps "$PY" /tmp/check-input-helper.py
 FROM scratch AS artifacts
 COPY --from=smoke /packages/ /

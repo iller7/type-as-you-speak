@@ -35,13 +35,15 @@ def make_type():
         runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
         os.environ.setdefault("YDOTOOL_SOCKET", f"{runtime_dir}/.ydotool_socket")
 
-    def _run(args):
+    def _run(args, text):
         if dry:
-            runtime._log(f"dry-run type: {len(args[-1])} chars")
+            runtime._log(f"dry-run type: {len(text)} chars")
             return True
         try:
-            subprocess.run(args, timeout=30, stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL, check=True)
+            subprocess.run(
+                args, input=text.encode(), timeout=30,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True,
+            )
             return True
         except Exception as e:
             runtime._log(f"ydotool failed: {type(e).__name__}")
@@ -56,11 +58,17 @@ def make_type():
         core = text.lstrip()
         if not core or re.fullmatch(r"\(.*\)", core):
             return False
-        if _run(["ydotool", "type", "--key-delay", str(delay),
-                 "--key-hold", str(delay), text]):
+        # Keep speech off argv and prevent backslashes from becoming key escapes.
+        if _run(
+            ["ydotool", "type", "--key-delay", str(delay),
+             "--key-hold", str(delay), "--file=-", "--escape=0"], text,
+        ):
             return True
         try:
-            subprocess.run(_clipboard_args(), input=text.encode(), timeout=10, check=True)
+            subprocess.run(
+                _clipboard_args(), input=text.encode(), timeout=10,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True,
+            )
             runtime._log("copied to clipboard instead")
             return True
         except Exception as e2:
