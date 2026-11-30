@@ -20,7 +20,8 @@ def _on_signal(signum, frame):
     runtime._stop["flag"] = True
 
 
-def _onset_head(arr, probs, sr=16000, max_keep_s=0.6, floor_mult=2.0, floor_abs=5e-4):
+def _onset_head(arr, probs, sr=16000, max_keep_s=0.6, floor_mult=2.0,
+                floor_abs=5e-4, log=None):
     """Sample index of the speech-region head, backed off through the soft
     onset of the first word.
 
@@ -32,6 +33,12 @@ def _onset_head(arr, probs, sr=16000, max_keep_s=0.6, floor_mult=2.0, floor_abs=
     capped at `max_keep_s` so genuine leading silence is still trimmed:
     leaving a long silent head is what makes Whisper hallucinate a stock
     phrase.
+
+    `log` is an optional callable; when given, the exact decision (first
+    VAD-speech frame, noise floor/threshold, onset boundary, and the RMS
+    profile of the lead-in kept) is logged — a diagnostic for first-word drops.
+    Kept as a parameter (not a runtime read) so the function stays pure and
+    its unit tests stay hermetic.
     """
     first = int(np.flatnonzero(probs >= 0.5)[0])
     n = len(arr) // 512
@@ -48,9 +55,33 @@ def _onset_head(arr, probs, sr=16000, max_keep_s=0.6, floor_mult=2.0, floor_abs=
         j -= 1
     start = j * 512
     cap = int(max_keep_s * sr)
-    if first * 512 - start > cap:
+    capped = first * 512 - start > cap
+    if capped:
         start = first * 512 - cap
-    return max(0, start)
+    start = max(0, start)
+    if log is not None:
+        _log_onset_head(log, first, n, rms, floor, thr, j, start, capped, sr)
+    return start
+
+
+def _log_onset_head(log, first, n, rms, floor, thr, j, start, capped, sr):
+    """Emit (via `log`) exactly what the head-trim feeds the model before the
+    first solid word — the decision inputs and the RMS profile of the lead-in
+    it keeps. A first-word drop is then attributable: a clean rising lead-in
+    (blame the model), a flat low lead-in (blame lead-in noise the model
+    hallucinates over), or a near-zero lead-in (blame the trim clipping the
+    onset)."""
+    fr = max(0, start // 512)
+    lead_in_s = (first * 512 - start) / sr
+    pre = rms[:first]
+    pre_desc = (f"pre max={pre.max():.1e} med={float(np.median(pre)):.1e} "
+                f"({pre.size} frames)" if pre.size else "pre none")
+    lo, hi = fr, min(first + 6, n)
+    trace = " ".join(f"{v:.1e}" for v in rms[lo:hi])
+    log(f"head-trim: first=frame {first} ({first * 512 / sr:.2f}s) floor={floor:.1e} "
+        f"thr={thr:.1e} onset=frame {j} ({j * 512 / sr:.2f}s) lead_in={lead_in_s:.2f}s "
+        f"capped={capped}")
+    log(f"head-trim: {pre_desc}; lead-in rms[{lo}..{hi - 1}]: {trace}")
 
 
 def run_session(reader, t0, prepared=None):
@@ -168,7 +199,8 @@ def run_session(reader, t0, prepared=None):
         speech = np.where(probs >= 0.5)[0]
         if len(speech) == 0:
             return None
-        start = _onset_head(arr, probs, runtime.SR)
+        start = _onset_head(arr, probs, runtime.SR,
+                            log=runtime._log if runtime.DEBUG_HEAD else None)
         end = min(len(segment), int(speech[-1]) * 512 + 768)
         if end - start < runtime.SR * min_speech_s:
             return None
@@ -201,6 +233,16 @@ def run_session(reader, t0, prepared=None):
         audio = np.concatenate(pending)
         b = silence_bounds(audio)
         if b is None:
+            # < 0.5s of speech in the buffer. If speech is recent, this is a
+            # word in progress: the first round fires on the first VAD chunk,
+            # when the buffer is pre-roll silence plus a ~0.3s onset (#116),
+            # and that onset is almost always under the 0.5s guard — dropping
+            # it here is what lost the first word (#124). Keep the buffer;
+            # the next chunk re-evaluates. Stale silence keeps the old drop so
+            # a dead buffer is not re-scanned forever. Keeping never decodes
+            # silence: b is None returns before transcribe.
+            if last_speech is not None and now - last_speech < 1.0:
+                return
             pending, pending_dur = [], 0.0
             return
         start, end = b

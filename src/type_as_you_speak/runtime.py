@@ -158,6 +158,7 @@ MAX_SESSION_S = float(CFG["max_session_s"])     # safety cap only (10 min)
 PREBUF_CAP_S = float(CFG["prebuf_cap_s"])
 NO_REPEAT_NGRAM_SIZE = int(CFG["no_repeat_ngram_size"])
 CONDITION_ON_PREVIOUS_TEXT = bool(CFG["condition_on_previous_text"])
+DEBUG_HEAD = bool(CFG["debug_head"])            # log the head-trim's decision (diagnostic)
 HOTWORDS = load_hotwords(str(CFG["hotwords"]).strip(),
                          str(CFG.get("hotwords_file", "")).strip())
 HOTWORD_ENTRIES = [e.strip() for e in HOTWORDS.split(",") if e.strip()]

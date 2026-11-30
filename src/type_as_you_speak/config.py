@@ -41,6 +41,11 @@ DEFAULTS = {
     # ("Cl- Cl- Cl-") and re-emitted phrases. These two suppress that at the source.
     "no_repeat_ngram_size": 2,      # 0 = off; block repeated N-grams (kills the repetition loops)
     "condition_on_previous_text": False,  # don't let whisper re-emit earlier segments in a call
+    # Diagnostic (default off): log the head-trim's exact decision each round —
+    # first VAD-speech frame, noise floor/threshold, onset boundary, and the RMS
+    # profile of the lead-in it keeps. For diagnosing first-word drops: it tells
+    # you whether the model gets a clean onset, lead-in noise, or an abrupt cut.
+    "debug_head": False,
     # Bias the decoder toward words it otherwise mishears (proper nouns, jargon,
     # names). Plain string, separate entries with commas; "" = off.
     # Warning: a strong bias can also make the decoder INSERT the word where
@@ -103,6 +108,7 @@ _ENV_MAP = {
     "DICTATE_TAILS_FILE": ("hallucination_tails_file", str),
     "DICTATE_DUCK_VOLUME_PCT": ("duck_volume_pct", int),
     "DICTATE_DUCK_RAMP_MS": ("duck_ramp_ms", int),
+    "DICTATE_DEBUG_HEAD": ("debug_head", _env_bool),
 }
 
 

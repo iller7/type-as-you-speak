@@ -384,6 +384,59 @@ def test_append_only_force_bypasses_the_gate(session, monkeypatch):
     assert session.typed == ["gamma delta"]
 
 
+def test_short_onset_round_keeps_a_word_in_progress(session, monkeypatch):
+    # #124: the first round fires on the first VAD chunk, when the buffer is
+    # pre-roll silence plus a short onset. If that onset carries < 0.5s of
+    # VAD-0.5 speech, silence_bounds returns None — and while the speaker is
+    # still talking (speech < 1s old) the buffer must be KEPT, not dropped:
+    # the first word is still arriving. Dropping it here is what lost the
+    # first word. Chunks are 10 VAD frames (0.32s): c1 is a soft onset that
+    # triggers capture (mean VAD 0.5), c2 leaves the total region at 0.47s
+    # (below the guard) — the moment the old code discarded "The".
+    monkeypatch.setattr(engine.runtime, "CHUNK_S", 0.32)
+    monkeypatch.setattr(engine.runtime, "MIN_PENDING_S", 0.5)
+    monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 0.5)
+    monkeypatch.setattr(engine.runtime, "COMMIT_LAG_S", 0.1)
+    frame = 512
+    c1 = np.concatenate(
+        [np.zeros(5 * frame), np.full(5 * frame, 0.5, dtype=np.float32)]
+    )
+    c2 = np.concatenate(
+        [np.full(8 * frame, 0.5, dtype=np.float32), np.zeros(2 * frame)]
+    )
+    c3 = np.full(10 * frame, 0.5, dtype=np.float32)
+
+    def decode(audio, kwargs):
+        dur = len(audio) / 16000
+        return iter([segment("The quick fox.", end=dur)])
+
+    status = session.run(chunks=[c1, c2, c3], decode=decode)
+    assert status == 0
+    # The first word survived the short-onset round and was committed.
+    assert session.typed == ["The quick fox."]
+
+
+def test_short_onset_stale_silence_is_still_dropped(session, monkeypatch):
+    # The keep is only for speech in progress: a blip that never grows is
+    # stale silence — the original drop still applies (dead buffers are not
+    # re-scanned forever), and it types nothing.
+    monkeypatch.setattr(engine.runtime, "CHUNK_S", 0.32)
+    monkeypatch.setattr(engine.runtime, "MIN_PENDING_S", 0.5)
+    monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 0.5)
+    frame = 512
+    c1 = np.concatenate(
+        [
+            np.zeros(5 * frame, dtype=np.float32),
+            np.full(5 * frame, 0.5, dtype=np.float32),
+        ]
+    )
+    silence = np.zeros(10 * frame, dtype=np.float32)
+    status = session.run(chunks=[c1, silence, silence])
+    assert status == 3
+    assert session.typed == []
+    assert session.decoded == []  # never fed to the model
+
+
 def _frames(spec):
     """Build (arr, probs) from (n_frames, rms, vad_prob) blocks. A 512-sample
     block per frame; rms is the per-sample amplitude, vad_prob the per-frame
