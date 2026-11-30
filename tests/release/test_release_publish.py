@@ -12,6 +12,9 @@ import subprocess
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("release_git")
+
+
 FAKE_GH = """#!/usr/bin/env python3
 import json, os, sys
 args = sys.argv[1:]
@@ -52,12 +55,16 @@ def run_publisher(tmp_path, env_overrides):
         **env_overrides,
     )
     result = subprocess.run(
-        ["bash", str(script), "v9.9.9", str(assets)],
+        ["bash", str(script), "v9.9.9", str(assets), "a" * 40],
         env=env,
         capture_output=True,
         text=True,
     )
-    commands = [json.loads(line) for line in log.read_text().splitlines()]
+    commands = (
+        [json.loads(line) for line in log.read_text().splitlines()]
+        if log.exists()
+        else []
+    )
     return result, assets, commands
 
 
@@ -193,7 +200,7 @@ def test_empty_inventory_fails_before_contacting_github(tmp_path):
     assets.mkdir()
     script = Path(__file__).resolve().parents[2] / "scripts/publish-release.sh"
     result = subprocess.run(
-        ["bash", str(script), "v9.9.9", str(assets)],
+        ["bash", str(script), "v9.9.9", str(assets), "a" * 40],
         env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
         capture_output=True,
         text=True,
@@ -201,3 +208,20 @@ def test_empty_inventory_fails_before_contacting_github(tmp_path):
     assert result.returncode != 0
     assert "No release assets" in result.stderr
     assert not marker.exists()
+
+
+@pytest.mark.parametrize(
+    "variable,value",
+    [
+        ("TAYS_GIT_MISSING", "1"),
+        ("TAYS_GIT_TARGET", "c" * 40),
+        ("TAYS_GIT_HEAD", "c" * 40),
+    ],
+)
+def test_draft_identity_failure_cannot_contact_release_api(
+    tmp_path, monkeypatch, variable, value
+):
+    monkeypatch.setenv(variable, value)
+    result, _, commands = run_publisher(tmp_path, {"TAYS_STATE": "draft"})
+    assert result.returncode != 0
+    assert commands == []

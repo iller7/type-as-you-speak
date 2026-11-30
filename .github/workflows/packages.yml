@@ -2,6 +2,11 @@ name: packages
 
 on:
   workflow_call:
+    inputs:
+      source_sha:
+        description: Verified release commit; defaults to the triggering commit for CI
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -26,6 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - name: Build, audit and install native package
         env:
@@ -60,6 +66,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - name: Build, audit and install native RPM
         env:
@@ -89,6 +96,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - name: Build Arch package from this checkout
         run: docker build -f packaging/containers/arch.Dockerfile .
