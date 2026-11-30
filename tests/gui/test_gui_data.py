@@ -1,14 +1,19 @@
 """The language table must stay valid: every entry is a real Whisper model
-language code, and the display/parse helpers must round-trip every entry —
-including the three-letter codes (haw) and the non-ISO ones (iw for Hebrew)."""
+language code, the order is fixed (auto, English, then the rest
+alphabetical by code), and the display/parse helpers must round-trip every
+entry — including the three-letter codes (haw) and the non-ISO ones (iw
+for Hebrew)."""
 
 import re
 
 from type_as_you_speak.gui_data import LANGUAGES, _lang_code, _lang_display
 
 
-def test_auto_is_the_first_entry():
-    assert LANGUAGES[0][0] == "auto"
+def test_the_order_is_auto_english_then_alphabetical():
+    codes = [code for code, _native, _flag in LANGUAGES]
+    assert codes[0] == "auto"
+    assert codes[1] == "en"
+    assert codes[2:] == sorted(codes[2:]), "rest must be alphabetical by code"
 
 
 def test_every_entry_has_code_name_and_flag():
