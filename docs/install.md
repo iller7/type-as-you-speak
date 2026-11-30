@@ -19,7 +19,7 @@ This guide describes the current source checkout. [v0.5.3](https://github.com/il
 | **Clipboard** (`wl-copy` on Wayland, `xclip` on X11) | clipboard fallback if typing fails              | `apt install wl-clipboard` / `apt install xclip` |
 | **libnotify** (`notify-send`)                        | desktop notifications                           | usually present                                  |
 
-For source installs, verify the client/daemon version and current distro availability. Debian 12 supplies an older ydotool, while Debian 13 may require backports or a reviewed source build. The new Debian/Ubuntu packages include private compatible tools. Source-installer validation is tracked under [#18](https://github.com/iller7/type-as-you-speak/issues/18).
+For source installs, `ydotool type` must support `--file=-` and `--escape=0`: speech is sent through stdin with literal backslashes. An unsupported or failed client falls back to the clipboard without retrying speech in process arguments. For source installs, verify the client/daemon version and current distro availability. Debian 12 supplies an older ydotool, while Debian 13 may require backports or a reviewed source build. The new Debian/Ubuntu packages include private compatible tools. Source-installer validation is tracked under [#18](https://github.com/iller7/type-as-you-speak/issues/18).
 
 Download your selected Whisper model before the first strict-offline session with `tays download` or the GUI Download button. Models are cached under the configured Hugging Face cache (by default `~/.cache/huggingface`); model size depends on your selection.
 
