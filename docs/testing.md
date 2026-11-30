@@ -58,7 +58,7 @@ Automated coverage is not a full platform certification. GUI interaction/save/do
 
 ## Real CPU recognition baseline
 
-The Python 3.14 matrix jobs explicitly download a pinned public tiny.en model, verify every model-file hash, then run the recognition marker with offline loading and Python socket guards. The four Linux Python versions plus the Windows/macOS minimum/latest matrix retain fast checks; the model is prepared only on three latest-Python jobs, without adding runners or uploading weights/audio as artifacts. Public model downloads need no token or cloud inference account.
+The Python 3.14 matrix job explicitly downloads a pinned public tiny.en model, verifies every model-file hash, then runs the recognition marker with offline loading and Python socket guards. Recognition runs only on Linux jobs — the policy is to test the OSes we ship releases for (macOS/Windows have no release assets yet, so their CI is trimmed until those releases exist) — without uploading weights/audio as artifacts. Public model downloads need no token or cloud inference account.
 
 Run the same two stages locally on Linux, Windows or macOS, using a writable model directory:
 
@@ -69,13 +69,13 @@ uv run --locked pytest -m recognition tests/recognition/test_recognition.py --re
 
 The first command deliberately uses the network to obtain and verify model files. The second requires those local files, blocks Python network connections and desktop commands, and does not use a microphone. Normal pytest runs exclude recognition tests and never download models. A missing or corrupt model fails an explicitly requested recognition run; it is not silently skipped.
 
-The [fixture provenance and thresholds](https://github.com/iller7/type-as-you-speak/blob/master/tests/fixtures/audio/README.md) record the original transcript, CC-BY-4.0 attribution, WAV conversion, corpus ID and hashes. WER/CER normalize case/punctuation; the baseline permits the documented Concord/Concorde homophone, and logs elapsed time without a hosted-runner speed gate. Silence must commit no text. The decoder and Silero VAD are real; only input, notifications and the audio source boundary are controlled.
+The [fixture provenance and thresholds](https://github.com/iller7/type-as-you-speak/blob/master/tests/fixtures/audio/README.md) record each reference transcript, CC-BY-4.0 attribution, WAV conversion, corpus ID, per-entry WER/CER limits and hashes. The suite covers three speakers (6930, 121, 260), a 10.9 s long utterance, an explicit internal pause (generated composite: speech + 2 s silence + speech), two deterministic noise profiles at the same SNR (seeded Gaussian and a 1/f colored profile), and a live streaming cadence run (the long utterance delivered one 0.3 s chunk per wall-clock beat, committing across multiple rounds). Every run asserts the latency budget (≤ 30× real time — a catastrophe ceiling, not a speed target). WER/CER normalize case/punctuation and the baseline permits the documented Concord/Concorde homophone. Silence must commit no text. The decoder and Silero VAD are real; only input, notifications and the audio source boundary are controlled.
 
-This first integration baseline deliberately flushes the full pending recording at EOF. Live streaming cadence, long speech, diverse speakers/accents, real background noise, GPU inference and OS-level network isolation remain open. The Python network guard is not a substitute for an OS firewall or a complete privacy audit. A discovered faster-whisper/PyAV file-helper incompatibility is tracked separately in [#42](https://github.com/iller7/type-as-you-speak/issues/42); the app and these PCM tests use float32 arrays rather than that helper.
+Known gaps in the recognition suite: broad non-US accent coverage (LibriSpeech is predominantly US English) and GPU inference (see below). OS-level network isolation is separate. The Python network guard is not a substitute for an OS firewall or a complete privacy audit. A discovered faster-whisper/PyAV file-helper incompatibility is tracked separately in [#42](https://github.com/iller7/type-as-you-speak/issues/42); the app and these PCM tests use float32 arrays rather than that helper.
 
 ## Explicit GPU recognition
 
-Hardware validation uses the same hash-verified recording, noisy derivative, silence case and accuracy thresholds as the CPU baseline. Run it manually on a Linux machine with a supported GPU and a compatible installed backend; standard hosted CI continues to run CPU tests. This does not require a GitHub self-hosted runner or expose a personal machine to public PR jobs.
+Hardware validation uses the same hash-verified recording suite, noise profiles, silence case and accuracy thresholds as the CPU baseline. Run it manually on a Linux machine with a supported GPU and a compatible installed backend; standard hosted CI continues to run CPU tests. This does not require a GitHub self-hosted runner or expose a personal machine to public PR jobs.
 
 Prepare the public model once, then select the GPU explicitly:
 
