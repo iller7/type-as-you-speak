@@ -36,7 +36,7 @@ Name branches `<type>/<short-kebab-name>` using a Conventional Commit type: `fea
 
 Create a PR for completed work rather than leaving it only on a feature branch. When merging is authorised, squash-merge after required checks pass — the repository is squash-only, keeping history linear as release-please expects; auto-merge is disabled at the repository level, so a merge is always an explicit human act. Authors cannot approve their own PRs. Confirm the merged state and sync master before starting the next piece of work. Do not bypass protections or fabricate an approval.
 
-Write Markdown paragraphs and list items on single source lines, with visual wrapping in the editor. The repository configures Prettier to avoid hard wrapping. Indent two spaces by default, four for Python, and use tabs in Makefiles. Focused user guides live in docs/; the README should remain a short entry point.
+Write Markdown paragraphs and list items on single source lines, with visual wrapping in the editor. The repository configures Prettier to avoid hard wrapping. Indent two spaces by default, four for Python, and use tabs in Makefiles. Focused user guides live in docs/; the README should remain a short entry point. GUI changes must keep the [accessibility requirements](docs/accessibility.md) intact — keyboard operability, visible focus, system colours, and announced state changes are not optional polish.
 
 ## Releases
 
