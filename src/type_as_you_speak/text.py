@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Faizal Sahebdin
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Text and decoded-word helpers: normalisation, screen deltas, Whisper
-hallucination stripping and word-level sanity guards. Pure functions over
-text / word lists / VAD audio — no session state."""
+"""Text and decoded-word helpers: normalisation, Whisper hallucination
+stripping and word-level sanity guards. Pure functions over text / word
+lists / VAD audio — no session state."""
 import re
 
 import numpy as np
@@ -13,17 +13,6 @@ from . import runtime
 def norm(s):
     """Collapse any whitespace runs to single spaces."""
     return " ".join(s.split())
-
-
-def render_delta(displayed, desired):
-    """Keystrokes to rewrite what is on screen (`displayed`) into `desired`:
-    (backspaces, suffix). The shared prefix is kept in place; everything
-    after it is deleted and retyped — so a one-word fix costs a handful of
-    keys, not a full re-type (issue #113)."""
-    i, n = 0, min(len(displayed), len(desired))
-    while i < n and displayed[i] == desired[i]:
-        i += 1
-    return len(displayed) - i, desired[i:]
 
 
 def _wordkey(x):

@@ -25,7 +25,7 @@ def input_commands(monkeypatch, tmp_path):
 def test_input_preserves_unicode_spacing_and_shell_characters_as_one_argument(
     input_commands,
 ):
-    type_text, _, _ = engine.make_type()
+    type_text = engine.make_type()
     assert type_text("  café   $HOME; `echo unsafe`\n")
     args, options = input_commands[0]
     assert args[-1] == " café $HOME; `echo unsafe`"
@@ -37,7 +37,7 @@ def test_input_preserves_unicode_spacing_and_shell_characters_as_one_argument(
 def test_empty_or_annotation_only_text_never_starts_an_input_command(
     input_commands, text
 ):
-    type_text, _, _ = engine.make_type()
+    type_text = engine.make_type()
     assert type_text(text) is False
     assert input_commands == []
 
@@ -52,7 +52,7 @@ def test_injection_failure_preserves_text_in_clipboard_fallback(
         return subprocess.CompletedProcess(args, 0)
 
     monkeypatch.setattr(engine.subprocess, "run", run)
-    type_text, _, _ = engine.make_type()
+    type_text = engine.make_type()
     assert type_text(" café")
     args, options = input_commands[-1]
     assert args == ["wl-copy"]
@@ -68,16 +68,15 @@ def test_input_and_clipboard_failure_return_failure_without_transcript_logs(
         raise subprocess.CalledProcessError(1, args, stderr=secret)
 
     monkeypatch.setattr(engine.subprocess, "run", fail)
-    type_text, _, _ = engine.make_type()
+    type_text = engine.make_type()
     assert type_text(secret) is False
     assert secret not in capsys.readouterr().err
 
 
 def test_dry_run_never_starts_input_or_clipboard_commands(input_commands, monkeypatch):
     monkeypatch.setenv("DICTATE_DRY_RUN", "1")
-    type_text, type_space, _ = engine.make_type()
+    type_text = engine.make_type()
     assert type_text("Synthetic words.")
-    type_space()
     assert input_commands == []
 
 
