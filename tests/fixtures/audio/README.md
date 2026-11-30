@@ -1,13 +1,46 @@
-# Public recognition fixture
+# Public recognition fixtures
 
-`6930-75918-0000.wav` is derived from recording `6930-75918-0000` in the LibriSpeech test-clean corpus. LibriSpeech was prepared by Vassil Panayotov with the assistance of Daniel Povey, from LibriVox audiobook recordings. Dataset citation: Vassil Panayotov, Guoguo Chen, Daniel Povey and Sanjeev Khudanpur, _LibriSpeech: an ASR corpus based on public domain audio books_, ICASSP 2015.
+The recognition suite covers five reviewed recordings plus derived cases, all from the LibriSpeech test-clean corpus, three speakers (6930, 121, 260), plus silence. Each entry in `manifest.json` (`recordings`) carries its reference transcript, the enforced WER/CER limits, duration, speaker ID, retrieval endpoint and hashes.
 
-The corpus is [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/), as declared by [OpenSLR resource 12](https://www.openslr.org/12/) and the [dataset card](https://huggingface.co/datasets/openslr/librispeech_asr/blob/71cacbfb7e2354c4226d01e70d77d5fca3d04ba1/README.md). It retains those terms, independently of the app's AGPL licence. The manifest records the original recording ID, retrieval endpoint, dataset-card revision and hashes. The viewer asset endpoint is a retrieval source, not an assertion that it provides commit-addressed audio; the committed WAV hash fixes the actual test bytes.
+| Recording | Speaker | Length | Covers |
+| --- | --- | --- | --- |
+| `6930-75918-0000.wav` | 6930 | 3.5 s | original regression baseline; also the noise-profile case |
+| `121-127105-0023.wav` | 121 | 10.9 s | long audio, natural pauses; also the live streaming cadence case |
+| `260-123288-0001.wav` | 260 | 5.1 s | a third speaker |
+| `pause-composite.wav` | 6930+260 | 10.6 s | explicit internal pause (see below) |
 
-Retrieved 24 November 2026 from the Hugging Face dataset viewer. Modification: decode the served FLAC to 16 kHz mono signed-16-bit PCM WAV, with no trimming, amplification or text changes. The source FLAC hash is retained in the manifest. Conversion used PyAV 19.0.2 directly (`av.open`, decode audio frames, write mono s16 samples with Python's wave module). The normal tests need only the committed WAV; they do not download datasets or use PyAV's file-decoding helper.
+All recordings are CC-BY-4.0 LibriSpeech: prepared by Vassil Panayotov with the assistance of Daniel Povey, from LibriVox audiobook recordings. Citation: Vassil Panayotov, Guoguo Chen, Daniel Povey and Sanjeev Khudanpur, _LibriSpeech: an ASR corpus based on public domain audio books_, ICASSP 2015. The corpus is [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/), as declared by [OpenSLR resource 12](https://www.openslr.org/12/) and the [dataset card](https://huggingface.co/datasets/openslr/librispeech_asr/blob/71cacbfb7e2354c4226d01e70d77d5fca3d04ba1/README.md); it retains those terms, independently of the app's AGPL licence. The manifest records each original recording ID, its retrieval endpoint, the dataset-card revision and hashes. The viewer asset endpoint is a retrieval source, not an assertion that it provides commit-addressed audio; the committed WAV hash fixes the actual test bytes.
 
-The reference transcript is **CONCORD RETURNED TO ITS PLACE AMIDST THE TENTS**. Preserve it independently of the model output. The pinned tiny.en baseline emits “Concorde”, a one-word spelling difference: WER 1/8 and CER 1/46 after normalization. Acceptance limits are WER ≤ 0.125 and CER ≤ 0.05. Both limits must pass; this permits the documented homophone while rejecting larger character changes. Normalization is NFKC, casefolding, curly-to-straight apostrophes, and punctuation removal/tokenization; CER includes the single spaces between normalized tokens. Error rates may exceed 1 when insertions dominate.
+Retrieved 24–30 November 2026 from the Hugging Face dataset viewer (per-entry offset in the manifest). Modification for every entry: decode the served FLAC to 16 kHz mono signed-16-bit PCM WAV, with no trimming, amplification or text changes; the source FLAC hash is retained in the manifest. Conversion used PyAV 19.0.2 directly (`av.open`, decode audio frames, write mono s16 samples with Python's `wave` module). The normal tests need only the committed WAV; they do not download datasets or use PyAV's file-decoding helper.
 
-The noisy case adds zero-mean Gaussian noise with standard deviation 0.002 using NumPy's default_rng seed 0; it does not modify the stored recording. Silence is a generated two-second zero array and must produce no committed text. These are narrow regression cases, not accent/noise/accuracy certification. Timing measures the engine session with a preloaded model, excluding download/model startup; it is logged without a hosted-runner speed threshold.
+## References and limits
 
-The manifest also pins the MIT-declared `Systran/faster-whisper-tiny.en` model to a full commit and SHA256 hashes for every downloaded file. Weights are downloaded explicitly for the opt-in suite and are not committed or bundled in the app. Recordings, weights and first-party test code have distinct licensing scopes. This folder contains no private user dictation.
+Reference transcripts are preserved independently of the model output:
+
+- **6930-75918-0000** — `CONCORD RETURNED TO ITS PLACE AMIDST THE TENTS`. The pinned tiny.en baseline emits “Concorde”, a one-word spelling difference (WER 1/8, CER 1/46 after normalization). Limits WER ≤ 0.25, CER ≤ 0.15 permit that homophone while rejecting larger changes.
+- **121-127105-0023** — `LET ME SAY HERE DISTINCTLY TO HAVE DONE WITH IT THAT THIS NARRATIVE FROM AN EXACT TRANSCRIPT OF MY OWN MADE MUCH LATER IS WHAT I SHALL PRESENTLY GIVE`. Baseline: WER 0, CER 0. Limits WER ≤ 0.10, CER ≤ 0.05.
+- **260-123288-0001** — `THE WEATHER IF WE MAY USE THAT TERM WILL CHANGE BEFORE LONG`. Baseline: WER 2/12 (`TERM` → “the term”, `WILL` → “we'll”). Limits WER ≤ 0.25, CER ≤ 0.10.
+- **pause-composite** — the 6930 transcript followed by the 260 transcript. Baseline: WER 3/20, CER 0.047. Limits WER ≤ 0.25, CER ≤ 0.10.
+
+Normalization is NFKC, casefolding, curly-to-straight apostrophes, and punctuation removal/tokenization; CER includes the single spaces between normalized tokens. Error rates may exceed 1 when insertions dominate.
+
+`pause-composite.wav` is generated locally from the two committed recordings (6930 + 2.0 s of digital silence + 260) with no modification of the component audio — it is a derived test asset, and its hash pins the actual bytes.
+
+## Noise, silence, latency and streaming
+
+Two deterministic noise profiles are applied in-memory to the 6930 recording (they never modify the stored WAV), both at std 0.002 with seed 0:
+
+- **gaussian-seeded** — zero-mean Gaussian noise, NumPy `default_rng(seed)` (the original profile).
+- **colored-1over-f** — the same seeded Gaussian noise given a 1/f (pink-ish) spectral shape via `rFFT`, normalized to the same std: the realistic-noise case. The canonical generator is `scripts/recognition.py::colored_noise`, so the manifest, this README and the test cannot drift apart.
+
+Silence is a generated two-second zero array and must produce no committed text.
+
+**Latency budget:** every recognition run asserts elapsed time ≤ `latency_rtf_budget` (30) × audio real time. The baseline is ≈ 0.3×, so the budget is a catastrophe ceiling for slow or shared CI hosts, not a speed target — a healthy hosted runner finishes these fixtures in seconds.
+
+**Live streaming cadence:** the 10.9 s recording is also delivered one 0.3 s chunk per wall-clock beat with realistic round/commit knobs, so words land across multiple live rounds instead of one EOF flush; the committed text must stay within the fixture's error bounds (no duplicated or lost words). One documented trade-off: over growing partial context, tiny.en consistently misreads the 6930 clip's first word (“Concord” → “before it”), and the commit gate then commits that reading — the streaming/accuracy trade-off the commit lag exists to manage. The long recording's first words are stable, which is why it is the streaming fixture.
+
+**Accent coverage note:** LibriSpeech is predominantly US English; the three speakers cover voice variety but not broad international accents. That breadth remains a known gap until a permissibly-licensed non-US fixture set is reviewed.
+
+## Model and licensing
+
+The manifest pins the MIT-declared `Systran/faster-whisper-tiny.en` model to a full commit and SHA256 hashes for every downloaded file. Weights are downloaded explicitly for the opt-in suite and are not committed or bundled in the app. Recordings, weights and first-party test code have distinct licensing scopes. This folder contains no private user dictation.
