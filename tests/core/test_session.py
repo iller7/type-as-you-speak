@@ -382,3 +382,55 @@ def test_append_only_force_bypasses_the_gate(session, monkeypatch):
     )
     assert status == 0
     assert session.typed == ["gamma delta"]
+
+
+def _frames(spec):
+    """Build (arr, probs) from (n_frames, rms, vad_prob) blocks. A 512-sample
+    block per frame; rms is the per-sample amplitude, vad_prob the per-frame
+    VAD score. Used to exercise session._onset_head deterministically."""
+    arr = []
+    probs = []
+    for n, rms, prob in spec:
+        arr.append(np.full(512 * n, rms, dtype=np.float32))
+        probs.extend([prob] * n)
+    return np.concatenate(arr), np.asarray(probs, dtype=np.float32)
+
+
+def test_onset_head_preserves_a_soft_first_word():
+    # [20 silence][10 soft onset (below the 0.5 VAD threshold)][10 speech].
+    # The first VAD-speech frame is 30; the legacy 16ms back-off (30*512 - 256)
+    # lands *inside* the onset (10240..15359) and splits the word. The onset
+    # head must stop at the silence/onset boundary, keeping the onset whole.
+    arr, probs = _frames([(20, 0.0, 0.0), (10, 0.01, 0.3), (10, 0.05, 0.9)])
+    onset_start = 20 * 512
+    legacy = 30 * 512 - 256
+    assert legacy > onset_start  # sanity: the legacy trim really did clip it
+    head = engine.session._onset_head(arr, probs)
+    assert head < onset_start  # stops before the onset, not inside it
+    assert head < legacy  # preserves more than the legacy 16ms back-off
+
+
+def test_onset_head_still_trims_long_leading_silence():
+    # The walk-back is capped: when the pre-speech region is soft all the way
+    # back, it must not be kept wholesale (a long silent head makes Whisper
+    # hallucinate). A tight cap bounds the back-off to exactly `max_keep_s`.
+    arr, probs = _frames([(20, 0.0, 0.0), (10, 0.01, 0.3), (10, 0.05, 0.9)])
+    head = engine.session._onset_head(arr, probs, max_keep_s=0.1)
+    assert head == 30 * 512 - int(0.1 * 16000)
+
+
+def test_onset_head_speech_at_the_start_is_untouched():
+    # No leading silence at all (speech from frame 0): the head stays at 0 and
+    # the walk-back has nothing to back through.
+    arr, probs = _frames([(10, 0.05, 0.9)])
+    assert engine.session._onset_head(arr, probs) == 0
+
+
+def test_onset_head_sharp_onset_stops_at_the_silence_boundary():
+    # A sharp onset (silence straight to speech, no soft attack) backs off to
+    # the silence boundary — it keeps a hair of pre-speech but never cuts the
+    # word, and never reaches into a long silence.
+    arr, probs = _frames([(20, 0.0, 0.0), (10, 0.05, 0.9)])
+    head = engine.session._onset_head(arr, probs)
+    assert head < 20 * 512  # at or before the speech start, not inside it
+    assert head > 0  # and did not walk back into the silence

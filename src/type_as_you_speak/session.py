@@ -20,6 +20,39 @@ def _on_signal(signum, frame):
     runtime._stop["flag"] = True
 
 
+def _onset_head(arr, probs, sr=16000, max_keep_s=0.6, floor_mult=2.0, floor_abs=5e-4):
+    """Sample index of the speech-region head, backed off through the soft
+    onset of the first word.
+
+    A soft first syllable sits *below* the VAD speech threshold, so the old
+    fixed 16ms back-off from the first VAD-speech frame landed *inside* the
+    first word and split it (the consistent first-word drop). Instead, walk
+    back from that frame through every frame whose RMS is above the noise
+    floor — i.e. through the onset — and stop at the silence. The back-off is
+    capped at `max_keep_s` so genuine leading silence is still trimmed:
+    leaving a long silent head is what makes Whisper hallucinate a stock
+    phrase.
+    """
+    first = int(np.flatnonzero(probs >= 0.5)[0])
+    n = len(arr) // 512
+    rms = np.sqrt(np.mean(np.square(arr[: n * 512].reshape(n, 512)), axis=1))
+    # Noise floor = the quiet baseline of the frames *before* the first
+    # VAD-speech frame (the pre-roll silence, not the onset). A low percentile
+    # so a few loud non-speech transients do not lift it; an absolute floor so
+    # near-zero silence still reads as "below floor".
+    pre = rms[:first]
+    floor = float(np.percentile(pre, 25)) if pre.size else 0.0
+    thr = max(floor * floor_mult, floor_abs)
+    j = min(first, n - 1)
+    while j > 0 and rms[j] > thr:
+        j -= 1
+    start = j * 512
+    cap = int(max_keep_s * sr)
+    if first * 512 - start > cap:
+        start = first * 512 - cap
+    return max(0, start)
+
+
 def run_session(reader, t0, prepared=None):
     runtime.RUNTIME["state"] = "preparing"
     runtime._write_live_state()
@@ -131,10 +164,11 @@ def run_session(reader, t0, prepared=None):
         rem = len(segment) % 512
         arr = segment if not rem else np.concatenate(
             [segment, np.zeros(512 - rem, dtype=np.float32)])
-        speech = np.where(np.asarray(vad(arr)) >= 0.5)[0]
+        probs = np.asarray(vad(arr))
+        speech = np.where(probs >= 0.5)[0]
         if len(speech) == 0:
             return None
-        start = max(0, int(speech[0]) * 512 - 256)
+        start = _onset_head(arr, probs, runtime.SR)
         end = min(len(segment), int(speech[-1]) * 512 + 768)
         if end - start < runtime.SR * min_speech_s:
             return None
