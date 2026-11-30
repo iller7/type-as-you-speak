@@ -1,0 +1,31 @@
+# Accessibility
+
+The user interface and state reporting of this app target **WCAG 2.2 Level AA** — the W3C's current stable Recommendation. (WCAG 2.3 is still in draft and WCAG 3 is unreleased, so 2.2 AA is the concrete bar we hold against.) Dictation itself is voice-first, but everything around it — starting and stopping, settings, state changes, errors — must stay reachable without a pointer and without relying on sight alone.
+
+## What we provide today
+
+- **Desktop notifications for every state change.** Preparing, listening, and stopped are all announced through the desktop notification system (`notify-send`), which screen readers and notification stacks pick up. No state change is silent.
+- **A global dictation key.** `tays keybind` prints the exact steps to bind a run-command shortcut on your desktop (KDE, GNOME, Sway, …). One press starts dictation, the next stops it — no mouse, no menu. The KDE Plasma applet offers the same start/stop from a menu.
+- **A fully keyboard-operable settings window.** It is built from standard Qt widgets (sliders, combo boxes, check boxes, text fields), so Tab order, arrow-key slider adjustment, and keyboard combo-box input come from the platform style.
+- **Visible focus and system theming.** The window uses the desktop's own style and colour palette, so it inherits the user's theme, font size, and focus indicators. Nothing in the window is mouse-only.
+- **Plain-language help on every field.** Each control has a tooltip, and hovering shows the same explanation in the status bar — readable at a glance or by screen reader.
+
+## Requirements when creating or modifying the GUI (PySide6)
+
+- **Keyboard first.** Every new interactive element must be reachable with Tab and operable without a pointer (Enter/Space to activate, arrows for sliders). Do not add mouse-only controls or drag-only interactions.
+- **Keep the focus indicator.** Do not suppress the platform focus rectangle. If a custom style is introduced, provide a visible focus state of equivalent contrast.
+- **System colours, never hard-coded low-contrast text.** Use the platform palette (or `QStyle` standard colours) so the window follows the user's theme and high-contrast settings. Text on any background must hold WCAG 1.4.3 contrast (4.5:1 for normal text).
+- **Not by colour alone (WCAG 1.4.1).** States that differ only by colour (enabled/disabled, warnings) must also differ by text, icon, or state.
+- **Every new field gets a `TIPS` entry** (in `gui_data.py`) written plain-English-first, so the tooltip and status-bar help stay complete.
+- **Announce state changes** through `system._notify(...)` — a user who cannot watch the window must still hear about start, stop, and errors.
+- **Give non-obvious widgets accessible names** (`setAccessibleName`) when their label does not already describe them.
+- **No loss of content at larger text.** Keep text in scrollable or resizable containers rather than fixed-size labels that clip when the user enlarges system fonts.
+
+## Known limitations
+
+- **The target application is out of scope.** Dictation types into whatever window you have focused; whether *that* app announces the incoming text, or is otherwise accessible, is that app's responsibility, not this one's.
+- **No in-app live transcript.** What was heard is not displayed inside this app; progress and state are conveyed by the desktop notifications and the activity log. A visual live transcript is a possible future feature, not a current gap in an existing one.
+
+## Reporting an accessibility issue
+
+Open an issue on the repository with the assistive technology you use (screen reader, keyboard-only setup, high-contrast theme, …), the app version, and what was blocked or mis-announced. Accessibility reports are triaged like any other bug — and a confirmed barrier gets fixed or tracked, not waved through.
