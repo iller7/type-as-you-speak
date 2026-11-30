@@ -70,38 +70,7 @@ def make_type():
     def type_text(text):
         return _type(text, runtime.TYPE_MS)
 
-    def type_space():
-        _run(["ydotool", "type", "--key-delay", str(runtime.TYPE_MS),
-              "--key-hold", str(runtime.TYPE_MS), " "])
-
-    def rewrite(n_backspaces, text):
-        """Settle burst (#113): erase n_backspaces chars then type `text`,
-        both at the user's typing speed (type_ms) — the only correction
-        moment, at the pause, when the app is idle and can keep up. The
-        erase half has no clipboard fallback: if it can't be delivered we
-        report failure and the caller switches the session to append-only
-        (never a half-erased sentence)."""
-        if n_backspaces > 0:
-            if dry:
-                runtime._log(f"dry-run rewrite: erase {n_backspaces}")
-            else:
-                try:
-                    subprocess.run(
-                        ["ydotool", "key",
-                         "--key-delay", str(runtime.TYPE_MS)] + ["8"] * n_backspaces,
-                        timeout=30, stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL, check=True)
-                except Exception as e:
-                    runtime._log(f"ydotool rewrite erase failed: {type(e).__name__}")
-                    return False
-        if text:
-            if not _type(text, runtime.TYPE_MS):
-                return False
-        if dry and text:
-            runtime._log(f"dry-run rewrite: +{len(text)} chars")
-        return True
-
-    return type_text, type_space, rewrite
+    return type_text
 
 
 def unmute_out():

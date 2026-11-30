@@ -13,7 +13,7 @@ logic using a recording instead of a microphone.
 This module is now a thin facade over the focused submodules:
 
   runtime — every tunable + shared state (CFG, RUNTIME, live.json, logging)
-  text    — normalisation, screen deltas, hallucination stripping
+  text    — normalisation, hallucination stripping, word-level guards
   models  — model + VAD selection (GPU/CPU ladder, fallback)
   audio   — the pre-speech ring and the 16 kHz mono reader
   typing  — keystroke injection, volume restore, notifications
@@ -44,14 +44,14 @@ from .runtime import (
     _live_state_file, _write_live_state, _clear_live_state, _detect_gpu_name,
     load_tail_lines, load_hotwords,
     MODEL_NAME, LANG, TYPE_MS, CHUNK_S, VAD_THRESHOLD, PREROLL_S,
-    TRANSCRIBE_EVERY_S, COMMIT_LAG_S, SILENCE_COMMIT_S, PROVISIONAL_TYPED,
+    TRANSCRIBE_EVERY_S, COMMIT_LAG_S, SILENCE_COMMIT_S,
     SILENCE_TIMEOUT_S, MIN_PENDING_S, MAX_PENDING_S, PROMPT_TAIL_WORDS,
     MAX_SESSION_S, PREBUF_CAP_S, NO_REPEAT_NGRAM_SIZE, CONDITION_ON_PREVIOUS_TEXT,
     HOTWORDS, HOTWORD_ENTRIES, SR, CHUNK_SAMPLES, CHUNK_BYTES,
     WHISPER_HALLUCINATION_TAILS, TAIL_SPEECH_FRACTION,
 )
 from .text import (
-    norm, render_delta, _wordkey, clean_hallucinations, has_repetition_loop,
+    norm, _wordkey, clean_hallucinations, has_repetition_loop,
     trim_fast_tail, span_has_speech, guard_trailing, speech_fraction,
     hotword_leak,
 )
@@ -72,13 +72,13 @@ __all__ = [
     "_detect_gpu_name", "load_tail_lines", "load_hotwords",
     "MODEL_NAME", "LANG", "TYPE_MS", "CHUNK_S", "VAD_THRESHOLD", "PREROLL_S",
     "TRANSCRIBE_EVERY_S", "COMMIT_LAG_S", "SILENCE_COMMIT_S",
-    "PROVISIONAL_TYPED", "SILENCE_TIMEOUT_S", "MIN_PENDING_S", "MAX_PENDING_S",
+    "SILENCE_TIMEOUT_S", "MIN_PENDING_S", "MAX_PENDING_S",
     "PROMPT_TAIL_WORDS", "MAX_SESSION_S", "PREBUF_CAP_S",
     "NO_REPEAT_NGRAM_SIZE", "CONDITION_ON_PREVIOUS_TEXT",
     "HOTWORDS", "HOTWORD_ENTRIES", "SR", "CHUNK_SAMPLES", "CHUNK_BYTES",
     "WHISPER_HALLUCINATION_TAILS", "TAIL_SPEECH_FRACTION",
     # text
-    "norm", "render_delta", "_wordkey", "clean_hallucinations",
+    "norm", "_wordkey", "clean_hallucinations",
     "has_repetition_loop", "trim_fast_tail", "span_has_speech",
     "guard_trailing", "speech_fraction", "hotword_leak",
     # models
