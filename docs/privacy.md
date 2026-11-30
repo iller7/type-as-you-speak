@@ -1,10 +1,11 @@
 ---
-title: "Privacy and network access"
+title: "Privacy and security"
+nav_order: 4
 ---
 
 # Privacy and network access
 
-This guide describes the current source checkout. [v0.5.3](https://github.com/iller7/type-as-you-speak/releases/tag/v0.5.3) is published with strict offline controls; later source changes may not be included in that release. Desktop/GPU acceptance remains in progress.
+This guide describes the current source checkout. Download binaries from [the latest published release](https://github.com/iller7/type-as-you-speak/releases/latest); unreleased source changes may differ. Desktop/GPU acceptance remains in progress.
 
 ## Strict offline dictation
 

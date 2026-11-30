@@ -1,5 +1,6 @@
 ---
-title: "How it works"
+title: "Architecture"
+nav_order: 8
 ---
 
 # How it works

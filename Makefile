@@ -1,4 +1,4 @@
-.PHONY: setup check lint test build audit package-deb package-rpm clean
+.PHONY: setup check lint test build audit package-deb package-rpm docs clean
 
 setup:
 	uv sync --locked --extra gui
@@ -20,6 +20,11 @@ test:
 build:
 	uv run --locked python -m build --no-isolation
 	uv run --locked twine check dist/*.whl dist/*.tar.gz
+
+docs:
+	python3 scripts/prepare-docs.py
+	cd docs && bundle install && bundle exec jekyll build --strict_front_matter
+	python3 scripts/check-site.py docs/_site
 
 audit:
 	uv run --locked bash scripts/security-audit.sh

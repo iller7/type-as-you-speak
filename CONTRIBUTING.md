@@ -40,6 +40,12 @@ Create a PR for completed work rather than leaving it only on a feature branch. 
 
 Write Markdown paragraphs and list items on single source lines, with visual wrapping in the editor. The repository configures Prettier to avoid hard wrapping. Indent two spaces by default, four for Python, and use tabs in Makefiles. Focused user guides live in docs/; the README should remain a short entry point. GUI changes must keep the [accessibility requirements](docs/accessibility.md) intact — keyboard operability, visible focus, system colours, and announced state changes are not optional polish.
 
+## Documentation site
+
+The site uses Jekyll and the pinned Just the Docs theme. With Python 3.11+, Ruby 3.3.14 and Bundler 4.1.1 installed, run `make docs` from the repository root. The first build downloads Ruby dependencies; it does not install inference libraries or download speech models. To preview the generated site, run `cd docs && bundle exec jekyll serve`, then open `http://127.0.0.1:4000/type-as-you-speak/`.
+
+Edit the Markdown guides in `docs/`; keep navigation order in their front matter. CLI help and configuration defaults are generated from the parser and sample configuration during each build. Generated files and caches are ignored. CI builds and checks local links on every PR; the Pages workflow publishes master after relevant changes and refreshes the latest-release link after successful publication. Local builds use the stable latest-release URL without GitHub credentials. No external fonts, analytics or hosted search are required.
+
 ## Releases
 
 Releases run on [release-please](https://github.com/googleapis/release-please), the standard GitHub release automation:

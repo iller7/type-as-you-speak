@@ -1,38 +1,40 @@
 ---
-title: Real-time dictation with privacy built in
-body_class: home
+layout: minimal
+title: Dictation for the app you are using
+nav_exclude: true
+has_toc: false
 ---
 
-<div class="hero">
-  <p class="eyebrow">Real-time dictation · privacy first</p>
-  <h1>Speak freely.<br>Keep control.</h1>
-  <p class="lead">Turn your voice into text in the app you are using. Dictation that fits your desktop, with strict offline processing enabled by default.</p>
-  <div class="actions"><a class="button" href="{{ '/install.html' | relative_url }}">Get started →</a><a class="button secondary" href="{{ '/privacy.html' | relative_url }}">Explore privacy controls</a></div>
-  <div class="chips"><span>Linux desktop today</span><span>macOS &amp; Windows planned</span><span>Optional cloud planned</span></div>
+<div class="home-landing">
+<header class="landing-header">
+<a class="wordmark" href="{{ '/' | relative_url }}"><img src="{{ '/assets/generated/app-icon.svg' | relative_url }}" width="42" height="42" alt="">type-as-you-speak</a>
+<nav aria-label="Main navigation"><a href="{{ '/install.html' | relative_url }}">Documentation</a><a href="https://github.com/iller7/type-as-you-speak">GitHub ↗</a><button class="theme-toggle" type="button" aria-label="Use dark theme" title="Change colour theme">◐</button></nav>
+</header>
+<section class="landing-hero" aria-labelledby="hero-title">
+<div class="hero-copy">
+<p class="release-line"><span class="live-dot" aria-hidden="true"></span>Linux desktop <span aria-hidden="true">/</span> <a href="{{ site.data.build.release_url | escape }}">{{ site.data.build.release_tag | escape }}</a></p>
+<h1 id="hero-title">Speak into<br><span>your apps.</span></h1>
+<p class="hero-description">Write messages, notes and documents with your voice. Download a model, then dictate with strict offline processing enabled by default.</p>
+<div class="hero-actions"><a class="primary-action" href="{{ '/install.html' | relative_url }}">Install for Linux <span aria-hidden="true">↗</span></a><a class="text-action" href="{{ '/usage.html' | relative_url }}">Read the guide <span aria-hidden="true">→</span></a></div>
+<p class="hero-footnote">Open source · No dictation account required</p>
 </div>
-
-<div class="notice">Linux packages are available in <a href="https://github.com/iller7/type-as-you-speak/releases/tag/v0.5.3">v0.5.3</a>. Desktop/GPU acceptance remains in progress; current source includes later changes. <a href="{{ '/install.html' | relative_url }}">Check installation guidance.</a></div>
-
-## Less typing. More choice.
-
-<p class="section-intro">Use focused text fields across your desktop, subject to application compatibility and input permissions. No cloud dictation account is required for the implemented local engine.</p>
-
-<div class="cards">
-  <article class="card"><span class="number">01 / DICTATE</span><h3>Stay in your flow</h3><p>Use a shortcut, speak, and type into the focused app. KDE/GNOME and Wayland/X11 are the integration targets.</p><a href="{{ '/usage.html' | relative_url }}">Using dictation →</a></article>
-  <article class="card"><span class="number">02 / CONTROL</span><h3>Private by default</h3><p>Download models explicitly, then keep dictation offline. Telemetry opt-outs remain enforced in every mode. Live microphone audio is processed in memory, not saved as a recording by default.</p><a href="{{ '/privacy.html' | relative_url }}">Read the privacy boundaries →</a></article>
-  <article class="card"><span class="number">03 / CONFIGURE</span><h3>Make it yours</h3><p>Choose your model, CPU/GPU settings, language and hotwords. Use the settings window or a readable configuration file.</p><a href="{{ '/configuration.html' | relative_url }}">Configure your setup →</a></article>
+<figure class="dictation-illustration" aria-label="Illustration of speech becoming text through an on-device model">
+<div class="illustration-bar"><span class="window-dots" aria-hidden="true">● ● ●</span><span>ON YOUR DEVICE</span><span class="shield" aria-hidden="true">◇</span></div>
+<div class="voice-signal" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+<div class="processing-label"><span class="privacy-dot" aria-hidden="true"></span>On-device speech model</div>
+<div class="illustration-text"><span class="text-label">YOUR FOCUSED TEXT FIELD</span><p>A quick note, without reaching for the keyboard.<span class="caret" aria-hidden="true"></span></p></div>
+<figcaption>Illustrated dictation flow</figcaption>
+</figure>
+</section>
+<div class="platform-strip"><span>Linux packages</span><strong>Debian</strong><strong>Ubuntu</strong><strong>Fedora</strong><a href="{{ '/install.html' | relative_url }}#option-c--ready-made-linux-packages-cpu-validated">Choose your distribution →</a></div>
+<section class="feature-section" aria-labelledby="features-title">
+<div class="section-heading"><p class="eyebrow">A SHORTCUT, THEN YOUR WORDS</p><h2 id="features-title">Keep writing in the app you use.</h2></div>
+<div class="feature-grid">
+<article><span class="feature-number">01</span><h3>Speak where you write</h3><p>Start dictation with a shortcut and send text to the focused app. Input permissions and application compatibility apply.</p><a href="{{ '/usage.html' | relative_url }}">How dictation works →</a></article>
+<article><span class="feature-number">02</span><h3>Choose local processing</h3><p>Download models separately, then dictate offline. Telemetry stays disabled. Read the protection boundaries before choosing a setup.</p><a href="{{ '/privacy.html' | relative_url }}">Privacy controls →</a></article>
+<article><span class="feature-number">03</span><h3>Adjust your setup</h3><p>Choose a model, language and CPU/GPU settings in the settings window or configuration file. Add hotwords for names and terminology.</p><a href="{{ '/configuration.html' | relative_url }}">Configuration guide →</a></article>
 </div>
-
-## Know what is ready
-
-<div class="platforms">
-  <div><span class="status">Current desktop target</span><h3>Linux</h3><p>Debian, Ubuntu and Fedora package checks; Arch build validation. Real microphone, input and GPU compatibility still needs desktop QA.</p></div>
-  <div><span class="status planned">Planned desktop ports</span><h3>macOS &amp; Windows</h3><p>Shared-code tests run on both systems. Desktop dictation, installers and OS privacy enforcement are not available yet.</p></div>
-  <div><span class="status planned">Planned option</span><h3>Cloud dictation</h3><p>No hosted service exists today. Future cloud features must respect strict offline mode and require separate, explicit opt-in.</p></div>
+</section>
+<section class="start-panel" aria-labelledby="start-title"><div><p class="eyebrow">GET STARTED</p><h2 id="start-title">Get ready to dictate offline.</h2><p>Pick the package for your distribution, download a model during setup, then try dictation in a disposable text editor.</p></div><ol><li><strong>Install your package</strong><span>Match your Linux distribution and architecture.</span></li><li><strong>Download a speech model</strong><span>Use setup or the settings window.</span></li><li><strong>Start speaking</strong><span>Focus a text field and use your dictation shortcut.</span></li></ol></section>
+<section class="project-status" aria-labelledby="status-title"><h2 id="status-title">What is available today?</h2><p>Linux packages have automated build, clean-install and CPU checks. Real microphone, desktop input and GPU acceptance still needs hardware QA. Arch has a build recipe; Flatpak remains experimental.</p><p>macOS and Windows ports are paused. A cloud dictation option is planned; no hosted service is available today.</p><div class="status-links"><a href="{{ '/testing.html' | relative_url }}">Compatibility and testing →</a><a href="https://github.com/iller7/type-as-you-speak/issues">Issues and roadmap ↗</a></div></section>
 </div>
-
-## Find your next step
-
-[Installation](install.md) · [Troubleshooting](troubleshooting.md) · [Testing matrix](testing.md) · [Architecture](architecture.md) · [Issues and roadmap](https://github.com/iller7/type-as-you-speak/issues)
-
-First-party code is [AGPL-3.0-only](licensing.md), with a separate commercial-licensing enquiry path. Dependencies, model weights and input tools keep their own terms. The focused app receiving your text has its own privacy behaviour.

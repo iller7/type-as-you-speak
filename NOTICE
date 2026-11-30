@@ -4,3 +4,5 @@ Copyright (c) 2026 Faizal Sahebdin
 The first-party public source is licensed under AGPL-3.0-only. See LICENSE for the full terms and COMMERCIAL.md for alternative licensing enquiries.
 
 Third-party components retain their own licences and required notices.
+
+The documentation site uses Just the Docs, copyright (c) 2016 Patrick Marsceill, under its MIT licence. The full notice is in docs/assets/just-the-docs-LICENSE.txt. This does not change the application licence.

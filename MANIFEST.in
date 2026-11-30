@@ -8,7 +8,8 @@ recursive-include scripts *.py *.sh
 recursive-include packaging *.sh *.spec *.json *.md *.Dockerfile control PKGBUILD.in
 recursive-include tests *.py
 recursive-include tests/fixtures *.wav *.json *.md *.txt
-recursive-include docs *.md *.yml *.html *.css *.svg *.png
+include docs/Gemfile docs/Gemfile.lock
+recursive-include docs *.md *.yml *.html *.css *.js *.svg *.png *.txt
 recursive-include .agents/guides *.md
 prune .github
 prune dist
@@ -16,3 +17,12 @@ prune build
 global-exclude __pycache__ *.py[cod] .DS_Store
 
 exclude docs/project-direction.md
+
+prune docs/_site
+prune docs/.jekyll-cache
+prune docs/.sass-cache
+prune docs/.bundle
+prune docs/vendor
+prune docs/_includes/generated
+prune docs/assets/generated
+exclude docs/_data/build.json

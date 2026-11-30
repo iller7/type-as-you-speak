@@ -1,3 +1,8 @@
+---
+title: Accessibility
+nav_order: 9
+---
+
 # Accessibility
 
 The user interface and state reporting of this app target **WCAG 2.2 Level AA** — the W3C's current stable Recommendation. (WCAG 2.3 is still in draft and WCAG 3 is unreleased, so 2.2 AA is the concrete bar we hold against.) Dictation itself is voice-first, but everything around it — starting and stopping, settings, state changes, errors — must stay reachable without a pointer and without relying on sight alone.

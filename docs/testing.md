@@ -1,5 +1,6 @@
 ---
-title: Testing and platform targets
+title: "Testing and platforms"
+nav_order: 7
 ---
 
 # Testing and platform targets
@@ -10,13 +11,13 @@ The product target is Linux across distributions and desktops, plus Windows and 
 
 | Layer                        | Environments                                                                                            | What it establishes                                                                                                                                 |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Shared behaviour             | Ubuntu 24.04 with Python 3.11–3.14; macOS 15 and Windows Server 2025 runners with Python 3.11 and 3.14  | Configuration, audio-buffer boundaries, streaming commits, fallback/error handling, cleanup and transcript privacy using deterministic test inputs  |
-| Installed wheel              | The same eight OS/Python combinations                                                                   | The installed command imports, reports help/version and imports inference/GUI dependencies                                                          |
+| Shared behaviour             | Ubuntu 24.04 with Python 3.11–3.14; macOS and Windows runners paused  | Configuration, audio-buffer boundaries, streaming commits, fallback/error handling, cleanup and transcript privacy using deterministic test inputs  |
+| Installed wheel              | The same four Linux/Python combinations                                                                   | The installed command imports, reports help/version and imports inference/GUI dependencies                                                          |
 | Native Linux packages        | Debian 12/13, Ubuntu 24.04/26.04, Fedora 44/45; Arch package-build check                                | Distro/ABI-specific packaging; clean installation/audit/offscreen GUI checks where implemented in packaging CI                                      |
-| Known-audio inference        | Python 3.14 on Ubuntu, macOS and Windows CI; [#5](https://github.com/iller7/type-as-you-speak/issues/5) | Pinned tiny.en CPU inference through the EOF-commit path for a CC-BY recording, a noisy derivative and silence; separate from stubbed decoder tests |
+| Known-audio inference        | Python 3.14 on Ubuntu CI; [#5](https://github.com/iller7/type-as-you-speak/issues/5) | Pinned tiny.en CPU inference through the EOF-commit path for a CC-BY recording, a noisy derivative and silence; separate from stubbed decoder tests |
 | Desktop, permissions and GPU | Target hardware or disposable graphical machines                                                        | Microphone capture, focused-window input, shortcuts, clipboard, device permissions, acceleration, signing and installation behaviour                |
 
-CI logs the actual host, interpreter and architecture. The macOS runner is one OS/image/architecture at a time; Windows Server CI is not a substitute for Windows desktop testing. CPU-hosted tests do not certify NVIDIA, AMD/ROCm or Apple acceleration. ARM64/native installer support needs explicit verification before advertising it.
+CI logs the actual host, interpreter and architecture. macOS and Windows CI remain paused until native release assets are planned; their desktop ports need separate validation. CPU-hosted tests do not certify NVIDIA, AMD/ROCm or Apple acceleration. ARM64/native installer support needs explicit verification before advertising it.
 
 ## CI validation scope
 

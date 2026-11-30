@@ -1,0 +1,86 @@
+"""Static documentation generation and publication-boundary regressions."""
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def run_script(name, *args):
+    return subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / name), *map(str, args)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+
+def test_reference_generation_uses_public_defaults_and_current_cli(tmp_path):
+    metadata = tmp_path / "release.json"
+    metadata.write_text(
+        json.dumps(
+            {
+                "tag_name": "v9.9.9",
+                "html_url": "https://github.com/iller7/type-as-you-speak/releases/tag/v9.9.9",
+            }
+        )
+    )
+    output = tmp_path / "docs"
+    result = run_script(
+        "prepare-docs.py", "--output-dir", output, "--release-json", metadata
+    )
+    assert result.returncode == 0, result.stderr
+    reference = (output / "_includes/generated/reference.md").read_text()
+    assert "tays" in reference and "--model" in reference
+    assert "strict_offline" in reference and "true" in reference
+    assert "small.en" in reference
+    data = json.loads((output / "_data/build.json").read_text())
+    assert data["release_tag"] == "v9.9.9"
+    assert (output / "assets/generated/app-icon.svg").is_file()
+
+
+def test_local_docs_build_needs_no_release_credentials(tmp_path):
+    result = run_script("prepare-docs.py", "--output-dir", tmp_path)
+    assert result.returncode == 0, result.stderr
+    data = json.loads((tmp_path / "_data/build.json").read_text())
+    assert (
+        data["release_url"]
+        == "https://github.com/iller7/type-as-you-speak/releases/latest"
+    )
+
+
+def test_site_checker_accepts_baseurl_links_and_encoded_fragments(tmp_path):
+    (tmp_path / "index.html").write_text(
+        '<html><h1>Home</h1><a href="/type-as-you-speak/guide.html#hello%2Dworld">Guide</a></html>'
+    )
+    (tmp_path / "guide.html").write_text(
+        '<html><h1 id="hello-world">Guide</h1><a href="./">Home</a></html>'
+    )
+    result = run_script("check-site.py", tmp_path)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    "link,expected",
+    [
+        ("/type-as-you-speak/missing.html", "Broken link"),
+        ("#absent", "Broken anchor"),
+        ("https://example.invalid/track.js", "External resource"),
+    ],
+)
+def test_site_checker_rejects_broken_links_and_remote_resources(
+    tmp_path, link, expected
+):
+    element = (
+        f'<script src="{link}"></script>'
+        if link.startswith("https:")
+        else f'<a href="{link}">Link</a>'
+    )
+    (tmp_path / "index.html").write_text("<html><h1>Home</h1>" + element + "</html>")
+    result = run_script("check-site.py", tmp_path)
+    assert result.returncode != 0
+    assert expected in result.stderr

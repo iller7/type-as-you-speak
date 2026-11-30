@@ -1,5 +1,6 @@
 ---
-title: Licensing and commercial options
+title: Licensing
+nav_order: 10
 ---
 
 # Licensing and commercial options

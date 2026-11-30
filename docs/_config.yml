@@ -1,8 +1,32 @@
 title: type-as-you-speak
-description: Real-time dictation with privacy built in. Linux desktop today; macOS, Windows and optional cloud planned.
+description: Private dictation for the app you are using. Linux desktop integration with strict offline processing by default.
 url: https://iller7.github.io
 baseurl: /type-as-you-speak
+theme: just-the-docs
+repository: iller7/type-as-you-speak
+lang: en
 markdown: kramdown
+color_scheme: light
+search_enabled: true
+search:
+  heading_level: 3
+  previews: 2
+  button: true
+  focus_shortcut_key: k
+heading_anchors: true
+aux_links:
+  Download latest:
+    - https://github.com/iller7/type-as-you-speak/releases/latest
+  GitHub:
+    - https://github.com/iller7/type-as-you-speak
+back_to_top: true
+back_to_top_text: Back to top
+gh_edit_link: true
+gh_edit_repository: https://github.com/iller7/type-as-you-speak
+gh_edit_branch: master
+gh_edit_source: docs
+gh_edit_view_mode: edit
+ga_tracking: null
 plugins:
   - jekyll-relative-links
 relative_links:
@@ -13,6 +37,11 @@ defaults:
       path: ""
     values:
       layout: default
-
 exclude:
   - project-direction.md
+  - Gemfile
+  - Gemfile.lock
+  - vendor
+  - .bundle
+  - .jekyll-cache
+  - .sass-cache
