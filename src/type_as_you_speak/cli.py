@@ -18,7 +18,7 @@ The session is always managed via a PID file in the XDG state dir
 consistent no matter how `tays` was launched.
 
 Single-instance: on POSIX, `start` and the settings window each hold an
-exclusive flock on their state file (live.pid / gui.pid); the kernel
+exclusive flock on a persistent lock file (live.lock / gui.lock); the kernel
 releases the lock when the holder dies, so a hard-killed session or
 window self-heals with no stale-lock cleanup.
 

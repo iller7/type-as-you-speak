@@ -11,3 +11,7 @@ title: "Troubleshooting"
 - **`libcublas.so.12 is not found`** — the inference backend cannot find the required NVIDIA runtime libraries. Check the backend/driver compatibility and the source installer's CUDA runtime step. Do not assume upgrading faster-whisper alone supplies those libraries; hardware QA remains [#8](https://github.com/iller7/type-as-you-speak/issues/8).
 - **`tays: command not found`** — `~/.local/bin` isn't on your PATH, or run `venv/bin/tays` directly; re-run `./install.sh`.
 - **Where's the log?** — `~/.local/state/type-as-you-speak/live.log`.
+
+## Session locks and upgrades
+
+Close the settings window and stop dictation before upgrading or rolling back the app. Older versions use PID files as locks; current versions keep persistent `live.lock` and `gui.lock` files alongside removable status metadata. Do not delete lock files to resolve a running-instance warning: the kernel releases ownership when the process exits, including after forced termination. Stale PID metadata is replaced on the next successful start; status queries leave it intact to avoid racing a new session.

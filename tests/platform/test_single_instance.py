@@ -1,4 +1,10 @@
+from contextlib import contextmanager
+import json
 import os
+from pathlib import Path
+import select
+import signal
+import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -99,3 +105,263 @@ def test_cmd_gui_holds_the_lock_for_gui_mains_lifetime(tmp_path, monkeypatch):
     after = cli._acquire_lock("gui.pid", 4242)
     assert after is not None
     cli._release_lock(after)
+
+
+_WORKER = """
+import os
+from pathlib import Path
+import sys
+from type_as_you_speak import lifecycle, system
+system._state_dir = lambda: Path(sys.argv[1])
+print('ready', flush=True)
+sys.stdin.readline()
+lock = lifecycle._acquire_lock('live.pid', os.getpid())
+print('held' if lock is not None else 'denied', flush=True)
+sys.stdin.readline()
+lifecycle._release_lock(lock)
+"""
+
+
+def _reply(process):
+    ready, _, _ = select.select([process.stdout], [], [], 10)
+    assert ready, "lock worker did not reach its synchronisation barrier"
+    reply = process.stdout.readline().strip()
+    assert reply, process.stderr.read()
+    return reply
+
+
+def _acquire_in_worker(process):
+    process.stdin.write("acquire\n")
+    process.stdin.flush()
+    return _reply(process)
+
+
+@contextmanager
+def _worker(state):
+    env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[2] / "src"))
+    process = subprocess.Popen(
+        [sys.executable, "-u", "-c", _WORKER, str(state)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
+    )
+    try:
+        assert _reply(process) == "ready"
+        yield process
+    finally:
+        process.stdin.close()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+        process.stdout.close()
+        process.stderr.close()
+
+
+@pytest.fixture
+def isolated_start(tmp_path, monkeypatch):
+    from type_as_you_speak import engine
+
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(
+        cli.system._config, "load_config", lambda: {"strict_offline": False}
+    )
+    for name in ("_prepare_env", "_duck_restore_stale", "_duck_off"):
+        monkeypatch.setattr(cli.system, name, lambda: None)
+    monkeypatch.setattr(cli.system, "_duck_on", lambda pid: None)
+    monkeypatch.setattr(cli.system, "_log_line", lambda message: None)
+    monkeypatch.setattr(engine, "main", lambda: 0)
+    return tmp_path
+
+
+@pytest.mark.skipif(os.name != "posix", reason="flock is POSIX-only")
+@pytest.mark.parametrize("filename", ["live.pid", "gui.pid"])
+def test_metadata_removal_keeps_the_same_lock_inode(tmp_path, monkeypatch, filename):
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    lock = cli._acquire_lock(filename, os.getpid())
+    try:
+        inode = os.fstat(lock.fileno()).st_ino
+        (tmp_path / filename).unlink()
+        contender = cli._acquire_lock(filename, os.getpid())
+        try:
+            assert contender is None, "removing metadata bypassed the active lock"
+        finally:
+            cli._release_lock(contender)
+        assert (tmp_path / filename).with_suffix(".lock").stat().st_ino == inode
+    finally:
+        cli._release_lock(lock)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="flock is POSIX-only")
+def test_shutdown_cannot_delete_successors_metadata(isolated_start, monkeypatch):
+    state = isolated_start
+    release = cli.lifecycle._release_lock
+    with _worker(state) as successor:
+
+        def handover(lock):
+            release(lock)
+            assert _acquire_in_worker(successor) == "held"
+            (state / "live.json").write_text(json.dumps({"pid": successor.pid}))
+
+        monkeypatch.setattr(cli.lifecycle, "_release_lock", handover)
+        assert cli.cmd_start(SimpleNamespace()) == 0
+        assert cli.system._read_pid() == successor.pid
+        assert json.loads((state / "live.json").read_text())["pid"] == successor.pid
+        contender = cli._acquire_lock("live.pid", os.getpid())
+        try:
+            assert contender is None
+        finally:
+            release(contender)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="flock is POSIX-only")
+def test_concurrent_start_has_only_one_winner(tmp_path):
+    with _worker(tmp_path) as first, _worker(tmp_path) as second:
+        for process in (first, second):
+            process.stdin.write("acquire\n")
+            process.stdin.flush()
+        assert sorted([_reply(first), _reply(second)]) == ["denied", "held"]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="flock is POSIX-only")
+def test_killed_holder_releases_lock_despite_stale_pid(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    with _worker(tmp_path) as holder:
+        assert _acquire_in_worker(holder) == "held"
+        holder.kill()
+        holder.wait(timeout=5)
+        assert cli.system._read_pid() == holder.pid
+        successor = cli._acquire_lock("live.pid", os.getpid())
+        try:
+            assert successor is not None
+            assert cli.system._read_pid() == os.getpid()
+        finally:
+            cli._release_lock(successor)
+
+
+def test_status_cannot_remove_metadata_published_after_its_read(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    (tmp_path / "live.pid").write_text("111\n")
+
+    def publish_successor(pid):
+        assert pid == 111
+        (tmp_path / "live.pid").write_text("222\n")
+        (tmp_path / "live.json").write_text('{"pid": 222}')
+        return False
+
+    monkeypatch.setattr(cli.system, "_alive", publish_successor)
+    assert cli.system._is_running() == (False, None)
+    assert cli.system._read_pid() == 222
+    assert json.loads((tmp_path / "live.json").read_text())["pid"] == 222
+
+
+@pytest.mark.skipif(os.name != "posix", reason="flock is POSIX-only")
+def test_late_stop_preserves_successor_state(isolated_start, monkeypatch):
+    state = isolated_start
+    duck_calls = []
+    with _worker(state) as successor:
+        monkeypatch.setattr(cli.system, "_is_running", lambda: (True, 111))
+        monkeypatch.setattr(cli.system, "_alive", lambda pid: False)
+        monkeypatch.setattr(
+            cli.system, "_duck_off", lambda: duck_calls.append("restore")
+        )
+        monkeypatch.setattr(cli.system, "_notify", lambda *args: None)
+
+        def stop_old(pid, sig):
+            assert pid == 111
+            assert _acquire_in_worker(successor) == "held"
+            (state / "live.json").write_text(json.dumps({"pid": successor.pid}))
+
+        monkeypatch.setattr(cli.lifecycle.os, "kill", stop_old)
+        assert cli.cmd_stop(SimpleNamespace()) == 0
+        assert cli.system._read_pid() == successor.pid
+        assert (state / "live.json").exists()
+        assert duck_calls == []
+
+
+@pytest.mark.skipif(os.name != "posix", reason="flock is POSIX-only")
+def test_failed_startup_releases_guard_and_cleans_metadata(isolated_start, monkeypatch):
+    def fail(pid):
+        raise RuntimeError("synthetic audio setup failure")
+
+    monkeypatch.setattr(cli.system, "_duck_on", fail)
+    with pytest.raises(RuntimeError, match="synthetic audio setup failure"):
+        cli.cmd_start(SimpleNamespace())
+    assert cli.system._read_pid() is None
+    successor = cli._acquire_lock("live.pid", os.getpid())
+    try:
+        assert successor is not None
+    finally:
+        cli._release_lock(successor)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="flock is POSIX-only")
+def test_failed_pid_write_does_not_leak_guard(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    write_text = Path.write_text
+
+    def fail(path, *args, **kwargs):
+        if path.name == "live.pid":
+            raise OSError("synthetic metadata write failure")
+        return write_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", fail)
+    with pytest.raises(OSError, match="synthetic metadata write failure"):
+        cli._acquire_lock("live.pid", os.getpid())
+    monkeypatch.setattr(Path, "write_text", write_text)
+    successor = cli._acquire_lock("live.pid", os.getpid())
+    try:
+        assert successor is not None
+    finally:
+        cli._release_lock(successor)
+
+
+def test_late_cleanup_preserves_a_different_owners_metadata(
+    isolated_start, monkeypatch
+):
+    state = isolated_start
+    (state / "live.pid").write_text("222\n")
+    (state / "live.json").write_text('{"pid": 222}')
+    restored = []
+    monkeypatch.setattr(cli.system, "_duck_off", lambda: restored.append(True))
+    cli.lifecycle._cleanup_session(111)
+    assert cli.system._read_pid() == 222
+    assert json.loads((state / "live.json").read_text())["pid"] == 222
+    assert restored == []
+
+
+@pytest.mark.skipif(os.name != "posix", reason="flock is POSIX-only")
+def test_forced_stop_waits_for_guard_release_before_cleanup(
+    isolated_start, monkeypatch
+):
+    state = isolated_start
+    real_kill = os.kill
+    requested = []
+    restored = []
+    with _worker(state) as holder:
+        assert _acquire_in_worker(holder) == "held"
+        monkeypatch.setattr(cli.system, "_alive", lambda pid: holder.poll() is None)
+        monkeypatch.setattr(cli.system, "_duck_off", lambda: restored.append(True))
+        monkeypatch.setattr(cli.system, "_notify", lambda *args: None)
+
+        def delayed_kill(pid, sig):
+            assert pid == holder.pid
+            requested.append(sig)
+
+        terminated = False
+
+        def advance_exit(_seconds):
+            nonlocal terminated
+            if signal.SIGKILL in requested and not terminated:
+                terminated = True
+                real_kill(holder.pid, signal.SIGKILL)
+                holder.wait(timeout=5)
+
+        monkeypatch.setattr(cli.lifecycle.os, "kill", delayed_kill)
+        monkeypatch.setattr(cli.lifecycle.time, "sleep", advance_exit)
+        assert cli.cmd_stop(SimpleNamespace()) == 0
+        assert cli.system._read_pid() is None
+        assert restored == [True]
