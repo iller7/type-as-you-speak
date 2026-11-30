@@ -96,6 +96,9 @@ jobs:
   publish:
     needs: [source, build]
     runs-on: ubuntu-24.04
+    environment:
+      name: release
+      url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ github.event.inputs.tag || github.ref_name }}
     timeout-minutes: 10
     permissions:
       contents: write

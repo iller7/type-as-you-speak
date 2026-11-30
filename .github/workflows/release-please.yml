@@ -25,11 +25,8 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      # Runs under the repo-scoped PAT the release-please docs prescribe
-      # (RELEASE_PLEASE_TOKEN), not GITHUB_TOKEN: the release PR is then
-      # created as you (its CI runs normally, no approval dance), and the
-      # vX.Y.Z tag the action creates is not webhook-suppressed, so the
-      # `publish` workflow fires natively on the tag push.
+      # A dedicated token lets release-PR and tag events trigger follow-up CI;
+      # GITHUB_TOKEN suppresses those runs. Keep its repository permissions scoped.
       # This workflow never merges anything: the release PR stays open until
       # you merge it — merging it is the release decision.
       - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
