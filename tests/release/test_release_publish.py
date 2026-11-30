@@ -16,7 +16,8 @@ pytestmark = pytest.mark.usefixtures("release_git")
 
 
 FAKE_GH = """#!/usr/bin/env python3
-import json, os, sys
+import hashlib, json, os, sys
+from pathlib import Path
 args = sys.argv[1:]
 with open(os.environ['TAYS_GH_LOG'], 'a') as log:
     log.write(json.dumps(args) + '\\n')
@@ -29,8 +30,25 @@ if cmd == 'view' and 'isDraft' in args:
         sys.exit(1)
     print('true' if state == 'draft' else 'false')
 elif cmd == 'view' and 'assets' in args:
-    for name in filter(None, os.environ.get('TAYS_REMOTE_ASSETS', '').split(',')):
-        print(name)
+    if '@tsv' in args[-1]:
+        mode = os.environ.get('TAYS_UPLOADED_RESULT', '')
+        if mode == 'query-failed':
+            sys.exit(1)
+        rows = []
+        for path in sorted(Path(os.environ['TAYS_ASSETS']).iterdir(), reverse=True):
+            rows.append([path.name, 'uploaded', path.stat().st_size,
+                         'sha256:' + hashlib.sha256(path.read_bytes()).hexdigest()])
+        if mode == 'missing': rows.pop()
+        if mode == 'extra': rows.append(['unexpected.whl', 'uploaded', 1, 'sha256:'+'0'*64])
+        if mode == 'digest': rows[0][3] = 'sha256:'+'0'*64
+        if mode == 'size': rows[0][2] += 1
+        if mode == 'starter': rows[0][1] = 'starter'
+        if mode == 'no-digest': rows[0][3] = ''
+        for row in rows:
+            print('\t'.join(map(str, row)))
+    else:
+        for name in filter(None, os.environ.get('TAYS_REMOTE_ASSETS', '').split(',')):
+            print(name)
 elif cmd == 'create' and os.environ.get('TAYS_CREATE_FAIL') == '1':
     sys.exit(1)
 elif cmd == 'upload' and os.environ.get('TAYS_UPLOAD_FAIL') == '1':
@@ -46,12 +64,14 @@ def run_publisher(tmp_path, env_overrides):
     assets = tmp_path / "assets"
     assets.mkdir()
     (assets / "example.whl").write_text("public test artifact")
+    (assets / "SHA256SUMS").write_text("public manifest fixture")
     (tmp_path / "private.whl").write_text("outside the asset inventory")
     log = tmp_path / "commands"
     env = dict(
         os.environ,
         PATH=f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
         TAYS_GH_LOG=str(log),
+        TAYS_ASSETS=str(assets),
         **env_overrides,
     )
     result = subprocess.run(
@@ -225,3 +245,38 @@ def test_draft_identity_failure_cannot_contact_release_api(
     result, _, commands = run_publisher(tmp_path, {"TAYS_STATE": "draft"})
     assert result.returncode != 0
     assert commands == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason="release publisher runs on Linux")
+@pytest.mark.parametrize(
+    "mode",
+    ["missing", "extra", "digest", "size", "starter", "no-digest", "query-failed"],
+)
+def test_upload_success_without_verified_remote_assets_keeps_draft(tmp_path, mode):
+    result, assets, commands = run_publisher(
+        tmp_path, {"TAYS_STATE": "draft", "TAYS_UPLOADED_RESULT": mode}
+    )
+    assert_outcome(
+        result,
+        commands,
+        {"success": False, "create": False, "upload": True, "seal": False},
+        assets,
+    )
+
+
+def test_asset_verification_occurs_after_upload_and_before_seal(tmp_path):
+    result, assets, commands = run_publisher(tmp_path, {"TAYS_STATE": "draft"})
+    assert_outcome(
+        result,
+        commands,
+        {"success": True, "create": False, "upload": True, "seal": True},
+        assets,
+    )
+    upload = next(i for i, command in enumerate(commands) if command[1] == "upload")
+    verified = [
+        i
+        for i, command in enumerate(commands)
+        if command[1] == "view" and "@tsv" in command[-1]
+    ]
+    assert len(verified) == 1
+    assert upload < verified[0] < len(commands) - 1
