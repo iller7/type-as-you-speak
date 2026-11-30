@@ -5,11 +5,11 @@ on:
     tags: ["v*"]
   # Manual escape hatch: build and seal an already-tagged release when its
   # tag push did not start this workflow (a cancelled or never-triggered
-  # run). The tag input names the release to build and seal.
+  # run). Dispatch on the selected tag so provenance also names that tag.
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to publish (vX.Y.Z)"
+        description: "Release tag to publish (vX.Y.Z); run this workflow on that same tag"
         required: true
         type: string
 
@@ -21,19 +21,44 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      sha: ${{ steps.verify.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: verify
+        name: Verify release tag and workflow source
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          sha="$(bash scripts/verify-release-tag.sh "$RELEASE_TAG" "$GITHUB_SHA" "$GITHUB_REF")"
+          python3 scripts/check-release.py --tag "$RELEASE_TAG"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
   checks:
+    needs: source
+    with:
+      source_sha: ${{ needs.source.outputs.sha }}
     uses: ./.github/workflows/checks.yml # zizmor: ignore[self-repository] -- actionlint requires the documented relative syntax
   packages:
+    needs: source
+    with:
+      source_sha: ${{ needs.source.outputs.sha }}
     uses: ./.github/workflows/packages.yml # zizmor: ignore[self-repository] -- actionlint requires the documented relative syntax
 
   build:
-    needs: [checks, packages]
+    needs: [source, checks, packages]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.inputs.tag || github.ref_name }}
+          ref: ${{ needs.source.outputs.sha }}
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
@@ -60,7 +85,7 @@ jobs:
           retention-days: 7
 
   publish:
-    needs: build
+    needs: [source, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -70,7 +95,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.inputs.tag || github.ref_name }}
+          ref: ${{ needs.source.outputs.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -94,4 +119,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
-        run: bash scripts/publish-release.sh "${RELEASE_TAG}" dist
+          RELEASE_SHA: ${{ needs.source.outputs.sha }}
+        run: bash scripts/publish-release.sh "$RELEASE_TAG" dist "$RELEASE_SHA"

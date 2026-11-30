@@ -8,6 +8,7 @@ set -euo pipefail
 # created here as a draft first; a published release is never modified.
 tag="${1:?release tag required}"
 assets="${2:?asset directory required}"
+sha="${3:?verified source commit required}"
 [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Expected a stable vX.Y.Z tag' >&2; exit 1; }
 shopt -s nullglob
 files=("$assets"/*)
@@ -15,6 +16,8 @@ files=("$assets"/*)
 for file in "${files[@]}"; do
   [ -f "$file" ] || { echo 'Release assets must be regular files' >&2; exit 1; }
 done
+
+bash "$(dirname "$0")/verify-release-tag.sh" "$tag" "$sha" >/dev/null
 
 state="$(gh release view "$tag" --json isDraft --jq '.isDraft' 2>/dev/null || echo missing)"
 case "${state}" in
