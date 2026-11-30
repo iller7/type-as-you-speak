@@ -322,12 +322,15 @@ def _is_running() -> tuple[bool, int | None]:
     pid = _read_pid()
     if _alive(pid):
         return True, pid
-    if pid is not None:
-        _remove_pid()  # stale
+    # Status readers cannot safely delete metadata: a new owner may publish
+    # between this liveness check and unlink. Locked lifecycle cleanup owns it.
     return False, None
 
 
-def _remove_pid() -> None:
+def _remove_pid(expected_pid: int | None = None) -> bool:
+    """Remove session metadata under the session lock, preserving other owners."""
+    if expected_pid is not None and _read_pid() != expected_pid:
+        return False
     try:
         _pidfile().unlink()
     except OSError:
@@ -336,6 +339,7 @@ def _remove_pid() -> None:
         (_state_dir() / "live.json").unlink()
     except OSError:
         pass
+    return True
 
 
 # ---- notifications --------------------------------------------------------------

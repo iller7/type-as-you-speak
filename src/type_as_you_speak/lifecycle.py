@@ -38,34 +38,27 @@ def _read_pid_file(path: Path) -> int | None:
 
 
 def _acquire_lock(filename: str, pid: int | None = None):
-    """Take the single-instance lock on <state_dir>/<filename>.
+    """Lock a persistent sibling inode; filename contains only PID metadata.
 
-    POSIX: an exclusive, non-blocking flock on the file — the kernel
-    releases it when the holding process exits (even if hard-killed), so
-    a dead session or window self-heals with no stale-lock cleanup. The
-    holder's pid is written into the file so status and refusal messages
-    can name it.
-
-    Windows: no flock — falls back to the pidfile-liveness check
-    (documented limitation: a narrow start/start race remains).
-
-    Returns an open handle (call _release_lock to give it up), or None
-    if a live process already holds the lock.
+    POSIX lock files (live.lock / gui.lock) must never be unlinked: another
+    caller may already have one open. Closing the handle, including on a
+    forced process exit, releases ownership. PID metadata is written only
+    after acquisition. Windows retains its limited PID-liveness fallback.
     """
-    system._state_dir()
     path = system._state_dir() / filename
     if os.name == "posix":
-        f = path.open("a+")
+        f = path.with_suffix(".lock").open("a+")
         try:
             fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             f.close()
             return None
-        if pid is not None:
-            f.seek(0)
-            f.truncate()
-            f.write(f"{pid}\n")
-            f.flush()   # other fds (status, refusal messages) must see it
+        try:
+            if pid is not None:
+                path.write_text(f"{pid}\n")
+        except BaseException:
+            f.close()
+            raise
         return f
     existing = _read_pid_file(path)
     if existing is not None and existing != os.getpid() and system._alive(existing):
@@ -107,30 +100,44 @@ def cmd_start(_args) -> int:
             print(f"type-as-you-speak: already running (pid {running_pid}) "
                   f"— use 'tays stop' first")
         return 0
-    if getattr(_args, "model", None):
-        # Per-run model override. Must be set BEFORE the engine is imported —
-        # the engine reads its config (and DICTATE_MODEL) at import time.
-        os.environ["DICTATE_MODEL"] = _args.model
-    system._bounded_log(system._logfile())   # cap the previous sessions' log before appending
-    system._log_line(f"START (foreground) pid={os.getpid()}")
-    system._duck_restore_stale()   # a hard-killed session may have left output ducked
-    system._duck_on(os.getpid())
     try:
+        if getattr(_args, "model", None):
+            # Per-run model override. Must be set BEFORE the engine is imported —
+            # the engine reads its config (and DICTATE_MODEL) at import time.
+            os.environ["DICTATE_MODEL"] = _args.model
+        system._bounded_log(system._logfile())   # cap the previous sessions' log before appending
+        system._log_line(f"START (foreground) pid={os.getpid()}")
+        system._duck_restore_stale()   # a hard-killed session may have left output ducked
+        system._duck_on(os.getpid())
         from . import engine
         # Use the policy chosen at startup even if the settings file changes.
         engine.CFG["strict_offline"] = strict_offline
         return engine.main()
     finally:
+        try:
+            if system._remove_pid(os.getpid()):
+                system._duck_off()
+        finally:
+            _release_lock(lock)
+
+
+def _cleanup_session(expected_pid: int | None = None) -> None:
+    """Clean stale session state only while no successor owns the guard."""
+    lock = _acquire_lock("live.pid")
+    if lock is None:
+        return
+    try:
+        if system._remove_pid(expected_pid):
+            system._duck_off()
+    finally:
         _release_lock(lock)
-        system._remove_pid()
-        system._duck_off()  # engine already restores on exit; idempotent safety net
 
 
 def cmd_stop(_args) -> int:
     as_json = getattr(_args, "json", False)
     running, pid = system._is_running()
     if not running:
-        system._duck_off()
+        _cleanup_session()
         if as_json:
             print(json.dumps(status._status_dict()))
         else:
@@ -150,8 +157,13 @@ def cmd_stop(_args) -> int:
             os.kill(pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
-    system._remove_pid()
-    system._duck_off()
+        # Signal delivery is asynchronous; let the kernel release the guard
+        # before attempting forced-stop metadata/audio cleanup.
+        for _ in range(20):
+            if not system._alive(pid):
+                break
+            time.sleep(0.05)
+    _cleanup_session(pid)
     if as_json:
         print(json.dumps(status._status_dict()))
         return 0
@@ -194,7 +206,7 @@ def cmd_toggle(_args) -> int:
 
     time.sleep(1.2)
     if child.poll() is not None:
-        system._duck_off()  # it may have ducked before dying; be safe
+        _cleanup_session(child.pid)
         print(f"type-as-you-speak: session failed to start "
               f"(exit {child.returncode}); see {system._logfile()}", file=sys.stderr)
         if getattr(_args, "json", False):
