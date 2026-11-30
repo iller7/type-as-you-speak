@@ -2,6 +2,7 @@ import os
 import shutil
 import socket as _socket
 import sys
+import subprocess
 import tempfile
 
 import pytest
@@ -138,3 +139,73 @@ def test_linux_commands_fail_clearly_on_other_platforms(monkeypatch, capsys, pla
     monkeypatch.setattr(sys, "platform", platform)
     assert cli.main(["start"]) == 2
     assert "Linux" in capsys.readouterr().err
+
+
+@POSIX_ONLY
+@pytest.mark.parametrize(
+    "order,expected",
+    [
+        (("private", "system"), "private"),
+        (("system", "private"), "system"),
+        (("system",), "system"),
+        (("user", "system"), "user"),
+    ],
+)
+def test_path_restoration_preserves_the_executable_that_runs(
+    tmp_path, monkeypatch, no_daemon, order, expected
+):
+    home = tmp_path / "home"
+    directories = {
+        "private": tmp_path / "private" / "bin",
+        "user": home / ".local" / "bin",
+        "system": tmp_path / "system" / "bin",
+    }
+    for label, directory in directories.items():
+        directory.mkdir(parents=True)
+        for tool in ("ydotool", "ydotoold"):
+            executable = directory / tool
+            executable.write_text(f"#!{sys.executable}\nprint({label!r})\n")
+            executable.chmod(0o700)
+    monkeypatch.setenv("HOME", str(home))
+    original = [str(directories[label]) for label in order]
+    monkeypatch.setenv("PATH", os.pathsep.join(original))
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    restored = None
+    for _ in range(2):
+        cli._prepare_env()
+        parts = os.environ["PATH"].split(os.pathsep)
+        if restored is not None:
+            assert os.environ["PATH"] == restored
+        restored = os.environ["PATH"]
+        for tool in ("ydotool", "ydotoold"):
+            assert shutil.which(tool) == str(directories[expected] / tool)
+            result = subprocess.run([tool], check=True, capture_output=True, text=True)
+            assert result.stdout.strip() == expected
+        assert parts[: len(original)] == original
+
+
+@POSIX_ONLY
+@pytest.mark.parametrize("initial", [None, ""])
+def test_path_restoration_recovers_missing_environment_with_source_tools(
+    tmp_path, monkeypatch, no_daemon, initial
+):
+    home = tmp_path / "home"
+    directory = home / ".local" / "bin"
+    directory.mkdir(parents=True)
+    executable = directory / "ydotool"
+    executable.write_text(f"#!{sys.executable}\nprint('source-helper')\n")
+    executable.chmod(0o700)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    if initial is None:
+        monkeypatch.delenv("PATH", raising=False)
+    else:
+        monkeypatch.setenv("PATH", initial)
+    cli._prepare_env()
+    restored = os.environ["PATH"]
+    assert "/usr/bin" in restored.split(os.pathsep)
+    assert shutil.which("ydotool") == str(executable)
+    result = subprocess.run(["ydotool"], check=True, capture_output=True, text=True)
+    assert result.stdout.strip() == "source-helper"
+    cli._prepare_env()
+    assert os.environ["PATH"] == restored

@@ -11,7 +11,7 @@ import struct
 import tempfile
 import threading
 
-from type_as_you_speak import runtime
+from type_as_you_speak import runtime, system
 from type_as_you_speak.typing import make_type
 
 
@@ -24,6 +24,17 @@ def main():
     stopped = threading.Event()
     with tempfile.TemporaryDirectory(prefix="tays-input-") as directory:
         root = Path(directory)
+        # A user fallback must not shadow the launcher's selected package client.
+        user_bin = root / "home" / ".local" / "bin"
+        user_bin.mkdir(parents=True)
+        competitor = user_bin / "ydotool"
+        competitor.write_text("#!/bin/sh\nexit 1\n")
+        competitor.chmod(0o700)
+        os.environ["HOME"] = str(root / "home")
+        system._ensure_path()
+        selected = shutil.which("ydotool")
+        if selected is None or Path(selected).resolve() != Path(client).resolve():
+            raise RuntimeError("PATH restoration shadowed the installed input helper")
         (root / "ydotool").symlink_to(Path(client).resolve())
         # Only the selected client is available: fallback cannot touch a clipboard.
         os.environ["PATH"] = directory
@@ -64,7 +75,9 @@ def main():
                     key_downs.append(code)
         if key_downs != [57, 30, 43, 49, 48] * 30:
             raise RuntimeError("Installed input helper changed literal text")
-    print("Installed input helper: literal stdin verified; no input devices used")
+    print(
+        "Installed input helper: PATH priority and literal stdin verified; no input devices used"
+    )
 
 
 if __name__ == "__main__":

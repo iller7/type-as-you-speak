@@ -86,7 +86,7 @@ def _ensure_path() -> None:
     have = [d for d in os.environ.get("PATH", "").split(os.pathsep) if d]
     missing = [d for d in dirs if d not in have]
     if missing:
-        os.environ["PATH"] = os.pathsep.join(missing + have)
+        os.environ["PATH"] = os.pathsep.join(have + missing)
 
 
 def _detect_wayland_display(runtime_dir: str) -> str | None:
