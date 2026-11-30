@@ -74,7 +74,16 @@ jobs:
         run: uv run --locked python scripts/check-release.py --tag "${RELEASE_TAG}"
       - run: uv run --locked python -m build --no-isolation
       - run: uv run --locked twine check dist/*.whl dist/*.tar.gz
-      - run: uv run --locked python scripts/check-dist.py
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: dist/
+      - name: Validate assembled release inventory and package metadata
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends rpm
+          uv run --locked python scripts/check-dist.py --release-assets
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: python-distributions

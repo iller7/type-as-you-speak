@@ -40,10 +40,16 @@ jobs:
       - name: Validate shell scripts and workflows
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends shellcheck
+          sudo apt-get install -y --no-install-recommends shellcheck rpm
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           "$(go env GOPATH)/bin/actionlint"
           shellcheck install.sh scripts/*.sh packaging/*.sh packaging/deb/*.sh
+      - name: Exercise release validation with native package fixtures
+        run: |
+          dpkg-deb --version
+          rpm --version
+          rpmbuild --version
+          uv run --locked pytest tests/release/test_release_assets.py
       - name: Check distribution metadata
         run: |
           uv run --locked python -m build --no-isolation
