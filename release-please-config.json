@@ -1,5 +1,5 @@
 {
-  "signoff": "Faizal Sahebdin <iller7@gmail.com>",
+  "signoff": "Faizal Sahebdin <faizal.sahebdin@gmail.com>",
   "packages": {
     ".": {
       "release-type": "python",
