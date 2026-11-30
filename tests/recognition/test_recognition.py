@@ -75,8 +75,13 @@ def recognition_model(pytestconfig):
         yield model
 
 
-@pytest.fixture
-def recognized(recognition_model, monkeypatch, tmp_path, pytestconfig):
+def _build_recognizer(
+    recognition_model, monkeypatch, tmp_path, pytestconfig, knobs=None, paced=False
+):
+    """Real-model session harness. `knobs` overrides the session tunables;
+    `paced=True` delivers one 0.3 s chunk per wall-clock beat so the
+    round/commit logic runs with realistic streaming cadence instead of one
+    instant EOF flush."""
     from type_as_you_speak import engine
 
     device = pytestconfig.getoption("--recognition-device")
@@ -123,6 +128,8 @@ def recognized(recognition_model, monkeypatch, tmp_path, pytestconfig):
         _stop={"flag": False},
         RUNTIME={"model": "tiny.en", "device": device},
     )
+    if knobs:
+        settings.update(knobs)
     # Patch the owner module: the session (session.py) reads these knobs via
     # `runtime.<name>`, so the facade binding (engine.<name>) would not reach it.
     for name, value in settings.items():
@@ -140,9 +147,29 @@ def recognized(recognition_model, monkeypatch, tmp_path, pytestconfig):
     )
 
     def run(audio):
-        chunks = iter(audio[i : i + 4800] for i in range(0, len(audio), 4800))
+        chunks = [audio[i : i + 4800] for i in range(0, len(audio), 4800)]
+        if not paced:
+            iterator = iter(chunks)
+
+            def read_chunk(**kw):
+                return next(iterator, None)
+        else:
+            # One chunk per wall-clock beat (CHUNK_S), like a live mic: the
+            # session's VAD, round cadence, commit gate and prompt carryover
+            # all run against real time instead of an instant EOF flush.
+            state = {"i": 0}
+
+            def read_chunk(**_kw):
+                if state["i"] >= len(chunks):
+                    return None
+                chunk = chunks[state["i"]]
+                state["i"] += 1
+                if state["i"] < len(chunks):
+                    time.sleep(settings["CHUNK_S"])
+                return chunk
+
         reader = SimpleNamespace(
-            read_chunk=lambda **kw: next(chunks, None),
+            read_chunk=read_chunk,
             close=lambda: None,
             _src="",
             _buf=b"",
@@ -158,6 +185,33 @@ def recognized(recognition_model, monkeypatch, tmp_path, pytestconfig):
         return status, "".join(typed), elapsed
 
     return run
+
+
+@pytest.fixture
+def recognized(recognition_model, monkeypatch, tmp_path, pytestconfig):
+    return _build_recognizer(recognition_model, monkeypatch, tmp_path, pytestconfig)
+
+
+@pytest.fixture
+def recognized_paced(recognition_model, monkeypatch, tmp_path, pytestconfig):
+    # Realistic streaming cadence (the "patient" profile users actually run —
+    # issue #113 A/B used commit_lag_s ~2.5 / silence_commit_s ~2.0): a
+    # re-transcribe round at most every 1.0 s, words finalising 2.0 s after
+    # they end, a full commit after a 2.0 s pause.
+    return _build_recognizer(
+        recognition_model,
+        monkeypatch,
+        tmp_path,
+        pytestconfig,
+        knobs=dict(
+            TRANSCRIBE_EVERY_S=1.0,
+            COMMIT_LAG_S=2.0,
+            SILENCE_COMMIT_S=2.0,
+            MAX_PENDING_S=300,
+            MIN_PENDING_S=0.7,
+        ),
+        paced=True,
+    )
 
 
 @pytest.mark.parametrize("noise", [0.0, 0.002], ids=["clean", "seeded-noise"])
@@ -199,9 +253,133 @@ def test_known_recording_reaches_commit_with_bounded_error(recognized, noise):
     assert status == 0
     assert wer <= recording["max_wer"]
     assert cer <= recording["max_cer"]
+    _assert_within_latency_budget(tools, audio, elapsed)
 
 
 def test_silence_never_reaches_the_input_boundary(recognized):
     status, text, _ = recognized(np.zeros(32000, dtype=np.float32))
     assert status == 3
     assert text == ""
+
+
+def _assert_within_latency_budget(tools, audio, elapsed):
+    """Latency budget (manifest `latency_rtf_budget`): recognition must finish
+    in at most N times the audio's real time. The baseline is ~0.3x, so this
+    is a catastrophe ceiling for slow/shared CI hosts, not a speed target."""
+    budget = tools.manifest()["latency_rtf_budget"]
+    limit = budget * (len(audio) / 16000)
+    assert elapsed <= limit, (
+        f"elapsed {elapsed:.2f}s exceeds {budget}x RTF budget {limit:.2f}s"
+    )
+
+
+def _load_fixture(tools, recording):
+    tools.verify_files(tools.FIXTURES, {recording["path"]: recording["sha256"]})
+    with wave.open(str(tools.FIXTURES / recording["path"]), "rb") as source:
+        assert (
+            source.getnchannels(),
+            source.getsampwidth(),
+            source.getframerate(),
+        ) == (1, 2, 16000)
+        audio = (
+            np.frombuffer(source.readframes(source.getnframes()), dtype="<i2").astype(
+                np.float32
+            )
+            / 32768
+        )
+    return audio
+
+
+@pytest.mark.parametrize(
+    "recording",
+    support().manifest()["recordings"],
+    ids=lambda r: r["id"],
+)
+def test_each_reviewed_recording_reaches_commit_with_bounded_error(
+    recognized, recording
+):
+    """Every reviewed recording in the manifest must commit with bounded error:
+    a second and third speaker, a ~11 s utterance (long audio, natural pauses)
+    and the explicit pause composite (speech + 2 s silence + speech)."""
+    tools = support()
+    audio = _load_fixture(tools, recording)
+    status, text, elapsed = recognized(audio)
+    wer, cer = tools.error_rates(recording["reference"], text)
+    print(
+        json.dumps(
+            dict(
+                fixture=recording["id"],
+                wer=wer,
+                cer=cer,
+                elapsed_s=round(elapsed, 3),
+                audio_s=len(audio) / 16000,
+                model_revision=tools.manifest()["model"]["revision"],
+            )
+        )
+    )
+    assert status == 0
+    assert wer <= recording["max_wer"]
+    assert cer <= recording["max_cer"]
+    _assert_within_latency_budget(tools, audio, elapsed)
+
+
+def test_first_recording_with_colored_noise_profile_stays_within_bounds(recognized):
+    """The realistic-noise case: a deterministic 1/f (pink-ish) profile at the
+    same std as the seeded Gaussian profile. The canonical generator lives in
+    scripts/recognition.py so the README, the manifest and the test agree."""
+    tools = support()
+    recording = tools.manifest()["recording"]
+    audio = _load_fixture(tools, recording)
+    profile = next(
+        p for p in tools.manifest()["noise_profiles"] if p["id"] == "colored-1over-f"
+    )
+    audio = audio + tools.colored_noise(
+        len(audio), std=profile["std"], seed=profile["seed"]
+    )
+    status, text, elapsed = recognized(audio)
+    wer, cer = tools.error_rates(recording["reference"], text)
+    print(
+        json.dumps(
+            dict(
+                fixture=recording["id"],
+                noise_profile="colored-1over-f",
+                wer=wer,
+                cer=cer,
+                elapsed_s=round(elapsed, 3),
+            )
+        )
+    )
+    assert status == 0
+    assert wer <= recording["max_wer"]
+    assert cer <= recording["max_cer"]
+    _assert_within_latency_budget(tools, audio, elapsed)
+
+
+def test_paced_streaming_session_preserves_words(recognized_paced):
+    """Live streaming cadence: the long recording delivered one 0.3 s chunk
+    per wall-clock beat, with realistic round/commit knobs. Words must land
+    across multiple live rounds — no duplicated or lost words from the prompt
+    carryover and commit gate — and the finished text stays within the
+    fixture's error bounds. (The short F1 clip is deliberately not used here:
+    tiny.en consistently misreads its first word over growing partial context
+    ("Concord" -> "before it"), and the commit gate then commits that reading —
+    the streaming trade-off, documented in the fixture README.)"""
+    tools = support()
+    recording = tools.manifest()["recordings"][1]
+    audio = _load_fixture(tools, recording)
+    status, text, elapsed = recognized_paced(audio)
+    wer, cer = tools.error_rates(recording["reference"], text)
+    print(
+        json.dumps(
+            dict(
+                fixture=recording["id"],
+                paced=True,
+                wer=wer,
+                cer=cer,
+                elapsed_s=round(elapsed, 3),
+            )
+        )
+    )
+    assert status == 0
+    assert wer <= recording["max_wer"]
+    assert cer <= recording["max_cer"]

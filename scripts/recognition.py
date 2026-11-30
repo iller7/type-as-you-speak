@@ -57,6 +57,22 @@ def error_rates(reference, hypothesis):
     )
 
 
+def colored_noise(n, std=0.002, seed=0, sample_rate=16000):
+    """Deterministic 1/f ("pink-ish") noise profile: the rFFT of seeded
+    Gaussian noise with a 1/sqrt(f) spectral tilt, normalized to `std`.
+    Same energy as the gaussian-seeded profile, non-white spectrum — the
+    realistic-noise case in the recognition suite."""
+    import numpy as np
+
+    rng = np.random.default_rng(seed)
+    white = rng.standard_normal(n)
+    spectrum = np.fft.rfft(white)
+    freqs = np.fft.rfftfreq(n, 1.0 / sample_rate)
+    freqs[0] = 1.0
+    out = np.fft.irfft(spectrum / np.sqrt(freqs), n)
+    return (out / np.std(out) * std).astype(np.float32)
+
+
 def verified_backend(model, requested_device):
     device = model.model.device
     compute_type = model.model.compute_type
