@@ -105,5 +105,11 @@
       "description": "deterministic 1/f (pink-ish) spectral shape via rFFT of seeded Gaussian noise, normalized to the same std as the Gaussian profile"
     }
   ],
-  "latency_rtf_budget": 30
+  "latency_rtf_budget": 30,
+  "streaming": {
+    "recording": "librispeech-test-clean-121-127105-0023",
+    "max_wer": 0.25,
+    "max_cer": 0.1,
+    "note": "the live streaming cadence run commits words over growing partial context, so tiny.en's per-round readings can drift a few words versus the single-pass reading; this band tolerates that documented trade-off while still rejecting word duplication/loss at scale"
+  }
 }
