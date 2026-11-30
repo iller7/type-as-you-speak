@@ -233,6 +233,16 @@ def run_session(reader, t0, prepared=None):
         audio = np.concatenate(pending)
         b = silence_bounds(audio)
         if b is None:
+            # < 0.5s of speech in the buffer. If speech is recent, this is a
+            # word in progress: the first round fires on the first VAD chunk,
+            # when the buffer is pre-roll silence plus a ~0.3s onset (#116),
+            # and that onset is almost always under the 0.5s guard — dropping
+            # it here is what lost the first word (#124). Keep the buffer;
+            # the next chunk re-evaluates. Stale silence keeps the old drop so
+            # a dead buffer is not re-scanned forever. Keeping never decodes
+            # silence: b is None returns before transcribe.
+            if last_speech is not None and now - last_speech < 1.0:
+                return
             pending, pending_dur = [], 0.0
             return
         start, end = b
