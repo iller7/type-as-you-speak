@@ -40,7 +40,24 @@ while IFS= read -r name; do
   [ -f "$assets/$name" ] || { echo 'Draft contains an unexpected asset; review it before retrying' >&2; exit 1; }
 done <<< "$remote_assets"
 
+# Compare GitHub's complete uploaded inventory with the exact local bytes,
+# including SHA256SUMS itself; a successful upload exit code is insufficient.
+expected_assets="$(
+  for file in "${files[@]}"; do
+    size="$(wc -c < "$file")" || exit 1
+    checksum="$(sha256sum < "$file")" || exit 1
+    printf '%s\tuploaded\t%s\tsha256:%s\n' "${file##*/}" "$((size))" "${checksum%% *}"
+  done | LC_ALL=C sort
+)"
+
 gh release upload "$tag" "${files[@]}" --clobber
+
+uploaded_assets="$(gh release view "$tag" --json assets \
+  --jq '.assets[] | [.name, .state, .size, .digest] | @tsv' | LC_ALL=C sort)"
+[ "$uploaded_assets" = "$expected_assets" ] || {
+  echo 'Uploaded asset inventory, state, size or SHA-256 mismatch; draft remains unpublished' >&2
+  exit 1
+}
 
 # Seal: only now that every verified asset is uploaded does the release exist
 # for the public.
