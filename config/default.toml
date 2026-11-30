@@ -63,15 +63,6 @@ commit_lag_s = 1.2
 # punctuation lands here).
 silence_commit_s = 1.0
 
-# Live preview (issue #113): while you speak, tays shows the model's current
-# best reading of the sentence and rewrites a word in place (backspace +
-# retype) when a later pass reads it differently — the Mac-style behaviour.
-# While you speak, the sentence grows live (words appear as the model reads
-# them); when you pause it settles on the model's final reading — the one
-# in-place correction. Set to false for the old append-only behaviour
-# (words land once, never change, in batches after a pause).
-provisional_typed = true
-
 # After this much silence, end the session itself: the mic is released and the
 # volume restored, exactly like pressing the key again. Short pauses inside a
 # paragraph are safe — the count resets on every bit of detected speech.

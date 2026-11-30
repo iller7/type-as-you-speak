@@ -43,26 +43,21 @@ def run_session(reader, t0, prepared=None):
             pass
 
     warmup()
-    type_text, type_space, rewrite = typing.make_type()
+    type_text = typing.make_type()
 
     # ---- streaming state ----------------------------------------------------
     # pending: audio heard but not yet committed; re-transcribed each round.
     # committed: everything typed so far; seeds the next transcription as
     # context so Whisper continues your sentence instead of restarting it.
-    # typed_total: the exact text currently on screen (committed + the live
-    # preview tail) — provisional typing rewrites this in place, so we must
-    # know precisely what is already there to compute each delta (#113).
     pending = []
     pending_dur = 0.0
     preroll = audio.Preroll(int(runtime.PREROLL_S * runtime.SR))   # pre-speech onset margin (#116)
     committed = ""
-    typed_total = ""
     last_speech = None
     last_round_at = 0.0
     session_start = time.time()
     typed_any = False
     _cpu_fallback = [None]
-    provisional_ok = [True]   # flips False if backspaces become unavailable
     prev_reading = [None]     # last round's word list — the commit gate's baseline
 
     def engage_cpu_fallback(reason):
@@ -166,7 +161,7 @@ def run_session(reader, t0, prepared=None):
         cut — that is what keeps punctuation and word choice accurate.
         `force_commit` (max-pending guard, final round) takes the current
         best reading whole — progress over purity."""
-        nonlocal pending, pending_dur, last_round_at, committed, typed_total, typed_any, prev_reading
+        nonlocal pending, pending_dur, last_round_at, committed, typed_any, prev_reading
         if not pending:
             return
         audio = np.concatenate(pending)
@@ -179,18 +174,15 @@ def run_session(reader, t0, prepared=None):
         dur = (end - start) / runtime.SR
         if dur < runtime.MIN_PENDING_S:
             return
-        # Decode prompt: prime whisper with what is already ON SCREEN (the
-        # committed part plus any live preview) so it continues the sentence
-        # instead of re-emitting it.
+        # Decode prompt: prime whisper with what is already committed so it
+        # continues the sentence instead of re-emitting it.
         prompt = None
-        if typed_total or committed:
-            base = typed_total or committed
-            tail = base.split()[-runtime.PROMPT_TAIL_WORDS:]
+        if committed:
+            tail = committed.split()[-runtime.PROMPT_TAIL_WORDS:]
             if tail:
                 prompt = " ".join(tail)
-        # Echo-strip anchor: the COMMITTED text only — the live preview tail
-        # may still be revised, so stripping against the screen would drop
-        # words that are on screen and about to be confirmed.
+        # Echo-strip anchor: the committed text — the decode was primed with it,
+        # so the model may re-emit a committed word at the head; don't repeat it.
         commit_prompt = None
         if committed:
             tail = committed.split()[-runtime.PROMPT_TAIL_WORDS:]
@@ -224,19 +216,17 @@ def run_session(reader, t0, prepared=None):
             return
         # Word-level stability: a word is finalised once it ended more than
         # `commit_lag` ago — exactly the Mac behaviour (words land a beat
-        # after you say them, and the live tail re-transcribes next round
+        # after you say them, and the pending tail re-transcribes next round
         # with more context). This also works for one long unbroken phrase,
         # where segment-end filtering could never finalise anything.
         limit = dur - commit_lag
-        # Commit gate (#113, and now the append-only path too — #120): a word
-        # may be COMMITTED (locked in + its audio consumed) only once it has
-        # survived a re-decode — it appears in the previous round's reading
-        # too — AND has crossed the commit lag. Whisper's reading of the same
-        # audio can flip a boundary word between rounds ("Newcastle match" ->
-        # "Newcastle mesh"), so a word seen in only one round is provisional:
-        # in live-preview mode it is displayed (and quietly corrected), in
-        # append-only mode it simply waits one round — either way, a word and
-        # its contradictory revision can never both be committed.
+        # Commit gate (#120): a word may be COMMITTED (locked in + its audio
+        # consumed) only once it has survived a re-decode — it appears in the
+        # previous round's reading too — AND has crossed the commit lag.
+        # Whisper's reading of the same audio can flip a boundary word between
+        # rounds ("Newcastle match" -> "Newcastle mesh"), so a word seen in
+        # only one round simply waits one round — a word and its
+        # contradictory revision can never both be committed.
         # force_commit (max-pending guard / final round) bypasses the gate
         # and takes the current best reading whole.
         all_words = text.guard_trailing(words, segment, vad)
@@ -278,27 +268,6 @@ def run_session(reader, t0, prepared=None):
         covered = stable_words[-1].end if stable_words else 0.0
         if commit_prompt:
             stable_text = text.norm(strip_echo(commit_prompt, stable_text))
-        # Provisional typing (#113): the model's current reading of the words
-        # that are still tentative (newer than the commit lag). Showing it
-        # live — and letting the next round revise it in place — is what makes
-        # the sentence appear while it finalises. Off (provisional_typed =
-        # false) it stays empty and behaviour is exactly the old append-only.
-        tail_text = ""
-        if runtime.PROVISIONAL_TYPED:
-            stable_ids = {id(w) for w in stable_words}
-            tail_parts = []
-            for w in all_words:
-                if id(w) in stable_ids:
-                    continue
-                p = w.word.strip()
-                if not p:
-                    continue
-                if p.startswith("-") and tail_parts:
-                    tail_parts[-1] += p
-                else:
-                    tail_parts.append(p)
-            tail_text = text.norm(" ".join(tail_parts))
-
         # --- tail recovery (final commits only) ------------------------------
         # GPU decodes can silently stop before the audio does (observed with
         # medium.en under VRAM pressure — words vanish, or the whole segment
@@ -338,15 +307,10 @@ def run_session(reader, t0, prepared=None):
                 runtime._log(f"tail silent ({skipped:.2f}s, VAD {fraction:.2f}) — "
                       f"not re-decoded")
 
-        # The full sentence as the model currently reads it: the finalised
-        # part plus the tentative tail (empty in append-only mode).
-        full_text = (text.norm((stable_text + " " + tail_text).strip())
-                      if tail_text else stable_text)
-        # Echo-strip the screen path too: the decode was primed with the
-        # committed tail, so the model may re-emit a committed word at the
-        # head of the reading — the screen must not repeat it.
-        if commit_prompt and full_text:
-            full_text = text.norm(strip_echo(commit_prompt, full_text))
+        # Echo-strip: the decode was primed with the committed tail, so the
+        # model may re-emit a committed word at the head — don't repeat it.
+        if commit_prompt and stable_text:
+            stable_text = text.norm(strip_echo(commit_prompt, stable_text))
 
         # Strip Whisper end-of-speech hallucinations before typing (a stock
         # closing line and/or a trailing "X X" repeat). If the region turned
@@ -354,14 +318,13 @@ def run_session(reader, t0, prepared=None):
         # covered audio so we don't re-transcribe the same silence and
         # re-hallucinate on every round.
         stable_text = text.clean_hallucinations(stable_text)
-        full_text = text.clean_hallucinations(full_text)
         if not stable_text and stable_words:
             # The "finalised" words stripped away. Two very different
             # reasons: (a) a full re-echo of words already committed (the
             # decode was primed with them) — they are already on screen, so
-            # advance the audio and let the tail render; (b) a genuine
-            # hallucination over silence — drop the region and render
-            # nothing, or we re-transcribe the same silence every round.
+            # just advance the audio; (b) a genuine hallucination over
+            # silence — drop the region, or we re-transcribe the same
+            # silence every round.
             drop = start + int(min(dur, covered) * runtime.SR) + 80
             keep = audio[drop:] if drop < len(audio) else np.zeros(0, dtype=np.float32)
             already_on_screen = bool(committed) and all(
@@ -373,111 +336,19 @@ def run_session(reader, t0, prepared=None):
                 return
             pending, pending_dur = ([keep], keep.size / runtime.SR) if keep.size >= 1600 \
                 else ([], 0.0)
-            runtime._log("committed re-echo dropped; tail still renders")
-        if committed and (stable_text or full_text):
+            runtime._log("committed re-echo dropped (audio advanced)")
+        if committed and stable_text:
             # Continuation fixes: whisper treats every transcription as the
             # start of a new sentence, so it capitalises the first word and
             # sometimes prepends a stray period. Both are wrong mid-sentence.
-            # (stable_text heads full_text, so the fixes apply to both.)
-            head = (stable_text or full_text)[:1]
+            head = stable_text[:1]
             if head in ".!?":
-                if stable_text:
-                    stable_text = text.norm(stable_text.lstrip(".!?"))
-                full_text = text.norm(full_text.lstrip(".!?"))
-                if not full_text:
+                stable_text = text.norm(stable_text.lstrip(".!?"))
+                if not stable_text:
                     return
             last_char = committed.rstrip()[-1]
             if last_char not in ".!?'\"" and head.isupper():
-                if stable_text:
-                    stable_text = stable_text[0].lower() + stable_text[1:]
-                full_text = full_text[0].lower() + full_text[1:]
-        if runtime.PROVISIONAL_TYPED and provisional_ok[0]:
-            # Live preview (#113, v4): while you speak, the screen only GROWS
-            # — new words are appended as the model reads them, at your
-            # typing speed. When a later reading revises what is on screen we
-            # touch nothing: the target app drops keys around erase+retype
-            # bursts (2026-11-29 live tests, at both 20ms and 5ms), so there
-            # are no mid-sentence corrections — the correction waits for the
-            # settle.
-            #
-            # Settle (the one allowed correction): a round that commits words
-            # (gate-confirmed: survived a re-decode + past the lag) or ends
-            # the sentence (silence/final/force round) rewrites the screen to
-            # the model's current best reading in one burst at typing speed,
-            # while you have paused and the app is idle. That is when the
-            # sentence settles. If the burst can't be delivered (ydotool
-            # down) the on-screen text becomes the baseline and the session
-            # goes append-only: the next round's echo-strip anchors on it, so
-            # nothing on screen is typed twice and nothing is half-erased.
-            if not full_text:
-                return                        # nothing to show this round
-            target = (full_text if not committed
-                      else text.norm(committed + " " + full_text))
-            if target != typed_total:
-                if target.startswith(typed_total):
-                    # Pure growth: append the new words at typing speed.
-                    if not type_text(target[len(typed_total):]):
-                        runtime._log(f"preview render failed "
-                              f"(suffix={len(target) - len(typed_total)}c) — "
-                              f"retrying next round")
-                        return
-                    typed_total = target
-                elif stable_text or commit_lag == 0.0 or force_commit:
-                    # Settle: this round commits words (or ends the sentence),
-                    # so the final reading must be on screen — one rewrite
-                    # burst (erase to the first difference + retype) at
-                    # typing speed.
-                    backspaces, suffix = text.render_delta(typed_total, target)
-                    ok = rewrite(backspaces, suffix)
-                    if not ok:
-                        if backspaces:
-                            provisional_ok[0] = False
-                            # The erase may have landed; the retype did not.
-                            # Resync our screen model to the erased state and
-                            # continue append-only from there.
-                            committed = text.norm(typed_total[:max(0, len(typed_total) - backspaces)])
-                            runtime._log("rewrite unavailable — append-only for the "
-                                  "rest of this session")
-                            # Deliver this round's words through the
-                            # append-only path so the sentence still
-                            # completes (degraded mode: never a half-erased
-                            # sentence, never a stuck one).
-                            if not commit(stable_text):
-                                return
-                            drop = start + int(min(dur, covered) * runtime.SR) + 80
-                            keep = audio[drop:] if drop < len(audio) else np.zeros(0, dtype=np.float32)
-                            pending, pending_dur = ([keep], keep.size / runtime.SR) if keep.size >= 1600 else ([], 0.0)
-                        else:
-                            runtime._log(f"settle render failed (suffix={len(suffix)}c) "
-                                  "— retrying next round")
-                        return
-                    typed_total = target
-                    runtime._log(f"settle: screen settled to {len(target)}c "
-                          f"({backspaces} erased, {len(suffix)} typed)")
-                else:
-                    # The preview reading churned and nothing commits this
-                    # round: hold the screen. The correction settles on the
-                    # next committing/silence round.
-                    runtime._log(f"preview churned — screen holds "
-                          f"({len(typed_total)}c on screen, {len(target)}c read)")
-            if stable_text:
-                committed = (text.norm(committed + " " + stable_text)
-                              if committed else text.norm(stable_text))
-                typed_any = True
-                runtime._log(f"preview: finalised +{len(stable_text)}c, "
-                      f"tentative {len(tail_text)}c")
-                # Drop the covered audio; keep the rest (a little overlap so
-                # the boundary word can't be lost) for the next round.
-                drop = start + int(min(dur, covered) * runtime.SR) + 80
-                keep = audio[drop:] if drop < len(audio) else np.zeros(0, dtype=np.float32)
-                if keep.size >= 1600:
-                    pending, pending_dur = [keep], keep.size / runtime.SR
-                else:
-                    pending, pending_dur = [], 0.0
-            else:
-                runtime._log(f"preview: {len(full_text)}c on screen, "
-                      f"nothing finalised yet")
-            return
+                stable_text = stable_text[0].lower() + stable_text[1:]
         if not commit(stable_text):
             return
         # Drop the covered audio; keep the rest (a little overlap so the

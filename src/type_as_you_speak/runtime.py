@@ -150,7 +150,6 @@ PREROLL_S = float(CFG["preroll_s"])             # pre-speech audio retained (ons
 TRANSCRIBE_EVERY_S = float(CFG["transcribe_every_s"])  # re-transcribe cadence
 COMMIT_LAG_S = float(CFG["commit_lag_s"])       # words finalise with sentence context
 SILENCE_COMMIT_S = float(CFG["silence_commit_s"])
-PROVISIONAL_TYPED = bool(CFG.get("provisional_typed", True))  # live preview; the sentence settles at the pause
 SILENCE_TIMEOUT_S = float(CFG["silence_timeout_s"])  # 0 = off (stay open until the key)
 MIN_PENDING_S = float(CFG["min_pending_s"])
 MAX_PENDING_S = float(CFG["max_pending_s"])
