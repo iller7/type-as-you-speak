@@ -53,6 +53,7 @@ def check_distributions(directory: Path) -> None:
             raise ValueError("Wheel is missing the settings window")
     required = {
         "install.sh",
+        "scripts/install-source.py",
         "uv.lock",
         "config/default.toml",
         "packaging/aur/PKGBUILD.in",

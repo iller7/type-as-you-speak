@@ -31,6 +31,15 @@ dev = ["gTTS>=2.5.4,<3"]
 # the CPU-only store builds — stay lean; `tays gui` degrades with a hint if absent.
 gui = ["PySide6-Essentials>=6.12,<7", "tomlkit>=0.15.3,<1"]
 
+# Explicit source-install GPU profile; uv.lock fixes the actual versions and hashes.
+# CTranslate2's current Linux wheels require CUDA 12 and cuDNN 9. Hardware QA is separate.
+cuda = [
+  "nvidia-cublas-cu12>=12,<13; sys_platform == 'linux' and platform_machine == 'x86_64'",
+  "nvidia-cudnn-cu12>=9,<10; sys_platform == 'linux' and platform_machine == 'x86_64'",
+  "nvidia-cuda-runtime-cu12>=12,<13; sys_platform == 'linux' and platform_machine == 'x86_64'",
+  "nvidia-cuda-nvrtc-cu12>=12,<13; sys_platform == 'linux' and platform_machine == 'x86_64'",
+]
+
 [project.urls]
 Homepage = "https://github.com/iller7/type-as-you-speak"
 Issues = "https://github.com/iller7/type-as-you-speak/issues"
@@ -55,6 +64,10 @@ dev = [
   "wheel>=0.45.1",
   "zizmor==1.33.1",
 ]
+
+[tool.uv]
+# Keep isolated source installs aligned with CI without constraining downstream distro builders.
+build-constraint-dependencies = ["setuptools==84.2.1"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

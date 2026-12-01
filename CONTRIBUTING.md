@@ -4,6 +4,8 @@ Read [AGENTS.md](AGENTS.md) for project-wide guidance. GitHub Issues owns priori
 
 Use Python 3.14 for development. We test Python 3.11–3.14 in the shared CI matrix and Python 3.15 in the Fedora 45 RPM lane using Fedora's native ONNX Runtime. Standard PyPI-only environments still need Python 3.11–3.14 because ONNX Runtime has no cp315 wheels. Use uv for local syncs (CI pins uv 0.13.9), e.g. `uv sync --locked --extra gui`.
 
+`make setup` is the editable contributor workflow. Normal user source installations use `./install.sh` with a locked, non-editable snapshot, staged validation and retained rollback environment; pulling the checkout does not update that installed copy. Installer regressions include synthetic failure/legacy/argument cases and a real Linux locked install/lock-drift recovery case on Python 3.11–3.14. Python 3.15/native Fedora ONNX, desktop services and GPU hardware acceptance remain separate in #18/#7/#8.
+
 ```sh
 make setup
 make check
