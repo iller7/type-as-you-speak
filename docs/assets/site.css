@@ -171,10 +171,22 @@ img {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 12px;
+  align-items: baseline;
+  gap: 0.5rem 2rem;
   font-size: 0.85rem;
   line-height: 1.7;
   color: var(--muted);
+}
+.project-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.55rem;
+  row-gap: 0.15rem;
+}
+.project-footer-links a + a::before {
+  content: "·";
+  margin-right: 0.55rem;
 }
 .main:has(.home-landing) {
   max-width: 1200px;
