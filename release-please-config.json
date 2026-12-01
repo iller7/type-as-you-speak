@@ -9,7 +9,7 @@
         {"path": "packaging/fedora/type-as-you-speak.spec", "type": "generic"},
         {"path": "packaging/aur/PKGBUILD.in", "type": "generic"},
         {"path": "data/type-as-you-speak.metainfo.xml", "type": "generic"},
-        {"path": "uv.lock", "type": "generic"}
+        {"path": "uv.lock", "type": "toml", "jsonpath": "$.package[?(@.source.editable)].version"}
       ]
     }
   }
