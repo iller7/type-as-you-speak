@@ -7,14 +7,24 @@ nav_order: 1
 
 This guide describes the current source checkout. Download binaries from [the latest published release](https://github.com/iller7/type-as-you-speak/releases/latest); unreleased source changes may differ. Desktop/GPU acceptance remains in progress.
 
+## Package environments
+
+| Package target | Native Python |
+| --- | --- |
+| Debian 12 / Debian 13 | 3.11 / 3.13 |
+| Ubuntu 24.04 / Ubuntu 26.04 | 3.12 / 3.14 |
+| Fedora 44 / Fedora 45 | 3.14 / 3.15 |
+
+Use the package matching your exact distro/version and x86-64 architecture. All six profiles have automated clean-install and predecessor upgrade/downgrade/uninstall checks. Fedora 45 uses the system ONNX Runtime RPM; see the [environment and qualification matrix](testing.md#native-package-environment-matrix) for coverage and limits. These checks follow current development; use a release's own assets and notes for its available binaries.
+
 ## Requirements
 
 | What                                                 | Why                                             | Install                                          |
 | ---------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------ |
 | **Wayland or X11** (KDE, GNOME, Niri, Hyprland, …)   | keystrokes are injected into the focused window | your compositor / window manager — either works  |
 | **NVIDIA GPU** _(optional, recommended)_             | fast, low-CPU transcription                     | your driver — otherwise it runs on CPU (slower)  |
-| **Python 3.11–3.14**                                 | the engine                                      | `python3`                                        |
-| **ffmpeg**                                           | mic capture                                     | `apt install ffmpeg` / `dnf install ffmpeg`      |
+| **Python**                                 | the engine                                      | Distro Python from the matrix above; source installs use 3.11–3.14                                        |
+| **ffmpeg**                                           | mic capture                                     | `apt install ffmpeg` / `dnf install ffmpeg-free`      |
 | **PulseAudio/PipeWire** (`pactl`)                    | mute output while the mic is live               | usually present with any DE                      |
 | **Compatible ydotool** + its daemon                  | type into the focused window                    | `apt install ydotool` / `dnf install ydotool`    |
 | **Clipboard** (`wl-copy` on Wayland, `xclip` on X11) | clipboard fallback if typing fails              | `apt install wl-clipboard` / `apt install xclip` |
@@ -26,7 +36,7 @@ Download your selected Whisper model before the first strict-offline session wit
 
 ## Install
 
-### Option A — clone + `install.sh` (recommended)
+### Option A — clone + `install.sh` (source route)
 
 ```bash
 git clone https://github.com/iller7/type-as-you-speak.git
@@ -34,7 +44,7 @@ cd type-as-you-speak
 ./install.sh
 ```
 
-`install.sh` is idempotent and does all the safe, user-owned setup: creates a venv, installs the Python package **in editable mode** (so this repo stays the single source of truth — `git pull` updates the tool with no reinstall), puts `tays` on your PATH, makes sure the ydotool daemon (a systemd **user** service) is running, and drops a sample config. It never uses `sudo` — any OS package you're missing is printed with the exact install command.
+The source installer reuses a user-owned virtual environment, installs the app in editable mode, configures the launcher/user service and reports missing OS packages. It currently resolves dependencies with pip; locked source upgrades and recovery remain tracked in [#18](https://github.com/iller7/type-as-you-speak/issues/18). An editable `git pull` changes code but does not synchronise dependencies. The [native package route](#option-c--ready-made-linux-packages) has a separate verified build and lifecycle path.
 
 ### Option B — `pipx` / `pip`
 
@@ -44,11 +54,13 @@ pipx install "git+https://github.com/iller7/type-as-you-speak.git"
 python3 -m venv .venv && .venv/bin/pip install "git+https://github.com/iller7/type-as-you-speak.git"
 ```
 
-This gets you the `tays` command. You still need the OS prerequisites above (especially **ydotool + its daemon**) — `pip` can't set those up, so prefer `install.sh` if you want it all handled.
+This gets you the `tays` command. You still need the OS prerequisites above (especially **ydotool + its daemon**) — `pip` can't set those up, and source setup/upgrade verification remains in [#18](https://github.com/iller7/type-as-you-speak/issues/18).
 
-### Option C — ready-made Linux packages (CPU-validated)
+<a id="option-c--ready-made-linux-packages-cpu-validated"></a>
 
-[The latest release](https://github.com/iller7/type-as-you-speak/releases/latest) provides distro-specific Debian 12/13, Ubuntu 24.04/26.04 and Fedora 44/45 packages, plus a wheel and source archive. Choose the asset matching your distro, version and x86-64 architecture. These packages passed clean-install/CPU checks; real desktop/GPU acceptance remains open. GitHub release downloads are separate from AUR/Copr/Flathub/PyPI publication.
+### Option C — ready-made Linux packages
+
+[The latest release](https://github.com/iller7/type-as-you-speak/releases/latest) provides distro-specific Debian 12/13, Ubuntu 24.04/26.04 and Fedora 44/45 packages, plus a wheel and source archive. Choose the asset matching your distro, version and x86-64 architecture. Native package builds have clean-install checks, with installed CPU recognition on Fedora; real desktop/GPU acceptance remains open. GitHub release downloads are separate from AUR/Copr/Flathub/PyPI publication.
 
 Download the selected package and `SHA256SUMS` from the same release. Verify its checksum before installing; the following commands use the Ubuntu 24.04 asset as an example:
 
@@ -64,7 +76,7 @@ sudo apt install "./$package"
 
 For a matching Fedora RPM, verify the selected file the same way and install it with `sudo dnf install ./SELECTED_PACKAGE.rpm`. Run commands separately and stop on any verification failure. GitHub CLI verification requires a current `gh`; a checksum confirms matching bytes, while attestation verification also checks the producing repository/workflow. Neither replaces desktop compatibility testing.
 
-Package-channel builds are currently **validated for CPU inference**. Building without a GPU does not establish whether the installed backend can accelerate on a target machine; packaged GPU operation remains unverified. Source installs allow you to supply compatible GPU runtime libraries, but still need the [explicit hardware recognition check](testing.md#explicit-gpu-recognition).
+Installed-package CPU recognition runs on Fedora 44/45; the shared Ubuntu Python 3.14 lane has separate CPU recognition checks. See the [testing matrix](testing.md) for the scope of the other native profiles. Building without a GPU does not establish whether the installed backend can accelerate on a target machine; packaged GPU operation remains unverified. Source installs allow you to supply compatible GPU runtime libraries, but still need the [explicit hardware recognition check](testing.md#explicit-gpu-recognition).
 
 Other channels have recipes in the repository. Submission/publication status needs confirmation under [#15](https://github.com/iller7/type-as-you-speak/issues/15); a recipe alone is not proof that a channel is published:
 
@@ -85,15 +97,19 @@ tays status    # is a session running? on which model?
 
 ### Update
 
-Because `install.sh` installs in editable mode, updating is just:
+For an editable source checkout, fetch code changes with:
 
 ```bash
 cd type-as-you-speak && git pull
 ```
 
-New code applies immediately. Re-run `./install.sh` only if you also want to refresh the Python dependencies.
+Editable code changes apply immediately; dependency changes require a separate environment update. The source installer does not currently guarantee a locked upgrade or failed-upgrade recovery; keep a backup of your configuration and follow [#18](https://github.com/iller7/type-as-you-speak/issues/18).
 
-Package installs (`.deb`, and later AUR/Flatpak/Copr) update with their channel instead — e.g. `sudo apt install --only-upgrade ./tays.deb` when a newer release ships.
+For a native update, download a newer package for the same distro/version and architecture, and repeat the release/checksum/provenance verification above. Debian/Ubuntu use `sudo apt install ./SELECTED_PACKAGE.deb`; Fedora uses `sudo dnf upgrade ./SELECTED_PACKAGE.rpm`. Repository/channel-based updates apply only after that channel is actually published.
+
+### Remove a native package
+
+Use `sudo apt remove type-as-you-speak` on Debian/Ubuntu or `sudo dnf remove type-as-you-speak` on Fedora. The automated lifecycle checks preserve seeded home configuration/data/cache files during removal; back up your own configuration and model cache before changing installations. Source-installer update/removal assurance remains tracked separately in [#18](https://github.com/iller7/type-as-you-speak/issues/18).
 
 ## Fedora 45 RPM profile
 

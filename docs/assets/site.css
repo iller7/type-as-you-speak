@@ -5,8 +5,11 @@
   --surface: #f5f6fa;
   --panel: #fff;
   --stroke: #e2e5ef;
-  --accent: #5944cb;
+  --accent: #787396;
+  --accent-ink: #6c6688;
+  --on-accent: #fff;
   --tint: #efecff;
+  --code: #ededef;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -15,8 +18,11 @@
   --surface: #1c2030;
   --panel: #141722;
   --stroke: #343a50;
-  --accent: #b9aaff;
+  --accent: #aaffe1;
+  --accent-ink: #aaffe1;
+  --on-accent: #141722;
   --tint: #29243f;
+  --code: #1e1f23;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -26,8 +32,11 @@
     --surface: #1c2030;
     --panel: #141722;
     --stroke: #343a50;
-    --accent: #b9aaff;
-    --tint: #29243f;
+    --accent: #ffd5aa;
+    --accent-ink: #ffd5aa;
+    --on-accent: #141722;
+    --tint: #2d2927;
+    --code: #1e1f23;
   }
 }
 body {
@@ -47,7 +56,7 @@ h3 {
   letter-spacing: -0.035em;
 }
 a {
-  color: var(--accent);
+  color: var(--accent-ink);
   text-underline-offset: 0.2em;
 }
 a:focus-visible,
@@ -86,9 +95,17 @@ img {
   margin-right: 0.55rem;
   background: url("generated/app-icon.svg") center / contain no-repeat;
 }
+.nav-list .nav-list-item .nav-list-link {
+  color: var(--accent-ink);
+  font-size: 1.1rem;
+  line-height: 2rem;
+}
 .nav-list .nav-list-item .nav-list-link.active {
   background: var(--tint);
-  color: var(--accent);
+  color: var(--accent-ink);
+}
+.nav-list .nav-list-item .nav-list-link:hover {
+  color: var(--ink);
 }
 .main-header {
   border-color: var(--stroke);
@@ -103,11 +120,9 @@ img {
   border: 1px solid var(--stroke);
   border-radius: 10px;
 }
-.main-content table {
-  font-size: 1rem;
-}
-.main-content td code {
-  white-space: normal;
+.main-content code {
+  background-color: inherit;
+  font-size: inherit;
 }
 .main-content-wrap {
   padding-top: 2rem;
@@ -262,7 +277,7 @@ html:not(.search-active)
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #258b6c;
+  background: #8b7a25;
 }
 .release-line > span:nth-child(2) {
   color: var(--stroke);
@@ -276,7 +291,7 @@ html:not(.search-active)
   margin: 0 0 24px;
 }
 .landing-hero h1 span {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 .hero-description {
   font-size: 1.15rem;
@@ -296,15 +311,15 @@ html:not(.search-active)
   gap: 22px;
   padding: 13px 19px;
   border-radius: 9px;
-  color: #fff;
-  background: #5944cb;
+  color: var(--on-accent);
+  background: var(--accent-ink);
   font-size: 0.98rem;
   font-weight: 650;
-  box-shadow: 0 4px 12px #5944cb25;
+  box-shadow: 0 4px 12px #8b7a2525;
 }
 .primary-action:hover {
-  background: #4935b4;
-  color: #fff;
+  background: var(--stroke);
+  color: var(--ink);
 }
 .text-action {
   font-size: 0.95rem;
@@ -312,7 +327,7 @@ html:not(.search-active)
   color: var(--ink);
 }
 .hero-footnote {
-  font-size: 0.86rem;
+  font-size: 0.92rem;
   margin: 20px 0 0;
   color: var(--muted);
 }
@@ -343,7 +358,7 @@ html:not(.search-active)
 .shield {
   font-size: 1.3rem;
   line-height: 1;
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 .voice-signal {
   height: 130px;
@@ -434,7 +449,6 @@ html:not(.search-active)
   font-size: 0.95rem;
 }
 .platform-strip > span {
-  font-size: 0.8rem;
   color: var(--muted);
 }
 .platform-strip strong {
@@ -444,7 +458,7 @@ html:not(.search-active)
 }
 .platform-strip > a {
   margin-left: auto;
-  font-size: 0.83rem;
+  font-size: 0.9rem;
 }
 .feature-section {
   padding: 68px 0 60px;
@@ -453,7 +467,7 @@ html:not(.search-active)
   font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.14em;
-  color: var(--accent);
+  color: var(--accent-ink);
   margin: 0 0 14px;
 }
 .section-heading h2,
@@ -475,9 +489,9 @@ html:not(.search-active)
 }
 .feature-number {
   display: inline-flex;
-  font-size: 0.75rem;
+  font-size: 0.85rem;
   font-weight: 650;
-  color: var(--accent);
+  color: var(--accent-ink);
   padding: 3px 9px;
   background: var(--tint);
   border-radius: 5px;
@@ -488,7 +502,7 @@ html:not(.search-active)
   letter-spacing: -0.025em;
 }
 .feature-grid p {
-  font-size: 0.93rem;
+  font-size: 0.98rem;
   line-height: 1.85;
   margin: 0 0 17px;
 }
@@ -537,24 +551,22 @@ html:not(.search-active)
   border-radius: 50%;
   font-size: 0.78rem;
   background: var(--panel);
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 .start-panel li:last-child {
   padding-bottom: 0;
 }
 .start-panel strong {
   display: block;
-  font-size: 0.95rem;
   color: var(--ink);
   font-weight: 650;
 }
 .start-panel li span {
   display: block;
-  font-size: 0.85rem;
+  font-size: 0.95rem;
   margin-top: 3px;
 }
 .project-status {
-  max-width: 760px;
   margin: 0 auto 36px;
 }
 .project-status h2 {
@@ -562,7 +574,6 @@ html:not(.search-active)
   letter-spacing: -0.03em;
 }
 .project-status p {
-  font-size: 0.93rem;
   line-height: 1.85;
 }
 .status-links {
@@ -572,6 +583,13 @@ html:not(.search-active)
   font-size: 0.9rem;
   font-weight: 600;
   margin-top: 22px;
+}
+div.highlight {
+  padding: 1.2rem !important;
+  background: var(--code);
+}
+div pre.highlight {
+  background: unset;
 }
 @media (max-width: 800px) {
   .landing-hero {
@@ -682,4 +700,22 @@ html:not(.search-active)
 /* Keep the theme list counter separate from the landing page steps. */
 .main-content .start-panel ol > li {
   counter-increment: tays-step;
+}
+
+.table-wrapper:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+.project-footer-links a {
+  display: inline-block;
+  min-height: 24px;
+  padding-block: 2px;
+}
+.highlight .c,
+.highlight .c1,
+.highlight .cm,
+.highlight .cp,
+.highlight .cs,
+.highlight .ch {
+  color: var(--muted);
 }
