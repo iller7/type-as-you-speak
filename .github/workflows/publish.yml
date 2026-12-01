@@ -49,6 +49,9 @@ jobs:
     needs: source
     with:
       source_sha: ${{ needs.source.outputs.sha }}
+    permissions:
+      contents: read
+      attestations: read
     uses: ./.github/workflows/packages.yml # zizmor: ignore[self-repository] -- actionlint requires the documented relative syntax
 
   build:

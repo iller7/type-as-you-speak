@@ -37,6 +37,9 @@ jobs:
   packages:
     needs: changes
     if: needs.changes.outputs.full == 'true'
+    permissions:
+      contents: read
+      attestations: read
     uses: ./.github/workflows/packages.yml # zizmor: ignore[self-repository] -- actionlint requires the documented relative syntax
 
   docs:

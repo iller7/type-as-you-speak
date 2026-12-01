@@ -1,4 +1,5 @@
 ARG BASE_IMAGE=fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
+FROM scratch AS previous
 FROM ${BASE_IMAGE} AS build
 ARG EXPECTED_FEDORA
 RUN test -z "$EXPECTED_FEDORA" || test "$(rpm -E %fedora)" = "$EXPECTED_FEDORA"
@@ -27,7 +28,17 @@ RUN mkdir -p /root/rpmbuild/SOURCES && cp dist/*.tar.gz /root/rpmbuild/SOURCES/ 
 RUN rpmbuild -ba --define '_binary_payload w3.zstdio' packaging/fedora/type-as-you-speak.spec && \
     rpm -qp --qf '%{NAME} %{ARCH}: %{PAYLOADCOMPRESSOR} flags=%{PAYLOADFLAGS}\n' /root/rpmbuild/RPMS/*/*.rpm && \
     ls -l /root/rpmbuild/RPMS/*/*.rpm
+FROM ${BASE_IMAGE} AS upgrade
+ARG REQUIRE_UPGRADE=0
+COPY --from=previous / /previous/
+COPY --from=build /root/rpmbuild/RPMS/ /candidate/
+COPY --from=build /work/scripts/check-package-upgrade.py /check-package-upgrade.py
+RUN if [ -f /previous/previous.rpm ]; then \
+      dnf install -y python3 && mkdir -p /home /run && touch /run/tays-upgrade-test-container && \
+      python3 /check-package-upgrade.py rpm /previous/previous.rpm /candidate/*/*.rpm; \
+    else [ "$REQUIRE_UPGRADE" = 0 ] && echo 'Upgrade check not requested'; fi && touch /upgrade-verified
 FROM ${BASE_IMAGE} AS smoke
+COPY --from=upgrade /upgrade-verified /upgrade-verified
 ENV QT_QPA_PLATFORM=offscreen
 COPY --from=build /root/rpmbuild/RPMS/ /packages/
 COPY --from=build /work/scripts/check-input-helper.py /tmp/check-input-helper.py

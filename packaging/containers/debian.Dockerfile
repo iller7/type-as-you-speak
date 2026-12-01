@@ -1,4 +1,5 @@
 ARG BASE_IMAGE=ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+FROM scratch AS previous
 FROM ${BASE_IMAGE} AS build
 ENV DEBIAN_FRONTEND=noninteractive PIP_DISABLE_PIP_VERSION_CHECK=1 QT_QPA_PLATFORM=offscreen
 RUN apt-get update && apt-get install -y --no-install-recommends libseccomp2 python3 python3-venv ca-certificates curl cmake build-essential \
@@ -15,7 +16,19 @@ ENV PATH="/work/.venv/bin:/tools/bin:${PATH}"
 RUN uv run --locked pytest && uv run --locked python -m build --no-isolation && uv run --locked twine check dist/*.whl dist/*.tar.gz
 RUN desktop-file-validate data/type-as-you-speak.desktop && appstreamcli validate --no-net data/type-as-you-speak.metainfo.xml
 RUN bash packaging/deb/build-deb.sh
+FROM ${BASE_IMAGE} AS upgrade
+ARG REQUIRE_UPGRADE=0
+ENV DEBIAN_FRONTEND=noninteractive
+COPY --from=previous / /previous/
+COPY --from=build /work/dist/*.deb /candidate/
+COPY --from=build /work/scripts/check-package-upgrade.py /check-package-upgrade.py
+RUN if [ -f /previous/previous.deb ]; then \
+      apt-get update && apt-get install -y --no-install-recommends python3 ca-certificates && \
+      mkdir -p /home /run && touch /run/tays-upgrade-test-container && \
+      python3 /check-package-upgrade.py deb /previous/previous.deb /candidate/*.deb; \
+    else [ "$REQUIRE_UPGRADE" = 0 ] && echo 'Upgrade check not requested'; fi && touch /upgrade-verified
 FROM ${BASE_IMAGE} AS smoke
+COPY --from=upgrade /upgrade-verified /upgrade-verified
 ENV DEBIAN_FRONTEND=noninteractive QT_QPA_PLATFORM=offscreen
 COPY --from=build /work/dist/*.deb /packages/
 COPY --from=build /work/dist/*.cdx.json /packages/
