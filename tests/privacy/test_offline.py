@@ -174,6 +174,75 @@ def test_inherited_ring_is_rejected_without_closing_it(monkeypatch, tmp_path):
         offline._reject_inherited_network()
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux inherited descriptor policy")
+def test_exec_inherited_live_io_uring_ring_fails_without_closing_it():
+    """A real io_uring ring (SQPOLL where the kernel provides it) must block strict
+    startup in a child that inherits it, with the descriptor left open.
+
+    The kernel marks new rings close-on-exec, so the helper clears that flag
+    first, modelling a parent that deliberately hands the ring over. The helper
+    then replaces itself with the checked child via exec, so no process that
+    created the ring goes through interpreter shutdown.
+    """
+    helper = r"""
+import ctypes, fcntl, os, struct, sys
+try:
+    from type_as_you_speak import offline
+    number = offline._library().seccomp_syscall_resolve_name(b"io_uring_setup")
+except RuntimeError:
+    os._exit(3)
+if number == -1:
+    os._exit(3)
+libc = ctypes.CDLL(None, use_errno=True)
+libc.syscall.argtypes = [ctypes.c_long, ctypes.c_int, ctypes.c_void_p]
+libc.syscall.restype = ctypes.c_long
+# Zeroed buffer sized for the largest current io_uring_params, so the
+# kernel's read/write never overflows it on any kernel generation.
+buffer = (ctypes.c_uint8 * 128)()
+base = ctypes.addressof(buffer)
+def create(flags, poll):
+    # io_uring_params is sq_entries@0, cq_entries@4, flags@8, sq_thread_idle@16
+    # on every kernel that ships io_uring; a 128-byte buffer absorbs the
+    # kernel's write-back of its full struct on any generation.
+    ctypes.memset(base, 0, 128)
+    if flags:
+        ctypes.memmove(base + 8, struct.pack("<I", flags), 4)
+    if poll:
+        ctypes.memmove(base + 16, struct.pack("<I", poll), 4)
+    return libc.syscall(number, 256, ctypes.cast(buffer, ctypes.c_void_p))
+fd = create(2, 200)  # IORING_SETUP_SQPOLL (1U << 1) with its required poll period
+if fd < 0:
+    fd = create(0, 0)  # no SQPOLL on this kernel: a plain ring still proves the guard
+if fd < 0:
+    os._exit(3)
+fcntl.fcntl(fd, fcntl.F_SETFD, fcntl.fcntl(fd, fcntl.F_GETFD) & ~1)
+check = sys.stdin.read()
+os.execve(sys.executable, [sys.executable, "-c", check, str(fd)], dict(os.environ))
+"""
+    check = """
+import os, sys
+from type_as_you_speak import offline
+fd = int(sys.argv[1])
+try:
+    offline.enforce()
+except RuntimeError as error:
+    assert 'inherited io_uring' in str(error)
+    os.fstat(fd)  # descriptor must remain open
+else:
+    raise AssertionError('inherited io_uring ring accepted')
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", helper],
+        input=check,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if result.returncode == 3:
+        pytest.skip("io_uring_setup unavailable or blocked on this kernel")
+    assert result.returncode == 0, result.stderr
+
+
 def test_explicit_download_is_available_while_strict_mode_is_enabled(
     monkeypatch, capsys
 ):
