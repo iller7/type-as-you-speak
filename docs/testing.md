@@ -31,6 +31,8 @@ The [selection policy](https://github.com/iller7/type-as-you-speak/blob/master/s
 
 CodeQL retains its separate PR, master and weekly triggers. The optimization changes which application/package checks a documentation PR needs; it does not change supported platforms or their full test coverage for runtime changes.
 
+Native package validation also includes [upgrade, rejected-archive, downgrade/recovery and uninstall qualification](https://github.com/iller7/type-as-you-speak/blob/master/packaging/README.md#native-upgrade-qualification). PR, master and tagged-release package jobs require all six supported DEB/RPM profiles. These container checks preserve synthetic user files and metadata; they do not establish desktop-user or interrupted-transaction acceptance.
+
 ## Desktop acceptance matrix
 
 | Platform target  | Coverage to establish before claiming support                                                                                                                                         |

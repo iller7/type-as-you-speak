@@ -11,6 +11,16 @@ KDE Plasma and GNOME are desktops; Debian/Ubuntu, Arch and Fedora are distributi
 
 These are CI targets, not a claim that every desktop/hardware combination has been tested. Native package jobs currently target x86-64. PySide6's current ARM64 Linux wheel needs a newer glibc than some target distributions; do not advertise ARM64 packages until native builds are added and tested.
 
+## Native upgrade qualification
+
+PR, master and tagged-release CI require the DEB/RPM lifecycle checks on all six supported distro profiles before producing publishable artifacts. The checks reuse each built candidate inside the existing matrix job, alongside its separate clean-install checks. The source checkout and any supplied release commit must match the triggering workflow commit.
+
+`scripts/prepare-upgrade-package.py` selects the newest published stable version strictly older than the candidate. It verifies GitHub's signed immutable release, the selected package's membership and its build provenance against the signed source commit, tag and publishing workflow. Only the verified package enters Docker through the `previous` named context; GitHub tokens remain outside the build. A missing or unverifiable predecessor fails the selected lane rather than silently testing a different version.
+
+The disposable upgrade stage installs the predecessor, seeds synthetic configuration/data/cache files, upgrades to the candidate, rejects an invalid archive, downgrades to the predecessor, upgrades again and removes the package. It checks installed package/CLI versions and help, plus existing file/directory contents, permissions and ownership after each transaction. No model, microphone, desktop input or personal configuration is used. These root-container checks do not certify desktop-user behaviour, configuration migrations, power-loss/interrupted transactions or GPU operation; those remain in #17/#18 and the desktop QA issues.
+
+Ordinary local package builds keep their clean-install checks and skip upgrades when no predecessor context is provided. For explicit qualification, prepare a temporary directory with `python3 scripts/prepare-upgrade-package.py --distro ubuntu24.04 --output-dir PATH --repo iller7/type-as-you-speak`, then pass `--build-context previous=PATH --build-arg REQUIRE_UPGRADE=1` to the corresponding Docker build. Use the matching distro/base image and Linux x86-64 platform. Remove the temporary predecessor directory afterwards. The harness refuses direct host package changes; it runs only in the dedicated disposable container stage.
+
 ## Debian and Ubuntu
 
 ```sh

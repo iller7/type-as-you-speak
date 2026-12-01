@@ -15,6 +15,9 @@ jobs:
   deb:
     name: deb (${{ matrix.distro }})
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      attestations: read
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -31,13 +34,26 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Require the requested release source to match this workflow commit
+        env:
+          REQUESTED_SHA: ${{ inputs.source_sha }}
+        run: test -z "$REQUESTED_SHA" || test "$REQUESTED_SHA" = "$GITHUB_SHA"
+      - name: Prepare a verified predecessor for upgrade checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DISTRO: ${{ matrix.distro }}
+        run: python3 scripts/prepare-upgrade-package.py --distro "$DISTRO" --output-dir "$RUNNER_TEMP/previous-package" --repo "$GH_REPO"
       - name: Build, audit and install native package
         env:
           BASE_IMAGE: ${{ matrix.image }}
           DISTRO: ${{ matrix.distro }}
-        run: docker build --build-arg "BASE_IMAGE=$BASE_IMAGE" -f packaging/containers/debian.Dockerfile --output "type=local,dest=dist/packages/$DISTRO" .
+          REQUIRE_UPGRADE: "1"
+        run: |
+          mkdir -p "$RUNNER_TEMP/previous-package"
+          docker build --build-context "previous=$RUNNER_TEMP/previous-package" --build-arg "REQUIRE_UPGRADE=$REQUIRE_UPGRADE" --build-arg "BASE_IMAGE=$BASE_IMAGE" -f packaging/containers/debian.Dockerfile --output "type=local,dest=dist/packages/$DISTRO" .
       - if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -52,6 +68,9 @@ jobs:
   rpm:
     name: rpm (${{ matrix.distro }})
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      attestations: read
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -66,15 +85,27 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Require the requested release source to match this workflow commit
+        env:
+          REQUESTED_SHA: ${{ inputs.source_sha }}
+        run: test -z "$REQUESTED_SHA" || test "$REQUESTED_SHA" = "$GITHUB_SHA"
+      - name: Prepare a verified predecessor for upgrade checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DISTRO: ${{ matrix.distro }}
+        run: python3 scripts/prepare-upgrade-package.py --distro "$DISTRO" --output-dir "$RUNNER_TEMP/previous-package" --repo "$GH_REPO"
       - name: Build, audit and install native RPM
         env:
           BASE_IMAGE: ${{ matrix.image }}
           DISTRO: ${{ matrix.distro }}
           EXPECTED_FEDORA: ${{ matrix.version }}
+          REQUIRE_UPGRADE: "1"
         run: |
-          build_args=(--build-arg "EXPECTED_FEDORA=$EXPECTED_FEDORA")
+          mkdir -p "$RUNNER_TEMP/previous-package"
+          build_args=(--build-context "previous=$RUNNER_TEMP/previous-package" --build-arg "REQUIRE_UPGRADE=$REQUIRE_UPGRADE" --build-arg "EXPECTED_FEDORA=$EXPECTED_FEDORA")
           if [ -n "$BASE_IMAGE" ]; then
             build_args+=(--build-arg "BASE_IMAGE=$BASE_IMAGE")
           fi
