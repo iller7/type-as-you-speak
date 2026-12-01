@@ -7,6 +7,15 @@ repository: iller7/type-as-you-speak
 lang: en
 markdown: kramdown
 color_scheme: light
+# The just-the-docs theme's own SCSS still uses Sass @import, global builtins
+# and darken()/lighten() — all deprecated, scheduled for removal in Dart Sass
+# 3.0. 0.12.0 (2026-01) is the newest release and the site's own CSS is plain
+# (no Sass), so these upstream deprecations cannot be fixed here. Silence the
+# three exact IDs the theme trips (verified: zero remaining warnings, and the
+# built CSS is byte-identical with or without this list). Remove when the
+# theme migrates to @use / color.adjust or we upgrade to a release that does.
+sass:
+  silence_deprecations: [import, global-builtin, color-functions]
 search_enabled: true
 search:
   heading_level: 3
@@ -14,11 +23,8 @@ search:
   button: true
   focus_shortcut_key: k
 heading_anchors: true
-aux_links:
-  Download latest:
-    - https://github.com/iller7/type-as-you-speak/releases/latest
-  GitHub:
-    - https://github.com/iller7/type-as-you-speak
+# The header's aux links (Download latest, GitHub) render with icons via
+# _includes/header_custom.html, which needs markup the config cannot carry.
 back_to_top: true
 back_to_top_text: Back to top
 gh_edit_link: true
