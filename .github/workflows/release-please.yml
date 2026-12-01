@@ -21,14 +21,21 @@ jobs:
   release-please:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    permissions:
-      contents: write
-      pull-requests: write
+    environment: release-automation
     steps:
-      # A dedicated token lets release-PR and tag events trigger follow-up CI;
-      # GITHUB_TOKEN suppresses those runs. Keep its repository permissions scoped.
-      # This workflow never merges anything: the release PR stays open until
-      # you merge it — merging it is the release decision.
+      # Repository-scoped App tokens keep release PR/tag events triggering CI.
+      # Until owner setup is complete, retain the existing PAT rather than breaking releases.
+      - name: Create repository-scoped release App token
+        if: vars.RELEASE_PLEASE_APP_CLIENT_ID != ''
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_PLEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+      # A configured but invalid App fails the job; it never silently falls back.
       - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         with:
-          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          token: ${{ steps.app-token.outputs.token || secrets.RELEASE_PLEASE_TOKEN }}
