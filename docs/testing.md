@@ -43,11 +43,14 @@ macOS and Windows ports and runners remain paused until native deliverables are 
 | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Pull request containing only recognized static documentation                      | Site build/link checks, quality/security lint, CI policy regressions and wheel/source metadata checks; no platform matrix, recognition downloads or native package builds |
 | Other pull requests, including runtime, dependency, packaging or workflow changes | Full quality, platform/recognition and native-package validation                                                                                  |
-| Master pushes, manual/scheduled CI and release workflows                          | Full validation                                                                                                                                   |
+| Manual/scheduled CI and release tag workflows | Full validation |
+| Master pushes | No duplicate application/package CI; CodeQL, release-please and relevant Pages publication retain their separate triggers |
 
 The [selection policy](https://github.com/iller7/type-as-you-speak/blob/master/scripts/ci-policy.py) checks the actual PR merge against the event's base/head commits and considers both sides of a rename. Unknown paths, executable files, symlinks or ambiguous metadata select full validation. Failed selection, failed/cancelled jobs and unexpected skips cannot satisfy the required `passed` gate. Release checks default to full validation when called without selection inputs.
 
-CodeQL retains its separate PR, master and weekly triggers. The optimization changes which application/package checks a documentation PR needs; it does not change supported platforms or their full test coverage for runtime changes.
+Required PR checks validate changes before merge. The tag-triggered publisher owns release qualification and artifact builds for the exact merged commit, followed by checksums, provenance, immutable publication and public-download verification. Full application/package CI does not also run on master pushes. Weekly and manual CI retain full validation. Direct or bypassed master pushes do not receive the application matrix automatically; use manual CI when necessary.
+
+CodeQL retains its separate PR, master and weekly triggers. Release-please still updates the release PR after master merges, and Pages retains its documentation/publication triggers. These trigger boundaries do not change supported platforms or reduce the full checks required for runtime PRs and releases.
 
 ## Desktop acceptance matrix
 
