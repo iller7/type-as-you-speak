@@ -44,7 +44,13 @@ cd type-as-you-speak
 ./install.sh
 ```
 
-The source installer reuses a user-owned virtual environment, installs the app in editable mode, configures the launcher/user service and reports missing OS packages. It currently resolves dependencies with pip; locked source upgrades and recovery remain tracked in [#18](https://github.com/iller7/type-as-you-speak/issues/18). An editable `git pull` changes code but does not synchronise dependencies. The [native package route](#option-c--ready-made-linux-packages) has a separate verified build and lifecycle path.
+Install [uv 0.13.9](https://docs.astral.sh/uv/getting-started/installation/) first (for example, `pipx install uv==0.13.9`). The installer uses your existing Python 3.11–3.14 and never replaces system Python or downloads another interpreter. It reports OS prerequisites without sudo. Stop dictation before installing or updating.
+
+Normal installation uses `uv.lock` and installs a snapshot of the application with its GUI into a new private environment. Build, dependency consistency and CLI checks must pass before the active environment changes. Editing or pulling the checkout then leaves the installed snapshot unchanged. Contributors who want editable code should use `make setup`; see [CONTRIBUTING.md](https://github.com/iller7/type-as-you-speak/blob/master/CONTRIBUTING.md).
+
+The default profile detects an NVIDIA driver and selects the locked CUDA 12/cuDNN 9 runtime libraries on Linux x86-64; other machines use CPU dependencies. Choose `./install.sh --cpu` to skip these large downloads or `./install.sh --cuda` to request them explicitly. The launcher supplies their library paths before starting Python, as [faster-whisper requires](https://github.com/SYSTRAN/faster-whisper#gpu). Compatible drivers and actual GPU inference still need verification in [#8](https://github.com/iller7/type-as-you-speak/issues/8); installing runtime wheels is not hardware certification. No models are downloaded automatically.
+
+Use `--no-daemon` to leave daemon setup to you and `--applet` to install the optional KDE widget. Configuration already present is preserved; new sample configuration is private. The [native package route](#option-c--ready-made-linux-packages) has its own verified build and lifecycle path. Fedora 45 source installation with Python 3.15 remains outside this profile; use its native RPM.
 
 ### Option B — `pipx` / `pip`
 
@@ -97,13 +103,19 @@ tays status    # is a session running? on which model?
 
 ### Update
 
-For an editable source checkout, fetch code changes with:
+For a normal source installation, stop dictation and update the checkout and installed snapshot together:
 
 ```bash
-cd type-as-you-speak && git pull
+cd type-as-you-speak
+git pull
+./install.sh --cpu  # or retain your original auto/CUDA profile
 ```
 
-Editable code changes apply immediately; dependency changes require a separate environment update. The source installer does not currently guarantee a locked upgrade or failed-upgrade recovery; keep a backup of your configuration and follow [#18](https://github.com/iller7/type-as-you-speak/issues/18).
+A dependency download, lock mismatch, build or CLI validation failure leaves the active environment in place. Once a successful update has retained a predecessor, `./install.sh --rollback` restores it without uv or network access. Stop dictation first. Configuration and model caches are not versioned or rolled back; review migration guidance before running an older app. A retained legacy editable environment still depends on its original checkout, so it cannot restore historical source code.
+
+Installation environments live under `${TAYS_HOME:-~/.local/share/type-as-you-speak}/environments`; `venv` and `previous-venv` identify the active and rollback environments. Older generations are retained rather than deleting files that a running process may still use. Stop all app processes before removing older generations, and keep both linked targets. Automatic retirement, wider source-platform/CUDA acceptance and desktop integration remain tracked in [#18](https://github.com/iller7/type-as-you-speak/issues/18).
+
+For contributors, `make setup` creates the editable development environment. After pulling changes, run it again to synchronise the lock; `git pull` alone does not update dependencies.
 
 For a native update, download a newer package for the same distro/version and architecture, and repeat the release/checksum/provenance verification above. Debian/Ubuntu use `sudo apt install ./SELECTED_PACKAGE.deb`; Fedora uses `sudo dnf upgrade ./SELECTED_PACKAGE.rpm`. Repository/channel-based updates apply only after that channel is actually published.
 

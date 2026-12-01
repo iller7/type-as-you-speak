@@ -1,0 +1,313 @@
+"""Source updates must not mutate the working installation before validation."""
+
+import importlib.util
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tomllib
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def installer():
+    spec = importlib.util.spec_from_file_location(
+        "source_install", ROOT / "scripts/install-source.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def source(tmp_path, monkeypatch):
+    project = tmp_path / "checkout"
+    package = project / "src/type_as_you_speak"
+    package.mkdir(parents=True)
+    (project / "pyproject.toml").write_text('[project]\nversion = "1.0.0"\n')
+    (project / "uv.lock").write_text("synthetic lock\n")
+    (package / "__init__.py").write_text('VERSION = "1.0.0"\n')
+    (package / "__main__.py").write_text(
+        'from . import VERSION\nimport os,sys\nprint(os.environ.get("LD_LIBRARY_PATH","") if "--library-path" in sys.argv else "type-as-you-speak " + VERSION)\n'
+    )
+    uv = tmp_path / "uv"
+    uv.write_text(
+        f"#!{sys.executable}\n"
+        """import json, os, pathlib, shutil, subprocess, sys, venv
+args = sys.argv[1:]
+if args == ['--version']:
+    print('uv 0.13.9')
+    sys.exit(0)
+with open(os.environ['TAYS_INSTALL_LOG'], 'a') as log:
+    log.write(json.dumps(args) + '\\n')
+if args[0] == 'sync':
+    target = pathlib.Path(os.environ['UV_PROJECT_ENVIRONMENT'])
+    venv.EnvBuilder(with_pip=False).create(target)
+    python = target / 'bin/python'
+    purelib = pathlib.Path(subprocess.check_output(
+        [str(python), '-Ic', 'import sysconfig; print(sysconfig.get_path("purelib"))'],
+        text=True).strip())
+    project = pathlib.Path(args[args.index('--project') + 1])
+    shutil.copytree(project / 'src/type_as_you_speak', purelib / 'type_as_you_speak')
+    if 'cuda' in args:
+        for name in ('cublas', 'cudnn', 'cuda_runtime', 'cuda_nvrtc'):
+            (purelib / 'nvidia' / name / 'lib').mkdir(parents=True)
+    if os.environ.get('TAYS_INSTALL_FAULT') == 'smoke':
+        (purelib / 'type_as_you_speak/__main__.py').write_text('raise RuntimeError("synthetic")')
+if os.environ.get('TAYS_INSTALL_FAULT') == args[0]:
+    sys.exit(1)
+"""
+    )
+    uv.chmod(0o755)
+    monkeypatch.setenv("TAYS_INSTALL_LOG", str(tmp_path / "commands.jsonl"))
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    return project, tmp_path / "installation"
+
+
+def version(environment):
+    return subprocess.check_output(
+        [str(environment / "bin/tays-launcher"), "--version"], text=True
+    ).strip()
+
+
+def test_installed_code_is_independent_and_upgrade_keeps_previous(source):
+    project, root = source
+    tools = installer()
+    first = tools.install(project, root, sys.executable)
+    assert version(root / "venv") == "type-as-you-speak 1.0.0"
+    (project / "src/type_as_you_speak/__init__.py").write_text('VERSION = "1.0.1"\n')
+    (project / "pyproject.toml").write_text('[project]\nversion = "1.0.1"\n')
+    assert version(root / "venv") == "type-as-you-speak 1.0.0"
+    second = tools.install(project, root, sys.executable)
+    assert version(root / "venv") == "type-as-you-speak 1.0.1"
+    assert first != second
+    assert (root / "previous-venv").resolve() == first
+    assert version(first) == "type-as-you-speak 1.0.0"
+
+
+@pytest.mark.parametrize("fault", ["sync", "pip", "smoke"])
+def test_failed_update_preserves_working_environment_and_config(
+    source, monkeypatch, fault
+):
+    project, root = source
+    tools = installer()
+    first = tools.install(project, root, sys.executable)
+    config = root.parent / "config.toml"
+    config.write_text("strict_offline = true\n")
+    config.chmod(0o600)
+    before = config.stat()
+    monkeypatch.setenv("TAYS_INSTALL_FAULT", fault)
+    with pytest.raises((subprocess.CalledProcessError, ValueError)):
+        tools.install(project, root, sys.executable)
+    assert (root / "venv").resolve() == first
+    assert version(root / "venv") == "type-as-you-speak 1.0.0"
+    assert list((root / "environments").iterdir()) == [first]
+    assert config.read_text() == "strict_offline = true\n"
+    assert config.stat().st_mode == before.st_mode
+    assert config.stat().st_uid == before.st_uid
+
+
+def test_legacy_environment_is_retained_and_rollback_needs_no_download(
+    source, monkeypatch
+):
+    project, root = source
+    tools = installer()
+    original = tools.install(project, root, sys.executable)
+    (root / "venv").unlink()
+    original.rename(root / "venv")
+    (root / "venv/bin/tays-launcher").unlink()
+    candidate = tools.install(project, root, sys.executable)
+    previous = (root / "previous-venv").resolve()
+    assert previous.is_dir() and previous != candidate
+    monkeypatch.setenv("PATH", "/nonexistent")
+    tools.rollback(root)
+    assert (root / "venv").resolve() == previous
+    assert (root / "previous-venv").resolve() == candidate
+    assert (
+        subprocess.check_output([str(root / "tays"), "--version"], text=True).strip()
+        == "type-as-you-speak 1.0.0"
+    )
+
+
+def test_failure_before_legacy_activation_leaves_directory_untouched(
+    source, monkeypatch
+):
+    project, root = source
+    root.mkdir()
+    legacy = root / "venv"
+    legacy.mkdir()
+    (legacy / "preserve").write_text("old installation")
+    monkeypatch.setenv("TAYS_INSTALL_FAULT", "sync")
+    with pytest.raises(subprocess.CalledProcessError):
+        installer().install(project, root, sys.executable)
+    assert not legacy.is_symlink()
+    assert (legacy / "preserve").read_text() == "old installation"
+
+
+def test_no_previous_environment_rejects_rollback(source):
+    _, root = source
+    with pytest.raises(ValueError, match="previous"):
+        installer().rollback(root)
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux" or sys.version_info >= (3, 15) or not shutil.which("uv"),
+    reason="Real source profile needs Linux, uv and PyPI-compatible Python 3.11–3.14",
+)
+def test_real_locked_app_installs_outside_checkout(tmp_path):
+    environment = installer().install(ROOT, tmp_path / "real", sys.executable)
+    assert version(environment).startswith("type-as-you-speak ")
+    imported = subprocess.check_output(
+        [
+            str(environment / "bin/python"),
+            "-Ic",
+            "import type_as_you_speak; print(type_as_you_speak.__file__)",
+        ],
+        text=True,
+    ).strip()
+    assert Path(imported).is_relative_to(environment)
+    broken = tmp_path / "changed-checkout"
+    broken.mkdir()
+    for name in (
+        "pyproject.toml",
+        "uv.lock",
+        "README.md",
+        "LICENSE",
+        "NOTICE",
+        "COMMERCIAL.md",
+    ):
+        shutil.copy2(ROOT / name, broken / name)
+    shutil.copytree(
+        ROOT / "src",
+        broken / "src",
+        ignore=shutil.ignore_patterns("__pycache__", "*.egg-info"),
+    )
+    project = broken / "pyproject.toml"
+    current_version = tomllib.loads(project.read_text())["project"]["version"]
+    project.write_text(
+        project.read_text().replace(
+            f'version = "{current_version}"', f'version = "{current_version}.post1"'
+        )
+    )
+    lock_before = (broken / "uv.lock").read_bytes()
+    with pytest.raises(subprocess.CalledProcessError):
+        installer().install(broken, tmp_path / "real", sys.executable)
+    assert (tmp_path / "real/venv").resolve() == environment
+    assert (broken / "uv.lock").read_bytes() == lock_before
+    assert version(environment).startswith("type-as-you-speak ")
+
+
+def test_interrupted_legacy_promotion_restores_original_directory(source, monkeypatch):
+    _, root = source
+    legacy = root / "venv"
+    legacy.mkdir(parents=True)
+    (legacy / "preserve").write_text("working legacy environment")
+    candidate = root / "environments/source-fixture"
+    candidate.mkdir(parents=True)
+    rename = Path.rename
+
+    def interrupt_after_move(path, target):
+        result = rename(path, target)
+        if path == legacy:
+            raise KeyboardInterrupt
+        return result
+
+    monkeypatch.setattr(Path, "rename", interrupt_after_move)
+    with pytest.raises(KeyboardInterrupt):
+        installer().activate(root, candidate)
+    assert (legacy / "preserve").read_text() == "working legacy environment"
+
+
+def test_cuda_launcher_supplies_locked_library_paths_before_python(source, monkeypatch):
+    project, root = source
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/synthetic-existing-libraries")
+    environment = installer().install(project, root, sys.executable, cuda=True)
+    paths = (
+        subprocess.check_output([str(root / "tays"), "--library-path"], text=True)
+        .strip()
+        .split(":")
+    )
+    assert paths[-1] == "/synthetic-existing-libraries"
+    assert {Path(path).parent.name for path in paths[:-1]} == {
+        "cublas",
+        "cudnn",
+        "cuda_runtime",
+        "cuda_nvrtc",
+    }
+    assert all(Path(path).is_relative_to(environment) for path in paths[:-1])
+
+
+def test_interrupt_after_active_swap_restores_previous_state(source, monkeypatch):
+    project, root = source
+    tools = installer()
+    first = tools.install(project, root, sys.executable)
+    publish = tools.replace_link
+
+    def interrupt_after_publish(path, target):
+        publish(path, target)
+        if path == root / "venv" and target != first:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(tools, "replace_link", interrupt_after_publish)
+    with pytest.raises(KeyboardInterrupt):
+        tools.install(project, root, sys.executable)
+    assert (root / "venv").resolve() == first
+    assert version(root / "venv") == "type-as-you-speak 1.0.0"
+    assert not (root / "previous-venv").exists()
+    assert list((root / "environments").iterdir()) == [first]
+
+
+def test_symlinked_root_never_deletes_active_environment_on_error(source, monkeypatch):
+    project, root = source
+    root.mkdir()
+    alias = root.parent / "storage-alias"
+    alias.symlink_to(root, target_is_directory=True)
+    tools = installer()
+    first = tools.install(project, alias, sys.executable)
+    publish = tools.replace_link
+
+    def fail_after_publish(path, target):
+        publish(path, target)
+        if path.name == "venv" and Path(target).resolve() != first.resolve():
+            raise OSError("synthetic error after active swap")
+
+    monkeypatch.setattr(tools, "replace_link", fail_after_publish)
+    with pytest.raises(OSError):
+        tools.install(project, alias, sys.executable)
+    assert (root / "venv").resolve() == first.resolve()
+    assert version(root / "venv") == "type-as-you-speak 1.0.0"
+
+
+def test_interruption_after_completed_commit_reports_valid_active_install(
+    source, monkeypatch
+):
+    project, root = source
+    tools = installer()
+    first = tools.install(project, root, sys.executable)
+    activate = tools.activate
+
+    def interrupt_after_commit(directory, candidate):
+        activate(directory, candidate)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(tools, "activate", interrupt_after_commit)
+    committed = tools.install(project, root, sys.executable)
+    assert (root / "venv").resolve() == committed
+    assert version(committed) == "type-as-you-speak 1.0.0"
+    assert (root / "previous-venv").resolve() == first
+
+
+def test_validation_children_do_not_inherit_github_credentials(source, monkeypatch):
+    project, root = source
+    monkeypatch.setenv("GH_TOKEN", "synthetic-token-not-a-secret")
+    monkeypatch.setenv("GITHUB_TOKEN", "synthetic-token-not-a-secret")
+    main = project / "src/type_as_you_speak/__main__.py"
+    main.write_text(
+        'import os\nassert "GH_TOKEN" not in os.environ and "GITHUB_TOKEN" not in os.environ\n'
+        + main.read_text()
+    )
+    installer().install(project, root, sys.executable)
+    assert (root / "venv").is_dir()

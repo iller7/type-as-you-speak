@@ -9,14 +9,14 @@
 #   5. writes a sample config
 #   6. (optional, --applet) installs the KDE Plasma panel applet + its icon
 #
-# It is idempotent — run it again any time to update to the latest code.
+# Re-run after fetching code to install a validated, non-editable source snapshot.
 # It does NOT use sudo: OS packages are reported, not installed.
 #
 # Usage:
 #   ./install.sh              # everything
 #   ./install.sh --no-daemon  # skip enabling the ydotool daemon (I'll do it myself)
 #   ./install.sh --applet     # also install the KDE Plasma panel applet (+ its icon)
-set -uo pipefail
+set -euo pipefail
 
 if [ "$(uname -s)" != Linux ]; then
   echo "This installer requires Linux. macOS and Windows desktop support is not available yet." >&2
@@ -29,9 +29,29 @@ VENV="$INSTALL_ROOT/venv"
 BIN_DIR="$HOME/.local/bin"
 BIN_LINK="$BIN_DIR/tays"
 ENABLE_DAEMON=1
-[ "${1:-}" = "--no-daemon" ] && ENABLE_DAEMON=0
 ENABLE_APPLET=0
-for a in "$@"; do [ "$a" = "--applet" ] && ENABLE_APPLET=1; done
+PROFILE=auto
+ROLLBACK=0
+for argument in "$@"; do
+  case "$argument" in
+    --no-daemon) ENABLE_DAEMON=0 ;;
+    --applet) ENABLE_APPLET=1 ;;
+    --cpu|--cuda)
+      if [ "$PROFILE" != auto ]; then
+        echo "Choose only one of --cpu or --cuda" >&2
+        exit 2
+      fi
+      PROFILE="${argument#--}"
+      ;;
+    --rollback) ROLLBACK=1 ;;
+    --help)
+      echo "Usage: ./install.sh [--cpu|--cuda] [--no-daemon] [--applet] [--rollback]"
+      echo "Requires Python 3.11–3.14 and uv 0.13.9; rollback does not download dependencies."
+      exit 0
+      ;;
+    *) echo "Unknown option: $argument (use --help)" >&2; exit 2 ;;
+  esac
+done
 
 say()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 ok()   { printf '\033[1;32m  ok\033[0m  %s\n' "$*"; }
@@ -53,6 +73,15 @@ if [ -z "$PY" ]; then
   fail "python3 not found — install Python 3.11+ and re-run"
   exit 1
 fi
+if [ "$ROLLBACK" -eq 1 ]; then
+  "$PY" "$SCRIPT_DIR/scripts/install-source.py" --install-root "$INSTALL_ROOT" --rollback
+  echo "Previous source environment restored. Existing configuration and models are unchanged."
+  exit 0
+fi
+if ! have uv; then
+  fail "uv 0.13.9 is required — see docs/install.md for setup instructions"
+  exit 1
+fi
 PYVER="$("$PY" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null || echo 0)"
 PYNUM="$(echo "$PYVER" | awk -F. '{print $1*100+$2}')"
 if [ "${PYNUM:-0}" -ge 311 ] && [ "${PYNUM:-0}" -lt 315 ]; then ok "Python $PYVER ($PY)"; else
@@ -62,7 +91,14 @@ fi
 
 # CUDA GPU present? (decides whether we pull the NVIDIA runtime libraries)
 HAVE_GPU=0
-if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
+if [ "$PROFILE" = cuda ]; then
+  HAVE_GPU=1
+  say "Explicit locked CUDA profile selected; compatible drivers and GPU verification are still required"
+elif [ "$PROFILE" = cpu ]; then
+  say "CPU profile selected; NVIDIA runtime downloads skipped"
+elif [ "$(uname -m)" != x86_64 ]; then
+  say "CPU profile selected; automatic CUDA runtime setup currently targets Linux x86-64"
+elif command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
   HAVE_GPU=1
   ok "NVIDIA GPU detected ($(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | head -1))"
 elif [ -d /proc/driver/nvidia ]; then
@@ -108,48 +144,29 @@ else warn "$CLIP_EXE missing — clipboard fallback won't work (apt install $CLI
 if have notify-send; then ok "notify-send (notifications)"
 else warn "notify-send missing — you just won't get notifications"; fi
 
-# ---- 2. venv + package --------------------------------------------------------
-say "Setting up the Python environment ($VENV)"
-if [ ! -x "$VENV/bin/python" ]; then
-  "$PY" -m venv "$VENV"
-fi
-# Install the package in EDITABLE mode: the venv holds only the dependencies,
-# and `tays` runs the code straight from this repo (single source of truth).
-# That means editing the repo — or just `git pull` — updates the tool
-# immediately, with no code copy to drift out of sync.
-"$VENV/bin/python" -m pip install --quiet --upgrade pip 2>/dev/null || true
-"$VENV/bin/python" -m pip install --quiet -e "$SCRIPT_DIR" || {
-  fail "failed to install the package into the venv"; exit 1; }
-"$VENV/bin/tays" --version >/dev/null 2>&1 || {
-  fail "the 'tays' command failed to run after install"; exit 1; }
-if ! "$VENV/bin/python" -c 'import ctypes.util, sys; sys.exit(not ctypes.util.find_library("seccomp"))'; then
+# ---- 2. locked environment + installed snapshot -------------------------------
+if ! "$PY" -c 'import ctypes.util, sys; sys.exit(not ctypes.util.find_library("seccomp"))'; then
   fail "strict offline dictation needs libseccomp2 (Debian/Ubuntu) or libseccomp (Fedora/Arch)"
+  exit 1
 fi
-ok "installed type-as-you-speak ($("$VENV/bin/tays" --version 2>/dev/null | sed 's/^.* //')), editable from $SCRIPT_DIR"
-
-# GPU runtime: ctranslate2's CUDA build expects the NVIDIA cuBLAS / cuDART /
-# nvRTC libraries, but faster-whisper does not declare them as dependencies —
-# so a plain `pip install faster-whisper` gives a GPU build that can't run
-# (missing libcublas.so.12). Install the runtime wheels only when a GPU is
-# actually present (CPU-only machines skip ~1 GB of CUDA libraries).
+say "Building and validating a locked source environment"
+install_args=(--project "$SCRIPT_DIR" --install-root "$INSTALL_ROOT" --python "$PY")
 if [ "$HAVE_GPU" -eq 1 ]; then
-  say "Installing NVIDIA CUDA runtime libraries"
-  if "$VENV/bin/python" -m pip install --quiet \
-       "nvidia-cublas-cu12" "nvidia-cuda-runtime-cu12" "nvidia-cuda-nvrtc-cu12"; then
-    ok "CUDA runtime libraries installed (GPU transcription enabled)"
-  else
-    warn "could not install the CUDA runtime wheels — GPU transcription may fail."
-    warn "  See README > Troubleshooting, or run the install on a CUDA GPU box."
-  fi
+  install_args+=(--cuda)
 fi
+"$PY" "$SCRIPT_DIR/scripts/install-source.py" "${install_args[@]}" || {
+  fail "source installation failed; inspect the error above before retrying"
+  exit 1
+}
+ok "installed locked source snapshot ($("$VENV/bin/python" -I -m type_as_you_speak --version))"
 
 # ---- 3. put `tays` on PATH ----------------------------------------------------
 mkdir -p "$BIN_DIR"
-if [ -e "$BIN_LINK" ] && [ "$BIN_LINK" -ef "$VENV/bin/tays" ]; then
+if [ -e "$BIN_LINK" ] && [ "$BIN_LINK" -ef "$INSTALL_ROOT/tays" ]; then
   ok "tays already linked at $BIN_LINK"
 else
-  ln -sf "$VENV/bin/tays" "$BIN_LINK"
-  ok "linked $BIN_LINK -> $VENV/bin/tays"
+  ln -sf "$INSTALL_ROOT/tays" "$BIN_LINK"
+  ok "linked $BIN_LINK -> $INSTALL_ROOT/tays"
   case ":$PATH:" in
     *":$BIN_DIR:"*) : ;;
     *) warn "$BIN_DIR is not on your PATH — add it to your shell profile.";;
@@ -206,8 +223,8 @@ say "Installing config"
 CFG_DIR="$HOME/.config/type-as-you-speak"
 CFG_FILE="$CFG_DIR/config.toml"
 if [ ! -f "$CFG_FILE" ] && [ -f "$SCRIPT_DIR/config/default.toml" ]; then
-  mkdir -p "$CFG_DIR"
-  cp "$SCRIPT_DIR/config/default.toml" "$CFG_FILE"
+  install -d -m 700 "$CFG_DIR"
+  install -m 600 "$SCRIPT_DIR/config/default.toml" "$CFG_FILE"
   ok "wrote sample config -> $CFG_FILE"
 else
   ok "config present at $CFG_FILE (left untouched)"
@@ -267,5 +284,6 @@ echo "  Bind your Dictation key to run:   tays toggle"
 echo "    OpenLogi: KeyDictation action -> run command: tays toggle"
 echo "    KDE:     System Settings > Keyboard > Custom shortcut > 'tays toggle'"
 echo
-echo "  To update later: git pull  (it's an editable install, so new code applies immediately)"
-echo "  Re-run ./install.sh only if you also want to refresh the dependencies."
+echo "  To update: stop dictation, git pull, then re-run ./install.sh with the same profile."
+echo "  Code changes apply only after the new locked environment passes validation."
+echo "  To restore the retained environment without downloads: ./install.sh --rollback"
