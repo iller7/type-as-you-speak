@@ -2,6 +2,7 @@
 """Linux native-network regression check using only public, pinned test assets."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -10,9 +11,109 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
+REPORT_PREFIX = "TAYS_PROBE_RESULT "
+REPORT_COUNTS = (
+    "collected",
+    "passed",
+    "failed",
+    "skipped",
+    "deselected",
+    "collection_errors",
+)
+
+
+class ProbeResults:
+    """Report only counts and collection-order indices, never pytest payloads."""
+
+    def __init__(self):
+        self.cases = {}
+        self.passed = 0
+        self.failed = 0
+        self.skipped = 0
+        self.deselected = 0
+        self.collection_errors = 0
+        self.failures = []
+
+    def pytest_collection_finish(self, session):
+        self.cases = {
+            item.nodeid: index for index, item in enumerate(session.items, start=1)
+        }
+
+    def pytest_deselected(self, items):
+        self.deselected += len(items)
+
+    def pytest_collectreport(self, report):
+        if report.failed:
+            self.collection_errors += 1
+        if report.skipped:
+            self.skipped += 1
+
+    def pytest_runtest_logreport(self, report):
+        if report.when == "call" and report.passed:
+            self.passed += 1
+        if report.skipped:
+            self.skipped += 1
+        if report.failed:
+            self.failed += 1
+            if len(self.failures) < 8:
+                self.failures.append(
+                    {"case": self.cases.get(report.nodeid, 0), "phase": report.when}
+                )
+
+    def summary(self):
+        return {
+            "collected": len(self.cases),
+            "passed": self.passed,
+            "failed": self.failed,
+            "skipped": self.skipped,
+            "deselected": self.deselected,
+            "collection_errors": self.collection_errors,
+            "failures": self.failures,
+        }
+
+    def succeeded(self):
+        return (
+            bool(self.cases)
+            and self.passed == len(self.cases)
+            and not (
+                self.failed or self.skipped or self.deselected or self.collection_errors
+            )
+        )
+
+
+def recognition_summary(output):
+    """Allow only bounded integers and phase enums across the subprocess boundary."""
+    for line in reversed(output.splitlines()):
+        if not line.startswith(REPORT_PREFIX) or len(line) > 4096:
+            continue
+        try:
+            data = json.loads(line[len(REPORT_PREFIX) :])
+            if not isinstance(data, dict) or not all(
+                type(data.get(key)) is int and 0 <= data[key] <= 10000
+                for key in REPORT_COUNTS
+            ):
+                continue
+            failures = data.get("failures")
+            if not isinstance(failures, list) or len(failures) > 8:
+                continue
+            if not all(
+                isinstance(item, dict)
+                and type(item.get("case")) is int
+                and 0 <= item["case"] <= data["collected"]
+                and item.get("phase") in ("setup", "call", "teardown")
+                for item in failures
+            ):
+                continue
+        except (ValueError, TypeError, RecursionError):
+            continue
+        fields = [f"{key}={data[key]}" for key in REPORT_COUNTS]
+        fields.extend(f"case {item['case']} ({item['phase']})" for item in failures)
+        return "recognition: " + ", ".join(fields)
+    return "recognition summary unavailable"
 
 
 def trace_command(command, log, environment):
+    stage = "inference" if "--probe" in command else "positive control"
     try:
         result = subprocess.run(
             [
@@ -36,11 +137,20 @@ def trace_command(command, log, environment):
             timeout=120,
         )
     except subprocess.TimeoutExpired as error:
-        raise RuntimeError("network check timed out") from error
-    if result.returncode != 0 or "strace:" in result.stderr:
         raise RuntimeError(
-            "network probe or tracer failed; rerun the probe locally for diagnostics"
-        )
+            f"{stage} network check timed out after 120 seconds"
+        ) from error
+    if result.returncode != 0 or "strace:" in result.stderr:
+        reasons = []
+        if result.returncode < 0:
+            reasons.append(f"signal {-result.returncode}")
+        elif result.returncode:
+            reasons.append(f"exit status {result.returncode}")
+        if "strace:" in result.stderr:
+            reasons.append("tracer diagnostics")
+        if "--probe" in command:
+            reasons.append(recognition_summary(result.stdout))
+        raise RuntimeError(f"{stage} probe or tracer failed: " + "; ".join(reasons))
     return log.read_text()
 
 
@@ -110,6 +220,7 @@ def probe(model):
     import pytest
 
     send_telemetry("type-as-you-speak/privacy-regression")
+    results = ProbeResults()
     # Keep pytest's user lookup/cache IO outside the inference network contract.
     with tempfile.TemporaryDirectory(prefix="tays-probe-") as directory:
         status = pytest.main(
@@ -124,10 +235,12 @@ def probe(model):
                 str(ROOT / "tests/recognition/test_recognition.py"),
                 "--recognition-model",
                 str(model),
-            ]
+            ],
+            plugins=[results],
         )
-    if status:
-        return int(status)
+    print(REPORT_PREFIX + json.dumps(results.summary()), flush=True)
+    if status or not results.succeeded():
+        return int(status) or 1
     time.sleep(15)
     return 0
 
