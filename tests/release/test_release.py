@@ -32,7 +32,14 @@ def test_wrong_tag_is_rejected():
 
 
 def test_packaging_version_drift_is_rejected(tmp_path):
-    for name in ["pyproject.toml", "src", "packaging", "data", "CHANGELOG.md"]:
+    for name in [
+        "pyproject.toml",
+        "uv.lock",
+        "src",
+        "packaging",
+        "data",
+        "CHANGELOG.md",
+    ]:
         source = ROOT / name
         target = tmp_path / name
         if source.is_dir():
@@ -83,4 +90,21 @@ def test_flatpak_cannot_build_a_legacy_release(monkeypatch):
 
     monkeypatch.setattr(Path, "read_text", read_text)
     with pytest.raises(ValueError, match="Flatpak.*current checkout"):
+        release_module().check_versions(ROOT)
+
+
+def test_root_lock_version_drift_is_rejected(monkeypatch):
+    original = Path.read_text
+
+    def read_text(path, *args, **kwargs):
+        if path.name == "uv.lock":
+            return (
+                '[[package]]\nname = "type-as-you-speak"\n'
+                f'version = "{PROJECT_VERSION}.invalid"\n'
+                'source = { editable = "." }\n'
+            )
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+    with pytest.raises(ValueError, match="uv.lock"):
         release_module().check_versions(ROOT)

@@ -32,8 +32,21 @@ def check_versions(root: Path, tag: str | None = None) -> str:
     if app_source.get("type") != "dir" or app_source.get("path") != "../..":
         raise ValueError("Flatpak prototype must build the current checkout")
     appstream = ET.parse(root / "data/type-as-you-speak.metainfo.xml")
+    locked = tomllib.loads((root / "uv.lock").read_text())
+    roots = [
+        package
+        for package in locked["package"]
+        if "editable" in package.get("source", {})
+    ]
+    if (
+        len(roots) != 1
+        or roots[0]["name"] != project["name"]
+        or roots[0]["source"] != {"editable": "."}
+    ):
+        raise ValueError("uv.lock must contain exactly one editable root package")
     versions = {
         "__init__": init_version,
+        "uv.lock": roots[0]["version"],
         "Fedora": re.search(r"^Version:\s+(\S+)", spec, re.M).group(1),
         "AUR": re.search(r"^pkgver=(\S+)", aur, re.M).group(1),
         "AppStream": appstream.find("releases/release").attrib["version"],
