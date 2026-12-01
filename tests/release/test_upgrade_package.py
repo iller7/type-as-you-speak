@@ -58,7 +58,14 @@ def run_helper(
     fault="",
     distro="ubuntu24.04",
     output=None,
+    candidate="0.6.0",
 ):
+    # Exercise the CLI against a fixed project fixture, independent of release-please bumps.
+    project = tmp_path / "project"
+    (project / "scripts").mkdir(parents=True)
+    script = project / "scripts" / SCRIPT.name
+    script.write_bytes(SCRIPT.read_bytes())
+    (project / "pyproject.toml").write_text(f'[project]\nversion = "{candidate}"\n')
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     gh = bin_dir / "gh"
@@ -77,7 +84,7 @@ def run_helper(
     result = subprocess.run(
         [
             sys.executable,
-            str(SCRIPT),
+            str(script),
             "--distro",
             distro,
             "--repo",
@@ -153,7 +160,13 @@ def test_verified_package_has_exact_distro_arch_and_trusted_provenance(
     assert "--deny-self-hosted-runners" in provenance
 
 
-def test_selection_is_paginated_semver_strictly_before_candidate(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("candidate", "expected"),
+    [("0.6.0", "0.5.10"), ("0.6.1", "0.6.0"), ("0.7.0", "0.6.0"), ("1.0.0", "0.7.0")],
+)
+def test_selection_is_paginated_semver_strictly_before_candidate(
+    tmp_path, monkeypatch, candidate, expected
+):
     releases = [
         [
             release("0.6.0"),
@@ -163,12 +176,12 @@ def test_selection_is_paginated_semver_strictly_before_candidate(tmp_path, monke
         ],
         [release("0.5.10"), release("0.5.20", prerelease=True), release("0.5.30rc1")],
     ]
-    subject = [{"uri": f"pkg:github/{REPO}@v0.5.10", "digest": {"sha1": SHA}}]
+    subject = [{"uri": f"pkg:github/{REPO}@v{expected}", "digest": {"sha1": SHA}}]
     result, commands, _ = run_helper(
-        tmp_path, monkeypatch, releases=releases, subject=subject
+        tmp_path, monkeypatch, releases=releases, subject=subject, candidate=candidate
     )
     assert result.returncode == 0, result.stderr
-    assert commands[1][2] == "v0.5.10"
+    assert commands[1][2] == f"v{expected}"
 
 
 @pytest.mark.parametrize("releases", [[], [[]], [[release("0.6.0"), release("0.7.0")]]])
