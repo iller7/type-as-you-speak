@@ -91,9 +91,9 @@ PYTHONPATH=%{buildroot}/opt/%{name}/pydeps python3 -c 'import numpy, onnxruntime
 %license /usr/share/licenses/%{name}
 
 %changelog
-* Tue Nov 24 2026 Faizal Sahebdin <faizal.sahebdin@gmail.com> - 0.5.3-1
+* Tue Nov 24 2026 Faizal Sahebdin <2151114+iller7@users.noreply.github.com> - 0.5.3-1
 - Fix the Plasma applet for Plasma 6: use Kirigami.LinkButton (the PC3 compat module does not export LinkButton).
-* Tue Nov 24 2026 Faizal Sahebdin <faizal.sahebdin@gmail.com> - 0.5.2-1
+* Tue Nov 24 2026 Faizal Sahebdin <2151114+iller7@users.noreply.github.com> - 0.5.2-1
 - First AGPL-3.0-only release: strict offline dictation by default, telemetry opt-outs, expanded test suite and documentation.
-* Tue Nov 24 2026 Faizal Sahebdin <faizal.sahebdin@gmail.com> - 0.5.1-1
+* Tue Nov 24 2026 Faizal Sahebdin <2151114+iller7@users.noreply.github.com> - 0.5.1-1
 - Build from a locked offline wheelhouse and check native imports.
