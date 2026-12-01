@@ -1,9 +1,9 @@
 name: ci
 
+# PR checks gate merges; publish.yml qualifies the exact release tag.
+# Do not repeat the full matrix for the same commit on a master push.
 on:
   pull_request:
-  push:
-    branches: [master]
   workflow_dispatch:
   schedule:
     - cron: "23 6 * * 1"

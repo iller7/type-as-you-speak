@@ -22,6 +22,8 @@ Use small pull requests with a Conventional Commit title and an associated GitHu
 
 See the [testing matrix](docs/testing.md) for Linux desktop families, Windows/macOS targets, automated coverage and hardware-dependent gaps. The product target spans all three operating systems; current desktop support and future targets are different claims.
 
+Application/package CI runs on pull requests, weekly and manual dispatch; it does not repeat on master pushes. The tag publisher runs full release qualification against the exact release commit before building and publishing. CodeQL, Pages and release-please keep their separate master triggers. See the [CI validation scope](docs/testing.md#ci-validation-scope).
+
 The default-branch ruleset requires the `passed` CI gate and CodeQL results. CodeQL error-level alerts and medium-or-higher security alerts block merging; GitHub also blocks while required analysis is missing or in progress. Inspect the PR's Checks tab and Security → Code scanning for results. These are merge gates, not an extra reviewer approval.
 
 ## Verification boundaries
