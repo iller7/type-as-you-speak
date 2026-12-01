@@ -2,6 +2,30 @@
 
 All notable changes to **type-as-you-speak** are documented here. New entries are generated automatically by [release-please](https://github.com/googleapis/release-please) from the Conventional Commit titles of merged pull requests; the same entry becomes the GitHub release notes, so the two never drift. The project follows [Semantic Versioning](https://semver.org/). Do not hand-edit entries above the pre-automation history.
 
+## [0.6.1](https://github.com/iller7/type-as-you-speak/compare/v0.6.0...v0.6.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* bind release publication to the verified tag commit ([#138](https://github.com/iller7/type-as-you-speak/issues/138)) ([1469079](https://github.com/iller7/type-as-you-speak/commit/146907972e1fdc42db4c2e5c66e87bbd4a8e7ced))
+* gate append-only commits on re-decode survival (no churn blends) ([#127](https://github.com/iller7/type-as-you-speak/issues/127)) ([7989b5a](https://github.com/iller7/type-as-you-speak/commit/7989b5a77902d3d3f462b9c43f68a87c230288f0))
+* **installer:** stage locked source installs with recovery and rollback ([#163](https://github.com/iller7/type-as-you-speak/issues/163)) ([4d1f51d](https://github.com/iller7/type-as-you-speak/commit/4d1f51d537c83e5f89d8568591b9167cd63b347c))
+* **lifecycle:** keep the session lock valid during handover ([#141](https://github.com/iller7/type-as-you-speak/issues/141)) ([9217679](https://github.com/iller7/type-as-you-speak/commit/921767967b323748f5374194a02d8213d317048d)), closes [#136](https://github.com/iller7/type-as-you-speak/issues/136)
+* **platform:** preserve bundled input-tool PATH priority ([#142](https://github.com/iller7/type-as-you-speak/issues/142)) ([e95f375](https://github.com/iller7/type-as-you-speak/commit/e95f375522e17d7d2b4cbd41f80b16373e01a999)), closes [#137](https://github.com/iller7/type-as-you-speak/issues/137)
+* **privacy:** keep dictated text out of input-helper arguments ([#140](https://github.com/iller7/type-as-you-speak/issues/140)) ([6c456ef](https://github.com/iller7/type-as-you-speak/commit/6c456ef516ca6b2e8613f6c0561911de1675ded5)), closes [#135](https://github.com/iller7/type-as-you-speak/issues/135)
+* **release:** update root uv lock version through structured TOML ([#164](https://github.com/iller7/type-as-you-speak/issues/164)) ([5691b65](https://github.com/iller7/type-as-you-speak/commit/5691b65a93a2ab4f86e79866919f28934f76b867)), closes [#134](https://github.com/iller7/type-as-you-speak/issues/134)
+* **release:** validate candidate package inventory and metadata ([#144](https://github.com/iller7/type-as-you-speak/issues/144)) ([af8f5e8](https://github.com/iller7/type-as-you-speak/commit/af8f5e8a974ded71bf73329110040a0f679a47c2))
+* **release:** verify uploaded assets before sealing the draft ([#143](https://github.com/iller7/type-as-you-speak/issues/143)) ([438b0d0](https://github.com/iller7/type-as-you-speak/commit/438b0d0176e712b56f543dd7f5611855b2f031bf))
+* **session:** keep the in-progress first word on short-speech rounds ([#124](https://github.com/iller7/type-as-you-speak/issues/124)) ([#149](https://github.com/iller7/type-as-you-speak/issues/149)) ([5bc827d](https://github.com/iller7/type-as-you-speak/commit/5bc827d38b13805efab2d27e37694d1c0f4fbde7))
+* **session:** keep the soft onset of the first word in the head-trim ([#148](https://github.com/iller7/type-as-you-speak/issues/148)) ([7f0fc7a](https://github.com/iller7/type-as-you-speak/commit/7f0fc7ae77fa144fe23221def621f2fc89032854)), closes [#124](https://github.com/iller7/type-as-you-speak/issues/124)
+
+
+### Documentation
+
+* **site:** branded headers, sidebar icon, footer project links, docs-serve ([#152](https://github.com/iller7/type-as-you-speak/issues/152)) ([2069524](https://github.com/iller7/type-as-you-speak/commit/20695248bd9afaca21e43cbde37fc8976f61ebfc))
+* **site:** refresh environment guidance and site styling ([#159](https://github.com/iller7/type-as-you-speak/issues/159)) ([c126595](https://github.com/iller7/type-as-you-speak/commit/c12659575ebdfd402f6b7fdaad30c243fddce772))
+* **site:** refresh the landing page and automate Pages builds ([#146](https://github.com/iller7/type-as-you-speak/issues/146)) ([804da0e](https://github.com/iller7/type-as-you-speak/commit/804da0ecbdd524372d60a616aae2fa712122b6f9))
+
 ## [0.6.0](https://github.com/iller7/type-as-you-speak/compare/v0.5.7...v0.6.0) (2026-11-29)
 
 
