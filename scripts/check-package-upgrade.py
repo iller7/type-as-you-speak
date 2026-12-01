@@ -12,6 +12,8 @@ import sys
 import tempfile
 
 PACKAGE = "type-as-you-speak"
+# Cold distro mirrors can take more than five minutes to supply native dependencies.
+TRANSACTION_TIMEOUT = 900
 
 
 def snapshot(home: Path) -> dict:
@@ -124,7 +126,7 @@ def exercise(kind: str, previous: Path, candidate: Path, home: Path) -> None:
             if kind == "deb"
             else ["dnf", "downgrade" if downgrade else "install", "-y", str(path)]
         )
-        subprocess.run(command, env=env, check=True, timeout=300)
+        subprocess.run(command, env=env, check=True, timeout=TRANSACTION_TIMEOUT)
 
     def assert_running(version):
         if installed_version(kind) != version:
