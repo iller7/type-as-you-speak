@@ -3,6 +3,13 @@ FROM scratch AS previous
 FROM ${BASE_IMAGE} AS apt-base
 ARG BASE_IMAGE
 ARG TARGETARCH
+# Use the Ubuntu mirror preferred by GitHub's Azure-hosted runners.
+# Preserve suites, archive keyrings and signature checks; leave Debian/ports alone.
+RUN if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then \
+      sed -i -e 's|http://archive\.ubuntu\.com/ubuntu|http://azure.archive.ubuntu.com/ubuntu|g' \
+        -e 's|http://security\.ubuntu\.com/ubuntu|http://azure.archive.ubuntu.com/ubuntu|g' \
+        /etc/apt/sources.list.d/ubuntu.sources; \
+    fi
 # Cache downloads only; each stage still refreshes signed metadata.
 RUN rm -f /etc/apt/apt.conf.d/docker-clean && \
     printf '%s\n' 'Binary::apt::APT::Keep-Downloaded-Packages "true";' \

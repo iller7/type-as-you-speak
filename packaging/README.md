@@ -23,6 +23,8 @@ Ordinary local package builds keep their clean-install checks and skip upgrades 
 
 ## Debian and Ubuntu
 
+Ubuntu container builds use the [Azure Ubuntu archive mirror preferred by GitHub runner images](https://github.com/actions/runner-images/blob/main/images/ubuntu/scripts/build/configure-apt-sources.sh). This avoids the default archive connection failures observed in CI while preserving release/security suites, Ubuntu archive keyrings, signature/hash validation and fail-closed metadata refresh. Debian sources and Ubuntu ports sources are unchanged.
+
 BuildKit reuses APT archives and package lists across build, upgrade and clean-install stages, with exclusive cache locks and IDs scoped to the base-image reference and target architecture. Each stage refreshes signed repository metadata and fails if any repository cannot refresh; installed-package databases are never shared. Cache contents stay in the local builder and are not embedded in exported images or uploaded to GitHub cache storage. Fresh hosted runners still download dependencies once; this does not cache Python environments or relax package/provenance checks.
 
 ```sh
