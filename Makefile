@@ -26,6 +26,10 @@ docs:
 	cd docs && bundle install && bundle exec jekyll build --strict_front_matter
 	python3 scripts/check-site.py docs/_site
 
+docs-serve:
+	python3 scripts/prepare-docs.py
+	cd docs && bundle install && bundle exec jekyll serve
+
 audit:
 	uv run --locked bash scripts/security-audit.sh
 

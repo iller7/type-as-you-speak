@@ -68,9 +68,23 @@ img {
 }
 .site-title {
   color: var(--ink);
-  font-size: 1.05rem !important;
+  font-size: 1.15rem !important;
   font-weight: 750;
   letter-spacing: -0.035em;
+  /* The icon takes most of the theme's 2rem left gutter — pull the
+     title in so the group sits near the sidebar edge. */
+  padding-left: 0.75rem;
+}
+/* Brand icon next to the sidebar title, matching the landing wordmark.
+   A ::before flex item (not background-image) so the theme's title hover
+   gradient, which replaces background-image, cannot wash the icon out. */
+.site-title::before {
+  content: "";
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  margin-right: 0.55rem;
+  background: url("generated/app-icon.svg") center / contain no-repeat;
 }
 .nav-list .nav-list-item .nav-list-link.active {
   background: var(--tint);
@@ -90,7 +104,7 @@ img {
   border-radius: 10px;
 }
 .main-content table {
-  font-size: 0.9rem;
+  font-size: 1rem;
 }
 .main-content td code {
   white-space: normal;
@@ -118,24 +132,61 @@ img {
   color: var(--ink);
   padding: 7px 10px;
   cursor: pointer;
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   white-space: nowrap;
 }
 .theme-toggle:hover {
   background: var(--tint);
 }
+/* Icon-only toggle: the hidden icon names the action the click will take —
+   moon in light mode ("switch to dark"), sun in dark mode ("switch to light"). */
+.theme-toggle svg {
+  display: block;
+  width: 1.15rem;
+  height: 1.15rem;
+  fill: currentColor; /* octicons default to black; inherit the theme ink instead */
+}
+.theme-toggle .icon-sun {
+  display: none;
+}
+:root[data-theme="dark"] .theme-toggle .icon-moon {
+  display: none;
+}
+:root[data-theme="dark"] .theme-toggle .icon-sun {
+  display: block;
+}
+/* Octicons in nav links (GitHub, Download latest), both headers. */
+.nav-icon {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-right: 0.3rem;
+  vertical-align: -0.2rem;
+  fill: currentColor; /* octicons default to black; inherit the link colour instead */
+}
 .sidebar-note {
   margin-bottom: 5px;
-  font-size: 0.75rem;
+  font-size: 0.85rem;
 }
 .project-footer {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 12px;
-  font-size: 0.75rem;
+  align-items: baseline;
+  gap: 0.5rem 2rem;
+  font-size: 0.85rem;
   line-height: 1.7;
   color: var(--muted);
+}
+.project-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.55rem;
+  row-gap: 0.15rem;
+}
+.project-footer-links a + a::before {
+  content: "·";
+  margin-right: 0.55rem;
 }
 .main:has(.home-landing) {
   max-width: 1200px;
@@ -170,7 +221,7 @@ html:not(.search-active)
   align-items: center;
   gap: 8px;
   color: var(--ink);
-  font-size: 1.05rem !important;
+  font-size: 1.15rem !important;
   font-weight: 750;
   letter-spacing: -0.045em;
   white-space: nowrap;
@@ -183,7 +234,7 @@ html:not(.search-active)
   display: flex;
   align-items: center;
   gap: 24px;
-  font-size: 0.85rem;
+  font-size: 0.95rem;
   font-weight: 600;
 }
 .landing-header nav a {
@@ -200,7 +251,7 @@ html:not(.search-active)
   display: flex;
   align-items: center;
   gap: 9px;
-  font-size: 0.78rem;
+  font-size: 0.88rem;
   font-weight: 600;
   color: var(--muted);
   margin: 0 0 26px;
@@ -228,7 +279,7 @@ html:not(.search-active)
   color: var(--accent);
 }
 .hero-description {
-  font-size: 1.05rem;
+  font-size: 1.15rem;
   line-height: 1.8;
   max-width: 470px;
   margin: 0 0 28px;
@@ -247,7 +298,7 @@ html:not(.search-active)
   border-radius: 9px;
   color: #fff;
   background: #5944cb;
-  font-size: 0.88rem;
+  font-size: 0.98rem;
   font-weight: 650;
   box-shadow: 0 4px 12px #5944cb25;
 }
@@ -256,12 +307,12 @@ html:not(.search-active)
   color: #fff;
 }
 .text-action {
-  font-size: 0.85rem;
+  font-size: 0.95rem;
   font-weight: 650;
   color: var(--ink);
 }
 .hero-footnote {
-  font-size: 0.76rem;
+  font-size: 0.86rem;
   margin: 20px 0 0;
   color: var(--muted);
 }
@@ -280,7 +331,7 @@ html:not(.search-active)
   justify-content: space-between;
   padding: 20px 22px;
   border-bottom: 1px solid var(--stroke);
-  font-size: 0.55rem;
+  font-size: 0.65rem;
   font-weight: 650;
   letter-spacing: 0.13em;
   color: var(--muted);
@@ -290,7 +341,7 @@ html:not(.search-active)
   color: #8b87a9;
 }
 .shield {
-  font-size: 1.2rem;
+  font-size: 1.3rem;
   line-height: 1;
   color: var(--accent);
 }
@@ -353,7 +404,7 @@ html:not(.search-active)
   color: var(--muted);
 }
 .illustration-text p {
-  font-size: 1.1rem;
+  font-size: 1.2rem;
   font-weight: 500;
   line-height: 1.65;
   color: var(--ink);
@@ -367,7 +418,7 @@ html:not(.search-active)
   vertical-align: middle;
 }
 .dictation-illustration figcaption {
-  font-size: 0.6rem;
+  font-size: 0.7rem;
   color: var(--muted);
   text-align: center;
   padding: 15px 0;
@@ -380,10 +431,10 @@ html:not(.search-active)
   gap: 28px;
   padding: 24px 0;
   border-block: 1px solid var(--stroke);
-  font-size: 0.85rem;
+  font-size: 0.95rem;
 }
 .platform-strip > span {
-  font-size: 0.7rem;
+  font-size: 0.8rem;
   color: var(--muted);
 }
 .platform-strip strong {
@@ -393,13 +444,13 @@ html:not(.search-active)
 }
 .platform-strip > a {
   margin-left: auto;
-  font-size: 0.73rem;
+  font-size: 0.83rem;
 }
 .feature-section {
   padding: 68px 0 60px;
 }
 .eyebrow {
-  font-size: 0.65rem;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.14em;
   color: var(--accent);
@@ -424,7 +475,7 @@ html:not(.search-active)
 }
 .feature-number {
   display: inline-flex;
-  font-size: 0.65rem;
+  font-size: 0.75rem;
   font-weight: 650;
   color: var(--accent);
   padding: 3px 9px;
@@ -432,17 +483,17 @@ html:not(.search-active)
   border-radius: 5px;
 }
 .feature-grid h3 {
-  font-size: 1.05rem;
+  font-size: 1.15rem;
   margin: 16px 0 12px;
   letter-spacing: -0.025em;
 }
 .feature-grid p {
-  font-size: 0.83rem;
+  font-size: 0.93rem;
   line-height: 1.85;
   margin: 0 0 17px;
 }
 .feature-grid a {
-  font-size: 0.78rem;
+  font-size: 0.88rem;
   font-weight: 650;
 }
 .start-panel {
@@ -456,7 +507,7 @@ html:not(.search-active)
   margin: 4px 0 56px;
 }
 .start-panel p:last-child {
-  font-size: 0.85rem;
+  font-size: 0.95rem;
   line-height: 1.8;
   max-width: 380px;
 }
@@ -484,7 +535,7 @@ html:not(.search-active)
   height: 24px;
   border: 1px solid var(--stroke);
   border-radius: 50%;
-  font-size: 0.68rem;
+  font-size: 0.78rem;
   background: var(--panel);
   color: var(--accent);
 }
@@ -493,13 +544,13 @@ html:not(.search-active)
 }
 .start-panel strong {
   display: block;
-  font-size: 0.85rem;
+  font-size: 0.95rem;
   color: var(--ink);
   font-weight: 650;
 }
 .start-panel li span {
   display: block;
-  font-size: 0.75rem;
+  font-size: 0.85rem;
   margin-top: 3px;
 }
 .project-status {
@@ -507,18 +558,18 @@ html:not(.search-active)
   margin: 0 auto 36px;
 }
 .project-status h2 {
-  font-size: 1.3rem;
+  font-size: 1.4rem;
   letter-spacing: -0.03em;
 }
 .project-status p {
-  font-size: 0.83rem;
+  font-size: 0.93rem;
   line-height: 1.85;
 }
 .status-links {
   display: flex;
   flex-wrap: wrap;
   gap: 25px;
-  font-size: 0.8rem;
+  font-size: 0.9rem;
   font-weight: 600;
   margin-top: 22px;
 }
@@ -528,10 +579,10 @@ html:not(.search-active)
     padding: 45px 0;
   }
   .main-content .landing-hero h1 {
-    font-size: 3.3rem;
+    font-size: 3.4rem;
   }
   .hero-description {
-    font-size: 0.9rem;
+    font-size: 1rem;
   }
   .hero-actions {
     gap: 16px;
@@ -561,12 +612,12 @@ html:not(.search-active)
     padding: 18px 0;
   }
   .wordmark {
-    font-size: 1rem;
+    font-size: 1.1rem;
   }
   .landing-header nav {
     width: 100%;
     justify-content: flex-end;
-    font-size: 0.8rem;
+    font-size: 0.9rem;
   }
   .landing-header nav .theme-toggle {
     margin-left: auto;
@@ -577,10 +628,10 @@ html:not(.search-active)
     gap: 35px;
   }
   .main-content .landing-hero h1 {
-    font-size: 3.6rem;
+    font-size: 3.7rem;
   }
   .hero-description {
-    font-size: 1rem;
+    font-size: 1.1rem;
     max-width: 100%;
   }
   .dictation-illustration {
