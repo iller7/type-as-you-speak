@@ -38,6 +38,17 @@
       document.getElementById("search-input").focus();
     });
   }
+  // The theme's horizontal table wrappers need a keyboard entry point.
+  document.querySelectorAll(".table-wrapper").forEach((wrapper) => {
+    wrapper.tabIndex = 0;
+    wrapper.setAttribute("role", "region");
+    let heading = wrapper.previousElementSibling;
+    while (heading && !/^H[1-6]$/.test(heading.tagName)) {
+      heading = heading.previousElementSibling;
+    }
+    if (heading?.id) wrapper.setAttribute("aria-labelledby", heading.id);
+    else wrapper.setAttribute("aria-label", "Scrollable documentation table");
+  });
   media.addEventListener("change", () => {
     if (!saved) apply(media.matches ? "dark" : "light");
   });

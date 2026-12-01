@@ -26,7 +26,7 @@ has_toc: false
 <figcaption>Illustrated dictation flow</figcaption>
 </figure>
 </section>
-<div class="platform-strip"><span>Linux packages</span><strong>Debian</strong><strong>Ubuntu</strong><strong>Fedora</strong><a href="{{ '/install.html' | relative_url }}#option-c--ready-made-linux-packages-cpu-validated">Choose your distribution →</a></div>
+<div class="platform-strip"><span>Linux packages</span><strong>Debian</strong><strong>Ubuntu</strong><strong>Fedora</strong><a href="{{ '/install.html' | relative_url }}#option-c--ready-made-linux-packages">Choose your distribution →</a></div>
 <section class="feature-section" aria-labelledby="features-title">
 <div class="section-heading"><p class="eyebrow">A SHORTCUT, THEN YOUR WORDS</p><h2 id="features-title">Keep writing in the app you use.</h2></div>
 <div class="feature-grid">
@@ -36,5 +36,5 @@ has_toc: false
 </div>
 </section>
 <section class="start-panel" aria-labelledby="start-title"><div><p class="eyebrow">GET STARTED</p><h2 id="start-title">Get ready to dictate offline.</h2><p>Pick the package for your distribution, download a model during setup, then try dictation in a disposable text editor.</p></div><ol><li><strong>Install your package</strong><span>Match your Linux distribution and architecture.</span></li><li><strong>Download a speech model</strong><span>Use setup or the settings window.</span></li><li><strong>Start speaking</strong><span>Focus a text field and use your dictation shortcut.</span></li></ol></section>
-<section class="project-status" aria-labelledby="status-title"><h2 id="status-title">What is available today?</h2><p>Linux packages have automated build, clean-install and CPU checks. Real microphone, desktop input and GPU acceptance still needs hardware QA. Arch has a build recipe; Flatpak remains experimental.</p><p>macOS and Windows ports are paused. A cloud dictation option is planned; no hosted service is available today.</p><div class="status-links"><a href="{{ '/testing.html' | relative_url }}">Compatibility and testing →</a><a href="https://github.com/iller7/type-as-you-speak/issues">Issues and roadmap ↗</a></div></section>
+<section class="project-status" aria-labelledby="status-title"><h2 id="status-title">What is available today?</h2><p>Debian 12/13, Ubuntu 24.04/26.04 and Fedora 44/45 packages have automated build, clean-install and upgrade/recovery checks. CPU recognition has separate automated coverage. Real microphone, desktop input and GPU acceptance still needs hardware QA. Arch has a build recipe; Flatpak remains experimental.</p><p>macOS and Windows ports are paused. A cloud dictation option is planned; no hosted service is available today.</p><div class="status-links"><a href="{{ '/testing.html' | relative_url }}">Compatibility and testing →</a><a href="https://github.com/iller7/type-as-you-speak/issues">Issues and roadmap ↗</a></div></section>
 </div>

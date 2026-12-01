@@ -9,29 +9,45 @@ The product target is Linux across distributions and desktops, plus Windows and 
 
 ## Automated layers
 
-| Layer                        | Environments                                                                                            | What it establishes                                                                                                                                 |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Shared behaviour             | Ubuntu 24.04 with Python 3.11–3.14; macOS and Windows runners paused  | Configuration, audio-buffer boundaries, streaming commits, fallback/error handling, cleanup and transcript privacy using deterministic test inputs  |
-| Installed wheel              | The same four Linux/Python combinations                                                                   | The installed command imports, reports help/version and imports inference/GUI dependencies                                                          |
-| Native Linux packages        | Debian 12/13, Ubuntu 24.04/26.04, Fedora 44/45; Arch package-build check                                | Distro/ABI-specific packaging; clean installation/audit/offscreen GUI checks where implemented in packaging CI                                      |
-| Known-audio inference        | Python 3.14 on Ubuntu CI; [#5](https://github.com/iller7/type-as-you-speak/issues/5) | Pinned tiny.en CPU inference through the EOF-commit path for a CC-BY recording, a noisy derivative and silence; separate from stubbed decoder tests |
-| Desktop, permissions and GPU | Target hardware or disposable graphical machines                                                        | Microphone capture, focused-window input, shortcuts, clipboard, device permissions, acceleration, signing and installation behaviour                |
+| Layer | Environments | What it establishes |
+| --- | --- | --- |
+| Shared behaviour and installed wheel | Ubuntu 24.04 with Python 3.11, 3.12, 3.13 and 3.14 | Configuration/session/privacy regressions, installed help/version and inference/GUI dependency imports |
+| Native DEB/RPM packages | Six x86-64 profiles listed below | Locked dependency build/audit, clean install, offscreen Qt and installed input-helper checks; verified predecessor upgrade, rejected archive, downgrade/re-upgrade and uninstall |
+| Known-audio inference | Ubuntu Python 3.14; installed Fedora 44/45 packages | Pinned public recordings, noisy/streamed variants and silence through real CPU inference; explicit model download followed by offline loading |
+| Arch | Current digest-pinned Arch image, x86-64 package build | Recipe/build validation; separate from installed desktop acceptance or AUR publication |
+| Documentation | Locked Jekyll/Just the Docs build on Ubuntu 24.04 | Generated CLI/default references and rendered local links/fragments/HTML resource URLs; Pages publication after merge |
+| Desktop, permissions and GPU | Target hardware or disposable graphical machines | Microphone, focused-window input, shortcuts, clipboard, permissions, acceleration and installer/update behaviour; manual acceptance remains open |
 
-CI logs the actual host, interpreter and architecture. macOS and Windows CI remain paused until native release assets are planned; their desktop ports need separate validation. CPU-hosted tests do not certify NVIDIA, AMD/ROCm or Apple acceleration. ARM64/native installer support needs explicit verification before advertising it.
+### Native package environment matrix
+
+| Distribution | Native Python ABI | ONNX Runtime profile | Qualification |
+| --- | --- | --- | --- |
+| Debian 12 | 3.11 | Locked bundled wheel | Clean install and full package lifecycle |
+| Debian 13 | 3.13 | Locked bundled wheel | Clean install and full package lifecycle |
+| Ubuntu 24.04 | 3.12 | Locked bundled wheel | Clean install and full package lifecycle |
+| Ubuntu 26.04 | 3.14 | Locked bundled wheel | Clean install and full package lifecycle |
+| Fedora 44 | 3.14 | Locked bundled wheel | Clean install, full package lifecycle and installed CPU recognition |
+| Fedora 45 | 3.15 | Fedora's native `python3-onnxruntime` RPM | Clean install, full package lifecycle and installed CPU recognition |
+
+These are the native distro interpreters recorded by [package CI](https://github.com/iller7/type-as-you-speak/blob/master/.github/workflows/packages.yml), separate from the four-version shared-Python matrix. Patch versions move with distro security updates. Fedora 45's native ONNX profile does not establish Python 3.15 support for ordinary PyPI-only source installs; those currently use Python 3.11–3.14.
+
+Every DEB/RPM lane verifies a signed stable predecessor strictly older than the candidate. The lifecycle harness runs as container root, checks installed package/CLI versions and preserves synthetic configuration/data/cache contents, permissions and ownership through the transactions. It rejects an invalid archive before unpacking; it does not simulate interrupted writes or power loss. The [packaging guide](https://github.com/iller7/type-as-you-speak/blob/master/packaging/README.md#native-upgrade-qualification) owns the detailed process and local qualification instructions.
+
+PR #157 verified v0.5.7 → the v0.6.0 candidate on all six profiles. This is evidence for that tested pair; future candidate builds select their own predecessor. Merging the checks does not publish a new app release or certify desktop-user behaviour/configuration migrations.
+
+macOS and Windows ports and runners remain paused until native deliverables are planned ([#23](https://github.com/iller7/type-as-you-speak/issues/23), [#24](https://github.com/iller7/type-as-you-speak/issues/24)). CPU-hosted tests do not certify NVIDIA, AMD/ROCm or Apple acceleration. The ARM64 tooling used for small harness fixtures is not ARM64 application/package certification; native release assets currently target x86-64.
 
 ## CI validation scope
 
 | Change or event                                                                   | Validation                                                                                                                                        |
 | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pull request containing only recognized static documentation                      | Quality/security lint, CI policy regressions and wheel/source metadata checks; no platform matrix, recognition downloads or native package builds |
+| Pull request containing only recognized static documentation                      | Site build/link checks, quality/security lint, CI policy regressions and wheel/source metadata checks; no platform matrix, recognition downloads or native package builds |
 | Other pull requests, including runtime, dependency, packaging or workflow changes | Full quality, platform/recognition and native-package validation                                                                                  |
 | Master pushes, manual/scheduled CI and release workflows                          | Full validation                                                                                                                                   |
 
 The [selection policy](https://github.com/iller7/type-as-you-speak/blob/master/scripts/ci-policy.py) checks the actual PR merge against the event's base/head commits and considers both sides of a rename. Unknown paths, executable files, symlinks or ambiguous metadata select full validation. Failed selection, failed/cancelled jobs and unexpected skips cannot satisfy the required `passed` gate. Release checks default to full validation when called without selection inputs.
 
 CodeQL retains its separate PR, master and weekly triggers. The optimization changes which application/package checks a documentation PR needs; it does not change supported platforms or their full test coverage for runtime changes.
-
-Native package validation also includes [upgrade, rejected-archive, downgrade/recovery and uninstall qualification](https://github.com/iller7/type-as-you-speak/blob/master/packaging/README.md#native-upgrade-qualification). PR, master and tagged-release package jobs require all six supported DEB/RPM profiles. These container checks preserve synthetic user files and metadata; they do not establish desktop-user or interrupted-transaction acceptance.
 
 ## Desktop acceptance matrix
 
