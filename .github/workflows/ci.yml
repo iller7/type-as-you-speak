@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 2
     outputs:
       full: ${{ steps.select.outputs.full }}
+      docs: ${{ steps.select.outputs.docs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,6 +44,8 @@ jobs:
     uses: ./.github/workflows/packages.yml # zizmor: ignore[self-repository] -- actionlint requires the documented relative syntax
 
   docs:
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
     uses: ./.github/workflows/docs-build.yml # zizmor: ignore[self-repository] -- actionlint requires the documented relative syntax
 
   passed:
@@ -58,7 +61,15 @@ jobs:
         env:
           SELECTION: ${{ needs.changes.result }}
           FULL: ${{ needs.changes.outputs.full }}
+          DOCS: ${{ needs.changes.outputs.docs }}
           CHECKS: ${{ needs.checks.result }}
-          DOCS: ${{ needs.docs.result }}
           PACKAGES: ${{ needs.packages.result }}
-        run: python3 scripts/ci-policy.py gate --full "$FULL" --required "$SELECTION" --required "$CHECKS" --required "$DOCS" --conditional "$PACKAGES"
+          DOCS_BUILD: ${{ needs.docs.result }}
+        run: >-
+          python3 scripts/ci-policy.py gate
+          --full "$FULL"
+          --required "$SELECTION"
+          --required "$CHECKS"
+          --conditional "$PACKAGES"
+          --docs "$DOCS"
+          --docs-conditional "$DOCS_BUILD"
