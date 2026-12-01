@@ -123,3 +123,14 @@ The Fedora matrix retains Fedora 44 and adds Fedora 45. Fedora 45 uses its syste
 Both RPM lanes build and install into a clean runtime image, launch Qt offscreen, and run the three known-audio cases against code copied from the installed RPM, with an assertion that the app is imported from that installed path. Model download and inference remain separate. This verifies packaged CPU inference rather than a microphone, compositor or GPU. Fedora 45 therefore adds Python 3.15 evidence without claiming that PyPI-only Python 3.15 installs on other platforms work.
 
 The CI lane using the default image checks its expected Fedora version, so a future Dependabot major-image change cannot silently test or label a different distro. Fedora 44 is retained explicitly. Native OS libraries are serviced by Fedora; the Python advisory scan is not a complete OS vulnerability scan.
+
+
+## Privacy probe diagnostics
+
+The Linux native-network probe captures subprocess output privately and exposes only the failing stage, numeric exit/signal status and bounded recognition counts/case numbers. Tracer warnings and timeouts still fail closed. A case number is its one-based position in this collection, using the same checkout and locked dependencies:
+
+```sh
+uv run --locked pytest --collect-only -q -m recognition tests/recognition/test_recognition.py
+```
+
+Collection does not download a model or use a microphone. Reports omit node IDs, parameters, paths, transcripts, assertion payloads and raw stdout/stderr. The standalone recognition step retains its accuracy/latency acceptance; the traced probe runs the same cases and thresholds plus its telemetry attempt and 15-second idle window. A skipped, deselected, empty or incomplete probe cannot report success. An ARM64 pause-composite accuracy failure was reproduced with and without tracing under #45; that does not establish the cause of the earlier intermittent x86 CI failure or certify ARM packages.

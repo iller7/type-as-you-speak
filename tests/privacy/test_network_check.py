@@ -59,3 +59,212 @@ def test_tracer_timeout_cannot_report_success(monkeypatch, tmp_path):
     monkeypatch.setattr(module.subprocess, "run", timeout)
     with pytest.raises(RuntimeError, match="timed out"):
         module.trace_command(["unused"], tmp_path / "trace", {})
+
+
+@pytest.mark.parametrize(
+    "code,stderr,expected",
+    [
+        (1, "", "exit status 1"),
+        (-31, "", "signal 31"),
+        (0, "strace: private", "tracer diagnostics"),
+    ],
+)
+def test_failure_identifies_stage_and_status_without_raw_output(
+    monkeypatch, tmp_path, code, stderr, expected
+):
+    module = checker()
+    monkeypatch.setattr(
+        module.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(
+            returncode=code, stderr=stderr + " PRIVATE_STDERR", stdout="PRIVATE_STDOUT"
+        ),
+    )
+    with pytest.raises(RuntimeError) as failure:
+        module.trace_command(["python", "--probe"], tmp_path / "trace", {})
+    message = str(failure.value)
+    assert "inference" in message
+    assert expected in message
+    assert "PRIVATE" not in message
+    assert "strace: private" not in message
+
+
+def test_failed_recognition_reports_numeric_cases_and_phases_only(
+    monkeypatch, tmp_path
+):
+    import json
+
+    module = checker()
+    summary = {
+        "collected": 9,
+        "passed": 8,
+        "failed": 1,
+        "skipped": 0,
+        "deselected": 0,
+        "collection_errors": 0,
+        "failures": [{"case": 7, "phase": "call"}],
+        "untrusted": "PRIVATE_TRANSCRIPT",
+    }
+    monkeypatch.setattr(
+        module.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(
+            returncode=1,
+            stderr="PRIVATE_PATH",
+            stdout="PRIVATE_TRANSCRIPT\nTAYS_PROBE_RESULT " + json.dumps(summary),
+        ),
+    )
+    with pytest.raises(RuntimeError) as failure:
+        module.trace_command(["python", "--probe"], tmp_path / "trace", {})
+    message = str(failure.value)
+    assert "passed=8" in message
+    assert "failed=1" in message
+    assert "case 7 (call)" in message
+    assert "PRIVATE" not in message
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        "PRIVATE_TRANSCRIPT",
+        '{"collected": "PRIVATE_TRANSCRIPT"}',
+        '{"collected": true}',
+        '{"collected": -1}',
+        "x" * 5000,
+        "[" * 1500 + "0" + "]" * 1500,
+    ],
+)
+def test_invalid_recognition_summary_is_never_echoed(monkeypatch, tmp_path, payload):
+    module = checker()
+    monkeypatch.setattr(
+        module.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(
+            returncode=1, stderr="", stdout="TAYS_PROBE_RESULT " + payload
+        ),
+    )
+    with pytest.raises(RuntimeError) as failure:
+        module.trace_command(["python", "--probe"], tmp_path / "trace", {})
+    assert "recognition summary unavailable" in str(failure.value)
+    assert "PRIVATE" not in str(failure.value)
+    assert payload not in str(failure.value)
+
+
+def test_pytest_probe_report_contains_no_nodeids_or_failure_payloads(
+    tmp_path, monkeypatch
+):
+    import json
+
+    module = checker()
+    reporter = module.ProbeResults()
+    suite = tmp_path / "test_private_path.py"
+    suite.write_text(
+        "import pytest\n"
+        "def test_pass(): pass\n"
+        "def test_fail(): assert False, 'PRIVATE_TRANSCRIPT'\n"
+        "@pytest.mark.skip(reason='PRIVATE_REASON')\n"
+        "def test_skip(): pass\n"
+    )
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    status = pytest.main(["-q", "-o", "addopts=", str(suite)], plugins=[reporter])
+    assert status == 1
+    assert reporter.summary() == {
+        "collected": 3,
+        "passed": 1,
+        "failed": 1,
+        "skipped": 1,
+        "deselected": 0,
+        "collection_errors": 0,
+        "failures": [{"case": 2, "phase": "call"}],
+    }
+    assert "PRIVATE" not in json.dumps(reporter.summary())
+    assert "private_path" not in json.dumps(reporter.summary())
+    assert not reporter.succeeded()
+
+
+@pytest.mark.parametrize("outcome", ["passed", "skipped", "failed"])
+def test_empty_or_incomplete_security_suite_cannot_succeed(outcome):
+    module = checker()
+    reporter = module.ProbeResults()
+    assert not reporter.succeeded()
+    reporter.pytest_collection_finish(
+        SimpleNamespace(items=[SimpleNamespace(nodeid="test")])
+    )
+    reporter.pytest_runtest_logreport(
+        SimpleNamespace(
+            nodeid="test",
+            when="setup",
+            passed=outcome == "passed",
+            skipped=outcome == "skipped",
+            failed=outcome == "failed",
+        )
+    )
+    assert not reporter.succeeded()
+
+
+@pytest.mark.parametrize("outcome", ["failed", "skipped"])
+def test_collection_failures_and_skips_cannot_be_hidden_by_passing_cases(outcome):
+    module = checker()
+    reporter = module.ProbeResults()
+    reporter.pytest_collection_finish(
+        SimpleNamespace(items=[SimpleNamespace(nodeid="test")])
+    )
+    reporter.pytest_runtest_logreport(
+        SimpleNamespace(
+            nodeid="test", when="call", passed=True, skipped=False, failed=False
+        )
+    )
+    reporter.pytest_collectreport(
+        SimpleNamespace(failed=outcome == "failed", skipped=outcome == "skipped")
+    )
+    assert not reporter.succeeded()
+
+
+@pytest.mark.parametrize("outcome", ["empty", "skipped", "passed"])
+def test_probe_requires_completed_cases_before_idle_window(
+    monkeypatch, tmp_path, capsys, outcome
+):
+    from huggingface_hub import utils
+    from type_as_you_speak import offline, privacy
+
+    module = checker()
+    monkeypatch.setattr(offline, "enforce", lambda: None)
+    monkeypatch.setattr(privacy, "disable_inference_telemetry", lambda: None)
+    monkeypatch.setattr(utils, "send_telemetry", lambda *args: None)
+    waits = []
+    monkeypatch.setattr(module.time, "sleep", waits.append)
+
+    def run_cases(args, plugins):
+        reporter = plugins[0]
+        if outcome != "empty":
+            reporter.pytest_collection_finish(
+                SimpleNamespace(items=[SimpleNamespace(nodeid="PRIVATE_NODEID")])
+            )
+            reporter.pytest_runtest_logreport(
+                SimpleNamespace(
+                    nodeid="PRIVATE_NODEID",
+                    when="call",
+                    passed=outcome == "passed",
+                    skipped=outcome == "skipped",
+                    failed=False,
+                )
+            )
+        return 0
+
+    monkeypatch.setattr(pytest, "main", run_cases)
+    assert module.probe(tmp_path) == (0 if outcome == "passed" else 1)
+    assert waits == ([15] if outcome == "passed" else [])
+    assert "PRIVATE" not in capsys.readouterr().out
+
+
+def test_deselected_cases_cannot_establish_full_probe_success(tmp_path, monkeypatch):
+    module = checker()
+    reporter = module.ProbeResults()
+    suite = tmp_path / "test_selection.py"
+    suite.write_text("def test_selected(): pass\ndef test_excluded(): pass\n")
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    monkeypatch.setenv("PYTEST_ADDOPTS", "-k selected")
+    status = pytest.main(["-q", "-o", "addopts=", str(suite)], plugins=[reporter])
+    assert status == 0
+    assert not reporter.succeeded()
+    assert reporter.summary()["deselected"] == 1
