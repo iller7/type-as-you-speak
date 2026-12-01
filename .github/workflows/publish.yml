@@ -133,3 +133,27 @@ jobs:
           RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
           RELEASE_SHA: ${{ needs.source.outputs.sha }}
         run: bash scripts/publish-release.sh "$RELEASE_TAG" dist "$RELEASE_SHA"
+
+  verify:
+    needs: [source, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The source gate requires github.sha to equal the verified remote tag commit.
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.14"
+      - name: Verify public downloads and smoke-test the installed wheel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          RELEASE_SHA: ${{ needs.source.outputs.sha }}
+        run: python scripts/verify-published-release.py "$RELEASE_TAG" "$RELEASE_SHA" --repo "$GH_REPO"
