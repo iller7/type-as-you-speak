@@ -185,6 +185,26 @@ def test_real_locked_app_installs_outside_checkout(tmp_path):
         broken / "src",
         ignore=shutil.ignore_patterns("__pycache__", "*.egg-info"),
     )
+    package = broken / "src/type_as_you_speak/__init__.py"
+    content = package.read_text()
+    package.write_text(content + '\nSOURCE_INSTALL_SNAPSHOT = "before"\n')
+    previous = installer().install(broken, tmp_path / "real", sys.executable)
+    package.write_text(content + '\nSOURCE_INSTALL_SNAPSHOT = "after"\n')
+    current = installer().install(broken, tmp_path / "real", sys.executable)
+
+    def snapshot(path):
+        return subprocess.check_output(
+            [
+                str(path / "bin/python"),
+                "-Ic",
+                "from type_as_you_speak import SOURCE_INSTALL_SNAPSHOT; print(SOURCE_INSTALL_SNAPSHOT)",
+            ],
+            text=True,
+        ).strip()
+
+    assert snapshot(previous) == "before"
+    assert snapshot(current) == "after"
+    environment = current
     project = broken / "pyproject.toml"
     current_version = tomllib.loads(project.read_text())["project"]["version"]
     project.write_text(

@@ -178,6 +178,8 @@ def install(project, root, python, cuda=False):
             "--locked",
             "--no-default-groups",
             "--no-editable",
+            "--reinstall-package",
+            "type-as-you-speak",
             "--extra",
             "gui",
             "--python",
