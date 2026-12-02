@@ -44,10 +44,11 @@ macOS and Windows ports and runners remain paused until native deliverables are 
 
 | Change or event                                                                   | Validation                                                                                                                                        |
 | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pull request containing only recognized static documentation                      | Site build/link checks, quality/security lint, CI policy regressions and wheel/source metadata checks; no platform matrix, recognition downloads or native package builds |
+| Pull request containing only recognized static documentation                      | Quality/security lint, CI policy regressions and wheel/source metadata checks; site build/link checks when site inputs change; no platform matrix, recognition downloads or native package builds |
 | Other pull requests, including runtime, dependency, packaging or workflow changes | Full quality, platform/recognition and native-package validation                                                                                  |
-| Manual/scheduled CI and release tag workflows | Full validation |
-| Master pushes | No duplicate application/package CI; CodeQL, release-please and relevant Pages publication retain their separate triggers |
+| Manual/scheduled CI | Full application/package validation and documentation build |
+| Release tag publisher | Full application/package qualification and release verification; Pages has a separate publication trigger |
+| Master pushes | No duplicate application/package CI; relevant toolchain changes refresh shared caches without application qualification; CodeQL, release-please and Pages retain separate triggers |
 
 The [selection policy](https://github.com/iller7/type-as-you-speak/blob/master/scripts/ci-policy.py) checks the actual PR merge against the event's base/head commits and considers both sides of a rename. Unknown paths, executable files, symlinks or ambiguous metadata select full validation. Failed selection, failed/cancelled jobs and unexpected skips cannot satisfy the required `passed` gate. Release checks default to full validation when called without selection inputs.
 

@@ -6,7 +6,7 @@ nav_order: 7
 
 # CI caching
 
-Cache downloaded inputs and package toolchains while keeping source builds, tests and installed-package qualification fresh. [`packages.yml`](https://github.com/iller7/type-as-you-speak/blob/master/.github/workflows/packages.yml) and the container stages define the native cache boundary. [#178](https://github.com/iller7/type-as-you-speak/issues/178) supersedes the earlier full-intermediate-layer cache approach from #172/#170.
+Cache downloaded inputs and package toolchains while keeping source builds, tests and installed-package qualification fresh. [`packages.yml`](https://github.com/iller7/type-as-you-speak/blob/master/.github/workflows/packages.yml) and the container stages define the native cache boundary. [#178](https://github.com/iller7/type-as-you-speak/issues/178) records the move from full intermediate layers to toolchains, followed by shared master writers in [PR #171](https://github.com/iller7/type-as-you-speak/pull/171).
 
 {% include page-outline.md %}
 
@@ -24,14 +24,36 @@ The Python release-assembly job disables the uv cache. Native uv environments, m
 
 ## Native toolchain boundary
 
-Each of the six DEB/RPM lanes runs two Docker build steps on the same fresh builder:
+The six DEB/RPM profiles share trusted master toolchains under `tays-toolchain-v1-<distro>`. The `toolchain` target contains system packages and build tools, including a small `/tools` environment for uv. Application environments, source, tests, audits, model files, installed qualification systems and package outputs remain beyond that target. Docker exports only the toolchain with `mode=min` and a three-minute timeout; build-record artifact uploads remain disabled.
 
-1. Restore/build the `toolchain` target and export it with `mode=min`, a distro-specific scope and a three-minute export timeout. Docker's maintained build action supplies the cache-service authentication; no separate runtime-token exposure is required.
-2. Build the application and run qualification using that toolchain already present on the builder. Export only the qualified package/SBOM files to the runner. The second step has no remote cache export.
+{% include diagrams/toolchain-cache.html %}
 
-The pinned base image and, for Fedora, expected distro/spec inputs invalidate toolchain layers when necessary. The application stage follows `COPY . .`, outside the exported target. Test execution, dependency auditing and native install/upgrade checks therefore rerun on a fresh hosted runner even when the toolchain is warm. `DOCKER_BUILD_RECORD_UPLOAD=false` avoids unrelated build-record artifacts.
+| Event | Cache behaviour | Qualification |
+| --- | --- | --- |
+| Pull request | Restore matching master layers; no Docker cache export | Build current source and run selected package tests, audits and install/upgrade checks |
+| Release tag | Restore matching master layers; no Docker cache export | Qualify the exact release source and produce package assets |
+| Relevant master push | `toolchain-cache.yml` forces all six toolchains to rebuild and exports them | Toolchain-only: no predecessor download, application build/tests, Arch or package upload |
+| Weekly full CI on master | Force fresh toolchains and export them before application builds | Full current application/package qualification, including Arch |
+| Manual cache refresh on master | Same forced toolchain-only rebuild as the master-push workflow | No application qualification; dispatch full CI separately if needed |
+| Manual full CI on master | Restore/build and export toolchains; does not force a rebuild merely because it is manual | Full application/package qualification |
 
-The previous `mode=max` export included large intermediate environments and qualification results. #178 reproduced `CACHED` messages followed by missing-blob errors and rebuilds; exporting the full working set also took minutes. The revised boundary reduced the measured six-profile cache working set to about 1.9 GiB, with hosted warm exports of 0.4–1.6 seconds in that specific cold/warm comparison. Read the issue's logs for the tested commit and timings rather than treating those numbers as a future performance guarantee.
+Only `push`, `schedule` and `workflow_dispatch` events on `refs/heads/master` can export. PRs and tags are readers. A scope name does not bypass GitHub's branch access rules; keeping the writer on master lets sibling PRs restore the default-branch cache instead of creating isolated PR exports. Docker's maintained build action supplies cache-service authentication, with no separate runtime-token exposure.
+
+## Refresh and invalidation
+
+[`toolchain-cache.yml`](https://github.com/iller7/type-as-you-speak/blob/master/.github/workflows/toolchain-cache.yml) runs after master changes to itself, `packages.yml`, either DEB/RPM Dockerfile or the Fedora RPM spec. These cover the current toolchain definitions, pinned base images, distro arguments and RPM build requirements. Its `toolchain_only: true` skips application work, while `refresh_toolchain: true` sets `no-cache-filters: toolchain` to refresh signed system dependencies. The Monday full CI run also forces that refresh. Keep the trigger paths aligned with any new toolchain `COPY` inputs; policy tests check the current boundary.
+
+Changing the source or `uv.lock` rebuilds/resolves the application against its current inputs without requiring a toolchain refresh. A cache miss, changed layer input or eviction rebuilds the needed tools. Source copying occurs after `FROM toolchain AS build`, so fresh hosted builders cannot restore old application test/audit/install results from the remote cache. A cache refresh passing is evidence for toolchain preparation, not application qualification or a release.
+
+For a manual rebuild, select `toolchain-cache.yml` on master:
+
+```sh
+gh workflow run toolchain-cache.yml --ref master --repo iller7/type-as-you-speak
+```
+
+## Verified behaviour
+
+[PR #171's final CI](https://github.com/iller7/type-as-you-speak/actions/runs/46881940426) restored master toolchains across all six profiles, ran fresh qualification and exported no Docker caches. The [post-merge master refresh](https://github.com/iller7/type-as-you-speak/actions/runs/46884657954) then passed all six writer lanes; predecessor downloads, application qualification, Arch and package uploads were skipped as intended. These runs establish the reader/writer paths for the tested commits, not a performance guarantee or desktop/GPU certification. [#178](https://github.com/iller7/type-as-you-speak/issues/178) retains the detailed cold/warm and storage evidence. The small index sizes returned by `gh cache list` are not a measurement of all retained BuildKit layer bytes.
 
 ## APT mounts are a different cache
 
@@ -41,7 +63,7 @@ These mutable mounts live on the BuildKit builder. A fresh hosted builder does n
 
 ## Diagnose a slow or missing cache
 
-- Compare the same commit/profile on cold and warm runs. Check that toolchain steps report actual hits without later `blob ... not found` errors, and that application tests/audits/lifecycle checks still execute.
+- Compare consecutive reader builds for the same commit/profile. Check that restored toolchain steps report actual hits without later `blob ... not found` errors, and that application tests/audits/lifecycle checks still execute. Forced refresh runs deliberately rebuild toolchains; toolchain-only refresh deliberately skips application qualification.
 - Check the workflow ref as well as the visible `scope`. GitHub restricts cache access by branch; a PR merge-ref cache is available to reruns of that PR, not automatically to master or sibling PRs. A scope name does not override [GitHub's access restrictions](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache).
 - Read the cache restore/export logs and inventory with `gh cache list --repo iller7/type-as-you-speak`. Missing or evicted blobs cannot be recovered by adding more scope hashes. A new toolchain scope deliberately starts cold.
 - Keep cache failures visible. Do not skip fresh tests, reuse old pass markers, suppress download/audit failures, or broaden token permissions merely to make a cache hit.

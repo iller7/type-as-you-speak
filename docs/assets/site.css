@@ -57,11 +57,9 @@ h3 {
   letter-spacing: -0.035em;
 }
 a:not([class]) {
-  text-decoration-color: var(--accent);
   text-decoration: none;
 }
 a:not([class]):hover {
-  text-decoration-color: var(--accent-ink);
   text-decoration: underline;
 }
 .main-content p a:not([class]),
@@ -76,7 +74,8 @@ a {
 }
 a:focus-visible,
 button:focus-visible,
-input:focus-visible {
+input:focus-visible,
+.page-outline summary:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 4px;
 }
@@ -90,10 +89,13 @@ img {
   background: var(--surface);
   border-color: var(--stroke);
 }
-.site-title {
+.site-title,
+.wordmark {
   color: var(--ink);
   font-size: 1.15rem;
   font-weight: 750;
+}
+.site-title {
   letter-spacing: -0.035em;
   /* The icon takes most of the theme's 2rem left gutter — pull the
      title in so the group sits near the sidebar edge. */
@@ -152,21 +154,20 @@ img {
 .main-content code {
   background-color: inherit;
 }
-.page-outline {
-  margin: 1.5rem 0 2rem;
+.page-outline,
+.developer-navigation a {
   padding: 0.8rem 1rem;
   border: 1px solid var(--stroke);
   border-radius: 8px;
   background: var(--surface);
 }
+.page-outline {
+  margin: 1.5rem 0 2rem;
+}
 .page-outline summary {
   color: var(--ink);
   cursor: pointer;
   font-weight: 650;
-}
-.page-outline summary:focus-visible {
-  outline: 3px solid var(--accent);
-  outline-offset: 4px;
 }
 .page-outline ol {
   margin-bottom: 0;
@@ -180,10 +181,6 @@ img {
 .developer-navigation a {
   display: flex;
   flex-direction: column;
-  padding: 0.8rem 1rem;
-  border: 1px solid var(--stroke);
-  border-radius: 8px;
-  background: var(--surface);
 }
 .developer-navigation a:last-child {
   text-align: right;
@@ -209,13 +206,16 @@ img {
   padding: 0;
   list-style: none;
 }
+.main-content .flow-steps > li,
+.flow-boundary {
+  border: 1px solid var(--stroke);
+  border-radius: 6px;
+  background: var(--panel);
+}
 .main-content .flow-steps > li {
   position: relative;
   margin: 0;
   padding: 0.75rem 1rem;
-  border: 1px solid var(--stroke);
-  border-radius: 6px;
-  background: var(--panel);
 }
 .main-content .flow-steps > li::before {
   content: none;
@@ -241,9 +241,6 @@ img {
 .flow-boundary {
   padding: 1rem;
   margin-top: 1rem;
-  border: 1px solid var(--stroke);
-  border-radius: 6px;
-  background: var(--panel);
 }
 .flow-boundary p,
 .flow-note {
@@ -330,6 +327,7 @@ img {
   gap: 0.5rem 2rem;
   line-height: 1.7;
   color: var(--muted);
+  font-size: 0.85rem;
 }
 .project-footer-links {
   display: flex;
@@ -374,9 +372,6 @@ html:not(.search-active)
   display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--ink);
-  font-size: 1.15rem;
-  font-weight: 750;
   letter-spacing: -0.045em;
   white-space: nowrap;
 }

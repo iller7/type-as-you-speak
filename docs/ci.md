@@ -6,7 +6,7 @@ nav_order: 4
 
 # How CI works
 
-PR checks validate a proposed change; the tag publisher qualifies the exact release commit. Full application/package CI does not repeat on master pushes. This event split follows [#166](https://github.com/iller7/type-as-you-speak/issues/166); older issues that mention a full master matrix predate that decision.
+PR checks validate a proposed change; the tag publisher qualifies the exact release commit. Full application/package CI does not repeat on master pushes; relevant toolchain changes have a separate cache-only refresh. This event split follows [#166](https://github.com/iller7/type-as-you-speak/issues/166); older issues that mention a full master matrix predate that decision.
 
 {% include page-outline.md %}
 
@@ -18,7 +18,8 @@ The files under [`.github/workflows/`](https://github.com/iller7/type-as-you-spe
 | --- | --- | --- |
 | `ci.yml` | Pull requests; manual dispatch; Monday 06:23 UTC | Select validation, call shared checks/packages and docs, then enforce the aggregate `passed` gate |
 | `checks.yml` | Reusable `workflow_call` from CI or publish | Quality checks, optional full Ubuntu/Python 3.11–3.14 matrix, recognition/network checks, installed wheel, inner aggregate gate |
-| `packages.yml` | Reusable `workflow_call` from full CI or publish | Four DEB profiles, Fedora 44/45 RPMs and an Arch build |
+| `packages.yml` | Reusable calls from full CI, publish or toolchain refresh | Four DEB profiles, Fedora 44/45 RPMs and Arch; toolchain-only mode skips application qualification and Arch |
+| `toolchain-cache.yml` | Relevant master toolchain/workflow/spec changes; manual dispatch on master | Force-rebuild and export six shared master toolchains without application builds or package uploads |
 | `docs-build.yml` | Reusable `workflow_call` from CI or Pages | Generate references, build the locked Jekyll site, check rendered links, optionally upload a Pages artifact |
 | `codeql.yml` | PRs targeting master; master pushes; manual dispatch; Monday 05:15 UTC | Separate Python and Actions analysis |
 | `release-please.yml` | Master pushes; manual dispatch | Update the release PR or create its tag/draft after the authorised release merge |
@@ -32,11 +33,11 @@ Reusable workflows have no independent push or schedule trigger. Manual CI selec
 
 {% include diagrams/ci.html %}
 
-[`scripts/ci-policy.py`](https://github.com/iller7/type-as-you-speak/blob/master/scripts/ci-policy.py) inspects the PR merge and its event-provided base/head identities, including both sides of renames. A recognised static-documentation-only change skips the Python platform/recognition matrix and native package jobs. Quality/security lint, policy regressions, distribution metadata checks and documentation validation still run. Unknown paths, executable or symlink changes, invalid metadata and selection errors select full validation. The selection decision from [#13](https://github.com/iller7/type-as-you-speak/issues/13) is deliberately conservative.
+[`scripts/ci-policy.py`](https://github.com/iller7/type-as-you-speak/blob/master/scripts/ci-policy.py) inspects the PR merge and its event-provided base/head identities, including both sides of renames. A recognised static-documentation-only change skips the Python platform/recognition matrix and native package jobs. Quality/security lint, policy regressions and distribution metadata checks still run; site validation follows the separate docs-input flag. Unknown paths, executable or symlink changes, invalid metadata and selection errors select full validation. The selection decision from [#13](https://github.com/iller7/type-as-you-speak/issues/13) is deliberately conservative.
 
-The docs build runs on every PR. Its trigger is independent of the static-documentation-only selection that skips platform/package checks.
+The docs build waits for change selection and runs when site sources or generated inputs change: `docs/`, application package sources, shipped configuration/icon inputs, documentation scripts or docs/Pages workflows. Unrelated changes can skip it. The `docs` flag is independent of `full`: a root-documentation-only change can skip both heavier work and the site build, while an application source change selects both. Manual/scheduled CI and ambiguous selection run both conservatively.
 
-The inner `checks / passed` gate requires quality and the selected test matrix. The outer `passed` gate requires selection, shared checks, docs and the selected package jobs. A selected job that fails, is cancelled or skips unexpectedly fails the gate. Release calls leave `full_tests` at its default `true`. See the [validation scope](testing.md#ci-validation-scope) and [native matrix](testing.md#native-package-environment-matrix) for the environments and evidence limits.
+The inner `checks / passed` gate requires quality and the selected test matrix. The outer `passed` gate requires selection, shared checks and exactly the selected docs/package outcomes. A selected job that fails, is cancelled or skips unexpectedly fails the gate. Release calls leave `full_tests` at its default `true`. See the [validation scope](testing.md#ci-validation-scope) and [native matrix](testing.md#native-package-environment-matrix) for the environments and evidence limits.
 
 The repository requires `passed` and CodeQL before merging. Missing/in-progress analysis and the configured CodeQL alert thresholds can block a merge even if another workflow is green. Check the PR's Checks tab and Security → Code scanning. A direct or bypassed master push does not receive full application CI automatically; dispatch `ci.yml` manually when that validation is needed.
 
