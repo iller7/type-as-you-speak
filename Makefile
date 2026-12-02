@@ -28,7 +28,7 @@ docs:
 
 docs-serve:
 	python3 scripts/prepare-docs.py
-	cd docs && bundle install && bundle exec jekyll serve
+	cd docs && bundle install && bundle exec jekyll serve --incremental
 
 audit:
 	uv run --locked bash scripts/security-audit.sh

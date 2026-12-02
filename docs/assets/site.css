@@ -9,6 +9,8 @@
   --accent: #9d4266;
   --accent-ink: #9d4266;
   --on-accent: #fff;
+  --action-hover: #c5eaea;
+  --on-action-hover: #0f172a;
   --tint: #fcecf2;
   --code: #f1f5f9;
   --table: #e8eef5;
@@ -494,9 +496,10 @@ html:not(.search-active)
   font-weight: 650;
   box-shadow: 0 4px 12px #9d426625;
 }
-.primary-action:hover {
-  background: var(--stroke);
-  color: var(--ink);
+.primary-action:hover,
+.primary-action:focus-visible {
+  background: var(--action-hover);
+  color: var(--on-action-hover);
 }
 .text-action {
   font-weight: 650;
