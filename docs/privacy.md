@@ -7,6 +7,8 @@ nav_order: 4
 
 This guide describes the current source checkout. Download binaries from [the latest published release](https://github.com/iller7/type-as-you-speak/releases/latest); unreleased source changes may differ. Desktop/GPU acceptance remains in progress.
 
+{% include page-outline.md %}
+
 ## Strict offline dictation
 
 **Strict offline dictation is enabled by default.** In the GUI, use General → **Strict offline dictation**, save, then stop and restart dictation. The status panel shows the active session's protection separately from your saved preference. An older session with no protection status is shown as unknown; restart it.
@@ -43,3 +45,7 @@ Linux CI uses `strace` during real recognition/VAD with pinned public assets, in
 Probe failures distinguish positive-control/inference stages, exit or signal status, tracer diagnostics and timeouts. Recognition reports contain only bounded counts, collection-order case numbers and setup/call/teardown phases; raw subprocess output, assertion payloads, paths and transcripts remain suppressed. Empty, incomplete, failed, skipped or deselected recognition suites cannot establish success. Accuracy thresholds and the 15-second idle window are unchanged. See the [testing guide](testing.md#privacy-probe-diagnostics) to map a case number to the public suite.
 
 Normal diagnostics contain model/device, timing and character counts rather than dictated text. Review existing logs before sharing them, especially logs from older releases. Audio capture and typing cross local trust boundaries: dictation goes to whichever application has focus, and input helpers must be restricted to your user. See [security guidance](https://github.com/iller7/type-as-you-speak/blob/master/SECURITY.md). The optional gTTS development extra is an online text-to-speech service, excluded from the ordinary runtime/GUI installation and local-inference tests; do not use it for private content.
+
+## Documentation website
+
+The documentation site uses no cookies, analytics or tracking identifiers. Choosing light or dark mode saves only a `tays-theme` preference in this browser's local storage; it is not sent as a cookie or analytics event. If storage is unavailable, the site follows your system's colour preference. Search uses a local index, with system fonts and site-hosted scripts/styles rather than third-party services.

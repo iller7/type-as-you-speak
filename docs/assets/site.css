@@ -182,7 +182,7 @@ img {
   background-color: inherit;
 }
 .page-outline,
-.developer-navigation a {
+.guide-navigation a {
   padding: 0.8rem 1rem;
   border: 1px solid var(--stroke);
   border-radius: 8px;
@@ -199,20 +199,20 @@ img {
 .page-outline ol {
   margin-bottom: 0;
 }
-.developer-navigation {
+.guide-navigation {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1rem;
   margin: 2rem 0;
 }
-.developer-navigation a {
+.guide-navigation a {
   display: flex;
   flex-direction: column;
 }
-.developer-navigation a:last-child {
+.guide-navigation a:last-child {
   text-align: right;
 }
-.developer-navigation span {
+.guide-navigation span {
   color: var(--muted);
 }
 .flow-diagram {
@@ -283,10 +283,10 @@ img {
 }
 @media (max-width: 50rem) {
   .flow-branches,
-  .developer-navigation {
+  .guide-navigation {
     grid-template-columns: 1fr;
   }
-  .developer-navigation a:last-child {
+  .guide-navigation a:last-child {
     text-align: left;
   }
 }

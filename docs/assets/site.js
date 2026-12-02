@@ -6,13 +6,22 @@
   try {
     saved = localStorage.getItem("tays-theme");
   } catch {}
-  let activeStylesheet = document.querySelector('link[rel="stylesheet"]');
+  const themeStylesheets = [...document.querySelectorAll("link[data-color-theme]")];
+  let activeStylesheet = themeStylesheets.find((sheet) =>
+    window.matchMedia(sheet.media || "all").matches,
+  );
+  activeStylesheet.media = "all";
+  themeStylesheets.forEach((sheet) => {
+    if (sheet !== activeStylesheet) sheet.remove();
+  });
   let activeTheme = activeStylesheet.href.endsWith("just-the-docs-dark.css")
     ? "dark"
     : "light";
   let pendingStylesheet;
   function paintTheme(theme) {
     document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+    document.documentElement.style.backgroundColor = "var(--panel)";
     document.querySelectorAll(".theme-toggle").forEach((button) => {
       button.setAttribute(
         "aria-label",
@@ -29,7 +38,9 @@
     pendingStylesheet = null;
     if (activeStylesheet.href === href) return;
     const incoming = activeStylesheet.cloneNode();
+    incoming.removeAttribute("blocking");
     incoming.href = href;
+    incoming.dataset.colorTheme = theme;
     incoming.onload = () => {
       if (pendingStylesheet !== incoming) return;
       activeStylesheet.remove();

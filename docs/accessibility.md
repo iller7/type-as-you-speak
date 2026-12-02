@@ -7,6 +7,8 @@ nav_order: 9
 
 The user interface and state reporting of this app target **WCAG 2.2 Level AA** — the W3C's current stable Recommendation. (WCAG 2.3 is still in draft and WCAG 3 is unreleased, so 2.2 AA is the concrete bar we hold against.) Dictation itself is voice-first, but everything around it — starting and stopping, settings, state changes, errors — must stay reachable without a pointer and without relying on sight alone.
 
+{% include page-outline.md %}
+
 ## What we provide today
 
 - **Desktop notifications for every state change.** Preparing, listening, and stopped are all announced through the desktop notification system (`notify-send`), which screen readers and notification stacks pick up. No state change is silent.

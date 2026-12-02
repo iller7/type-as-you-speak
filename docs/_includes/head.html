@@ -1,0 +1,17 @@
+{% comment %}Keep the pinned theme's search/metadata hooks; select colours before any theme can paint. Analytics are intentionally omitted.{% endcomment %}
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% include theme-init.html %}
+  <link rel="stylesheet" href="{{ '/assets/css/just-the-docs-head-nav.css' | relative_url }}" id="jtd-head-nav-stylesheet">
+  <style id="jtd-nav-activation">
+    {% include css/activation.scss.liquid %}
+  </style>
+  {% if site.search_enabled != false %}
+    <script src="{{ '/assets/js/vendor/lunr.min.js' | relative_url }}"></script>
+  {% endif %}
+  <script src="{{ '/assets/js/just-the-docs.js' | relative_url }}"></script>
+  {% include_cached favicon.html %}
+  {% seo %}
+  {% include head_custom.html %}
+</head>

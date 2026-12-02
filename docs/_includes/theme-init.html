@@ -1,0 +1,42 @@
+<script>
+(() => {
+  let saved;
+  try {
+    saved = localStorage.getItem("tays-theme");
+  } catch {}
+  const theme = saved === "light" || saved === "dark"
+    ? saved
+    : window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  const root = document.documentElement;
+  root.dataset.theme = theme;
+  root.style.colorScheme = theme;
+  // Match --panel in site.css before the page's local stylesheets arrive.
+  root.style.backgroundColor = `var(--panel, ${theme === "dark" ? "#111827" : "#fff"})`;
+})();
+</script>
+<link rel="stylesheet" href="{{ '/assets/css/just-the-docs-default.css' | relative_url }}" data-color-theme="light" media="(prefers-color-scheme: light)">
+<link rel="stylesheet" href="{{ '/assets/css/just-the-docs-dark.css' | relative_url }}" data-color-theme="dark" media="(prefers-color-scheme: dark)">
+<script>
+(() => {
+  const root = document.documentElement;
+  const sheets = [...document.querySelectorAll('link[data-color-theme]')];
+  const selected = sheets.find(sheet => sheet.dataset.colorTheme === root.dataset.theme);
+  const fallback = sheets.find(sheet => sheet !== selected);
+  selected.onerror = () => {
+    const theme = fallback.dataset.colorTheme;
+    root.dataset.theme = theme;
+    root.style.colorScheme = theme;
+    root.style.backgroundColor = `var(--panel, ${theme === "dark" ? "#111827" : "#fff"})`;
+    try {
+      const saved = localStorage.getItem("tays-theme");
+      if (saved === "light" || saved === "dark") localStorage.setItem("tays-theme", theme);
+    } catch {}
+    fallback.media = "all";
+    selected.remove();
+  };
+  selected.onload = () => fallback.remove();
+  fallback.media = "not all";
+  selected.setAttribute("blocking", "render");
+  selected.media = "all";
+})();
+</script>

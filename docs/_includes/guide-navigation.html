@@ -1,0 +1,32 @@
+{% if page.nav_order and page.nav_exclude != true %}
+{% if page.parent %}
+  {% assign guides = site.pages | where: "parent", page.parent | sort: "nav_order" %}
+  {% assign overview = site.pages | where: "title", page.parent | first %}
+  {% assign overview_url = overview.url %}
+  {% assign overview_title = overview.title %}
+{% else %}
+  {% assign guides = site.pages | where_exp: "guide", "guide.parent == nil and guide.nav_order != nil and guide.nav_exclude != true" | sort: "nav_order" %}
+  {% assign overview_url = "/" %}
+  {% assign overview_title = "Home" %}
+{% endif %}
+{% for guide in guides %}
+  {% if guide.url == page.url %}
+    {% assign previous_index = forloop.index0 | minus: 1 %}
+    {% assign next_index = forloop.index0 | plus: 1 %}
+    <nav class="guide-navigation" aria-label="Guide navigation">
+      {% if forloop.first == false %}
+      {% assign previous = guides[previous_index] %}
+      <a href="{{ previous.url | relative_url }}" rel="prev"><span>Previous</span><strong>{{ previous.title | escape }}</strong></a>
+      {% else %}
+      <a href="{{ overview_url | relative_url }}"><span>Overview</span><strong>{{ overview_title | escape }}</strong></a>
+      {% endif %}
+      {% if forloop.last == false %}
+      {% assign next = guides[next_index] %}
+      <a href="{{ next.url | relative_url }}" rel="next"><span>Next</span><strong>{{ next.title | escape }}</strong></a>
+      {% else %}
+      <a href="{{ overview_url | relative_url }}"><span>Overview</span><strong>{{ overview_title | escape }}</strong></a>
+      {% endif %}
+    </nav>
+  {% endif %}
+{% endfor %}
+{% endif %}
