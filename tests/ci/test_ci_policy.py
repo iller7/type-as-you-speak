@@ -398,6 +398,10 @@ def test_git_failure_or_timeout_requires_full_validation(monkeypatch, error):
     assert policy().full_validation("pull_request", payload)
 
 
+@pytest.mark.skipif(
+    (ROOT / "PKG-INFO").is_file() and not (ROOT / ".github/workflows").is_dir(),
+    reason="Source distributions intentionally omit GitHub workflow metadata",
+)
 def test_all_pages_build_inputs_are_validated_before_merge():
     pages = yaml.load(
         (ROOT / ".github/workflows/pages.yml").read_text(), Loader=yaml.BaseLoader
