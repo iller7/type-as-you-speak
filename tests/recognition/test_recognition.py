@@ -76,12 +76,9 @@ def recognition_model(pytestconfig):
 
 
 def _build_recognizer(
-    recognition_model, monkeypatch, tmp_path, pytestconfig, knobs=None, paced=False
+    recognition_model, monkeypatch, tmp_path, pytestconfig, knobs=None, streaming=False
 ):
-    """Real-model session harness. `knobs` overrides the session tunables;
-    `paced=True` delivers one 0.3 s chunk per wall-clock beat so the
-    round/commit logic runs with realistic streaming cadence instead of one
-    instant EOF flush."""
+    """Real-model harness; streaming replay schedules rounds by audio time rather than decoder speed."""
     from type_as_you_speak import engine
 
     device = pytestconfig.getoption("--recognition-device")
@@ -148,25 +145,21 @@ def _build_recognizer(
 
     def run(audio):
         chunks = [audio[i : i + 4800] for i in range(0, len(audio), 4800)]
-        if not paced:
-            iterator = iter(chunks)
+        iterator = iter(chunks)
+        clock = SimpleNamespace(samples=0)
+        if streaming:
+            # Replace only the session clock; real elapsed time still measures inference cost.
+            monkeypatch.setattr(
+                engine.session,
+                "time",
+                SimpleNamespace(time=lambda: 1000.0 + clock.samples / settings["SR"]),
+            )
 
-            def read_chunk(**kw):
-                return next(iterator, None)
-        else:
-            # One chunk per wall-clock beat (CHUNK_S), like a live mic: the
-            # session's VAD, round cadence, commit gate and prompt carryover
-            # all run against real time instead of an instant EOF flush.
-            state = {"i": 0}
-
-            def read_chunk(**_kw):
-                if state["i"] >= len(chunks):
-                    return None
-                chunk = chunks[state["i"]]
-                state["i"] += 1
-                if state["i"] < len(chunks):
-                    time.sleep(settings["CHUNK_S"])
-                return chunk
+        def read_chunk(**_kw):
+            chunk = next(iterator, None)
+            if chunk is not None:
+                clock.samples += len(chunk)
+            return chunk
 
         reader = SimpleNamespace(
             read_chunk=read_chunk,
@@ -176,7 +169,7 @@ def _build_recognizer(
             _thread=SimpleNamespace(is_alive=lambda: False),
         )
         start = time.perf_counter()
-        status = engine.run_session(reader, time.time())
+        status = engine.run_session(reader, engine.session.time.time())
         elapsed = time.perf_counter() - start
         support().verified_backend(recognition_model, device)
         assert engine.runtime.RUNTIME["device"] == device, (
@@ -193,11 +186,8 @@ def recognized(recognition_model, monkeypatch, tmp_path, pytestconfig):
 
 
 @pytest.fixture
-def recognized_paced(recognition_model, monkeypatch, tmp_path, pytestconfig):
-    # Realistic streaming cadence (the "patient" profile users actually run —
-    # issue #113 A/B used commit_lag_s ~2.5 / silence_commit_s ~2.0): a
-    # re-transcribe round at most every 1.0 s, words finalising 2.0 s after
-    # they end, a full commit after a 2.0 s pause.
+def recognized_streaming(recognition_model, monkeypatch, tmp_path, pytestconfig):
+    # Replay 0.3 s audio chunks with 1 s rounds and a 2 s commit lag/pause gate.
     return _build_recognizer(
         recognition_model,
         monkeypatch,
@@ -210,7 +200,7 @@ def recognized_paced(recognition_model, monkeypatch, tmp_path, pytestconfig):
             MAX_PENDING_S=300,
             MIN_PENDING_S=0.7,
         ),
-        paced=True,
+        streaming=True,
     )
 
 
@@ -355,31 +345,21 @@ def test_first_recording_with_colored_noise_profile_stays_within_bounds(recogniz
     _assert_within_latency_budget(tools, audio, elapsed)
 
 
-def test_paced_streaming_session_preserves_words(recognized_paced):
-    """Live streaming cadence: the long recording delivered one 0.3 s chunk
-    per wall-clock beat, with realistic round/commit knobs. Words must land
-    across multiple live rounds — no duplicated or lost words from the prompt
-    carryover and commit gate. The streaming run commits over growing partial
-    context, so it is bounded by the manifest's dedicated `streaming` limits
-    (a documented trade-off band — the single-pass reading keeps the fixture's
-    strict limits in the other tests). (The short F1 clip is deliberately not
-    used here: tiny.en consistently misreads its first word over growing
-    partial context ("Concord" -> "before it"), and the commit gate then
-    commits that reading — the streaming trade-off, documented in the fixture
-    README.)"""
+def test_streaming_session_preserves_words(recognized_streaming):
+    """Commit words across partial audio windows using the manifest's streaming accuracy limits."""
     tools = support()
     streaming = tools.manifest()["streaming"]
     recording = next(
         r for r in tools.manifest()["recordings"] if r["id"] == streaming["recording"]
     )
     audio = _load_fixture(tools, recording)
-    status, text, elapsed = recognized_paced(audio)
+    status, text, elapsed = recognized_streaming(audio)
     wer, cer = tools.error_rates(recording["reference"], text)
     print(
         json.dumps(
             dict(
                 fixture=recording["id"],
-                paced=True,
+                streaming=True,
                 wer=wer,
                 cer=cer,
                 elapsed_s=round(elapsed, 3),
@@ -389,6 +369,7 @@ def test_paced_streaming_session_preserves_words(recognized_paced):
     assert status == 0
     assert wer <= streaming["max_wer"]
     assert cer <= streaming["max_cer"]
+    _assert_within_latency_budget(tools, audio, elapsed)
 
 
 def test_prepared_model_download_validation_stays_offline(

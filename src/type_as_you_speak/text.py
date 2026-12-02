@@ -126,10 +126,10 @@ def trim_fast_tail(words, min_span_s=0.10):
 
 
 def span_has_speech(vad, audio, start_s, end_s, min_prob=0.5):
-    """VAD probability over one word's span of `audio` (word timestamps are
-    relative to `audio`). Whisper can stamp a hallucinated word with plausible
-    speed ("ships." on 0.18 s); if there is no speech energy in its span, it
-    was invented over silence. A span too short to judge is kept."""
+    """Check whether a word's audio-relative span contains a speech frame; keep spans too short to judge.
+
+    Peak VAD preserves speech whose word timestamp extends into trailing silence, where a mean would dilute its score. Pure-silence hallucinations remain below threshold.
+    """
     s = max(0, int(start_s * runtime.SR))
     e = min(len(audio), int(end_s * runtime.SR))
     span = np.ascontiguousarray(audio[s:e], dtype=np.float32)
@@ -138,7 +138,7 @@ def span_has_speech(vad, audio, start_s, end_s, min_prob=0.5):
     rem = span.size % 512
     if rem:
         span = np.concatenate([span, np.zeros(512 - rem, dtype=np.float32)])
-    return float(np.mean(vad(span))) >= min_prob
+    return float(np.max(np.asarray(vad(span)))) >= min_prob
 
 
 def guard_trailing(words, audio, vad):

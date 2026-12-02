@@ -487,3 +487,64 @@ def test_onset_head_sharp_onset_stops_at_the_silence_boundary():
     head = engine.session._onset_head(arr, probs)
     assert head < 20 * 512  # at or before the speech start, not inside it
     assert head > 0  # and did not walk back into the silence
+
+
+def _presence_vad(audio):
+    """Deterministic VAD: a 512-sample frame is speech if it contains a non-zero sample."""
+    blocks = np.asarray(audio).reshape(-1, 512)
+    return (np.max(np.abs(blocks), axis=1) > 0).astype(np.float32)
+
+
+def test_span_has_speech_keeps_a_word_whose_span_straddles_silence():
+    # Three speech frames followed by seven silent frames: mean 0.3 would drop the genuine last word, but peak 1.0 preserves it.
+    frame = 512
+    span = np.concatenate(
+        [
+            np.full(3 * frame, 0.5, dtype=np.float32),
+            np.zeros(7 * frame, dtype=np.float32),
+        ]
+    )
+    assert np.mean(_presence_vad(span)) < 0.5  # sanity: the mean is below threshold
+    assert np.max(_presence_vad(span)) >= 0.5  # ...but the span contains speech
+    assert (
+        engine.text.span_has_speech(_presence_vad, span, 0.0, len(span) / 16000) is True
+    )
+
+
+def test_span_has_speech_still_drops_a_word_invented_over_silence():
+    # A word invented over pure silence must still be dropped.
+    silence = np.zeros(10 * 512, dtype=np.float32)
+    assert (
+        engine.text.span_has_speech(_presence_vad, silence, 0.0, len(silence) / 16000)
+        is False
+    )
+
+
+def test_guard_trailing_keeps_the_real_last_word_after_a_pause():
+    # Whisper's final timestamp extends "it" into trailing silence; the genuine word must survive.
+    frame = 512
+    sr = 16000
+    audio = np.zeros(18 * frame, dtype=np.float32)
+    audio[: 12 * frame] = 0.5  # so(4) be(4) it-speech(4), then 6 silence frames
+    words = [
+        SimpleNamespace(word="so", start=0.0, end=4 * frame / sr),
+        SimpleNamespace(word="be", start=4 * frame / sr, end=8 * frame / sr),
+        SimpleNamespace(word="it", start=8 * frame / sr, end=18 * frame / sr),
+    ]
+    kept = engine.text.guard_trailing(words, audio, _presence_vad)
+    assert [w.word for w in kept] == ["so", "be", "it"]
+
+
+def test_guard_trailing_still_drops_a_hallucination_over_silence():
+    # Keep the real words and drop the closing word invented over silence.
+    frame = 512
+    sr = 16000
+    audio = np.zeros(18 * frame, dtype=np.float32)
+    audio[: 8 * frame] = 0.5  # so(4) be(4), then 10 pure-silence frames ("hi")
+    words = [
+        SimpleNamespace(word="so", start=0.0, end=4 * frame / sr),
+        SimpleNamespace(word="be", start=4 * frame / sr, end=8 * frame / sr),
+        SimpleNamespace(word="hi", start=8 * frame / sr, end=18 * frame / sr),
+    ]
+    kept = engine.text.guard_trailing(words, audio, _presence_vad)
+    assert [w.word for w in kept] == ["so", "be"]
