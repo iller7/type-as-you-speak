@@ -116,6 +116,59 @@ def test_silence_never_decodes_or_types(session):
     assert session.decoded == []
 
 
+@pytest.mark.parametrize("leading_chunks", [0, 3])
+@pytest.mark.parametrize("trailing_chunks", [0, 3])
+def test_speech_trim_keeps_bounded_context_without_inventing_samples(
+    session, monkeypatch, leading_chunks, trailing_chunks
+):
+    monkeypatch.setattr(engine.runtime, "PREROLL_S", 4.0)
+    silence = np.zeros(16384, dtype=np.float32)
+    speech = np.full(16384, 0.5, dtype=np.float32)
+    decoded = []
+
+    def decode(audio, kwargs):
+        decoded.append(audio.copy())
+        return iter(())
+
+    assert (
+        session.run(
+            chunks=[silence] * leading_chunks + [speech] + [silence] * trailing_chunks,
+            decode=decode,
+        )
+        == 3
+    )
+    assert len(decoded) == 1
+    positions = np.flatnonzero(decoded[0])
+    np.testing.assert_array_equal(decoded[0][positions], speech)
+    leading = int(positions[0])
+    trailing = len(decoded[0]) - int(positions[-1]) - 1
+    if leading_chunks:
+        assert 6400 <= leading <= 16000  # 400 ms context plus the bounded onset search.
+    else:
+        assert leading == 0
+    if trailing_chunks:
+        assert 6400 <= trailing <= 6912  # 400 ms context plus VAD frame rounding.
+    else:
+        assert trailing == 0
+
+
+def test_context_padding_does_not_promote_a_short_blip_to_speech(session):
+    silence = np.zeros(16000, dtype=np.float32)
+    blip = np.full(3200, 0.5, dtype=np.float32)
+    assert session.run(chunks=[silence, blip, silence]) == 3
+    assert session.decoded == []
+    assert session.typed == []
+
+
+def test_context_padding_does_not_bypass_minimum_decode_duration(session, monkeypatch):
+    monkeypatch.setattr(engine.runtime, "MIN_PENDING_S", 1.5)
+    silence = np.zeros(16384, dtype=np.float32)
+    speech = np.full(16384, 0.5, dtype=np.float32)
+    assert session.run(chunks=[silence, speech, silence]) == 3
+    assert session.decoded == []
+    assert session.typed == []
+
+
 def test_stop_signal_flushes_pending_words_without_completion_notification(session):
     assert session.run(stop=True) == 0
     assert session.typed == ["Hello world."]
