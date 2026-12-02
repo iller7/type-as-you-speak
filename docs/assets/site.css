@@ -507,6 +507,7 @@ html:not(.search-active)
 }
 .hero-footnote {
   margin: 20px 0 0;
+  font-size: 0.85rem;
   color: var(--muted);
 }
 .dictation-illustration {
