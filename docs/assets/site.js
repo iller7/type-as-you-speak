@@ -1,4 +1,6 @@
 (() => {
+  // Let the theme's skip link move keyboard focus as well as scroll position.
+  document.getElementById("main-content")?.setAttribute("tabindex", "-1");
   const media = window.matchMedia("(prefers-color-scheme: dark)");
   let saved;
   try {

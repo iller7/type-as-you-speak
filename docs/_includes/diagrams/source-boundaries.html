@@ -1,0 +1,23 @@
+<figure class="flow-diagram" aria-labelledby="source-boundaries-caption">
+  <figcaption id="source-boundaries-caption">Python package and process boundaries</figcaption>
+  <div class="flow-boundary">
+    <strong>Entry points → cli.main</strong>
+    <p><code>tays</code> and <code>python -m type_as_you_speak</code> share the command parser.</p>
+  </div>
+  <div class="flow-branches">
+    <div class="flow-boundary">
+      <strong>Dictation process</strong>
+      <ol class="flow-steps" role="list">
+        <li><strong>lifecycle.py</strong><span>Offline guard, session lock and audio ducking.</span></li>
+        <li><strong>engine.py → session.py</strong><span>Prepare models, capture audio, recognise and commit stable words.</span></li>
+        <li><strong>typing.py / system.py</strong><span>Desktop input helpers and cleanup; status.py exposes runtime state.</span></li>
+      </ol>
+    </div>
+    <div class="flow-boundary">
+      <strong>Settings process and setup children</strong>
+      <p><code>gui.py</code> owns Qt. Focused GUI modules edit configuration and drive CLI commands/status JSON.</p>
+      <p><code>gui_download.py</code> owns a download child that calls <code>model_cache.py</code>. Explicit downloads populate the local model cache outside dictation.</p>
+    </div>
+  </div>
+  <p class="flow-note"><code>config.py</code> loads preferences for each process; configuration files, locks, status JSON and model cache are shared contracts, not shared Python memory. CLI start/toggle and the Plasma applet can drive dictation without the settings window.</p>
+</figure>

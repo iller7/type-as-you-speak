@@ -1,0 +1,33 @@
+// Just the Docs applies responsive font sizes with priority declarations.
+// Replace its typography mixins before theme compilation so ordinary site CSS
+// and browser font preferences can control the cascade in both colour schemes.
+@mixin fs-1 {
+  font-size: 0.875rem;
+}
+@mixin fs-2 {
+  font-size: inherit;
+}
+@mixin fs-3 {
+  font-size: inherit;
+}
+@mixin fs-4 {
+  font-size: inherit;
+}
+@mixin fs-5 {
+  font-size: 1.25rem;
+}
+@mixin fs-6 {
+  font-size: 1.5rem;
+}
+@mixin fs-7 {
+  font-size: 1.75rem;
+}
+@mixin fs-8 {
+  font-size: 2rem;
+}
+@mixin fs-9 {
+  font-size: 2.25rem;
+}
+@mixin fs-10 {
+  font-size: 2.5rem;
+}

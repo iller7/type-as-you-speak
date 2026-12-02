@@ -10,6 +10,31 @@ The current implementation uses Python, faster-whisper/CTranslate2, Silero VAD a
 
 {% include page-outline.md %}
 
+## Python entry points and processes
+
+The installable package is `src/type_as_you_speak`, using the `src` layout declared in `pyproject.toml`. The installed `tays` command calls `cli.main`; `python -m type_as_you_speak` reaches the same parser through `__main__.py`. Run through the editable environment (`uv run tays …`) so imports resolve to this checkout. Files in `scripts/` support development, installation and releases; they are not a second application package.
+
+{% include diagrams/source-boundaries.html %}
+
+`cli.py` parses commands and dispatches to the owner modules below. `lifecycle.cmd_start` fixes the offline policy, prepares the environment, acquires the session lock and applies audio ducking before importing `engine`. `engine.main` installs signal handling and passes an audio reader to `session.run_session`. In strict offline mode it prepares the models before opening the reader; with strict mode disabled, the session loads them after the reader opens. The session coordinates capture, recognition, stable words and output; it does not own the settings window.
+
+`tays toggle` launches a detached `python -m type_as_you_speak start` process when idle, or requests a stop when a session already exists. `tays gui` owns the Qt event loop in a separate process from dictation. Its controls use CLI commands and status JSON, rather than calling the live engine across threads. Model downloads use a Qt-owned `QProcess` with explicit cancellation and completion states; they remain outside the restricted dictation process. The Plasma applet uses the same command/status boundary.
+
+## Reading and changing the source
+
+Start at the command in `cli.build_parser`, follow its handler, then read the focused module and its tests. `cli.py` and `engine.py` deliberately re-export older names for compatibility with existing callers and tests; finding a name there does not make the facade its implementation owner.
+
+| If the change affects… | Start with… | Verify with… |
+| --- | --- | --- |
+| A setting, default or override | `config.py`, `config/default.toml`, then its consumer | `tests/core/test_config.py`; GUI save/data tests when exposed in settings |
+| Speech onset, latency or when words become final | `audio.py`, `session.py`, `text.py` | Core audio/session/readiness tests, then explicit recognition qualification |
+| Device selection or model availability | `models.py`, `model_cache.py`, `runtime.py` | Core model/cache tests; real hardware for GPU behaviour |
+| Start/stop, status or cleanup | `lifecycle.py`, `status.py`, `system.py` | Platform single-instance, daemon and log-retention tests |
+| Settings interactions or downloads | `gui.py`, `gui_settings.py`, `gui_data.py`, `gui_system.py`, `gui_download.py` | `tests/gui/`; real desktop QA for focus and accessibility |
+| Input helpers or privacy | `typing.py`, `system.py`, `privacy.py`, `offline.py` | Core input and privacy tests; Linux integration for enforcement/input |
+
+Keep pure configuration/text transformations independent of Qt and device access. Put desktop subprocess, permission and environment handling behind the existing system/input boundaries. Inference imports and microphone capture must remain after offline enforcement; moving imports can change that guarantee even if the public command is unchanged. See [Testing and platforms](testing.md) for selecting checks and recording hardware limits.
+
 ## Dictation pipeline
 
 {% include diagrams/architecture.html %}
