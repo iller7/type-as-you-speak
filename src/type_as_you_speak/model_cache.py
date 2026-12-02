@@ -1,0 +1,149 @@
+# SPDX-FileCopyrightText: 2026 Faizal Sahebdin
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Local cache readiness and explicit, validated model downloads."""
+
+import errno
+import json
+from pathlib import Path
+import sys
+
+from . import privacy
+
+MODEL_FILES = [
+    "config.json",
+    "preprocessor_config.json",
+    "model.bin",
+    "tokenizer.json",
+    "vocabulary.*",
+]
+DOWNLOAD_ERRORS = {
+    1: "Model download failed. Check connectivity, free disk space and the model name.",
+    2: "Not enough disk space for the model. Free space in the model cache and retry.",
+    3: "Model is unavailable or access was denied. Check the repository and Hub authentication.",
+    4: "Model validation failed. Check memory, model compatibility and cache integrity. Repair Hub files with `tays download --force`, or replace invalid local files from a trusted source.",
+}
+
+
+class ModelValidationError(Exception):
+    """Files were downloaded but cannot establish a usable offline model."""
+
+
+def cache_root() -> Path:
+    privacy.configure_environment()
+    from huggingface_hub import constants
+
+    return Path(constants.HF_HUB_CACHE)
+
+
+def model_repository(name: str) -> tuple[str, bool]:
+    privacy.configure_environment()
+    from faster_whisper.utils import _MODELS
+
+    if name in _MODELS:
+        return _MODELS[name], True
+    if "/" in name:
+        return name, name in _MODELS.values()
+    raise ValueError("Unknown model")
+
+
+def _has_model_files(directory: Path) -> bool:
+    """Cheap presence/JSON check; loading still validates weights before use."""
+    try:
+        for name in ("model.bin", "config.json", "tokenizer.json"):
+            file = directory / name
+            if not file.is_file() or file.stat().st_size == 0:
+                return False
+        if not any(
+            file.is_file() and file.stat().st_size > 0
+            for file in (directory / "vocabulary.json", directory / "vocabulary.txt")
+        ):
+            return False
+        for name in ("config.json", "tokenizer.json", "preprocessor_config.json"):
+            file = directory / name
+            if name == "preprocessor_config.json" and not file.exists():
+                continue
+            if file.stat().st_size > 64 * 1024 * 1024:
+                return False
+            if not isinstance(json.loads(file.read_text(encoding="utf-8")), dict):
+                return False
+        return True
+    except (OSError, ValueError, UnicodeError, RecursionError):
+        return False
+
+
+def cached_model_path(name: str) -> Path | None:
+    """Resolve the same local revision as inference without making a request."""
+    privacy.configure_environment()
+    try:
+        directory = Path(name)
+        if not directory.is_dir():
+            from huggingface_hub import snapshot_download
+
+            repo, _ = model_repository(name)
+            directory = Path(
+                snapshot_download(
+                    repo,
+                    cache_dir=str(cache_root()),
+                    local_files_only=True,
+                    allow_patterns=MODEL_FILES,
+                    token=False,
+                )
+            )
+        return directory if _has_model_files(directory) else None
+    except Exception:
+        return None
+
+
+def _download_and_validate(name: str, force: bool) -> None:
+    privacy.disable_inference_telemetry()
+    from faster_whisper import WhisperModel
+    from huggingface_hub import snapshot_download
+
+    directory = Path(name)
+    if directory.is_dir():
+        if force:
+            raise ValueError("A local directory has no remote repair source")
+    else:
+        repo, public = model_repository(name)
+        directory = Path(
+            snapshot_download(
+                repo,
+                cache_dir=str(cache_root()),
+                allow_patterns=MODEL_FILES,
+                force_download=force,
+                token=False if public else None,
+            )
+        )
+    if not _has_model_files(directory):
+        raise ModelValidationError
+    try:
+        # No secondary tokenizer/model download may happen during validation.
+        WhisperModel(
+            str(directory), local_files_only=True, device="cpu", compute_type="int8"
+        )
+    except Exception as error:
+        raise ModelValidationError from error
+
+
+def download_command(name: str, *, force: bool = False) -> int:
+    try:
+        _download_and_validate(name, force)
+    except Exception as error:
+        code = 1
+        if isinstance(error, ModelValidationError):
+            code = 4
+        elif isinstance(error, OSError) and error.errno in (
+            errno.ENOSPC,
+            getattr(errno, "EDQUOT", errno.ENOSPC),
+        ):
+            code = 2
+        elif getattr(getattr(error, "response", None), "status_code", None) in (
+            401,
+            403,
+            404,
+        ):
+            code = 3
+        print(DOWNLOAD_ERRORS[code], file=sys.stderr)
+        return code
+    print("Model downloaded and validated for offline use.")
+    return 0

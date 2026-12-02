@@ -243,25 +243,29 @@ else:
     assert result.returncode == 0, result.stderr
 
 
+@pytest.mark.parametrize("flags,force", [([], False), (["--force"], True)])
 def test_explicit_download_is_available_while_strict_mode_is_enabled(
-    monkeypatch, capsys
+    monkeypatch, capsys, flags, force
 ):
-    from type_as_you_speak import privacy
+    from type_as_you_speak import model_cache, offline
 
-    monkeypatch.setattr(privacy, "disable_inference_telemetry", lambda: None)
     monkeypatch.setattr(
         cli._config,
         "load_config",
         lambda: {"strict_offline": True, "model_name": "tiny.en"},
     )
-
-    def download(name):
-        assert name == "tiny.en"
-
-    monkeypatch.setitem(
-        sys.modules, "faster_whisper.utils", SimpleNamespace(download_model=download)
+    monkeypatch.setattr(
+        offline,
+        "enforce",
+        lambda: pytest.fail("Downloads must stay outside the dictation guard"),
     )
-    assert cli.main(["download"]) == 0
+
+    def download(name, requested_force):
+        assert name == "tiny.en"
+        assert requested_force is force
+
+    monkeypatch.setattr(model_cache, "_download_and_validate", download)
+    assert cli.main(["download", *flags]) == 0
     assert "Model downloaded" in capsys.readouterr().out
 
 

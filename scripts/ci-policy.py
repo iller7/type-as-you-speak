@@ -34,29 +34,67 @@ DOCUMENT_SUFFIXES = {
 REGULAR_MODES = {"100644", "000000"}
 
 
+SITE_BUILD_INPUTS = {
+    "config/default.toml",
+    "data/icons/type-as-you-speak.svg",
+    "scripts/prepare-docs.py",
+    "scripts/check-site.py",
+    ".github/workflows/docs-build.yml",
+    ".github/workflows/pages.yml",
+}
+
+
+def _is_repository_path(name: str) -> bool:
+    if any(ord(char) < 32 or ord(char) == 127 for char in name) or "\\" in name:
+        return False
+    path = PurePosixPath(name)
+    return bool(path.parts) and not (
+        path.is_absolute() or ".." in path.parts or str(path) != name
+    )
+
+
+def _is_well_formed(old_mode: str, new_mode: str, name: str) -> bool:
+    return (
+        old_mode in REGULAR_MODES
+        and new_mode in REGULAR_MODES
+        and not old_mode == new_mode == "000000"
+        and _is_repository_path(name)
+    )
+
+
+def _is_documentation(name: str) -> bool:
+    if name in ROOT_DOCUMENTS or name in {"docs/Gemfile", "docs/Gemfile.lock"}:
+        return True
+    path = PurePosixPath(name)
+    return (
+        len(path.parts) > 1
+        and path.parts[0] == "docs"
+        and path.suffix in DOCUMENT_SUFFIXES
+    )
+
+
 def documentation_only(changes: list[tuple[str, str, str]]) -> bool:
     if not changes:
         return False
-    for old_mode, new_mode, name in changes:
-        if old_mode not in REGULAR_MODES or new_mode not in REGULAR_MODES:
-            return False
-        if old_mode == new_mode == "000000":
-            return False
-        if any(ord(char) < 32 or ord(char) == 127 for char in name) or "\\" in name:
-            return False
+    return all(
+        _is_well_formed(old_mode, new_mode, name) and _is_documentation(name)
+        for old_mode, new_mode, name in changes
+    )
+
+
+def documentation_relevant(changes: list[tuple[str, str, str]]) -> bool:
+    """Select the site build for its sources and generated inputs, regardless of Git file mode. Ambiguous paths conservatively require validation."""
+    for _, _, name in changes:
+        if not _is_repository_path(name):
+            return True
         path = PurePosixPath(name)
-        if path.is_absolute() or ".." in path.parts or str(path) != name:
-            return False
-        if name in ROOT_DOCUMENTS or name in {"docs/Gemfile", "docs/Gemfile.lock"}:
-            continue
         if (
-            len(path.parts) > 1
-            and path.parts[0] == "docs"
-            and path.suffix in DOCUMENT_SUFFIXES
+            path.parts[0] == "docs"
+            or path.parts[:2] == ("src", "type_as_you_speak")
+            or name in SITE_BUILD_INPUTS
         ):
-            continue
-        return False
-    return True
+            return True
+    return False
 
 
 def parse_changes(raw: bytes) -> list[tuple[str, str, str]]:
@@ -87,11 +125,17 @@ def parse_changes(raw: bytes) -> list[tuple[str, str, str]]:
     return changes
 
 
-def full_validation(
+def classify(
     event: str, payload: dict | None, repository: Path | None = None
-) -> bool:
+) -> tuple[bool, bool]:
+    """Return ``(full_required, docs_relevant)`` for the change set.
+
+    Non-PR events and anything that cannot be classified fall back to running the
+    full matrix AND the docs build -- the conservative choice when we cannot tell
+    what changed.
+    """
     if event != "pull_request":
-        return True
+        return True, True
     try:
         base = payload["pull_request"]["base"]["sha"]
         head = payload["pull_request"]["head"]["sha"]
@@ -127,19 +171,46 @@ def full_validation(
             cwd=repository,
             timeout=20,
         )
-        return not documentation_only(parse_changes(raw))
+        changes = parse_changes(raw)
+        return not documentation_only(changes), documentation_relevant(changes)
     except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError):
         print(
             "::warning::CI changes could not be classified; selecting full validation."
         )
-        return True
+        return True, True
 
 
-def gate_passes(full: str, required: list[str], conditional: str) -> bool:
+def full_validation(
+    event: str, payload: dict | None, repository: Path | None = None
+) -> bool:
+    return classify(event, payload, repository)[0]
+
+
+def gate_passes(
+    full: str,
+    required: list[str],
+    conditional: str,
+    docs: str | None = None,
+    docs_conditional: str | None = None,
+) -> bool:
+    """A gate passes only if every required job succeeded and every gated job has
+    the outcome its boolean flag demands: ``success`` when the flag is ``true``,
+    ``skipped`` when it is ``false``.
+
+    ``full`` gates ``conditional``. The optional ``docs``/``docs_conditional`` pair
+    is a second, independent gate for the docs job; when omitted (e.g. from
+    checks.yml, which has no docs job) the check is skipped entirely.
+    """
     if not required or any(result != "success" for result in required):
         return False
     expected = {"true": "success", "false": "skipped"}.get(full)
-    return expected is not None and conditional == expected
+    if expected is None or conditional != expected:
+        return False
+    if docs is not None:
+        docs_expected = {"true": "success", "false": "skipped"}.get(docs)
+        if docs_expected is None or docs_conditional != docs_expected:
+            return False
+    return True
 
 
 def main() -> None:
@@ -150,9 +221,19 @@ def main() -> None:
     gate.add_argument("--full", choices=["true", "false"], required=True)
     gate.add_argument("--required", action="append", required=True)
     gate.add_argument("--conditional", required=True)
+    gate.add_argument("--docs", choices=["true", "false"], default=None)
+    gate.add_argument("--docs-conditional", default=None)
     args = parser.parse_args()
     if args.command == "gate":
-        if not gate_passes(args.full, args.required, args.conditional):
+        if (args.docs is None) != (args.docs_conditional is None):
+            parser.exit(2, "--docs and --docs-conditional must be provided together\n")
+        if not gate_passes(
+            args.full,
+            args.required,
+            args.conditional,
+            args.docs,
+            args.docs_conditional,
+        ):
             parser.exit(1, "CI jobs did not complete with the required outcomes.\n")
         return
     event = os.environ.get("GITHUB_EVENT_NAME", "")
@@ -164,12 +245,20 @@ def main() -> None:
             )
         except (KeyError, OSError, ValueError):
             pass
-    full = "true" if full_validation(event, payload) else "false"
+    full, docs = classify(event, payload)
+    full_flag = "true" if full else "false"
+    docs_flag = "true" if docs else "false"
     output = os.environ.get("GITHUB_OUTPUT")
     if output:
         with Path(output).open("a", encoding="utf-8") as stream:
-            stream.write(f"full={full}\n")
-    print("Validation mode: " + ("full" if full == "true" else "documentation"))
+            stream.write(f"full={full_flag}\n")
+            stream.write(f"docs={docs_flag}\n")
+    print(
+        "Validation mode: "
+        + ("full" if full else "documentation")
+        + "; docs build: "
+        + ("yes" if docs else "no")
+    )
 
 
 if __name__ == "__main__":

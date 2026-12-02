@@ -48,7 +48,7 @@ Write Markdown paragraphs and list items on single source lines, with visual wra
 
 The site uses Jekyll and the pinned Just the Docs theme. With Python 3.11+, Ruby 3.3.14 and Bundler 4.1.1 installed, run `make docs` from the repository root. The first build downloads Ruby dependencies; it does not install inference libraries or download speech models. To preview the generated site, run `make docs-serve` (wraps `cd docs && bundle exec jekyll serve`), then open `http://127.0.0.1:4000/type-as-you-speak/`.
 
-Edit the Markdown guides in `docs/`; keep navigation order in their front matter. CLI help and configuration defaults are generated from the parser and sample configuration during each build. Generated files and caches are ignored. CI builds and checks local links on every PR; the Pages workflow publishes master after relevant changes and refreshes the latest-release link after successful publication. Local builds use the stable latest-release URL without GitHub credentials. No external fonts, analytics or hosted search are required.
+Edit the Markdown guides in `docs/`; keep navigation order in their front matter. CLI help and configuration defaults are generated from the parser and sample configuration during each build. Generated files and caches are ignored. CI builds the site and checks local links when its sources or generated inputs change; the Pages workflow publishes master after relevant changes and refreshes the latest-release link after successful publication. Local builds use the stable latest-release URL without GitHub credentials. No external fonts, analytics or hosted search are required.
 
 ## Releases
 

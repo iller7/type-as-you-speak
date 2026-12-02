@@ -1,5 +1,6 @@
 ---
 title: "Testing and platforms"
+parent: Developing
 nav_order: 7
 ---
 
@@ -48,7 +49,7 @@ macOS and Windows ports and runners remain paused until native deliverables are 
 
 The [selection policy](https://github.com/iller7/type-as-you-speak/blob/master/scripts/ci-policy.py) checks the actual PR merge against the event's base/head commits and considers both sides of a rename. Unknown paths, executable files, symlinks or ambiguous metadata select full validation. Failed selection, failed/cancelled jobs and unexpected skips cannot satisfy the required `passed` gate. Release checks default to full validation when called without selection inputs.
 
-Required PR checks validate changes before merge. The tag-triggered publisher owns release qualification and artifact builds for the exact merged commit, followed by checksums, provenance, immutable publication and public-download verification. Full application/package CI does not also run on master pushes. Weekly and manual CI retain full validation. Direct or bypassed master pushes do not receive the application matrix automatically; use manual CI when necessary.
+Required PR checks validate changes before merge. The tag-triggered publisher owns release qualification and artifact builds for the exact merged commit, followed by checksums, provenance, immutable publication and public-download verification. Full application/package CI does not also run on master pushes. Weekly and manual CI retain full validation. Native jobs restore the shared master toolchain cache while re-running application checks; trusted cache refreshes and dependency invalidation are described in the [packaging guide](https://github.com/iller7/type-as-you-speak/blob/master/packaging/README.md#shared-toolchain-cache). Direct or bypassed master pushes do not receive the application matrix automatically; use manual CI when necessary.
 
 CodeQL retains its separate PR, master and weekly triggers. Release-please still updates the release PR after master merges, and Pages retains its documentation/publication triggers. These trigger boundaries do not change supported platforms or reduce the full checks required for runtime PRs and releases.
 
@@ -134,3 +135,10 @@ uv run --locked pytest --collect-only -q -m recognition tests/recognition/test_r
 ```
 
 Collection does not download a model or use a microphone. Reports omit node IDs, parameters, paths, transcripts, assertion payloads and raw stdout/stderr. The standalone recognition step retains its accuracy/latency acceptance; the traced probe runs the same cases and thresholds plus its telemetry attempt and 15-second idle window. A skipped, deselected, empty or incomplete probe cannot report success. An ARM64 pause-composite accuracy failure was reproduced with and without tracing under #45; that does not establish the cause of the earlier intermittent x86 CI failure or certify ARM packages.
+
+
+## Model download lifecycle
+
+Ordinary tests use temporary snapshots and synthetic model files to reject incomplete, empty, corrupt-JSON and broken-link caches; public downloads must suppress implicit credentials, while custom repositories preserve configured Hub authentication. Real Qt child-process tests exercise cancellation, timeout, launch failure, window close and metadata-only logging without accessing a microphone or downloading a model. The opt-in recorded-audio suite reuses its pinned model to exercise local-only CPU validation under the same native network check; it adds no extra model download.
+
+Issue #27 records explicit public-model integration checks for partial-cache resume, corrupt-weight rejection and force repair, disk-full handling in a bounded tmpfs, unavailable repositories, and cached CPU/VAD/inference with the Linux process guard plus container networking disabled. These checks do not certify real desktop input/GPU behavior or private-repository account access. Cache presence is distinct from successful model loading and from a cryptographic verification of every local file.

@@ -1,0 +1,156 @@
+"""Exercise cache trust and refresh policy from the workflows used by CI."""
+
+from fnmatch import fnmatchcase
+from pathlib import Path
+import re
+from types import SimpleNamespace
+
+import pytest
+import yaml
+
+
+ROOT = Path(__file__).resolve().parents[2]
+pytestmark = pytest.mark.skipif(
+    (ROOT / "PKG-INFO").is_file() and not (ROOT / ".github/workflows").is_dir(),
+    reason="Source distributions intentionally omit GitHub workflow metadata",
+)
+
+
+def workflow(name):
+    path = ROOT / ".github/workflows" / name
+    assert path.is_file(), f"Missing workflow: {name}"
+    return yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+
+
+def enabled(expression, *, event="pull_request", ref="refs/pull/171/merge", **inputs):
+    """Evaluate the boolean/comparison subset used by our workflow guards."""
+    if expression is None:
+        return True
+    expression = expression.strip().removeprefix("${{").removesuffix("}}").strip()
+    expression = expression.replace("&&", " and ").replace("||", " or ")
+    expression = re.sub(r"!(?!=)", "not ", expression).strip()
+    return eval(
+        expression,
+        {"__builtins__": {}},
+        {
+            "github": SimpleNamespace(event_name=event, ref=ref),
+            "inputs": SimpleNamespace(
+                **{"toolchain_only": False, "refresh_toolchain": False, **inputs}
+            ),
+            "true": True,
+            "false": False,
+            "startsWith": lambda value, prefix: value.startswith(prefix),
+        },
+    )
+
+
+@pytest.mark.parametrize("job", ["deb", "rpm"])
+@pytest.mark.parametrize(
+    "event,ref,can_write",
+    [
+        ("pull_request", "refs/pull/171/merge", False),
+        ("pull_request_target", "refs/heads/master", False),
+        ("workflow_run", "refs/heads/master", False),
+        ("push", "refs/heads/feature", False),
+        ("push", "refs/tags/v0.6.2", False),
+        ("workflow_dispatch", "refs/heads/feature", False),
+        ("push", "refs/heads/master", True),
+        ("schedule", "refs/heads/master", True),
+        ("workflow_dispatch", "refs/heads/master", True),
+    ],
+)
+def test_only_trusted_master_events_can_export_cache(job, event, ref, can_write):
+    steps = workflow("packages.yml")["jobs"][job]["steps"]
+    exporters = [s for s in steps if s.get("with", {}).get("cache-to")]
+    assert exporters
+    assert all(
+        bool(enabled(s.get("if"), event=event, ref=ref)) == can_write for s in exporters
+    )
+
+
+@pytest.mark.parametrize("job", ["deb", "rpm"])
+def test_normal_package_build_restores_cache_without_exporting_results(job):
+    steps = workflow("packages.yml")["jobs"][job]["steps"]
+    builds = [
+        s
+        for s in steps
+        if s.get("with", {}).get("outputs", "").startswith("type=local,")
+    ]
+    assert builds
+    for step in builds:
+        assert enabled(step.get("if"))
+        assert step["with"].get("cache-from", "").startswith("type=gha,")
+        assert not step["with"].get("cache-to")
+        assert not step["with"].get("no-cache")
+
+
+@pytest.mark.parametrize("job", ["deb", "rpm"])
+def test_toolchain_only_mode_skips_predecessor_build_and_package_upload(job):
+    steps = workflow("packages.yml")["jobs"][job]["steps"]
+    skipped = [
+        s
+        for s in steps
+        if s.get("name", "").startswith(
+            ("Prepare a verified predecessor", "Build, audit")
+        )
+        or "actions/upload-artifact@" in s.get("uses", "")
+    ]
+    assert len(skipped) == 3
+    for step in skipped:
+        assert not enabled(
+            step.get("if"),
+            event="workflow_dispatch",
+            ref="refs/heads/master",
+            toolchain_only=True,
+        )
+
+
+def test_toolchain_only_mode_does_not_build_arch():
+    assert not enabled(
+        workflow("packages.yml")["jobs"]["arch"].get("if"), toolchain_only=True
+    )
+
+
+def test_weekly_ci_refreshes_toolchain_but_prs_do_not_force_rebuilds():
+    expression = (
+        workflow("ci.yml")["jobs"]["packages"].get("with", {}).get("refresh_toolchain")
+    )
+    assert expression is not None
+    assert enabled(expression, event="schedule", ref="refs/heads/master")
+    assert not enabled(expression)
+
+
+def test_cache_refresh_builds_only_toolchains_and_covers_all_toolchain_sources():
+    refresh = workflow("toolchain-cache.yml")
+    triggers = refresh["on"]
+    assert set(triggers) == {"push", "workflow_dispatch"}
+    assert triggers["push"]["branches"] == ["master"]
+    job = refresh["jobs"]["refresh"]
+    assert job["with"]["toolchain_only"] == "true"
+    assert job["with"]["refresh_toolchain"] == "true"
+    assert not enabled(
+        job.get("if"), event="workflow_dispatch", ref="refs/heads/feature"
+    )
+    assert enabled(job.get("if"), event="push", ref="refs/heads/master")
+    paths = triggers["push"]["paths"]
+    sources = {
+        ".github/workflows/packages.yml",
+        ".github/workflows/toolchain-cache.yml",
+    }
+    for job_name in ("deb", "rpm"):
+        steps = workflow("packages.yml")["jobs"][job_name]["steps"]
+        toolchain = next(
+            s for s in steps if s.get("with", {}).get("target") == "toolchain"
+        )
+        source = toolchain["with"]["file"]
+        sources.add(source)
+        prefix = (ROOT / source).read_text().split("FROM toolchain AS build")[0]
+        sources.update(re.findall(r"^COPY ([^\s]+) ", prefix, re.MULTILINE))
+        assert (
+            enabled(toolchain["with"].get("no-cache-filters"), refresh_toolchain=True)
+            == "toolchain"
+        )
+        assert not enabled(toolchain["with"].get("no-cache-filters"))
+    assert all(
+        any(fnmatchcase(source, pattern) for pattern in paths) for source in sources
+    )

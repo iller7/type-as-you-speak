@@ -129,55 +129,49 @@ def test_vad_cannot_start_before_runtime_telemetry_is_disabled(monkeypatch):
 
 
 def test_gui_download_child_uses_app_privacy_policy(monkeypatch, tmp_path):
-    from type_as_you_speak import gui
+    from type_as_you_speak import gui, gui_download
 
     private = tmp_path / "private-deps"
     shutil.copytree(Path(gui.__file__).parent, private / "type_as_you_speak")
-    monkeypatch.setattr(gui, "__file__", str(private / "type_as_you_speak/gui.py"))
     monkeypatch.setattr(
         gui.privacy, "__file__", str(private / "type_as_you_speak/privacy.py")
     )
     monkeypatch.delenv("PYTHONPATH", raising=False)
     monkeypatch.setenv("ORT_DISABLE_TELEMETRY", "0")
     monkeypatch.setenv("HF_HUB_DISABLE_TELEMETRY", "0")
-    commands = []
-    worker = SimpleNamespace(
-        _dl_line="Downloading tiny.en…", _log_download=lambda *args: None
-    )
-
-    class Child:
-        stdout = []
-        returncode = 0
-
-        def wait(self, timeout):
-            return self.returncode
-
-    def launch(command, **kwargs):
-        commands.append((command, kwargs["env"]))
-        return Child()
-
-    with monkeypatch.context() as capture:
-        capture.setattr(gui.subprocess, "Popen", launch)
-        gui.SettingsWindow._download_worker(worker, "tiny.en")
-    assert worker._dl_result == (True, "done")
-    assert len(commands) == 1
+    model = tmp_path / "model"
+    model.mkdir()
+    for name in ("config.json", "tokenizer.json"):
+        (model / name).write_text("{}", encoding="utf-8")
+    (model / "model.bin").write_bytes(b"synthetic")
+    (model / "vocabulary.txt").write_text("token", encoding="utf-8")
     (private / "onnxruntime.py").write_text(
         "enabled = True\n"
         "def disable_telemetry_events():\n"
         "    global enabled\n"
         "    enabled = False\n"
     )
-    (private / "faster_whisper.py").write_text(
+    faster = private / "faster_whisper"
+    faster.mkdir()
+    (faster / "__init__.py").write_text(
         "import os, onnxruntime\n"
         "assert os.environ['ORT_DISABLE_TELEMETRY'] == '1'\n"
         "assert os.environ['HF_HUB_DISABLE_TELEMETRY'] == '1'\n"
         "assert os.environ['DO_NOT_TRACK'] == '1'\n"
         "assert os.environ['HF_XET_TELEMETRY_ENABLED'] == '0'\n"
         "assert not onnxruntime.enabled\n"
-        "def WhisperModel(*args, **kwargs): pass\n"
+        "def WhisperModel(path, **kwargs):\n"
+        "    assert kwargs == dict(local_files_only=True, device='cpu', compute_type='int8')\n"
     )
-    command, env = commands[0]
-    # Hide the developer installation; only the private bundle may supply the app.
+    (faster / "utils.py").write_text("_MODELS = {'tiny.en': 'public/tiny'}\n")
+    (private / "huggingface_hub.py").write_text(
+        "from types import SimpleNamespace\n"
+        f"constants = SimpleNamespace(HF_HUB_CACHE={str(tmp_path / 'hub')!r})\n"
+        "def snapshot_download(repo, **kwargs):\n"
+        "    assert kwargs['token'] is False\n"
+        f"    return {str(model)!r}\n"
+    )
+    command, env = gui_download.download_process_command("tiny.en")
     result = subprocess.run(
         [command[0], "-S", *command[1:]],
         env=env,

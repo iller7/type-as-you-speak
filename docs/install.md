@@ -32,7 +32,11 @@ Use the package matching your exact distro/version and x86-64 architecture. All 
 
 For source installs, `ydotool type` must support `--file=-` and `--escape=0`: speech is sent through stdin with literal backslashes. An unsupported or failed client falls back to the clipboard without retrying speech in process arguments. For source installs, verify the client/daemon version and current distro availability. Debian 12 supplies an older ydotool, while Debian 13 may require backports or a reviewed source build. The new Debian/Ubuntu packages include private compatible tools. Source-installer validation is tracked under [#18](https://github.com/iller7/type-as-you-speak/issues/18).
 
-Download your selected Whisper model before the first strict-offline session with `tays download` or the GUI Download button. Models are cached under the configured Hugging Face cache (by default `~/.cache/huggingface`); model size depends on your selection.
+Download your selected Whisper model before the first strict-offline session with `tays download` or the GUI Download button. Both paths validate the model on CPU using local files before reporting success. The Hub owns resumable transfers and its cache, honoring `HF_HUB_CACHE`, `HF_HOME` and `XDG_CACHE_HOME`; model size depends on your selection.
+
+The GUI offers **Cancel download** while a transfer or validation is running; closing settings also stops its child. Normal retries let the Hub resume compatible partial files after cancellation or interruption; force repair can restart the full transfer. Downloads time out after one hour, and failures leave dictation offline. A **cached locally** label checks the selected snapshot’s required files and JSON, not every byte of the weights; actual model loading still validates before microphone capture. Cached models remain available for **Download / verify**.
+
+If files are incomplete or you suspect cache corruption, use **Repair download** or `tays download tiny.en --force` (replace `tiny.en` with your model). Repair deliberately downloads fresh Hub files and can transfer the full model again. Local model directories are validated without network access and are never overwritten by repair; replace invalid local files from a trusted source. Free cache disk space and retry after a disk-full error. No cache files are automatically pruned. A snapshot’s commit directory identifies its upstream revision; review the upstream model card and its separate weight licence, as described in [licensing scope](licensing.md).
 
 ## Install
 
