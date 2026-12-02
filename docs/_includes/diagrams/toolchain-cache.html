@@ -1,0 +1,9 @@
+<figure class="flow-diagram" aria-labelledby="toolchain-cache-caption">
+  <figcaption id="toolchain-cache-caption">Shared toolchains: trusted master writes, PRs and releases read</figcaption>
+  <ol class="flow-steps" role="list">
+    <li><strong>Trusted master refresh</strong><span>Relevant merged toolchain inputs, weekly CI or manual refresh rebuild the six DEB/RPM toolchains.</span></li>
+    <li><strong>Shared cache</strong><span>Export only system/build-tool layers with mode=min; application environments and pass results stay outside.</span></li>
+    <li><strong>PR or release build</strong><span>Restore matching master layers; build current source and run fresh tests, audits and install/upgrade checks. No Docker cache export.</span></li>
+  </ol>
+  <p class="flow-note">A missing cache rebuilds the required tools. Toolchain-only refresh does not qualify the application; Arch remains outside this cache.</p>
+</figure>

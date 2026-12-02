@@ -1,12 +1,14 @@
 ---
 title: "Testing and platforms"
 parent: Developing
-nav_order: 7
+nav_order: 3
 ---
 
 # Testing and platform targets
 
 The product target is Linux across distributions and desktops, plus Windows and macOS. Current working desktop integration is Linux-specific; Windows/macOS desktop ports remain tracked in [#23](https://github.com/iller7/type-as-you-speak/issues/23) and [#24](https://github.com/iller7/type-as-you-speak/issues/24). A portable-code CI pass does not mean desktop dictation or installers work on that operating system.
+
+{% include page-outline.md %}
 
 ## Automated layers
 
@@ -42,10 +44,11 @@ macOS and Windows ports and runners remain paused until native deliverables are 
 
 | Change or event                                                                   | Validation                                                                                                                                        |
 | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pull request containing only recognized static documentation                      | Site build/link checks, quality/security lint, CI policy regressions and wheel/source metadata checks; no platform matrix, recognition downloads or native package builds |
+| Pull request containing only recognized static documentation                      | Quality/security lint, CI policy regressions and wheel/source metadata checks; site build/link checks when site inputs change; no platform matrix, recognition downloads or native package builds |
 | Other pull requests, including runtime, dependency, packaging or workflow changes | Full quality, platform/recognition and native-package validation                                                                                  |
-| Manual/scheduled CI and release tag workflows | Full validation |
-| Master pushes | No duplicate application/package CI; CodeQL, release-please and relevant Pages publication retain their separate triggers |
+| Manual/scheduled CI | Full application/package validation and documentation build |
+| Release tag publisher | Full application/package qualification and release verification; Pages has a separate publication trigger |
+| Master pushes | No duplicate application/package CI; relevant toolchain changes refresh shared caches without application qualification; CodeQL, release-please and Pages retain separate triggers |
 
 The [selection policy](https://github.com/iller7/type-as-you-speak/blob/master/scripts/ci-policy.py) checks the actual PR merge against the event's base/head commits and considers both sides of a rename. Unknown paths, executable files, symlinks or ambiguous metadata select full validation. Failed selection, failed/cancelled jobs and unexpected skips cannot satisfy the required `passed` gate. Release checks default to full validation when called without selection inputs.
 
@@ -77,7 +80,7 @@ Tests exercise the real configuration and session code. Decoder, audio-source, c
 
 ## Current gaps
 
-Automated coverage is not a full platform certification. GUI interaction/save/download behaviour, real subprocess/audio capture, concurrent lifecycle races, model cache failures, broader recording/accuracy coverage, platform adapters and real desktop/GPU acceptance remain in [#4](https://github.com/iller7/type-as-you-speak/issues/4) and the linked issues. Keep these open until their acceptance criteria are met; do not close a cross-platform issue because one hosted runner passes.
+Automated coverage is not a full platform certification. [#4](https://github.com/iller7/type-as-you-speak/issues/4) records the completed automated-suite work, including GUI/save/download, model-cache and lifecycle regressions. Real compositor/input/microphone acceptance remains in [#7](https://github.com/iller7/type-as-you-speak/issues/7), hardware inference in [#8](https://github.com/iller7/type-as-you-speak/issues/8), source installation/migration in [#18](https://github.com/iller7/type-as-you-speak/issues/18), and platform ports in [#106](https://github.com/iller7/type-as-you-speak/issues/106). Keep each gap open until its own acceptance criteria are met; one hosted runner does not certify a desktop platform.
 
 ## Real CPU recognition baseline
 
@@ -111,7 +114,7 @@ The test requests float16 inference and checks the loaded CTranslate2 model's ac
 
 For NVIDIA, check the [faster-whisper GPU prerequisites](https://github.com/SYSTRAN/faster-whisper#gpu) and the [pinned CTranslate2 4.9.1 hardware guidance](https://github.com/OpenNMT/CTranslate2/blob/v4.9.1/docs/hardware_support.md). A detected graphics card or a successful `nvidia-smi` command alone does not prove inference works. No GPU drivers, alternate wheels or system libraries are installed by the recognition command.
 
-AMD acceleration remains experimental and unverified for this app. It requires a separate ROCm-enabled CTranslate2 build; the normal PyPI CUDA/CPU wheel does not establish AMD support. Upstream exposes both NVIDIA CUDA and AMD HIP through `device="cuda"`, so the reported device string cannot identify the GPU vendor. Validate the origin/version of any alternate build separately, and record the actual hardware alongside results; do not treat an ordinary locked-environment CPU pass as ROCm evidence. See [upstream backend support](https://github.com/OpenNMT/CTranslate2/blob/v4.9.1/docs/hardware_support.md). Apple GPU acceleration is outside this app's current device selection; Apple Silicon CI is a CPU baseline.
+AMD acceleration remains experimental and unverified for this app. It requires a separate ROCm-enabled CTranslate2 build; the normal PyPI CUDA/CPU wheel does not establish AMD support. Upstream exposes both NVIDIA CUDA and AMD HIP through `device="cuda"`, so the reported device string cannot identify the GPU vendor. Validate the origin/version of any alternate build separately, and record the actual hardware alongside results; do not treat an ordinary locked-environment CPU pass as ROCm evidence. See [upstream backend support](https://github.com/OpenNMT/CTranslate2/blob/v4.9.1/docs/hardware_support.md). Apple GPU acceleration is outside this app's current device selection; current hosted CI runs Ubuntu x86-64, not Apple Silicon.
 
 The JSON output records the actual backend/precision, OS family, architecture, Python and inference-library versions, pinned model revision, WER/CER and elapsed inference time. It contains no hostname, GPU serial number, personal audio or dictated transcript. For [#8](https://github.com/iller7/type-as-you-speak/issues/8), attach these public-fixture metrics with the tested commit, distro/version, GPU model, driver/runtime versions, backend package origin and installation channel. Record failures too. NVIDIA, AMD and packaged GPU results remain pending until run on their respective hardware; no hardware validation is inferred from unit tests.
 
@@ -121,7 +124,7 @@ This recognition harness controls capture/input/notification boundaries and bloc
 
 The Fedora matrix retains Fedora 44 and adds Fedora 45. Fedora 45 uses its system Python 3.15 and `python3-onnxruntime` RPM rather than a nonexistent cp315 PyPI wheel. The ONNX Runtime API floor is 1.26; ordinary wheel bundles remain locked to 1.32. A Fedora build records its native ONNX provider NEVRA, validates the combined environment, and audits the actual provider plus its installed Python dependency closure. It rejects a bundled ONNX copy shadowing the declared native provider.
 
-Both RPM lanes build and install into a clean runtime image, launch Qt offscreen, and run the three known-audio cases against code copied from the installed RPM, with an assertion that the app is imported from that installed path. Model download and inference remain separate. This verifies packaged CPU inference rather than a microphone, compositor or GPU. Fedora 45 therefore adds Python 3.15 evidence without claiming that PyPI-only Python 3.15 installs on other platforms work.
+Both RPM lanes build and install into a clean runtime image, launch Qt offscreen, and run the recognition suite against code copied from the installed RPM, with an assertion that the app is imported from that installed path. Model download and inference remain separate. This verifies packaged CPU inference rather than a microphone, compositor or GPU. Fedora 45 therefore adds Python 3.15 evidence without claiming that PyPI-only Python 3.15 installs on other platforms work.
 
 The CI lane using the default image checks its expected Fedora version, so a future Dependabot major-image change cannot silently test or label a different distro. Fedora 44 is retained explicitly. Native OS libraries are serviced by Fedora; the Python advisory scan is not a complete OS vulnerability scan.
 

@@ -6,6 +6,8 @@ theme: just-the-docs
 repository: iller7/type-as-you-speak
 lang: en
 markdown: kramdown
+kramdown:
+  toc_levels: "2..3"
 color_scheme: light
 # The just-the-docs theme's own SCSS still uses Sass @import, global builtins
 # and darken()/lighten() — all deprecated, scheduled for removal in Dart Sass

@@ -1,10 +1,43 @@
 ---
 title: "Architecture"
 parent: Developing
-nav_order: 8
+nav_order: 2
 ---
 
 # How it works
+
+The current implementation uses Python, faster-whisper/CTranslate2, Silero VAD and a PySide6 settings window. The decisions in [#21](https://github.com/iller7/type-as-you-speak/issues/21) and [#22](https://github.com/iller7/type-as-you-speak/issues/22) retain that stack; no Rust rewrite, Electron shell or Tauri port is currently planned. Desktop integration is Linux-specific. Keep capture, input, permissions and platform paths explicit when implementing the ports tracked in [#106](https://github.com/iller7/type-as-you-speak/issues/106).
+
+{% include page-outline.md %}
+
+## Python entry points and processes
+
+The installable package is `src/type_as_you_speak`, using the `src` layout declared in `pyproject.toml`. The installed `tays` command calls `cli.main`; `python -m type_as_you_speak` reaches the same parser through `__main__.py`. Run through the editable environment (`uv run tays …`) so imports resolve to this checkout. Files in `scripts/` support development, installation and releases; they are not a second application package.
+
+{% include diagrams/source-boundaries.html %}
+
+`cli.py` parses commands and dispatches to the owner modules below. `lifecycle.cmd_start` fixes the offline policy, prepares the environment, acquires the session lock and applies audio ducking before importing `engine`. `engine.main` installs signal handling and passes an audio reader to `session.run_session`. In strict offline mode it prepares the models before opening the reader; with strict mode disabled, the session loads them after the reader opens. The session coordinates capture, recognition, stable words and output; it does not own the settings window.
+
+`tays toggle` launches a detached `python -m type_as_you_speak start` process when idle, or requests a stop when a session already exists. `tays gui` owns the Qt event loop in a separate process from dictation. Its controls use CLI commands and status JSON, rather than calling the live engine across threads. Model downloads use a Qt-owned `QProcess` with explicit cancellation and completion states; they remain outside the restricted dictation process. The Plasma applet uses the same command/status boundary.
+
+## Reading and changing the source
+
+Start at the command in `cli.build_parser`, follow its handler, then read the focused module and its tests. `cli.py` and `engine.py` deliberately re-export older names for compatibility with existing callers and tests; finding a name there does not make the facade its implementation owner.
+
+| If the change affects… | Start with… | Verify with… |
+| --- | --- | --- |
+| A setting, default or override | `config.py`, `config/default.toml`, then its consumer | `tests/core/test_config.py`; GUI save/data tests when exposed in settings |
+| Speech onset, latency or when words become final | `audio.py`, `session.py`, `text.py` | Core audio/session/readiness tests, then explicit recognition qualification |
+| Device selection or model availability | `models.py`, `model_cache.py`, `runtime.py` | Core model/cache tests; real hardware for GPU behaviour |
+| Start/stop, status or cleanup | `lifecycle.py`, `status.py`, `system.py` | Platform single-instance, daemon and log-retention tests |
+| Settings interactions or downloads | `gui.py`, `gui_settings.py`, `gui_data.py`, `gui_system.py`, `gui_download.py` | `tests/gui/`; real desktop QA for focus and accessibility |
+| Input helpers or privacy | `typing.py`, `system.py`, `privacy.py`, `offline.py` | Core input and privacy tests; Linux integration for enforcement/input |
+
+Keep pure configuration/text transformations independent of Qt and device access. Put desktop subprocess, permission and environment handling behind the existing system/input boundaries. Inference imports and microphone capture must remain after offline enforcement; moving imports can change that guarantee even if the public command is unchanged. See [Testing and platforms](testing.md) for selecting checks and recording hardware limits.
+
+## Dictation pipeline
+
+{% include diagrams/architecture.html %}
 
 1. **Capture** — the mic is read as ~0.3 s chunks (16 kHz mono) while a drainer thread keeps filling a buffer, so no early speech is lost.
 2. **Listen** — each chunk is scored by Silero VAD (speech vs silence).
@@ -14,3 +47,42 @@ nav_order: 8
 6. **Type** — keystrokes go to the focused window via ydotool (clipboard fallback if that fails). Background output is ducked while the session is active; setting duck_volume_pct to zero uses muting.
 
 Recognition uses a compatible GPU when available or the CPU. Measure latency and contention on the target hardware; container checks do not establish real-time performance.
+
+## Find the responsible module
+
+Application code lives under [`src/type_as_you_speak/`](https://github.com/iller7/type-as-you-speak/tree/master/src/type_as_you_speak). `cli.py` and `engine.py` retain compatibility re-exports, but their focused modules own most behaviour:
+
+| Boundary | Modules | Important contract |
+| --- | --- | --- |
+| Commands and process lifecycle | `cli.py`, `lifecycle.py`, `system.py`, `status.py`, `keybind.py` | One session/settings instance, stable status JSON, safe child environment, bounded logs and audio restoration |
+| Capture | `audio.py` | Continuous draining and bounded pre-roll preserve speech onset; EOF preserves the final short chunk |
+| Recognition and commit decisions | `session.py`, `models.py`, `text.py`, `runtime.py` | VAD/model loading, pending audio, word stability and append-only commits; actual resolved device/state is observable |
+| Desktop output | `typing.py` and Linux helpers in `system.py` | Send dictated text over stdin, retain clipboard fallback and restore the previous audio state on exit/failure |
+| Configuration | `config.py`, `config/default.toml` | Environment overrides user TOML, then defaults; runtime settings load for the session |
+| Model setup/cache | `setup.py`, `model_cache.py`, `gui_download.py` | Explicit downloads/repair and local validation; cancellable Qt-owned download children |
+| Settings UI | `gui.py`, `gui_settings.py`, `gui_data.py`, `gui_system.py` | Keep blocking work off the Qt event loop; use the CLI/state contracts and testable pure settings helpers |
+| Privacy | `privacy.py`, `offline.py`, `engine.py` | Telemetry opt-outs before inference imports; Linux process network guard before model/helper execution |
+
+The engine's normal commit path requires a word to survive re-decoding as well as meet the configured lag. Forced final/max-pending flushes have separate progress rules. Inspect `session.py` and its tests before changing streaming timing; the pipeline summary alone does not describe every commit gate. [#120](https://github.com/iller7/type-as-you-speak/issues/120) records the churn regression and [#124](https://github.com/iller7/type-as-you-speak/issues/124) the onset-preservation fixes.
+
+## Lifecycle and privacy boundaries
+
+`tays start` holds a session lock and runs the engine in the foreground. `toggle` starts a detached session or stops the existing one. Status JSON lets the settings UI and Plasma applet report preparation, readiness and the actual active device. Treat locking and cleanup as lifecycle contracts: tests cover stale state, repeated starts and shutdown/start handover ([#115](https://github.com/iller7/type-as-you-speak/issues/115), [#136](https://github.com/iller7/type-as-you-speak/issues/136)).
+
+Strict offline dictation applies an irreversible process-local Linux network restriction before inference and helpers. Model downloads run separately and remain explicit. Telemetry stays disabled even when strict mode is off. Keep speech out of command arguments and diagnostics; [#135](https://github.com/iller7/type-as-you-speak/issues/135) records the stdin input-helper change. The [privacy guide](privacy.md) owns the security model and its limits.
+
+## Repository layout
+
+| Directory | Contents |
+| --- | --- |
+| `src/` | Python package and `tays` CLI entry point |
+| `tests/` | Core, GUI, platform, privacy, recognition, installation, release, CI-policy and site regressions |
+| `config/` | Shipped defaults and example hotwords; not private user configuration |
+| `data/` | Runtime icons, desktop entry and AppStream identity shared with packaging |
+| `applet/` | Separately installed first-party KDE Plasma QML integration using status JSON |
+| `packaging/` | DEB/RPM/Arch/Flatpak definitions, container qualification and private input-helper build |
+| `scripts/` | Installation, dependency audit, recognition, release verification and documentation tooling |
+| `.github/` | CI/release/Pages workflows, dependency updates, labels and contribution templates |
+| `docs/` | User and developer site sources; generated output stays ignored |
+
+[#20](https://github.com/iller7/type-as-you-speak/issues/20) keeps these responsibility boundaries. Move or split code when a concrete ownership problem requires it; a new wrapper directory or framework is not needed to navigate the existing application. Start with [contributor setup](contributor-setup.md), then choose checks from [Testing and platforms](testing.md).

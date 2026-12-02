@@ -5,7 +5,13 @@ nav_order: 3
 
 # Configuration
 
-Copy the sample and edit — every key is optional:
+Choose model, device and privacy preferences in the settings window or configuration file. Changes apply to the next session.
+
+{% include page-outline.md %}
+
+## Edit settings
+
+Every key is optional. Use the settings window or download the sample from the [generated reference](reference.md#configuration-defaults). If you are working from a source checkout, copy its sample:
 
 ```bash
 mkdir -p ~/.config/type-as-you-speak
@@ -20,7 +26,9 @@ Actual settings window with the default configuration, rendered on a Linux offsc
 
 The [generated reference](reference.md#configuration-defaults) lists every option and its shipped default. Download the complete sample there instead of maintaining a second copy of the defaults in this guide.
 
-Per-run overrides without editing the file:
+## Per-run overrides
+
+Override settings without editing the file:
 
 ```bash
 DICTATE_DEVICE=cpu DICTATE_MODEL=small.en tays start

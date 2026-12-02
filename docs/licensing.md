@@ -7,6 +7,8 @@ nav_order: 10
 
 The current public first-party source is **AGPL-3.0-only**, meaning GNU Affero General Public License version 3. The version is fixed explicitly; a commercial exception or future licence change requires a separate decision. [LICENSE](https://github.com/iller7/type-as-you-speak/blob/master/LICENSE) contains the unmodified official terms.
 
+{% include page-outline.md %}
+
 AGPL permits commercial activity. It requires corresponding source and the applicable notices when conveying covered software, and a source offer to users interacting remotely with a modified version over a network where section 13 applies. It permits competing compliant forks and private local modifications; it does not grant exclusivity to the maintainer. See the [GNU explanation](https://www.gnu.org/licenses/why-affero-gpl.html).
 
 For different permissions, see [commercial licensing enquiries](https://github.com/iller7/type-as-you-speak/blob/master/COMMERCIAL.md). An alternative agreement can cover only rights the copyright holder controls. No commercial contract, contributor rights grant, paid edition or cloud service is created by publishing that page.

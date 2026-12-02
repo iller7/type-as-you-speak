@@ -1,0 +1,17 @@
+<figure class="flow-diagram" aria-labelledby="architecture-flow-caption">
+  <figcaption id="architecture-flow-caption">A dictation session: explicit setup downloads the model before the offline processing path.</figcaption>
+  <div class="flow-boundary">
+    <strong>Setup · network access is explicit</strong>
+    <p>CLI or settings UI → model download / validation → local model cache</p>
+  </div>
+  <div class="flow-boundary">
+    <strong>Strict offline dictation · Linux process network guard active</strong>
+    <ol class="flow-steps" role="list">
+      <li><strong>Capture</strong><span>Microphone → ffmpeg → audio drainer and pre-roll</span></li>
+      <li><strong>Recognise</strong><span>Silero VAD + locally loaded faster-whisper model</span></li>
+      <li><strong>Stabilise</strong><span>Pending audio → re-decode → word commit gates</span></li>
+      <li><strong>Output</strong><span>ydotool stdin → focused app; clipboard fallback</span></li>
+    </ol>
+  </div>
+  <p class="flow-note">Lifecycle and configuration surround the session. Status JSON reports readiness and the resolved device to the UI and Plasma applet.</p>
+</figure>

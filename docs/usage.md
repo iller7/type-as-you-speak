@@ -7,6 +7,10 @@ nav_order: 2
 
 Download your selected model first with `tays download`, `tays setup --download-model`, or the GUI Download button. Strict offline dictation is on by default; see [privacy controls](privacy.md).
 
+{% include page-outline.md %}
+
+## Commands
+
 ```bash
 tays start     # run a live session in the foreground (ducks output; Ctrl-C stops)
 tays stop      # stop the running session (commits pending text, restores volume)
@@ -30,12 +34,13 @@ Easiest: `tays keybind` prints the exact steps for your desktop (auto-detects KD
 
 ## Settings window
 
-For a source install using the default install.sh location, run this from the repository to install the optional GUI and open settings. If TAYS_HOME overrides the install location, use that environment instead:
+Open the settings window:
 
-```bash
-"$HOME/.local/share/type-as-you-speak/venv/bin/python" -m pip install -e ".[gui]"
+```sh
 tays gui
 ```
+
+Published packages and the default source installer include the settings UI. For a pipx/pip installation, include the GUI extra as shown in [Install from source](install-source.md#alternative-pipx-or-pip).
 
 It shows a live start/stop panel (driven by `tays status --json`, naming the exact runtime device — e.g. "small.en on NVIDIA GeForce RTX 5090 (CUDA)"; while a session is running on one device but the config selects another, it says "(configured: … — applies to the next session)" so the two never look out of sync) and every config option, on three tabs:
 
@@ -46,7 +51,7 @@ It shows a live start/stop panel (driven by `tays status --json`, naming the exa
 Details:
 
 - **Language** is first (a dropdown with flags and native names — 🇬🇧 English, 🇫🇷 Français, … — editable for the long tail): it decides what the model slider means.
-- **Model size** is a **notched slider**, smallest → largest (tiny → base → small → medium → large-v3-turbo → large-v3). With English (or Auto-detect) the notches mean the English-only `.en` models (fastest and most accurate for English); with any other language they automatically mean the multilingual model of the same size. The line under the slider shows the current model as _downloaded_ / _not downloaded_, and the **Download** button fetches the model at the current notch (it would be fetched at session start anyway — this just makes it visible and safe). A model set directly in the config that isn't on the slider is shown as-is, with a note.
+- **Model size** is a **notched slider**, smallest → largest (tiny → base → small → medium → large-v3-turbo → large-v3). With English (or Auto-detect) the notches mean the English-only `.en` models (fastest and most accurate for English); with any other language they automatically mean the multilingual model of the same size. The line under the slider shows the current model as _downloaded_ / _not downloaded_, and the **Download** button fetches the model at the current notch (download before starting dictation; strict offline sessions cannot fetch missing models). A model set directly in the config that isn't on the slider is shown as-is, with a note.
 - **Device** is a radio choice (Auto / GPU-CUDA / GPU-ROCm(AMD) / CPU) — each vendor option is enabled only when the _installed CTranslate2 build_ can actually use that GPU (hardware presence alone isn't enough: an AMD iGPU with the CUDA build stays greyed out, with the reason in the tooltip). AMD ROCm needs CTranslate2's ROCm wheel (the standard pip install is CUDA/CPU only).
 - **Background audio** — "Reduce background volume to (% — 0 = mute)" (that quiet-down is the so-called _ducking_) plus the fade time.
 - **Hover any field** and the window's status bar explains what it does in plain English (plus a native tooltip).

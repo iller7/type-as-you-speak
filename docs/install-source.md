@@ -1,0 +1,78 @@
+---
+title: "Install from source"
+parent: Installation
+nav_order: 3
+---
+
+# Install from source
+
+Use this route if you want a source installation and can manage its system prerequisites. For a published distro package, return to [Installation](install.md). These instructions follow the current checkout; installed release behaviour can differ.
+
+{% include page-outline.md %}
+
+## Requirements
+
+| What                                                 | Why                                             | Install                                          |
+| ---------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------ |
+| **Wayland or X11** (KDE, GNOME, Niri, Hyprland, …)   | keystrokes are injected into the focused window | your compositor / window manager — either works  |
+| **NVIDIA GPU** _(optional, recommended)_             | fast, low-CPU transcription                     | your driver — otherwise it runs on CPU (slower)  |
+| **Python**                                 | the engine                                      | An existing Python 3.11–3.14 interpreter                                        |
+| **ffmpeg**                                           | mic capture                                     | `apt install ffmpeg` / `dnf install ffmpeg-free`      |
+| **PulseAudio/PipeWire** (`pactl`)                    | mute output while the mic is live               | usually present with any DE                      |
+| **Compatible ydotool** + its daemon                  | type into the focused window                    | `apt install ydotool` / `dnf install ydotool`    |
+| **Clipboard** (`wl-copy` on Wayland, `xclip` on X11) | clipboard fallback if typing fails              | `apt install wl-clipboard` / `apt install xclip` |
+| **libnotify** (`notify-send`)                        | desktop notifications                           | usually present                                  |
+
+For source installs, `ydotool type` must support `--file=-` and `--escape=0`: speech is sent through stdin with literal backslashes. An unsupported or failed client falls back to the clipboard without retrying speech in process arguments. For source installs, verify the client/daemon version and current distro availability. Debian 12 supplies an older ydotool, while Debian 13 may require backports or a reviewed source build. The new Debian/Ubuntu packages include private compatible tools. Source-installer validation is tracked under [#18](https://github.com/iller7/type-as-you-speak/issues/18).
+
+## Install with the source installer
+
+```bash
+git clone https://github.com/iller7/type-as-you-speak.git
+cd type-as-you-speak
+./install.sh
+```
+
+Install [uv 0.13.9](https://docs.astral.sh/uv/getting-started/installation/) first (for example, `pipx install uv==0.13.9`). The installer uses your existing Python 3.11–3.14 and never replaces system Python or downloads another interpreter. It reports OS prerequisites without sudo. Stop dictation before installing or updating.
+
+Normal installation uses `uv.lock` and installs a snapshot of the application with its GUI into a new private environment. Build, dependency consistency and CLI checks must pass before the active environment changes. Editing or pulling the checkout then leaves the installed snapshot unchanged. Contributors who want editable code should use `make setup`; see [CONTRIBUTING.md](https://github.com/iller7/type-as-you-speak/blob/master/CONTRIBUTING.md).
+
+The default profile detects an NVIDIA driver and selects the locked CUDA 12/cuDNN 9 runtime libraries on Linux x86-64; other machines use CPU dependencies. Choose `./install.sh --cpu` to skip these large downloads or `./install.sh --cuda` to request them explicitly. The launcher supplies their library paths before starting Python, as [faster-whisper requires](https://github.com/SYSTRAN/faster-whisper#gpu). Compatible drivers and actual GPU inference still need verification in [#8](https://github.com/iller7/type-as-you-speak/issues/8); installing runtime wheels is not hardware certification. No models are downloaded automatically.
+
+Use `--no-daemon` to leave daemon setup to you and `--applet` to install the optional KDE widget. Configuration already present is preserved; new sample configuration is private. The [published package routes](install.md#published-packages) have their own verified build and lifecycle paths. Fedora 45 source installation with Python 3.15 remains outside this profile; use its native RPM.
+
+## Alternative: pipx or pip
+
+```bash
+pipx install "type-as-you-speak[gui] @ git+https://github.com/iller7/type-as-you-speak.git"
+# or, into your own venv:
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install "type-as-you-speak[gui] @ git+https://github.com/iller7/type-as-you-speak.git"
+```
+
+These examples include the settings UI extra. The venv route requires activating that environment in each new terminal to use `tays`. You still need the OS prerequisites above (especially **ydotool + its daemon**) — `pip` can't set those up, and source setup/upgrade verification remains in [#18](https://github.com/iller7/type-as-you-speak/issues/18).
+
+## First run
+
+Continue with [First run and models](install-first-run.md) for setup, input permissions and the explicit model download.
+
+## Update and rollback
+
+For a normal source installation, stop dictation and update the checkout and installed snapshot together:
+
+```bash
+cd type-as-you-speak
+git pull
+./install.sh --cpu  # or retain your original auto/CUDA profile
+```
+
+A dependency download, lock mismatch, build or CLI validation failure leaves the active environment in place. Once a successful update has retained a predecessor, `./install.sh --rollback` restores it without uv or network access. Stop dictation first. Configuration and model caches are not versioned or rolled back; review migration guidance before running an older app. A retained legacy editable environment still depends on its original checkout, so it cannot restore historical source code.
+
+Installation environments live under `${TAYS_HOME:-~/.local/share/type-as-you-speak}/environments`; `venv` and `previous-venv` identify the active and rollback environments. Older generations are retained rather than deleting files that a running process may still use. Stop all app processes before removing older generations, and keep both linked targets. Automatic retirement, wider source-platform/CUDA acceptance and desktop integration remain tracked in [#18](https://github.com/iller7/type-as-you-speak/issues/18).
+
+For contributors, `make setup` creates the editable development environment. After pulling changes, run it again to synchronise the lock; `git pull` alone does not update dependencies.
+
+## Building distro packages
+
+Use the container targets in the [packaging guide](https://github.com/iller7/type-as-you-speak/blob/master/packaging/README.md) to build the current checkout for a matching distribution. These provide the build tools and avoid mixing Python ABIs. Publishing to a package-manager channel is separate from building its recipe.

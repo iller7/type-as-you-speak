@@ -40,6 +40,7 @@ _build/
 # Generated documentation and Ruby build state
 docs/_site/
 docs/.jekyll-cache/
+docs/.jekyll-metadata
 docs/.sass-cache/
 docs/.bundle/
 docs/vendor/

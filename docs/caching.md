@@ -1,0 +1,71 @@
+---
+title: Caching
+parent: Developing
+nav_order: 7
+---
+
+# CI caching
+
+Cache downloaded inputs and package toolchains while keeping source builds, tests and installed-package qualification fresh. [`packages.yml`](https://github.com/iller7/type-as-you-speak/blob/master/.github/workflows/packages.yml) and the container stages define the native cache boundary. [#178](https://github.com/iller7/type-as-you-speak/issues/178) records the move from full intermediate layers to toolchains, followed by shared master writers in [PR #171](https://github.com/iller7/type-as-you-speak/pull/171).
+
+{% include page-outline.md %}
+
+## Separate caches and artifacts
+
+| Mechanism | Reused data | Scope and lifetime |
+| --- | --- | --- |
+| `setup-uv` with `enable-cache: true` | uv dependency/build inputs for shared quality/test jobs | Managed by the pinned setup action; `uv sync --locked` still selects the environment |
+| `ruby/setup-ruby` with `bundler-cache: true` | Locked documentation gem installation | `docs/` working directory and its Gemfile/lockfile |
+| Docker `type=gha` | Dedicated DEB/RPM system/toolchain stage | `tays-toolchain-v1-<distro>` per profile, subject to GitHub branch access and eviction |
+| APT BuildKit cache mounts | Downloaded archives and package lists | Separate image/architecture-keyed, locked mounts on the builder; not installed-package databases |
+| Actions artifacts | Qualified binaries/SBOMs or deployable site output | Explicit uploads and retention rules, separate from cache storage |
+
+The Python release-assembly job disables the uv cache. Native uv environments, model files, source trees, audit/test outputs, installed qualification systems and package outputs are not exported to the remote toolchain cache. Arch has no `type=gha` export in the current workflow. No inference model or user speech belongs in these caches.
+
+## Native toolchain boundary
+
+The six DEB/RPM profiles share trusted master toolchains under `tays-toolchain-v1-<distro>`. The `toolchain` target contains system packages and build tools, including a small `/tools` environment for uv. Application environments, source, tests, audits, model files, installed qualification systems and package outputs remain beyond that target. Docker exports only the toolchain with `mode=min` and a three-minute timeout; build-record artifact uploads remain disabled.
+
+{% include diagrams/toolchain-cache.html %}
+
+| Event | Cache behaviour | Qualification |
+| --- | --- | --- |
+| Pull request | Restore matching master layers; no Docker cache export | Build current source and run selected package tests, audits and install/upgrade checks |
+| Release tag | Restore matching master layers; no Docker cache export | Qualify the exact release source and produce package assets |
+| Relevant master push | `toolchain-cache.yml` forces all six toolchains to rebuild and exports them | Toolchain-only: no predecessor download, application build/tests, Arch or package upload |
+| Weekly full CI on master | Force fresh toolchains and export them before application builds | Full current application/package qualification, including Arch |
+| Manual cache refresh on master | Same forced toolchain-only rebuild as the master-push workflow | No application qualification; dispatch full CI separately if needed |
+| Manual full CI on master | Restore/build and export toolchains; does not force a rebuild merely because it is manual | Full application/package qualification |
+
+Only `push`, `schedule` and `workflow_dispatch` events on `refs/heads/master` can export. PRs and tags are readers. A scope name does not bypass GitHub's branch access rules; keeping the writer on master lets sibling PRs restore the default-branch cache instead of creating isolated PR exports. Docker's maintained build action supplies cache-service authentication, with no separate runtime-token exposure.
+
+## Refresh and invalidation
+
+[`toolchain-cache.yml`](https://github.com/iller7/type-as-you-speak/blob/master/.github/workflows/toolchain-cache.yml) runs after master changes to itself, `packages.yml`, either DEB/RPM Dockerfile or the Fedora RPM spec. These cover the current toolchain definitions, pinned base images, distro arguments and RPM build requirements. Its `toolchain_only: true` skips application work, while `refresh_toolchain: true` sets `no-cache-filters: toolchain` to refresh signed system dependencies. The Monday full CI run also forces that refresh. Keep the trigger paths aligned with any new toolchain `COPY` inputs; policy tests check the current boundary.
+
+Changing the source or `uv.lock` rebuilds/resolves the application against its current inputs without requiring a toolchain refresh. A cache miss, changed layer input or eviction rebuilds the needed tools. Source copying occurs after `FROM toolchain AS build`, so fresh hosted builders cannot restore old application test/audit/install results from the remote cache. A cache refresh passing is evidence for toolchain preparation, not application qualification or a release.
+
+For a manual rebuild, select `toolchain-cache.yml` on master:
+
+```sh
+gh workflow run toolchain-cache.yml --ref master --repo iller7/type-as-you-speak
+```
+
+## Verified behaviour
+
+[PR #171's final CI](https://github.com/iller7/type-as-you-speak/actions/runs/46881940426) restored master toolchains across all six profiles, ran fresh qualification and exported no Docker caches. The [post-merge master refresh](https://github.com/iller7/type-as-you-speak/actions/runs/46884657954) then passed all six writer lanes; predecessor downloads, application qualification, Arch and package uploads were skipped as intended. These runs establish the reader/writer paths for the tested commits, not a performance guarantee or desktop/GPU certification. [#178](https://github.com/iller7/type-as-you-speak/issues/178) retains the detailed cold/warm and storage evidence. The small index sizes returned by `gh cache list` are not a measurement of all retained BuildKit layer bytes.
+
+## APT mounts are a different cache
+
+The DEB Dockerfile uses `sharing=locked` mounts for `/var/cache/apt/archives` and `/var/lib/apt/lists`, keyed by pinned image and architecture. It retains fresh metadata checks and separate clean installed-package state. Local candidate package bytes are not replaced by a same-version archive from the download cache. [#160](https://github.com/iller7/type-as-you-speak/issues/160) records the reuse, unavailable-repository and stale-candidate regression probes.
+
+These mutable mounts live on the BuildKit builder. A fresh hosted builder does not automatically receive their contents from a `type=gha` layer export. The external layer cache and APT download mounts can therefore show different hit behaviour; see [Docker's GHA backend documentation](https://docs.docker.com/build/cache/backends/gha/).
+
+## Diagnose a slow or missing cache
+
+- Compare consecutive reader builds for the same commit/profile. Check that restored toolchain steps report actual hits without later `blob ... not found` errors, and that application tests/audits/lifecycle checks still execute. Forced refresh runs deliberately rebuild toolchains; toolchain-only refresh deliberately skips application qualification.
+- Check the workflow ref as well as the visible `scope`. GitHub restricts cache access by branch; a PR merge-ref cache is available to reruns of that PR, not automatically to master or sibling PRs. A scope name does not override [GitHub's access restrictions](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache).
+- Read the cache restore/export logs and inventory with `gh cache list --repo iller7/type-as-you-speak`. Missing or evicted blobs cannot be recovered by adding more scope hashes. A new toolchain scope deliberately starts cold.
+- Keep cache failures visible. Do not skip fresh tests, reuse old pass markers, suppress download/audit failures, or broaden token permissions merely to make a cache hit.
+
+The pinned Buildx action still has a tracked runtime-upgrade warning in [#177](https://github.com/iller7/type-as-you-speak/issues/177). Any upgrade must retain SHA pinning and requalify cold/warm behaviour. Publishing a registry cache or changing storage policy would be a separate design decision, not a documentation repair.

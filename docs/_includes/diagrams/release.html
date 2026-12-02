@@ -1,0 +1,12 @@
+<figure class="flow-diagram" aria-labelledby="release-flow-caption">
+  <figcaption id="release-flow-caption">Two human merge decisions separate a feature from an immutable release.</figcaption>
+  <ol class="flow-steps" role="list">
+    <li><strong>Feature PR</strong><span>Required checks → authorised squash merge to master</span></li>
+    <li><strong>Release PR</strong><span>release-please updates versions and notes; wait for the human release decision</span></li>
+    <li><strong>Tag and draft</strong><span>Authorised release-PR merge → release-please creates the tag and draft</span></li>
+    <li><strong>Qualify exact source</strong><span>Verify tag/SHA → full checks and native packages → assemble assets</span></li>
+    <li><strong>Seal release</strong><span>Checksums + attestations → upload and compare inventory → immutable publication</span></li>
+    <li><strong>Verify and refresh</strong><span>Verify public bytes and provenance → Pages rebuilds trusted master</span></li>
+  </ol>
+  <p class="flow-note">A failed public verification leaves the release published. Retry failed verification for transient errors; ship a new patch for a confirmed bad artifact.</p>
+</figure>
