@@ -190,8 +190,7 @@ def run_session(reader, t0, prepared=None):
         return echo_text
 
     def silence_bounds(segment, min_speech_s=0.5):
-        """Sample range of the speech region (with small margins), or None if
-        there is none (whisper hallucinates on pure silence)."""
+        """Return the speech range before decoder-context padding, or None for silence and short regions."""
         rem = len(segment) % 512
         arr = segment if not rem else np.concatenate(
             [segment, np.zeros(512 - rem, dtype=np.float32)])
@@ -246,10 +245,13 @@ def run_session(reader, t0, prepared=None):
             pending, pending_dur = [], 0.0
             return
         start, end = b
+        if (end - start) / runtime.SR < runtime.MIN_PENDING_S:
+            return
+        # Apply faster-whisper's 400 ms context after eligibility checks: silence must not satisfy the minimum decode duration, but tight crops can destabilise recognition.
+        pad = int(0.4 * runtime.SR)
+        start, end = max(0, start - pad), min(len(audio), end + pad)
         segment = audio[start:end]
         dur = (end - start) / runtime.SR
-        if dur < runtime.MIN_PENDING_S:
-            return
         # Decode prompt: prime whisper with what is already committed so it
         # continues the sentence instead of re-emitting it.
         prompt = None
