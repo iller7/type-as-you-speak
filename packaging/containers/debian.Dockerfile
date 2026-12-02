@@ -53,8 +53,11 @@ COPY --from=build /work/dist/*.deb /packages/
 COPY --from=build /work/dist/*.cdx.json /packages/
 COPY --from=build /work/scripts/check-input-helper.py /tmp/check-input-helper.py
 COPY --from=build /work/scripts/check-third-party-notices.py /tmp/check-third-party-notices.py
+# Minimal images strip documentation; retain this package's tree for installed-notice verification.
 RUN --mount=type=cache,id=tays-apt-${BASE_IMAGE}-${TARGETARCH}-archives,target=/var/cache/apt/archives,sharing=locked \
     --mount=type=cache,id=tays-apt-${BASE_IMAGE}-${TARGETARCH}-lists,target=/var/lib/apt/lists,sharing=locked \
+    printf '%s\n' 'path-include /usr/share/doc/type-as-you-speak' \
+      'path-include /usr/share/doc/type-as-you-speak/*' > /etc/dpkg/dpkg.cfg.d/zz-type-as-you-speak-docs && \
     apt-get update && apt-get install -y --no-install-recommends /packages/*.deb && \
     test "$(tays --version)" = "type-as-you-speak $(dpkg-query --show --showformat='${Version}' type-as-you-speak)" && \
     tays --help && \
