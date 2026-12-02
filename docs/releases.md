@@ -8,14 +8,11 @@ nav_order: 5
 
 The maintainer decides when to release by merging the generated release PR. CI qualifies the selected source and publishes immutable GitHub Release assets. A feature PR merge alone does not publish an application release.
 
-```text
-feature PR → required checks → authorised squash merge to master
-  → release-please updates one release PR
-  → required checks → authorised release-PR merge
-  → release-please creates vX.Y.Z and a draft GitHub Release
-  → publish: source → checks + packages → build → publish → verify
-  → pages rebuilds trusted master and refreshes the release link
-```
+{% include page-outline.md %}
+
+## Release at a glance
+
+{% include diagrams/release.html %}
 
 ## From feature PR to release candidate
 

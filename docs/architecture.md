@@ -8,7 +8,11 @@ nav_order: 2
 
 The current implementation uses Python, faster-whisper/CTranslate2, Silero VAD and a PySide6 settings window. The decisions in [#21](https://github.com/iller7/type-as-you-speak/issues/21) and [#22](https://github.com/iller7/type-as-you-speak/issues/22) retain that stack; no Rust rewrite, Electron shell or Tauri port is currently planned. Desktop integration is Linux-specific. Keep capture, input, permissions and platform paths explicit when implementing the ports tracked in [#106](https://github.com/iller7/type-as-you-speak/issues/106).
 
+{% include page-outline.md %}
+
 ## Dictation pipeline
+
+{% include diagrams/architecture.html %}
 
 1. **Capture** — the mic is read as ~0.3 s chunks (16 kHz mono) while a drainer thread keeps filling a buffer, so no early speech is lost.
 2. **Listen** — each chunk is scored by Silero VAD (speech vs silence).

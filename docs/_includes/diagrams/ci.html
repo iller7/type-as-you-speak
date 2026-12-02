@@ -1,0 +1,16 @@
+<figure class="flow-diagram" aria-labelledby="ci-flow-caption">
+  <figcaption id="ci-flow-caption">PR validation: selected work must succeed before the aggregate gate passes.</figcaption>
+  <div class="flow-boundary"><strong>Pull request event</strong><p>Start the selection and documentation branches independently.</p></div>
+  <div class="flow-branches">
+    <div class="flow-boundary">
+      <strong>Selection branch</strong>
+      <ol class="flow-steps" role="list">
+        <li><strong>Classify changes</strong><span>Validate event/merge identities; known static docs → reduced work; other or uncertain changes → full work</span></li>
+        <li><strong>Run selected checks in parallel</strong><span>Quality/security/distribution checks; Python/recognition matrix and native DEB/RPM/Arch qualification when full</span></li>
+      </ol>
+    </div>
+    <div class="flow-boundary"><strong>Documentation branch</strong><p>Starts without waiting for selection: generate references, build Jekyll and verify rendered links.</p></div>
+  </div>
+  <div class="flow-boundary flow-gate"><strong>Required <code>passed</code> gate</strong><p>Reject failed, cancelled or unexpectedly skipped selected work</p></div>
+  <p class="flow-note">CodeQL runs separately and is also required for merging. Weekly/manual CI runs full work; release tags use the separate publication flow.</p>
+</figure>

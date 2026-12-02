@@ -8,6 +8,8 @@ nav_order: 4
 
 PR checks validate a proposed change; the tag publisher qualifies the exact release commit. Full application/package CI does not repeat on master pushes. This event split follows [#166](https://github.com/iller7/type-as-you-speak/issues/166); older issues that mention a full master matrix predate that decision.
 
+{% include page-outline.md %}
+
 ## Workflow and trigger matrix
 
 The files under [`.github/workflows/`](https://github.com/iller7/type-as-you-speak/tree/master/.github/workflows) define these entry points:
@@ -27,6 +29,8 @@ The files under [`.github/workflows/`](https://github.com/iller7/type-as-you-spe
 Reusable workflows have no independent push or schedule trigger. Manual CI selects full validation. Manual publication is a separate operation: selecting master while entering a release tag fails the publisher's source/provenance checks. See [Releases](releases.md).
 
 ## Change selection and merge gates
+
+{% include diagrams/ci.html %}
 
 [`scripts/ci-policy.py`](https://github.com/iller7/type-as-you-speak/blob/master/scripts/ci-policy.py) inspects the PR merge and its event-provided base/head identities, including both sides of renames. A recognised static-documentation-only change skips the Python platform/recognition matrix and native package jobs. Quality/security lint, policy regressions, distribution metadata checks and documentation validation still run. Unknown paths, executable or symlink changes, invalid metadata and selection errors select full validation. The selection decision from [#13](https://github.com/iller7/type-as-you-speak/issues/13) is deliberately conservative.
 

@@ -8,6 +8,8 @@ nav_order: 3
 
 The product target is Linux across distributions and desktops, plus Windows and macOS. Current working desktop integration is Linux-specific; Windows/macOS desktop ports remain tracked in [#23](https://github.com/iller7/type-as-you-speak/issues/23) and [#24](https://github.com/iller7/type-as-you-speak/issues/24). A portable-code CI pass does not mean desktop dictation or installers work on that operating system.
 
+{% include page-outline.md %}
+
 ## Automated layers
 
 | Layer | Environments | What it establishes |

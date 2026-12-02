@@ -8,6 +8,8 @@ nav_order: 6
 
 GitHub Releases is the current publication source. The publisher assembles verified artifacts from one release commit and seals the draft only after the uploaded inventory matches. Package-manager promotion is separate work; a checked-in recipe or a successful container build does not establish a public registry listing.
 
+{% include page-outline.md %}
+
 ## Release assets and channel boundaries
 
 | Target | Current repository behaviour | Remaining boundary |

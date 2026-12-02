@@ -8,6 +8,8 @@ nav_order: 7
 
 Cache downloaded inputs and package toolchains while keeping source builds, tests and installed-package qualification fresh. [`packages.yml`](https://github.com/iller7/type-as-you-speak/blob/master/.github/workflows/packages.yml) and the container stages define the native cache boundary. [#178](https://github.com/iller7/type-as-you-speak/issues/178) supersedes the earlier full-intermediate-layer cache approach from #172/#170.
 
+{% include page-outline.md %}
+
 ## Separate caches and artifacts
 
 | Mechanism | Reused data | Scope and lifetime |

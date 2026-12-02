@@ -8,6 +8,8 @@ nav_order: 1
 
 Use an editable checkout to develop the application. The user-facing `install.sh` creates a locked, non-editable installation with staged activation and rollback; pulling its source checkout does not update that installed copy. See [installation](install.md) and [issue #18](https://github.com/iller7/type-as-you-speak/issues/18) for that separate workflow.
 
+{% include page-outline.md %}
+
 ## Tools and supported hosts
 
 Develop with Python 3.14 and uv 0.13.9, matching shared CI. Standard wheel-based environments support Python 3.11–3.14. Fedora 45 packages use Python 3.15 with the distro's native ONNX Runtime; that exception does not make a normal Python 3.15 `uv sync` supported. The lockfile pins the resolved Python dependencies and build tools.
