@@ -13,7 +13,6 @@ import os
 import re
 import subprocess
 import sys
-import threading
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QTimer, QUrl
@@ -32,6 +31,7 @@ from . import cli
 from . import privacy
 from .config import load_config, user_config_path
 from . import gui_data, gui_system
+from .gui_download import ModelDownload, OUTCOMES
 
 
 class SettingsWindow(QMainWindow):
@@ -61,11 +61,9 @@ class SettingsWindow(QMainWindow):
         # widget -> context-help text (status bar on hover)
         self._tips: dict[QWidget, str] = {}
 
-        # model download state (background thread; polled by the status timer)
-        self._dl_thread: threading.Thread | None = None
-        self._dl_result: tuple[bool, str] | None = None
+        self._download: ModelDownload | None = None
+        self._repair_model: str | None = None
         self._dl_name = ""
-        self._dl_line = ""
 
         general = QWidget()
         gl = QVBoxLayout(general)
@@ -187,6 +185,9 @@ class SettingsWindow(QMainWindow):
     def _refresh_model_label(self) -> None:
         """The line under the slider: the model name for the current notch
         (language-aware) plus its download state."""
+        if self._download is not None and self._download.running:
+            self.model_label.setText(self.tr("Downloading and validating model…"))
+            return
         if self.model_custom is not None:
             self.model_label.setText(self.tr(
                 "Currently set to '{m}' (not on this slider — moving the slider "
@@ -196,7 +197,7 @@ class SettingsWindow(QMainWindow):
         size = gui_data._model_size(name)
         base = name + (f"  ({size})" if size else "")
         if gui_system._model_available(name):
-            self.model_label.setText(base + " — " + self.tr("downloaded ✓"))
+            self.model_label.setText(base + " — " + self.tr("cached locally ✓"))
         else:
             self.model_label.setText(
                 base + " — " + self.tr("not downloaded (press Download)"))
@@ -220,75 +221,115 @@ class SettingsWindow(QMainWindow):
 
     def _update_download_btn(self) -> None:
         name = self._selected_model()
-        if self._dl_thread is not None and self._dl_thread.is_alive():
-            self.dl_btn.setEnabled(False)
-            self.dl_btn.setText(self.tr("Downloading…"))
+        self.dl_btn.setEnabled(True)
+        if self._download is not None and self._download.running:
+            self.dl_btn.setText(self.tr("Cancel download"))
+        elif self._repair_model == name and not Path(name).is_dir():
+            self.dl_btn.setText(self.tr("Repair download"))
         elif gui_system._model_available(name):
-            self.dl_btn.setEnabled(False)
-            self.dl_btn.setText(self.tr("Ready ✓"))
+            self.dl_btn.setText(self.tr("Download / verify"))
         else:
-            self.dl_btn.setEnabled(True)
             self.dl_btn.setText(self.tr("Download"))
 
     def _download_clicked(self) -> None:
-        name = self._selected_model()
-        if not name or (self._dl_thread is not None and self._dl_thread.is_alive()):
+        if self._download is not None and self._download.running:
+            self._download.cancel()
+            self.dl_btn.setEnabled(False)
             return
+        name = self._selected_model()
+        if not name:
+            return
+        force = self._repair_model == name and not Path(name).is_dir()
         self._dl_name = name
-        self._dl_result = None
-        self._dl_line = f"Downloading {name}…"
-        self.dl_btn.setEnabled(False)
-        self.dl_btn.setText(self.tr("Downloading…"))
-        self._dl_thread = threading.Thread(
-            target=self._download_worker, args=(name,), daemon=True)
-        self._dl_thread.start()
+        job = ModelDownload(self)
+        self._download = job
+        job.finished.connect(self._download_finished)
+        self.model_label.setText(self.tr("Downloading and validating model…"))
+        self.dl_btn.setText(self.tr("Cancel download"))
+        job.start(name, force=force)
 
-    def _download_worker(self, name: str) -> None:
-        """Fetch the model into the Hugging Face cache (and validate it by
-        loading on CPU). Runs in a background thread; the status timer polls
-        _dl_line / _dl_result. Full output is also appended to
-        model-download.log (state dir) so failures leave evidence."""
-        code = ("from type_as_you_speak.privacy import disable_inference_telemetry; "
-                "disable_inference_telemetry(); "
-                f"from faster_whisper import WhisperModel; "
-                f"WhisperModel({name!r}, device='cpu', compute_type='int8')")
-        env = privacy.python_environment()
-        lines: list[str] = []
-        try:
-            p = subprocess.Popen([sys.executable, "-c", code],
-                                 env=env,
-                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                 text=True)
-            assert p.stdout is not None
-            for line in p.stdout:
-                if line.strip():
-                    self._dl_line = line.strip()
-                    lines.append(line.rstrip())
-            p.wait(timeout=3600)
-            self._log_download(name, p.returncode, lines)
-            tail = [line for line in (self._dl_line or "").splitlines() if line.strip()]
-            if p.returncode == 0:
-                self._dl_result = (True, "done")
-            else:
-                self._dl_result = (False, (tail[-1] if tail else "download failed"))
-        except Exception as e:
-            self._log_download(name, -1, lines + [repr(e)])
-            self._dl_result = (False, repr(e))
+    def _download_finished(self, outcome: str, exit_code: int) -> None:
+        job = self._download
+        self._download = None
+        self._log_download(outcome, exit_code)
+        if job is not None:
+            job.deleteLater()
+        if outcome == "ready":
+            self._repair_model = None
+            self._refresh_model_label()
+            self.statusBar().showMessage(
+                self.tr("Model downloaded and validated for offline use.")
+            )
+        else:
+            if outcome == "validation-failed":
+                self._repair_model = self._dl_name
+            messages = {
+                "cancelled": self.tr(
+                    "Download cancelled. Cached partial files were kept."
+                ),
+                "timed-out": self.tr("Download timed out. Retry when ready."),
+                "disk-full": self.tr(
+                    "Not enough disk space. Free space in the model cache and retry."
+                ),
+                "unavailable": self.tr(
+                    "Model unavailable or access denied. Check the repository and Hub authentication."
+                ),
+                "validation-failed": self.tr(
+                    "Model validation failed. Check memory and model compatibility; repair the cache if files are corrupt."
+                ),
+                "launch-failed": self.tr("Could not start the model downloader."),
+            }
+            self.model_label.setText(
+                messages.get(
+                    outcome,
+                    self.tr(
+                        "Download failed. Check connectivity, free space and the model name."
+                    ),
+                )
+            )
+        self._update_download_btn()
 
-    def _log_download(self, name: str, exit_code: int, lines: list[str]) -> None:
+    def _log_download(self, outcome: str, exit_code: int) -> None:
         import datetime
+        import stat
+
+        allowed = set(OUTCOMES.values()) | {
+            "cancelled",
+            "timed-out",
+            "launch-failed",
+            "crashed",
+        }
+        if outcome not in allowed:
+            outcome = "download-failed"
+        if type(exit_code) is not int or not -(2**31) <= exit_code < 2**31:
+            exit_code = -1
+        # A platform without safe no-follow/nonblocking opens needs its own log adapter.
+        if not all(hasattr(os, flag) for flag in ("O_NOFOLLOW", "O_NONBLOCK")):
+            return
         try:
-            d = cli._state_dir()
-            d.mkdir(parents=True, exist_ok=True)
-            log = d / "model-download.log"
-            cli._bounded_log(log)   # cap the previous downloads' log before appending
-            with open(log, "a", encoding="utf-8") as f:
-                f.write(f"\n=== {datetime.datetime.now().isoformat(timespec='seconds')}"
-                        f" model={name!r} exit={exit_code} ===\n")
-                for line in lines[-50:]:
-                    f.write(line + "\n")
-        except Exception:
+            path = cli._state_dir() / "model-download.log"
+            descriptor = os.open(
+                path,
+                os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK,
+                0o600,
+            )
+            with os.fdopen(descriptor, "a", encoding="utf-8") as stream:
+                info = os.fstat(stream.fileno())
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                    return
+                os.fchmod(stream.fileno(), 0o600)
+                if info.st_size > cli.system.MAX_LOG_BYTES:
+                    os.ftruncate(stream.fileno(), 0)
+                stamp = datetime.datetime.now().isoformat(timespec="seconds")
+                stream.write(f"{stamp} outcome={outcome} exit={exit_code}\n")
+        except OSError:
             pass
+
+    def closeEvent(self, event) -> None:
+        self._timer.stop()
+        if self._download is not None:
+            self._download.shutdown()
+        super().closeEvent(event)
 
     def _model_group(self) -> QGroupBox:
         g = QGroupBox(self.tr("Model & device"))
@@ -728,25 +769,6 @@ class SettingsWindow(QMainWindow):
         return self.tr("● Stopped — {m} (device: {d}{x})").format(m=model, d=dev, x=extra)
 
     def _update_status(self) -> None:
-        # model download progress (background thread)
-        if self._dl_thread is not None:
-            if self._dl_thread.is_alive():
-                if self._dl_line:
-                    self.model_label.setText(self._dl_line)
-                self._update_download_btn()
-            else:
-                # Consume exactly ONCE — leaving _dl_thread set would make the
-                # next tick re-run this branch with _dl_result already cleared
-                # and overwrite the real message with "unknown error".
-                self._dl_thread = None
-                ok, msg = self._dl_result or (
-                    False, self.tr("unknown error — see model-download.log in "
-                                  "~/.local/state/type-as-you-speak/"))
-                self._dl_result = None
-                self.model_label.setText(
-                    self.tr("Downloaded {n} ✓ — ready to use").format(n=self._dl_name)
-                    if ok else self.tr("Download failed: {e}").format(e=msg))
-                self._refresh_model_label()
         try:
             p = self._tays("status", "--json")
             st = json.loads(p.stdout)
