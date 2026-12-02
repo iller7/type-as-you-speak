@@ -389,3 +389,26 @@ def test_paced_streaming_session_preserves_words(recognized_paced):
     assert status == 0
     assert wer <= streaming["max_wer"]
     assert cer <= streaming["max_cer"]
+
+
+def test_prepared_model_download_validation_stays_offline(
+    recognition_model, pytestconfig, monkeypatch
+):
+    """Setup validates on CPU independently of the configured inference device."""
+    from type_as_you_speak import model_cache
+
+    directory = pytestconfig.getoption("--recognition-model") or os.environ.get(
+        "TAYS_TEST_MODEL_DIR"
+    )
+    assert directory
+
+    def no_network(*args, **kwargs):
+        pytest.fail("Prepared-model validation must not contact the network")
+
+    monkeypatch.setattr(socket.socket, "connect", no_network)
+    monkeypatch.setattr(socket, "create_connection", no_network)
+    assert model_cache.cached_model_path(directory) == Path(directory)
+    assert model_cache.download_command(directory) == 0
+    support().verified_backend(
+        recognition_model, pytestconfig.getoption("--recognition-device")
+    )
