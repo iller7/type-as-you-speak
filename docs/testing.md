@@ -1,5 +1,6 @@
 ---
 title: "Testing and platforms"
+parent: Developing
 nav_order: 7
 ---
 
