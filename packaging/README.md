@@ -104,6 +104,10 @@ The default strict-offline process guard requires `libseccomp2` in DEB builds/ru
 
 ## Dependency SBOMs
 
+Native packages retain the [supplemental upstream notices](third-party-notices/README.md) for locked CTranslate2 and Qt for Python: DEBs use `/usr/share/doc/type-as-you-speak/third-party`, RPMs `/usr/share/licenses/type-as-you-speak/third-party`. The offline checker validates hashes and exact versions against the lock and actual installed bundle. An upgrade requires reviewing the pinned upstream notices; it cannot silently inherit the previous version's review. This supplements existing dependency notices without claiming the wider source/native licensing audit is complete.
+
+Minimal Debian/Ubuntu verification images explicitly retain this package's documentation tree during installation so the shipped notices can be checked. Other documentation filters remain active; this policy belongs to the disposable verification image.
+
 Each native build uses the existing exact-version advisory audit to emit a CycloneDX JSON dependency SBOM, without an extra resolver or duplicate audit. DEBs contain `/usr/share/doc/type-as-you-speak/dependency-sbom.cdx.json`; both DEB and RPM container outputs also include a distro-named `*-dependencies.cdx.json` sidecar. Fedora 45's report includes the declared native ONNX Python provider and its Python dependency closure. Vulnerabilities, missing distributions and scanner failures still fail the build.
 
 Tag/manual package artifacts retain these small reports alongside binaries with the existing one-day retention. Binary artifact uploads disable redundant ZIP compression. Future releases checksum and attest SBOM sidecars together with the other assets; existing immutable releases are unchanged.

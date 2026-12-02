@@ -50,6 +50,45 @@ def test_current_built_python_artifacts_are_valid(distributions):
     checker().check_distributions(distributions)
 
 
+def test_source_archive_preserves_all_supplemental_notices(distributions):
+    with tarfile.open(next(distributions.glob("*.tar.gz"))) as source:
+        for path in (ROOT / "packaging/third-party-notices").rglob("*"):
+            if path.is_file():
+                member = f"type_as_you_speak-{VERSION}/{path.relative_to(ROOT)}"
+                assert source.extractfile(member).read() == path.read_bytes()
+
+
+@pytest.mark.parametrize("changed", [False, True], ids=["missing", "changed"])
+@pytest.mark.parametrize(
+    "target",
+    [
+        "packaging/third-party-notices/manifest.json",
+        "packaging/third-party-notices/ctranslate2/LICENSE.txt",
+        "packaging/third-party-notices/qt-for-python/LGPL-3.0-only.txt",
+        "scripts/check-third-party-notices.py",
+    ],
+)
+def test_source_notices_and_checker_cannot_be_omitted_or_changed(
+    distributions, target, changed
+):
+    archive = next(distributions.glob("*.tar.gz"))
+    with tarfile.open(archive) as source:
+        members = [
+            (member, source.extractfile(member).read() if member.isfile() else None)
+            for member in source.getmembers()
+        ]
+    with tarfile.open(archive, "w:gz") as source:
+        for member, content in members:
+            if member.name == f"type_as_you_speak-{VERSION}/{target}":
+                if not changed:
+                    continue
+                content = b"Changed supplemental notice or checker\n"
+                member.size = len(content)
+            source.addfile(member, io.BytesIO(content) if content is not None else None)
+    with pytest.raises(ValueError, match="notice"):
+        checker().check_distributions(distributions)
+
+
 @pytest.mark.parametrize("field,value", [("Name", "foreign-app"), ("Version", "0.0.1")])
 def test_wheel_header_mismatch_is_rejected_despite_expected_filename(
     distributions, field, value

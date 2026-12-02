@@ -5,6 +5,7 @@ setup:
 
 check: lint test
 	uv run --locked python scripts/check-release.py
+	uv run --locked python scripts/check-third-party-notices.py --lock uv.lock
 	uv lock --check
 
 lint:

@@ -44,6 +44,9 @@ for size in 512 256 128 64 32; do
   install -Dm644 "data/icons/type-as-you-speak-$size.png" "$STAGE/usr/share/icons/hicolor/${size}x${size}/apps/type-as-you-speak.png"
 done
 install -m644 README.md LICENSE NOTICE COMMERCIAL.md "$STAGE/usr/share/doc/type-as-you-speak/"
+cp -R packaging/third-party-notices "$STAGE/usr/share/doc/type-as-you-speak/third-party"
+"$PY" scripts/check-third-party-notices.py --installed "$STAGE/$PYDEPS" \
+  --notices "$STAGE/usr/share/doc/type-as-you-speak/third-party"
 mkdir -p "$STAGE/DEBIAN" dist
 INSTALLED_SIZE="$(du -sk "$STAGE" | cut -f1)"
 {

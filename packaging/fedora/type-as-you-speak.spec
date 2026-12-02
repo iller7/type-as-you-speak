@@ -74,11 +74,14 @@ rpm -q python3-onnxruntime > %{buildroot}/usr/share/doc/%{name}/native-onnx-buil
 %endif
 install -Dm644 LICENSE %{buildroot}/usr/share/licenses/%{name}/LICENSE
 install -Dm644 NOTICE %{buildroot}/usr/share/licenses/%{name}/NOTICE
+cp -R packaging/third-party-notices %{buildroot}/usr/share/licenses/%{name}/third-party
 install -Dm644 COMMERCIAL.md %{buildroot}/usr/share/doc/%{name}/COMMERCIAL.md
 
 %py3_shebang_fix %{buildroot}/opt/%{name}/pydeps
 
 %check
+python3 scripts/check-third-party-notices.py --installed %{buildroot}/opt/%{name}/pydeps \
+  --notices %{buildroot}/usr/share/licenses/%{name}/third-party
 PYTHONPATH=%{buildroot}/opt/%{name}/pydeps python3 -c 'import numpy, onnxruntime, faster_whisper; from PySide6 import QtWidgets; from type_as_you_speak.cli import main; main(["--version"])'
 
 %files

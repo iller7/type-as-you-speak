@@ -45,11 +45,14 @@ COPY --from=upgrade /upgrade-verified /upgrade-verified
 ENV QT_QPA_PLATFORM=offscreen
 COPY --from=build /root/rpmbuild/RPMS/ /packages/
 COPY --from=build /work/scripts/check-input-helper.py /tmp/check-input-helper.py
+COPY --from=build /work/scripts/check-third-party-notices.py /tmp/check-third-party-notices.py
 RUN dnf install -y /packages/*/*.rpm && \
     test "$(tays --version)" = "type-as-you-speak $(rpm --query --queryformat '%{VERSION}' type-as-you-speak)" && \
     tays --help && \
     /usr/bin/python3 -c 'import sys; from pathlib import Path; sys.path.insert(0,"/opt/type-as-you-speak/pydeps"); import numpy, onnxruntime, faster_whisper; from PySide6.QtWidgets import QApplication; app=QApplication([]); Path("/native-onnx-version").write_text(onnxruntime.__version__)' && \
-    PYTHONPATH=/opt/type-as-you-speak/pydeps /usr/bin/python3 /tmp/check-input-helper.py
+    PYTHONPATH=/opt/type-as-you-speak/pydeps /usr/bin/python3 /tmp/check-input-helper.py && \
+    /usr/bin/python3 /tmp/check-third-party-notices.py --installed /opt/type-as-you-speak/pydeps \
+      --notices /usr/share/licenses/type-as-you-speak/third-party
 FROM build AS verify
 COPY --from=smoke /opt/type-as-you-speak/pydeps /installed-pydeps
 COPY --from=smoke /native-onnx-version /native-onnx-version
