@@ -487,3 +487,74 @@ def test_onset_head_sharp_onset_stops_at_the_silence_boundary():
     head = engine.session._onset_head(arr, probs)
     assert head < 20 * 512  # at or before the speech start, not inside it
     assert head > 0  # and did not walk back into the silence
+
+
+def _presence_vad(audio):
+    """Deterministic per-frame VAD for the tail-guard tests: a 512-sample frame
+    is speech iff it holds any non-zero sample. No model, no randomness."""
+    blocks = np.asarray(audio).reshape(-1, 512)
+    return (np.max(np.abs(blocks), axis=1) > 0).astype(np.float32)
+
+
+def test_span_has_speech_keeps_a_word_whose_span_straddles_silence():
+    # A real word at the end of a phrase, then the speaker's pause: the span is
+    # *mostly* silence (mean below threshold) yet *contains* speech (a peak).
+    # The old mean-based test dropped this genuine last word; the peak test
+    # keeps it. 3 speech frames + 7 silence frames => mean 0.3, peak 1.0.
+    frame = 512
+    span = np.concatenate(
+        [
+            np.full(3 * frame, 0.5, dtype=np.float32),
+            np.zeros(7 * frame, dtype=np.float32),
+        ]
+    )
+    assert np.mean(_presence_vad(span)) < 0.5  # sanity: the mean is below threshold
+    assert np.max(_presence_vad(span)) >= 0.5  # ...but the span contains speech
+    assert (
+        engine.text.span_has_speech(_presence_vad, span, 0.0, len(span) / 16000) is True
+    )
+
+
+def test_span_has_speech_still_drops_a_word_invented_over_silence():
+    # A hallucination over pure silence has no speech frame in its span — it
+    # must still be dropped (the fix must not keep phantom closing words).
+    silence = np.zeros(10 * 512, dtype=np.float32)
+    assert (
+        engine.text.span_has_speech(_presence_vad, silence, 0.0, len(silence) / 16000)
+        is False
+    )
+
+
+def test_guard_trailing_keeps_the_real_last_word_after_a_pause():
+    # "so be it" + a pause: Whisper stamps the final word's end into the
+    # trailing silence, so "it"'s span is speech-then-silence and its mean VAD
+    # is below threshold — the old code dropped "it". The real last word must
+    # survive.
+    frame = 512
+    sr = 16000
+    audio = np.zeros(18 * frame, dtype=np.float32)
+    audio[: 12 * frame] = 0.5  # so(4) be(4) it-speech(4), then 6 silence frames
+    words = [
+        SimpleNamespace(word="so", start=0.0, end=4 * frame / sr),
+        SimpleNamespace(word="be", start=4 * frame / sr, end=8 * frame / sr),
+        SimpleNamespace(word="it", start=8 * frame / sr, end=18 * frame / sr),
+    ]
+    kept = engine.text.guard_trailing(words, audio, _presence_vad)
+    assert [w.word for w in kept] == ["so", "be", "it"]
+
+
+def test_guard_trailing_still_drops_a_hallucination_over_silence():
+    # The guard's real job is untouched: a closing word invented over the pause
+    # (no speech in its span) is still dropped, and the real words before it
+    # are kept.
+    frame = 512
+    sr = 16000
+    audio = np.zeros(18 * frame, dtype=np.float32)
+    audio[: 8 * frame] = 0.5  # so(4) be(4), then 10 pure-silence frames ("hi")
+    words = [
+        SimpleNamespace(word="so", start=0.0, end=4 * frame / sr),
+        SimpleNamespace(word="be", start=4 * frame / sr, end=8 * frame / sr),
+        SimpleNamespace(word="hi", start=8 * frame / sr, end=18 * frame / sr),
+    ]
+    kept = engine.text.guard_trailing(words, audio, _presence_vad)
+    assert [w.word for w in kept] == ["so", "be"]
