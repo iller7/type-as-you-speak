@@ -1,6 +1,6 @@
 ARG BASE_IMAGE=fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
 FROM scratch AS previous
-FROM ${BASE_IMAGE} AS build
+FROM ${BASE_IMAGE} AS toolchain
 ARG EXPECTED_FEDORA
 RUN test -z "$EXPECTED_FEDORA" || test "$(rpm -E %fedora)" = "$EXPECTED_FEDORA"
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 QT_QPA_PLATFORM=offscreen HF_HUB_DISABLE_TELEMETRY=1 HF_HUB_DISABLE_XET=1
@@ -9,13 +9,16 @@ RUN dnf install -y python3-devel python3-pip rpm-build findutils gcc \
 RUN if python3 -c 'import sys; sys.exit(sys.version_info < (3, 15))'; then \
       dnf install -y python3-onnxruntime && printf 'export TAYS_NATIVE_ONNX=1\n' > /build-profile.env; \
     else printf 'export TAYS_NATIVE_ONNX=0\n' > /build-profile.env; fi
+COPY packaging/fedora/type-as-you-speak.spec /tmp/type-as-you-speak.spec
+RUN python3 -c 'import subprocess; deps=subprocess.check_output(["rpmspec", "--query", "--buildrequires", "/tmp/type-as-you-speak.spec"], text=True).splitlines(); subprocess.run(["dnf", "install", "-y", *deps], check=True)' && \
+    rm /tmp/type-as-you-speak.spec && dnf clean all
 RUN python3 -m venv /tools
 ENV PATH="/tools/bin:${PATH}"
 RUN pip install --no-cache-dir uv==0.13.9
 ENV UV_PYTHON=/usr/bin/python3 UV_PYTHON_DOWNLOADS=never
+FROM toolchain AS build
 WORKDIR /work
 COPY . .
-RUN python3 -c 'import subprocess; deps=subprocess.check_output(["rpmspec", "--query", "--buildrequires", "packaging/fedora/type-as-you-speak.spec"], text=True).splitlines(); subprocess.run(["dnf", "install", "-y", *deps], check=True)'
 RUN . /build-profile.env && if [ "$TAYS_NATIVE_ONNX" = 1 ]; then \
       uv venv --system-site-packages --python /usr/bin/python3 .venv && \
       uv sync --locked --python /usr/bin/python3 --extra gui --no-install-package onnxruntime; \

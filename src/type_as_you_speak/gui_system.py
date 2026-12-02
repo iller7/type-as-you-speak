@@ -4,12 +4,13 @@
 model-availability checks, and GPU detection (NVIDIA / AMD / the installed
 CTranslate2 build's device count). The settings window (gui_settings) reads
 these through this module so tests can patch ``gui.gui_system.<name>``."""
-import os
 import re
 import subprocess
 from pathlib import Path
 
 from PySide6.QtGui import QIcon
+
+from . import model_cache
 
 
 def _icon() -> QIcon | None:
@@ -24,10 +25,7 @@ def _icon() -> QIcon | None:
 
 def _hf_hub_dir() -> Path:
     """Where faster-whisper/Hugging Face caches model weights."""
-    if os.environ.get("HF_HUB_CACHE"):
-        return Path(os.environ["HF_HUB_CACHE"]).expanduser()
-    home = os.environ.get("HF_HOME") or os.path.expanduser("~/.cache/huggingface")
-    return Path(home) / "hub"
+    return model_cache.cache_root()
 
 
 def _model_repo(name: str) -> str:
@@ -44,9 +42,7 @@ def _model_repo(name: str) -> str:
 
 
 def _model_available(name: str) -> bool:
-    owner, _, repo = _model_repo(name).partition("/")
-    d = _hf_hub_dir() / f"models--{owner}--{repo}"
-    return (d / "snapshots").is_dir()
+    return model_cache.cached_model_path(name) is not None
 
 
 def _nvidia_gpu() -> str | None:

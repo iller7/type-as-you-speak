@@ -5,7 +5,7 @@
   --surface: #f5f6fa;
   --panel: #fff;
   --stroke: #e2e5ef;
-  --accent: #787396;
+  --accent: #8c7396;
   --accent-ink: #6c6688;
   --on-accent: #fff;
   --tint: #efecff;
@@ -18,10 +18,10 @@
   --surface: #1c2030;
   --panel: #141722;
   --stroke: #343a50;
-  --accent: #aaffe1;
-  --accent-ink: #aaffe1;
+  --accent: #af5ea4;
+  --accent-ink: #ffaaf4;
   --on-accent: #141722;
-  --tint: #29243f;
+  --tint: #2d2927;
   --code: #1e1f23;
 }
 @media (prefers-color-scheme: dark) {
@@ -32,8 +32,8 @@
     --surface: #1c2030;
     --panel: #141722;
     --stroke: #343a50;
-    --accent: #ffd5aa;
-    --accent-ink: #ffd5aa;
+    --accent: #af5ea4;
+    --accent-ink: #ffaaf4;
     --on-accent: #141722;
     --tint: #2d2927;
     --code: #1e1f23;
@@ -55,9 +55,16 @@ h3 {
   color: var(--ink);
   letter-spacing: -0.035em;
 }
+a:not([class]) {
+  text-decoration-color: var(--accent);
+}
+a:not([class]):hover {
+  text-decoration-color: var(--accent-ink);
+}
 a {
   color: var(--accent-ink);
   text-underline-offset: 0.2em;
+  text-decoration-color: var(--accent-ink);
 }
 a:focus-visible,
 button:focus-visible,

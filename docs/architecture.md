@@ -1,5 +1,6 @@
 ---
 title: "Architecture"
+parent: Developing
 nav_order: 8
 ---
 

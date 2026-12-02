@@ -12,7 +12,6 @@ import argparse
 import os
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 from . import __version__
@@ -170,15 +169,8 @@ def _sample_config_text() -> str:
 
 def cmd_download(_args) -> int:
     model = getattr(_args, "model", None) or system._config.load_config()["model_name"]
-    try:
-        system._privacy.disable_inference_telemetry()
-        from faster_whisper.utils import download_model
-        download_model(model)
-    except Exception as error:
-        print(f"Model download failed ({type(error).__name__}). Check connectivity and the model name.", file=sys.stderr)
-        return 1
-    print("Model downloaded. Strict offline dictation can now use the cached model.")
-    return 0
+    from .model_cache import download_command
+    return download_command(model, force=getattr(_args, "force", False))
 
 
 _MODELS = [

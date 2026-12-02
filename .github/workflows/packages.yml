@@ -46,34 +46,32 @@ jobs:
           GH_REPO: ${{ github.repository }}
           DISTRO: ${{ matrix.distro }}
         run: python3 scripts/prepare-upgrade-package.py --distro "$DISTRO" --output-dir "$RUNNER_TEMP/previous-package" --repo "$GH_REPO"
-      # The docker-container buildx driver runs buildkit in a separate container,
-      # which cannot reach the runner's cache service by default. Expose the
-      # GitHub Actions runtime and inject its URL/token into that container so the
-      # `type=gha` cache backend has credentials to read and write layers.
-      # The build below must therefore use `docker buildx build` (not `docker build`):
-      # a bare `docker build` runs on the daemon's "docker" driver, which rejects the
-      # `type=gha` cache export with "Cache export is not supported for the docker
-      # driver". `buildx build` routes through the docker-container driver above.
-      - name: Expose the GitHub Actions runtime to the buildx container
-        uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
-        with:
-          driver: docker-container
-          driver-opts: |
-            network=host
-            env.ACTIONS_RUNTIME_URL=${{ env.ACTIONS_RUNTIME_URL }}
-            env.ACTIONS_RUNTIME_TOKEN=${{ env.ACTIONS_RUNTIME_TOKEN }}
-      - name: Build, audit and install native package
+      # Keep the shared GHA cache small: source, tests and package outputs stay on this runner.
+      - name: Restore and cache the package toolchain
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
-          BASE_IMAGE: ${{ matrix.image }}
-          DISTRO: ${{ matrix.distro }}
-          REQUIRE_UPGRADE: "1"
-        run: |
-          mkdir -p "$RUNNER_TEMP/previous-package"
-          docker buildx build \
-            --cache-from "type=gha,scope=tays-${DISTRO}" \
-            --cache-to "type=gha,mode=max,scope=tays-${DISTRO}" \
-            --build-context "previous=$RUNNER_TEMP/previous-package" --build-arg "REQUIRE_UPGRADE=$REQUIRE_UPGRADE" --build-arg "BASE_IMAGE=$BASE_IMAGE" -f packaging/containers/debian.Dockerfile --output "type=local,dest=dist/packages/$DISTRO" .
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
+        with:
+          context: .
+          file: packaging/containers/debian.Dockerfile
+          target: toolchain
+          build-args: BASE_IMAGE=${{ matrix.image }}
+          outputs: type=cacheonly
+          cache-from: type=gha,scope=tays-toolchain-v1-${{ matrix.distro }}
+          cache-to: type=gha,mode=min,scope=tays-toolchain-v1-${{ matrix.distro }},timeout=3m
+      - name: Build, audit and install native package
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
+        with:
+          context: .
+          file: packaging/containers/debian.Dockerfile
+          build-contexts: previous=${{ runner.temp }}/previous-package
+          build-args: |
+            BASE_IMAGE=${{ matrix.image }}
+            REQUIRE_UPGRADE=1
+          outputs: type=local,dest=dist/packages/${{ matrix.distro }}
       - if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -117,36 +115,44 @@ jobs:
           GH_REPO: ${{ github.repository }}
           DISTRO: ${{ matrix.distro }}
         run: python3 scripts/prepare-upgrade-package.py --distro "$DISTRO" --output-dir "$RUNNER_TEMP/previous-package" --repo "$GH_REPO"
-      # The docker-container buildx driver runs buildkit in a separate container,
-      # which cannot reach the runner's cache service by default. Expose the
-      # GitHub Actions runtime and inject its URL/token into that container so the
-      # `type=gha` cache backend has credentials to read and write layers.
-      # The build below must therefore use `docker buildx build` (not `docker build`):
-      # a bare `docker build` runs on the daemon's "docker" driver, which rejects the
-      # `type=gha` cache export with "Cache export is not supported for the docker
-      # driver". `buildx build` routes through the docker-container driver above.
-      - name: Expose the GitHub Actions runtime to the buildx container
-        uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
-        with:
-          driver: docker-container
-          driver-opts: |
-            network=host
-            env.ACTIONS_RUNTIME_URL=${{ env.ACTIONS_RUNTIME_URL }}
-            env.ACTIONS_RUNTIME_TOKEN=${{ env.ACTIONS_RUNTIME_TOKEN }}
-      - name: Build, audit and install native RPM
+      - name: Select the pinned Fedora image
+        id: image
         env:
           BASE_IMAGE: ${{ matrix.image }}
-          DISTRO: ${{ matrix.distro }}
-          EXPECTED_FEDORA: ${{ matrix.version }}
-          REQUIRE_UPGRADE: "1"
         run: |
-          mkdir -p "$RUNNER_TEMP/previous-package"
-          build_args=(--cache-from "type=gha,scope=tays-${DISTRO}" --cache-to "type=gha,mode=max,scope=tays-${DISTRO}" --build-context "previous=$RUNNER_TEMP/previous-package" --build-arg "REQUIRE_UPGRADE=$REQUIRE_UPGRADE" --build-arg "EXPECTED_FEDORA=$EXPECTED_FEDORA")
-          if [ -n "$BASE_IMAGE" ]; then
-            build_args+=(--build-arg "BASE_IMAGE=$BASE_IMAGE")
+          if [ -z "$BASE_IMAGE" ]; then
+            BASE_IMAGE="$(sed -n 's/^ARG BASE_IMAGE=//p' packaging/containers/fedora.Dockerfile)"
           fi
-          docker buildx build "${build_args[@]}" -f packaging/containers/fedora.Dockerfile --output "type=local,dest=dist/packages/$DISTRO" .
+          test -n "$BASE_IMAGE"
+          echo "value=$BASE_IMAGE" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - name: Restore and cache the package toolchain
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
+        with:
+          context: .
+          file: packaging/containers/fedora.Dockerfile
+          target: toolchain
+          build-args: |
+            BASE_IMAGE=${{ steps.image.outputs.value }}
+            EXPECTED_FEDORA=${{ matrix.version }}
+          outputs: type=cacheonly
+          cache-from: type=gha,scope=tays-toolchain-v1-${{ matrix.distro }}
+          cache-to: type=gha,mode=min,scope=tays-toolchain-v1-${{ matrix.distro }},timeout=3m
+      - name: Build, audit and install native RPM
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
+        with:
+          context: .
+          file: packaging/containers/fedora.Dockerfile
+          build-contexts: previous=${{ runner.temp }}/previous-package
+          build-args: |
+            BASE_IMAGE=${{ steps.image.outputs.value }}
+            EXPECTED_FEDORA=${{ matrix.version }}
+            REQUIRE_UPGRADE=1
+          outputs: type=local,dest=dist/packages/${{ matrix.distro }}
       - if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

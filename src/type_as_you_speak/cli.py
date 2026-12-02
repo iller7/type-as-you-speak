@@ -184,6 +184,7 @@ def build_parser() -> argparse.ArgumentParser:
     setup_cmd.set_defaults(func=cmd_setup)
     download = sub.add_parser("download", help="explicitly download a model for offline dictation")
     download.add_argument("model", nargs="?", help="model name; defaults to your configured model")
+    download.add_argument("--force", action="store_true", help="redownload Hub model files to repair a corrupt cache")
     download.set_defaults(func=cmd_download)
     sub.add_parser("models", help="list the available Whisper models and sizes").set_defaults(func=cmd_models)
     gp = sub.add_parser("gui", help="open the settings window (optional 'gui' extra)")
