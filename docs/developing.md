@@ -6,19 +6,16 @@ has_toc: false
 
 # Developing type-as-you-speak
 
-Developer documentation for the people who build, test, package, or contribute
-to type-as-you-speak. This is a different audience from the pages above, which
-cover installing the app and dictating.
+Developer documentation for people who build, test, package or contribute to type-as-you-speak. For installation and dictation, use the user guides above.
 
 ## In this section
 
-- [Architecture](architecture) — how the pieces fit together.
-- [Testing and platforms](testing) — the test matrix and platform coverage.
+- [Architecture](architecture.md) — how the pieces fit together.
+- [Testing and platforms](testing.md) — the test matrix and platform coverage.
 
 ## Being added here
 
-This section is being populated (tracked in the repository's developer-documentation
-issue). Planned pages:
+Planned pages are tracked in the repository's developer-documentation issue:
 
 - How CI works — what runs, on which events, and why.
 - The release flow — feature merge, release PR, tag, publish.
@@ -26,6 +23,4 @@ issue). Planned pages:
 
 ## Keeping this current
 
-The developer docs are updated after each merged pull request. If a change
-affects CI, packaging, or the release flow, update the matching page in this
-section as part of the same change.
+If a change affects CI, packaging or the release flow, update the matching developer page in the same pull request.
