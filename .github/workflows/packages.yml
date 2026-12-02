@@ -50,6 +50,10 @@ jobs:
       # which cannot reach the runner's cache service by default. Expose the
       # GitHub Actions runtime and inject its URL/token into that container so the
       # `type=gha` cache backend has credentials to read and write layers.
+      # The build below must therefore use `docker buildx build` (not `docker build`):
+      # a bare `docker build` runs on the daemon's "docker" driver, which rejects the
+      # `type=gha` cache export with "Cache export is not supported for the docker
+      # driver". `buildx build` routes through the docker-container driver above.
       - name: Expose the GitHub Actions runtime to the buildx container
         uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
@@ -66,7 +70,7 @@ jobs:
           REQUIRE_UPGRADE: "1"
         run: |
           mkdir -p "$RUNNER_TEMP/previous-package"
-          docker build \
+          docker buildx build \
             --cache-from "type=gha,scope=tays-${DISTRO}" \
             --cache-to "type=gha,mode=max,scope=tays-${DISTRO}" \
             --build-context "previous=$RUNNER_TEMP/previous-package" --build-arg "REQUIRE_UPGRADE=$REQUIRE_UPGRADE" --build-arg "BASE_IMAGE=$BASE_IMAGE" -f packaging/containers/debian.Dockerfile --output "type=local,dest=dist/packages/$DISTRO" .
@@ -117,6 +121,10 @@ jobs:
       # which cannot reach the runner's cache service by default. Expose the
       # GitHub Actions runtime and inject its URL/token into that container so the
       # `type=gha` cache backend has credentials to read and write layers.
+      # The build below must therefore use `docker buildx build` (not `docker build`):
+      # a bare `docker build` runs on the daemon's "docker" driver, which rejects the
+      # `type=gha` cache export with "Cache export is not supported for the docker
+      # driver". `buildx build` routes through the docker-container driver above.
       - name: Expose the GitHub Actions runtime to the buildx container
         uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
@@ -138,7 +146,7 @@ jobs:
           if [ -n "$BASE_IMAGE" ]; then
             build_args+=(--build-arg "BASE_IMAGE=$BASE_IMAGE")
           fi
-          docker build "${build_args[@]}" -f packaging/containers/fedora.Dockerfile --output "type=local,dest=dist/packages/$DISTRO" .
+          docker buildx build "${build_args[@]}" -f packaging/containers/fedora.Dockerfile --output "type=local,dest=dist/packages/$DISTRO" .
       - if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
