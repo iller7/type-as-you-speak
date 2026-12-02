@@ -7,6 +7,75 @@ import pytest
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/recognition.py"
 
 
+@pytest.mark.parametrize("decode_delay", [0.0, 0.4])
+@pytest.mark.parametrize(
+    "audio_samples", [72000, 72800], ids=["full-chunk", "partial-chunk"]
+)
+def test_streaming_replay_windows_follow_audio_not_decoder_speed(
+    tmp_path, decode_delay, audio_samples
+):
+    import time
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from type_as_you_speak import engine
+
+    path = Path(__file__).with_name("test_recognition.py")
+    spec = importlib.util.spec_from_file_location("recognition_harness", path)
+    harness = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(harness)
+    host = SimpleNamespace(now=1000.0)
+    windows = []
+
+    def advance(seconds):
+        host.now += seconds
+
+    def transcribe(audio, **kwargs):
+        if np.any(audio):
+            windows.append(len(audio))
+            advance(decode_delay)
+        return iter(()), None
+
+    model = SimpleNamespace(
+        transcribe=transcribe,
+        model=SimpleNamespace(device="cpu", compute_type="int8_float32"),
+    )
+    config = SimpleNamespace(
+        getoption=lambda name: "cpu" if name == "--recognition-device" else None
+    )
+    host_time = SimpleNamespace(
+        time=lambda: host.now, sleep=advance, perf_counter=time.perf_counter
+    )
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(harness, "time", host_time)
+        patch.setattr(engine.session, "time", host_time)
+        patch.setattr(
+            engine.models,
+            "get_vad",
+            lambda: lambda audio: np.ones(len(audio) // 512, dtype=np.float32),
+        )
+        patch.setattr(engine.runtime, "_log", lambda *args: None)
+        patch.setattr(engine.runtime, "_write_live_state", lambda: None)
+        run = harness._build_recognizer(
+            model,
+            patch,
+            tmp_path,
+            config,
+            knobs=dict(
+                TRANSCRIBE_EVERY_S=1.0,
+                COMMIT_LAG_S=2.0,
+                SILENCE_COMMIT_S=2.0,
+                MAX_PENDING_S=300,
+            ),
+            streaming=True,
+        )
+        run(np.ones(audio_samples, dtype=np.float32))
+
+    # Decode at 0.9, 2.1, 3.3 and 4.5 audio seconds, then flush at EOF.
+    assert windows == [14400, 33600, 52800, 72000, audio_samples]
+
+
 def tools():
     assert SCRIPT.exists(), (
         "Recognition checks need shared normalization and error metrics"

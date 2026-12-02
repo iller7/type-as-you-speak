@@ -5,7 +5,7 @@ The recognition suite covers five reviewed recordings plus derived cases, all fr
 | Recording | Speaker | Length | Covers |
 | --- | --- | --- | --- |
 | `6930-75918-0000.wav` | 6930 | 3.5 s | original regression baseline; also the noise-profile case |
-| `121-127105-0023.wav` | 121 | 10.9 s | long audio, natural pauses; also the live streaming cadence case |
+| `121-127105-0023.wav` | 121 | 10.9 s | long audio, natural pauses; also the deterministic streaming replay |
 | `260-123288-0001.wav` | 260 | 5.1 s | a third speaker |
 | `pause-composite.wav` | 6930+260 | 10.6 s | explicit internal pause (see below) |
 
@@ -37,7 +37,7 @@ Silence is a generated two-second zero array and must produce no committed text.
 
 **Latency budget:** every recognition run asserts elapsed time ≤ `latency_rtf_budget` (30) × audio real time. The baseline is ≈ 0.3×, so the budget is a catastrophe ceiling for slow or shared CI hosts, not a speed target — a healthy hosted runner finishes these fixtures in seconds.
 
-**Live streaming cadence:** the 10.9 s recording is also delivered one 0.3 s chunk per wall-clock beat with realistic round/commit knobs, so words land across multiple live rounds instead of one EOF flush. The streaming run commits over growing partial context — tiny.en's per-round readings can drift a few words versus the single-pass reading, and the commit gate commits what the model reads consistently — so the manifest carries a dedicated `streaming` limit band (WER ≤ 0.25, CER ≤ 0.10): wide enough for the documented trade-off, narrow enough to reject word duplication/loss at scale. The single-pass reading keeps the fixture's strict limits. One documented example: over growing partial context, tiny.en consistently misreads the 6930 clip's first word (“Concord” → “before it”), and the commit gate then commits that reading — the streaming/accuracy trade-off the commit lag exists to manage. The long recording is the streaming fixture.
+**Streaming replay:** the 10.9 s recording is also delivered in 0.3 s chunks with session time derived from samples consumed, including a partial final chunk. Decoder speed and tracing overhead therefore cannot change the audio windows used for the 1 s rounds and 2 s commit lag/pause gate. Elapsed inference time still uses the real clock and the existing latency budget; this replay does not certify live microphone pacing or hardware latency. Words land across multiple rounds instead of one EOF flush. The streaming run commits over growing partial context — tiny.en's per-round readings can drift a few words versus the single-pass reading, and the commit gate commits what the model reads consistently — so the manifest carries a dedicated `streaming` limit band (WER ≤ 0.25, CER ≤ 0.10): wide enough for the documented trade-off, narrow enough to reject word duplication/loss at scale. The single-pass reading keeps the fixture's strict limits. One documented example: over growing partial context, tiny.en consistently misreads the 6930 clip's first word (“Concord” → “before it”), and the commit gate then commits that reading — the streaming/accuracy trade-off the commit lag exists to manage. The long recording is the streaming fixture.
 
 **Accent coverage note:** LibriSpeech is predominantly US English; the three speakers cover voice variety but not broad international accents. That breadth remains a known gap until a permissibly-licensed non-US fixture set is reviewed.
 
