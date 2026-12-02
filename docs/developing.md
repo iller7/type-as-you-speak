@@ -8,19 +8,20 @@ has_toc: false
 
 Developer documentation for people who build, test, package or contribute to type-as-you-speak. For installation and dictation, use the user guides above.
 
-## In this section
+## Start here
 
-- [Architecture](architecture.md) — how the pieces fit together.
-- [Testing and platforms](testing.md) — the test matrix and platform coverage.
+| Guide | Use it to |
+| --- | --- |
+| [Contributor setup](contributor-setup.md) | Prepare the editable checkout, run focused checks and preview the docs |
+| [Architecture](architecture.md) | Find the code responsible for capture, recognition, input, configuration and lifecycle |
+| [Testing and platforms](testing.md) | Choose automated checks and understand desktop/GPU qualification gaps |
+| [CI](ci.md) | Understand triggers, job selection, required gates and action pinning |
+| [Releases](releases.md) | Follow a change from feature PR through immutable publication and recovery |
+| [Distribution](distribution.md) | Distinguish release assets from package-manager channels and verify provenance |
+| [Caching](caching.md) | Diagnose dependency/toolchain cache misses without caching qualification results |
 
-## Being added here
-
-Planned pages are tracked in the repository's developer-documentation issue:
-
-- How CI works — what runs, on which events, and why.
-- The release flow — feature merge, release PR, tag, publish.
-- Where releases are published — package targets and how provenance is verified.
+The guides describe the current checkout. For an installed version, use its release tag, assets and notes. GitHub Issues records decisions and remaining work; the source workflows and scripts define executable behaviour.
 
 ## Keeping this current
 
-If a change affects CI, packaging or the release flow, update the matching developer page in the same pull request.
+Update the matching developer guide in each pull request that changes setup, architecture, tests, CI, packaging or releases. After merging, check that the guide still describes the resulting source and that any applicable Pages deployment succeeds. Keep a short explanation of consequential decisions with a link to the issue; prefer the latest decision over superseded issue text.

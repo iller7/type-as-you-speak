@@ -1,0 +1,58 @@
+---
+title: CI
+parent: Developing
+nav_order: 4
+---
+
+# How CI works
+
+PR checks validate a proposed change; the tag publisher qualifies the exact release commit. Full application/package CI does not repeat on master pushes. This event split follows [#166](https://github.com/iller7/type-as-you-speak/issues/166); older issues that mention a full master matrix predate that decision.
+
+## Workflow and trigger matrix
+
+The files under [`.github/workflows/`](https://github.com/iller7/type-as-you-speak/tree/master/.github/workflows) define these entry points:
+
+| Workflow | Starts on | Work |
+| --- | --- | --- |
+| `ci.yml` | Pull requests; manual dispatch; Monday 06:23 UTC | Select validation, call shared checks/packages and docs, then enforce the aggregate `passed` gate |
+| `checks.yml` | Reusable `workflow_call` from CI or publish | Quality checks, optional full Ubuntu/Python 3.11–3.14 matrix, recognition/network checks, installed wheel, inner aggregate gate |
+| `packages.yml` | Reusable `workflow_call` from full CI or publish | Four DEB profiles, Fedora 44/45 RPMs and an Arch build |
+| `docs-build.yml` | Reusable `workflow_call` from CI or Pages | Generate references, build the locked Jekyll site, check rendered links, optionally upload a Pages artifact |
+| `codeql.yml` | PRs targeting master; master pushes; manual dispatch; Monday 05:15 UTC | Separate Python and Actions analysis |
+| `release-please.yml` | Master pushes; manual dispatch | Update the release PR or create its tag/draft after the authorised release merge |
+| `publish.yml` | `v*` tag pushes; manual dispatch on that same tag | Verify source identity, run full checks/packages, assemble assets, attest, publish, verify public downloads |
+| `pages.yml` | Relevant master paths; manual dispatch on master; successful same-repository publish completion | Build fresh trusted master and deploy GitHub Pages |
+| `labels.yml` | `pull_request_target` opened, synchronised, reopened or edited; manual dispatch with a PR number | Label metadata from branch type and changed paths; never check out or execute PR code |
+
+Reusable workflows have no independent push or schedule trigger. Manual CI selects full validation. Manual publication is a separate operation: selecting master while entering a release tag fails the publisher's source/provenance checks. See [Releases](releases.md).
+
+## Change selection and merge gates
+
+[`scripts/ci-policy.py`](https://github.com/iller7/type-as-you-speak/blob/master/scripts/ci-policy.py) inspects the PR merge and its event-provided base/head identities, including both sides of renames. A recognised static-documentation-only change skips the Python platform/recognition matrix and native package jobs. Quality/security lint, policy regressions, distribution metadata checks and documentation validation still run. Unknown paths, executable or symlink changes, invalid metadata and selection errors select full validation. The selection decision from [#13](https://github.com/iller7/type-as-you-speak/issues/13) is deliberately conservative.
+
+The docs build runs on every PR. Its trigger is independent of the static-documentation-only selection that skips platform/package checks.
+
+The inner `checks / passed` gate requires quality and the selected test matrix. The outer `passed` gate requires selection, shared checks, docs and the selected package jobs. A selected job that fails, is cancelled or skips unexpectedly fails the gate. Release calls leave `full_tests` at its default `true`. See the [validation scope](testing.md#ci-validation-scope) and [native matrix](testing.md#native-package-environment-matrix) for the environments and evidence limits.
+
+The repository requires `passed` and CodeQL before merging. Missing/in-progress analysis and the configured CodeQL alert thresholds can block a merge even if another workflow is green. Check the PR's Checks tab and Security → Code scanning. A direct or bypassed master push does not receive full application CI automatically; dispatch `ci.yml` manually when that validation is needed.
+
+## Why the actions use commit SHAs
+
+The decision in [#176](https://github.com/iller7/type-as-you-speak/issues/176) is to retain full commit-SHA pins with a readable version comment. A moved or compromised tag cannot silently change the selected action code. Relative same-repository reusable workflows remain tied to the caller's commit. Keep both the SHA and its version comment current when upgrading an external action; [GitHub's security guidance](https://docs.github.com/en/actions/reference/security/secure-use#using-third-party-actions) explains the immutable-pin rationale.
+
+Dependabot is configured for weekly uv, GitHub Actions, Docker and Bundler updates with a seven-day cooldown; compatible Python and Actions/Bundler updates have groups. Review generated changes and their checks rather than replacing pins with floating tags. The `setup-buildx-action` runtime warning is tracked in [#177](https://github.com/iller7/type-as-you-speak/issues/177); a version upgrade and cold/warm-cache requalification are outside this documentation change.
+
+## Credentials, outputs and diagnosis
+
+Workflows default to read-only contents access and disable persisted checkout credentials. Individual jobs request the extra permissions they need: CodeQL security-event writes, publisher contents/attestations/OIDC, or Pages deployment/OIDC. Release automation uses a repository-scoped App token; PR execution does not gain its environment secret. Pages rebuilds master and does not deploy untrusted PR artifacts.
+
+PR package jobs qualify packages without uploading large binary artifacts. Manual/tag package artifacts expire after one day; Python release distributions use seven days, and Pages artifacts one day. [#14](https://github.com/iller7/type-as-you-speak/issues/14) records the storage decision. Build caches are separate from these artifacts; see [Caching](caching.md).
+
+Start with the failed job rather than re-running unrelated jobs:
+
+```sh
+gh pr checks PR_NUMBER --repo iller7/type-as-you-speak
+gh run view RUN_ID --repo iller7/type-as-you-speak --log-failed
+```
+
+Resolve missing tools, unavailable downloads or credentials without weakening the gate. Report actual desktop/GPU gaps separately. For release retries, use the [release recovery procedure](releases.md#recover-a-failed-run); a published immutable release needs different handling from failed PR CI.
