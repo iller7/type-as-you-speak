@@ -1,43 +1,49 @@
 :root {
   font-size: 100%;
   color-scheme: light;
-  --ink: #182333;
-  --muted: #536174;
-  --surface: #f5f6fa;
+  --ink: #0f172a;
+  --muted: #475569;
+  --surface: #f1f5f9;
   --panel: #fff;
-  --stroke: #e2e5ef;
-  --accent: #8c7396;
-  --accent-ink: #6c6688;
+  --stroke: #cbd5e1;
+  --accent: #9d4266;
+  --accent-ink: #9d4266;
   --on-accent: #fff;
-  --tint: #efecff;
-  --code: #ededef;
+  --tint: #fcecf2;
+  --code: #f1f5f9;
+  --table: #e8eef5;
+  --table-heading: #d8e2ee;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --ink: #f0f1fa;
-  --muted: #bec5d6;
-  --surface: #1c2030;
-  --panel: #141722;
-  --stroke: #343a50;
-  --accent: #af5ea4;
-  --accent-ink: #ffaaf4;
-  --on-accent: #141722;
-  --tint: #2d2927;
-  --code: #1e1f23;
+  --ink: #f1f5f9;
+  --muted: #cbd5e1;
+  --surface: #1e293b;
+  --panel: #111827;
+  --stroke: #475569;
+  --accent: #f3afc7;
+  --accent-ink: #f3afc7;
+  --on-accent: #111827;
+  --tint: #302332;
+  --code: #172033;
+  --table: #202d41;
+  --table-heading: #2d3f58;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --ink: #f0f1fa;
-    --muted: #bec5d6;
-    --surface: #1c2030;
-    --panel: #141722;
-    --stroke: #343a50;
-    --accent: #af5ea4;
-    --accent-ink: #ffaaf4;
-    --on-accent: #141722;
-    --tint: #2d2927;
-    --code: #1e1f23;
+    --ink: #f1f5f9;
+    --muted: #cbd5e1;
+    --surface: #1e293b;
+    --panel: #111827;
+    --stroke: #475569;
+    --accent: #f3afc7;
+    --accent-ink: #f3afc7;
+    --on-accent: #111827;
+    --tint: #302332;
+    --code: #172033;
+    --table: #202d41;
+    --table-heading: #2d3f58;
   }
 }
 body {
@@ -116,14 +122,24 @@ img {
   color: var(--accent-ink);
   line-height: 1.5;
 }
+.side-bar .nav-list .nav-list-item .nav-list .nav-list-link,
+.side-bar .nav-list .nav-list-item .nav-list-expander,
+.side-bar .nav-list .nav-list-item .nav-list .nav-list-expander {
+  color: var(--accent-ink);
+}
 .nav-list .nav-list-item .nav-list-link.active {
   background: var(--tint);
   color: var(--accent-ink);
 }
 .nav-list .nav-list-item .nav-list-link:hover {
   color: var(--ink);
+  background: var(--tint);
+}
+.side-bar .nav-list .nav-list-item .nav-list-expander:hover {
+  background: var(--tint);
 }
 .main-header {
+  background: var(--panel);
   border-color: var(--stroke);
 }
 .main-content h1:first-child {
@@ -145,6 +161,15 @@ img {
 .main-content code,
 .main-content .highlight {
   font-size: inherit;
+}
+.main-content th,
+.main-content td {
+  background: var(--table);
+  border-color: var(--stroke);
+}
+.main-content thead th {
+  background: var(--table-heading);
+  color: var(--ink);
 }
 .main-content pre {
   line-height: 1.6;
@@ -273,9 +298,22 @@ img {
   font-weight: 650;
 }
 .search-input {
+  background: var(--panel);
   color: var(--ink);
 }
 .search-input::placeholder {
+  color: var(--muted);
+}
+.search-button {
+  background: var(--panel);
+  border-color: var(--stroke);
+}
+.search-button .icon,
+.search-label .search-icon {
+  color: var(--accent-ink);
+}
+.search-results {
+  background: var(--panel);
   color: var(--muted);
 }
 .theme-toggle {
@@ -318,6 +356,7 @@ img {
 }
 .sidebar-note {
   margin-bottom: 5px;
+  font-size: 0.8rem;
 }
 .project-footer {
   display: flex;
@@ -328,6 +367,14 @@ img {
   line-height: 1.7;
   color: var(--muted);
   font-size: 0.85rem;
+}
+#back-to-top {
+  display: block;
+  text-align: right;
+  text-decoration: none;
+}
+#back-to-top::after {
+  content: " ↑";
 }
 .project-footer-links {
   display: flex;
@@ -409,7 +456,7 @@ html:not(.search-active)
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #8b7a25;
+  background: var(--accent);
 }
 .release-line > span:nth-child(2) {
   color: var(--stroke);
@@ -445,7 +492,7 @@ html:not(.search-active)
   color: var(--on-accent);
   background: var(--accent-ink);
   font-weight: 650;
-  box-shadow: 0 4px 12px #8b7a2525;
+  box-shadow: 0 4px 12px #9d426625;
 }
 .primary-action:hover {
   background: var(--stroke);
@@ -461,7 +508,7 @@ html:not(.search-active)
 }
 .dictation-illustration {
   margin: 0;
-  transform: rotate(-1deg);
+  transform: rotate(-3deg);
   background: var(--surface);
   border: 1px solid var(--stroke);
   border-radius: 19px;
@@ -480,7 +527,7 @@ html:not(.search-active)
 }
 .window-dots {
   letter-spacing: 3px;
-  color: #8b87a9;
+  color: var(--muted);
 }
 .shield {
   font-size: 1.3rem;

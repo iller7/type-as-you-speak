@@ -34,7 +34,7 @@ Use `uv run --locked` so commands run against this checkout rather than a separa
 
 ## Run the app on Linux
 
-Follow the [system requirements](install.md#requirements) for ffmpeg, `pactl`, compatible ydotool/client-daemon input access, clipboard tools, notifications and libseccomp. `tays setup` diagnoses tools and creates sample configuration; it does not grant device permissions or install the system packages for you.
+Follow the [system requirements](install-source.md#requirements) for ffmpeg, `pactl`, compatible ydotool/client-daemon input access, clipboard tools, notifications and libseccomp. `tays setup` diagnoses tools and creates sample configuration; it does not grant device permissions or install the system packages for you.
 
 ```sh
 uv run --locked tays setup

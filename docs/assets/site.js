@@ -6,15 +6,56 @@
   try {
     saved = localStorage.getItem("tays-theme");
   } catch {}
-  function apply(theme) {
+  let activeStylesheet = document.querySelector('link[rel="stylesheet"]');
+  let activeTheme = activeStylesheet.href.endsWith("just-the-docs-dark.css")
+    ? "dark"
+    : "light";
+  let pendingStylesheet;
+  function paintTheme(theme) {
     document.documentElement.dataset.theme = theme;
-    if (window.jtd) jtd.setTheme(theme === "dark" ? "dark" : "default");
     document.querySelectorAll(".theme-toggle").forEach((button) => {
       button.setAttribute(
         "aria-label",
         theme === "dark" ? "Use light theme" : "Use dark theme",
       );
     });
+  }
+  function loadThemeStyles(theme) {
+    const href = new URL(
+      `just-the-docs-${theme === "dark" ? "dark" : "default"}.css`,
+      activeStylesheet.href,
+    ).href;
+    pendingStylesheet?.remove();
+    pendingStylesheet = null;
+    if (activeStylesheet.href === href) return;
+    const incoming = activeStylesheet.cloneNode();
+    incoming.href = href;
+    incoming.onload = () => {
+      if (pendingStylesheet !== incoming) return;
+      activeStylesheet.remove();
+      activeStylesheet = incoming;
+      activeTheme = theme;
+      pendingStylesheet = null;
+    };
+    incoming.onerror = () => {
+      incoming.remove();
+      if (pendingStylesheet !== incoming) return;
+      pendingStylesheet = null;
+      paintTheme(activeTheme);
+      if (saved === "light" || saved === "dark") {
+        saved = activeTheme;
+        try {
+          localStorage.setItem("tays-theme", saved);
+        } catch {}
+      }
+    };
+    pendingStylesheet = incoming;
+    // Keep typography and hidden SVG sprites styled while the new sheet loads.
+    activeStylesheet.before(incoming);
+  }
+  function apply(theme) {
+    paintTheme(theme);
+    loadThemeStyles(theme);
   }
   apply(
     saved === "light" || saved === "dark"
