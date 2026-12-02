@@ -8,12 +8,22 @@ on:
         type: string
         default: ""
 
+      toolchain_only:
+        description: Refresh shared toolchains without building application packages
+        type: boolean
+        default: false
+      refresh_toolchain:
+        description: Rebuild toolchain layers to refresh signed system dependencies
+        type: boolean
+        default: false
+
 permissions:
   contents: read
 
 jobs:
   deb:
     name: deb (${{ matrix.distro }})
+    if: ${{ !inputs.toolchain_only || github.ref == 'refs/heads/master' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -41,14 +51,19 @@ jobs:
           REQUESTED_SHA: ${{ inputs.source_sha }}
         run: test -z "$REQUESTED_SHA" || test "$REQUESTED_SHA" = "$GITHUB_SHA"
       - name: Prepare a verified predecessor for upgrade checks
+        if: ${{ !inputs.toolchain_only }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           DISTRO: ${{ matrix.distro }}
         run: python3 scripts/prepare-upgrade-package.py --distro "$DISTRO" --output-dir "$RUNNER_TEMP/previous-package" --repo "$GH_REPO"
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
-      # Keep the shared GHA cache small: source, tests and package outputs stay on this runner.
-      - name: Restore and cache the package toolchain
+      # Only trusted master events publish shared layers; PRs and release tags restore them.
+      - name: Refresh shared package toolchain
+        if: >-
+          github.ref == 'refs/heads/master' &&
+          (github.event_name == 'push' || github.event_name == 'schedule' ||
+           github.event_name == 'workflow_dispatch')
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
           DOCKER_BUILD_RECORD_UPLOAD: "false"
@@ -56,11 +71,13 @@ jobs:
           context: .
           file: packaging/containers/debian.Dockerfile
           target: toolchain
+          no-cache-filters: ${{ inputs.refresh_toolchain && 'toolchain' || '' }}
           build-args: BASE_IMAGE=${{ matrix.image }}
           outputs: type=cacheonly
           cache-from: type=gha,scope=tays-toolchain-v1-${{ matrix.distro }}
           cache-to: type=gha,mode=min,scope=tays-toolchain-v1-${{ matrix.distro }},timeout=3m
       - name: Build, audit and install native package
+        if: ${{ !inputs.toolchain_only }}
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
           DOCKER_BUILD_RECORD_UPLOAD: "false"
@@ -71,8 +88,9 @@ jobs:
           build-args: |
             BASE_IMAGE=${{ matrix.image }}
             REQUIRE_UPGRADE=1
+          cache-from: type=gha,scope=tays-toolchain-v1-${{ matrix.distro }}
           outputs: type=local,dest=dist/packages/${{ matrix.distro }}
-      - if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+      - if: ${{ !inputs.toolchain_only && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: package-${{ matrix.distro }}
@@ -85,6 +103,7 @@ jobs:
 
   rpm:
     name: rpm (${{ matrix.distro }})
+    if: ${{ !inputs.toolchain_only || github.ref == 'refs/heads/master' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -110,6 +129,7 @@ jobs:
           REQUESTED_SHA: ${{ inputs.source_sha }}
         run: test -z "$REQUESTED_SHA" || test "$REQUESTED_SHA" = "$GITHUB_SHA"
       - name: Prepare a verified predecessor for upgrade checks
+        if: ${{ !inputs.toolchain_only }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -126,7 +146,12 @@ jobs:
           test -n "$BASE_IMAGE"
           echo "value=$BASE_IMAGE" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
-      - name: Restore and cache the package toolchain
+      # Only trusted master events publish shared layers; PRs and release tags restore them.
+      - name: Refresh shared package toolchain
+        if: >-
+          github.ref == 'refs/heads/master' &&
+          (github.event_name == 'push' || github.event_name == 'schedule' ||
+           github.event_name == 'workflow_dispatch')
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
           DOCKER_BUILD_RECORD_UPLOAD: "false"
@@ -134,6 +159,7 @@ jobs:
           context: .
           file: packaging/containers/fedora.Dockerfile
           target: toolchain
+          no-cache-filters: ${{ inputs.refresh_toolchain && 'toolchain' || '' }}
           build-args: |
             BASE_IMAGE=${{ steps.image.outputs.value }}
             EXPECTED_FEDORA=${{ matrix.version }}
@@ -141,6 +167,7 @@ jobs:
           cache-from: type=gha,scope=tays-toolchain-v1-${{ matrix.distro }}
           cache-to: type=gha,mode=min,scope=tays-toolchain-v1-${{ matrix.distro }},timeout=3m
       - name: Build, audit and install native RPM
+        if: ${{ !inputs.toolchain_only }}
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
           DOCKER_BUILD_RECORD_UPLOAD: "false"
@@ -152,8 +179,9 @@ jobs:
             BASE_IMAGE=${{ steps.image.outputs.value }}
             EXPECTED_FEDORA=${{ matrix.version }}
             REQUIRE_UPGRADE=1
+          cache-from: type=gha,scope=tays-toolchain-v1-${{ matrix.distro }}
           outputs: type=local,dest=dist/packages/${{ matrix.distro }}
-      - if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+      - if: ${{ !inputs.toolchain_only && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: package-${{ matrix.distro }}
@@ -165,6 +193,7 @@ jobs:
           retention-days: 1
 
   arch:
+    if: ${{ !inputs.toolchain_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

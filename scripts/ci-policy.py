@@ -34,17 +34,32 @@ DOCUMENT_SUFFIXES = {
 REGULAR_MODES = {"100644", "000000"}
 
 
-def _is_well_formed(old_mode: str, new_mode: str, name: str) -> bool:
-    if old_mode not in REGULAR_MODES or new_mode not in REGULAR_MODES:
-        return False
-    if old_mode == new_mode == "000000":
-        return False
+SITE_BUILD_INPUTS = {
+    "config/default.toml",
+    "data/icons/type-as-you-speak.svg",
+    "scripts/prepare-docs.py",
+    "scripts/check-site.py",
+    ".github/workflows/docs-build.yml",
+    ".github/workflows/pages.yml",
+}
+
+
+def _is_repository_path(name: str) -> bool:
     if any(ord(char) < 32 or ord(char) == 127 for char in name) or "\\" in name:
         return False
     path = PurePosixPath(name)
-    if path.is_absolute() or ".." in path.parts or str(path) != name:
-        return False
-    return True
+    return bool(path.parts) and not (
+        path.is_absolute() or ".." in path.parts or str(path) != name
+    )
+
+
+def _is_well_formed(old_mode: str, new_mode: str, name: str) -> bool:
+    return (
+        old_mode in REGULAR_MODES
+        and new_mode in REGULAR_MODES
+        and not old_mode == new_mode == "000000"
+        and _is_repository_path(name)
+    )
 
 
 def _is_documentation(name: str) -> bool:
@@ -68,17 +83,16 @@ def documentation_only(changes: list[tuple[str, str, str]]) -> bool:
 
 
 def documentation_relevant(changes: list[tuple[str, str, str]]) -> bool:
-    """True when any changed file is inside the docs/ folder (the site sources).
-
-    Broader than ``documentation_only``: it also fires for non-document files that
-    live under docs/ (e.g. its scripts or config), so any change to the site tree
-    is covered. Root docs (README/CHANGELOG/...) are NOT here -- they do not feed
-    the built site and so should not force a docs build.
-    """
-    for old_mode, new_mode, name in changes:
-        if not _is_well_formed(old_mode, new_mode, name):
-            continue
-        if PurePosixPath(name).parts[0] == "docs":
+    """Select the site build for its sources and generated inputs, regardless of Git file mode. Ambiguous paths conservatively require validation."""
+    for _, _, name in changes:
+        if not _is_repository_path(name):
+            return True
+        path = PurePosixPath(name)
+        if (
+            path.parts[0] == "docs"
+            or path.parts[:2] == ("src", "type_as_you_speak")
+            or name in SITE_BUILD_INPUTS
+        ):
             return True
     return False
 

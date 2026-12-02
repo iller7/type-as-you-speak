@@ -42,6 +42,8 @@ jobs:
       contents: read
       attestations: read
     uses: ./.github/workflows/packages.yml # zizmor: ignore[self-repository] -- actionlint requires the documented relative syntax
+    with:
+      refresh_toolchain: ${{ github.event_name == 'schedule' }}
 
   docs:
     needs: changes

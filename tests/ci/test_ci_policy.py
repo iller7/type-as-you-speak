@@ -6,6 +6,7 @@ import subprocess
 import sys
 
 import pytest
+import yaml
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -122,13 +123,9 @@ def test_docs_folder_changes_require_the_docs_build(path):
         "scripts/check.py",
         "other/docs.md",
         "Gemfile",
-        "../docs/index.md",
-        "/docs/index.md",
-        "docs/../src/readme.md",
-        "docs/\nindex.md",
     ],
 )
-def test_changes_outside_the_docs_folder_skip_the_docs_build(path):
+def test_changes_outside_site_inputs_skip_the_docs_build(path):
     assert not policy().documentation_relevant([("100644", "100644", path)])
 
 
@@ -399,3 +396,33 @@ def test_git_failure_or_timeout_requires_full_validation(monkeypatch, error):
     monkeypatch.setattr(subprocess, "check_output", fail)
     payload = {"pull_request": {"base": {"sha": "a" * 40}, "head": {"sha": "b" * 40}}}
     assert policy().full_validation("pull_request", payload)
+
+
+def test_all_pages_build_inputs_are_validated_before_merge():
+    pages = yaml.load(
+        (ROOT / ".github/workflows/pages.yml").read_text(), Loader=yaml.BaseLoader
+    )
+    module = policy()
+    for pattern in pages["on"]["push"]["paths"]:
+        source = pattern.replace("/**", "/example.md")
+        assert module.documentation_relevant([("100644", "100644", source)]), source
+
+
+@pytest.mark.parametrize("mode", ["100755", "120000", "000000"])
+@pytest.mark.parametrize("source", ["docs/index.md", "scripts/prepare-docs.py"])
+def test_site_inputs_remain_relevant_for_mode_changes(mode, source):
+    assert policy().documentation_relevant([("100644", mode, source)])
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "../docs/index.md",
+        "/docs/index.md",
+        "docs/../src/readme.md",
+        "docs/\nindex.md",
+        ".",
+    ],
+)
+def test_ambiguous_site_paths_conservatively_require_docs(source):
+    assert policy().documentation_relevant([("100644", "100644", source)])

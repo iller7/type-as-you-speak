@@ -1,0 +1,30 @@
+name: toolchain-cache
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - .github/workflows/toolchain-cache.yml
+      - .github/workflows/packages.yml
+      - packaging/containers/debian.Dockerfile
+      - packaging/containers/fedora.Dockerfile
+      - packaging/fedora/type-as-you-speak.spec
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: toolchain-cache-master
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/master'
+    permissions:
+      contents: read
+      attestations: read
+    uses: ./.github/workflows/packages.yml # zizmor: ignore[self-repository] -- actionlint requires the documented relative syntax
+    with:
+      toolchain_only: true
+      refresh_toolchain: true
