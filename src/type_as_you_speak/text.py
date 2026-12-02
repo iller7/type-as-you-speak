@@ -126,17 +126,10 @@ def trim_fast_tail(words, min_span_s=0.10):
 
 
 def span_has_speech(vad, audio, start_s, end_s, min_prob=0.5):
-    """Does a word's span of `audio` *contain* speech (word timestamps are
-    relative to `audio`)? Whisper can stamp a hallucinated word with plausible
-    speed ("ships." on 0.18 s); if no frame of its span is speech, it was
-    invented over silence. A span too short to judge is kept.
+    """Check whether a word's audio-relative span contains a speech frame; keep spans too short to judge.
 
-    Judged by the *peak* frame, not the mean: a real word always has a speech
-    frame in its span even when Whisper stamps its end into the trailing
-    silence of a pause (a mean there is diluted below threshold and the
-    genuine last word is dropped — the "you cut off my last word" the speaker
-    hears at the end of a phrase). A hallucination over pure silence has no
-    frame above threshold and is still dropped."""
+    Peak VAD preserves speech whose word timestamp extends into trailing silence, where a mean would dilute its score. Pure-silence hallucinations remain below threshold.
+    """
     s = max(0, int(start_s * runtime.SR))
     e = min(len(audio), int(end_s * runtime.SR))
     span = np.ascontiguousarray(audio[s:e], dtype=np.float32)

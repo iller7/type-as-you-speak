@@ -490,17 +490,13 @@ def test_onset_head_sharp_onset_stops_at_the_silence_boundary():
 
 
 def _presence_vad(audio):
-    """Deterministic per-frame VAD for the tail-guard tests: a 512-sample frame
-    is speech iff it holds any non-zero sample. No model, no randomness."""
+    """Deterministic VAD: a 512-sample frame is speech if it contains a non-zero sample."""
     blocks = np.asarray(audio).reshape(-1, 512)
     return (np.max(np.abs(blocks), axis=1) > 0).astype(np.float32)
 
 
 def test_span_has_speech_keeps_a_word_whose_span_straddles_silence():
-    # A real word at the end of a phrase, then the speaker's pause: the span is
-    # *mostly* silence (mean below threshold) yet *contains* speech (a peak).
-    # The old mean-based test dropped this genuine last word; the peak test
-    # keeps it. 3 speech frames + 7 silence frames => mean 0.3, peak 1.0.
+    # Three speech frames followed by seven silent frames: mean 0.3 would drop the genuine last word, but peak 1.0 preserves it.
     frame = 512
     span = np.concatenate(
         [
@@ -516,8 +512,7 @@ def test_span_has_speech_keeps_a_word_whose_span_straddles_silence():
 
 
 def test_span_has_speech_still_drops_a_word_invented_over_silence():
-    # A hallucination over pure silence has no speech frame in its span — it
-    # must still be dropped (the fix must not keep phantom closing words).
+    # A word invented over pure silence must still be dropped.
     silence = np.zeros(10 * 512, dtype=np.float32)
     assert (
         engine.text.span_has_speech(_presence_vad, silence, 0.0, len(silence) / 16000)
@@ -526,10 +521,7 @@ def test_span_has_speech_still_drops_a_word_invented_over_silence():
 
 
 def test_guard_trailing_keeps_the_real_last_word_after_a_pause():
-    # "so be it" + a pause: Whisper stamps the final word's end into the
-    # trailing silence, so "it"'s span is speech-then-silence and its mean VAD
-    # is below threshold — the old code dropped "it". The real last word must
-    # survive.
+    # Whisper's final timestamp extends "it" into trailing silence; the genuine word must survive.
     frame = 512
     sr = 16000
     audio = np.zeros(18 * frame, dtype=np.float32)
@@ -544,9 +536,7 @@ def test_guard_trailing_keeps_the_real_last_word_after_a_pause():
 
 
 def test_guard_trailing_still_drops_a_hallucination_over_silence():
-    # The guard's real job is untouched: a closing word invented over the pause
-    # (no speech in its span) is still dropped, and the real words before it
-    # are kept.
+    # Keep the real words and drop the closing word invented over silence.
     frame = 512
     sr = 16000
     audio = np.zeros(18 * frame, dtype=np.float32)
