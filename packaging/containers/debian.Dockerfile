@@ -10,11 +10,11 @@ RUN if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then \
         -e 's|http://security\.ubuntu\.com/ubuntu|http://azure.archive.ubuntu.com/ubuntu|g' \
         /etc/apt/sources.list.d/ubuntu.sources; \
     fi
-# Cache downloads only; each stage still refreshes signed metadata.
+# Cache mounts share APT downloads within a builder; they are not exported.
 RUN rm -f /etc/apt/apt.conf.d/docker-clean && \
     printf '%s\n' 'Binary::apt::APT::Keep-Downloaded-Packages "true";' \
       'APT::Update::Error-Mode "any";' > /etc/apt/apt.conf.d/99tays-cache
-FROM apt-base AS build
+FROM apt-base AS toolchain
 ENV DEBIAN_FRONTEND=noninteractive PIP_DISABLE_PIP_VERSION_CHECK=1 QT_QPA_PLATFORM=offscreen
 RUN --mount=type=cache,id=tays-apt-${BASE_IMAGE}-${TARGETARCH}-archives,target=/var/cache/apt/archives,sharing=locked \
     --mount=type=cache,id=tays-apt-${BASE_IMAGE}-${TARGETARCH}-lists,target=/var/lib/apt/lists,sharing=locked \
@@ -25,6 +25,7 @@ RUN python3 -m venv /tools
 ENV PATH="/tools/bin:${PATH}"
 RUN pip install --no-cache-dir uv==0.13.9
 ENV UV_PYTHON=/usr/bin/python3 UV_PYTHON_DOWNLOADS=never
+FROM toolchain AS build
 WORKDIR /work
 COPY . .
 RUN uv sync --locked --python /usr/bin/python3 --extra gui
