@@ -20,6 +20,32 @@ def check_identity(metadata, project, label):
         raise ValueError(f"{label} identity differs from the project name/version")
 
 
+def check_source_notices(source: tarfile.TarFile, prefix: str, root: Path) -> None:
+    directory = root / "packaging/third-party-notices"
+    if not (directory / "manifest.json").is_file():
+        raise ValueError("Supplemental notice manifest is missing")
+    paths = [
+        root / "scripts/check-third-party-notices.py",
+        *sorted(directory.rglob("*")),
+    ]
+    for path in paths:
+        if path.is_symlink():
+            raise ValueError("Supplemental notice sources must not be symlinks")
+        if path.is_dir():
+            continue
+        relative = path.relative_to(root).as_posix()
+        try:
+            member = source.getmember(f"{prefix}/{relative}")
+            if (
+                not member.isfile()
+                or member.size != path.stat().st_size
+                or source.extractfile(member).read() != path.read_bytes()
+            ):
+                raise ValueError(f"Source notice or checker differs: {relative}")
+        except (KeyError, AttributeError) as exc:
+            raise ValueError(f"Source notice or checker missing: {relative}") from exc
+
+
 def check_distributions(directory: Path) -> None:
     wheels = list(directory.glob("*.whl"))
     sources = list(directory.glob("*.tar.gz"))
@@ -88,6 +114,7 @@ def check_distributions(directory: Path) -> None:
             project,
             "Source project",
         )
+        check_source_notices(source, prefix, root)
     if missing := required - names:
         raise ValueError(f"Source archive is missing: {', '.join(sorted(missing))}")
 

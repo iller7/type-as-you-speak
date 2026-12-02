@@ -52,12 +52,15 @@ ENV DEBIAN_FRONTEND=noninteractive QT_QPA_PLATFORM=offscreen
 COPY --from=build /work/dist/*.deb /packages/
 COPY --from=build /work/dist/*.cdx.json /packages/
 COPY --from=build /work/scripts/check-input-helper.py /tmp/check-input-helper.py
+COPY --from=build /work/scripts/check-third-party-notices.py /tmp/check-third-party-notices.py
 RUN --mount=type=cache,id=tays-apt-${BASE_IMAGE}-${TARGETARCH}-archives,target=/var/cache/apt/archives,sharing=locked \
     --mount=type=cache,id=tays-apt-${BASE_IMAGE}-${TARGETARCH}-lists,target=/var/lib/apt/lists,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends /packages/*.deb && \
     test "$(tays --version)" = "type-as-you-speak $(dpkg-query --show --showformat='${Version}' type-as-you-speak)" && \
     tays --help && \
     PY="$(sed -n '1s/^#!//p' /usr/bin/tays)" && "$PY" -c 'import sys; sys.path.insert(0,"/opt/type-as-you-speak/pydeps"); import numpy, onnxruntime, faster_whisper; from PySide6.QtWidgets import QApplication; app=QApplication([])' && \
-    PATH="/opt/type-as-you-speak/bin:$PATH" PYTHONPATH=/opt/type-as-you-speak/pydeps "$PY" /tmp/check-input-helper.py
+    PATH="/opt/type-as-you-speak/bin:$PATH" PYTHONPATH=/opt/type-as-you-speak/pydeps "$PY" /tmp/check-input-helper.py && \
+    "$PY" /tmp/check-third-party-notices.py --installed /opt/type-as-you-speak/pydeps \
+      --notices /usr/share/doc/type-as-you-speak/third-party
 FROM scratch AS artifacts
 COPY --from=smoke /packages/ /
