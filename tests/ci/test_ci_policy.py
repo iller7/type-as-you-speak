@@ -6,6 +6,7 @@ import subprocess
 import sys
 
 import pytest
+import yaml
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -97,6 +98,49 @@ def test_empty_or_mixed_changes_require_full_validation():
 
 
 @pytest.mark.parametrize(
+    "path",
+    [
+        "docs/index.md",
+        "docs/install.md",
+        "docs/assets/site.css",
+        "docs/Gemfile",
+        "docs/Gemfile.lock",
+        "docs/_data/navigation.yml",
+        "docs/tool.py",
+    ],
+)
+def test_docs_folder_changes_require_the_docs_build(path):
+    assert policy().documentation_relevant([("100644", "100644", path)])
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "README.md",
+        "AGENTS.md",
+        "CHANGELOG.md",
+        "src/app.py",
+        "scripts/check.py",
+        "other/docs.md",
+        "Gemfile",
+    ],
+)
+def test_changes_outside_site_inputs_skip_the_docs_build(path):
+    assert not policy().documentation_relevant([("100644", "100644", path)])
+
+
+def test_docs_build_runs_when_any_file_is_in_the_docs_folder():
+    module = policy()
+    assert module.documentation_relevant(
+        [("100644", "100644", "src/app.py"), ("100644", "100644", "docs/index.md")]
+    )
+    assert not module.documentation_relevant(
+        [("100644", "100644", "src/app.py"), ("100644", "100644", "README.md")]
+    )
+    assert not module.documentation_relevant([])
+
+
+@pytest.mark.parametrize(
     "event", ["push", "schedule", "workflow_dispatch", "merge_group", "unknown"]
 )
 def test_non_pr_events_always_require_full_validation(event):
@@ -144,6 +188,33 @@ def test_required_gate_rejects_failures_cancellations_and_unexpected_skips(
     full, required, conditional, expected
 ):
     assert policy().gate_passes(full, required, conditional) is expected
+
+
+@pytest.mark.parametrize(
+    "docs,docs_conditional,expected",
+    [
+        ("true", "success", True),
+        ("false", "skipped", True),
+        ("true", "skipped", False),
+        ("true", "failure", False),
+        ("false", "success", False),
+        ("false", "failure", False),
+        ("", "success", False),
+        ("garbage", "success", False),
+    ],
+)
+def test_docs_gate_checks_the_docs_pair(docs, docs_conditional, expected):
+    # full=true with a successful packages job is a valid base; only the docs pair varies
+    assert (
+        policy().gate_passes("true", ["success"], "success", docs, docs_conditional)
+        is expected
+    )
+
+
+def test_docs_pair_is_optional_and_omitted_keeps_old_behavior():
+    module = policy()
+    assert module.gate_passes("true", ["success"], "success") is True
+    assert module.gate_passes("false", ["success"], "skipped") is True
 
 
 @pytest.mark.parametrize(
@@ -226,7 +297,7 @@ def test_selection_cli_publishes_only_a_known_boolean(tmp_path):
         text=True,
     )
     assert result.returncode == 0
-    assert output.read_text() == "full=true\n"
+    assert output.read_text() == "full=true\ndocs=true\n"
 
 
 @pytest.mark.parametrize(
@@ -258,6 +329,59 @@ def test_gate_cli_exit_status(full, conditional, expected):
 
 
 @pytest.mark.parametrize(
+    "docs,docs_conditional,expected",
+    [
+        ("true", "success", 0),
+        ("false", "skipped", 0),
+        ("true", "skipped", 1),
+        ("false", "success", 1),
+    ],
+)
+def test_gate_cli_with_docs_pair(docs, docs_conditional, expected):
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts/ci-policy.py"),
+            "gate",
+            "--full",
+            "true",
+            "--required",
+            "success",
+            "--conditional",
+            "success",
+            "--docs",
+            docs,
+            "--docs-conditional",
+            docs_conditional,
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == expected
+
+
+def test_gate_cli_rejects_a_partial_docs_pair():
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts/ci-policy.py"),
+            "gate",
+            "--full",
+            "true",
+            "--required",
+            "success",
+            "--conditional",
+            "success",
+            "--docs",
+            "true",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 2
+
+
+@pytest.mark.parametrize(
     "error",
     [
         OSError("git unavailable"),
@@ -272,3 +396,37 @@ def test_git_failure_or_timeout_requires_full_validation(monkeypatch, error):
     monkeypatch.setattr(subprocess, "check_output", fail)
     payload = {"pull_request": {"base": {"sha": "a" * 40}, "head": {"sha": "b" * 40}}}
     assert policy().full_validation("pull_request", payload)
+
+
+@pytest.mark.skipif(
+    (ROOT / "PKG-INFO").is_file() and not (ROOT / ".github/workflows").is_dir(),
+    reason="Source distributions intentionally omit GitHub workflow metadata",
+)
+def test_all_pages_build_inputs_are_validated_before_merge():
+    pages = yaml.load(
+        (ROOT / ".github/workflows/pages.yml").read_text(), Loader=yaml.BaseLoader
+    )
+    module = policy()
+    for pattern in pages["on"]["push"]["paths"]:
+        source = pattern.replace("/**", "/example.md")
+        assert module.documentation_relevant([("100644", "100644", source)]), source
+
+
+@pytest.mark.parametrize("mode", ["100755", "120000", "000000"])
+@pytest.mark.parametrize("source", ["docs/index.md", "scripts/prepare-docs.py"])
+def test_site_inputs_remain_relevant_for_mode_changes(mode, source):
+    assert policy().documentation_relevant([("100644", mode, source)])
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "../docs/index.md",
+        "/docs/index.md",
+        "docs/../src/readme.md",
+        "docs/\nindex.md",
+        ".",
+    ],
+)
+def test_ambiguous_site_paths_conservatively_require_docs(source):
+    assert policy().documentation_relevant([("100644", "100644", source)])
