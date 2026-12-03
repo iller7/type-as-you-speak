@@ -538,14 +538,14 @@ class SettingsWindow(QMainWindow):
 
         self.hw_area = self._listarea(self.tr("One word or phrase per line…"))
         self._register(self.hw_area, gui_data.TIPS["hotwords"])
-        f.addRow(self.tr("Hotwords — words it should hear right:"), self.hw_area)
-        f.addRow("", self._file_row("hotwords_file",
+        f.addRow(self.tr("Hotwords\nwords it should hear right:"), self.hw_area)
+        f.addRow(self.tr("Hotwords file:"), self._file_row("hotwords_file",
                                     self.tr("Choose a hotwords file")))
 
         self.tails_area = self._listarea(self.tr("One phrase per line…"))
         self._register(self.tails_area, gui_data.TIPS["hallucination_tails"])
-        f.addRow(self.tr("Tails — phrases to strip off the end:"), self.tails_area)
-        f.addRow("", self._file_row("hallucination_tails_file",
+        f.addRow(self.tr("Tails\nphrases to strip off the end:"), self.tails_area)
+        f.addRow(self.tr("Tails file:"), self._file_row("hallucination_tails_file",
                                     self.tr("Choose a tails file")))
         return g
 
