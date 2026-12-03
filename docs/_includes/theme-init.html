@@ -11,7 +11,7 @@
   root.dataset.theme = theme;
   root.style.colorScheme = theme;
   // Match --panel in site.css before the page's local stylesheets arrive.
-  root.style.backgroundColor = `var(--panel, ${theme === "dark" ? "#111827" : "#fff"})`;
+  root.style.backgroundColor = `var(--panel, ${theme === "dark" ? "#101816" : "#fff"})`;
 })();
 </script>
 <link rel="stylesheet" href="{{ '/assets/css/just-the-docs-default.css' | relative_url }}" data-color-theme="light" media="(prefers-color-scheme: light)">
@@ -26,7 +26,7 @@
     const theme = fallback.dataset.colorTheme;
     root.dataset.theme = theme;
     root.style.colorScheme = theme;
-    root.style.backgroundColor = `var(--panel, ${theme === "dark" ? "#111827" : "#fff"})`;
+    root.style.backgroundColor = `var(--panel, ${theme === "dark" ? "#101816" : "#fff"})`;
     try {
       const saved = localStorage.getItem("tays-theme");
       if (saved === "light" || saved === "dark") localStorage.setItem("tays-theme", theme);

@@ -1,53 +1,64 @@
 :root {
   font-size: 100%;
   color-scheme: light;
-  --ink: #0f172a;
-  --muted: #475569;
-  --surface: #f1f5f9;
+  --ink: #1d2624;
+  --muted: #4a5b55;
+  --surface: #f1f6f4;
   --panel: #fff;
-  --stroke: #cbd5e1;
-  --accent: #997ebb;
-  --accent-ink: #6e629e;
+  --stroke: #d3ded9;
+  --accent: #45a189;
+  --accent-ink: #2c6e5c;
   --on-accent: #fff;
-  --action-hover: #997ebb;
-  --on-action-hover: #4b426f;
-  --tint: #fcecf2;
-  --code: #f1f5f9;
-  --table: #e8eef5;
-  --table-heading: #d8e2ee;
+  --action-hover: #2e7c66;
+  --on-action-hover: #fff;
+  --tint: #e1f0ea;
+  --code: #eff5f2;
+  --table: #ecf3f0;
+  --table-heading: #ddebe4;
+}
+::selection {
+  background: #45a1894d;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --ink: #f1f5f9;
-  --muted: #cbd5e1;
-  --surface: #1e293b;
-  --panel: #111827;
-  --stroke: #475569;
-  --accent: #f3afc7;
-  --accent-ink: #f3afc7;
-  --on-accent: #111827;
-  --tint: #302332;
-  --code: #172033;
-  --table: #202d41;
-  --table-heading: #2d3f58;
+  --ink: #e9f1ee;
+  --muted: #a0b6af;
+  --surface: #17211e;
+  --panel: #101816;
+  --stroke: #2f423c;
+  --accent: #6ed4b7;
+  --accent-ink: #83dec1;
+  --on-accent: #101816;
+  --action-hover: #55c6a4;
+  --on-action-hover: #101816;
+  --tint: #1f332c;
+  --code: #142019;
+  --table: #1b2925;
+  --table-heading: #263932;
+}
+:root[data-theme="dark"] ::selection {
+  background: #6ed4b74d;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --ink: #f1f5f9;
-    --muted: #cbd5e1;
-    --surface: #1e293b;
-    --panel: #111827;
-    --stroke: #475569;
-    --accent: #ceaff3;
-    --accent-ink: #bdaff3;
-    --on-accent: #111827;
-    --action-hover: #704d9b;
-    --on-action-hover: #ceaff3;
-    --tint: #302332;
-    --code: #172033;
-    --table: #202d41;
-    --table-heading: #2d3f58;
+    --ink: #e9f1ee;
+    --muted: #a0b6af;
+    --surface: #17211e;
+    --panel: #101816;
+    --stroke: #2f423c;
+    --accent: #6ed4b7;
+    --accent-ink: #83dec1;
+    --on-accent: #101816;
+    --action-hover: #55c6a4;
+    --on-action-hover: #101816;
+    --tint: #1f332c;
+    --code: #142019;
+    --table: #1b2925;
+    --table-heading: #263932;
+  }
+  :root:not([data-theme="light"]) ::selection {
+    background: #6ed4b74d;
   }
 }
 html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
@@ -150,6 +161,14 @@ img {
   background: var(--panel);
   border-color: var(--stroke);
 }
+/* The theme paints the wide-layout header, the mobile nav overlay and the
+   active search field with its own neutral palette, and those selectors
+   outrank the rule above. */
+.side-bar + .main .main-header,
+div.opaque,
+.search-active .search-input {
+  background-color: var(--panel);
+}
 .main-content h1:first-child {
   font-weight: 750;
 }
@@ -185,7 +204,7 @@ img {
   border-radius: 10px;
 }
 .main-content code {
-  background-color: inherit;
+  background-color: var(--code);
 }
 .page-outline,
 .guide-navigation a {
@@ -503,7 +522,7 @@ html:not(.search-active)
   color: var(--on-accent);
   background: var(--accent-ink);
   font-weight: 650;
-  box-shadow: 0 4px 12px #9d426625;
+  box-shadow: 0 4px 12px #0000001f;
 }
 .primary-action:hover,
 .primary-action:focus-visible {
@@ -525,7 +544,7 @@ html:not(.search-active)
   background: var(--surface);
   border: 1px solid var(--stroke);
   border-radius: 19px;
-  box-shadow: 0 18px 55px #15183212;
+  box-shadow: 0 18px 55px #00000012;
   overflow: hidden;
 }
 .illustration-bar {
