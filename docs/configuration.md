@@ -43,4 +43,4 @@ Precedence: **env var > config file > built-in default**.
 - **`device = "cuda"`**: forces the GPU and fails clearly if none is usable — no silent slow-CPU fallback.
 - **`device = "cpu"`**: always CPU (int8). Works on any machine, just slower.
 
-Pick a smaller `model_name` (e.g. `small.en`) to reduce per-round GPU/CPU cost and increase transcription rate, at a small accuracy cost.
+Pick a smaller `model_name` (e.g. `small.en`) to reduce per-round GPU/CPU cost and increase transcription rate, at a small accuracy cost. If accuracy suffers — a first word or phrase-edge word keeps coming out wrong, for example — a bigger model is the usual fix on a GPU; see the [troubleshooting guide](troubleshooting.md#typing-and-recognition).
