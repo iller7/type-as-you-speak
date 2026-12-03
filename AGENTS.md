@@ -15,7 +15,7 @@ GitHub Issues is the source of truth for tasks, priorities and status. Use `CONT
 
 - GitHub Issues owns tasks, priority, acceptance criteria, progress and verification evidence. Add discoveries and follow-ups there, checking for duplicates first. Use GitHub issue numbers as the only task identifiers; do not add a second numbering scheme.
 - Use priority:P0 through priority:P3 labels. Use status:in-progress or status:needs-decision where applicable; unlabelled open issues are queued. Remove obsolete status labels when a decision is made, work stops or the task closes.
-- Every PR must reference an issue: use `Refs #123` for partial progress and `Closes #123` only when all acceptance criteria are met. Automated dependency PRs also need a linked tracking issue before merging; create/link one rather than bypassing the convention.
+- Every PR must reference an issue: use `Refs #123` for partial progress and `Closes #123` when the PR is the last piece of work on the issue. Only `Closes`/`Fixes`/`Resolves` make GitHub auto-close the issue on merge — `Refs` never does — so an issue still open after its last PR merged is a defect: close it with a verification comment and open a new issue for any remaining work. Automated dependency PRs also need a linked tracking issue before merging; create/link one rather than bypassing the convention.
 - Preserve unresolved verification gaps in the issue. Distinguish implementation, CI verification, desktop QA, merging and release publication. A build does not prove microphone, focus, input or GPU compatibility.
 - Use GitHub issue queries rather than a manually synchronised status table in the repository. Completion history is in closed issues, PRs and Git history.
 
