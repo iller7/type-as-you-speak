@@ -144,3 +144,70 @@ def test_package_version_cannot_keep_the_previous_release_tag(notices, tmp_path)
     (notices / "manifest.json").write_text(json.dumps(manifest))
     with pytest.raises(SystemExit, match="2"):
         checker().main(["--notices", str(notices), "--lock", str(lock(tmp_path))])
+
+
+def vendored_v2(tmp_path):
+    root = tmp_path / "v2notices"
+    root.mkdir()
+    content = b"Synthetic codec notice (GPL-2.0)\n"
+    (root / "codec-COPYING.txt").write_bytes(content)
+    manifest = {
+        "schema_version": 2,
+        "components": [
+            {
+                "kind": "vendored",
+                "packages": {"host-library": "2.0.0"},
+                "source": {
+                    "repository": "https://github.com/example/codec",
+                    "commit": "b" * 40,
+                    "tag": "master",
+                },
+                "files": [
+                    {
+                        "path": "codec-COPYING.txt",
+                        "source_path": "COPYING",
+                        "sha256": hashlib.sha256(content).hexdigest(),
+                    }
+                ],
+            }
+        ],
+    }
+    (root / "manifest.json").write_text(json.dumps(manifest))
+    return root
+
+
+def test_vendored_host_present_passes_even_at_a_newer_version(tmp_path):
+    # The reviewed host version (2.0.0) need not match the locked version: the
+    # GPL codec notice is stable, so a newer host still satisfies the check.
+    notices = vendored_v2(tmp_path)
+    path = tmp_path / "uv.lock"
+    path.write_text('[[package]]\nname = "host-library"\nversion = "2.1.0"\n')
+    assert checker().main(["--notices", str(notices), "--lock", str(path)]) == 0
+
+
+def test_vendored_tag_is_not_coupled_to_the_host_version(tmp_path):
+    # tag "master" with host version "2.1.0" passed above; a native component
+    # would have rejected tag != v{version}. This documents the difference.
+    notices = vendored_v2(tmp_path)
+    path = tmp_path / "uv.lock"
+    path.write_text('[[package]]\nname = "host-library"\nversion = "2.1.0"\n')
+    assert checker().main(["--notices", str(notices), "--lock", str(path)]) == 0
+
+
+def test_vendored_host_absent_requires_review(tmp_path):
+    notices = vendored_v2(tmp_path)
+    path = tmp_path / "uv.lock"
+    path.write_text('[[package]]\nname = "unrelated"\nversion = "9.0"\n')
+    with pytest.raises(SystemExit, match="2"):
+        checker().main(["--notices", str(notices), "--lock", str(path)])
+
+
+def test_vendored_kind_is_rejected_under_schema_version_1(tmp_path):
+    notices = vendored_v2(tmp_path)
+    manifest = json.loads((notices / "manifest.json").read_text())
+    manifest["schema_version"] = 1
+    (notices / "manifest.json").write_text(json.dumps(manifest))
+    path = tmp_path / "uv.lock"
+    path.write_text('[[package]]\nname = "host-library"\nversion = "2.0.0"\n')
+    with pytest.raises(SystemExit, match="2"):
+        checker().main(["--notices", str(notices), "--lock", str(path)])
