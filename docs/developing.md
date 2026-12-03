@@ -25,3 +25,5 @@ The guides describe the current checkout. For an installed version, use its rele
 ## Keeping this current
 
 Update the matching developer guide in each pull request that changes setup, architecture, tests, CI, packaging or releases. After merging, check that the guide still describes the resulting source and that any applicable Pages deployment succeeds. Keep a short explanation of consequential decisions with a link to the issue; prefer the latest decision over superseded issue text.
+
+Dependency upgrades that change the locked CTranslate2 or Qt for Python distributions must review their upstream notice record and refresh the [supplemental notices](https://github.com/iller7/type-as-you-speak/tree/master/packaging/third-party-notices) manifest (immutable release commit and SHA256). An upgrade cannot silently inherit the previous version's review; the offline checker enforces this inside `make check`.

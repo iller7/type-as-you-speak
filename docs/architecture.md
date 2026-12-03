@@ -83,7 +83,8 @@ Strict offline dictation applies an irreversible process-local Linux network res
 | `data/` | Runtime icons, desktop entry and AppStream identity shared with packaging |
 | `applet/` | Separately installed first-party KDE Plasma QML integration using status JSON |
 | `packaging/` | DEB/RPM/Arch/Flatpak definitions, container qualification and private input-helper build |
-| `scripts/` | Installation, dependency audit, recognition, release verification and documentation tooling |
+| `packaging/third-party-notices/` | Supplemental upstream licence texts and manifest (exact versions, immutable release commits, SHA256) preserved in native packages |
+| `scripts/` | Installation, dependency audit, recognition, release verification, offline third-party-notice verification and documentation tooling |
 | `.github/` | CI/release/Pages workflows, dependency updates, labels and contribution templates |
 | `docs/` | User and developer site sources; generated output stays ignored |
 
