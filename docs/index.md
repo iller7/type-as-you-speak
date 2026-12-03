@@ -14,7 +14,7 @@ has_toc: false
 <div class="hero-copy">
 <p class="release-line"><span class="live-dot" aria-hidden="true"></span>Linux desktop <span aria-hidden="true">/</span> <a href="{{ site.data.build.release_url | escape }}">{{ site.data.build.release_tag | escape }}</a></p>
 <h1 id="hero-title">Speak into<br><span>your apps.</span></h1>
-<p class="hero-description">Write messages, notes and documents with your voice. Download a model, then dictate with strict offline processing enabled by default.</p>
+<p class="hero-description">type as you speak (tays) allows you to write messages, notes and documents with your voice. Download a model, then dictate with strict offline processing enabled by default.</p>
 <div class="hero-actions"><a class="primary-action" href="{{ '/install.html' | relative_url }}">Install for Linux <span aria-hidden="true">↗</span></a><a class="text-action" href="{{ '/usage.html' | relative_url }}">Read the guide <span aria-hidden="true">→</span></a></div>
 <p class="hero-footnote">Open source · No dictation account required</p>
 </div>

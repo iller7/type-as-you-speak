@@ -41,4 +41,6 @@ A feature merge updates the release-please PR; merging that release PR is a sepa
 
 The public core is AGPL-3.0-only; see [licensing scope](docs/licensing.md). Contributions do not automatically grant alternative commercial-licensing rights. Do not claim a CLA exists or include outside contributions in a proprietary edition without the required copyright-holder permissions; the rights review remains in [#10](https://github.com/iller7/type-as-you-speak/issues/10).
 
+Dependency upgrades that change the locked CTranslate2 or Qt for Python distributions require reviewing the affected upstream notice record and refreshing the [supplemental notices manifest](https://github.com/iller7/type-as-you-speak/tree/master/packaging/third-party-notices); an upgrade cannot silently inherit the previous version's review.
+
 Follow the [Code of Conduct](CODE_OF_CONDUCT.md), [security policy](SECURITY.md) and [support guidance](SUPPORT.md). GitHub Pages is the documentation home; the wiki is not a second source of truth. Maintainers add one priority and relevant area labels; use status labels while work is active or awaiting a decision. Record actual coverage and unresolved follow-ups rather than treating a closed historical issue as a new support claim.

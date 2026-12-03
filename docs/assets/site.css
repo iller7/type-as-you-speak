@@ -6,11 +6,11 @@
   --surface: #f1f5f9;
   --panel: #fff;
   --stroke: #cbd5e1;
-  --accent: #9d4266;
-  --accent-ink: #9d4266;
+  --accent: #997ebb;
+  --accent-ink: #6e629e;
   --on-accent: #fff;
-  --action-hover: #c5eaea;
-  --on-action-hover: #0f172a;
+  --action-hover: #997ebb;
+  --on-action-hover: #4b426f;
   --tint: #fcecf2;
   --code: #f1f5f9;
   --table: #e8eef5;
@@ -39,30 +39,30 @@
     --surface: #1e293b;
     --panel: #111827;
     --stroke: #475569;
-    --accent: #f3afc7;
-    --accent-ink: #f3afc7;
+    --accent: #ceaff3;
+    --accent-ink: #bdaff3;
     --on-accent: #111827;
+    --action-hover: #704d9b;
+    --on-action-hover: #ceaff3;
     --tint: #302332;
     --code: #172033;
     --table: #202d41;
     --table-heading: #2d3f58;
   }
 }
+html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 body {
   background: var(--panel);
   color: var(--muted);
-  font-family:
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  line-height: 1.6;
+  letter-spacing: 0.01em;
 }
 h1,
 h2,
 h3 {
   color: var(--ink);
-  letter-spacing: -0.035em;
+  letter-spacing: -0.025em;
 }
 a:not([class]) {
   text-decoration: none;
@@ -136,6 +136,12 @@ img {
 .nav-list .nav-list-item .nav-list-link:hover {
   color: var(--ink);
   background: var(--tint);
+}
+.aux-nav {
+  border-width: 0 0 0 1px;
+  border-color: var(--stroke);
+  border-style: solid;
+  padding: 0 1rem;
 }
 .side-bar .nav-list .nav-list-item .nav-list-expander:hover {
   background: var(--tint);
@@ -304,7 +310,7 @@ img {
   color: var(--ink);
 }
 .search-input::placeholder {
-  color: var(--muted);
+  color: var(--stroke);
 }
 .search-button {
   background: var(--panel);
@@ -318,10 +324,13 @@ img {
   background: var(--panel);
   color: var(--muted);
 }
+nav .theme-toggle {
+  border-width: 1px;
+}
 .theme-toggle {
   flex: none;
   border: 1px solid var(--stroke);
-  border-radius: 8px;
+  border-width: 0 1px;
   background: var(--panel);
   color: var(--ink);
   padding: 7px 10px;
@@ -712,8 +721,8 @@ html:not(.search-active)
   top: 2px;
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 27px;
+  height: 27px;
   border: 1px solid var(--stroke);
   border-radius: 50%;
   background: var(--panel);

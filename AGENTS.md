@@ -7,7 +7,7 @@ GitHub Issues is the source of truth for tasks, priorities and status. Use `CONT
 - Prefer established, maintainable practices that fit a local desktop dictation app. Record evidence and trade-offs in the backlog before introducing a new framework, language, packaging channel or service.
 - The maintainer develops on Kubuntu with a local LLM. Keep instructions usable through ordinary files and CLI tools. Do not require a cloud LLM provider, API key, paid assistant or proprietary agent harness. GitHub CI and initial dependency/model downloads are separate from local inference.
 - Python is the current implementation, not a permanent decision. Keep the Python/Rust/hybrid and desktop-shell decisions in GitHub Issues open until measured evidence and the maintainer's preference settle them.
-- Use the main checkout and short-lived branches. Never create, enter or use Git worktrees. Preserve unrelated changes.
+- Use the main checkout and short-lived branches. Worktrees are allowed only under the IDE constraints in the global AGENTS.md (distinct name, added to the current VSCodium window with `codium --add` and no IDE reload, removed with the PR). Preserve unrelated changes.
 - Never publish internal project strategy, monetisation discussions or agent planning documents. Keep `docs/project-direction.md` private and ignored if retained locally.
 - Keep temporary agent plans, specifications, transcripts and execution logs outside the repository. Do not duplicate live issue status in repository files.
 
@@ -26,6 +26,7 @@ GitHub Issues is the source of truth for tasks, priorities and status. Use `CONT
 - Complete relevant tests, package checks and available CI before requesting review. Use an independent code review for substantial changes when the available local tooling permits it; do not require a cloud agent to do so.
 - When the user authorises merging, squash-merge after required checks pass. Auto-merge is disabled at the repository level, so a merge is always an explicit human act. GitHub does not allow authors to approve their own PRs. Never fabricate approval, switch identities to self-approve, bypass checks or weaken protection to force a merge.
 - Confirm the PR's merged state and sync master before starting the next piece of work. A merge is not a release; publishing packages, changing the licence or performing a major migration needs the corresponding explicit decision.
+- Update the documentation for every merged change, in the same PR or immediately after merge — developer docs (`docs/developing.md`, `docs/architecture.md`, `docs/testing.md`, `CONTRIBUTING.md`, `.agents/guides/`) and/or user-facing docs (README, `docs/`) as applicable. Docs drift is a defect: if a change affects behaviour, packaging, licensing, configuration or a workflow, the relevant doc(s) must reflect it before the work is considered done.
 - Put proposed review comments in the conversation first. Publish PR comments/reviews only when explicitly requested. Never post directly to Microsoft Teams.
 
 ## Formatting
