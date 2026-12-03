@@ -1,7 +1,8 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "components": [
     {
+      "kind": "native",
       "packages": {
         "ctranslate2": "4.9.1"
       },
@@ -19,6 +20,7 @@
       ]
     },
     {
+      "kind": "native",
       "packages": {
         "pyside6-essentials": "6.12.0",
         "shiboken6": "6.12.0"
@@ -73,6 +75,42 @@
           "path": "qt-for-python/README.pyside6.txt",
           "source_path": "README.pyside6.md",
           "sha256": "29dce932c304c6a63e142a560db161d4cdd93b0806a8a6ef3eef0233e5ccbef6"
+        }
+      ]
+    },
+    {
+      "kind": "vendored",
+      "packages": {
+        "av": "19.0.2"
+      },
+      "source": {
+        "repository": "https://code.videolan.org/videolan/x264",
+        "commit": "5dc0aae2f900064d1f58579929a2285ab289a436",
+        "tag": "master"
+      },
+      "files": [
+        {
+          "path": "pyav/x264-COPYING.txt",
+          "source_path": "COPYING",
+          "sha256": "32b1062f7da84967e7019d01ab805935caa7ab7321a7ced0e30ebe75e5df1670"
+        }
+      ]
+    },
+    {
+      "kind": "vendored",
+      "packages": {
+        "av": "19.0.2"
+      },
+      "source": {
+        "repository": "https://github.com/videolan/x265",
+        "commit": "7e8df9eee905f26415ad72971b5085e7ca3de923",
+        "tag": "master"
+      },
+      "files": [
+        {
+          "path": "pyav/x265-COPYING.txt",
+          "source_path": "COPYING",
+          "sha256": "d8afb1bcc7a2cfc603683b168d6987ef0a48e59e0da3693bf55c5d33b67e2b49"
         }
       ]
     }
