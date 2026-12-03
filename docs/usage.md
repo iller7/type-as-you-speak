@@ -42,11 +42,12 @@ tays gui
 
 Published packages and the default source installer include the settings UI. For a pipx/pip installation, include the GUI extra as shown in [Install from source](install-source.md#alternative-pipx-or-pip).
 
-It shows a live start/stop panel (driven by `tays status --json`, naming the exact runtime device — e.g. "small.en on NVIDIA GeForce RTX 5090 (CUDA)"; while a session is running on one device but the config selects another, it says "(configured: … — applies to the next session)" so the two never look out of sync) and every config option, on three tabs:
+It shows a live start/stop panel (driven by `tays status --json`, naming the exact runtime device — e.g. "small.en on NVIDIA GeForce RTX 5090 (CUDA)"; while a session is running on one device but the config selects another, it says "(configured: … — applies to the next session)" so the two never look out of sync) and every config option, on three tabs plus an About tab:
 
 - **General** — Model & device, Background audio
 - **Corrections** — Hotwords and Hallucination tails. Each list has **one editor** (the words/phrases that are actually in effect — inline and file combined, one per line) and **one file entry** (where the list is kept; it comes pre-filled with the natural home next to your settings, and saving creates the file if it doesn't exist yet). Save writes the list to exactly one place — the file when a path is set (the inline copy is cleared so the list isn't in two places), or the settings when no path.
 - **Advanced** — Typing & pacing, Decode stability
+- **About** — the app version, its license (AGPL-3.0-only), and links that open in your browser: the repository, the issue tracker, and the sponsors/donation page. No config, no network of its own.
 
 Details:
 
@@ -63,7 +64,7 @@ Details:
 For an always-present mic icon in your panel — no window, no extra process (it runs inside `plasmashell`, and drives `tays status --json` / `tays toggle` as short-lived commands):
 
 - **Grey mic icon** while stopped, **red** while the session is live.
-- **Left-click** — status (model + where it's running — GPU name, or the CPU name on CPU) with Start/Stop and Settings; if an action fails, the popup says why instead of doing nothing.
+- **Left-click** — a live **level meter** that shows voice activity (amplitude only — never audio content), the status (model + where it's running — GPU name, or the CPU name on CPU), a compact Start/Stop with a Settings gear beside it, and the app version in the corner; if an action fails, the popup says why instead of doing nothing.
 - **Right-click** — Start/Stop (flips with the live state), Settings.
 
 Install it (needs the app installed as above — the applet finds `tays` in your usual locations; the mic icons go into your icon theme, where Plasma looks for applet icons):

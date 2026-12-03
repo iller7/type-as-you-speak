@@ -56,7 +56,7 @@ from .text import (
     hotword_leak,
 )
 from .models import _preload_nvidia, _load_model, build_model, get_vad
-from .audio import Preroll, AudioReader
+from .audio import Preroll, AudioReader, _rms_to_level
 from .typing import _clipboard_args, make_type, unmute_out, notify_ready, notify_done
 from .session import _on_signal, run_session
 
@@ -84,7 +84,7 @@ __all__ = [
     # models
     "_preload_nvidia", "_load_model", "build_model", "get_vad",
     # audio
-    "Preroll", "AudioReader",
+    "Preroll", "AudioReader", "_rms_to_level",
     # typing
     "_clipboard_args", "make_type", "unmute_out", "notify_ready",
     "notify_done",

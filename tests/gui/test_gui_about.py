@@ -1,0 +1,42 @@
+import pytest
+
+
+@pytest.fixture
+def window(monkeypatch, tmp_path):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.delenv("DICTATE_STRICT_OFFLINE", raising=False)
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui
+
+    application = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(gui.gui_system, "_nvidia_gpu", lambda: None)
+    monkeypatch.setattr(gui.gui_system, "_amd_gpu", lambda: None)
+    monkeypatch.setattr(gui.gui_system, "_gpu_count", lambda: 0)
+    monkeypatch.setattr(gui.gui_system, "_model_available", lambda name: False)
+    win = gui.SettingsWindow()
+    yield win
+    win._timer.stop()
+    win.close()
+    assert application is not None
+
+
+def test_about_tab_lists_version_license_and_links(window):
+    from PySide6.QtWidgets import QLabel, QTabWidget
+
+    from type_as_you_speak import __version__
+
+    tabs = window.findChildren(QTabWidget)
+    assert len(tabs) == 1
+    tw = tabs[0]
+    assert tw.count() == 4
+    assert tw.tabText(tw.count() - 1) == "About"
+
+    texts = [lbl.text() for lbl in tw.widget(tw.count() - 1).findChildren(QLabel)]
+    joined = "\n".join(texts)
+    assert __version__ in joined
+    assert "AGPL-3.0-only" in joined
+    assert "github.com/iller7/type-as-you-speak" in joined
+    assert "github.com/iller7/type-as-you-speak/issues" in joined
+    assert "github.com/sponsors/iller7" in joined

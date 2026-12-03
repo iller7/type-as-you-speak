@@ -3,12 +3,39 @@
 """Audio capture: the pre-speech ring buffer (onset margin, #116) and the
 16 kHz mono float32 reader (mic via ffmpeg, or a DICTATE_WAV file). A drainer
 thread keeps collecting while the model loads, so no early speech is lost."""
+import math
 import os
 import subprocess
 import threading
 import time
 
 from . import runtime
+
+
+def _rms_to_level(samples, floor_db: float = -60.0) -> float:
+    """Map a chunk of [-1, 1] float samples to a 0–1 level for the applet meter.
+
+    Perceptual (decibel) scale — the classic VU-meter shape: silence maps to
+    0, full scale (0 dBFS) to ~1, and the result is monotonic in RMS. Samples
+    whose RMS is at or below ``floor_db`` read as silence. This is amplitude
+    only; no audio content is derived or stored.
+    """
+    n = 0
+    acc = 0.0
+    for v in samples:
+        acc += float(v) * float(v)
+        n += 1
+    if n == 0:
+        return 0.0
+    rms = math.sqrt(acc / n)
+    if rms <= 0.0:
+        return 0.0
+    db = 20.0 * math.log10(rms)
+    if db <= floor_db:
+        return 0.0
+    if db >= 0.0:
+        return 1.0
+    return (db - floor_db) / (0.0 - floor_db)
 
 
 class Preroll:

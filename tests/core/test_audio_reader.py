@@ -43,3 +43,26 @@ def test_truncated_float_frame_fails_instead_of_silently_dropping_audio():
 
 def test_empty_recording_ends_without_audio():
     assert buffered_reader([]).read_chunk(timeout_s=0) is None
+
+
+def _sine(amplitude: float, n: int = 256) -> list:
+    import math
+
+    return [amplitude * math.sin(2 * math.pi * i / 128) for i in range(n)]
+
+
+def test_rms_to_level_silence_is_zero():
+    assert engine._rms_to_level([0.0, 0.0, 0.0]) == 0.0
+    assert engine._rms_to_level([]) == 0.0
+
+
+def test_rms_to_level_full_scale_is_near_one():
+    assert engine._rms_to_level(_sine(1.0)) >= 0.9
+    assert engine._rms_to_level([0.5] * 64) > 0.0
+
+
+def test_rms_to_level_is_monotonic_in_amplitude():
+    levels = [engine._rms_to_level(_sine(a)) for a in (0.05, 0.1, 0.25, 0.5, 1.0)]
+    assert all(a <= b for a, b in zip(levels, levels[1:]))
+    assert levels[0] > 0.0
+    assert levels[-1] > levels[0]

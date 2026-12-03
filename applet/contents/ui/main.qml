@@ -5,9 +5,9 @@
 // red while it is live. Both icons are installed into the icon theme
 // (hicolor) — that is where Plasma looks for applet icons.
 //
-// Left-click: status (model + where it is running) with Start/Stop,
-// Settings, and — when an action fails — the reason. Right-click:
-// Start/Stop + Settings, nothing else.
+// Left-click: a live level meter (voice activity), the status (model + where
+// it is running), a compact Start/Stop + a Settings gear, the app version,
+// and — when an action fails — the reason. Right-click: Start/Stop + Settings.
 //
 // State is polled from `tays status --json` every two seconds, so the icon
 // mirrors a session started from anywhere (CLI, GUI, or here).
@@ -42,6 +42,9 @@ PlasmoidItem {
     property string detail: ""          // e.g. "medium.en on NVIDIA GeForce RTX 5090 (CUDA)"
     property string lastError: ""       // shown in the popup when an action fails
     property int nonce: 0
+    property real meterLevel: 0.0       // smoothed 0–1 input level (VU meter)
+    property string version: ""         // from `tays status --json`
+    property bool popupOpen: false      // drives the level poll (zero idle CPU)
 
     // ----- command resolution ------------------------------------------------
     // The applet is installed under $HOME/.local/share/plasma/plasmoids/, so
@@ -100,6 +103,11 @@ PlasmoidItem {
                 return;
             }
 
+            if (String(source).indexOf("level.json") !== -1) {
+                root.handleLevel(json);
+                return;
+            }
+
             // One-shot actions (toggle / gui).
             const exit = data["exit code"] === undefined ? -1 : parseInt(data["exit code"], 10);
             const what = String(source).indexOf(" toggle") !== -1
@@ -145,6 +153,23 @@ PlasmoidItem {
         }
     }
 
+    // Level meter: poll the amplitude file at ~10 Hz while the popup is open,
+    // and only while a session is running — so a closed/idle applet polls
+    // nothing (`cat` of a small JSON file is ~1 ms). Amplitude only, never
+    // audio content.
+    Timer {
+        id: meterTimer
+        interval: 100
+        running: root.popupOpen && root.running
+        repeat: true
+        onTriggered: {
+            const home = root.homePath();
+            if (home.length > 0) {
+                runOnce("cat " + home + "/.local/state/type-as-you-speak/level.json");
+            }
+        }
+    }
+
     // If a command never reports back, don't leave the applet stuck — the
     // buttons must stay usable.
     Timer {
@@ -165,6 +190,7 @@ PlasmoidItem {
         if (st !== null) {
             const was = root.running;
             root.statusOk = true;
+            root.version = (st["version"] || "").toString();
             root.running = !!st["running"];
             root.phase = root.running
                 ? (st["state"] === "listening" ? "listening" : "preparing")
@@ -181,6 +207,30 @@ PlasmoidItem {
             root.statusOk = false;
             root.detail = "";
             root.cmdIndex = (root.cmdIndex + 1) % candidateCommands().length;
+        }
+    }
+
+    // Level sample from `cat level.json`: a 0–1 amplitude + timestamp. A
+    // missing file, empty output, or a sample older than 0.7 s decays to zero.
+    function handleLevel(json) {
+        let lvl = null;
+        if (json.length > 0) {
+            try {
+                const o = JSON.parse(json);
+                if (o && typeof o.level === "number"
+                        && (Date.now() / 1000.0 - o.ts) <= 0.7) {
+                    lvl = o.level;
+                }
+            } catch (e) { /* not JSON (e.g. "No such file") — treat as absent */ }
+        }
+        if (lvl === null) {
+            // Slow decay toward zero (classic VU ballistics).
+            root.meterLevel = root.meterLevel * 0.8;
+            if (root.meterLevel < 0.01) root.meterLevel = 0.0;
+        } else {
+            // Fast attack: jump to the new level, but never drop below the
+            // previous reading's decayed value.
+            root.meterLevel = Math.max(lvl, root.meterLevel * 0.8);
         }
     }
 
@@ -254,13 +304,20 @@ PlasmoidItem {
     // ----- left-click popup (compact) -------------------------------------------
     fullRepresentation: Item {
         implicitWidth: Kirigami.Units.gridUnit * 24
-        implicitHeight: Kirigami.Units.gridUnit * 13
+        implicitHeight: Kirigami.Units.gridUnit * 9
+        onVisibleChanged: {
+            root.popupOpen = visible;
+            if (!visible) {
+                root.meterLevel = 0.0;   // don't carry a stale reading into the next open
+            }
+        }
 
         ColumnLayout {
             anchors.fill: parent
             anchors.margins: Kirigami.Units.smallSpacing * 2
             spacing: Kirigami.Units.smallSpacing
 
+            // Status row: state dot + label + a 5-bar level meter.
             RowLayout {
                 spacing: Kirigami.Units.smallSpacing
                 Rectangle {
@@ -276,6 +333,20 @@ PlasmoidItem {
                     font.bold: true
                     Layout.fillWidth: true
                 }
+                RowLayout {
+                    spacing: Math.max(2, Kirigami.Units.smallSpacing / 2)
+                    Repeater {
+                        model: 5
+                        delegate: Rectangle {
+                            width: Kirigami.Units.gridUnit / 4
+                            height: Kirigami.Units.gridUnit * 0.9
+                            radius: width / 4
+                            color: index < Math.round(root.meterLevel * 5)
+                                ? (root.running ? "#57A66F" : "#8A8A9C")
+                                : "#45454F"
+                        }
+                    }
+                }
             }
 
             PlasmaComponents3.Label {
@@ -289,20 +360,20 @@ PlasmoidItem {
                 opacity: 0.85
             }
 
-            PlasmaComponents3.Button {
-                text: root.running ? i18n("Stop") : i18n("Start")
-                Layout.fillWidth: true
-                implicitHeight: Kirigami.Units.gridUnit * 4
-                padding: Kirigami.Units.smallSpacing / 2
-                onClicked: root.toggle()
-            }
-
-            PlasmaComponents3.Button {
-                text: i18n("Settings…")
-                Layout.fillWidth: true
-                implicitHeight: Kirigami.Units.gridUnit * 4
-                padding: Kirigami.Units.smallSpacing / 2
-                onClicked: root.runGui()
+            // One primary Start/Stop + a small Settings affordance beside it.
+            RowLayout {
+                spacing: Kirigami.Units.smallSpacing
+                PlasmaComponents3.Button {
+                    text: root.running ? i18n("Stop") : i18n("Start")
+                    Layout.fillWidth: true
+                    implicitHeight: Kirigami.Units.gridUnit * 3.5
+                    onClicked: root.toggle()
+                }
+                PlasmaComponents3.ToolButton {
+                    icon.name: "configure"
+                    Layout.alignment: Qt.AlignVCenter
+                    onClicked: root.runGui()
+                }
             }
 
             PlasmaComponents3.Label {
@@ -314,14 +385,26 @@ PlasmoidItem {
                 font.pixelSize: Math.floor(Kirigami.Units.fontPixelSize) - 1
             }
 
-            // Kirigami.LinkButton (not PlasmaComponents3.LinkButton): the Plasma
-            // 6 PC3 compat module does not export LinkButton on all distros, so
-            // the applet would fail to compile ("is not a type").
-            Kirigami.LinkButton {
-                text: "github.com/iller7/type-as-you-speak"
-                Layout.alignment: Qt.AlignLeft
-                Layout.topMargin: Kirigami.Units.smallSpacing / 2
-                onClicked: Qt.openUrlExternally("https://github.com/iller7/type-as-you-speak")
+            // Bottom row: repo link (left) + app version (right).
+            RowLayout {
+                Layout.fillWidth: true
+                // Kirigami.LinkButton (not PlasmaComponents3.LinkButton): the
+                // Plasma 6 PC3 compat module does not export LinkButton on all
+                // distros, so the applet would fail to compile ("is not a type").
+                Kirigami.LinkButton {
+                    text: "github.com/iller7/type-as-you-speak"
+                    Layout.alignment: Qt.AlignLeft
+                    onClicked: Qt.openUrlExternally("https://github.com/iller7/type-as-you-speak")
+                }
+                Item {
+                    Layout.fillWidth: true    // spacer pushes the version to the right
+                }
+                PlasmaComponents3.Label {
+                    visible: root.version.length > 0
+                    text: "v" + root.version
+                    opacity: 0.6
+                    font.pixelSize: Math.floor(Kirigami.Units.fontPixelSize) - 1
+                }
             }
         }
     }

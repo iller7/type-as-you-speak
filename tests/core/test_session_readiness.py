@@ -1,9 +1,16 @@
 import json
+import time
 from types import SimpleNamespace
 
 import pytest
 
 from type_as_you_speak import cli
+
+
+def _stub_status(monkeypatch, tmp_path, running):
+    monkeypatch.setattr(cli.system, "_is_running", lambda: (running, 123))
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(cli.status, "_cpu_name", lambda: None)
 
 
 @pytest.mark.parametrize(
@@ -79,3 +86,45 @@ def test_json_launch_remains_json_only(monkeypatch, tmp_path, capsys):
         "running": True,
         "state": "preparing",
     }
+
+
+def test_status_level_is_a_number_when_running_and_fresh(monkeypatch, tmp_path):
+    _stub_status(monkeypatch, tmp_path, running=True)
+    (tmp_path / "level.json").write_text(json.dumps({"level": 0.42, "ts": time.time()}))
+    assert cli._status_dict()["level"] == 0.42
+
+
+def test_status_level_is_null_when_the_file_is_absent(monkeypatch, tmp_path):
+    _stub_status(monkeypatch, tmp_path, running=True)
+    assert cli._status_dict()["level"] is None
+
+
+def test_status_level_is_null_when_the_sample_is_stale(monkeypatch, tmp_path):
+    _stub_status(monkeypatch, tmp_path, running=True)
+    (tmp_path / "level.json").write_text(
+        json.dumps({"level": 0.42, "ts": time.time() - 5.0})
+    )
+    assert cli._status_dict()["level"] is None
+
+
+def test_status_level_is_null_when_not_running(monkeypatch, tmp_path):
+    # A recent sample must not leak into the status of a stopped session.
+    _stub_status(monkeypatch, tmp_path, running=False)
+    (tmp_path / "level.json").write_text(json.dumps({"level": 0.42, "ts": time.time()}))
+    assert cli._status_dict()["level"] is None
+
+
+def test_write_level_publishes_and_clears(monkeypatch, tmp_path):
+    # The writer resolves its path from XDG_STATE_HOME (like the reader), so
+    # point it at a fresh dir and exercise the real atomic write + clear.
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    from type_as_you_speak import runtime
+
+    runtime._write_level(0.3)
+    p = runtime._level_file()
+    assert p.exists()
+    payload = json.loads(p.read_text())
+    assert payload["level"] == 0.3
+    assert "ts" in payload
+    runtime._clear_level()
+    assert not p.exists()

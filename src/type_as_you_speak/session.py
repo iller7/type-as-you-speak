@@ -450,6 +450,9 @@ def run_session(reader, t0, prepared=None):
             break
         if chunk.size == 0:
             continue
+        # Level meter (applet): amplitude only, computed before VAD gating so
+        # quiet speech still registers. Never audio content.
+        runtime._write_level(audio._rms_to_level(chunk))
         if not runtime._stop["flag"] and runtime.RUNTIME["state"] != "listening":
             runtime.RUNTIME["state"] = "listening"
             runtime._write_live_state()
