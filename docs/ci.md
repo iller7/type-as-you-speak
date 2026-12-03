@@ -29,6 +29,8 @@ The files under [`.github/workflows/`](https://github.com/iller7/type-as-you-spe
 
 Reusable workflows have no independent push or schedule trigger. Manual CI selects full validation. Manual publication is a separate operation: selecting master while entering a release tag fails the publisher's source/provenance checks. See [Releases](releases.md).
 
+`labels.yml` depends on an explicit repository policy: since 2 December 2026, [GitHub blocks `pull_request_target` by default in public repositories](https://github.blog/changelog/2026-12-02-github-actions-will-block-pull-request-target-by-default-in-affected-public-repo/), and labeling pull requests from forks needs that event (a `pull_request` token is read-only). An active Actions policy permits `pull_request_target` and `workflow_dispatch` for `.github/workflows/labels.yml` (Settings → Actions → Policies). The workflow stays metadata-only and never checks out or executes pull request code. If label runs start failing with `startup_failure` and no logs, check that the policy still exists.
+
 ## Change selection and merge gates
 
 {% include diagrams/ci.html %}
