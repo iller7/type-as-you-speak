@@ -84,8 +84,15 @@ if ! have uv; then
 fi
 PYVER="$("$PY" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null || echo 0)"
 PYNUM="$(echo "$PYVER" | awk -F. '{print $1*100+$2}')"
-if [ "${PYNUM:-0}" -ge 311 ] && [ "${PYNUM:-0}" -lt 315 ]; then ok "Python $PYVER ($PY)"; else
-  fail "Python $PYVER is unsupported — need Python 3.11–3.14"
+if [ "${PYNUM:-0}" -ge 311 ] && [ "${PYNUM:-0}" -lt 315 ]; then
+  ok "Python $PYVER ($PY)"
+else
+  if [ "${PYNUM:-0}" -ge 315 ]; then
+    fail "Python $PYVER is too new for a source install (needs Python 3.11–3.14)."
+    fail "On Fedora 45, install the native RPM instead — see the Fedora install page."
+  else
+    fail "Python $PYVER is too old for a source install (needs Python 3.11–3.14)."
+  fi
   exit 1
 fi
 
