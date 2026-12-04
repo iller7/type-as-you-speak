@@ -42,6 +42,8 @@ from . import runtime, text, models, audio, typing, session
 from .runtime import (
     CFG, RUNTIME, _stop, _log,
     _live_state_file, _write_live_state, _clear_live_state, _detect_gpu_name,
+    _level_file, _write_level, _clear_level,
+    _transcript_file, _write_transcript, _clear_transcript,
     load_tail_lines, load_hotwords,
     MODEL_NAME, LANG, TYPE_MS, CHUNK_S, VAD_THRESHOLD, PREROLL_S,
     TRANSCRIBE_EVERY_S, COMMIT_LAG_S, SILENCE_COMMIT_S,
@@ -69,6 +71,8 @@ __all__ = [
     # shared config / state (runtime)
     "CFG", "RUNTIME", "_stop", "_log",
     "_live_state_file", "_write_live_state", "_clear_live_state",
+    "_level_file", "_write_level", "_clear_level",
+    "_transcript_file", "_write_transcript", "_clear_transcript",
     "_detect_gpu_name", "load_tail_lines", "load_hotwords",
     "MODEL_NAME", "LANG", "TYPE_MS", "CHUNK_S", "VAD_THRESHOLD", "PREROLL_S",
     "TRANSCRIBE_EVERY_S", "COMMIT_LAG_S", "SILENCE_COMMIT_S",

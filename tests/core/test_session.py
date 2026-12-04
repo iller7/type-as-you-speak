@@ -110,6 +110,17 @@ def test_eof_flushes_pending_words(session):
     assert session.typed == ["Hello world."]
 
 
+def test_commit_also_buffers_the_transcript(session, tmp_path):
+    # Capture panel: every committed word is also written to the transcript
+    # state file (a full snapshot) — exactly the text that was typed — so the
+    # applet can show it live and offer it for edit/copy once the session ends.
+    assert session.run() == 0
+    transcript = tmp_path / "type-as-you-speak" / "transcript.json"
+    payload = json.loads(transcript.read_text())
+    assert payload["text"] == "Hello world."
+    assert "ts" in payload
+
+
 def test_silence_never_decodes_or_types(session):
     assert session.run(chunks=[np.zeros(16000, dtype=np.float32)]) == 3
     assert session.typed == []

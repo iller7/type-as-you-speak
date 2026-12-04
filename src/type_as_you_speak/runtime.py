@@ -119,6 +119,53 @@ def _clear_level() -> None:
         pass
 
 
+def _transcript_file() -> Path:
+    xdg = os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state"))
+    return Path(xdg) / "type-as-you-speak" / "transcript.json"
+
+
+def _write_transcript(text: str) -> None:
+    """Atomically publish the full committed text of the current session.
+
+    Written on every commit (``session.commit``) so the applet panel can show
+    a live transcript of exactly what the engine has committed — the same text
+    it types. Amplitude-only ``level.json`` is the sibling; this is the text.
+    Temp + rename, so a concurrent reader never sees a partial file; the parent
+    dir is 0700 like live.json, keeping the 0600 file owner-only. The content
+    is never logged (the log is diagnostics-only); see the privacy contract.
+    """
+    import json
+    import time
+
+    temporary = None
+    try:
+        p = _transcript_file()
+        p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        p.parent.chmod(0o700)
+        payload = {"text": str(text), "ts": round(time.time(), 3)}
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=p.parent, prefix=".transcript-", delete=False
+        ) as stream:
+            temporary = Path(stream.name)
+            json.dump(payload, stream)
+        os.replace(temporary, p)
+    except (OSError, TypeError, ValueError):
+        pass
+    finally:
+        if temporary is not None:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def _clear_transcript() -> None:
+    try:
+        _transcript_file().unlink()
+    except OSError:
+        pass
+
+
 def _detect_gpu_name() -> str | None:
     """Human-readable GPU name, if a driver exposes one (for logging)."""
     import subprocess

@@ -215,6 +215,10 @@ def run_session(reader, t0, prepared=None):
         if type_text(lead + new_text):
             committed = text.norm(committed + lead + new_text)
             typed_any = True
+            # Capture panel: publish the full committed text to the applet
+            # (amplitude-only level.json is the sibling). Amplitude/text is
+            # never logged — the log is diagnostics-only (char counts).
+            runtime._write_transcript(committed)
             runtime._log(f"typed (+{len(new_text)} chars)")
             return True
         return False
