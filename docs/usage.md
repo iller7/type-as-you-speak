@@ -64,8 +64,10 @@ Details:
 For an always-present mic icon in your panel — no window, no extra process (it runs inside `plasmashell`, and drives `tays status --json` / `tays toggle` as short-lived commands):
 
 - **Grey mic icon** while stopped, **red** while the session is live.
-- **Left-click** — a live **level meter** that shows voice activity (amplitude only — never audio content), the status (model + where it's running — GPU name, or the CPU name on CPU), a compact Start/Stop with a Settings gear beside it, and the app version in the corner; if an action fails, the popup says why instead of doing nothing.
+- **Left-click** — a live **level meter** that shows voice activity (amplitude only — never audio content), the status (model + where it's running — GPU name, or the CPU name on CPU), the **transcript** of exactly what it committed (live while it runs, editable once it stops), a compact Start/Stop with a Settings gear beside it, and the app version in the corner; if an action fails, the popup says why instead of doing nothing.
 - **Right-click** — Start/Stop (flips with the live state), Settings.
+
+**Transcript panel** — while a session runs the applet shows the words as they commit (the same text it types into the focused field), so you can always see what it heard; once the session ends the box is editable and **Copy** grabs it (explicit — nothing is copied automatically). It's for dictating when there's no field handy (watch the panel, then copy), or reviewing what you dictated into a field. The transcript lives in memory and a `0600` state file that is cleared when the session ends — nothing is kept on disk and nothing leaves the machine.
 
 Install it (needs the app installed as above — the applet finds `tays` in your usual locations; the mic icons go into your icon theme, where Plasma looks for applet icons):
 

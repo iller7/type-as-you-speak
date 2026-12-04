@@ -6,8 +6,10 @@
 // (hicolor) — that is where Plasma looks for applet icons.
 //
 // Left-click: a live level meter (voice activity), the status (model + where
-// it is running), a compact Start/Stop + a Settings gear, the app version,
-// and — when an action fails — the reason. Right-click: Start/Stop + Settings.
+// it is running), a transcript of exactly what the engine committed (live
+// while it runs, editable + a Copy button once it stops), a compact Start/Stop
+// + a Settings gear, the app version, and — when an action fails — the reason.
+// Right-click: Start/Stop + Settings.
 //
 // State is polled from `tays status --json` every two seconds, so the icon
 // mirrors a session started from anywhere (CLI, GUI, or here).
@@ -25,6 +27,7 @@
 
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.components as PlasmaComponents3
@@ -45,6 +48,8 @@ PlasmoidItem {
     property real meterLevel: 0.0       // smoothed 0–1 input level (VU meter)
     property string version: ""         // from `tays status --json`
     property bool popupOpen: false      // drives the level poll (zero idle CPU)
+    property string transcriptText: ""  // committed text, mirrored from transcript.json
+    property bool justCopied: false     // transient "Copied" confirmation
 
     // ----- command resolution ------------------------------------------------
     // The applet is installed under $HOME/.local/share/plasma/plasmoids/, so
@@ -108,6 +113,11 @@ PlasmoidItem {
                 return;
             }
 
+            if (String(source).indexOf("transcript.json") !== -1) {
+                root.handleTranscript(json);
+                return;
+            }
+
             // One-shot actions (toggle / gui).
             const exit = data["exit code"] === undefined ? -1 : parseInt(data["exit code"], 10);
             const what = String(source).indexOf(" toggle") !== -1
@@ -166,6 +176,7 @@ PlasmoidItem {
             const home = root.homePath();
             if (home.length > 0) {
                 runOnce("cat " + home + "/.local/state/type-as-you-speak/level.json");
+                runOnce("cat " + home + "/.local/state/type-as-you-speak/transcript.json");
             }
         }
     }
@@ -197,6 +208,15 @@ PlasmoidItem {
                 : "stopped";
             root.detail = root.describe(st);
             if (was !== root.running) {
+                if (root.running && !was) {
+                    // New session: drop any previous transcript so the box
+                    // doesn't linger, and re-sync it to the empty value.
+                    root.transcriptText = "";
+                    if (transcriptArea) {
+                        transcriptArea.text = "";
+                        Qt.reactivateBindings(transcriptArea);
+                    }
+                }
                 console.log("type-as-you-speak applet: " +
                             (root.running ? "RUNNING" : "stopped") + " — " + root.detail);
             }
@@ -232,6 +252,27 @@ PlasmoidItem {
             // previous reading's decayed value.
             root.meterLevel = Math.max(lvl, root.meterLevel * 0.8);
         }
+    }
+
+    // Transcript sample from `cat transcript.json`: the full committed text +
+    // timestamp. A missing file, non-JSON output, or empty text leaves the
+    // last known transcript untouched — we keep it in memory so it stays
+    // editable + copyable after the session ends (the file itself is cleared
+    // on teardown, so the applet must hold it).
+    function handleTranscript(json) {
+        if (json.length === 0) return;
+        try {
+            const o = JSON.parse(json);
+            if (o && typeof o.text === "string" && o.text.length > 0) {
+                root.transcriptText = o.text;
+            }
+        } catch (e) { /* not JSON (e.g. "No such file") — keep last known */ }
+    }
+
+    // Show the transcript box while a session runs (live) or once there is
+    // text to review/copy; otherwise keep the compact no-transcript layout.
+    function transcriptVisible() {
+        return root.transcriptText.length > 0 || root.running;
     }
 
     function describe(st) {
@@ -304,9 +345,16 @@ PlasmoidItem {
     // ----- left-click popup (compact) -------------------------------------------
     fullRepresentation: Item {
         implicitWidth: Kirigami.Units.gridUnit * 24
-        implicitHeight: Kirigami.Units.gridUnit * 9
+        implicitHeight: Kirigami.Units.gridUnit
+            * (root.transcriptVisible() ? (root.running ? 16 : 19) : 9)
         onVisibleChanged: {
             root.popupOpen = visible;
+            if (visible && transcriptArea) {
+                // Re-open: re-sync the box to the current transcript (a prior
+                // edit may have broken its binding).
+                transcriptArea.text = root.transcriptText;
+                Qt.reactivateBindings(transcriptArea);
+            }
             if (!visible) {
                 root.meterLevel = 0.0;   // don't carry a stale reading into the next open
             }
@@ -360,6 +408,41 @@ PlasmoidItem {
                 opacity: 0.85
             }
 
+            // Transcript: live while a session runs (read-only), editable once
+            // it ends. Bounded height + internal scroll (bounded+scroll choice).
+            ScrollView {
+                id: transcriptScroll
+                visible: root.transcriptVisible()
+                Layout.fillWidth: true
+                Layout.preferredHeight: Kirigami.Units.gridUnit * 6
+                TextArea {
+                    id: transcriptArea
+                    text: root.transcriptText
+                    readOnly: root.running
+                    wrapMode: Text.WordWrap
+                    selectByMouse: true
+                    activeFocusOnPress: !root.running
+                    onTextChanged: if (!root.running) root.transcriptText = text
+                }
+                ScrollBar.vertical: ScrollBar {}
+            }
+
+            // Copy: explicit, only after the session (no auto-copy).
+            RowLayout {
+                visible: !root.running && root.transcriptText.length > 0
+                Layout.fillWidth: true
+                PlasmaComponents3.Button {
+                    text: root.justCopied ? i18n("Copied") : i18n("Copy")
+                    implicitHeight: Kirigami.Units.gridUnit * 3
+                    onClicked: {
+                        Qt.copy(root.transcriptText);
+                        root.justCopied = true;
+                        copyReset.restart();
+                    }
+                }
+                Item { Layout.fillWidth: true }
+            }
+
             // One primary Start/Stop + a small Settings affordance beside it.
             RowLayout {
                 spacing: Kirigami.Units.smallSpacing
@@ -406,6 +489,15 @@ PlasmoidItem {
                     font.pixelSize: Math.floor(Kirigami.Units.fontPixelSize) - 1
                 }
             }
+        }
+
+        // Transient "Copied" confirmation (resets the Copy button's label).
+        Timer {
+            id: copyReset
+            interval: 1500
+            repeat: false
+            triggeredOnStart: false
+            onTriggered: root.justCopied = false
         }
     }
 }

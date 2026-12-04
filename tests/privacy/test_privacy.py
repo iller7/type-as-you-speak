@@ -43,6 +43,11 @@ def test_session_diagnostics_do_not_include_transcripts(monkeypatch, capsys):
         engine.models, "get_vad", lambda: lambda a: np.ones((len(a) + 511) // 512)
     )
     monkeypatch.setattr(engine.runtime, "_write_live_state", lambda: None)
+    # Keep the per-commit state-file writes hermetic (this test does not set
+    # XDG_STATE_HOME) — they are the capture panel + level meter, asserted
+    # elsewhere; here we only care that the log carries no transcript.
+    monkeypatch.setattr(engine.runtime, "_write_level", lambda *a, **kw: None)
+    monkeypatch.setattr(engine.runtime, "_write_transcript", lambda *a, **kw: None)
     monkeypatch.setattr(
         engine.typing,
         "make_type",
@@ -238,6 +243,25 @@ def test_live_metadata_is_atomic_and_private(monkeypatch, tmp_path):
     target.chmod(0o644)
     engine._write_live_state()
     assert json.loads(target.read_text())["state"] == "preparing"
+    if os.name != "nt":
+        assert target.stat().st_mode & 0o777 == 0o600
+        assert target.parent.stat().st_mode & 0o777 == 0o700
+
+
+def test_transcript_file_is_private_and_atomic(monkeypatch, tmp_path):
+    # Capture-panel bridge: the committed text lands in a 0600 file inside a
+    # 0700 dir (owner-only, like live.json) and round-trips verbatim.
+    import json
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    target = engine._transcript_file()
+    target.parent.mkdir(mode=0o755)
+    target.write_text("old")
+    target.chmod(0o644)
+    engine._write_transcript("confidential customer account")
+    payload = json.loads(target.read_text())
+    assert payload["text"] == "confidential customer account"
+    assert "ts" in payload
     if os.name != "nt":
         assert target.stat().st_mode & 0o777 == 0o600
         assert target.parent.stat().st_mode & 0o777 == 0o700
