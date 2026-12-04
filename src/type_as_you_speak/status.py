@@ -10,9 +10,14 @@ Liveness and the shared config alias are read through the base layer
 import json
 import re
 import subprocess
+import time
 
 from . import __version__
 from . import system
+
+# A level sample older than this is treated as absent (null) — the engine
+# publishes one per audio chunk, so a missing/stale sample means no recent input.
+LEVEL_STALE_S = 0.7
 
 
 def _gpu_name() -> str | None:
@@ -75,6 +80,18 @@ def _read_live_state(pid: int | None) -> dict | None:
     return None
 
 
+def _read_level() -> dict | None:
+    """The most recent input-level sample (``level``, ``ts``), or None if the
+    level file is absent or unreadable. Written per chunk by the engine."""
+    try:
+        d = json.loads((system._state_dir() / "level.json").read_text())
+        if isinstance(d, dict) and "level" in d and "ts" in d:
+            return d
+    except (OSError, ValueError):
+        pass
+    return None
+
+
 def _status_dict() -> dict:
     """Machine-readable session state — the contract GUIs and desktop
     applets consume (via `tays status --json`)."""
@@ -90,8 +107,14 @@ def _status_dict() -> dict:
         "device": cfg["device"],
         "strict_offline": None if running else cfg["strict_offline"],
         "network_guard": None,
+        "level": None,
     }
     if running:
+        # Input level for the applet meter: a number 0–1 while a session is
+        # running and the sample is recent, null when absent or stale.
+        lvl = _read_level()
+        if lvl is not None and (time.time() - lvl["ts"]) <= LEVEL_STALE_S:
+            st["level"] = lvl["level"]
         live = _read_live_state(pid)
         if live:
             if live.get("state") == "listening":

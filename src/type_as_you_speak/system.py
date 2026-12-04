@@ -339,6 +339,10 @@ def _remove_pid(expected_pid: int | None = None) -> bool:
         (_state_dir() / "live.json").unlink()
     except OSError:
         pass
+    try:
+        (_state_dir() / "level.json").unlink()
+    except OSError:
+        pass
     return True
 
 

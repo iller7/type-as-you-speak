@@ -82,10 +82,13 @@ class SettingsWindow(QMainWindow):
         al.addWidget(self._decode_group())
         al.addStretch(1)
 
+        about = self._about_tab()
+
         tabs = QTabWidget()
         tabs.addTab(general, self.tr("General"))
         tabs.addTab(corrections, self.tr("Corrections"))
         tabs.addTab(advanced, self.tr("Advanced"))
+        tabs.addTab(about, self.tr("About"))
         root.addWidget(tabs, 1)
 
         # ---- actions ----------------------------------------------------------
@@ -470,6 +473,42 @@ class SettingsWindow(QMainWindow):
         self._register(w, gui_data.TIPS["condition_on_previous_text"])
         self._fields["condition_on_previous_text"] = w
         f.addRow(w)
+        return g
+
+    # ---- about: static info + links (no config keys, no network, no deps) ----
+    def _about_tab(self) -> QWidget:
+        g = QWidget()
+        v = QVBoxLayout(g)
+
+        name = QLabel(self.tr("type-as-you-speak"))
+        name.setStyleSheet("font-weight: bold; font-size: 14pt;")
+        v.addWidget(name)
+
+        ver = QLabel("v" + __version__)
+        ver.setObjectName("about-version")
+        v.addWidget(ver)
+
+        desc = QLabel(
+            self.tr("Local, privacy-first dictation: your voice types into "
+                    "whatever is focused, entirely on this machine.")
+        )
+        desc.setWordWrap(True)
+        v.addWidget(desc)
+
+        v.addWidget(QLabel(self.tr("License: AGPL-3.0-only")))
+        v.addStretch(1)
+
+        def _link(text: str, url: str) -> QLabel:
+            label = QLabel(f'<a href="{url}">{text}</a>')
+            label.setOpenExternalLinks(True)
+            return label
+
+        v.addWidget(_link(self.tr("GitHub repository"),
+                          "https://github.com/iller7/type-as-you-speak"))
+        v.addWidget(_link(self.tr("Issue tracker"),
+                          "https://github.com/iller7/type-as-you-speak/issues"))
+        v.addWidget(_link(self.tr("Sponsor (donate)"),
+                          "https://github.com/sponsors/iller7"))
         return g
 
     # ---- corrections: one editor per list + one optional file ----------------

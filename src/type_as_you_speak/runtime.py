@@ -74,6 +74,51 @@ def _clear_live_state() -> None:
         pass
 
 
+def _level_file() -> Path:
+    xdg = os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state"))
+    return Path(xdg) / "type-as-you-speak" / "level.json"
+
+
+def _write_level(level: float) -> None:
+    """Atomically publish the most recent input level (0–1) + timestamp.
+
+    Written once per audio chunk while a session runs (amplitude only — never
+    audio content). Temp + rename, so a concurrent reader can never see a
+    partial file; the parent dir is 0700 like live.json, keeping the 0600 file
+    owner-only.
+    """
+    import json
+    import time
+
+    temporary = None
+    try:
+        p = _level_file()
+        p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        p.parent.chmod(0o700)
+        payload = {"level": round(float(level), 4), "ts": round(time.time(), 3)}
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=p.parent, prefix=".level-", delete=False
+        ) as stream:
+            temporary = Path(stream.name)
+            json.dump(payload, stream)
+        os.replace(temporary, p)
+    except (OSError, TypeError, ValueError):
+        pass
+    finally:
+        if temporary is not None:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def _clear_level() -> None:
+    try:
+        _level_file().unlink()
+    except OSError:
+        pass
+
+
 def _detect_gpu_name() -> str | None:
     """Human-readable GPU name, if a driver exposes one (for logging)."""
     import subprocess
