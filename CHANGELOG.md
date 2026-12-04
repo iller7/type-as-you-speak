@@ -2,6 +2,34 @@
 
 All notable changes to **type-as-you-speak** are documented here. New entries are generated automatically by [release-please](https://github.com/googleapis/release-please) from the Conventional Commit titles of merged pull requests; the same entry becomes the GitHub release notes, so the two never drift. The project follows [Semantic Versioning](https://semver.org/). Do not hand-edit entries above the pre-automation history.
 
+## [0.7.0](https://github.com/iller7/type-as-you-speak/compare/v0.6.1...v0.7.0) (2026-12-04)
+
+
+### Features
+
+* **applet:** add a voice level meter, slimmer popup, and an About tab ([#201](https://github.com/iller7/type-as-you-speak/issues/201)) ([6b79514](https://github.com/iller7/type-as-you-speak/commit/6b79514026d1e70b91c6d35d6435c50454feaa4f)), closes [#107](https://github.com/iller7/type-as-you-speak/issues/107)
+* **applet:** show a live transcript in the popup with edit + copy ([#202](https://github.com/iller7/type-as-you-speak/issues/202)) ([8b3109c](https://github.com/iller7/type-as-you-speak/commit/8b3109c0bc68fe51a4366f8f7fd2b2eb3e5634b5)), closes [#107](https://github.com/iller7/type-as-you-speak/issues/107)
+
+
+### Bug Fixes
+
+* **gui:** label the corrections file rows ([#192](https://github.com/iller7/type-as-you-speak/issues/192)) ([0c186de](https://github.com/iller7/type-as-you-speak/commit/0c186de2db2d084019dc3cd5b9958834a3a2c95e)), closes [#191](https://github.com/iller7/type-as-you-speak/issues/191)
+* **install:** point Python 3.15 users at the Fedora 45 RPM ([#200](https://github.com/iller7/type-as-you-speak/issues/200)) ([7120f18](https://github.com/iller7/type-as-you-speak/commit/7120f1889312cbabde9b034979fc5c2f3d0ea91a)), closes [#199](https://github.com/iller7/type-as-you-speak/issues/199) [#18](https://github.com/iller7/type-as-you-speak/issues/18)
+* **models:** validate cache and manage download lifecycle ([#175](https://github.com/iller7/type-as-you-speak/issues/175)) ([1c31c5d](https://github.com/iller7/type-as-you-speak/commit/1c31c5dc8d84c1b2f5e541ec66aaf7a274c1a1f5))
+* **session:** keep the last word when the speaker pauses at the end ([#169](https://github.com/iller7/type-as-you-speak/issues/169)) ([0c2d26e](https://github.com/iller7/type-as-you-speak/commit/0c2d26ec106e500357a12bb339f12c860881b0b6))
+* **session:** retain bounded speech context before decoding ([#183](https://github.com/iller7/type-as-you-speak/issues/183)) ([c8f8d87](https://github.com/iller7/type-as-you-speak/commit/c8f8d8772f1cf4010f9323c995a0f3fbbc80eeee))
+
+
+### Documentation
+
+* add third-party notices workflow to developer guides ([#187](https://github.com/iller7/type-as-you-speak/issues/187)) ([e585251](https://github.com/iller7/type-as-you-speak/commit/e585251d0e51f616a9de9486d97261e387ae6cd6)), closes [#186](https://github.com/iller7/type-as-you-speak/issues/186)
+* **ci:** record the pull_request_target policy for labels ([#194](https://github.com/iller7/type-as-you-speak/issues/194)) ([e567e74](https://github.com/iller7/type-as-you-speak/commit/e567e745475dc9f110e123b5f2e413e73be42c44)), closes [#193](https://github.com/iller7/type-as-you-speak/issues/193)
+* complete developer guides and simplify installation ([#181](https://github.com/iller7/type-as-you-speak/issues/181)) ([aa1f739](https://github.com/iller7/type-as-you-speak/commit/aa1f739850056c0ec47bf028c8e14b44b065f9fc))
+* make explicit that Refs never auto-closes issues ([#189](https://github.com/iller7/type-as-you-speak/issues/189)) ([59d4e14](https://github.com/iller7/type-as-you-speak/commit/59d4e14db28c0a0eccf783414f1a2c11a62957f2)), closes [#188](https://github.com/iller7/type-as-you-speak/issues/188)
+* point first-word mis-hearings at the model size ([#197](https://github.com/iller7/type-as-you-speak/issues/197)) ([0ca3a87](https://github.com/iller7/type-as-you-speak/commit/0ca3a87875e474951c6a320818726a266248a898)), closes [#150](https://github.com/iller7/type-as-you-speak/issues/150)
+* split user docs from developer docs ([#173](https://github.com/iller7/type-as-you-speak/issues/173)) ([1ddaec7](https://github.com/iller7/type-as-you-speak/commit/1ddaec7124d3440c5fa57a3b2b1f9873d648be9a))
+* unify the light and dark colour schemes ([#196](https://github.com/iller7/type-as-you-speak/issues/196)) ([f218c50](https://github.com/iller7/type-as-you-speak/commit/f218c50a699df5ab1387c9f3a2d1888adc324dac)), closes [#195](https://github.com/iller7/type-as-you-speak/issues/195)
+
 ## [0.6.1](https://github.com/iller7/type-as-you-speak/compare/v0.6.0...v0.6.1) (2026-12-01)
 
 
