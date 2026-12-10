@@ -47,9 +47,17 @@ PlasmoidItem {
     property int nonce: 0
     property real meterLevel: 0.0       // smoothed 0–1 input level (VU meter)
     property string version: ""         // from `tays status --json`
-    property bool popupOpen: false      // drives the level poll (zero idle CPU)
+    // True while the applet's popup is open. The panel (CompactApplet.qml)
+    // drives `PlasmoidItem.expanded` for that, and never flips the
+    // fullRepresentation item's own `visible` — so the old
+    // onVisibleChanged-based tracking never fired, `popupOpen` stayed false,
+    // and the meter/transcript polling (meterTimer) ran ZERO times: empty
+    // transcript box, dead level meter. `expanded` is the panel<->applet
+    // contract (the panel sets it on click, Escape, and popup close).
+    readonly property bool popupOpen: root.expanded
     property string transcriptText: ""  // committed text, mirrored from transcript.json
     property bool justCopied: false     // transient "Copied" confirmation
+    property real _lastDiagMs: 0.0      // throttles diagnostic console logging to ~1/s
 
     // ----- command resolution ------------------------------------------------
     // The applet is installed under $HOME/.local/share/plasma/plasmoids/, so
@@ -210,12 +218,15 @@ PlasmoidItem {
             if (was !== root.running) {
                 if (root.running && !was) {
                     // New session: drop any previous transcript so the box
-                    // doesn't linger, and re-sync it to the empty value.
+                    // doesn't linger. The TextArea is bound to
+                    // root.transcriptText, so this clears it when it is shown,
+                    // and the onVisibleChanged re-sync covers a previously
+                    // broken binding. We deliberately do NOT reference the
+                    // `transcriptArea` id here: it only exists while the popup
+                    // (fullRepresentation) is instantiated, and a bare reference
+                    // throws "ReferenceError: transcriptArea is not defined"
+                    // (seen repeatedly in the plasmashell journal).
                     root.transcriptText = "";
-                    if (transcriptArea) {
-                        transcriptArea.text = "";
-                        Qt.reactivateBindings(transcriptArea);
-                    }
                 }
                 console.log("type-as-you-speak applet: " +
                             (root.running ? "RUNNING" : "stopped") + " — " + root.detail);
@@ -260,13 +271,32 @@ PlasmoidItem {
     // editable + copyable after the session ends (the file itself is cleared
     // on teardown, so the applet must hold it).
     function handleTranscript(json) {
-        if (json.length === 0) return;
+        // Diagnostics (throttled to ~1/s while the box is being polled): pin
+        // down whether the empty box is a read-side problem (cat / data source
+        // returning nothing) or a display problem (data arriving but not shown).
+        const nowMs = Date.now();
+        const allowLog = (nowMs - root._lastDiagMs) > 1000;
+        if (allowLog) root._lastDiagMs = nowMs;
+
+        if (json.length === 0) {
+            if (allowLog)
+                console.warn("tays applet: DIAG transcript.json — cat returned nothing (file absent or cat failed)");
+            return;
+        }
         try {
             const o = JSON.parse(json);
             if (o && typeof o.text === "string" && o.text.length > 0) {
-                root.transcriptText = o.text;
+                if (o.text !== root.transcriptText) {
+                    root.transcriptText = o.text;
+                    console.log("tays applet: DIAG transcript updated (" + o.text.length + " chars)");
+                }
+            } else if (allowLog) {
+                console.warn("tays applet: DIAG transcript.json had no .text: " + json.slice(0, 60));
             }
-        } catch (e) { /* not JSON (e.g. "No such file") — keep last known */ }
+        } catch (e) {
+            if (allowLog)
+                console.warn("tays applet: DIAG transcript.json parse failed: " + json.slice(0, 60));
+        }
     }
 
     // Show the transcript box while a session runs (live) or once there is
@@ -348,7 +378,6 @@ PlasmoidItem {
         implicitHeight: Kirigami.Units.gridUnit
             * (root.transcriptVisible() ? (root.running ? 16 : 19) : 9)
         onVisibleChanged: {
-            root.popupOpen = visible;
             if (visible && transcriptArea) {
                 // Re-open: re-sync the box to the current transcript (a prior
                 // edit may have broken its binding).
@@ -408,6 +437,19 @@ PlasmoidItem {
                 opacity: 0.85
             }
 
+            // Why dictation can feel like "nothing happens": the app types
+            // into the FOCUSED window (ydotool synthetic keys). While this
+            // popup is open, the popup has the focus — and the transcript box
+            // is read-only while a session runs, so those keystrokes are
+            // swallowed. Say the correct flow out loud, once, while running.
+            PlasmaComponents3.Label {
+                visible: root.running
+                text: i18n("Words are typed into the focused window — close this popup, then speak into your document. The box below mirrors what the engine commits.")
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                opacity: 0.75
+            }
+
             // Transcript: live while a session runs (read-only), editable once
             // it ends. Bounded height + internal scroll (bounded+scroll choice).
             ScrollView {
@@ -465,7 +507,7 @@ PlasmoidItem {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 color: "#B04A42"
-                font.pixelSize: Math.floor(Kirigami.Units.fontPixelSize) - 1
+                font.pixelSize: (Math.floor(Kirigami.Units.fontPixelSize) - 1) | 0
             }
 
             // Bottom row: repo link (left) + app version (right).
@@ -486,7 +528,7 @@ PlasmoidItem {
                     visible: root.version.length > 0
                     text: "v" + root.version
                     opacity: 0.6
-                    font.pixelSize: Math.floor(Kirigami.Units.fontPixelSize) - 1
+                    font.pixelSize: (Math.floor(Kirigami.Units.fontPixelSize) - 1) | 0
                 }
             }
         }
