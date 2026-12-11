@@ -454,9 +454,10 @@ def run_session(reader, t0, prepared=None):
             break
         if chunk.size == 0:
             continue
-        # Level meter (applet): amplitude only, computed before VAD gating so
-        # quiet speech still registers. Never audio content.
-        runtime._write_level(audio._rms_to_level(chunk))
+        # Level meter (applet visualizer) is published in real time from the
+        # AudioReader drainer thread (audio.AudioReader._publish_level), ~30 Hz,
+        # so it tracks speech live rather than once per 300 ms chunk. Amplitude
+        # only — never audio content.
         if not runtime._stop["flag"] and runtime.RUNTIME["state"] != "listening":
             runtime.RUNTIME["state"] = "listening"
             runtime._write_live_state()
