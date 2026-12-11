@@ -50,6 +50,7 @@ PlasmoidItem {
     // plus a unique nonce per level read (the data source caches by source).
     property int levelNonce: 0
     property var samples: []
+    property bool animating: false   // true while fresh level data is flowing
     readonly property string popupStatus: {
         if (root.running) {
             return (root.phase === "listening"
@@ -310,24 +311,30 @@ PlasmoidItem {
             connectedSources: []
             onNewData: function(source, data) {
                 const out = String(data["stdout"] || "").trim();
-                if (out.length === 0) return;
+                if (out.length === 0) { root.animating = false; return; }
                 let d = null;
                 try { d = JSON.parse(out); } catch (e) { return; }
                 if (!d || typeof d["level"] !== "number" || typeof d["ts"] !== "number")
                     return;
                 const now = Date.now() / 1000;
-                if (now - d["ts"] > 1.0) return;   // stale (session over) — hold last trace
-                root.samples.push({ ts: now, lvl: d["level"] });
+                if (now - d["ts"] > 1.0) { root.animating = false; return; }  // stale → freeze
+                // Key each sample by the engine's own write time (a steady ~30 Hz
+                // cadence) so the points are evenly spaced; the 60 fps frame timer
+                // (not this read) is what glides the trace left.
+                root.samples.push({ ts: d["ts"], lvl: d["level"] });
                 while (root.samples.length > 0 && root.samples[0].ts < now - 6.5)
                     root.samples.shift();
-                scope.requestPaint();
+                root.animating = true;
             }
         }
 
-        // Sample the level while the popup is open (visible); stop when closed.
+        // Read the level at a modest rate (20 Hz) while the popup is open. This is
+        // just the DATA cadence — the display below runs at ~60 fps regardless, so
+        // a low read rate still looks smooth (decoupling them is the whole point).
+        // Reading also lets us notice the session ended (stale file) and freeze.
         Timer {
             id: levelTimer
-            interval: 100
+            interval: 50
             repeat: true
             running: controlPopup.visible
             onTriggered: {
@@ -336,6 +343,19 @@ PlasmoidItem {
                 levelExec.disconnectSource(src);
                 levelExec.connectSource(src);
             }
+        }
+
+        // The display runs at ~60 fps (a tiny canvas repaint), independent of how
+        // often we read the level. Each frame re-positions the whole trace against
+        // the clock and re-interpolates the newest edge — that is what makes it
+        // glide at 60 Hz instead of teleporting between reads. It only runs while
+        // fresh data is flowing, so a stopped session freezes the last trace.
+        Timer {
+            id: frameTimer
+            interval: 16
+            repeat: true
+            running: controlPopup.visible && root.animating
+            onTriggered: scope.requestPaint()
         }
 
         ColumnLayout {
@@ -364,30 +384,69 @@ PlasmoidItem {
                         const pxPerSec = w / 6.0;
                         const floor = 0.30, span = 0.70;
                         const disp = (l) => Math.max(0, Math.min(1, (l - floor) / span));
-                        const top = [], bot = [];
+                        const H = mid - 2;
+                        // points, left→right: [x, topY, botY]
+                        const pts = [];
                         for (let i = 0; i < S.length; i++) {
                             const x = w - (now - S[i].ts) * pxPerSec;
-                            if (x < 0) continue;
-                            const yoff = disp(S[i].lvl) * (mid - 2);
-                            top.push([x, mid - yoff]);
-                            bot.push([x, mid + yoff]);
+                            if (x < -2) continue;
+                            const cx = x < 0 ? 0 : x;
+                            const yoff = disp(S[i].lvl) * H;
+                            pts.push([cx, mid - yoff, mid + yoff]);
                         }
-                        if (top.length >= 2) {
-                            const grad = ctx.createLinearGradient(0, 0, 0, h);
-                            grad.addColorStop(0.0, "#7ff5ea");
-                            grad.addColorStop(0.5, "#1b4b6b");
-                            grad.addColorStop(1.0, "#7ff5ea");
-                            ctx.beginPath();
-                            ctx.moveTo(top[0][0], top[0][1]);
-                            for (let j = 1; j < top.length; j++) ctx.lineTo(top[j][0], top[j][1]);
-                            for (let k = bot.length - 1; k >= 0; k--) ctx.lineTo(bot[k][0], bot[k][1]);
-                            ctx.closePath();
-                            ctx.fillStyle = grad; ctx.fill();
-                            ctx.beginPath();
-                            ctx.moveTo(top[0][0], top[0][1]);
-                            for (let j = 1; j < top.length; j++) ctx.lineTo(top[j][0], top[j][1]);
-                            ctx.strokeStyle = "#bffbf5"; ctx.lineWidth = 1.5; ctx.stroke();
+                        // Interpolate the newest edge out to "now": a linear
+                        // extrapolation of the last two samples, clamped. This is
+                        // the trick that lets a low read rate still read as 60 fps —
+                        // the right edge glides to the present instead of stepping
+                        // sample-to-sample.
+                        if (pts.length >= 2) {
+                            const a = S[S.length - 2], b = S[S.length - 1];
+                            const dt = Math.max(0.001, b.ts - a.ts);
+                            let cur = b.lvl + (b.lvl - a.lvl) * ((now - b.ts) / dt);
+                            cur = Math.max(0, Math.min(1, cur));
+                            const cy = disp(cur) * H;
+                            pts.push([w, mid - cy, mid + cy]);
                         }
+                        if (pts.length < 2) return;
+                        const n = pts.length;
+                        const top = [], bot = [];
+                        for (let i = 0; i < n; i++) {
+                            top.push([pts[i][0], pts[i][1]]);
+                            bot.push([pts[i][0], pts[i][2]]);
+                        }
+                        // Smooth a polyline through its midpoints (quadratic Bézier
+                        // with each real sample as a control point) — a continuous
+                        // waveform, not a faceted line.
+                        const smooth = (p) => {
+                            for (let i = 1; i < n - 1; i++) {
+                                const mx = (p[i][0] + p[i + 1][0]) / 2;
+                                const my = (p[i][1] + p[i + 1][1]) / 2;
+                                ctx.quadraticCurveTo(p[i][0], p[i][1], mx, my);
+                            }
+                            ctx.lineTo(p[n - 1][0], p[n - 1][1]);
+                        };
+                        const grad = ctx.createLinearGradient(0, 0, 0, h);
+                        grad.addColorStop(0.0, "#7ff5ea");
+                        grad.addColorStop(0.5, "#1b4b6b");
+                        grad.addColorStop(1.0, "#7ff5ea");
+                        // Filled band: smooth top (left→right) + mirrored bottom (right→left).
+                        ctx.beginPath();
+                        ctx.moveTo(top[0][0], top[0][1]);
+                        smooth(top);
+                        ctx.lineTo(bot[n - 1][0], bot[n - 1][1]);
+                        for (let i = n - 2; i > 0; i--) {
+                            const mx = (bot[i][0] + bot[i - 1][0]) / 2;
+                            const my = (bot[i][1] + bot[i - 1][1]) / 2;
+                            ctx.quadraticCurveTo(bot[i][0], bot[i][1], mx, my);
+                        }
+                        ctx.lineTo(bot[0][0], bot[0][1]);
+                        ctx.closePath();
+                        ctx.fillStyle = grad; ctx.fill();
+                        // Bright smooth top edge.
+                        ctx.beginPath();
+                        ctx.moveTo(top[0][0], top[0][1]);
+                        smooth(top);
+                        ctx.strokeStyle = "#bffbf5"; ctx.lineWidth = 1.5; ctx.stroke();
                     }
                 }
             }
