@@ -365,3 +365,54 @@ def test_forced_stop_waits_for_guard_release_before_cleanup(
         assert cli.cmd_stop(SimpleNamespace()) == 0
         assert cli.system._read_pid() is None
         assert restored == [True]
+
+
+def _fake_toggle(monkeypatch, tmp_path, log_text):
+    """cmd_toggle with a detached child that dies within the 1.2 s poll."""
+    from type_as_you_speak import lifecycle
+
+    log = tmp_path / "live.log"
+    log.write_text(log_text, encoding="utf-8")
+    monkeypatch.setattr(lifecycle.system, "_prepare_env", lambda: None)
+    monkeypatch.setattr(lifecycle.system, "_is_running", lambda: (False, None))
+    monkeypatch.setattr(
+        lifecycle.system, "_privacy", SimpleNamespace(python_environment=lambda: {})
+    )
+    monkeypatch.setattr(lifecycle.system, "_bounded_log", lambda *a: None)
+    monkeypatch.setattr(lifecycle.system, "_logfile", lambda: log)
+    monkeypatch.setattr(lifecycle.system, "_notify", lambda *a: None)
+    monkeypatch.setattr(lifecycle, "_cleanup_session", lambda pid: None)
+    monkeypatch.setattr(lifecycle.time, "sleep", lambda s: None)
+    monkeypatch.setattr(
+        lifecycle.subprocess,
+        "Popen",
+        lambda *a, **k: SimpleNamespace(pid=4242, poll=lambda: 1, returncode=1),
+    )
+    return lifecycle.cmd_toggle(SimpleNamespace(model=None, json=False))
+
+
+def test_toggle_failure_echoes_the_cause_line(tmp_path, monkeypatch, capsys):
+    """The applet surfaces the last stderr line: it must carry the fix
+    (the engine prints its error + remedy as its final log line)."""
+    log_text = (
+        "[live] START (foreground) pid=4242\n"
+        "[live] engine=qwen needs the optional [qwen] extra: "
+        "`pip install type-as-you-speak[qwen]` (installs the official "
+        'qwen-asr package). Whisper is unaffected — set engine = "whisper" '
+        "to keep the default.\n"
+    )
+    assert _fake_toggle(monkeypatch, tmp_path, log_text) == 1
+    err = capsys.readouterr().err
+    assert "session failed to start (exit 1)" in err
+    lines = [line for line in err.splitlines() if line.strip()]
+    assert lines[-1].startswith("  cause: [live] engine=qwen needs")
+    assert "pip install type-as-you-speak[qwen]" in lines[-1]
+
+
+def test_toggle_failure_with_an_empty_log_has_no_cause_line(
+    tmp_path, monkeypatch, capsys
+):
+    assert _fake_toggle(monkeypatch, tmp_path, "") == 1
+    err = capsys.readouterr().err
+    assert "session failed to start (exit 1)" in err
+    assert "cause:" not in err
