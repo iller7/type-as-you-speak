@@ -107,6 +107,53 @@ def test_cmd_gui_holds_the_lock_for_gui_mains_lifetime(tmp_path, monkeypatch):
     cli._release_lock(after)
 
 
+def _install_fake_monitor(monkeypatch, calls: list) -> None:
+    """Stand in for the real PySide6 monitor module so cmd_monitor runs in
+    tests (same both-sites patching as the gui fake)."""
+    fake = SimpleNamespace(main=lambda: calls.append("monitor.main") or 0)
+    monkeypatch.setitem(sys.modules, "type_as_you_speak.monitor", fake)
+    monkeypatch.setattr(type_as_you_speak, "monitor", fake, raising=False)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
+def test_cmd_monitor_refuses_without_calling_monitor_main(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    holder = cli._acquire_lock("monitor.pid", 999)
+    try:
+        calls = []
+        _install_fake_monitor(monkeypatch, calls)
+        monkeypatch.setattr(
+            cli.system, "_notify", lambda summary, body: calls.append("notify")
+        )
+        assert cli.cmd_monitor(SimpleNamespace()) == 0
+    finally:
+        cli._release_lock(holder)
+    assert calls == ["notify"]
+    assert "monitor already open" in capsys.readouterr().out
+
+
+@pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
+def test_cmd_monitor_holds_the_lock_for_monitor_mains_lifetime(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    observed = {}
+
+    def fake_main():
+        # while the monitor is open, a second launch must be denied
+        observed["second_acquire"] = cli._acquire_lock("monitor.pid", 4242)
+        return 0
+
+    fake = SimpleNamespace(main=fake_main)
+    monkeypatch.setitem(sys.modules, "type_as_you_speak.monitor", fake)
+    monkeypatch.setattr(type_as_you_speak, "monitor", fake, raising=False)
+
+    assert cli.cmd_monitor(SimpleNamespace()) == 0
+    assert observed["second_acquire"] is None, "a second monitor slipped through"
+    # once the monitor has closed, the lock is free for the next launch
+    after = cli._acquire_lock("monitor.pid", 4242)
+    assert after is not None
+    cli._release_lock(after)
+
+
 _WORKER = """
 import os
 from pathlib import Path
