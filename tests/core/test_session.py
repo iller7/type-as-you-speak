@@ -24,6 +24,9 @@ def segment(text="Hello world.", end=0.8):
 
 @pytest.fixture
 def session(monkeypatch, tmp_path):
+    # These tests exercise the WHISPER path: pin the engine so the developer's
+    # live config (which may select qwen) can't steer the import-time default.
+    monkeypatch.setattr(engine.runtime, "ENGINE", "whisper")
     clock = SimpleNamespace(now=1000.0)
     monkeypatch.setattr(engine.session, "time", SimpleNamespace(time=lambda: clock.now))
     monkeypatch.setattr(engine.runtime, "CHUNK_S", 1.0)
@@ -305,6 +308,9 @@ def test_stop_during_capture_does_not_announce_listening(session):
 
 
 def test_stop_during_model_preparation_does_not_open_capture(monkeypatch):
+    monkeypatch.setattr(
+        engine.runtime, "ENGINE", "whisper"
+    )  # the build path under test
     monkeypatch.setattr(
         engine.runtime, "CFG", {**engine.runtime.CFG, "strict_offline": True}
     )

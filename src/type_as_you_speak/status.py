@@ -97,13 +97,20 @@ def _status_dict() -> dict:
     applets consume (via `tays status --json`)."""
     running, pid = system._is_running()
     cfg = system._config.load_config()
+    engine = str(cfg.get("engine", "whisper")).lower()
+    if engine == "qwen":
+        from . import qwen_asr
+        model = qwen_asr.model_label()
+    else:
+        model = str(cfg["model_name"])
     st = {
         "app": "type-as-you-speak",
         "version": __version__,
         "running": running,
         "pid": pid if running else None,
         "state": "preparing" if running else "stopped",
-        "model": cfg["model_name"],
+        "engine": engine,
+        "model": model,
         "device": cfg["device"],
         "strict_offline": None if running else cfg["strict_offline"],
         "network_guard": None,
@@ -121,6 +128,8 @@ def _status_dict() -> dict:
                 st["state"] = "listening"
             st["strict_offline"] = live.get("strict_offline")
             st["network_guard"] = live.get("network_guard")
+            if live.get("engine"):
+                st["engine"] = live["engine"]
             if live.get("model"):
                 st["model"] = live["model"]
             if live.get("device"):
