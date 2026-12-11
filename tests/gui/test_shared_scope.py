@@ -4,13 +4,30 @@ drift apart in look or behaviour.
 
 Two physical copies ship to two different deploy targets (the KDE plasmoid and
 the Python package), so they are kept byte-identical and this test enforces it.
+
+There is also a data-contract guard: the scope only repaints when its
+``samples`` property *changes* (that fires ``onSamplesChanged -> requestPaint``
+and re-evaluates the frame timer's ``running:`` binding). A host that merely
+mutates the bound array (``.push()``) leaves the property unchanged, so the
+timer never starts and the scope renders blank. The monitor window feeds by
+reassigning ``samples`` every push (which works); the applet must do the same —
+this is what the applet feed test below pins.
 """
 
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+APPLET_MAIN = ROOT / "applet" / "contents" / "ui" / "main.qml"
 APPLET_SCOPE = ROOT / "applet" / "contents" / "ui" / "waveform.qml"
 PACKAGE_SCOPE = ROOT / "src" / "type_as_you_speak" / "waveform.qml"
+
+
+def _js_array_len(js_value) -> int:
+    # A bound `samples` reads back as a QJSValue; PySide6 has no `.length` on it,
+    # but `.toVariant()` yields a plain list we can count.
+    v = js_value.toVariant()
+    return len(v.toList()) if hasattr(v, "toList") else len(v)
 
 
 def test_both_scope_copies_exist():
@@ -31,3 +48,273 @@ def test_the_scope_has_no_bright_edge_stroke():
     # shared file. (The faint #2a3342 centre axis is deliberate and stays.)
     text = PACKAGE_SCOPE.read_text()
     assert "#bffbf5" not in text, "the bright wave-edge stroke is back"
+
+
+def test_applet_feed_reassigns_samples_so_the_shared_scope_repaints():
+    # The popup scope renders only if its `samples` property CHANGES — that fires
+    # onSamplesChanged -> requestPaint and re-runs the frame timer's `running:`
+    # binding. The applet appends to a ring, so it must REASSIGN root.samples
+    # after mutating it. A bare .push()/.shift() leaves the shared scope's
+    # samples object unchanged, its timer stays off, and the popup scope is
+    # blank (the monitor window renders precisely because it reassigns every push).
+    text = APPLET_MAIN.read_text()
+    assert "root.samples.push" in text, "the applet no longer feeds the scope ring"
+    assert re.search(r"root\.samples\s*=\s*root\.samples\.slice\(\)", text), (
+        "the applet must REASSIGN root.samples (not only .push()/.shift()) so the "
+        "shared scope re-notifies and renders — a mutation-only feed leaves the "
+        "popup scope blank"
+    )
+
+
+def test_mutation_only_feed_leaves_the_popup_scope_blank(monkeypatch, tmp_path):
+    # The user's bug, reproduced: a host that appends to its bound samples ring
+    # with .push() (mutating, never reassigning) leaves the shared scope's frame
+    # timer OFF — because the scope's `samples` property never re-notifies, its
+    # `running:` binding never re-runs, and the popup scope renders blank. The
+    # reassignment feed (the monitor's way, and the applet's after the fix) is
+    # what turns the timer on (see the paired test below). This is why the applet
+    # must reassign rather than merely mutate.
+    import textwrap
+
+    import pytest
+
+    try:
+        from PySide6.QtCore import QUrl, QObject, QMetaObject, Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QApplication
+        from PySide6.QtQuickWidgets import QQuickWidget
+    except ImportError as e:  # pragma: no cover - gui extra not installed
+        pytest.skip(f"PySide6 not available: {e}")
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+    assert app is not None, "a QApplication must exist for the QQuickWidget"
+
+    host_qml = tmp_path / "host.qml"
+    host_qml.write_text(
+        textwrap.dedent(f"""
+        import QtQuick
+        Item {{
+            id: host
+            property var samples: []
+            property bool animating: false
+            property var scopeRoot
+            Loader {{
+                id: l
+                source: "file://{PACKAGE_SCOPE}"
+                onLoaded: {{
+                    l.item.width = 200; l.item.height = 50;
+                    l.item.samples = Qt.binding(() => host.samples);
+                    l.item.animating = Qt.binding(() => host.animating);
+                    host.scopeRoot = l.item;
+                }}
+            }}
+            function feedFirst() {{
+                host.samples.push({{ ts: 1.0, lvl: 0.4 }});
+                host.animating = true;
+            }}
+            function feedMoreMutate() {{
+                host.samples.push({{ ts: 1.1, lvl: 0.8 }});
+                host.samples.push({{ ts: 1.2, lvl: 0.9 }});
+            }}
+        }}
+    """)
+    )
+
+    def call(host, name) -> None:
+        QMetaObject.invokeMethod(host, name, Qt.DirectConnection)
+
+    w = QQuickWidget()
+    w.setSource(QUrl.fromLocalFile(str(host_qml)))
+    w.resize(220, 70)
+    w.show()
+    QTest.qWait(60)
+    try:
+        host = w.rootObject()
+        assert host is not None, "host QML did not load"
+        scopeRoot = host.property("scopeRoot")
+        assert scopeRoot is not None, "the shared scope did not load inside the host"
+        frame = next(
+            (
+                c
+                for c in scopeRoot.findChildren(QObject)
+                if c.property("running") is not None
+                and c.property("interval") is not None
+                and c.property("repeat") is not None
+            ),
+            None,
+        )
+        assert frame is not None, "the ~60 fps frame Timer is missing from the scope"
+
+        # First sample lands and animating turns on (as the first onNewData does),
+        # letting the binding settle at length 1.
+        call(host, "feedFirst")
+        QTest.qWait(90)
+        # More samples arrive by MUTATION only — the scope's samples property does
+        # not re-notify, so the `running:` binding never re-runs.
+        call(host, "feedMoreMutate")
+        QTest.qWait(90)
+
+        assert _js_array_len(host.property("samples")) >= 3, (
+            "the host ring should hold the samples"
+        )
+        assert host.property("animating") in (True, 1), "animating should be on"
+        assert bool(frame.property("running")) is False, (
+            "a mutation-only feed leaves the scope's frame timer off — the popup "
+            "scope is blank; the applet must reassign samples instead"
+        )
+    finally:
+        w.deleteLater()
+        QTest.qWait(10)
+
+
+def test_reassign_feed_runs_the_popup_scope_timer(monkeypatch, tmp_path):
+    # The paired (fixed) feed: reassign samples on every update (the monitor's way).
+    # The scope's samples property re-notifies, the `running:` binding re-runs, the
+    # timer starts and the waveform renders. This is what the applet now does.
+    import textwrap
+
+    import pytest
+
+    try:
+        from PySide6.QtCore import QUrl, QObject, QMetaObject, Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QApplication
+        from PySide6.QtQuickWidgets import QQuickWidget
+    except ImportError as e:  # pragma: no cover - gui extra not installed
+        pytest.skip(f"PySide6 not available: {e}")
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+    assert app is not None, "a QApplication must exist for the QQuickWidget"
+
+    host_qml = tmp_path / "host.qml"
+    host_qml.write_text(
+        textwrap.dedent(f"""
+        import QtQuick
+        Item {{
+            id: host
+            property var samples: []
+            property bool animating: false
+            property var scopeRoot
+            Loader {{
+                id: l
+                source: "file://{PACKAGE_SCOPE}"
+                onLoaded: {{
+                    l.item.width = 200; l.item.height = 50;
+                    l.item.samples = Qt.binding(() => host.samples);
+                    l.item.animating = Qt.binding(() => host.animating);
+                    host.scopeRoot = l.item;
+                }}
+            }}
+            function feedFirst() {{
+                host.samples = [{{ ts: 1.0, lvl: 0.4 }}];
+                host.animating = true;
+            }}
+            function feedMoreReassign() {{
+                host.samples = host.samples.concat([{{ ts: 1.1, lvl: 0.8 }}, {{ ts: 1.2, lvl: 0.9 }}]);
+            }}
+        }}
+    """)
+    )
+
+    def call(host, name) -> None:
+        QMetaObject.invokeMethod(host, name, Qt.DirectConnection)
+
+    w = QQuickWidget()
+    w.setSource(QUrl.fromLocalFile(str(host_qml)))
+    w.resize(220, 70)
+    w.show()
+    QTest.qWait(60)
+    try:
+        host = w.rootObject()
+        assert host is not None, "host QML did not load"
+        scopeRoot = host.property("scopeRoot")
+        assert scopeRoot is not None, "the shared scope did not load inside the host"
+        frame = next(
+            (
+                c
+                for c in scopeRoot.findChildren(QObject)
+                if c.property("running") is not None
+                and c.property("interval") is not None
+                and c.property("repeat") is not None
+            ),
+            None,
+        )
+        assert frame is not None, "the ~60 fps frame Timer is missing from the scope"
+
+        call(host, "feedFirst")
+        QTest.qWait(90)
+        call(host, "feedMoreReassign")
+        QTest.qWait(90)
+
+        assert _js_array_len(host.property("samples")) >= 3, (
+            "the host ring should hold the samples"
+        )
+        assert bool(frame.property("running")) is True, (
+            "a reassignment feed must turn the scope's frame timer on — the popup "
+            "scope renders (this is the fix the applet now applies)"
+        )
+    finally:
+        w.deleteLater()
+        QTest.qWait(10)
+
+
+def test_scope_runs_its_frame_timer_when_samples_are_fed(monkeypatch):
+    # The shared scope's ~60 fps Timer only runs once it has >= 2 samples AND is
+    # animating. Feeding it the way the monitor (and, after the fix, the applet)
+    # do — REASSIGNING the samples property — must turn the timer on. This proves
+    # the data contract the reassignment-based feeds rely on.
+    import pytest
+
+    try:
+        from PySide6.QtCore import QUrl, QObject
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QApplication
+        from PySide6.QtQuickWidgets import QQuickWidget
+    except ImportError as e:  # pragma: no cover - gui extra not installed
+        pytest.skip(f"PySide6 not available: {e}")
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+    assert app is not None, "a QApplication must exist for the QQuickWidget"
+
+    w = QQuickWidget()
+    w.setSource(QUrl.fromLocalFile(str(PACKAGE_SCOPE)))
+    w.resize(220, 60)
+    w.show()
+    QTest.qWait(60)
+    try:
+        root = w.rootObject()
+        assert root is not None, "waveform.qml did not load"
+        # The ~60 fps repaint Timer is a QML object (not a QtCore.QTimer subclass),
+        # so locate it by the properties only a Timer has.
+        frame = next(
+            (
+                c
+                for c in root.findChildren(QObject)
+                if c.property("running") is not None
+                and c.property("interval") is not None
+                and c.property("repeat") is not None
+            ),
+            None,
+        )
+        assert frame is not None, "the ~60 fps frame Timer is missing from the scope"
+
+        def is_running(timer) -> bool:
+            return bool(timer.property("running"))
+
+        # Stopped: no samples, not animating -> timer off.
+        assert not is_running(frame), "timer should be off with no data"
+
+        # Fed the reassignment way (>= 2 samples + animating) -> timer on.
+        root.setProperty("samples", [{"ts": 1.0, "lvl": 0.4}, {"ts": 1.1, "lvl": 0.9}])
+        root.setProperty("animating", True)
+        QTest.qWait(90)
+        assert is_running(frame), (
+            "the frame timer must run once the scope is fed (reassigned) samples — "
+            "this is the contract both the monitor and the applet rely on"
+        )
+    finally:
+        w.deleteLater()
+        QTest.qWait(10)

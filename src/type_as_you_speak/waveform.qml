@@ -44,6 +44,11 @@ Item {
     Canvas {
         id: scope
         anchors.fill: parent
+        // Repaint when the host resizes us (the applet sizes us after load; the
+        // monitor fits us on show) — otherwise the first paint happens at 0×0 and
+        // the face/axis never appear until a sample lands.
+        onWidthChanged: scope.requestPaint()
+        onHeightChanged: scope.requestPaint()
         onPaint: {
             const ctx = scope.getContext("2d");
             ctx.reset();

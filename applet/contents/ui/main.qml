@@ -324,6 +324,13 @@ PlasmoidItem {
                 root.samples.push({ ts: d["ts"], lvl: d["level"] });
                 while (root.samples.length > 0 && root.samples[0].ts < now - 6.5)
                     root.samples.shift();
+                // Reassign (not just mutate) so the shared scope's `samples`
+                // property re-notifies. That fires onSamplesChanged -> requestPaint
+                // and re-evaluates the frame timer's `running:` binding. A bare
+                // .push()/.shift() leaves the scope's samples object unchanged, so
+                // its timer never starts and the popup scope stays blank — the
+                // monitor window renders because it reassigns `samples` every push.
+                root.samples = root.samples.slice();
                 root.animating = true;
             }
         }
@@ -365,7 +372,7 @@ PlasmoidItem {
                 id: scopeLoader
                 Layout.fillWidth: true
                 Layout.preferredHeight: Kirigami.Units.gridUnit * 3   // 54
-                source: Qt.resolvedUrl("waveform.qml")
+                source: "waveform.qml"
                 onLoaded: {
                     if (item) {
                         item.width     = Qt.binding(() => scopeLoader.width)
