@@ -432,25 +432,31 @@ def test_start_model_override_maps_to_qwen_env_when_engine_is_qwen(
     monkeypatch.setattr(lifecycle.system, "_remove_pid", lambda pid: True)
     monkeypatch.setattr(lifecycle.system, "_duck_off", lambda: None)
     monkeypatch.setattr(lifecycle.system, "_state_dir", lambda: tmp_path)
-    try:
-        rc = lifecycle.cmd_start(SimpleNamespace(model="1.7b", json=False))
-    finally:
-        # cmd_start sets the override in the real process env — clean it up
-        monkeypatch.delenv("DICTATE_QWEN_MODEL", raising=False)
-        monkeypatch.delenv("DICTATE_MODEL", raising=False)
-    assert rc == 0
+    # cmd_start writes the override into the REAL process env. Restore the
+    # pre-test state directly: monkeypatch.delenv would capture these values
+    # and put them BACK on undo(), leaking into every later test.
+    saved = {
+        k: os.environ.pop(k, None) for k in ("DICTATE_MODEL", "DICTATE_QWEN_MODEL")
+    }
+
+    def run(model):
+        try:
+            return lifecycle.cmd_start(SimpleNamespace(model=model, json=False))
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    assert run("1.7b") == 0
     assert seen["env"]["DICTATE_QWEN_MODEL"] == "1.7b"
     assert seen["env"]["DICTATE_MODEL"] is None
 
     # whisper keeps the old mapping
     _write_config(tmp_path, 'engine = "whisper"\nmodel_name = "small.en"\n')
     seen.clear()
-    try:
-        rc = lifecycle.cmd_start(SimpleNamespace(model="medium.en", json=False))
-    finally:
-        monkeypatch.delenv("DICTATE_QWEN_MODEL", raising=False)
-        monkeypatch.delenv("DICTATE_MODEL", raising=False)
-    assert rc == 0
+    assert run("medium.en") == 0
     assert seen["env"]["DICTATE_MODEL"] == "medium.en"
     assert seen["env"]["DICTATE_QWEN_MODEL"] is None
 

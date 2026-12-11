@@ -36,6 +36,19 @@ MODEL_RANKS = [
     ("large-v3", "large-v3"),
 ]
 
+# Qwen3-ASR notches, smallest → largest (the two official sizes; the
+# engine = "qwen" slider uses these instead of MODEL_RANKS).
+QWEN_RANKS = ["0.6b", "1.7b"]
+
+
+def _qwen_at(rank: int) -> str:
+    return QWEN_RANKS[rank]
+
+
+def _qwen_rank_of(name: str) -> int | None:
+    n = str(name).strip().lower()
+    return QWEN_RANKS.index(n) if n in QWEN_RANKS else None
+
 
 def _rank_of(model: str) -> int | None:
     """Slider position for a model name (either language variant)."""
@@ -62,6 +75,13 @@ def _model_size(name: str) -> str:
         for n, size, _note in cli._MODELS:
             if n == twin:
                 return "≈" + size
+    return ""
+
+
+def _qwen_size(name: str) -> str:
+    for n, size, _note in cli._QWEN_MODELS:
+        if n == name:
+            return size
     return ""
 
 # Language picker entries: (code stored in config, native name, flag).
@@ -257,4 +277,12 @@ TIPS = {
                                  "it's easy to share or keep out of the "
                                  "settings file. Edit the box above and Save "
                                  "writes it there."),
+    "engine_whisper": ("The default engine. Types word by word as each word "
+                       "settles — the classic Mac-like feel, and it supports "
+                       "hotwords and the decode-stability options."),
+    "engine_qwen": ("The newer Qwen3-ASR model. It can't see words "
+                    "separately, so it commits the stable part of each round "
+                    "instead of word-by-word. It needs the optional [qwen] "
+                    "extra (pip install type-as-you-speak[qwen]); the "
+                    "Download button pre-fetches its weights either way."),
 }
