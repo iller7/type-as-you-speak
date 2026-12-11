@@ -104,7 +104,12 @@ def cmd_start(_args) -> int:
         if getattr(_args, "model", None):
             # Per-run model override. Must be set BEFORE the engine is imported —
             # the engine reads its config (and DICTATE_MODEL) at import time.
-            os.environ["DICTATE_MODEL"] = _args.model
+            # For engine=qwen the model name is a Qwen size (0.6b/1.7b) and
+            # lands in DICTATE_QWEN_MODEL, not DICTATE_MODEL.
+            if str(system._config.load_config().get("engine", "whisper")).lower() == "qwen":
+                os.environ["DICTATE_QWEN_MODEL"] = _args.model
+            else:
+                os.environ["DICTATE_MODEL"] = _args.model
         system._bounded_log(system._logfile())   # cap the previous sessions' log before appending
         system._log_line(f"START (foreground) pid={os.getpid()}")
         system._duck_restore_stale()   # a hard-killed session may have left output ducked
@@ -181,7 +186,11 @@ def cmd_toggle(_args) -> int:
     # Start a detached session so this keypress command returns immediately.
     env = system._privacy.python_environment()
     if getattr(_args, "model", None):
-        env["DICTATE_MODEL"] = _args.model   # the engine picks this up via DICTATE_MODEL
+        # Engine-aware like cmd_start: a qwen engine takes a Qwen size.
+        if str(system._config.load_config().get("engine", "whisper")).lower() == "qwen":
+            env["DICTATE_QWEN_MODEL"] = _args.model
+        else:
+            env["DICTATE_MODEL"] = _args.model   # the engine picks this up via DICTATE_MODEL
     system._bounded_log(system._logfile())   # cap the previous sessions' log before appending
     try:
         out = open(system._logfile(), "ab")

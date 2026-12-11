@@ -37,6 +37,9 @@ def test_session_diagnostics_do_not_include_transcripts(monkeypatch, capsys):
         _thread=SimpleNamespace(is_alive=lambda: False),
     )
     typed = []
+    monkeypatch.setattr(
+        engine.runtime, "ENGINE", "whisper"
+    )  # the fake model is whisper-shaped
     monkeypatch.setattr(engine.models, "_preload_nvidia", lambda: None)
     monkeypatch.setattr(engine.models, "build_model", lambda: model)
     monkeypatch.setattr(

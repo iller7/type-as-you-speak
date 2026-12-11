@@ -86,6 +86,7 @@ def _log_onset_head(log, first, n, rms, floor, thr, j, start, capped, sr):
 
 def run_session(reader, t0, prepared=None):
     runtime.RUNTIME["state"] = "preparing"
+    runtime.RUNTIME["engine"] = runtime.ENGINE   # status/GUI/applet report which engine this session runs
     runtime._write_live_state()
 
     if prepared is None:

@@ -53,6 +53,7 @@ def _fake_session(chunks, timeout_s, monkeypatch, tmp_path):
         )
     )
     settings = dict(
+        ENGINE="whisper",  # the fake model speaks the whisper path
         SR=16000,
         CHUNK_S=0.3,
         TRANSCRIBE_EVERY_S=1e12,  # no re-transcribe rounds mid-loop

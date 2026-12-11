@@ -14,9 +14,14 @@ The `qwen_asr` package is imported lazily so the core install — and the
 CPU-only store builds — never touch it (like `tays gui` with the [gui]
 extra: it degrades with an install hint instead of failing to import).
 """
+import errno
+import sys
+from pathlib import Path
+
 import numpy as np
 
 from . import runtime
+from .model_cache import DOWNLOAD_ERRORS, ModelValidationError, cache_root
 
 
 # Official Qwen3-ASR sizes (2026-12-10: 0.6B and 1.7B are the only two).
@@ -52,11 +57,17 @@ def _package():
     return qwen_asr
 
 
+def repo_for(name) -> str:
+    """A qwen model name -> Hugging Face repo id (the short size names map
+    to the official repos, case-insensitively; anything else — e.g. a full
+    'owner/repo' id — is accepted as-is for advanced use)."""
+    n = str(name).strip()
+    return QWEN_SIZES.get(n.lower(), n)
+
+
 def repo_id():
-    """Config `qwen_model` -> Hugging Face repo id (the short size names map
-    to the official repos; a full repo id is accepted for advanced use)."""
-    name = str(runtime.CFG.get("qwen_model", "0.6b")).strip()
-    return QWEN_SIZES.get(name.lower(), name)
+    """Config `qwen_model` -> Hugging Face repo id."""
+    return repo_for(runtime.CFG.get("qwen_model", "0.6b"))
 
 
 def model_label():
@@ -151,3 +162,98 @@ def transcribe_qwen(model, audio, context=None):
     lang = str(getattr(r, "language", "") or "").strip()
     text_ = str(getattr(r, "text", "") or "").strip()
     return lang, text_
+
+
+# ---- cache + explicit download (the qwen twins of model_cache) ---------------
+def _has_qwen_files(directory: Path) -> bool:
+    """Cheap offline-readiness check: a non-empty config.json plus at least
+    one non-empty weight file. (The real load happens at first use, or
+    during `tays download` when the [qwen] extra is installed.)"""
+    try:
+        cfg = directory / "config.json"
+        if not cfg.is_file() or cfg.stat().st_size == 0:
+            return False
+        return any(
+            f.suffix == ".safetensors" and f.is_file() and f.stat().st_size > 0
+            for f in directory.glob("*.safetensors"))
+    except OSError:
+        return False
+
+
+def cached_qwen(name) -> Path | None:
+    """The local snapshot directory when the Qwen model is fully cached
+    (no network is made), else None — the qwen twin of
+    model_cache.cached_model_path (GUI availability marks use it)."""
+    try:
+        from huggingface_hub import snapshot_download
+
+        directory = Path(snapshot_download(
+            repo_for(name),
+            cache_dir=str(cache_root()),
+            local_files_only=True,
+            token=False,
+        ))
+        return directory if _has_qwen_files(directory) else None
+    except Exception:
+        return None
+
+
+def _validate_qwen_load(directory: Path) -> None:
+    """A full model load to catch corrupt weights — the twin of the
+    faster-whisper validation load. Needs the [qwen] extra; without it a
+    download is still a useful pre-fetch, so the file check stands alone
+    (and is said, so it isn't mistaken for a full validation)."""
+    try:
+        package = _package()   # RuntimeError (install hint) if the extra is missing
+        import torch
+    except (ImportError, RuntimeError):
+        print("(no [qwen] extra in this environment — file check only. "
+              "A full load-validation runs after `pip install "
+              "type-as-you-speak[qwen]`. Dictation with engine=qwen needs "
+              "the extra either way.)")
+        return
+
+    try:
+        if torch.cuda.is_available():
+            model = package.Qwen3ASRModel.from_pretrained(
+                str(directory), device_map="cuda:0",
+                dtype=torch.bfloat16, local_files_only=True)
+        else:
+            model = package.Qwen3ASRModel.from_pretrained(
+                str(directory), device_map="cpu",
+                dtype=torch.bfloat16, local_files_only=True)
+        del model
+    except Exception as error:
+        raise ModelValidationError from error
+
+
+def download_qwen(name, *, force: bool = False) -> int:
+    """Download a Qwen3-ASR model into the Hugging Face cache and validate
+    it — the qwen twin of model_cache.download_command with the SAME exit
+    codes (0 ok, 1 failed, 2 disk full, 3 unavailable, 4 validation)."""
+    try:
+        from huggingface_hub import snapshot_download
+
+        directory = Path(snapshot_download(
+            repo_for(name),
+            cache_dir=str(cache_root()),
+            force_download=force,
+            token=False,
+        ))
+        if not _has_qwen_files(directory):
+            raise ModelValidationError
+        _validate_qwen_load(directory)
+    except Exception as error:
+        code = 1
+        if isinstance(error, ModelValidationError):
+            code = 4
+        elif isinstance(error, OSError) and error.errno in (
+                errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC)):
+            code = 2
+        elif getattr(getattr(error, "response", None), "status_code", None) in (
+                401, 403, 404):
+            code = 3
+        print(DOWNLOAD_ERRORS[code], file=sys.stderr)
+        return code
+    print("Model downloaded and validated for offline use.")
+    return 0
