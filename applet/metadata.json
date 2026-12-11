@@ -13,7 +13,7 @@
         "Id": "org.iller7.tays",
         "License": "AGPL-3.0-only",
         "Name": "type-as-you-speak",
-        "Version": "0.5.2",
+        "Version": "0.5.13",
         "Website": "https://github.com/iller7/type-as-you-speak"
     },
     "X-Plasma-API-Minimum-Version": "6.0"

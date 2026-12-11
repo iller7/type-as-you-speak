@@ -5,11 +5,27 @@
 // red while it is live. Both icons are installed into the icon theme
 // (hicolor) — that is where Plasma looks for applet icons.
 //
-// Left-click: a live level meter (voice activity), the status (model + where
-// it is running), a transcript of exactly what the engine committed (live
-// while it runs, editable + a Copy button once it stops), a compact Start/Stop
-// + a Settings gear, the app version, and — when an action fails — the reason.
-// Right-click: Start/Stop + Settings.
+// LEFT-CLICK: the dictation box — a text box + a visualizer in one popup.
+//   • The text box GRABS and KEEPS keyboard focus for the whole session.
+//     The engine types into the focused window (ydotool synthetic keys), so
+//     while the box is focused the words land directly in it — you watch them
+//     populate. No transport, no mirroring: the box IS the transcript.
+//   • The visualizer (5-bar meter) tracks YOUR VOICE in real time: it is
+//     driven by the engine's live audio level (published every audio chunk),
+//     not by the lagging text commits. While a session runs it reads that
+//     small level file at a bounded rate (~10 reads/s of a ~30-byte file);
+//     when stopped, nothing is read.
+//   • The box starts small and grows with your text (scrolls after the cap),
+//     so it is never a wall.
+//   • Start/Stop, Copy, Clear and the Settings gear are plain click actions:
+//     they are set to Qt.NoFocus so they can NEVER steal focus from the box
+//     (a focused button is exactly what let a stray Space/Enter kill the
+//     session before).
+//   • It is a place to dictate into when you are not already sitting in a
+//     document. If you ARE in a document and focus is on it, the engine types
+//     there instead — the box is just a convenient target.
+//
+// RIGHT-CLICK: Start/Stop + Settings (kept deliberately short).
 //
 // State is polled from `tays status --json` every two seconds, so the icon
 // mirrors a session started from anywhere (CLI, GUI, or here).
@@ -19,6 +35,8 @@
 // re-run a source string it has already connected, so every run gets a
 // UNIQUE source: a trailing shell comment (` #123`) is ignored by the shell
 // but makes the source unique — `tays toggle #42` still runs `tays toggle`.
+// File reads use `$HOME` (expanded by that shell) so they do not depend on
+// parsing this file's own URL — that was the bug that left the old meter dead.
 //
 // Settings open via `tays gui --detach`: the CLI launches the window in its
 // own session and returns at once, so this applet is never held "busy" for
@@ -42,25 +60,34 @@ PlasmoidItem {
     property string phase: "stopped"
     property bool busy: false            // a start/stop/settings command is in flight
     property bool statusOk: false        // the last status poll produced JSON
-    property string detail: ""          // e.g. "medium.en on NVIDIA GeForce RTX 5090 (CUDA)"
+    property string detail: ""          // e.g. "small.en on NVIDIA GeForce RTX 5090 (CUDA)"
     property string lastError: ""       // shown in the popup when an action fails
     property int nonce: 0
-    property real meterLevel: 0.0       // smoothed 0–1 input level (VU meter)
     property string version: ""         // from `tays status --json`
-    // NOTE: we deliberately do NOT track whether the popup is open. That
-    // state (PlasmoidItem.expanded / the fullRepresentation item's `visible`)
-    // proved unreliable to read here, and gating the meter/transcript polling
-    // on it left the popup dead (empty box, frozen meter). Instead, while a
-    // session runs we poll unconditionally (~1 ms `cat` at 10 Hz), and the
-    // popup has a constant size so it never resizes.
-    property string transcriptText: ""  // committed text, mirrored from transcript.json
+
+    // Emitted whenever the rolling level history changes. The waveform Canvas
+    // lives inside fullRepresentation (a separate QML scope from these root
+    // functions), so an id there is not reachable from handleLevel/handleStatus
+    // directly. A root signal + a Connections inside the popup (where the
+    // Canvas IS in scope) is the clean way to request a repaint across that
+    // boundary.
+    signal repaint()
+
+    // Live voice level (0–1), from the engine's level file. Pulled up fast on
+    // a loud sample, eased down between — classic VU ballistics.
+    // Rolling history of recent input levels (0–1), oldest → newest. The
+    // waveform visualizer draws the last ~60 of these (the engine now publishes
+    // a level ~30×/sec, so this is ~2 s of live speech). Pushed in handleLevel.
+    property var levelHistory: []
+
     property bool justCopied: false     // transient "Copied" confirmation
-    property real _lastDiagMs: 0.0      // throttles diagnostic console logging to ~1/s
+    property real _lastTypedLogMs: 0.0  // throttles the "text landed" canary to ~1/s
 
     // ----- command resolution ------------------------------------------------
     // The applet is installed under $HOME/.local/share/plasma/plasmoids/, so
     // $HOME is derivable from this file's own URL (QML itself cannot read
-    // environment variables).
+    // environment variables). Used only as the first candidate; the fallback
+    // candidates use `$HOME`, which the shell expands regardless.
     function homePath() {
         const parts = Qt.resolvedUrl.toString().replace("file://", "").split("/");
         const i = parts.indexOf(".local");
@@ -119,11 +146,6 @@ PlasmoidItem {
                 return;
             }
 
-            if (String(source).indexOf("transcript.json") !== -1) {
-                root.handleTranscript(json);
-                return;
-            }
-
             // One-shot actions (toggle / gui).
             const exit = data["exit code"] === undefined ? -1 : parseInt(data["exit code"], 10);
             const what = String(source).indexOf(" toggle") !== -1
@@ -155,8 +177,9 @@ PlasmoidItem {
         exec.connectSource(src);
     }
 
-    // Poll the session state (each poll is a fresh run — the engine will not
-    // re-run a source it has seen before).
+    // Poll the session state every two seconds so the icon mirrors a session
+    // started from anywhere (CLI, GUI, or here). Each poll is a fresh run —
+    // the engine will not re-run a source it has seen before.
     Timer {
         id: pollTimer
         interval: 2000
@@ -169,29 +192,18 @@ PlasmoidItem {
         }
     }
 
-    // Level meter + transcript: poll the small JSON files at ~10 Hz while a
-    // session is running — popup open or closed (a `cat` of a few hundred
-    // bytes is ~1 ms; keeping the popup populated on re-open is the point).
-    // When stopped, nothing is polled. Amplitude only, never audio content.
+    // Live voice meter: while a session runs, read the engine's level file at
+    // ~30 Hz (the engine now publishes a level every ~30 ms from its audio
+    // drainer, so this keeps up). A ~30-byte file read per tick; nothing is
+    // read when stopped. `$HOME` is expanded by the shell, so this does not
+    // depend on parsing this file's own URL.
     Timer {
         id: meterTimer
-        interval: 100
+        interval: 33
         running: root.running
         repeat: true
         onTriggered: {
-            const home = root.homePath();
-            // Throttled tick proof for journal triage ("tays applet: DIAG tick"):
-            // if these appear while a session runs, the timer fires and the
-            // cats were issued — any dead box then points at the data source.
-            const nowMs = Date.now();
-            if (nowMs - root._lastDiagMs > 2000) {
-                root._lastDiagMs = nowMs;
-                console.warn("tays applet: DIAG tick — issuing level+transcript cat (home=" + home + ")");
-            }
-            if (home.length > 0) {
-                runOnce("cat " + home + "/.local/state/type-as-you-speak/level.json");
-                runOnce("cat " + home + "/.local/state/type-as-you-speak/transcript.json");
-            }
+            runOnce("cat $HOME/.local/state/type-as-you-speak/level.json");
         }
     }
 
@@ -222,20 +234,13 @@ PlasmoidItem {
                 : "stopped";
             root.detail = root.describe(st);
             if (was !== root.running) {
-                if (root.running && !was) {
-                    // New session: drop any previous transcript so the box
-                    // doesn't linger. The TextArea is bound to
-                    // root.transcriptText, so this clears it when it is shown,
-                    // and the onVisibleChanged re-sync covers a previously
-                    // broken binding. We deliberately do NOT reference the
-                    // `transcriptArea` id here: it only exists while the popup
-                    // (fullRepresentation) is instantiated, and a bare reference
-                    // throws "ReferenceError: transcriptArea is not defined"
-                    // (seen repeatedly in the plasmashell journal).
-                    root.transcriptText = "";
-                }
                 console.log("type-as-you-speak applet: " +
                             (root.running ? "RUNNING" : "stopped") + " — " + root.detail);
+                if (root.running) {
+                    // New session: clear any stale samples so the waveform starts clean.
+                    root.levelHistory = [];
+                    repaint();
+                }
             }
         } else {
             if (root.statusOk) {
@@ -247,68 +252,27 @@ PlasmoidItem {
         }
     }
 
-    // Level sample from `cat level.json`: a 0–1 amplitude + timestamp. A
-    // missing file, empty output, or a sample older than 0.7 s decays to zero.
+    // Level sample from the engine's level file: a 0–1 amplitude + timestamp.
+    // The engine publishes a fresh one ~30×/sec while a session runs. We push
+    // each fresh sample into the rolling history (capped) and repaint the
+    // waveform. A sample older than 0.5 s is treated as absent (0) — e.g. the
+    // instant you stop, so the tail scrolls out and the meter calms.
     function handleLevel(json) {
-        let lvl = null;
+        let lvl = 0.0;
         if (json.length > 0) {
             try {
                 const o = JSON.parse(json);
                 if (o && typeof o.level === "number"
-                        && (Date.now() / 1000.0 - o.ts) <= 0.7) {
+                        && (Date.now() / 1000.0 - o.ts) <= 0.5) {
                     lvl = o.level;
                 }
-            } catch (e) { /* not JSON (e.g. "No such file") — treat as absent */ }
+            } catch (e) { lvl = 0.0; }  /* missing file / not JSON */
         }
-        if (lvl === null) {
-            // Slow decay toward zero (classic VU ballistics).
-            root.meterLevel = root.meterLevel * 0.8;
-            if (root.meterLevel < 0.01) root.meterLevel = 0.0;
-        } else {
-            // Fast attack: jump to the new level, but never drop below the
-            // previous reading's decayed value.
-            root.meterLevel = Math.max(lvl, root.meterLevel * 0.8);
+        root.levelHistory.push(lvl);
+        while (root.levelHistory.length > 60) {
+            root.levelHistory.shift();
         }
-    }
-
-    // Transcript sample from `cat transcript.json`: the full committed text +
-    // timestamp. A missing file, non-JSON output, or empty text leaves the
-    // last known transcript untouched — we keep it in memory so it stays
-    // editable + copyable after the session ends (the file itself is cleared
-    // on teardown, so the applet must hold it).
-    function handleTranscript(json) {
-        // Diagnostics (throttled to ~1/s while the box is being polled): pin
-        // down whether the empty box is a read-side problem (cat / data source
-        // returning nothing) or a display problem (data arriving but not shown).
-        const nowMs = Date.now();
-        const allowLog = (nowMs - root._lastDiagMs) > 1000;
-        if (allowLog) root._lastDiagMs = nowMs;
-
-        if (json.length === 0) {
-            if (allowLog)
-                console.warn("tays applet: DIAG transcript.json — cat returned nothing (file absent or cat failed)");
-            return;
-        }
-        try {
-            const o = JSON.parse(json);
-            if (o && typeof o.text === "string" && o.text.length > 0) {
-                if (o.text !== root.transcriptText) {
-                    root.transcriptText = o.text;
-                    console.log("tays applet: DIAG transcript updated (" + o.text.length + " chars)");
-                }
-            } else if (allowLog) {
-                console.warn("tays applet: DIAG transcript.json had no .text: " + json.slice(0, 60));
-            }
-        } catch (e) {
-            if (allowLog)
-                console.warn("tays applet: DIAG transcript.json parse failed: " + json.slice(0, 60));
-        }
-    }
-
-    // Show the transcript box while a session runs (live) or once there is
-    // text to review/copy; otherwise keep the compact no-transcript layout.
-    function transcriptVisible() {
-        return root.transcriptText.length > 0 || root.running;
+        repaint();
     }
 
     function describe(st) {
@@ -318,7 +282,7 @@ PlasmoidItem {
         if (dev === "cuda" || dev === "rocm") {
             where = (st["gpu"] ? st["gpu"] + " " : "") + "(" + dev.toUpperCase() + ")";
         } else if (dev === "cpu") {
-            where = st["cpu"] ? st["cpu"] + " (CPU)" : i18n("CPU");
+            where = (st["cpu"] ? st["cpu"] + " (CPU)" : i18n("CPU"));
         } else {
             where = dev + (st["cpu"] ? " — " + st["cpu"] : "");
         }
@@ -378,37 +342,52 @@ PlasmoidItem {
         Plasmoid.removeInternalAction("configure");
     }
 
-    // ----- left-click popup (compact) -------------------------------------------
+    // ----- left-click: the dictation box --------------------------------------
     fullRepresentation: Item {
+        id: dictationPopup
+        property real pad: Kirigami.Units.smallSpacing * 2
         implicitWidth: Kirigami.Units.gridUnit * 24
-        // Constant size: the popup must never grow/shrink between states
-        // (it used to jump from 9 to 16 grid units on Start, which read as
-        // "the button got humongous"). 19 grid units fits the fullest state
-        // (transcript + Copy row); emptier states just have breathing room.
-        implicitHeight: Kirigami.Units.gridUnit * 19
+        // Fixed, modest height: the box below fills this and scrolls, giving a
+        // ~4-line box (deliberately not a wall). Verified on this Qt that
+        // ColumnLayout.implicitHeight does NOT re-evaluate as a child's
+        // Layout.preferredHeight changes, so a content-driven popup height
+        // stays frozen — a fixed size is the reliable idiom (the same pattern
+        // 0.5.3 used, which rendered cleanly). NOTE: Plasma also drives this
+        // applet's popup from its remembered per-applet size in the plasma
+        // config, so that value is kept in sync with this one (see the install
+        // step) — changing only the QML is not enough.
+        implicitHeight: Kirigami.Units.gridUnit * 15
+
+        // The box is the focus target the whole time it is open. Grab it when
+        // the popup appears; put it back if something else took it, so the
+        // engine's keystrokes always land in the box (never on a button).
         onVisibleChanged: {
-            if (visible && transcriptArea) {
-                // Re-open: re-sync the box to the current transcript (a prior
-                // edit may have broken its binding).
-                transcriptArea.text = root.transcriptText;
-                Qt.reactivateBindings(transcriptArea);
+            if (visible) {
+                dictationBox.forceActiveFocus();
+                console.warn("tays applet: dictation box opened — focus handed to the box");
+            } else {
+                // Don't carry a stale waveform into the next open.
+                root.levelHistory = [];
             }
-            if (!visible) {
-                root.meterLevel = 0.0;   // don't carry a stale reading into the next open
+        }
+        onActiveFocusChanged: {
+            if (activeFocus && dictationBox && !dictationBox.activeFocus) {
+                dictationBox.forceActiveFocus();
             }
         }
 
         ColumnLayout {
+            id: contentCol
             anchors.fill: parent
-            anchors.margins: Kirigami.Units.smallSpacing * 2
+            anchors.margins: dictationPopup.pad
             spacing: Kirigami.Units.smallSpacing
 
-            // Status row: state dot + label + a 5-bar level meter.
+            // Status row: state dot + label.
             RowLayout {
                 spacing: Kirigami.Units.smallSpacing
                 Rectangle {
-                    width: Kirigami.Units.gridUnit / 2
-                    height: Kirigami.Units.gridUnit / 2
+                    implicitWidth: Kirigami.Units.gridUnit / 2
+                    implicitHeight: Kirigami.Units.gridUnit / 2
                     radius: width / 2
                     color: root.running ? "#E2574C" : "#8A8A9C"
                 }
@@ -419,19 +398,69 @@ PlasmoidItem {
                     font.bold: true
                     Layout.fillWidth: true
                 }
-                RowLayout {
-                    spacing: Math.max(2, Kirigami.Units.smallSpacing / 2)
-                    Repeater {
-                        model: 5
-                        delegate: Rectangle {
-                            width: Kirigami.Units.gridUnit / 4
-                            height: Kirigami.Units.gridUnit * 0.9
-                            radius: width / 4
-                            color: index < Math.round(root.meterLevel * 5)
-                                ? (root.running ? "#57A66F" : "#8A8A9C")
-                                : "#45454F"
-                        }
+            }
+
+            // Live voice waveform: draws the rolling level history (oldest left
+            // → newest right) as mirrored bars, like a classic audio visualiser.
+            // The engine publishes a level ~30×/sec, so it scrolls in real time
+            // and visibly tracks your speech. Idle (flat) when no session runs.
+            Canvas {
+                id: wave
+                Layout.fillWidth: true
+                implicitHeight: Kirigami.Units.gridUnit * 2.5
+                antialiasing: true
+                onPaint: {
+                    var ctx = getContext("2d");
+                    ctx.reset();
+                    var w = width, h = height;
+                    ctx.clearRect(0, 0, w, h);
+                    var hist = root.levelHistory;
+                    var n = hist.length;
+                    var center = h / 2;
+                    var active = root.running;
+                    // Baseline (the "resting" line) — always drawn for context.
+                    ctx.strokeStyle = "#45454F";
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    ctx.moveTo(0, center + 0.5);
+                    ctx.lineTo(w, center + 0.5);
+                    ctx.stroke();
+                    if (n < 2) {
+                        return;
                     }
+                    var barW = w / n;
+                    ctx.fillStyle = active ? "#57A66F" : "#8A8A9C";
+                    for (var i = 0; i < n; i++) {
+                        var amp = Math.max(1, hist[i] * center);  // 0 → 1 px min
+                        var x = i * barW;
+                        ctx.fillRect(x, center - amp, Math.max(1, barW - 1), amp * 2);
+                    }
+                }
+            }
+
+            // Repaint the waveform across the fullRepresentation scope boundary.
+            // handleLevel/handleStatus live on root and cannot reference this
+            // Canvas's id directly; they emit root's repaint() signal, and this
+            // (inside the popup, where `wave` is in scope) does the repaint.
+            Connections {
+                id: waveRepaint
+                target: root
+                property real _lastLog: 0
+                function onRepaint() {
+                    // Canary (throttled): hard evidence the applet is receiving
+                    // + painting levels end-to-end. Removed once verified live.
+                    var h = root.levelHistory;
+                    var m = 0;
+                    for (var i = 0; i < h.length; i++) {
+                        if (h[i] > m) m = h[i];
+                    }
+                    var now = Date.now();
+                    if (now - waveRepaint._lastLog > 2000) {
+                        waveRepaint._lastLog = now;
+                        console.warn("tays applet: waveform repaint — " +
+                                    h.length + " samples, max=" + m.toFixed(3));
+                    }
+                    wave.requestPaint();
                 }
             }
 
@@ -446,65 +475,103 @@ PlasmoidItem {
                 opacity: 0.85
             }
 
-            // Why dictation can feel like "nothing happens": the app types
-            // into the FOCUSED window (ydotool synthetic keys). While this
-            // popup is open, the popup has the focus — and the transcript box
-            // is read-only while a session runs, so those keystrokes are
-            // swallowed. Say the correct flow out loud, once, while running.
-            PlasmaComponents3.Label {
-                visible: root.running
-                text: i18n("Words are typed into the focused window — close this popup, then speak into your document. The box below mirrors what the engine commits.")
+            // THE DICTATION BOX. Editable, focused, and the direct target of the
+            // engine's keystrokes. Built on a Flickable (this build's ScrollView
+            // exposes no contentY/interactive — it does not scroll, which is why
+            // overflow was invisible before). The TextArea grows to its full
+            // length; the Flickable is the fixed-height viewport, and the Plasma
+            // scrollbar + mouse wheel/drag reach the rest. Auto-scrolls to the
+            // newest text as the engine appends.
+            Item {
+                id: boxWrap
                 Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                opacity: 0.75
-            }
-
-            // Transcript: live while a session runs (read-only), editable once
-            // it ends. Bounded height + internal scroll (bounded+scroll choice).
-            ScrollView {
-                id: transcriptScroll
-                visible: root.transcriptVisible()
-                Layout.fillWidth: true
-                Layout.preferredHeight: Kirigami.Units.gridUnit * 6
-                TextArea {
-                    id: transcriptArea
-                    text: root.transcriptText
-                    readOnly: root.running
-                    wrapMode: Text.WordWrap
-                    selectByMouse: true
-                    activeFocusOnPress: !root.running
-                    onTextChanged: if (!root.running) root.transcriptText = text
-                }
-                ScrollBar.vertical: ScrollBar {}
-            }
-
-            // Copy: explicit, only after the session (no auto-copy).
-            RowLayout {
-                visible: !root.running && root.transcriptText.length > 0
-                Layout.fillWidth: true
-                PlasmaComponents3.Button {
-                    text: root.justCopied ? i18n("Copied") : i18n("Copy")
-                    implicitHeight: Kirigami.Units.gridUnit * 3
-                    onClicked: {
-                        Qt.copy(root.transcriptText);
-                        root.justCopied = true;
-                        copyReset.restart();
+                Layout.fillHeight: true
+                Flickable {
+                    id: boxFlick
+                    anchors.fill: parent
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    contentWidth: width
+                    contentHeight: dictationBox.implicitHeight
+                    TextArea {
+                        id: dictationBox
+                        width: boxFlick.width
+                        text: ""
+                        focus: true
+                        activeFocusOnPress: true
+                        selectByMouse: true
+                        wrapMode: Text.WordWrap
+                        placeholderText: i18n("Press Start, then speak — your words appear here…")
+                        padding: Kirigami.Units.smallSpacing
+                        onTextChanged: {
+                            // Canary for journal triage: this only fires if the
+                            // engine's keystrokes are actually landing in the box.
+                            const now = Date.now();
+                            if (now - root._lastTypedLogMs > 1000) {
+                                root._lastTypedLogMs = now;
+                                console.warn("tays applet: box received typed text (" +
+                                            text.length + " chars)");
+                            }
+                            // Keep the newest text in view (dictation appends at
+                            // the end). Flickable clamps contentY to the max.
+                            boxFlick.contentY = boxFlick.contentHeight;
+                        }
                     }
                 }
-                Item { Layout.fillWidth: true }
+                // Scrollbar indicator for the box. This build's
+                // PlasmaComponents3.ScrollBar has no `flickable` property
+                // (verified: "Cannot assign to non-existent property flickable"),
+                // so we drive its size/position directly from the Flickable.
+                // It is a passive indicator (interactive: false): the actual
+                // scrolling is the Flickable's mouse wheel / drag. Hides
+                // automatically when the text fits.
+                PlasmaComponents3.ScrollBar {
+                    id: boxScrollBar
+                    orientation: Qt.Vertical
+                    interactive: false
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    size: boxFlick.contentHeight > boxFlick.height
+                          ? boxFlick.height / boxFlick.contentHeight
+                          : 1.0
+                    position: boxFlick.contentHeight > boxFlick.height
+                             ? boxFlick.contentY / (boxFlick.contentHeight - boxFlick.height)
+                             : 0.0
+                }
             }
 
-            // One primary Start/Stop + a small Settings affordance beside it.
+            // Actions: all plain click buttons, none of them can steal focus.
             RowLayout {
                 spacing: Kirigami.Units.smallSpacing
                 PlasmaComponents3.Button {
                     text: root.running ? i18n("Stop") : i18n("Start")
+                    focusPolicy: Qt.NoFocus      // must never steal focus from the box
                     Layout.fillWidth: true
-                    implicitHeight: Kirigami.Units.gridUnit * 3.5
                     onClicked: root.toggle()
+                }
+                PlasmaComponents3.Button {
+                    text: root.justCopied ? i18n("Copied") : i18n("Copy")
+                    focusPolicy: Qt.NoFocus
+                    enabled: dictationBox.text.length > 0
+                    onClicked: {
+                        // Use the field's own clipboard path (select-all + copy)
+                        // — more reliable than Qt.copy() in a Plasma applet.
+                        dictationBox.selectAll();
+                        dictationBox.copy();
+                        root.justCopied = true;
+                        copyReset.restart();
+                    }
+                }
+                PlasmaComponents3.Button {
+                    text: i18n("Clear")
+                    focusPolicy: Qt.NoFocus
+                    enabled: dictationBox.text.length > 0
+                    onClicked: dictationBox.text = ""
                 }
                 PlasmaComponents3.ToolButton {
                     icon.name: "configure"
+                    focusPolicy: Qt.NoFocus
                     Layout.alignment: Qt.AlignVCenter
                     onClicked: root.runGui()
                 }
@@ -516,7 +583,6 @@ PlasmoidItem {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 color: "#B04A42"
-                font.pixelSize: (Math.floor(Kirigami.Units.fontPixelSize) - 1) | 0
             }
 
             // Bottom row: repo link (left) + app version (right).
@@ -528,6 +594,7 @@ PlasmoidItem {
                 Kirigami.LinkButton {
                     text: "github.com/iller7/type-as-you-speak"
                     Layout.alignment: Qt.AlignLeft
+                    focusPolicy: Qt.NoFocus
                     onClicked: Qt.openUrlExternally("https://github.com/iller7/type-as-you-speak")
                 }
                 Item {
@@ -537,7 +604,6 @@ PlasmoidItem {
                     visible: root.version.length > 0
                     text: "v" + root.version
                     opacity: 0.6
-                    font.pixelSize: (Math.floor(Kirigami.Units.fontPixelSize) - 1) | 0
                 }
             }
         }
