@@ -47,14 +47,12 @@ PlasmoidItem {
     property int nonce: 0
     property real meterLevel: 0.0       // smoothed 0–1 input level (VU meter)
     property string version: ""         // from `tays status --json`
-    // True while the applet's popup is open. The panel (CompactApplet.qml)
-    // drives `PlasmoidItem.expanded` for that, and never flips the
-    // fullRepresentation item's own `visible` — so the old
-    // onVisibleChanged-based tracking never fired, `popupOpen` stayed false,
-    // and the meter/transcript polling (meterTimer) ran ZERO times: empty
-    // transcript box, dead level meter. `expanded` is the panel<->applet
-    // contract (the panel sets it on click, Escape, and popup close).
-    readonly property bool popupOpen: root.expanded
+    // NOTE: we deliberately do NOT track whether the popup is open. That
+    // state (PlasmoidItem.expanded / the fullRepresentation item's `visible`)
+    // proved unreliable to read here, and gating the meter/transcript polling
+    // on it left the popup dead (empty box, frozen meter). Instead, while a
+    // session runs we poll unconditionally (~1 ms `cat` at 10 Hz), and the
+    // popup has a constant size so it never resizes.
     property string transcriptText: ""  // committed text, mirrored from transcript.json
     property bool justCopied: false     // transient "Copied" confirmation
     property real _lastDiagMs: 0.0      // throttles diagnostic console logging to ~1/s
@@ -171,17 +169,25 @@ PlasmoidItem {
         }
     }
 
-    // Level meter: poll the amplitude file at ~10 Hz while the popup is open,
-    // and only while a session is running — so a closed/idle applet polls
-    // nothing (`cat` of a small JSON file is ~1 ms). Amplitude only, never
-    // audio content.
+    // Level meter + transcript: poll the small JSON files at ~10 Hz while a
+    // session is running — popup open or closed (a `cat` of a few hundred
+    // bytes is ~1 ms; keeping the popup populated on re-open is the point).
+    // When stopped, nothing is polled. Amplitude only, never audio content.
     Timer {
         id: meterTimer
         interval: 100
-        running: root.popupOpen && root.running
+        running: root.running
         repeat: true
         onTriggered: {
             const home = root.homePath();
+            // Throttled tick proof for journal triage ("tays applet: DIAG tick"):
+            // if these appear while a session runs, the timer fires and the
+            // cats were issued — any dead box then points at the data source.
+            const nowMs = Date.now();
+            if (nowMs - root._lastDiagMs > 2000) {
+                root._lastDiagMs = nowMs;
+                console.warn("tays applet: DIAG tick — issuing level+transcript cat (home=" + home + ")");
+            }
             if (home.length > 0) {
                 runOnce("cat " + home + "/.local/state/type-as-you-speak/level.json");
                 runOnce("cat " + home + "/.local/state/type-as-you-speak/transcript.json");
@@ -375,8 +381,11 @@ PlasmoidItem {
     // ----- left-click popup (compact) -------------------------------------------
     fullRepresentation: Item {
         implicitWidth: Kirigami.Units.gridUnit * 24
-        implicitHeight: Kirigami.Units.gridUnit
-            * (root.transcriptVisible() ? (root.running ? 16 : 19) : 9)
+        // Constant size: the popup must never grow/shrink between states
+        // (it used to jump from 9 to 16 grid units on Start, which read as
+        // "the button got humongous"). 19 grid units fits the fullest state
+        // (transcript + Copy row); emptier states just have breathing room.
+        implicitHeight: Kirigami.Units.gridUnit * 19
         onVisibleChanged: {
             if (visible && transcriptArea) {
                 // Re-open: re-sync the box to the current transcript (a prior
