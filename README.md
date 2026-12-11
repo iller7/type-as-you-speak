@@ -10,6 +10,8 @@ Linux desktop integration is available today. macOS, Windows and an optional clo
 
 Audio stays on your machine. The first model download needs network access; recognition then runs locally. No cloud LLM provider or account is required.
 
+Two recognition engines: **Whisper** (the default) and **Qwen3-ASR** (optional extra, `pip install type-as-you-speak[qwen]`) — sizes, quality, latency and the offline story in the [engines and models guide](docs/models.md).
+
 ## Get started
 
 Download a matching distro package from [Releases](https://github.com/iller7/type-as-you-speak/releases), or install from source on Linux:
@@ -26,7 +28,7 @@ Bind `tays toggle` to a spare key. Press it to start dictation and press it agai
 
 ## Documentation and support
 
-[Documentation website](https://iller7.github.io/type-as-you-speak/) · [Installation](docs/install.md) · [Usage](docs/usage.md) · [Troubleshooting](docs/troubleshooting.md)
+[Documentation website](https://iller7.github.io/type-as-you-speak/) · [Installation](docs/install.md) · [Usage](docs/usage.md) · [Engines and models](docs/models.md) · [Troubleshooting](docs/troubleshooting.md)
 
 Linux is the current target. Fedora 45 has a native-RPM Python 3.15 profile; ordinary PyPI-only installs use Python 3.11–3.14. Native-package CI and real-desktop verification have different scopes; see the [distribution guide](packaging/README.md). Flatpak is experimental, and macOS/Windows desktop ports remain open.
 
