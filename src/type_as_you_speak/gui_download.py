@@ -12,6 +12,10 @@ _DOWNLOAD_CODE = (
     "import sys; from type_as_you_speak.model_cache import download_command; "
     "raise SystemExit(download_command(sys.argv[1], force=sys.argv[2]=='1'))"
 )
+_QWEN_DOWNLOAD_CODE = (
+    "import sys; from type_as_you_speak.qwen_asr import download_qwen; "
+    "raise SystemExit(download_qwen(sys.argv[1], force=sys.argv[2]=='1'))"
+)
 OUTCOMES = {
     0: "ready",
     1: "download-failed",
@@ -21,12 +25,17 @@ OUTCOMES = {
 }
 
 
-def download_process_command(model: str, force: bool = False) -> tuple[list[str], dict]:
+def download_process_command(
+        model: str, force: bool = False, engine: str = "whisper") -> tuple[list[str], dict]:
+    """The child command for a model download — engine-aware: whisper goes
+    through model_cache, qwen through qwen_asr (both end in the same
+    exit-code contract, so OUTCOMES below works for both)."""
     privacy.configure_environment()
+    code = _QWEN_DOWNLOAD_CODE if engine == "qwen" else _DOWNLOAD_CODE
     return [
         sys.executable,
         "-c",
-        _DOWNLOAD_CODE,
+        code,
         model,
         "1" if force else "0",
     ], privacy.python_environment()
@@ -35,8 +44,10 @@ def download_process_command(model: str, force: bool = False) -> tuple[list[str]
 class ModelDownload(QObject):
     finished = Signal(str, int)
 
-    def __init__(self, parent=None, *, timeout_ms: int = 3600000):
+    def __init__(self, parent=None, *, engine: str = "whisper",
+                 timeout_ms: int = 3600000):
         super().__init__(parent)
+        self.engine = engine
         self.process = QProcess(self)
         self.process.setStandardOutputFile(QProcess.nullDevice())
         self.process.setStandardErrorFile(QProcess.nullDevice())
@@ -53,7 +64,7 @@ class ModelDownload(QObject):
     def start(self, model: str, *, force: bool = False) -> None:
         if self.running:
             return
-        command, environment = download_process_command(model, force)
+        command, environment = download_process_command(model, force, self.engine)
         qt_environment = QProcessEnvironment()
         for key, value in environment.items():
             qt_environment.insert(key, value)
