@@ -4,6 +4,7 @@ import socket as _socket
 import sys
 import subprocess
 import tempfile
+from types import SimpleNamespace
 
 import pytest
 
@@ -124,6 +125,60 @@ def test_toggle_command_never_returns_retired_wrappers(monkeypatch, tmp_path):
     result = cli._toggle_command()
     assert "dictate.sh" not in result
     assert "tays-toggle.sh" not in result
+
+
+# ---- _detect_de (keybind targeting) -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "env,expected",
+    [
+        ({"XDG_CURRENT_DESKTOP": "KDE"}, "kde"),
+        ({"XDG_CURRENT_DESKTOP": "GNOME"}, "gnome"),
+        ({"DESKTOP_SESSION": "sway"}, "sway"),
+        ({"XDG_CURRENT_DESKTOP": "XFCE"}, "xfce"),
+        ({"XDG_CURRENT_DESKTOP": "hyprland"}, "hyprland"),
+        ({"XDG_CURRENT_DESKTOP": "GNOME-Classic"}, "gnome"),  # dash survives
+        ({"XDG_CURRENT_DESKTOP": "some-other"}, "generic"),
+        ({}, "generic"),
+    ],
+)
+def test_detect_de_from_environment(monkeypatch, env, expected):
+    monkeypatch.delenv("XDG_CURRENT_DESKTOP", raising=False)
+    monkeypatch.delenv("DESKTOP_SESSION", raising=False)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    assert cli._detect_de() == expected
+
+
+# ---- cmd_keybind (the copy-paste steps) ---------------------------------------
+
+
+def test_cmd_keybind_prints_steps_for_the_targeted_de(monkeypatch, capsys):
+    monkeypatch.setenv("TAYS", "/bin/tays")
+    rc = cli.cmd_keybind(SimpleNamespace(de="sway"))
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "/bin/tays toggle" in out
+    assert "SWAY" in out
+    assert "bindsym" in out  # sway-specific step
+
+
+def test_cmd_keybind_falls_back_to_generic_for_unknown_de(monkeypatch, capsys):
+    monkeypatch.setenv("TAYS", "/bin/tays")
+    rc = cli.cmd_keybind(SimpleNamespace(de="bogus"))
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "GENERIC" in out
+
+
+def test_cmd_keybind_detects_the_de_when_unspecified(monkeypatch, capsys):
+    monkeypatch.setenv("TAYS", "/bin/tays")
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
+    rc = cli.cmd_keybind(SimpleNamespace(de=None))
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "KDE" in out
 
 
 # ---- platform gate ---------------------------------------------------------------

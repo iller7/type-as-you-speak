@@ -2,6 +2,7 @@
 
 import importlib.util
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -11,6 +12,26 @@ import tomllib
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def _required_uv_version() -> str:
+    """The exact uv the installer pins, read from the installer itself so this
+    skip can't drift from it."""
+    m = re.search(
+        r'UV_VERSION\s*=\s*"([^"]+)"',
+        (ROOT / "scripts" / "install-source.py").read_text(),
+    )
+    return m.group(1) if m else ""
+
+
+def _local_uv_version() -> str | None:
+    """The uv on this machine, or None if absent/unreadable."""
+    try:
+        return subprocess.check_output(
+            ["uv", "--version"], text=True, timeout=30
+        ).split()[1]
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return None
 
 
 def installer():
@@ -154,8 +175,15 @@ def test_no_previous_environment_rejects_rollback(source):
 
 
 @pytest.mark.skipif(
-    sys.platform != "linux" or sys.version_info >= (3, 15) or not shutil.which("uv"),
-    reason="Real source profile needs Linux, uv and PyPI-compatible Python 3.11–3.14",
+    sys.platform != "linux"
+    or sys.version_info >= (3, 15)
+    or not shutil.which("uv")
+    or _local_uv_version() != _required_uv_version(),
+    reason=(
+        "Real source profile needs Linux, PyPI-compatible Python 3.11-3.14, and "
+        "the exact uv the installer pins (CI installs that; a different local uv "
+        "is out of scope for this integration test)"
+    ),
 )
 def test_real_locked_app_installs_outside_checkout(tmp_path):
     environment = installer().install(ROOT, tmp_path / "real", sys.executable)

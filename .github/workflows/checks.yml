@@ -99,7 +99,7 @@ jobs:
       - name: Report test host
         run: python -c "import platform; print(platform.platform()); print(platform.machine()); print(platform.python_version())"
       - run: uv sync --locked --extra gui
-      - run: uv run --locked pytest
+      - run: uv run --locked pytest --cov=type_as_you_speak --cov-report=term
       - name: Prepare pinned public recognition model
         if: matrix.python == '3.14'
         env:

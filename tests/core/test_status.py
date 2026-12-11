@@ -1,0 +1,238 @@
+"""The machine-readable status contract (``tays status --json``) and the
+human-readable ``tays status`` — the functions the existing readiness tests
+didn't reach: GPU/CPU name lookups, the log lookups, the GPU-name branch of the
+status dict, and both ``cmd_status`` paths."""
+
+import json
+from types import SimpleNamespace
+
+from type_as_you_speak import cli
+
+
+def _base(monkeypatch, tmp_path, running: bool = True, device: str = "cpu"):
+    monkeypatch.setattr(
+        cli.system, "_is_running", lambda: (running, 123 if running else None)
+    )
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(cli.status, "_cpu_name", lambda: None)
+    monkeypatch.setattr(
+        cli.system,
+        "_config",
+        SimpleNamespace(
+            load_config=lambda: {
+                "model_name": "small.en",
+                "device": device,
+                "strict_offline": False,
+            }
+        ),
+    )
+
+
+# ---- GPU / CPU name lookups (descriptive status line) -----------------------
+
+
+def test_gpu_name_reads_nvidia_smi(monkeypatch):
+    monkeypatch.setattr(
+        cli.status.subprocess,
+        "run",
+        lambda cmd, **kw: SimpleNamespace(stdout="NVIDIA GeForce RTX 5090\n"),
+    )
+    assert cli._gpu_name() == "NVIDIA GeForce RTX 5090"
+
+
+def test_gpu_name_falls_back_to_amd_lspci(monkeypatch):
+    def _run(cmd, **kw):
+        if cmd[0] == "nvidia-smi":
+            raise OSError("no nvidia")
+        return SimpleNamespace(
+            stdout=(
+                "01:00.0 VGA compatible controller: "
+                "Advanced Micro Devices, Inc. [AMD/ATI] Radeon RX 7900 XTX\n"
+                "02:00.0 Ethernet controller: Intel Corporation\n"
+            )
+        )
+
+    monkeypatch.setattr(cli.status.subprocess, "run", _run)
+    assert cli._gpu_name() == (
+        "Advanced Micro Devices, Inc. [AMD/ATI] Radeon RX 7900 XTX"
+    )
+
+
+def test_gpu_name_ignores_non_amd_controllers(monkeypatch):
+    def _run(cmd, **kw):
+        if cmd[0] == "nvidia-smi":
+            raise OSError("no nvidia")
+        return SimpleNamespace(
+            stdout="01:00.0 VGA compatible controller: Intel Corporation UHD Graphics\n"
+        )
+
+    monkeypatch.setattr(cli.status.subprocess, "run", _run)
+    assert cli._gpu_name() is None
+
+
+def test_gpu_name_none_when_no_gpu_tool(monkeypatch):
+    def _run(cmd, **kw):
+        raise OSError("no gpu tools")
+
+    monkeypatch.setattr(cli.status.subprocess, "run", _run)
+    assert cli._gpu_name() is None
+
+
+class _FakeFile:
+    def __init__(self, lines) -> None:
+        self._lines = lines
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def __iter__(self):
+        return iter(self._lines)
+
+
+def _patch_cpuinfo(monkeypatch, lines):
+    """Fake only the ``/proc/cpuinfo`` open; leave every other open alone."""
+    import builtins
+
+    real = builtins.open
+
+    def fake(path, *a, **kw):
+        if str(path).endswith("cpuinfo"):
+            return _FakeFile(lines)
+        return real(path, *a, **kw)
+
+    monkeypatch.setattr("builtins.open", fake)
+
+
+def test_cpu_name_reads_model_name_from_cpuinfo(monkeypatch):
+    _patch_cpuinfo(
+        monkeypatch,
+        ["processor\t: 0\n", "model name\t: AMD Ryzen 9 9950X\n", "flags\t: x\n"],
+    )
+    assert cli._cpu_name() == "AMD Ryzen 9 9950X"
+
+
+def test_cpu_name_falls_back_to_lscpu(monkeypatch):
+    import builtins
+
+    real = builtins.open
+
+    def fake(path, *a, **kw):
+        if str(path).endswith("cpuinfo"):
+            raise OSError("no cpuinfo")
+        return real(path, *a, **kw)
+
+    monkeypatch.setattr("builtins.open", fake)
+    monkeypatch.setattr(
+        cli.status.subprocess,
+        "run",
+        lambda cmd, **kw: SimpleNamespace(
+            stdout="Model name\t: Intel(R) Core(TM) i7\n"
+        ),
+    )
+    assert cli._cpu_name() == "Intel(R) Core(TM) i7"
+
+
+def test_cpu_name_none_when_unavailable(monkeypatch):
+    import builtins
+
+    real = builtins.open
+
+    def fake(path, *a, **kw):
+        if str(path).endswith("cpuinfo"):
+            raise OSError("no cpuinfo")
+        return real(path, *a, **kw)
+
+    monkeypatch.setattr("builtins.open", fake)
+    monkeypatch.setattr(
+        cli.status.subprocess, "run", lambda cmd, **kw: SimpleNamespace(stdout="")
+    )
+    assert cli._cpu_name() is None
+
+
+# ---- the GPU-name branch of the status dict ---------------------------------
+
+
+def test_status_dict_adds_gpu_when_the_live_session_is_on_gpu(monkeypatch, tmp_path):
+    # The GPU name is only shown for a CONFIRMED live session (live.json whose pid
+    # matches the running one) that reports a cuda/rocm device.
+    _base(monkeypatch, tmp_path, running=True, device="cpu")
+    (tmp_path / "live.json").write_text(
+        json.dumps({"pid": 123, "state": "listening", "device": "cuda"})
+    )
+    monkeypatch.setattr(cli.status, "_gpu_name", lambda: "NVIDIA GeForce RTX 5090")
+    st = cli._status_dict()
+    assert st["device"] == "cuda"
+    assert st["gpu"] == "NVIDIA GeForce RTX 5090"
+
+
+def test_status_dict_omits_gpu_without_a_confirmed_gpu_session(monkeypatch, tmp_path):
+    _base(monkeypatch, tmp_path, running=True, device="cuda")
+    monkeypatch.setattr(cli.status, "_gpu_name", lambda: "NVIDIA GeForce RTX 5090")
+    st = cli._status_dict()
+    assert "gpu" not in st, "no confirmed live session -> no speculative GPU name"
+
+
+# ---- the log lookups ---------------------------------------------------------
+
+
+def test_log_model_line_is_the_most_recent(monkeypatch, tmp_path):
+    monkeypatch.setattr(cli.system, "_logfile", lambda: tmp_path / "live.log")
+    (tmp_path / "live.log").write_text("model: tiny.en\nother\nmodel: small.en\n")
+    assert cli._log_model_line() == "model: small.en"
+
+
+def test_log_model_line_when_no_log_yet(monkeypatch, tmp_path):
+    monkeypatch.setattr(cli.system, "_logfile", lambda: tmp_path / "missing.log")
+    assert cli._log_model_line() == "(no log yet)"
+
+
+def test_log_model_line_when_none_found(monkeypatch, tmp_path):
+    monkeypatch.setattr(cli.system, "_logfile", lambda: tmp_path / "live.log")
+    (tmp_path / "live.log").write_text("boot line\nno model yet\n")
+    assert cli._log_model_line() == "(model line not found yet)"
+
+
+def test_log_tail_returns_the_last_n_lines(monkeypatch, tmp_path):
+    monkeypatch.setattr(cli.system, "_logfile", lambda: tmp_path / "live.log")
+    (tmp_path / "live.log").write_text("a\nb\nc\nd\n")
+    assert cli._log_tail(2) == ["c", "d"]
+
+
+def test_log_tail_empty_when_no_log(monkeypatch, tmp_path):
+    monkeypatch.setattr(cli.system, "_logfile", lambda: tmp_path / "missing.log")
+    assert cli._log_tail() == []
+
+
+# ---- cmd_status: both the JSON and human paths ------------------------------
+
+
+def test_cmd_status_json_is_machine_readable(monkeypatch, tmp_path, capsys):
+    _base(monkeypatch, tmp_path, running=False, device="cpu")
+    rc = cli.cmd_status(SimpleNamespace(json=True))
+    st = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert st["app"] == "type-as-you-speak"
+    assert st["running"] is False
+    assert st["state"] == "stopped"
+
+
+def test_cmd_status_human_is_not_running(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(cli.system, "_is_running", lambda: (False, None))
+    rc = cli.cmd_status(SimpleNamespace(json=False))
+    assert rc == 1
+    assert "not running" in capsys.readouterr().out
+
+
+def test_cmd_status_human_shows_model_and_recent_log(monkeypatch, tmp_path, capsys):
+    _base(monkeypatch, tmp_path, running=True, device="cpu")
+    monkeypatch.setattr(cli.system, "_logfile", lambda: tmp_path / "live.log")
+    (tmp_path / "live.log").write_text("boot\nmodel: small.en on CPU\nfinal line\n")
+    rc = cli.cmd_status(SimpleNamespace(json=False))
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "running (pid 123)" in out
+    assert "model: small.en on CPU" in out
+    assert "final line" in out

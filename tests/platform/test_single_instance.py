@@ -110,6 +110,7 @@ def test_cmd_gui_holds_the_lock_for_gui_mains_lifetime(tmp_path, monkeypatch):
 def _install_fake_monitor(monkeypatch, calls: list) -> None:
     """Stand in for the real PySide6 window module so cmd_monitor runs in
     tests (same both-sites patching as the gui fake)."""
+
     def fake_main(initial_tab: int = 0):
         calls.append(("monitor.main", initial_tab))
         return 0
@@ -121,7 +122,8 @@ def _install_fake_monitor(monkeypatch, calls: list) -> None:
 
 @pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
 def test_cmd_monitor_already_open_switches_tab_not_second_window(
-        tmp_path, monkeypatch, capsys):
+    tmp_path, monkeypatch, capsys
+):
     monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
     holder = cli._acquire_lock("monitor.pid", 999)
     try:
@@ -137,7 +139,8 @@ def test_cmd_monitor_already_open_switches_tab_not_second_window(
 
 @pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
 def test_cmd_monitor_already_open_with_settings_targets_settings_tab(
-        tmp_path, monkeypatch):
+    tmp_path, monkeypatch
+):
     monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
     holder = cli._acquire_lock("monitor.pid", 999)
     try:
@@ -440,3 +443,80 @@ def test_forced_stop_waits_for_guard_release_before_cleanup(
         assert cli.cmd_stop(SimpleNamespace()) == 0
         assert cli.system._read_pid() is None
         assert restored == [True]
+
+
+# ---- --detach: the applet's launch contract -----------------------------------
+
+
+def _detach_env(monkeypatch, tmp_path):
+    """Everything around the Popen call, stubbed; returns a launcher log."""
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(cli.system, "_bounded_log", lambda path: None)
+    monkeypatch.setattr(
+        cli.system, "_privacy", SimpleNamespace(python_environment=lambda: {})
+    )
+    launched = []
+
+    def _popen(cmd, **kw):
+        launched.append((cmd, kw))
+        return SimpleNamespace()
+
+    monkeypatch.setattr(cli.subprocess, "Popen", _popen)
+    return launched
+
+
+def test_cmd_gui_detach_launches_a_detached_window_and_returns(tmp_path, monkeypatch):
+    launched = _detach_env(monkeypatch, tmp_path)
+    assert cli.cmd_gui(SimpleNamespace(detach=True)) == 0
+    cmd, kw = launched[0]
+    assert cmd == [sys.executable, "-m", "type_as_you_speak", "gui"]
+    assert kw.get("start_new_session") is True, (
+        "the window must outlive the caller (the applet)"
+    )
+    assert (tmp_path / "gui.log").is_file(), "window output goes to the log"
+
+
+@pytest.mark.parametrize("settings,tab", [(False, "monitor"), (True, "settings")])
+def test_cmd_monitor_detach_forwards_the_requested_tab(
+    tmp_path, monkeypatch, settings, tab
+):
+    launched = _detach_env(monkeypatch, tmp_path)
+    args = SimpleNamespace(detach=True, settings=settings)
+    assert cli.cmd_monitor(args) == 0
+    cmd, kw = launched[0]
+    assert cmd[0:3] == [sys.executable, "-m", "type_as_you_speak"]
+    if tab == "settings":
+        assert cmd[-2:] == ["monitor", "--settings"]
+    else:
+        assert cmd[-1:] == ["monitor"]
+    assert kw.get("start_new_session") is True
+
+
+def test_detach_failure_reports_and_returns_one(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(cli.system, "_bounded_log", lambda path: None)
+    monkeypatch.setattr(
+        cli.system, "_privacy", SimpleNamespace(python_environment=lambda: {})
+    )
+
+    def _popen(*a, **kw):
+        raise OSError("fork failed")
+
+    monkeypatch.setattr(cli.subprocess, "Popen", _popen)
+    assert cli.cmd_gui(SimpleNamespace(detach=True)) == 1
+    assert "failed to launch GUI" in capsys.readouterr().err
+
+
+def test_cmd_gui_reports_the_missing_gui_extra(tmp_path, monkeypatch, capsys):
+    # `from . import gui` reuses an already-imported module via the package
+    # attribute WITHOUT touching sys.modules — so both the attribute and the
+    # sys.modules entry must be cleared (the None entry is the documented way
+    # to make a real import attempt raise ImportError).
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    monkeypatch.delattr(type_as_you_speak, "gui", raising=False)
+    monkeypatch.setitem(sys.modules, "type_as_you_speak.gui", None)
+    rc = cli.cmd_gui(SimpleNamespace())
+    err = capsys.readouterr().err
+    assert rc == 1
+    assert "'gui' extra" in err
+    assert "config" in err  # points at the config file as the alternative
