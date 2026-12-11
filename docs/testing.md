@@ -74,6 +74,8 @@ uv sync --locked --extra gui
 uv run --locked pytest
 ```
 
+`make test` and the hosted tests job run the suite with branch coverage and a no-regress floor (`pytest --cov=type_as_you_speak`; `fail_under` in `pyproject.toml`). The floor is a ratchet, not a target: raise it whenever the measured total climbs (as tests are added) and never lower it just to make a run pass. It sits a little below the current total so legitimate environment variance (skipped native-tool and recognition tests) cannot flip the gate.
+
 Use `make check` for the complete local code/workflow checks. On Windows without Make or the POSIX linters, run the pytest command directly; the hosted quality job supplies those tools. No local cloud LLM account is required.
 
 `make check` also runs the offline supplemental-notice verifier (`scripts/check-third-party-notices.py`), which rejects missing, corrupt or version-drifted upstream licence texts and manifest hashes without downloading anything. See the [notices README](https://github.com/iller7/type-as-you-speak/tree/master/packaging/third-party-notices) for the manifest layout and upgrade review.
