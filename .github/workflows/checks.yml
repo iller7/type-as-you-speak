@@ -99,7 +99,17 @@ jobs:
       - name: Report test host
         run: python -c "import platform; print(platform.platform()); print(platform.machine()); print(platform.python_version())"
       - run: uv sync --locked --extra gui
-      - run: uv run --locked pytest --cov=type_as_you_speak --cov-report=term
+      - run: uv run --locked pytest --cov=type_as_you_speak --cov-report=term --cov-report=json --cov-report=html
+      - name: Coverage report (per module + total vs the no-regress floor)
+        if: always()
+        run: uv run --locked python scripts/coverage-summary.py
+      - name: Upload the HTML coverage report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: coverage-report
+          path: htmlcov/
+          if-no-files-found: ignore
       - name: Prepare pinned public recognition model
         if: matrix.python == '3.14'
         env:
