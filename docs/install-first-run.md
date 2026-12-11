@@ -23,7 +23,7 @@ Strict offline dictation is enabled by default. Source installations need `libse
 
 ## Download a model
 
-Download your selected Whisper model before the first strict-offline session with `tays download` or the GUI Download button. Both paths validate the model on CPU using local files before reporting success. You can also use `tays setup --download-model` to combine setup with the explicit download. The Hub owns resumable transfers and its cache, honoring `HF_HUB_CACHE`, `HF_HOME` and `XDG_CACHE_HOME`; model size depends on your selection.
+Download your selected model before the first strict-offline session with `tays download` (Whisper) or `tays download --engine qwen` (Qwen3-ASR) — or the GUI Download button, which follows the selected engine. Both paths validate the model from the local cache before reporting success (Whisper loads it on CPU; Qwen does a full load when the `[qwen]` extra is installed, otherwise a file check with a note). You can also use `tays setup --download-model` to combine setup with the explicit download. The Hub owns resumable transfers and its cache, honoring `HF_HUB_CACHE`, `HF_HOME` and `XDG_CACHE_HOME`; model size depends on your selection.
 
 The GUI offers **Cancel download** while a transfer or validation is running; closing settings also stops its child. Normal retries let the Hub resume compatible partial files after cancellation or interruption; force repair can restart the full transfer. GUI downloads time out after one hour, and failures leave dictation offline. A **cached locally** label checks the selected snapshot’s required files and JSON, not every byte of the weights; actual model loading still validates before microphone capture. Cached models remain available for **Download / verify**.
 

@@ -60,6 +60,9 @@ class SettingsWindow(QMainWindow):
         self._fields: dict[str, QWidget] = {}
         # widget -> context-help text (status bar on hover)
         self._tips: dict[QWidget, str] = {}
+        # (widget, base-tip) pairs for options the Qwen engine doesn't use —
+        # greyed out (and explained) when engine = "qwen" is selected.
+        self._whisper_only: list[tuple[QWidget, str]] = []
 
         self._download: ModelDownload | None = None
         self._repair_model: str | None = None
@@ -170,6 +173,53 @@ class SettingsWindow(QMainWindow):
         w.setFixedHeight(120)
         return w
 
+    # ---- engine selection -------------------------------------------------------
+    def _engine(self) -> str:
+        for key, btn in self._engine_btns.items():
+            if btn.isChecked():
+                return key
+        return "whisper"
+
+    def _engine_clicked(self) -> None:
+        """A user clicked an engine radio: repoint the model slider at that
+        engine's models and (un)grey the engine-exclusive options."""
+        self._apply_engine(self._engine())
+
+    def _apply_engine(self, engine: str) -> None:
+        self.model_custom = None
+        if engine == "qwen":
+            self.model_slider.setRange(0, len(gui_data.QWEN_RANKS) - 1)
+            name = str(load_config().get("qwen_model", "0.6b"))
+            rank, fallback = gui_data._qwen_rank_of(name), 0
+        else:
+            self.model_slider.setRange(0, len(gui_data.MODEL_RANKS) - 1)
+            name = str(load_config().get("model_name", "small.en"))
+            rank, fallback = gui_data._rank_of(name), len(gui_data.MODEL_RANKS) // 2
+        self.model_slider.setValue(rank if rank is not None else fallback)
+        # Set AFTER setValue: the valueChanged handler clears model_custom,
+        # so a custom (off-slider) model name would be wiped otherwise.
+        self.model_custom = name if rank is None else None
+        self._set_whisper_only(engine == "whisper")
+        self._refresh_model_label()
+        self._update_download_btn()
+
+    def _set_whisper_only(self, enabled: bool) -> None:
+        """Grey out the options the Qwen engine doesn't understand (their
+        saved values are kept — they simply don't apply while Qwen runs)."""
+        suffix = ("" if enabled else " " + self.tr(
+            "Whisper engine only — not used while Qwen3-ASR is selected."))
+        for widget, base_tip in self._whisper_only:
+            widget.setEnabled(enabled)
+            tip = base_tip + suffix
+            self._tips[widget] = tip
+            widget.setToolTip(tip)
+
+    def _model_ready(self, name: str) -> bool:
+        """Is this model fully cached — checked per the selected engine."""
+        if self._engine() == "qwen":
+            return gui_system._qwen_available(name)
+        return gui_system._model_available(name)
+
     # ---- model picker: notched slider + availability + download ----------------
     def _slider_moved(self, _value: int) -> None:
         """A notch was picked: it is one of the standard models again."""
@@ -180,6 +230,8 @@ class SettingsWindow(QMainWindow):
     def _selected_model(self) -> str:
         if self.model_custom is not None:
             return self.model_custom
+        if self._engine() == "qwen":
+            return gui_data._qwen_at(self.model_slider.value())
         return gui_data._model_name_at(self.model_slider.value(), self._selected_lang())
 
     def _selected_lang(self) -> str:
@@ -196,19 +248,37 @@ class SettingsWindow(QMainWindow):
                 "Currently set to '{m}' (not on this slider — moving the slider "
                 "switches to the standard models).").format(m=self.model_custom))
             return
-        name = gui_data._model_name_at(self.model_slider.value(), self._selected_lang())
-        size = gui_data._model_size(name)
-        base = name + (f"  ({size})" if size else "")
-        if gui_system._model_available(name):
+        if self._engine() == "qwen":
+            name = gui_data._qwen_at(self.model_slider.value())
+            size = gui_data._qwen_size(name)
+            base = self.tr("Qwen3-ASR {n}").format(n=name) + (f"  ({size})" if size else "")
+        else:
+            name = gui_data._model_name_at(self.model_slider.value(), self._selected_lang())
+            size = gui_data._model_size(name)
+            base = name + (f"  ({size})" if size else "")
+        if self._model_ready(name):
             self.model_label.setText(base + " — " + self.tr("cached locally ✓"))
         else:
             self.model_label.setText(
                 base + " — " + self.tr("not downloaded (press Download)"))
+        if self._engine() == "qwen" and not gui_system._qwen_extra_installed():
+            self.model_label.setText(
+                self.model_label.text() + "  " + self.tr(
+                    "Note: the [qwen] extra is not installed in this "
+                    "environment — engine=qwen needs it (`pip install "
+                    "type-as-you-speak[qwen]`). Download pre-fetches the "
+                    "weights either way."))
 
     def _model_lang_sync(self) -> None:
         """Language changed: the current notch now stands for its
         multilingual twin (same size class, right language) — just say so
-        and refresh the label/button."""
+        and refresh the label/button. Qwen has no .en twins — the same
+        `language` setting is mapped to a Qwen language name (or
+        auto-detect) at transcribe time, so there is nothing to sync."""
+        if self._engine() != "whisper":
+            self._refresh_model_label()
+            self._update_download_btn()
+            return
         lang = self._selected_lang()
         en, ml = gui_data.MODEL_RANKS[self.model_slider.value()]
         if lang not in ("auto", "en", "") and en != ml:
@@ -229,7 +299,7 @@ class SettingsWindow(QMainWindow):
             self.dl_btn.setText(self.tr("Cancel download"))
         elif self._repair_model == name and not Path(name).is_dir():
             self.dl_btn.setText(self.tr("Repair download"))
-        elif gui_system._model_available(name):
+        elif self._model_ready(name):
             self.dl_btn.setText(self.tr("Download / verify"))
         else:
             self.dl_btn.setText(self.tr("Download"))
@@ -244,7 +314,7 @@ class SettingsWindow(QMainWindow):
             return
         force = self._repair_model == name and not Path(name).is_dir()
         self._dl_name = name
-        job = ModelDownload(self)
+        job = ModelDownload(self, engine=self._engine())
         self._download = job
         job.finished.connect(self._download_finished)
         self.model_label.setText(self.tr("Downloading and validating model…"))
@@ -338,8 +408,30 @@ class SettingsWindow(QMainWindow):
         g = QGroupBox(self.tr("Model & device"))
         f = QFormLayout(g)
 
-        # language first: it decides which model family the slider means
-        # (.en vs multilingual)
+        # engine first: it decides what the model slider means (Whisper notches
+        # vs Qwen3-ASR sizes) and which options apply
+        self._engine_btns: dict[str, QRadioButton] = {}
+        self._engine_group = QButtonGroup(self)
+        eng_row = QHBoxLayout()
+        for key, label, tip in (
+            ("whisper", self.tr("Whisper (default)"), gui_data.TIPS["engine_whisper"]),
+            ("qwen", self.tr("Qwen3-ASR"), gui_data.TIPS["engine_qwen"]),
+        ):
+            rb = QRadioButton(label)
+            self._register(rb, tip)
+            self._engine_group.addButton(rb)
+            self._engine_btns[key] = rb
+            rb.clicked.connect(self._engine_clicked)
+            eng_row.addWidget(rb)
+        eng_row.addStretch(1)
+        f.addRow(self.tr("Engine:"), eng_row)
+        eng_cfg = str(load_config().get("engine", "whisper"))
+        self._engine_btns[eng_cfg if eng_cfg in self._engine_btns else "whisper"
+                          ].setChecked(True)
+
+        # language: it decides which model family the slider means
+        # (.en vs multilingual on Whisper; the same setting maps to a
+        # language name on Qwen — auto-detect when it can't be mapped)
         self.lang_combo = QComboBox()
         self.lang_combo.setEditable(True)
         self._register(self.lang_combo, gui_data.TIPS["language"])
@@ -438,8 +530,14 @@ class SettingsWindow(QMainWindow):
                   and self._dev_btns[dev_cfg].isEnabled() else "auto")
         self._dev_btns[target].setChecked(True)
         f.addRow(self.tr("Device:"), dev_row)
+        # ROCm is a Whisper (CTranslate2) option; the Qwen engine runs on
+        # CUDA or CPU (device = auto|cpu).
+        self._whisper_only.append(
+            (self._dev_btns["rocm"], gui_data.TIPS["device_rocm"]))
 
-        f.addRow(self.tr("CPU threads:"), self._spin("cpu_threads"))
+        cpu_spin = self._spin("cpu_threads")
+        f.addRow(self.tr("CPU threads:"), cpu_spin)
+        self._whisper_only.append((cpu_spin, gui_data.TIPS["cpu_threads"]))
 
         self._refresh_model_label()
         self._update_download_btn()
@@ -466,12 +564,14 @@ class SettingsWindow(QMainWindow):
     def _decode_group(self) -> QGroupBox:
         g = QGroupBox(self.tr("Decode stability"))
         f = QFormLayout(g)
-        f.addRow(self.tr("No-repeat N-gram size (0 = off):"),
-                 self._spin("no_repeat_ngram_size"))
+        ngram = self._spin("no_repeat_ngram_size")
+        f.addRow(self.tr("No-repeat N-gram size (0 = off):"), ngram)
+        self._whisper_only.append((ngram, gui_data.TIPS["no_repeat_ngram_size"]))
         w = QCheckBox(self.tr("Condition on previous text"))
         w.setChecked(bool(load_config().get("condition_on_previous_text", False)))
         self._register(w, gui_data.TIPS["condition_on_previous_text"])
         self._fields["condition_on_previous_text"] = w
+        self._whisper_only.append((w, gui_data.TIPS["condition_on_previous_text"]))
         f.addRow(w)
         return g
 
@@ -578,8 +678,15 @@ class SettingsWindow(QMainWindow):
         self.hw_area = self._listarea(self.tr("One word or phrase per line…"))
         self._register(self.hw_area, gui_data.TIPS["hotwords"])
         f.addRow(self.tr("Hotwords\nwords it should hear right:"), self.hw_area)
-        f.addRow(self.tr("Hotwords file:"), self._file_row("hotwords_file",
-                                    self.tr("Choose a hotwords file")))
+        self._whisper_only.append((self.hw_area, gui_data.TIPS["hotwords"]))
+        hw_row = self._file_row("hotwords_file",
+                                self.tr("Choose a hotwords file"))
+        f.addRow(self.tr("Hotwords file:"), hw_row)
+        # The hotwords row's inner widgets are greyed with the editor (the
+        # Qwen engine has no hotwords — it uses the sentence context).
+        for w in hw_row.findChildren(QWidget):
+            if isinstance(w, (QLineEdit, QPushButton)):
+                self._whisper_only.append((w, gui_data.TIPS["hotwords_file"]))
 
         self.tails_area = self._listarea(self.tr("One phrase per line…"))
         self._register(self.tails_area, gui_data.TIPS["hallucination_tails"])
@@ -623,8 +730,12 @@ class SettingsWindow(QMainWindow):
 
     def _set_widget(self, key: str, widget: QWidget, value) -> None:
         if isinstance(widget, QSlider):
-            rank = gui_data._rank_of(str(value))
-            widget.setValue(rank if rank is not None else len(gui_data.MODEL_RANKS) // 2)
+            if self._engine() == "qwen":
+                rank, fallback = gui_data._qwen_rank_of(str(value)), 0
+            else:
+                rank = gui_data._rank_of(str(value))
+                fallback = len(gui_data.MODEL_RANKS) // 2
+            widget.setValue(rank if rank is not None else fallback)
             # set AFTER setValue: the valueChanged handler clears model_custom,
             # so the custom note would be wiped immediately otherwise
             self.model_custom = None if rank is not None else str(value)
@@ -670,8 +781,13 @@ class SettingsWindow(QMainWindow):
     def reload(self) -> None:
         """Refresh every widget from the current config (file + defaults)."""
         cfg = load_config()
+        engine = str(cfg.get("engine", "whisper"))
+        if engine in self._engine_btns:
+            self._engine_btns[engine].setChecked(True)
         file_keys = ("hotwords_file", "hallucination_tails_file")
         for key, widget in self._fields.items():
+            if key == "model_name":
+                continue  # _apply_engine below owns the slider + model_custom
             if key in cfg:
                 value = cfg[key]
                 if key in file_keys and not str(value).strip():
@@ -681,7 +797,7 @@ class SettingsWindow(QMainWindow):
                 self._set_widget(key, widget, value)
         self._set_device(str(cfg.get("device", "auto")))
         self._load_areas()
-        self._refresh_model_label()
+        self._apply_engine(engine)   # slider + model_custom + greyed options
         self.statusBar().showMessage(self.tr("Settings reloaded from config."))
 
     # ---- save / revert / open ---------------------------------------------------
@@ -738,10 +854,22 @@ class SettingsWindow(QMainWindow):
                 # No file yet: seed the full sample (all keys, with comments),
                 # then apply the values below.
                 doc = tomlkit.parse(cli._sample_config_text())
+            engine = self._engine()
             for key, widget in self._fields.items():
                 if key == "strict_offline" and "DICTATE_STRICT_OFFLINE" in os.environ:
                     continue
+                if key == "model_name" and engine == "qwen":
+                    # The slider is on the Qwen notches — don't let a Qwen
+                    # size overwrite the saved Whisper model.
+                    continue
                 doc[key] = self._value_for(key, widget)
+            doc["engine"] = engine
+            if engine == "qwen":
+                doc["qwen_model"] = self._selected_model()
+                if "model_name" not in doc:
+                    doc["model_name"] = load_config()["model_name"]
+            elif "qwen_model" not in doc:
+                doc["qwen_model"] = str(load_config().get("qwen_model", "0.6b"))
             doc["device"] = self._device_value()
             doc["hotwords"] = "" if hw_target else ",".join(hw_lines)
             doc["hallucination_tails"] = [] if tl_target else list(tl_lines)

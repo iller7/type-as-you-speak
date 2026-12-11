@@ -104,7 +104,12 @@ def cmd_start(_args) -> int:
         if getattr(_args, "model", None):
             # Per-run model override. Must be set BEFORE the engine is imported —
             # the engine reads its config (and DICTATE_MODEL) at import time.
-            os.environ["DICTATE_MODEL"] = _args.model
+            # For engine=qwen the model name is a Qwen size (0.6b/1.7b) and
+            # lands in DICTATE_QWEN_MODEL, not DICTATE_MODEL.
+            if str(system._config.load_config().get("engine", "whisper")).lower() == "qwen":
+                os.environ["DICTATE_QWEN_MODEL"] = _args.model
+            else:
+                os.environ["DICTATE_MODEL"] = _args.model
         system._bounded_log(system._logfile())   # cap the previous sessions' log before appending
         system._log_line(f"START (foreground) pid={os.getpid()}")
         system._duck_restore_stale()   # a hard-killed session may have left output ducked
@@ -119,6 +124,26 @@ def cmd_start(_args) -> int:
                 system._duck_off()
         finally:
             _release_lock(lock)
+
+
+def _last_log_line(path) -> str:
+    """The last non-empty line of a session log (or "" if there is none).
+
+    A failed session's final log line is its cause — the engine prints the
+    error (with the fix) as its last action before exiting. cmd_toggle
+    echoes it so callers (the applet shows the last stderr line, terminals
+    read it directly) see the actual problem, not just 'see <logfile>'.
+    """
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lines = f.readlines()
+    except OSError:
+        return ""
+    for line in reversed(lines):
+        s = line.strip()
+        if s:
+            return s
+    return ""
 
 
 def _cleanup_session(expected_pid: int | None = None) -> None:
@@ -181,7 +206,11 @@ def cmd_toggle(_args) -> int:
     # Start a detached session so this keypress command returns immediately.
     env = system._privacy.python_environment()
     if getattr(_args, "model", None):
-        env["DICTATE_MODEL"] = _args.model   # the engine picks this up via DICTATE_MODEL
+        # Engine-aware like cmd_start: a qwen engine takes a Qwen size.
+        if str(system._config.load_config().get("engine", "whisper")).lower() == "qwen":
+            env["DICTATE_QWEN_MODEL"] = _args.model
+        else:
+            env["DICTATE_MODEL"] = _args.model   # the engine picks this up via DICTATE_MODEL
     system._bounded_log(system._logfile())   # cap the previous sessions' log before appending
     try:
         out = open(system._logfile(), "ab")
@@ -209,6 +238,12 @@ def cmd_toggle(_args) -> int:
         _cleanup_session(child.pid)
         print(f"type-as-you-speak: session failed to start "
               f"(exit {child.returncode}); see {system._logfile()}", file=sys.stderr)
+        # The actual cause is the child's last log line (it goes to the log,
+        # not our stderr). Echo it LAST: the applet surfaces the final
+        # stderr line, and that line carries the fix (download / install).
+        cause = _last_log_line(system._logfile())
+        if cause:
+            print(f"  cause: {cause}", file=sys.stderr)
         if getattr(_args, "json", False):
             print(json.dumps(status._status_dict()))
         return 1

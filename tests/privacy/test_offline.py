@@ -284,6 +284,7 @@ def test_uncached_strict_model_does_not_open_the_microphone(monkeypatch, capsys)
 
     monkeypatch.setattr(offline, "enforce", lambda: None)
     monkeypatch.setattr(offline, "active", lambda: True)
+    monkeypatch.setattr(engine.runtime, "ENGINE", "whisper")  # the whisper build path
     monkeypatch.setattr(
         engine.runtime, "CFG", {**engine.runtime.CFG, "strict_offline": True}
     )

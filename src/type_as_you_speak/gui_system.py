@@ -45,6 +45,23 @@ def _model_available(name: str) -> bool:
     return model_cache.cached_model_path(name) is not None
 
 
+def _qwen_available(name: str) -> bool:
+    """Whether a Qwen3-ASR model is fully cached (the qwen twin of
+    _model_available — the GUI's availability marks dispatch on the engine)."""
+    from . import qwen_asr
+
+    return qwen_asr.cached_qwen(name) is not None
+
+
+def _qwen_extra_installed() -> bool:
+    """Whether the [qwen] extra (the qwen_asr package) is importable in this
+    environment — the settings window says so when it isn't (dictation with
+    engine=qwen needs it; downloads work either way)."""
+    import importlib.util
+
+    return importlib.util.find_spec("qwen_asr") is not None
+
+
 def _nvidia_gpu() -> str | None:
     try:
         out = subprocess.run(

@@ -50,11 +50,13 @@ from .config import load_config, user_config_path
 
 from . import gui_data, gui_system, gui_settings
 from .gui_data import (
-    _SPIN_INT, _SPIN_FLOAT, MODEL_RANKS, _rank_of, _model_name_at, _model_size,
+    _SPIN_INT, _SPIN_FLOAT, MODEL_RANKS, QWEN_RANKS, _rank_of, _model_name_at,
+    _model_size, _qwen_at, _qwen_rank_of, _qwen_size,
     LANGUAGES, _lang_display, _lang_code, TIPS,
 )
 from .gui_system import (
-    _icon, _hf_hub_dir, _model_repo, _model_available,
+    _icon, _hf_hub_dir, _model_repo, _model_available, _qwen_available,
+    _qwen_extra_installed,
     _nvidia_gpu, _amd_gpu, _gpu_count,
 )
 from .gui_settings import SettingsWindow, main
@@ -68,10 +70,12 @@ __all__ = [
     # shared aliases
     "__version__", "cli", "privacy", "load_config", "user_config_path",
     # gui_data
-    "_SPIN_INT", "_SPIN_FLOAT", "MODEL_RANKS", "_rank_of", "_model_name_at",
-    "_model_size", "LANGUAGES", "_lang_display", "_lang_code", "TIPS",
+    "_SPIN_INT", "_SPIN_FLOAT", "MODEL_RANKS", "QWEN_RANKS", "_rank_of",
+    "_model_name_at", "_model_size", "_qwen_at", "_qwen_rank_of", "_qwen_size",
+    "LANGUAGES", "_lang_display", "_lang_code", "TIPS",
     # gui_system
     "_icon", "_hf_hub_dir", "_model_repo", "_model_available",
+    "_qwen_available", "_qwen_extra_installed",
     "_nvidia_gpu", "_amd_gpu", "_gpu_count",
     # gui_settings
     "SettingsWindow", "main",

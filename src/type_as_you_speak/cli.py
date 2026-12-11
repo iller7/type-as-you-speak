@@ -62,7 +62,7 @@ from .status import (
     _log_model_line, _log_tail, cmd_status,
 )
 from .setup import (
-    _session, cmd_setup, _sample_config_text, cmd_download, _MODELS, cmd_models,
+    _session, cmd_setup, _sample_config_text, cmd_download, _MODELS, _QWEN_MODELS, cmd_models,
 )
 from .keybind import (
     _DE_ALIASES, _detect_de, _toggle_command, _KEYBIND_STEPS, cmd_keybind,
@@ -92,7 +92,7 @@ __all__ = [
     "_log_model_line", "_log_tail", "cmd_status",
     # setup (setup/download/models)
     "_session", "cmd_setup", "_sample_config_text", "cmd_download",
-    "_MODELS", "cmd_models",
+    "_MODELS", "_QWEN_MODELS", "cmd_models",
     # keybind
     "_DE_ALIASES", "_detect_de", "_toggle_command", "_KEYBIND_STEPS",
     "cmd_keybind",
@@ -183,10 +183,12 @@ def build_parser() -> argparse.ArgumentParser:
     setup_cmd.add_argument("--download-model", action="store_true", help="download the configured model during setup")
     setup_cmd.set_defaults(func=cmd_setup)
     download = sub.add_parser("download", help="explicitly download a model for offline dictation")
-    download.add_argument("model", nargs="?", help="model name; defaults to your configured model")
+    download.add_argument("model", nargs="?", help="model name; defaults to your configured model for the engine")
+    download.add_argument("--engine", choices=("whisper", "qwen"), default=None,
+                          help="engine to download for (default: your configured engine)")
     download.add_argument("--force", action="store_true", help="redownload Hub model files to repair a corrupt cache")
     download.set_defaults(func=cmd_download)
-    sub.add_parser("models", help="list the available Whisper models and sizes").set_defaults(func=cmd_models)
+    sub.add_parser("models", help="list the available models for both engines and their sizes").set_defaults(func=cmd_models)
     gp = sub.add_parser("gui", help="open the settings window (optional 'gui' extra)")
     gp.add_argument("--detach", action="store_true",
                     help="launch the window in its own session and return immediately (used by the panel applet)")

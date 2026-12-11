@@ -46,6 +46,8 @@ Keep pure configuration/text transformations independent of Qt and device access
 5. **Polish** — hyphenated words are re-joined, the leading capital after a mid-sentence pause is lower-cased, and Whisper's end-of-speech hallucinations are stripped before anything is typed.
 6. **Type** — keystrokes go to the focused window via ydotool (clipboard fallback if that fails). Background output is ducked while the session is active; setting duck_volume_pct to zero uses muting.
 
+The Qwen3-ASR engine (`engine = "qwen"`, the optional `[qwen]` extra) shares this pipeline with one difference: its model returns a text blob without word timestamps, so step 4 commits the stable part of each round instead of word-by-word — see [engines and models](models.md#how-text-lands).
+
 Before decoding, the session rejects silence and checks the detected region’s minimum duration, then retains up to 400 ms of already-captured audio on each side, following [faster-whisper’s VAD padding convention](https://github.com/SYSTRAN/faster-whisper/blob/v1.2.1/faster_whisper/vad.py). Bounded context avoids recognition changes from tight crops without adding capture delay or synthetic audio. Duration eligibility is checked before padding, and the onset search and silence guards remain active.
 
 Recognition uses a compatible GPU when available or the CPU. Measure latency and contention on the target hardware; container checks do not establish real-time performance.

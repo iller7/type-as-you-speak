@@ -109,6 +109,7 @@ def _build_recognizer(
     monkeypatch.setattr(engine.typing, "notify_done", lambda: None)
     monkeypatch.setattr(engine.typing, "notify_ready", lambda: None)
     settings = dict(
+        ENGINE="whisper",  # real-model harness: the whisper decode path
         SR=16000,
         CHUNK_S=0.3,
         CHUNK_BYTES=19200,

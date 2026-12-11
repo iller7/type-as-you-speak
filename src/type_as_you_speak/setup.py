@@ -168,9 +168,20 @@ def _sample_config_text() -> str:
 
 
 def cmd_download(_args) -> int:
-    model = getattr(_args, "model", None) or system._config.load_config()["model_name"]
+    """`tays download [MODEL] [--engine whisper|qwen] [--force]` — downloads
+    the model for the chosen engine (default: the configured engine) into
+    the Hugging Face cache so strict-offline dictation works."""
+    cfg = system._config.load_config()
+    engine = str(getattr(_args, "engine", None)
+                 or cfg.get("engine", "whisper")).lower()
+    force = getattr(_args, "force", False)
+    if engine == "qwen":
+        from . import qwen_asr
+        name = getattr(_args, "model", None) or str(cfg.get("qwen_model", "0.6b"))
+        return qwen_asr.download_qwen(name, force=force)
+    model = getattr(_args, "model", None) or cfg["model_name"]
     from .model_cache import download_command
-    return download_command(model, force=getattr(_args, "force", False))
+    return download_command(model, force=force)
 
 
 _MODELS = [
@@ -182,17 +193,47 @@ _MODELS = [
     ("large-v3",       "3 GB",   "highest accuracy, slowest and heaviest"),
 ]
 
+# Official Qwen3-ASR sizes (2026-12-10: the only two). 1.7b measured at
+# ≈4.7 GB on the Hub; 0.6b ≈1.2 GB estimated from its parameter count.
+_QWEN_MODELS = [
+    ("0.6b", "≈1.2 GB",
+     "the Qwen default — fast, 52 languages (commits per round, not per word)"),
+    ("1.7b", "≈4.7 GB", "higher Qwen accuracy; needs more VRAM/RAM"),
+]
+
+
+def _model_table(models, cur) -> list[str]:
+    lines = [f"  {'MODEL':16} {'SIZE':>8}   notes", "  " + "-" * 60]
+    cur = str(cur).strip() if cur is not None else None
+    for name, size, note in models:
+        mark = "   * (current)" if name == cur else ""
+        lines.append(f"  {name:16} {size:>8}   {note}{mark}")
+    return lines
+
 
 def cmd_models(_args) -> int:
-    cur = system._config.load_config()["model_name"]
-    print(f"Current model: {cur}\n")
-    print(f"  {'MODEL':16} {'SIZE':>8}   notes")
-    print("  " + "-" * 60)
-    for name, size, note in _MODELS:
-        mark = "   * (current)" if name == cur else ""
-        print(f"  {name:16} {size:>8}   {note}{mark}")
+    cfg = system._config.load_config()
+    engine = str(cfg.get("engine", "whisper")).lower()
+    if engine == "qwen":
+        primary, primary_cur, other = (
+            _QWEN_MODELS, cfg.get("qwen_model", "0.6b"), _MODELS)
+    else:
+        primary, primary_cur, other = (
+            _MODELS, cfg["model_name"], _QWEN_MODELS)
+    print(f"Current engine: {engine} (model: {primary_cur})\n")
+    print("  this engine:")
+    for line in _model_table(primary, primary_cur):
+        print(line)
+    other_name = "Qwen3-ASR" if engine == "whisper" else "Whisper"
+    print(f"\n  other engine ({other_name} — switch with `engine = ...` "
+          "in the config or the settings window):")
+    # No "(current)" marker on the other engine's table — it isn't active.
+    for line in _model_table(other, None):
+        print(line)
     print("\n  Change it:")
     print('    per run:     tays start --model <name>')
-    print('    permanently: model_name = "<name>"   in   ~/.config/type-as-you-speak/config.toml')
-    print("  (The .en models are English-only: fastest and most accurate for English.)")
+    print('    permanently: model_name / qwen_model = "<name>"   in   '
+          '~/.config/type-as-you-speak/config.toml')
+    print("  (The .en Whisper models are English-only: fastest and most "
+          "accurate for English.)")
     return 0

@@ -18,7 +18,7 @@ tays toggle    # one-key: stop if running, else start — bind THIS to your Dict
 tays status    # show state + the model/device in use + recent log
 tays setup     # check requirements, enable the daemon, write a sample config
 tays keybind   # print copy-paste steps to bind a Dictation key for your desktop
-tays models    # list the Whisper models, their sizes, and your current choice
+tays models    # list the models for both engines, their sizes, and your current choice
 tays gui       # settings window: pick model & options, start/stop (optional extra)
 ```
 
@@ -52,12 +52,31 @@ It shows a live start/stop panel (driven by `tays status --json`, naming the exa
 Details:
 
 - **Language** is first (a dropdown with flags and native names — 🇬🇧 English, 🇫🇷 Français, … — editable for the long tail): it decides what the model slider means.
-- **Model size** is a **notched slider**, smallest → largest (tiny → base → small → medium → large-v3-turbo → large-v3). With English (or Auto-detect) the notches mean the English-only `.en` models (fastest and most accurate for English); with any other language they automatically mean the multilingual model of the same size. The line under the slider shows the current model as _downloaded_ / _not downloaded_, and the **Download** button fetches the model at the current notch (download before starting dictation; strict offline sessions cannot fetch missing models). A model set directly in the config that isn't on the slider is shown as-is, with a note.
+- **Engine** is the first choice in the group (Whisper / Qwen3-ASR): it decides what the model slider means and which options apply. Whisper-only controls (CPU threads, decode-stability, the ROCm device option, hotwords) are greyed out under Qwen3-ASR, with the reason in the tooltip.
+- **Model size** is a **notched slider**, smallest → largest. With **Whisper** the notches are tiny → base → small → medium → large-v3-turbo → large-v3 (with English or Auto-detect the `.en` models — fastest and most accurate for English; with any other language the multilingual model of the same size). With **Qwen3-ASR** the notches are the two official sizes, 0.6b (default) → 1.7b. The line under the slider shows the current model as _downloaded_ / _not downloaded_, and the **Download** button fetches the model at the current notch for the selected engine (download before starting dictation; strict offline sessions cannot fetch missing models). A model set directly in the config that isn't on the slider is shown as-is, with a note.
 - **Device** is a radio choice (Auto / GPU-CUDA / GPU-ROCm(AMD) / CPU) — each vendor option is enabled only when the _installed CTranslate2 build_ can actually use that GPU (hardware presence alone isn't enough: an AMD iGPU with the CUDA build stays greyed out, with the reason in the tooltip). AMD ROCm needs CTranslate2's ROCm wheel (the standard pip install is CUDA/CPU only).
 - **Background audio** — "Reduce background volume to (% — 0 = mute)" (that quiet-down is the so-called _ducking_) plus the fade time.
 - **Hover any field** and the window's status bar explains what it does in plain English (plus a native tooltip).
 
 **Save** writes your `config.toml` preserving its comments, and writes the hotwords / tails files when their contents were edited; **Revert** reloads; **Open config file** opens it in your editor. Changes apply to the next session.
+
+## Engines
+
+Two recognition engines; **Whisper is the default** and stays fully intact.
+
+- **Whisper** (faster-whisper / CTranslate2) — types word by word as words
+  settle; supports hotwords and the decode-stability options.
+- **Qwen3-ASR** — Qwen's audio model, in-process via the official
+  `qwen-asr` package. Needs the optional extra:
+  `pip install type-as-you-speak[qwen]` (the weights download works
+  without it). It commits the stable part of each round instead of
+  word-by-word — an accepted limitation (no word timestamps from the
+  model).
+
+Switch in the settings window (the **Engine** radio), with
+`engine = "qwen"` in the config, or `DICTATE_ENGINE=qwen tays start`.
+Each engine keeps its own saved model. Sizes, quality, measured latency
+and the offline story: see the [engines and models guide](models.md).
 
 ## Panel applet (KDE Plasma)
 
