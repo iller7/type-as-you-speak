@@ -17,7 +17,9 @@ from pathlib import Path
 DEFAULTS = {
     "strict_offline": True,
     # model / device
-    "model_name": "small.en",       # default: good everyday balance (tiny/base/small.en, medium.en, large-v3, …)
+    "engine": "whisper",            # whisper (default) | qwen — qwen needs the [qwen] extra
+    "model_name": "small.en",       # whisper: good everyday balance (tiny/base/small.en, medium.en, large-v3, …)
+    "qwen_model": "0.6b",           # qwen: Qwen3-ASR size — 0.6b (default) | 1.7b
     "language": "en",
     "device": "auto",               # auto | cuda | rocm | cpu   (auto = GPU if present, else CPU)
     "cpu_threads": 2,               # CTranslate2 CPU-side threads (caps the per-round CPU spike)
@@ -93,7 +95,9 @@ def _env_bool(raw: str) -> bool:
 # Environment variable -> config key (quick overrides).
 _ENV_MAP = {
     "DICTATE_STRICT_OFFLINE": ("strict_offline", lambda raw: raw.strip().lower() not in ("0", "false", "no", "off")),
+    "DICTATE_ENGINE": ("engine", str),
     "DICTATE_MODEL": ("model_name", str),
+    "DICTATE_QWEN_MODEL": ("qwen_model", str),
     "DICTATE_LANG": ("language", str),
     "DICTATE_DEVICE": ("device", str),
     "DICTATE_TYPE_MS": ("type_ms", int),
@@ -151,4 +155,7 @@ def load_config() -> dict:
                 pass
     if not isinstance(cfg["strict_offline"], bool):
         cfg["strict_offline"] = True
+    if str(cfg.get("engine", "")).strip().lower() not in ("whisper", "qwen"):
+        cfg["engine"] = "whisper"
+    cfg["engine"] = str(cfg["engine"]).strip().lower()
     return cfg
