@@ -108,28 +108,56 @@ def test_cmd_gui_holds_the_lock_for_gui_mains_lifetime(tmp_path, monkeypatch):
 
 
 def _install_fake_monitor(monkeypatch, calls: list) -> None:
-    """Stand in for the real PySide6 monitor module so cmd_monitor runs in
+    """Stand in for the real PySide6 window module so cmd_monitor runs in
     tests (same both-sites patching as the gui fake)."""
-    fake = SimpleNamespace(main=lambda: calls.append("monitor.main") or 0)
+    def fake_main(initial_tab: int = 0):
+        calls.append(("monitor.main", initial_tab))
+        return 0
+
+    fake = SimpleNamespace(main=fake_main)
     monkeypatch.setitem(sys.modules, "type_as_you_speak.monitor", fake)
     monkeypatch.setattr(type_as_you_speak, "monitor", fake, raising=False)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
-def test_cmd_monitor_refuses_without_calling_monitor_main(tmp_path, monkeypatch, capsys):
+def test_cmd_monitor_already_open_switches_tab_not_second_window(
+        tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
     holder = cli._acquire_lock("monitor.pid", 999)
     try:
         calls = []
         _install_fake_monitor(monkeypatch, calls)
-        monkeypatch.setattr(
-            cli.system, "_notify", lambda summary, body: calls.append("notify")
-        )
         assert cli.cmd_monitor(SimpleNamespace()) == 0
     finally:
         cli._release_lock(holder)
-    assert calls == ["notify"]
-    assert "monitor already open" in capsys.readouterr().out
+    assert calls == [], "an already-open window must not spawn a second one"
+    assert "window already open" in capsys.readouterr().out
+    assert (tmp_path / "window.request").read_text().strip().startswith("monitor:")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
+def test_cmd_monitor_already_open_with_settings_targets_settings_tab(
+        tmp_path, monkeypatch):
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    holder = cli._acquire_lock("monitor.pid", 999)
+    try:
+        calls = []
+        _install_fake_monitor(monkeypatch, calls)
+        assert cli.cmd_monitor(SimpleNamespace(settings=True)) == 0
+    finally:
+        cli._release_lock(holder)
+    assert calls == []
+    assert (tmp_path / "window.request").read_text().strip().startswith("settings:")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
+def test_cmd_monitor_opens_on_requested_tab(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    for settings, want_tab in ((False, 0), (True, 1)):
+        calls = []
+        _install_fake_monitor(monkeypatch, calls)
+        assert cli.cmd_monitor(SimpleNamespace(settings=settings)) == 0
+        assert calls == [("monitor.main", want_tab)], calls
 
 
 @pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
@@ -137,7 +165,7 @@ def test_cmd_monitor_holds_the_lock_for_monitor_mains_lifetime(tmp_path, monkeyp
     monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
     observed = {}
 
-    def fake_main():
+    def fake_main(initial_tab: int = 0):
         # while the monitor is open, a second launch must be denied
         observed["second_acquire"] = cli._acquire_lock("monitor.pid", 4242)
         return 0

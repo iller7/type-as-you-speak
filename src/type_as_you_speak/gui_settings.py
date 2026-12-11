@@ -15,7 +15,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QTimer, QUrl
+from PySide6.QtCore import QEvent, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, Qt
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox,
@@ -34,9 +34,98 @@ from . import gui_data, gui_system
 from .gui_download import ModelDownload, OUTCOMES
 
 
+class StatusPanel(QWidget):
+    """The shared session bar: the live status line plus the Start/Stop button.
+
+    One implementation, reused by both the standalone settings window and the
+    combined main window (where it sits above every tab, so the bar is identical
+    on all of them and any future tab inherits it automatically). ``sessionFeedback``
+    carries a toggle's one-line result to the host window's status bar, because a
+    plain QWidget has no status bar of its own."""
+
+    sessionFeedback = Signal(str)
+
+    def __init__(self, owner, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._owner = owner
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.status_label = QLabel()
+        self.session_btn = QPushButton()
+        self.session_btn.clicked.connect(self._session_clicked)
+        lay.addWidget(self.status_label, 1)
+        lay.addWidget(self.session_btn)
+        self._timer = QTimer(self)
+        self._timer.setInterval(1000)
+        self._timer.timeout.connect(self._update_status)
+        self._update_status()
+        self._timer.start()
+
+    def stop(self) -> None:
+        self._timer.stop()
+
+
+    def _update_status(self) -> None:
+        try:
+            p = self._owner._tays("status", "--json")
+            st = json.loads(p.stdout)
+        except Exception:
+            self.status_label.setText(self.tr("status: (unavailable)"))
+            return
+        self.status_label.setText(self._owner._status_line(st))
+        self.session_btn.setText(self.tr("Stop") if st.get("running") else self.tr("Start"))
+
+    def _session_clicked(self) -> None:
+        try:
+            p = self._owner._tays("toggle")
+            detail = (p.stdout or p.stderr).strip().splitlines()
+            if detail:
+                self.sessionFeedback.emit(detail[-1])
+        except Exception as e:
+            QMessageBox.warning(self, self.tr("Session"),
+                                self.tr("toggle failed: {e!r}").format(e=e))
+        self._update_status()
+
+
+class AboutView(QWidget):
+    """The About content (name, version, license, links) as a standalone widget,
+    so the standalone settings window (where it is a sub-tab) and the combined
+    main window (where it is a top-level tab) show the exact same thing."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        v = QVBoxLayout(self)
+        name = QLabel(self.tr("type-as-you-speak"))
+        name.setStyleSheet("font-weight: bold; font-size: 14pt;")
+        v.addWidget(name)
+        ver = QLabel("v" + __version__)
+        ver.setObjectName("about-version")
+        v.addWidget(ver)
+        desc = QLabel(self.tr(
+            "Local, privacy-first dictation: your voice types into "
+            "whatever is focused, entirely on this machine."))
+        desc.setWordWrap(True)
+        v.addWidget(desc)
+        v.addWidget(QLabel(self.tr("License: AGPL-3.0-only")))
+        v.addStretch(1)
+
+        def _link(text: str, url: str) -> QLabel:
+            label = QLabel(f'<a href="{url}">{text}</a>')
+            label.setOpenExternalLinks(True)
+            return label
+
+        v.addWidget(_link(self.tr("GitHub repository"),
+                          "https://github.com/iller7/type-as-you-speak"))
+        v.addWidget(_link(self.tr("Issue tracker"),
+                          "https://github.com/iller7/type-as-you-speak/issues"))
+        v.addWidget(_link(self.tr("Sponsor (donate)"),
+                          "https://github.com/sponsors/iller7"))
+
+
 class SettingsWindow(QMainWindow):
-    def __init__(self) -> None:
+    def __init__(self, embedded: bool = False) -> None:
         super().__init__()
+        self._embedded = embedded
         self.setWindowTitle(self.tr("type-as-you-speak {v} — settings").format(v=__version__))
         icon = gui_system._icon()
         if icon:
@@ -46,14 +135,15 @@ class SettingsWindow(QMainWindow):
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
 
-        # ---- session panel --------------------------------------------------
-        self.status_label = QLabel()
-        self.session_btn = QPushButton()
-        self.session_btn.clicked.connect(self._session_clicked)
-        sess = QHBoxLayout()
-        sess.addWidget(self.status_label, 1)
-        sess.addWidget(self.session_btn)
-        root.addLayout(sess)
+        # ---- shared session bar (status line + Start/Stop) ------------------
+        # The one StatusPanel implementation, shared with the combined window.
+        # When this window is embedded as a tab, the parent already shows that
+        # bar above every tab, so we don't build a second one here (no duplicate
+        # status bar, no duplicate Start/Stop).
+        self._status = None if embedded else StatusPanel(self, central)
+        if self._status is not None:
+            self._status.sessionFeedback.connect(self.statusBar().showMessage)
+            root.addWidget(self._status)
 
         # ---- settings (three tabs) ------------------------------------------
         # key -> widget; populated by the builders below.
@@ -82,13 +172,16 @@ class SettingsWindow(QMainWindow):
         al.addWidget(self._decode_group())
         al.addStretch(1)
 
-        about = self._about_tab()
-
         tabs = QTabWidget()
+        self.tabs = tabs
         tabs.addTab(general, self.tr("General"))
         tabs.addTab(corrections, self.tr("Corrections"))
         tabs.addTab(advanced, self.tr("Advanced"))
-        tabs.addTab(about, self.tr("About"))
+        # About is a sub-tab only in the standalone window. In the combined
+        # window (embedded) it is promoted to a top-level tab by the parent, so
+        # it is not shown twice here.
+        if not embedded:
+            tabs.addTab(AboutView(self), self.tr("About"))
         root.addWidget(tabs, 1)
 
         # ---- actions ----------------------------------------------------------
@@ -111,12 +204,18 @@ class SettingsWindow(QMainWindow):
         root.addWidget(hint)
 
         self.reload()
-        self._update_status()
-
-        self._timer = QTimer(self)
-        self._timer.setInterval(1000)
-        self._timer.timeout.connect(self._update_status)
-        self._timer.start()
+        # Forward the shared bar's controls so the window's public interface is
+        # unchanged for callers and tests (status line, Start/Stop, timer, the
+        # status-line builder and the toggle helper all live on the panel now).
+        if self._status is not None:
+            # Expose the shared bar's controls under the window's old names so
+            # callers/tests see the same interface. _tays / _status_line are
+            # plain class methods (NOT instance attrs) so they stay patchable.
+            self.status_label = self._status.status_label
+            self.session_btn = self._status.session_btn
+            self._timer = self._status._timer
+        else:
+            self._timer = QTimer(self)
 
     # ---- context help (status bar) + tooltips --------------------------------
     def _register(self, w: QWidget, tip: str) -> None:
@@ -334,6 +433,51 @@ class SettingsWindow(QMainWindow):
             self._download.shutdown()
         super().closeEvent(event)
 
+    # ---- session control -----------------------------------------------------
+    # These are plain methods on the window (not the panel) so callers and tests
+    # can patch ``SettingsWindow._tays``; the shared StatusPanel drives itself
+    # through the window's instances of them.
+    def _tays(self, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [sys.executable, "-m", "type_as_you_speak", *args],
+            capture_output=True, text=True, timeout=30,
+            env=privacy.python_environment())
+
+    def _status_line(self, st: dict) -> str:
+        model = st.get("model", "?")
+        dev = str(st.get("device", "?"))
+        if st.get("running"):
+            gpu = st.get("gpu")
+            if gpu:
+                on = f"{gpu} ({dev.upper()})"
+            elif dev == "cpu":
+                cpu = st.get("cpu")
+                on = f"{cpu} (CPU)" if cpu else self.tr("CPU (int8)")
+            else:
+                on = dev.upper()
+            caption = (self.tr("● Listening — {m} on {d} (pid {p})")
+                       if st.get("state") == "listening"
+                       else self.tr("● Preparing — {m} on {d} (pid {p}"))
+            line = caption.format(m=model, d=on, p=st.get("pid"))
+            # The running session keeps the device it STARTED with; a config
+            # change applies to the next session. Say so, or the bar and the
+            # radio buttons look out of sync.
+            if st.get("strict_offline") is True and st.get("network_guard") is True:
+                line += " — " + self.tr("strict offline active")
+            elif st.get("strict_offline") is False:
+                line += " — " + self.tr("strict offline disabled")
+            else:
+                line += " — " + self.tr("privacy status unknown — restart dictation")
+            if load_config()["strict_offline"] != st.get("strict_offline"):
+                line += " — " + self.tr("privacy setting changed; stop and restart to apply")
+            cfg_dev = str(load_config().get("device", "auto"))
+            if cfg_dev != dev:
+                line += "  " + self.tr("(configured: {c} — applies to the next session)").format(c=cfg_dev)
+            return line
+        cpu = st.get("cpu")
+        extra = f" — {cpu}" if cpu and dev in ("cpu", "auto") else ""
+        return self.tr("● Stopped — {m} (device: {d}{x})").format(m=model, d=dev, x=extra)
+
     def _model_group(self) -> QGroupBox:
         g = QGroupBox(self.tr("Model & device"))
         f = QFormLayout(g)
@@ -473,42 +617,6 @@ class SettingsWindow(QMainWindow):
         self._register(w, gui_data.TIPS["condition_on_previous_text"])
         self._fields["condition_on_previous_text"] = w
         f.addRow(w)
-        return g
-
-    # ---- about: static info + links (no config keys, no network, no deps) ----
-    def _about_tab(self) -> QWidget:
-        g = QWidget()
-        v = QVBoxLayout(g)
-
-        name = QLabel(self.tr("type-as-you-speak"))
-        name.setStyleSheet("font-weight: bold; font-size: 14pt;")
-        v.addWidget(name)
-
-        ver = QLabel("v" + __version__)
-        ver.setObjectName("about-version")
-        v.addWidget(ver)
-
-        desc = QLabel(
-            self.tr("Local, privacy-first dictation: your voice types into "
-                    "whatever is focused, entirely on this machine.")
-        )
-        desc.setWordWrap(True)
-        v.addWidget(desc)
-
-        v.addWidget(QLabel(self.tr("License: AGPL-3.0-only")))
-        v.addStretch(1)
-
-        def _link(text: str, url: str) -> QLabel:
-            label = QLabel(f'<a href="{url}">{text}</a>')
-            label.setOpenExternalLinks(True)
-            return label
-
-        v.addWidget(_link(self.tr("GitHub repository"),
-                          "https://github.com/iller7/type-as-you-speak"))
-        v.addWidget(_link(self.tr("Issue tracker"),
-                          "https://github.com/iller7/type-as-you-speak/issues"))
-        v.addWidget(_link(self.tr("Sponsor (donate)"),
-                          "https://github.com/sponsors/iller7"))
         return g
 
     # ---- corrections: one editor per list + one optional file ----------------
@@ -762,71 +870,6 @@ class SettingsWindow(QMainWindow):
             QMessageBox.information(self, self.tr("Open"), self.tr("No such file."))
             return
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).expanduser())))
-
-    # ---- session control -----------------------------------------------------
-    def _tays(self, *args: str) -> subprocess.CompletedProcess:
-        return subprocess.run(
-            [sys.executable, "-m", "type_as_you_speak", *args],
-            capture_output=True, text=True, timeout=30,
-            env=privacy.python_environment(),
-        )
-
-    def _status_line(self, st: dict) -> str:
-        model = st.get("model", "?")
-        dev = str(st.get("device", "?"))
-        if st.get("running"):
-            gpu = st.get("gpu")
-            if gpu:
-                on = f"{gpu} ({dev.upper()})"
-            elif dev == "cpu":
-                cpu = st.get("cpu")
-                on = f"{cpu} (CPU)" if cpu else self.tr("CPU (int8)")
-            else:
-                on = dev.upper()
-            caption = (self.tr("● Listening — {m} on {d} (pid {p})")
-                       if st.get("state") == "listening"
-                       else self.tr("● Preparing — {m} on {d} (pid {p})"))
-            line = caption.format(
-                m=model, d=on, p=st.get("pid"))
-            # The running session keeps the device it STARTED with; a config
-            # change applies to the next session. Say so, or the panel and
-            # the radio buttons look out of sync.
-            if st.get("strict_offline") is True and st.get("network_guard") is True:
-                line += " — " + self.tr("strict offline active")
-            elif st.get("strict_offline") is False:
-                line += " — " + self.tr("strict offline disabled")
-            else:
-                line += " — " + self.tr("privacy status unknown — restart dictation")
-            if load_config()["strict_offline"] != st.get("strict_offline"):
-                line += " — " + self.tr("privacy setting changed; stop and restart to apply")
-            cfg_dev = str(load_config().get("device", "auto"))
-            if cfg_dev != dev:
-                line += "  " + self.tr("(configured: {c} — applies to the next session)").format(c=cfg_dev)
-            return line
-        cpu = st.get("cpu")
-        extra = f" — {cpu}" if cpu and dev in ("cpu", "auto") else ""
-        return self.tr("● Stopped — {m} (device: {d}{x})").format(m=model, d=dev, x=extra)
-
-    def _update_status(self) -> None:
-        try:
-            p = self._tays("status", "--json")
-            st = json.loads(p.stdout)
-        except Exception:
-            self.status_label.setText(self.tr("status: (unavailable)"))
-            return
-        self.status_label.setText(self._status_line(st))
-        self.session_btn.setText(self.tr("Stop") if st.get("running") else self.tr("Start"))
-
-    def _session_clicked(self) -> None:
-        try:
-            p = self._tays("toggle")
-            detail = (p.stdout or p.stderr).strip().splitlines()
-            if detail:
-                self.statusBar().showMessage(detail[-1])
-        except Exception as e:
-            QMessageBox.warning(self, self.tr("Session"),
-                                self.tr("toggle failed: {e!r}").format(e=e))
-        self._update_status()
 
 
 def main() -> int:

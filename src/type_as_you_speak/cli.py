@@ -153,48 +153,60 @@ def cmd_gui(_args) -> int:
 
 
 def cmd_monitor(_args) -> int:
-    """Open the live monitor window (transcript mirror + waveform). Passive —
-    the engine types into the focused window; this just shows what it's doing.
+    """Open the main window: a Monitor tab (waveform + transcript) and a
+    Settings tab (the full settings). Passive — the engine types into the
+    focused window; this just shows and controls it.
+
+    ``--settings`` opens on the Settings tab. If a window is already open, a
+    new invocation switches that window to the requested tab and raises it
+    instead of opening a second one (single instance, via the monitor.pid lock).
 
     Like ``gui``, it is an optional extra (PySide6). ``--detach`` (used by the
     Plasma applet) launches it in its own session and returns immediately, so
     the caller isn't held open for the lifetime of the window."""
+    tab = "settings" if getattr(_args, "settings", False) else "monitor"
     if getattr(_args, "detach", False):
         try:
             monitor_log = system._state_dir() / "monitor.log"
             system._bounded_log(monitor_log)
             out = open(monitor_log, "ab")
+            cmd = [sys.executable, "-m", "type_as_you_speak", "monitor"]
+            if tab == "settings":
+                cmd.append("--settings")
             subprocess.Popen(
-                [sys.executable, "-m", "type_as_you_speak", "monitor"],
-                stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                cmd, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                 start_new_session=True, env=system._privacy.python_environment())
             return 0
         except Exception as e:
-            print(f"type-as-you-speak: failed to launch monitor: {e!r}",
+            print(f"type-as-you-speak: failed to launch window: {e!r}",
                   file=sys.stderr)
             return 1
-    # Single-instance: one monitor window (a second could fight over the files).
-    # Checked before the monitor is imported so the refusal works even where the
-    # 'gui' extra is missing.
+    # Single instance: one window. Checked before the window is imported so the
+    # already-open path works even where the 'gui' extra is missing.
     lock = lifecycle._acquire_lock("monitor.pid", os.getpid())
     if lock is None:
+        # A window is already open — tell it to show the requested tab and come
+        # forward, rather than opening a second one.
         holder = lifecycle._read_pid_file(system._state_dir() / "monitor.pid") or "?"
-        print(f"type-as-you-speak: monitor already open (pid {holder}) "
-              f"— not opening a second window")
-        system._notify("Monitor already open",
-                       "A monitor window is already open; not opening a second one.")
+        req = f"{tab}:{os.getpid()}:{int(time.time() * 1000)}"
+        try:
+            (system._state_dir() / "window.request").write_text(req)
+        except OSError:
+            pass
+        print(f"type-as-you-speak: window already open (pid {holder}) — "
+              f"bringing it to the {tab} tab")
         return 0
     try:
         try:
             from . import monitor
         except ImportError as e:
             missing = e.name or "PySide6"
-            print(f"The monitor window needs the 'gui' extra (missing: {missing}).",
+            print(f"The window needs the 'gui' extra (missing: {missing}).",
                   file=sys.stderr)
             print("Install it with:  pip install 'type-as-you-speak[gui]'",
                   file=sys.stderr)
             return 1
-        return monitor.main()
+        return monitor.main(1 if tab == "settings" else 0)
     finally:
         lifecycle._release_lock(lock)
 
@@ -239,9 +251,11 @@ def build_parser() -> argparse.ArgumentParser:
                     help="launch the window in its own session and return immediately (used by the panel applet)")
     gp.set_defaults(func=cmd_gui)
     mo = sub.add_parser("monitor",
-                        help="open the live monitor window (transcript + waveform, optional 'gui' extra)")
+                        help="open the main window (Monitor + Settings tabs, optional 'gui' extra)")
     mo.add_argument("--detach", action="store_true",
                     help="launch in its own session and return immediately (used by the panel applet)")
+    mo.add_argument("--settings", action="store_true",
+                    help="open on the Settings tab")
     mo.set_defaults(func=cmd_monitor)
     kb = sub.add_parser("keybind", help="print the steps to bind a Dictation key for your desktop")
     kb.add_argument("--de", default=None, metavar="DE",
