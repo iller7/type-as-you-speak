@@ -363,8 +363,9 @@ PlasmoidItem {
             anchors.margins: Kirigami.Units.smallSpacing
             spacing: Kirigami.Units.smallSpacing
 
-            // 1 — the live scope: time-based x-axis (~6 s, newest at right),
-            //    two-tone teal→blue glow, symmetric around the centre line.
+            // 1 — the live scope: time-based x-axis (~6 s, newest at right), a
+            //    smooth curve that glides at ~60 fps. Peaks (top) are bright;
+            //    troughs (bottom) are a dim cool blue so the peaks pop.
             Canvas {
                 id: scope
                 Layout.fillWidth: true
@@ -425,10 +426,13 @@ PlasmoidItem {
                             }
                             ctx.lineTo(p[n - 1][0], p[n - 1][1]);
                         };
+                        // Asymmetric fill: the peaks (top) stay bright so they pop,
+                        // while the troughs (bottom) recede to a dim cool blue.
+                        // (The bright top-edge stroke below reinforces the peaks.)
                         const grad = ctx.createLinearGradient(0, 0, 0, h);
-                        grad.addColorStop(0.0, "#7ff5ea");
-                        grad.addColorStop(0.5, "#1b4b6b");
-                        grad.addColorStop(1.0, "#7ff5ea");
+                        grad.addColorStop(0.0, "#7ff5ea");   // peaks — bright teal
+                        grad.addColorStop(0.5, "#1c4e6b");   // centre
+                        grad.addColorStop(1.0, "#0f2839");   // troughs — dim cool blue
                         // Filled band: smooth top (left→right) + mirrored bottom (right→left).
                         ctx.beginPath();
                         ctx.moveTo(top[0][0], top[0][1]);
