@@ -52,6 +52,13 @@ class StatusPanel(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         self.status_label = QLabel()
         self.session_btn = QPushButton()
+        # The live dictation types synthetic keystrokes into whatever window is
+        # focused. If this Start/Stop button holds keyboard focus, every
+        # transcribed space/enter re-activates it and fires `tays toggle` in a
+        # loop (audible duck/un-duck). The panel applet already guards its buttons
+        # with NoFocus for exactly this; do the same so the monitor can't be
+        # toggled by the dictation that is itself being mirrored.
+        self.session_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.session_btn.clicked.connect(self._session_clicked)
         lay.addWidget(self.status_label, 1)
         lay.addWidget(self.session_btn)
