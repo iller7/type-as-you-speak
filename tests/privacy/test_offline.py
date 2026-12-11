@@ -279,6 +279,64 @@ def test_missing_native_library_cannot_silently_enable_network(monkeypatch):
         offline.enforce()
 
 
+def test_library_exposes_working_seccomp_signatures():
+    # _library() only opens libseccomp and sets the prototypes — it installs
+    # no filter — so it is safe to call in the test process.
+    @pytest.mark.skipif(sys.platform != "linux", reason="Linux-only library")
+    def run():
+        from type_as_you_speak import offline
+
+        lib = offline._library()
+        number = lib.seccomp_syscall_resolve_name(b"socket")
+        assert number >= 0, "a correctly-typed resolve must find the socket syscall"
+
+    run()
+
+
+def test_check_passes_zero_and_fails_nonzero():
+    from type_as_you_speak import offline
+
+    assert offline._check(0, "op") is None
+    with pytest.raises(RuntimeError, match="op failed"):
+        offline._check(-1, "op")
+
+
+def test_reject_inherited_allows_unix_but_rejects_internet_sockets():
+    import socket as _socket
+
+    from type_as_you_speak import offline
+
+    # A local IPC socketpair is fine; an Internet socket must be refused.
+    left, right = _socket.socketpair()
+    try:
+        offline._reject_inherited_network()  # unix sockets are allowed
+        with _socket.socket(_socket.AF_INET, _socket.SOCK_DGRAM) as net:
+            with pytest.raises(RuntimeError, match="inherited network socket"):
+                offline._reject_inherited_network()
+            assert net.fileno() > 0  # the offending fd stays open
+    finally:
+        left.close()
+        right.close()
+
+
+def test_enforce_is_a_noop_once_active(monkeypatch):
+    from type_as_you_speak import offline
+
+    monkeypatch.setattr(offline, "_active", True)
+    offline.enforce()  # must return immediately without touching the library
+    assert offline.active() is True
+
+
+def test_enforce_refuses_non_linux_before_touching_any_library(monkeypatch):
+    from type_as_you_speak import offline
+
+    monkeypatch.setattr(offline, "_active", False)
+    monkeypatch.setattr(offline.sys, "platform", "darwin")
+    with pytest.raises(RuntimeError, match="requires Linux"):
+        offline.enforce()
+    assert offline.active() is False
+
+
 def test_uncached_strict_model_does_not_open_the_microphone(monkeypatch, capsys):
     from type_as_you_speak import engine, offline
 
