@@ -234,6 +234,8 @@ def load_hotwords(inline, path):
 
 
 MODEL_NAME = CFG["model_name"]                  # any faster-whisper model
+QWEN_MODEL = str(CFG.get("qwen_model", "0.6b")) # Qwen3-ASR size: 0.6b | 1.7b
+ENGINE = str(CFG.get("engine", "whisper")).lower()  # whisper | qwen (ASR engine)
 LANG = CFG["language"]
 TYPE_MS = int(CFG["type_ms"])                   # ydotool ms per key
 CHUNK_S = float(CFG["chunk_s"])                 # audio chunk size (loop pacing)

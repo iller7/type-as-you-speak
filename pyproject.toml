@@ -30,6 +30,13 @@ dev = ["gTTS>=2.5.4,<3"]
 # Needed for the settings window (`tays gui`). Kept optional so the core — and
 # the CPU-only store builds — stay lean; `tays gui` degrades with a hint if absent.
 gui = ["PySide6-Essentials>=6.12,<7", "tomlkit>=0.15.3,<1"]
+# Qwen3-ASR engine (engine = "qwen"): the official qwen-asr package, in-process
+# like faster-whisper. Kept optional — it is a multi-GB dependency (torch /
+# transformers) the core and the CPU-only store builds must not pull; the
+# engine degrades with an install hint if absent (like `tays gui` without
+# the [gui] extra). Pinned to 0.0.x: 0.0.x packages may change behaviour
+# between minors, so the API is tested against this line.
+qwen = ["qwen-asr>=0.0.6,<0.1"]
 
 # Explicit source-install GPU profile; uv.lock fixes the actual versions and hashes.
 # CTranslate2's current Linux wheels require CUDA 12 and cuDNN 9. Hardware QA is separate.

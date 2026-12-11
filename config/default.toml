@@ -13,11 +13,23 @@ strict_offline = true
 #     DICTATE_DEVICE=cpu  DICTATE_MODEL=small.en  tays start
 
 # ---- model & where it runs ----------------------------------------------------
+# ASR engine:
+#   "whisper" — faster-whisper (default, no extra install)
+#   "qwen"    — Qwen3-ASR, the official qwen-asr package (needs the [qwen]
+#               extra: `pip install type-as-you-speak[qwen]`; install hint if
+#               missing — Whisper is unaffected)
+engine = "whisper"
+
 # Any faster-whisper model (run `tays models` to see sizes):
 #   tiny.en, base.en, small.en, medium.en, large-v3-turbo, large-v3, …
 # .en variants are English-only: fastest and most accurate for English speech.
 # small.en is the default (good balance); use medium.en or larger for more accuracy.
 model_name = "small.en"
+
+# Qwen3-ASR size (engine = "qwen" only): "0.6b" (default) | "1.7b".
+# 0.6b loads alongside other GPU work; 1.7b is the accuracy pick (needs the
+# GPU mostly to itself).
+qwen_model = "0.6b"
 
 # Language code for Whisper.
 language = "en"

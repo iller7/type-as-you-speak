@@ -38,7 +38,7 @@ except ImportError:      # also allow running the file directly
     import privacy as _privacy
     import offline as _offline
 
-from . import runtime, text, models, audio, typing, session
+from . import runtime, text, models, qwen_asr, audio, typing, session
 from .runtime import (
     CFG, RUNTIME, _stop, _log,
     _live_state_file, _write_live_state, _clear_live_state, _detect_gpu_name,
@@ -67,7 +67,7 @@ from .session import _on_signal, run_session
 # treat these as intentional re-exports, not unused imports.
 __all__ = [
     # owner modules
-    "runtime", "text", "models", "audio", "typing", "session",
+    "runtime", "text", "models", "qwen_asr", "audio", "typing", "session",
     # shared config / state (runtime)
     "CFG", "RUNTIME", "_stop", "_log",
     "_live_state_file", "_write_live_state", "_clear_live_state",
@@ -120,7 +120,10 @@ def main():
     if runtime.CFG.get("strict_offline", True):
         try:
             models._preload_nvidia()
-            prepared = (models.build_model(), models.get_vad())
+            if runtime.ENGINE == "qwen":
+                prepared = (qwen_asr.build_qwen_model(), models.get_vad())
+            else:
+                prepared = (models.build_model(), models.get_vad())
         except RuntimeError as error:
             runtime._log(str(error))
             return 2
