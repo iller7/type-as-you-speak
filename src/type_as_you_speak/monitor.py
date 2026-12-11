@@ -33,10 +33,11 @@ transcript stays Copyable and the waveform holds its last value.
 Requires the optional ``gui`` extra (PySide6); the core stays lean.
 """
 import json
+import os
 import time
 
-from PySide6.QtCore import QPointF, Qt, QTimer
-from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPen, QPolygonF
+from PySide6.QtCore import QUrl, Qt, QTimer
+from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import (
     QApplication, QHBoxLayout, QMainWindow, QPushButton, QPlainTextEdit,
     QTabWidget, QVBoxLayout, QWidget,
@@ -46,98 +47,35 @@ from . import __version__
 from . import cli
 from . import gui_settings
 
-# ---- waveform look & feel ----------------------------------------------------
-_WAVE_SECONDS = 6.0        # how many seconds of history are shown
-# The raw level clusters in ~0.4–0.9 for speech, which reads as a flat band.
-# Stretch it so quiet speech sits near the baseline and loud speech runs the
-# full height — clear peaks and troughs instead of a uniform strip.
-_WAVE_FLOOR = 0.30
-_WAVE_SPAN = 0.70
-_WAVE_MAX = 400            # sample cap (well above 6 s at ~30–40 Hz)
-
-# Two-tone "glow": bright teal at the loud extremes, steel blue where it is
-# quiet, symmetric around the centre line (so the amplitude reads as colour).
-_WAVE_BRIGHT = QColor("#7ff5ea")
-_WAVE_MID = QColor("#1b4b6b")
-_WAVE_EDGE = QColor("#bffbf5")
-_WAVE_FACE = QColor("#10141c")
-_WAVE_AXIS = QColor("#2a3342")
+# The live scope is one shared QML file (``waveform.qml``, next to this module)
+# that BOTH the monitor window and the panel applet load — one implementation,
+# not two. This constant is only for the ring-buffer cutoff below.
+_WAVE_SECONDS = 6.0
 
 
-def _wave_display(level: float) -> float:
-    """Map a 0–1 level to 0–1 display height with the contrast stretch."""
-    v = (level - _WAVE_FLOOR) / _WAVE_SPAN
-    return max(0.0, min(1.0, v))
+class _ScopeView(QQuickWidget):
+    """Hosts the shared ``waveform.qml`` and keeps its root item filling the
+    widget. The scope's root Item is the top-level QML object (no QML parent to
+    anchor to), so it does not size itself — we match it to the widget both when
+    the QML finishes loading and on every subsequent resize.
+    """
 
-
-class Waveform(QWidget):
-    """A scrolling oscilloscope of voice level.
-
-    Samples are stored by TIMESTAMP and plotted at ``x = right − (now − ts) ·
-    px/sec``. That is what makes it scroll smoothly: every repaint re-positions
-    the whole trace against the current time, so it glides left at a constant
-    real-time rate instead of jumping a bar per sample (the old stutter)."""
-
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self._samples: list[tuple[float, float]] = []
-        self._last_fresh = 0.0
-        self.setMinimumHeight(72)
+        # The root object only exists once the QML has loaded; fit as soon as it
+        # does (a resize can fire before the load completes, in which case the
+        # root was still None and the first fit is skipped).
+        self.statusChanged.connect(lambda *_: self._fit())
 
-    def push(self, ts: float, level: float) -> None:
-        self._samples.append((float(ts), max(0.0, min(1.0, float(level)))))
-        self._last_fresh = float(ts)
-        if len(self._samples) > _WAVE_MAX:
-            del self._samples[:len(self._samples) - _WAVE_MAX]
-        cutoff = time.time() - _WAVE_SECONDS
-        while self._samples and self._samples[0][0] < cutoff:
-            self._samples.pop(0)
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._fit()
 
-    def active(self) -> bool:
-        """True while a live session is pushing fresh samples (<1 s old)."""
-        return self._last_fresh > 0 and (time.time() - self._last_fresh) < 1.0
-
-    def paintEvent(self, _event) -> None:
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        w, h = self.width(), self.height()
-        mid = h / 2.0
-
-        p.fillRect(self.rect(), _WAVE_FACE)
-        p.setPen(QPen(_WAVE_AXIS, 1))
-        p.drawLine(0, int(round(mid)), w, int(round(mid)))   # centre line
-
-        now = time.time()
-        px_per_sec = w / _WAVE_SECONDS
-        pts = []
-        for ts, lvl in self._samples:
-            x = w - (now - ts) * px_per_sec
-            if x < -1.0:
-                continue
-            yoff = _wave_display(lvl) * (mid - 2.0)
-            pts.append((x, mid - yoff, x, mid + yoff))
-        if len(pts) >= 2:
-            poly = QPolygonF()
-            for x, yt, xb, yb in pts:
-                poly.append(QPointF(x, yt))
-            for x, yt, xb, yb in reversed(pts):
-                poly.append(QPointF(xb, yb))
-
-            grad = QLinearGradient(0.0, 0.0, 0.0, float(h))
-            grad.setColorAt(0.0, _WAVE_BRIGHT)
-            grad.setColorAt(0.5, _WAVE_MID)
-            grad.setColorAt(1.0, _WAVE_BRIGHT)
-            p.setBrush(QBrush(grad))
-            p.setPen(Qt.PenStyle.NoPen)
-            p.drawPolygon(poly)
-
-            p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(_WAVE_EDGE, 1.5))
-            top = [QPointF(x, yt) for x, yt, xb, yb in pts]
-            bot = [QPointF(x, yb) for x, yt, xb, yb in pts]
-            p.drawPolyline(QPolygonF(top))
-            p.drawPolyline(QPolygonF(bot))
-        p.end()
+    def _fit(self) -> None:
+        root = self.rootObject()
+        if root is not None:
+            root.setProperty("width", self.width())
+            root.setProperty("height", self.height())
 
 
 class MonitorWindow(QMainWindow):
@@ -154,6 +92,11 @@ class MonitorWindow(QMainWindow):
         self._req_file = state_dir / "window.request"
         self._last_req = None
         self._last_text = ""
+        # Live scope (the shared QML file): its path + the ring of samples it draws.
+        self._wave_qml_path = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "waveform.qml")
+        self._wave_samples: list[tuple[float, float]] = []
+        self._wave_fresh = 0.0
 
         # One embedded settings window, reused twice (no duplication):
         #   * it is the SETTINGS tab (General / Corrections / Advanced + Save);
@@ -213,7 +156,13 @@ class MonitorWindow(QMainWindow):
         root.setContentsMargins(10, 10, 10, 10)
         root.setSpacing(8)
 
-        self.wave = Waveform()
+        # The shared live scope (one QML file, also used by the panel applet).
+        # A QQuickWidget hosts it in this Qt-Widgets window; we feed it the same
+        # {ts, lvl} ring the engine publishes and it does the ~60 fps rendering.
+        self.wave = _ScopeView()
+        self.wave.setMinimumHeight(72)
+        self.wave.setSource(QUrl.fromLocalFile(self._wave_qml_path))
+        self.wave._fit()
         root.addWidget(self.wave, 2)
 
         self.transcript = QPlainTextEdit()
@@ -235,6 +184,22 @@ class MonitorWindow(QMainWindow):
         root.addLayout(actions)
         return w
 
+    def _push_wave(self, ts: float, level: float) -> None:
+        """Append a sample, trim the ring, and push it (with a fresh flag) into
+        the shared scope. The scope renders this ring at ~60 fps."""
+        root = self.wave.rootObject()
+        if root is None:
+            return
+        self._wave_samples.append((float(ts), max(0.0, min(1.0, float(level)))))
+        cutoff = time.time() - _WAVE_SECONDS
+        while self._wave_samples and self._wave_samples[0][0] < cutoff:
+            self._wave_samples.pop(0)
+        self._wave_fresh = float(ts)
+        animating = (time.time() - self._wave_fresh) < 1.0
+        ring = [{"ts": t, "lvl": lvl} for t, lvl in self._wave_samples]
+        root.setProperty("samples", ring)
+        root.setProperty("animating", animating)
+
     # ---- timers: read the engine's published state (no subprocess) ---------
     def _tick_wave(self) -> None:
         try:
@@ -245,8 +210,7 @@ class MonitorWindow(QMainWindow):
                 # sample <1 s old means it's running; a stale one (session over)
                 # is ignored and the scope holds its last value.
                 if time.time() - ts < 1.0:
-                    self.wave.push(ts, float(data.get("level", 0.0)))
-                    self.wave.update()
+                    self._push_wave(ts, float(data.get("level", 0.0)))
         except (OSError, ValueError, TypeError):
             pass
 

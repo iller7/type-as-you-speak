@@ -53,6 +53,11 @@ package-dir = { "" = "src" }
 [tool.setuptools.packages.find]
 where = ["src"]
 
+# The monitor window hosts the shared live-scope QML (waveform.qml); ship it as
+# package data so a wheel install can find it next to the Python modules.
+[tool.setuptools.package-data]
+type_as_you_speak = ["*.qml"]
+
 [dependency-groups]
 dev = [
   "build==1.6.1",

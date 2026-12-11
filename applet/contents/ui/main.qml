@@ -345,112 +345,33 @@ PlasmoidItem {
             }
         }
 
-        // The display runs at ~60 fps (a tiny canvas repaint), independent of how
-        // often we read the level. Each frame re-positions the whole trace against
-        // the clock and re-interpolates the newest edge — that is what makes it
-        // glide at 60 Hz instead of teleporting between reads. It only runs while
-        // fresh data is flowing, so a stopped session freezes the last trace.
-        Timer {
-            id: frameTimer
-            interval: 16
-            repeat: true
-            running: controlPopup.visible && root.animating
-            onTriggered: scope.requestPaint()
-        }
+        // The live scope (row 1) is the SHARED waveform.qml — the same file the
+        // monitor window loads, so the popup and the window can't drift. It owns
+        // its own ~60 fps render loop; this side only feeds it the {ts, lvl} ring
+        // and a fresh flag (bound in the Loader's onLoaded below).
 
         ColumnLayout {
             anchors.fill: parent
             anchors.margins: Kirigami.Units.smallSpacing
             spacing: Kirigami.Units.smallSpacing
 
-            // 1 — the live scope: time-based x-axis (~6 s, newest at right), a
-            //    smooth curve that glides at ~60 fps. Peaks (top) are bright;
-            //    troughs (bottom) are a dim cool blue so the peaks pop.
-            Canvas {
-                id: scope
+            // 1 — the live scope: the SHARED waveform.qml, the very same file the
+            //    monitor window loads, so the popup and the window render one
+            //    identical scope (they cannot drift). A time-based ~6 s trace,
+            //    smooth curve gliding at ~60 fps, bright peaks / dim troughs, no
+            //    bright outline. It owns its own render loop; we size it to this
+            //    row and feed it the {ts, lvl} data ring (bound in onLoaded).
+            Loader {
+                id: scopeLoader
                 Layout.fillWidth: true
-                Layout.preferredHeight: Kirigami.Units.gridUnit * 3
-                onPaint: {
-                    const ctx = scope.getContext("2d");
-                    ctx.reset();
-                    const w = scope.width, h = scope.height, mid = h / 2;
-                    ctx.fillStyle = "#10141c";
-                    ctx.fillRect(0, 0, w, h);
-                    ctx.strokeStyle = "#2a3342";
-                    ctx.lineWidth = 1;
-                    ctx.beginPath(); ctx.moveTo(0, mid); ctx.lineTo(w, mid); ctx.stroke();
-                    const S = root.samples;
-                    if (S && S.length >= 2) {
-                        const now = Date.now() / 1000;
-                        const pxPerSec = w / 6.0;
-                        const floor = 0.30, span = 0.70;
-                        const disp = (l) => Math.max(0, Math.min(1, (l - floor) / span));
-                        const H = mid - 2;
-                        // points, left→right: [x, topY, botY]
-                        const pts = [];
-                        for (let i = 0; i < S.length; i++) {
-                            const x = w - (now - S[i].ts) * pxPerSec;
-                            if (x < -2) continue;
-                            const cx = x < 0 ? 0 : x;
-                            const yoff = disp(S[i].lvl) * H;
-                            pts.push([cx, mid - yoff, mid + yoff]);
-                        }
-                        // Interpolate the newest edge out to "now": a linear
-                        // extrapolation of the last two samples, clamped. This is
-                        // the trick that lets a low read rate still read as 60 fps —
-                        // the right edge glides to the present instead of stepping
-                        // sample-to-sample.
-                        if (pts.length >= 2) {
-                            const a = S[S.length - 2], b = S[S.length - 1];
-                            const dt = Math.max(0.001, b.ts - a.ts);
-                            let cur = b.lvl + (b.lvl - a.lvl) * ((now - b.ts) / dt);
-                            cur = Math.max(0, Math.min(1, cur));
-                            const cy = disp(cur) * H;
-                            pts.push([w, mid - cy, mid + cy]);
-                        }
-                        if (pts.length < 2) return;
-                        const n = pts.length;
-                        const top = [], bot = [];
-                        for (let i = 0; i < n; i++) {
-                            top.push([pts[i][0], pts[i][1]]);
-                            bot.push([pts[i][0], pts[i][2]]);
-                        }
-                        // Smooth a polyline through its midpoints (quadratic Bézier
-                        // with each real sample as a control point) — a continuous
-                        // waveform, not a faceted line.
-                        const smooth = (p) => {
-                            for (let i = 1; i < n - 1; i++) {
-                                const mx = (p[i][0] + p[i + 1][0]) / 2;
-                                const my = (p[i][1] + p[i + 1][1]) / 2;
-                                ctx.quadraticCurveTo(p[i][0], p[i][1], mx, my);
-                            }
-                            ctx.lineTo(p[n - 1][0], p[n - 1][1]);
-                        };
-                        // Asymmetric fill: the peaks (top) stay bright so they pop,
-                        // while the troughs (bottom) recede to a dim cool blue.
-                        // (The bright top-edge stroke below reinforces the peaks.)
-                        const grad = ctx.createLinearGradient(0, 0, 0, h);
-                        grad.addColorStop(0.0, "#7ff5ea");   // peaks — bright teal
-                        grad.addColorStop(0.5, "#1c4e6b");   // centre
-                        grad.addColorStop(1.0, "#0f2839");   // troughs — dim cool blue
-                        // Filled band: smooth top (left→right) + mirrored bottom (right→left).
-                        ctx.beginPath();
-                        ctx.moveTo(top[0][0], top[0][1]);
-                        smooth(top);
-                        ctx.lineTo(bot[n - 1][0], bot[n - 1][1]);
-                        for (let i = n - 2; i > 0; i--) {
-                            const mx = (bot[i][0] + bot[i - 1][0]) / 2;
-                            const my = (bot[i][1] + bot[i - 1][1]) / 2;
-                            ctx.quadraticCurveTo(bot[i][0], bot[i][1], mx, my);
-                        }
-                        ctx.lineTo(bot[0][0], bot[0][1]);
-                        ctx.closePath();
-                        ctx.fillStyle = grad; ctx.fill();
-                        // Bright smooth top edge.
-                        ctx.beginPath();
-                        ctx.moveTo(top[0][0], top[0][1]);
-                        smooth(top);
-                        ctx.strokeStyle = "#bffbf5"; ctx.lineWidth = 1.5; ctx.stroke();
+                Layout.preferredHeight: Kirigami.Units.gridUnit * 3   // 54
+                source: Qt.resolvedUrl("waveform.qml")
+                onLoaded: {
+                    if (item) {
+                        item.width     = Qt.binding(() => scopeLoader.width)
+                        item.height    = Qt.binding(() => scopeLoader.height)
+                        item.samples   = Qt.binding(() => root.samples)
+                        item.animating = Qt.binding(() => root.animating)
                     }
                 }
             }
