@@ -61,17 +61,23 @@ where = ["src"]
 type_as_you_speak = ["*.qml", "icons/*.svg"]
 
 [dependency-groups]
+# Dev tooling is declared as floors (>=) so developers and CI can use current
+# tool versions rather than an arbitrary pinned one. `uv.lock` still records the
+# exact resolved versions for reproducibility until a deliberate re-lock.
+# `setuptools` is the one exception: it is the build backend and must stay
+# aligned with the [tool.uv] build-constraint (==84.2.1) so wheel builds are
+# reproducible — an exact pin with a reason, not an arbitrary one.
 dev = [
-  "build==1.6.1",
-  "pip-audit==2.10.1",
-  "pytest==9.2.0",
-  "pytest-cov==7.1.0",
-  "pyyaml==6.0.4",
-  "ruff==0.17.6",
+  "build>=1.6.1",
+  "pip-audit>=2.10.1",
+  "pytest>=9.2.0",
+  "pytest-cov>=7.1.0",
+  "pyyaml>=6.0.4",
+  "ruff>=0.17.6",
   "setuptools==84.2.1",
-  "twine==7.0.0",
+  "twine>=7.0.0",
   "wheel>=0.45.1",
-  "zizmor==1.33.1",
+  "zizmor>=1.33.1",
 ]
 
 [tool.uv]
