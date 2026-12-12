@@ -25,7 +25,7 @@ The files under [`.github/workflows/`](https://github.com/iller7/type-as-you-spe
 | `release-please.yml` | Master pushes; manual dispatch | Update the release PR or create its tag/draft after the authorised release merge |
 | `publish.yml` | `v*` tag pushes; manual dispatch on that same tag | Verify source identity, run full checks/packages, assemble assets, attest, publish, verify public downloads |
 | `pages.yml` | Relevant master paths; manual dispatch on master; successful same-repository publish completion | Build fresh trusted master and deploy GitHub Pages |
-| `labels.yml` | `pull_request_target` opened, synchronised, reopened or edited; manual dispatch with a PR number | Label metadata from branch type and changed paths; never check out or execute PR code |
+| `labels.yml` | `pull_request_target` opened, synchronised, reopened or edited; manual dispatch with a PR number | Label metadata from branch type and changed paths, and the Conventional Commit title; never check out or execute PR code |
 
 Reusable workflows have no independent push or schedule trigger. Manual CI selects full validation. Manual publication is a separate operation: selecting master while entering a release tag fails the publisher's source/provenance checks. See [Releases](releases.md).
 

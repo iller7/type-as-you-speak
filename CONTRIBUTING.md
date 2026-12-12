@@ -19,11 +19,11 @@ Choose the focused test for your change. Run `make check` for code changes, `mak
 
 GitHub Issues owns priorities, decisions, acceptance criteria and live status. Use `Refs #123` for partial work and `Closes #123` only when the acceptance criteria are complete. Record verification evidence and remaining gaps in the linked issue. Do not add agent plans, transcripts or workflow state to the repository.
 
-Name branches `<type>/<short-kebab-name>`, using `feat/`, `fix/`, `ci/`, `docs/`, `refactor/`, `test/`, `chore/`, `build/` or `security/`. Branch prefixes drive PR labels ([#87](https://github.com/iller7/type-as-you-speak/issues/87)). Use a Conventional Commit PR title: the squash title determines release-note grouping. Follow the PR template for purpose, validation, compatibility/rollback and privacy.
+Name branches `<type>/<short-kebab-name>`, using `feat/`, `fix/`, `ci/`, `docs/`, `refactor/`, `test/`, `chore/`, `build/` or `security/`. Branch prefixes drive PR labels ([#87](https://github.com/iller7/type-as-you-speak/issues/87)). Use a Conventional Commit PR title, enforced by the `title` check: the squash title determines release-note grouping. Individual commit subjects follow the same format; only the squash title survives merge. Follow the PR template for purpose, validation, compatibility/rollback and privacy.
 
 Add regression tests for behaviour changes. Keep tests deterministic and safe: use synthetic arrays or licensed public recordings with provenance, stub microphone/input boundaries and never commit private dictation, hotwords, credentials or models. GUI changes must preserve the [accessibility requirements](docs/accessibility.md). [Architecture](docs/architecture.md) identifies the responsible modules and the chosen Python/PySide6 stack.
 
-Create one PR for related work. Required `passed` and CodeQL checks gate merging; inspect Checks and Code scanning for failures or missing analysis. See [CI](docs/ci.md) for event selection and why some jobs skip. Do not self-approve or bypass protection. The maintainer authorises merges; use squash merge after checks pass. Auto-merge is disabled. Confirm the merged state before starting the next task.
+Create one PR for related work. Required `passed`, `title` and CodeQL checks gate merging; inspect Checks and Code scanning for failures or missing analysis. See [CI](docs/ci.md) for event selection and why some jobs skip. Do not self-approve or bypass protection. The maintainer authorises merges; use squash merge after checks pass. Auto-merge is disabled. Confirm the merged state before starting the next task.
 
 ## Documentation and formatting
 
