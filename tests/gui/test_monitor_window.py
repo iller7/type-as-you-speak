@@ -1,0 +1,425 @@
+"""The main window (``tays monitor``, ``monitor.py``) — previously 0% covered.
+
+This pins the *contracts* the window is built on, especially the two that bit us
+in the wild:
+
+  * the live scope is fed by REASSIGNING the shared ``waveform.qml``'s
+    ``samples`` property (``setProperty``), never by mutating it in place — the
+    applet's blank-popup bug was exactly a mutation-only feed; and
+  * the shared Start/Stop button is ``NoFocus`` so the dictation it is mirroring
+    can't re-trigger it (the start/stop loop).
+
+Everything is driven offscreen against a real ``MonitorWindow`` with the
+``gui`` extra, using the same offscreen harness the other GUI tests use.
+"""
+
+import json
+import time
+
+import pytest
+
+
+# ---- fixtures ----------------------------------------------------------------
+
+
+@pytest.fixture
+def gui_env(monkeypatch, tmp_path):
+    """An offscreen QApplication plus the system/subprocess patches needed to
+    construct a real settings/monitor window in a test (no GPU probes, no real
+    ``tays`` subprocess). Yields the shared QApplication instance."""
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.delenv("DICTATE_STRICT_OFFLINE", raising=False)
+
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui
+
+    app = QApplication.instance() or QApplication([])
+    # Avoid real GPU probing and real subprocess status calls at construction.
+    monkeypatch.setattr(gui.gui_system, "_nvidia_gpu", lambda: None)
+    monkeypatch.setattr(gui.gui_system, "_amd_gpu", lambda: None)
+    monkeypatch.setattr(gui.gui_system, "_gpu_count", lambda: 0)
+    monkeypatch.setattr(gui.gui_system, "_model_available", lambda name: False)
+    monkeypatch.setattr(
+        gui.SettingsWindow,
+        "_tays",
+        lambda *args: __import__("subprocess").CompletedProcess(
+            [], 0, json.dumps({"running": False})
+        ),
+    )
+    yield app
+    assert app is not None
+
+
+@pytest.fixture
+def make_monitor(gui_env, tmp_path):
+    """Build a real ``MonitorWindow`` with its state files pointed at a temp dir.
+    The polling timers are stopped immediately so they don't race the direct
+    method calls below; tests that need them running start them explicitly."""
+    from type_as_you_speak import monitor as m
+
+    made = []
+
+    def factory(initial_tab: int = 0):
+        win = m.MonitorWindow(initial_tab)
+        win._level_file = tmp_path / "level.json"
+        win._transcript_file = tmp_path / "transcript.json"
+        win._req_file = tmp_path / "window.request"
+        for t in (win._t_wave, win._t_text, win._t_req):
+            t.stop()
+        win._status.stop()
+        made.append(win)
+        return win
+
+    yield factory
+    for w in made:
+        try:
+            w.close()
+        except Exception:  # noqa: BLE001 - teardown must not mask the test result
+            pass
+
+
+# ---- helpers -----------------------------------------------------------------
+
+
+class _FakeScopeRoot:
+    """Records what the host writes into the shared scope, the way the QML
+    root object does for ``setProperty``."""
+
+    def __init__(self) -> None:
+        self.props: dict = {}
+        self.set_calls: list = []
+
+    def setProperty(self, name, value) -> None:
+        self.set_calls.append(name)
+        self.props[name] = value
+
+
+class _FakeWave:
+    """A stand-in for ``_ScopeView`` whose ``rootObject()`` records writes, so
+    the feed contract is tested without depending on QML load timing."""
+
+    def __init__(self) -> None:
+        self.root = _FakeScopeRoot()
+
+    def rootObject(self):
+        return self.root
+
+
+# ---- the live-scope feed (the contract that produced the blank popup) -------
+
+
+def test_push_wave_reassigns_the_scope_samples(make_monitor, monkeypatch):
+    mon = make_monitor()
+    fake = _FakeWave()
+    monkeypatch.setattr(mon, "wave", fake)
+    mon._wave_samples = []
+
+    now = time.time()
+    mon._push_wave(now, 0.5)
+
+    # The host must REASSIGN samples (via setProperty) so the shared scope
+    # re-notifies and repaints — a mutation-only feed would not call setProperty.
+    assert "samples" in fake.root.set_calls, (
+        "the scope must be fed by reassigning `samples`, not mutating it in place"
+    )
+    assert fake.root.props["samples"] == [{"ts": now, "lvl": 0.5}]
+    assert fake.root.props["animating"] is True
+
+
+def test_push_wave_clamps_the_level_to_unit_range(make_monitor, monkeypatch):
+    mon = make_monitor()
+    fake = _FakeWave()
+    monkeypatch.setattr(mon, "wave", fake)
+    now = time.time()
+
+    mon._push_wave(now, 5.0)
+    assert fake.root.props["samples"][-1]["lvl"] == 1.0, "level > 1.0 must clamp to 1.0"
+    mon._push_wave(now, -3.0)
+    assert fake.root.props["samples"][-1]["lvl"] == 0.0, "level < 0.0 must clamp to 0.0"
+
+
+def test_push_wave_drops_samples_older_than_the_window(make_monitor, monkeypatch):
+    mon = make_monitor()
+    fake = _FakeWave()
+    monkeypatch.setattr(mon, "wave", fake)
+    mon._wave_samples = []
+
+    now = time.time()
+    mon._push_wave(now - 10.0, 0.9)  # beyond the 6 s trace -> trimmed away
+    mon._push_wave(now, 0.4)
+
+    assert fake.root.props["samples"] == [{"ts": now, "lvl": 0.4}], (
+        "samples older than the 6 s window must be trimmed from the ring"
+    )
+
+
+def test_push_wave_marks_stale_data_as_not_animating(make_monitor, monkeypatch):
+    mon = make_monitor()
+    fake = _FakeWave()
+    monkeypatch.setattr(mon, "wave", fake)
+    mon._wave_samples = []
+
+    # A sample more than 1 s old means the session is over: hold the trace, don't
+    # keep animating. (In practice _tick_wave gates this, but the contract stands.)
+    mon._push_wave(time.time() - 5.0, 0.5)
+    assert fake.root.props["animating"] is False
+
+
+def test_push_wave_is_safe_before_the_scope_has_loaded(make_monitor, monkeypatch):
+    mon = make_monitor()
+
+    class _NoRoot:
+        def rootObject(self):
+            return None
+
+    monkeypatch.setattr(mon, "wave", _NoRoot())
+    mon._wave_samples = []
+    mon._push_wave(time.time(), 0.5)  # must not raise, must not touch the ring
+    assert mon._wave_samples == []
+
+
+# ---- the freshness gate on the live level ------------------------------------
+
+
+def test_tick_wave_pushes_a_fresh_level(make_monitor, monkeypatch):
+    mon = make_monitor()
+    fake = _FakeWave()
+    monkeypatch.setattr(mon, "wave", fake)
+    mon._level_file.write_text(json.dumps({"ts": time.time(), "level": 0.7}))
+
+    mon._tick_wave()
+    assert fake.root.props["samples"][-1]["lvl"] == 0.7
+
+
+def test_tick_wave_ignores_a_stale_level(make_monitor, monkeypatch):
+    mon = make_monitor()
+    fake = _FakeWave()
+    monkeypatch.setattr(mon, "wave", fake)
+    mon._wave_samples = []
+    mon._level_file.write_text(
+        json.dumps({"ts": time.time() - 5.0, "level": 0.7})
+    )  # session over
+
+    mon._tick_wave()
+    assert mon._wave_samples == [], "a stale sample must not be pushed"
+    assert fake.root.props == {}, "the scope must hold its last value, not reset"
+
+
+def test_tick_wave_survives_a_missing_or_broken_level_file(make_monitor, monkeypatch):
+    mon = make_monitor()
+    fake = _FakeWave()
+    monkeypatch.setattr(mon, "wave", fake)
+    mon._level_file.unlink(missing_ok=True)
+
+    mon._tick_wave()  # absent -> no crash
+    mon._level_file.write_text("{ not json")
+    mon._tick_wave()  # malformed -> no crash
+    assert fake.root.props == {}
+
+
+# ---- the transcript pane -----------------------------------------------------
+
+
+def test_tick_text_shows_the_committed_text(make_monitor):
+    mon = make_monitor()
+    mon._transcript_file.write_text(json.dumps({"text": "hello world"}))
+
+    mon._tick_text()
+    assert mon.transcript.toPlainText() == "hello world"
+
+
+def test_tick_text_only_updates_when_it_changes(make_monitor, monkeypatch):
+    mon = make_monitor()
+    mon._transcript_file.write_text(json.dumps({"text": "one"}))
+    calls: list = []
+    monkeypatch.setattr(mon.transcript, "setPlainText", lambda t: calls.append(t))
+
+    mon._tick_text()
+    mon._tick_text()  # unchanged -> no second update
+    assert calls == ["one"]
+
+
+def test_tick_text_survives_a_missing_or_broken_file(make_monitor):
+    mon = make_monitor()
+    mon._transcript_file.unlink(missing_ok=True)
+
+    mon._tick_text()  # absent -> no crash
+    mon._transcript_file.write_text("oops")
+    mon._tick_text()  # malformed -> no crash
+
+
+# ---- a second launch asking for a tab ---------------------------------------
+
+
+def test_poll_request_switches_to_the_requested_tab_and_consumes(make_monitor):
+    mon = make_monitor()
+    mon._req_file.write_text("settings")
+
+    mon._poll_request()
+    assert mon.tabs.currentIndex() == 1
+    assert not mon._req_file.exists(), "the request must be consumed once applied"
+
+
+def test_poll_request_targets_the_about_tab(make_monitor):
+    mon = make_monitor()
+    mon._req_file.write_text("about:123")
+
+    mon._poll_request()
+    assert mon.tabs.currentIndex() == 2
+
+
+def test_poll_request_defaults_unknown_tabs_to_monitor(make_monitor):
+    mon = make_monitor()
+    mon._req_file.write_text("nonsense")
+
+    mon._poll_request()
+    assert mon.tabs.currentIndex() == 0
+
+
+def test_poll_request_ignores_an_empty_file_but_consumes_it(make_monitor):
+    mon = make_monitor()
+    start_tab = mon.tabs.currentIndex()
+    mon._req_file.write_text("")
+
+    mon._poll_request()
+    assert mon.tabs.currentIndex() == start_tab
+    assert not mon._req_file.exists()
+
+
+# ---- actions -----------------------------------------------------------------
+
+
+def test_copy_puts_the_transcript_on_the_clipboard(make_monitor):
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    mon.transcript.setPlainText("hello")
+    mon._copy()
+    assert QApplication.clipboard().text() == "hello"
+
+
+def test_copy_reports_when_there_is_nothing(make_monitor, monkeypatch):
+    mon = make_monitor()
+    mon.transcript.setPlainText("")
+    msgs: list = []
+    monkeypatch.setattr(mon.statusBar(), "showMessage", lambda *a: msgs.append(a))
+
+    mon._copy()
+    assert any("copy" in str(a).lower() for a in msgs)
+
+
+def test_pin_toggles_stays_on_top(make_monitor):
+    from PySide6.QtCore import Qt
+
+    mon = make_monitor()
+    on_top = Qt.WindowType.WindowStaysOnTopHint
+
+    mon._pin_toggled(True)
+    assert mon.windowFlags() & on_top
+    mon._pin_toggled(False)
+    assert not (mon.windowFlags() & on_top)
+
+
+# ---- close cleans up every timer and owned resource -------------------------
+
+
+def test_close_stops_the_polling_timers_and_shared_bar(make_monitor):
+    mon = make_monitor()
+    # The fixture stopped the timers; restart them to prove close() stops them.
+    mon._t_wave.start()
+    mon._t_text.start()
+    mon._t_req.start()
+    mon._status._timer.start()
+    mon._settings._timer.start()
+    assert mon._t_wave.isActive() and mon._status._timer.isActive()
+
+    mon.close()
+    assert not mon._t_wave.isActive()
+    assert not mon._t_text.isActive()
+    assert not mon._t_req.isActive()
+    assert not mon._status._timer.isActive()
+    assert not mon._settings._timer.isActive()
+
+
+def test_close_shuts_down_an_in_flight_download(make_monitor):
+    mon = make_monitor()
+    shut: list = []
+
+    class _Download:
+        def shutdown(self) -> None:
+            shut.append(1)
+
+    mon._settings._download = _Download()
+    mon.close()
+    assert shut == [1], "the monitor owns the embedded settings' download lifetime"
+
+
+# ---- window structure: the "one implementation, no duplication" contract ----
+
+
+def test_window_has_the_three_documented_tabs(make_monitor):
+    mon = make_monitor()
+    assert mon.tabs.count() == 3
+    assert [mon.tabs.tabText(i) for i in range(3)] == ["Monitor", "Settings", "About"]
+
+
+def test_settings_tab_is_the_shared_settings_window(make_monitor):
+    mon = make_monitor()
+    assert mon.tabs.widget(1) is mon._settings, (
+        "the Settings tab must be the SAME embedded SettingsWindow that drives "
+        "the shared bar — one implementation, not a copy"
+    )
+
+
+def test_about_tab_is_the_shared_about_view(make_monitor):
+    from type_as_you_speak import gui_settings
+
+    mon = make_monitor()
+    assert isinstance(mon.tabs.widget(2), gui_settings.AboutView)
+
+
+def test_monitor_scope_is_the_shared_waveform_qml(make_monitor):
+    from pathlib import Path
+
+    mon = make_monitor()
+    assert Path(mon._wave_qml_path).name == "waveform.qml"
+    assert Path(mon._wave_qml_path).is_file(), (
+        "the monitor must ship and load the shared waveform.qml"
+    )
+
+
+def test_start_stop_button_cannot_take_focus(make_monitor):
+    from PySide6.QtCore import Qt
+
+    mon = make_monitor()
+    assert mon._status.session_btn.focusPolicy() == Qt.FocusPolicy.NoFocus, (
+        "a focusable Start/Stop would be re-triggered by the dictation it mirrors "
+        "(the start/stop loop)"
+    )
+
+
+def test_window_opens_on_the_requested_tab(make_monitor):
+    assert make_monitor(initial_tab=1).tabs.currentIndex() == 1
+
+
+# ---- entry point -------------------------------------------------------------
+
+
+def test_main_builds_and_runs_the_window(gui_env, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import monitor as m
+
+    monkeypatch.setattr(QApplication, "exec", lambda self: 0)
+    assert m.main(1) == 0
+
+
+def test_sys_argv_returns_the_process_args():
+    import sys
+
+    from type_as_you_speak import monitor as m
+
+    assert m.sys_argv() == sys.argv

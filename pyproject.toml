@@ -53,11 +53,17 @@ package-dir = { "" = "src" }
 [tool.setuptools.packages.find]
 where = ["src"]
 
+# The monitor window hosts the shared live-scope QML (waveform.qml); ship it as
+# package data so a wheel install can find it next to the Python modules.
+[tool.setuptools.package-data]
+type_as_you_speak = ["*.qml"]
+
 [dependency-groups]
 dev = [
   "build==1.6.1",
   "pip-audit==2.10.1",
   "pytest==9.2.0",
+  "pytest-cov==7.1.0",
   "pyyaml==6.0.4",
   "ruff==0.17.6",
   "setuptools==84.2.1",
@@ -75,6 +81,31 @@ testpaths = ["tests"]
 pythonpath = ["src"]
 addopts = "-ra -m 'not recognition'"
 markers = ["recognition: real pinned-model CPU/GPU inference; explicit model preparation required"]
+
+# Coverage gate. Run it with:
+#   uv run --locked pytest --cov=type_as_you_speak --cov-report=term
+# It is NOT baked into `addopts` on purpose, so a focused run (e.g. a single
+# test file) stays fast and isn't held to the whole-project floor.
+#
+# `fail_under` is a no-regress ratchet: it is the floor, not a target. Raise it
+# whenever the total climbs (as tests are added) and never lower it just to make
+# a run pass. It sits below the current total on purpose so legitimate
+# environment variance (skipped native-tool / recognition tests) can't flip the
+# gate. History: 65 (initial, ~67%) -> 70 (monitor 0->95%, 72%) -> 76
+# (status/setup/keybind 19-37->92-100%, 78.9%) -> 80
+# (system 49->90%, typing 78->100%, gui_system 29->88%, 85.7%) -> 85
+# (offline 66->96%, text 83->99%, 87.1%).
+[tool.coverage.run]
+branch = true
+omit = ["tests/*", "scripts/*"]
+
+[tool.coverage.report]
+fail_under = 85
+exclude_lines = [
+  "pragma: no cover",
+  "if TYPE_CHECKING:",
+  "if __name__ == .__main__.:",
+]
 
 [tool.ruff]
 target-version = "py311"

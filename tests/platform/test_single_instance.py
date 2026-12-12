@@ -107,6 +107,84 @@ def test_cmd_gui_holds_the_lock_for_gui_mains_lifetime(tmp_path, monkeypatch):
     cli._release_lock(after)
 
 
+def _install_fake_monitor(monkeypatch, calls: list) -> None:
+    """Stand in for the real PySide6 window module so cmd_monitor runs in
+    tests (same both-sites patching as the gui fake)."""
+
+    def fake_main(initial_tab: int = 0):
+        calls.append(("monitor.main", initial_tab))
+        return 0
+
+    fake = SimpleNamespace(main=fake_main)
+    monkeypatch.setitem(sys.modules, "type_as_you_speak.monitor", fake)
+    monkeypatch.setattr(type_as_you_speak, "monitor", fake, raising=False)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
+def test_cmd_monitor_already_open_switches_tab_not_second_window(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    holder = cli._acquire_lock("monitor.pid", 999)
+    try:
+        calls = []
+        _install_fake_monitor(monkeypatch, calls)
+        assert cli.cmd_monitor(SimpleNamespace()) == 0
+    finally:
+        cli._release_lock(holder)
+    assert calls == [], "an already-open window must not spawn a second one"
+    assert "window already open" in capsys.readouterr().out
+    assert (tmp_path / "window.request").read_text().strip().startswith("monitor:")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
+def test_cmd_monitor_already_open_with_settings_targets_settings_tab(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    holder = cli._acquire_lock("monitor.pid", 999)
+    try:
+        calls = []
+        _install_fake_monitor(monkeypatch, calls)
+        assert cli.cmd_monitor(SimpleNamespace(settings=True)) == 0
+    finally:
+        cli._release_lock(holder)
+    assert calls == []
+    assert (tmp_path / "window.request").read_text().strip().startswith("settings:")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
+def test_cmd_monitor_opens_on_requested_tab(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    for settings, want_tab in ((False, 0), (True, 1)):
+        calls = []
+        _install_fake_monitor(monkeypatch, calls)
+        assert cli.cmd_monitor(SimpleNamespace(settings=settings)) == 0
+        assert calls == [("monitor.main", want_tab)], calls
+
+
+@pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
+def test_cmd_monitor_holds_the_lock_for_monitor_mains_lifetime(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    observed = {}
+
+    def fake_main(initial_tab: int = 0):
+        # while the monitor is open, a second launch must be denied
+        observed["second_acquire"] = cli._acquire_lock("monitor.pid", 4242)
+        return 0
+
+    fake = SimpleNamespace(main=fake_main)
+    monkeypatch.setitem(sys.modules, "type_as_you_speak.monitor", fake)
+    monkeypatch.setattr(type_as_you_speak, "monitor", fake, raising=False)
+
+    assert cli.cmd_monitor(SimpleNamespace()) == 0
+    assert observed["second_acquire"] is None, "a second monitor slipped through"
+    # once the monitor has closed, the lock is free for the next launch
+    after = cli._acquire_lock("monitor.pid", 4242)
+    assert after is not None
+    cli._release_lock(after)
+
+
 _WORKER = """
 import os
 from pathlib import Path
@@ -365,3 +443,80 @@ def test_forced_stop_waits_for_guard_release_before_cleanup(
         assert cli.cmd_stop(SimpleNamespace()) == 0
         assert cli.system._read_pid() is None
         assert restored == [True]
+
+
+# ---- --detach: the applet's launch contract -----------------------------------
+
+
+def _detach_env(monkeypatch, tmp_path):
+    """Everything around the Popen call, stubbed; returns a launcher log."""
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(cli.system, "_bounded_log", lambda path: None)
+    monkeypatch.setattr(
+        cli.system, "_privacy", SimpleNamespace(python_environment=lambda: {})
+    )
+    launched = []
+
+    def _popen(cmd, **kw):
+        launched.append((cmd, kw))
+        return SimpleNamespace()
+
+    monkeypatch.setattr(cli.subprocess, "Popen", _popen)
+    return launched
+
+
+def test_cmd_gui_detach_launches_a_detached_window_and_returns(tmp_path, monkeypatch):
+    launched = _detach_env(monkeypatch, tmp_path)
+    assert cli.cmd_gui(SimpleNamespace(detach=True)) == 0
+    cmd, kw = launched[0]
+    assert cmd == [sys.executable, "-m", "type_as_you_speak", "gui"]
+    assert kw.get("start_new_session") is True, (
+        "the window must outlive the caller (the applet)"
+    )
+    assert (tmp_path / "gui.log").is_file(), "window output goes to the log"
+
+
+@pytest.mark.parametrize("settings,tab", [(False, "monitor"), (True, "settings")])
+def test_cmd_monitor_detach_forwards_the_requested_tab(
+    tmp_path, monkeypatch, settings, tab
+):
+    launched = _detach_env(monkeypatch, tmp_path)
+    args = SimpleNamespace(detach=True, settings=settings)
+    assert cli.cmd_monitor(args) == 0
+    cmd, kw = launched[0]
+    assert cmd[0:3] == [sys.executable, "-m", "type_as_you_speak"]
+    if tab == "settings":
+        assert cmd[-2:] == ["monitor", "--settings"]
+    else:
+        assert cmd[-1:] == ["monitor"]
+    assert kw.get("start_new_session") is True
+
+
+def test_detach_failure_reports_and_returns_one(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(cli.system, "_bounded_log", lambda path: None)
+    monkeypatch.setattr(
+        cli.system, "_privacy", SimpleNamespace(python_environment=lambda: {})
+    )
+
+    def _popen(*a, **kw):
+        raise OSError("fork failed")
+
+    monkeypatch.setattr(cli.subprocess, "Popen", _popen)
+    assert cli.cmd_gui(SimpleNamespace(detach=True)) == 1
+    assert "failed to launch GUI" in capsys.readouterr().err
+
+
+def test_cmd_gui_reports_the_missing_gui_extra(tmp_path, monkeypatch, capsys):
+    # `from . import gui` reuses an already-imported module via the package
+    # attribute WITHOUT touching sys.modules — so both the attribute and the
+    # sys.modules entry must be cleared (the None entry is the documented way
+    # to make a real import attempt raise ImportError).
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    monkeypatch.delattr(type_as_you_speak, "gui", raising=False)
+    monkeypatch.setitem(sys.modules, "type_as_you_speak.gui", None)
+    rc = cli.cmd_gui(SimpleNamespace())
+    err = capsys.readouterr().err
+    assert rc == 1
+    assert "'gui' extra" in err
+    assert "config" in err  # points at the config file as the alternative

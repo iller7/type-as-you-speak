@@ -16,7 +16,7 @@ lint:
 	uv run --locked zizmor --offline .github/workflows
 
 test:
-	uv run --locked pytest
+	uv run --locked pytest --cov=type_as_you_speak --cov-report=term
 
 build:
 	uv run --locked python -m build --no-isolation

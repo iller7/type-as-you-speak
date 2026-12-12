@@ -61,13 +61,13 @@ Details:
 
 ## Panel applet (KDE Plasma)
 
-For an always-present mic icon in your panel — no window, no extra process (it runs inside `plasmashell`, and drives `tays status --json` / `tays toggle` as short-lived commands):
+For an always-present mic icon in your panel. The applet is a pure control — it runs inside `plasmashell` (no extra process) and drives `tays status --json` / `tays toggle` / `tays monitor` as short-lived commands:
 
 - **Grey mic icon** while stopped, **red** while the session is live.
-- **Left-click** — a live **level meter** that shows voice activity (amplitude only — never audio content), the status (model + where it's running — GPU name, or the CPU name on CPU), the **transcript** of exactly what it committed (live while it runs, editable once it stops), a compact Start/Stop with a Settings gear beside it, and the app version in the corner; if an action fails, the popup says why instead of doing nothing.
-- **Right-click** — Start/Stop (flips with the live state), Settings.
+- **Left-click** — a compact control: the status (model + where it runs — GPU name, or the CPU name on CPU), Start/Stop, a **Monitor** button, and a Settings gear (the app version is in the corner); if an action fails, the popup says why instead of doing nothing.
+- **Right-click** — Start/Stop (flips with the live state), Monitor, Settings.
 
-**Transcript panel** — while a session runs the applet shows the words as they commit (the same text it types into the focused field), so you can always see what it heard; once the session ends the box is editable and **Copy** grabs it (explicit — nothing is copied automatically). It's for dictating when there's no field handy (watch the panel, then copy), or reviewing what you dictated into a field. The transcript lives in memory and a `0600` state file that is cleared when the session ends — nothing is kept on disk and nothing leaves the machine.
+**Monitor window** — the live capture surface is a separate, passive window: `tays monitor`, or the applet's **Monitor** button. It mirrors the session — a scrolling waveform of your voice activity (amplitude only, never audio content) plus the transcript of exactly what the engine committed — by reading the state files the engine already writes, so it never grabs keyboard focus (the engine types into whatever window you have focused, e.g. your editor). **Copy** grabs the transcript when you're done (explicit — nothing is copied automatically), and Start/Stop and Pin-on-top live on the window itself. It's for dictating while you watch what it heard, or reviewing what you dictated into a field. The transcript is kept in a `0600` state file and stays visible and copyable after the session ends — nothing leaves the machine.
 
 Install it (needs the app installed as above — the applet finds `tays` in your usual locations; the mic icons go into your icon theme, where Plasma looks for applet icons):
 

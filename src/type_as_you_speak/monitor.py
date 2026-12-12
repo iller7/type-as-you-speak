@@ -1,0 +1,291 @@
+# SPDX-FileCopyrightText: 2026 Faizal Sahebdin
+# SPDX-License-Identifier: AGPL-3.0-only
+"""The main window (``tays monitor``): a shared bar above three tabs.
+
+Layout (one window, no duplication):
+
+  ┌─────────────────────────────────────────────────────────────┐
+  │ [shared bar]  ● Listening — small.en on RTX 5090   [Start]   │  <- the
+  ├─────────────────────────────────────────────────────────────┤   settings'
+  │  Monitor    Settings    About                                 │   status line
+  │  ┌─────────────────────────────────────────────────────────┐ │   + Start/Stop,
+  │  │ (tab content)                                            │ │   shared by
+  │  │  Monitor  : waveform + transcript + Copy + Pin           │ │   every tab —
+  │  │  Settings : General / Corrections / Advanced + Save      │ │   any future
+  │  │  About    : version, license, links                      │ │   tab inherits
+  │  └─────────────────────────────────────────────────────────┘ │
+  └─────────────────────────────────────────────────────────────┘
+
+The shared bar and the Settings tab are the SAME ``gui_settings.SettingsWindow``
+(one embedded instance drives both), and the About tab is the same
+``AboutView`` the standalone ``tays gui`` window uses — so there is one
+implementation of the status line, the Start/Stop, and the About content, not
+a copy per tab.
+
+Passive — it is NOT the typing target. The engine types into whatever window is
+focused; this window only MIRRORS the session by reading the files the engine
+already writes:
+  * ``transcript.json`` — the committed text (drives the transcript pane)
+  * ``level.json``      — the live voice level, ~30×/sec (drives the waveform)
+``transcript.json`` and ``level.json`` persist after stop, so the last
+transcript stays Copyable and the waveform holds its last value.
+
+Requires the optional ``gui`` extra (PySide6); the core stays lean.
+"""
+import json
+import os
+import time
+
+from PySide6.QtCore import QUrl, Qt, QTimer
+from PySide6.QtQuickWidgets import QQuickWidget
+from PySide6.QtWidgets import (
+    QApplication, QHBoxLayout, QMainWindow, QPushButton, QPlainTextEdit,
+    QTabWidget, QVBoxLayout, QWidget,
+)
+
+from . import __version__
+from . import cli
+from . import gui_settings
+
+# The live scope is one shared QML file (``waveform.qml``, next to this module)
+# that BOTH the monitor window and the panel applet load — one implementation,
+# not two. This constant is only for the ring-buffer cutoff below.
+_WAVE_SECONDS = 6.0
+
+
+class _ScopeView(QQuickWidget):
+    """Hosts the shared ``waveform.qml`` and keeps its root item filling the
+    widget. The scope's root Item is the top-level QML object (no QML parent to
+    anchor to), so it does not size itself — we match it to the widget both when
+    the QML finishes loading and on every subsequent resize.
+    """
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        # The root object only exists once the QML has loaded; fit as soon as it
+        # does (a resize can fire before the load completes, in which case the
+        # root was still None and the first fit is skipped).
+        self.statusChanged.connect(lambda *_: self._fit())
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._fit()
+
+    def _fit(self) -> None:
+        root = self.rootObject()
+        if root is not None:
+            root.setProperty("width", self.width())
+            root.setProperty("height", self.height())
+
+
+class MonitorWindow(QMainWindow):
+    def __init__(self, initial_tab: int = 0) -> None:
+        super().__init__()
+        self.setWindowTitle(f"type-as-you-speak {__version__}")
+        icon = self._icon()
+        if icon:
+            self.setWindowIcon(icon)
+
+        state_dir = cli._state_dir()
+        self._level_file = state_dir / "level.json"
+        self._transcript_file = state_dir / "transcript.json"
+        self._req_file = state_dir / "window.request"
+        self._last_req = None
+        self._last_text = ""
+        # Live scope (the shared QML file): its path + the ring of samples it draws.
+        self._wave_qml_path = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "waveform.qml")
+        self._wave_samples: list[tuple[float, float]] = []
+        self._wave_fresh = 0.0
+
+        # One embedded settings window, reused twice (no duplication):
+        #   * it is the SETTINGS tab (General / Corrections / Advanced + Save);
+        #   * it DRIVES the shared bar (its _tays/_status_line are what the
+        #     Start/Stop and the live status line call).
+        self._settings = gui_settings.SettingsWindow(embedded=True)
+        self._settings.setWindowFlags(Qt.WindowType.Widget)
+
+        # Shared bar (status line + Start/Stop) above every tab — the same
+        # implementation the standalone settings window uses.
+        self._status = gui_settings.StatusPanel(self._settings, self)
+
+        central = QWidget()
+        self.setCentralWidget(central)
+        root = QVBoxLayout(central)
+        root.addWidget(self._status)
+        self._status.sessionFeedback.connect(self.statusBar().showMessage)
+
+        self.tabs = QTabWidget()
+        root.addWidget(self.tabs, 1)
+        self.tabs.addTab(self._build_monitor_tab(), self.tr("Monitor"))   # 0
+        self.tabs.addTab(self._settings, self.tr("Settings"))            # 1
+        self.tabs.addTab(gui_settings.AboutView(self), self.tr("About"))  # 2
+        self.tabs.setCurrentIndex(initial_tab)
+
+        self.resize(620, 480)
+
+        # Fast: live voice level -> the scope (33 Hz). Only fresh samples are
+        # pushed, so a stopped session freezes the last trace, not resets it.
+        self._t_wave = QTimer(self)
+        self._t_wave.setInterval(33)
+        self._t_wave.timeout.connect(self._tick_wave)
+        self._t_wave.start()
+        # Medium: committed text -> the transcript pane (updated on change).
+        self._t_text = QTimer(self)
+        self._t_text.setInterval(400)
+        self._t_text.timeout.connect(self._tick_text)
+        self._t_text.start()
+        # Slow: a "switch tab" request from a second launch (e.g. the applet).
+        self._t_req = QTimer(self)
+        self._t_req.setInterval(1000)
+        self._t_req.timeout.connect(self._poll_request)
+        self._t_req.start()
+
+        self._tick_text()
+
+    def _icon(self):
+        try:
+            from . import gui_system
+            return gui_system._icon()
+        except Exception:
+            return None
+
+    def _build_monitor_tab(self) -> QWidget:
+        w = QWidget()
+        root = QVBoxLayout(w)
+        root.setContentsMargins(10, 10, 10, 10)
+        root.setSpacing(8)
+
+        # The shared live scope (one QML file, also used by the panel applet).
+        # A QQuickWidget hosts it in this Qt-Widgets window; we feed it the same
+        # {ts, lvl} ring the engine publishes and it does the ~60 fps rendering.
+        self.wave = _ScopeView()
+        self.wave.setMinimumHeight(72)
+        self.wave.setSource(QUrl.fromLocalFile(self._wave_qml_path))
+        self.wave._fit()
+        root.addWidget(self.wave, 2)
+
+        self.transcript = QPlainTextEdit()
+        self.transcript.setReadOnly(True)
+        self.transcript.setPlaceholderText(
+            "Start a session — the words you dictate appear here as they commit.")
+        root.addWidget(self.transcript, 3)
+
+        # No Start/Stop here: the shared bar above the tabs owns it.
+        actions = QHBoxLayout()
+        actions.addStretch(1)
+        self.copy_btn = QPushButton(self.tr("Copy"))
+        self.copy_btn.clicked.connect(self._copy)
+        self.pin_btn = QPushButton(self.tr("Pin on top"))
+        self.pin_btn.setCheckable(True)
+        self.pin_btn.toggled.connect(self._pin_toggled)
+        actions.addWidget(self.copy_btn)
+        actions.addWidget(self.pin_btn)
+        root.addLayout(actions)
+        return w
+
+    def _push_wave(self, ts: float, level: float) -> None:
+        """Append a sample, trim the ring, and push it (with a fresh flag) into
+        the shared scope. The scope renders this ring at ~60 fps."""
+        root = self.wave.rootObject()
+        if root is None:
+            return
+        self._wave_samples.append((float(ts), max(0.0, min(1.0, float(level)))))
+        cutoff = time.time() - _WAVE_SECONDS
+        while self._wave_samples and self._wave_samples[0][0] < cutoff:
+            self._wave_samples.pop(0)
+        self._wave_fresh = float(ts)
+        animating = (time.time() - self._wave_fresh) < 1.0
+        ring = [{"ts": t, "lvl": lvl} for t, lvl in self._wave_samples]
+        root.setProperty("samples", ring)
+        root.setProperty("animating", animating)
+
+    # ---- timers: read the engine's published state (no subprocess) ---------
+    def _tick_wave(self) -> None:
+        try:
+            if self._level_file.is_file():
+                data = json.loads(self._level_file.read_text())
+                ts = float(data.get("ts", 0))
+                # Freshness gate: a live session writes this ~30x/sec, so a
+                # sample <1 s old means it's running; a stale one (session over)
+                # is ignored and the scope holds its last value.
+                if time.time() - ts < 1.0:
+                    self._push_wave(ts, float(data.get("level", 0.0)))
+        except (OSError, ValueError, TypeError):
+            pass
+
+    def _tick_text(self) -> None:
+        try:
+            if self._transcript_file.is_file():
+                text = str(json.loads(self._transcript_file.read_text()).get("text", ""))
+                if text != self._last_text:
+                    self._last_text = text
+                    self.transcript.setPlainText(text)
+                    sb = self.transcript.verticalScrollBar()
+                    sb.setValue(sb.maximum())               # keep newest in view
+        except (OSError, ValueError, TypeError):
+            pass
+
+    def _poll_request(self) -> None:
+        """A second launch (e.g. the applet) writes the tab it wants; apply it
+        and bring this window forward, then consume it."""
+        try:
+            if self._req_file.is_file():
+                content = self._req_file.read_text().strip()
+                if content and content != self._last_req:
+                    self._last_req = content
+                    tab = content.split(":", 1)[0]
+                    index = {"monitor": 0, "settings": 1, "about": 2}.get(tab, 0)
+                    self.tabs.setCurrentIndex(index)
+                    self.raise_()
+                    self.activateWindow()
+                try:
+                    self._req_file.unlink()
+                except OSError:
+                    pass
+        except OSError:
+            pass
+
+    # ---- actions -------------------------------------------------------------
+    def _copy(self) -> None:
+        text = self.transcript.toPlainText()
+        if text:
+            QApplication.clipboard().setText(text)
+            self.statusBar().showMessage(self.tr("Copied to clipboard"), 2000)
+        else:
+            self.statusBar().showMessage(self.tr("Nothing to copy yet"), 2000)
+
+    def _pin_toggled(self, on: bool) -> None:
+        flags = self.windowFlags()
+        if on:
+            flags |= Qt.WindowType.WindowStaysOnTopHint
+        else:
+            flags &= ~Qt.WindowType.WindowStaysOnTopHint
+        self.setWindowFlags(flags)
+        self.show()
+
+    def closeEvent(self, event) -> None:
+        for t in (self._t_wave, self._t_text, self._t_req):
+            t.stop()
+        self._status.stop()                      # shared bar's status timer
+        # Clean up the embedded settings window (any in-flight download) — we
+        # own its lifetime here.
+        try:
+            self._settings._timer.stop()
+            if self._settings._download is not None:
+                self._settings._download.shutdown()
+        except Exception:
+            pass
+        super().closeEvent(event)
+
+
+def main(initial_tab: int = 0) -> int:
+    app = QApplication.instance() or QApplication(sys_argv())
+    win = MonitorWindow(initial_tab)
+    win.show()
+    return app.exec()
+
+
+def sys_argv() -> list[str]:
+    import sys
+    return sys.argv

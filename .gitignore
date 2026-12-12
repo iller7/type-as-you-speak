@@ -30,6 +30,7 @@ config/config.toml
 .pytest_cache/
 .ruff_cache/
 .coverage
+coverage.json
 htmlcov/
 .flatpak-builder/
 _build/

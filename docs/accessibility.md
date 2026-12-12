@@ -31,7 +31,7 @@ The user interface and state reporting of this app target **WCAG 2.2 Level AA** 
 ## Known limitations
 
 - **The target application is out of scope.** Dictation types into whatever window you have focused; whether *that* app announces the incoming text, or is otherwise accessible, is that app's responsibility, not this one's.
-- **No in-app live transcript.** What was heard is not displayed inside this app; progress and state are conveyed by the desktop notifications and the activity log. A visual live transcript is a possible future feature, not a current gap in an existing one.
+- **The transcript is visual-only.** The monitor window (and the applet's **Monitor** button) shows what was heard as a visual transcript plus a waveform, but that transcript is not announced to a screen reader. A user who cannot watch the window still gets the state — start, stop, and errors — through the desktop notifications and the activity log, not a read-aloud transcript.
 
 ## Documentation website
 

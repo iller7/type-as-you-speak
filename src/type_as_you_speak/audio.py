@@ -77,6 +77,13 @@ class AudioReader:
         self._buf = bytearray()
         self._lock = threading.Lock()
         self._closed = False
+        # Real-time level for the applet visualizer (amplitude only — never
+        # audio content). We accumulate audio and publish a level every ~30 ms
+        # from the drainer thread, DECOUPLED from the 300 ms transcription
+        # chunks: a live waveform needs a ~30 Hz level stream, not one scalar
+        # per chunk. Touches only this thread's own state (no lock needed).
+        self._lvl_acc = bytearray()
+        self._lvl_pub_bytes = max(64, int(runtime.SR * 0.030 * 4))
         self._src = os.environ.get("DICTATE_WAV", "")
         input_dev = os.environ.get("DICTATE_INPUT", "default")
         if self._src:
@@ -118,11 +125,36 @@ class AudioReader:
                 self._buf.extend(data)
                 if len(self._buf) > cap:
                     del self._buf[: len(self._buf) - cap]
+            # Publish a real-time level (every ~30 ms of audio) so the applet
+            # visualizer tracks speech live. Amplitude only; the atomic write
+            # is thread-safe and the cost is negligible vs. the os.read() above.
+            self._publish_level(data)
         if self._proc is not None:
             rc = self._proc.poll()
             if rc is not None:
                 self._drain_exit += f" ffmpeg_exit={rc}"
         self._eof = True
+
+    def _publish_level(self, data: bytes) -> None:
+        """Accumulate audio and publish a 0–1 level every ~30 ms of it.
+
+        Drives the applet's live visualizer. Amplitude only (``_rms_to_level``
+        derives a single number from RMS) — never audio content, matching the
+        existing level.json privacy contract. Runs on the drainer thread, only
+        while a session's AudioReader is alive. Errors are swallowed: the meter
+        is cosmetic and must never disturb transcription.
+        """
+        try:
+            self._lvl_acc.extend(data)
+            while len(self._lvl_acc) >= self._lvl_pub_bytes:
+                window = bytes(self._lvl_acc[: self._lvl_pub_bytes])
+                del self._lvl_acc[: self._lvl_pub_bytes]
+                if len(window) % 4:
+                    break  # never feed a partial float32 frame to the meter
+                samples = self._np.frombuffer(window, dtype=self._np.float32)
+                runtime._write_level(_rms_to_level(samples))
+        except (OSError, ValueError):
+            pass
 
     def read_chunk(self, timeout_s=1.0):
         """Return up to CHUNK_BYTES of float32 audio, or None at end."""

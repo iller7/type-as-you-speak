@@ -6,7 +6,14 @@ for Hebrew)."""
 
 import re
 
-from type_as_you_speak.gui_data import LANGUAGES, _lang_code, _lang_display
+from type_as_you_speak.gui_data import (
+    LANGUAGES,
+    _lang_code,
+    _lang_display,
+    _model_name_at,
+    _model_size,
+    _rank_of,
+)
 
 
 def test_the_order_is_auto_english_then_alphabetical():
@@ -35,6 +42,12 @@ def test_display_and_parse_round_trip_every_entry():
         assert _lang_code(_lang_display(code)) == code, code
 
 
+def test_lang_display_and_parse_of_unknown_codes():
+    assert _lang_display("zz") is None
+    assert _lang_code("blah (fr)") == "fr"  # regex fallback for a renamed entry
+    assert _lang_code("") == "auto"  # empty falls back to auto
+
+
 def test_the_model_language_codes_are_present():
     codes = {code for code, _native, _flag in LANGUAGES}
     # Spot-check across the alphabet, the non-ISO Hebrew code, and the
@@ -58,3 +71,26 @@ def test_the_model_language_codes_are_present():
         "su",
     ):
         assert expected in codes, f"missing language code: {expected}"
+
+
+# ---- the model slider helpers --------------------------------------------------
+
+
+def test_rank_of_accepts_both_language_variants_and_rejects_unknowns():
+    assert _rank_of("tiny.en") == 0
+    assert _rank_of("tiny") == 0  # the multilingual twin
+    assert _rank_of("  small.en ") == 2  # whitespace-tolerant
+    assert _rank_of("no-such-model") is None
+
+
+def test_model_name_at_flips_to_the_twin_for_non_english():
+    assert _model_name_at(0, "auto") == "tiny.en"
+    assert _model_name_at(0, "en") == "tiny.en"
+    assert _model_name_at(0, "de") == "tiny"  # multilingual twin
+    assert _model_name_at(4, "de") == "large-v3-turbo"  # no .en twin
+
+
+def test_model_size_finds_direct_and_twin_names():
+    assert _model_size("tiny.en") != ""  # direct table hit
+    assert _model_size("tiny").startswith("≈")  # the twin gets the sibling size
+    assert _model_size("no-such-model") == ""

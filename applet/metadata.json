@@ -8,12 +8,12 @@
             }
         ],
         "Category": "System Information",
-        "Description": "type-as-you-speak — speak, and it types into your window. The icon is grey while stopped and red while the dictation session is live. Left-click for status and start/stop; right-click for the full menu.",
+        "Description": "type-as-you-speak — speak, and it types into your window. The icon is grey while stopped and red while the dictation session is live. Left-click for a live voice-level meter plus start/stop, Monitor, and Settings; right-click for the menu.",
         "Icon": "type-as-you-speak",
         "Id": "org.iller7.tays",
         "License": "AGPL-3.0-only",
         "Name": "type-as-you-speak",
-        "Version": "0.5.2",
+        "Version": "0.5.17",
         "Website": "https://github.com/iller7/type-as-you-speak"
     },
     "X-Plasma-API-Minimum-Version": "6.0"

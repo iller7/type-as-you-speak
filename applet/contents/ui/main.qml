@@ -1,33 +1,32 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // type-as-you-speak — Plasma 6 panel applet.
 //
-// The icon is always present: grey while the dictation session is stopped,
-// red while it is live. Both icons are installed into the icon theme
-// (hicolor) — that is where Plasma looks for applet icons.
+// The applet is the small CONTROL on the panel — not the capture surface:
+//   • Icon: grey while a session is stopped, red while it is live (both icons
+//     are installed into the hicolor icon theme, where Plasma looks for them).
+//   • LEFT-CLICK: a compact, live control — a real-time voice-level scope
+//     (the thing that makes it feel alive) over a one-line status and the
+//     Start/Stop, Monitor, and Settings buttons.
+//   • RIGHT-CLICK: Start/Stop + Monitor + Settings (kept deliberately short).
 //
-// Left-click: a live level meter (voice activity), the status (model + where
-// it is running), a transcript of exactly what the engine committed (live
-// while it runs, editable + a Copy button once it stops), a compact Start/Stop
-// + a Settings gear, the app version, and — when an action fails — the reason.
-// Right-click: Start/Stop + Settings.
+// The live capture surface (transcript + waveform) is a SEPARATE passive window
+// (tays monitor), not this popup. The engine types into whatever window is
+// focused (your editor); the monitor mirrors it by reading the files the engine
+// already writes, so it never needs — and never grabs — keyboard focus. The
+// "Monitor" button opens/raises that window.
 //
-// State is polled from `tays status --json` every two seconds, so the icon
-// mirrors a session started from anywhere (CLI, GUI, or here).
+// This applet is a pure status + control: it polls `tays status --json` every
+// two seconds (the engine will not re-run a source it has seen), and drives
+// Start/Stop/Settings/Monitor as one-shot subprocess commands. It does not poll
+// the live level — the monitor owns the waveform.
 //
-// Commands run through Plasma's "executable" data source, which runs each
-// source through a shell (KProcess::setShellCommand). The engine does not
-// re-run a source string it has already connected, so every run gets a
-// UNIQUE source: a trailing shell comment (` #123`) is ignored by the shell
-// but makes the source unique — `tays toggle #42` still runs `tays toggle`.
-//
-// Settings open via `tays gui --detach`: the CLI launches the window in its
-// own session and returns at once, so this applet is never held "busy" for
-// the lifetime of the window. A 20-second watchdog clears `busy` anyway —
-// the buttons must never die.
+// Command resolution: the applet is installed under $HOME/.local/share/plasma/
+// plasmoids/, so $HOME is derivable from this file's own URL (QML cannot read
+// environment variables directly). File paths in commands use `$HOME`, which
+// the shell expands regardless.
 
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Controls
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.components as PlasmaComponents3
@@ -40,21 +39,34 @@ PlasmoidItem {
     // ----- state -------------------------------------------------------------
     property bool running: false
     property string phase: "stopped"
-    property bool busy: false            // a start/stop/settings command is in flight
+    property bool busy: false            // a start/stop/settings/monitor command in flight
     property bool statusOk: false        // the last status poll produced JSON
-    property string detail: ""          // e.g. "medium.en on NVIDIA GeForce RTX 5090 (CUDA)"
+    property string detail: ""          // e.g. "small.en on NVIDIA GeForce RTX 5090 (CUDA)"
     property string lastError: ""       // shown in the popup when an action fails
     property int nonce: 0
-    property real meterLevel: 0.0       // smoothed 0–1 input level (VU meter)
     property string version: ""         // from `tays status --json`
-    property bool popupOpen: false      // drives the level poll (zero idle CPU)
-    property string transcriptText: ""  // committed text, mirrored from transcript.json
-    property bool justCopied: false     // transient "Copied" confirmation
+
+    // Live voice-level meter in the popup: the {ts, lvl} trace the scope draws,
+    // plus a unique nonce per level read (the data source caches by source).
+    property int levelNonce: 0
+    property var samples: []
+    property bool animating: false   // true while fresh level data is flowing
+    readonly property string popupStatus: {
+        if (root.running) {
+            return (root.phase === "listening"
+                    ? i18n("● Listening — %1", root.detail)
+                    : i18n("● Preparing — %1", root.detail));
+        }
+        return (root.statusOk
+                ? i18n("● Stopped — %1", root.detail)
+                : i18n("● Stopped"));
+    }
 
     // ----- command resolution ------------------------------------------------
     // The applet is installed under $HOME/.local/share/plasma/plasmoids/, so
-    // $HOME is derivable from this file's own URL (QML itself cannot read
-    // environment variables).
+    // $HOME is derivable from this file's own URL. Used only as the first
+    // candidate; the fallback candidates use `$HOME`, which the shell expands
+    // regardless.
     function homePath() {
         const parts = Qt.resolvedUrl.toString().replace("file://", "").split("/");
         const i = parts.indexOf(".local");
@@ -108,20 +120,12 @@ PlasmoidItem {
                 return;
             }
 
-            if (String(source).indexOf("level.json") !== -1) {
-                root.handleLevel(json);
-                return;
-            }
-
-            if (String(source).indexOf("transcript.json") !== -1) {
-                root.handleTranscript(json);
-                return;
-            }
-
-            // One-shot actions (toggle / gui).
+            // One-shot actions (toggle / monitor / gui).
+            const src = String(source);
             const exit = data["exit code"] === undefined ? -1 : parseInt(data["exit code"], 10);
-            const what = String(source).indexOf(" toggle") !== -1
-                ? i18n("Start/Stop") : i18n("Settings");
+            const what = src.indexOf(" toggle") !== -1 ? i18n("Start/Stop")
+                         : src.indexOf("--settings") !== -1 ? i18n("Settings")
+                         : i18n("Monitor");
             if (exit === 0) {
                 root.lastError = "";
                 console.log("type-as-you-speak applet: " + what + " ok");
@@ -141,7 +145,8 @@ PlasmoidItem {
         }
     }
 
-    // Every run gets a unique source string (see the header comment).
+    // Every run gets a unique source string (a repeated source would be a no-op
+    // — the engine caches by source).
     function runOnce(cmd) {
         root.nonce = (root.nonce + 1) % 1000000;
         const src = cmd + " #" + root.nonce;
@@ -149,8 +154,9 @@ PlasmoidItem {
         exec.connectSource(src);
     }
 
-    // Poll the session state (each poll is a fresh run — the engine will not
-    // re-run a source it has seen before).
+    // Poll the session state every two seconds so the icon mirrors a session
+    // started from anywhere (CLI, GUI, or here). Each poll is a fresh run —
+    // the engine will not re-run a source it has seen before.
     Timer {
         id: pollTimer
         interval: 2000
@@ -159,24 +165,6 @@ PlasmoidItem {
         onTriggered: {
             if (!root.busy) {
                 runOnce(root.baseCommand() + " status --json");
-            }
-        }
-    }
-
-    // Level meter: poll the amplitude file at ~10 Hz while the popup is open,
-    // and only while a session is running — so a closed/idle applet polls
-    // nothing (`cat` of a small JSON file is ~1 ms). Amplitude only, never
-    // audio content.
-    Timer {
-        id: meterTimer
-        interval: 100
-        running: root.popupOpen && root.running
-        repeat: true
-        onTriggered: {
-            const home = root.homePath();
-            if (home.length > 0) {
-                runOnce("cat " + home + "/.local/state/type-as-you-speak/level.json");
-                runOnce("cat " + home + "/.local/state/type-as-you-speak/transcript.json");
             }
         }
     }
@@ -208,15 +196,6 @@ PlasmoidItem {
                 : "stopped";
             root.detail = root.describe(st);
             if (was !== root.running) {
-                if (root.running && !was) {
-                    // New session: drop any previous transcript so the box
-                    // doesn't linger, and re-sync it to the empty value.
-                    root.transcriptText = "";
-                    if (transcriptArea) {
-                        transcriptArea.text = "";
-                        Qt.reactivateBindings(transcriptArea);
-                    }
-                }
                 console.log("type-as-you-speak applet: " +
                             (root.running ? "RUNNING" : "stopped") + " — " + root.detail);
             }
@@ -230,51 +209,6 @@ PlasmoidItem {
         }
     }
 
-    // Level sample from `cat level.json`: a 0–1 amplitude + timestamp. A
-    // missing file, empty output, or a sample older than 0.7 s decays to zero.
-    function handleLevel(json) {
-        let lvl = null;
-        if (json.length > 0) {
-            try {
-                const o = JSON.parse(json);
-                if (o && typeof o.level === "number"
-                        && (Date.now() / 1000.0 - o.ts) <= 0.7) {
-                    lvl = o.level;
-                }
-            } catch (e) { /* not JSON (e.g. "No such file") — treat as absent */ }
-        }
-        if (lvl === null) {
-            // Slow decay toward zero (classic VU ballistics).
-            root.meterLevel = root.meterLevel * 0.8;
-            if (root.meterLevel < 0.01) root.meterLevel = 0.0;
-        } else {
-            // Fast attack: jump to the new level, but never drop below the
-            // previous reading's decayed value.
-            root.meterLevel = Math.max(lvl, root.meterLevel * 0.8);
-        }
-    }
-
-    // Transcript sample from `cat transcript.json`: the full committed text +
-    // timestamp. A missing file, non-JSON output, or empty text leaves the
-    // last known transcript untouched — we keep it in memory so it stays
-    // editable + copyable after the session ends (the file itself is cleared
-    // on teardown, so the applet must hold it).
-    function handleTranscript(json) {
-        if (json.length === 0) return;
-        try {
-            const o = JSON.parse(json);
-            if (o && typeof o.text === "string" && o.text.length > 0) {
-                root.transcriptText = o.text;
-            }
-        } catch (e) { /* not JSON (e.g. "No such file") — keep last known */ }
-    }
-
-    // Show the transcript box while a session runs (live) or once there is
-    // text to review/copy; otherwise keep the compact no-transcript layout.
-    function transcriptVisible() {
-        return root.transcriptText.length > 0 || root.running;
-    }
-
     function describe(st) {
         const model = st["model"] || "?";
         const dev = String(st["device"] || "?");
@@ -282,7 +216,7 @@ PlasmoidItem {
         if (dev === "cuda" || dev === "rocm") {
             where = (st["gpu"] ? st["gpu"] + " " : "") + "(" + dev.toUpperCase() + ")";
         } else if (dev === "cpu") {
-            where = st["cpu"] ? st["cpu"] + " (CPU)" : i18n("CPU");
+            where = (st["cpu"] ? st["cpu"] + " (CPU)" : i18n("CPU"));
         } else {
             where = dev + (st["cpu"] ? " — " + st["cpu"] : "");
         }
@@ -299,10 +233,17 @@ PlasmoidItem {
         runOnce(root.baseCommand() + " toggle");
     }
 
-    function runGui() {
+    function runMonitor() {
         if (root.busy) return;
         root.busy = true;
-        runOnce(root.baseCommand() + " gui --detach");
+        runOnce(root.baseCommand() + " monitor --detach");
+    }
+
+    function runSettings() {
+        // The same window as Monitor, opened on the Settings tab.
+        if (root.busy) return;
+        root.busy = true;
+        runOnce(root.baseCommand() + " monitor --settings --detach");
     }
 
     // ----- look ------------------------------------------------------------------
@@ -331,9 +272,14 @@ PlasmoidItem {
             onTriggered: root.toggle()
         },
         PlasmaCore.Action {
+            text: i18n("Monitor")
+            icon.name: "system-monitor"
+            onTriggered: root.runMonitor()
+        },
+        PlasmaCore.Action {
             text: i18n("Settings…")
             icon.name: "configure"
-            onTriggered: root.runGui()
+            onTriggered: root.runSettings()
         }
     ]
 
@@ -342,162 +288,133 @@ PlasmoidItem {
         Plasmoid.removeInternalAction("configure");
     }
 
-    // ----- left-click popup (compact) -------------------------------------------
+    // ----- left-click: live meter + compact controls ----------------------------
+    // A narrow column instead of a wide bare row: a LIVE voice-level scope on
+    // top (the thing that makes it feel alive), a one-line status, and the three
+    // controls. The scope draws the same waveform the Monitor window shows, just
+    // small and in the panel. It samples the engine's level.json (~30x/s) at
+    // 10 Hz while — and only while — the popup is visible, so a closed popup does
+    // zero work. The data source runs through a shell (KProcess::setShellCommand),
+    // so $HOME expands and the trailing #nonce is a comment that keeps each read
+    // a fresh source (a repeated source is a no-op).
     fullRepresentation: Item {
-        implicitWidth: Kirigami.Units.gridUnit * 24
-        implicitHeight: Kirigami.Units.gridUnit
-            * (root.transcriptVisible() ? (root.running ? 16 : 19) : 9)
-        onVisibleChanged: {
-            root.popupOpen = visible;
-            if (visible && transcriptArea) {
-                // Re-open: re-sync the box to the current transcript (a prior
-                // edit may have broken its binding).
-                transcriptArea.text = root.transcriptText;
-                Qt.reactivateBindings(transcriptArea);
-            }
-            if (!visible) {
-                root.meterLevel = 0.0;   // don't carry a stale reading into the next open
+        id: controlPopup
+        implicitWidth: Kirigami.Units.gridUnit * 14   // 252 — narrower than the old 324 row
+        implicitHeight: Kirigami.Units.gridUnit * 9   // 162
+
+        // Live level meter. Reads the amplitude-only level.json the engine already
+        // writes (no new command, no new process model). Lives inside the popup so
+        // it exists only while the popup is open.
+        Plasma5Support.DataSource {
+            id: levelExec
+            engine: "executable"
+            connectedSources: []
+            onNewData: function(source, data) {
+                const out = String(data["stdout"] || "").trim();
+                if (out.length === 0) { root.animating = false; return; }
+                let d = null;
+                try { d = JSON.parse(out); } catch (e) { return; }
+                if (!d || typeof d["level"] !== "number" || typeof d["ts"] !== "number")
+                    return;
+                const now = Date.now() / 1000;
+                if (now - d["ts"] > 1.0) { root.animating = false; return; }  // stale → freeze
+                // Key each sample by the engine's own write time (a steady ~30 Hz
+                // cadence) so the points are evenly spaced; the 60 fps frame timer
+                // (not this read) is what glides the trace left.
+                root.samples.push({ ts: d["ts"], lvl: d["level"] });
+                while (root.samples.length > 0 && root.samples[0].ts < now - 6.5)
+                    root.samples.shift();
+                // Reassign (not just mutate) so the shared scope's `samples`
+                // property re-notifies. That fires onSamplesChanged -> requestPaint
+                // and re-evaluates the frame timer's `running:` binding. A bare
+                // .push()/.shift() leaves the scope's samples object unchanged, so
+                // its timer never starts and the popup scope stays blank — the
+                // monitor window renders because it reassigns `samples` every push.
+                root.samples = root.samples.slice();
+                root.animating = true;
             }
         }
+
+        // Read the level at a modest rate (20 Hz) while the popup is open. This is
+        // just the DATA cadence — the display below runs at ~60 fps regardless, so
+        // a low read rate still looks smooth (decoupling them is the whole point).
+        // Reading also lets us notice the session ended (stale file) and freeze.
+        Timer {
+            id: levelTimer
+            interval: 50
+            repeat: true
+            running: controlPopup.visible
+            onTriggered: {
+                root.levelNonce = (root.levelNonce + 1) % 1000000;
+                const src = 'cat "$HOME/.local/state/type-as-you-speak/level.json" #lvl' + root.levelNonce;
+                levelExec.disconnectSource(src);
+                levelExec.connectSource(src);
+            }
+        }
+
+        // The live scope (row 1) is the SHARED waveform.qml — the same file the
+        // monitor window loads, so the popup and the window can't drift. It owns
+        // its own ~60 fps render loop; this side only feeds it the {ts, lvl} ring
+        // and a fresh flag (bound in the Loader's onLoaded below).
 
         ColumnLayout {
             anchors.fill: parent
-            anchors.margins: Kirigami.Units.smallSpacing * 2
+            anchors.margins: Kirigami.Units.smallSpacing
             spacing: Kirigami.Units.smallSpacing
 
-            // Status row: state dot + label + a 5-bar level meter.
-            RowLayout {
-                spacing: Kirigami.Units.smallSpacing
-                Rectangle {
-                    width: Kirigami.Units.gridUnit / 2
-                    height: Kirigami.Units.gridUnit / 2
-                    radius: width / 2
-                    color: root.running ? "#E2574C" : "#8A8A9C"
-                }
-                PlasmaComponents3.Label {
-                    text: root.running
-                        ? (root.phase === "listening" ? i18n("Listening") : i18n("Preparing"))
-                        : i18n("Stopped")
-                    font.bold: true
-                    Layout.fillWidth: true
-                }
-                RowLayout {
-                    spacing: Math.max(2, Kirigami.Units.smallSpacing / 2)
-                    Repeater {
-                        model: 5
-                        delegate: Rectangle {
-                            width: Kirigami.Units.gridUnit / 4
-                            height: Kirigami.Units.gridUnit * 0.9
-                            radius: width / 4
-                            color: index < Math.round(root.meterLevel * 5)
-                                ? (root.running ? "#57A66F" : "#8A8A9C")
-                                : "#45454F"
-                        }
+            // 1 — the live scope: the SHARED waveform.qml, the very same file the
+            //    monitor window loads, so the popup and the window render one
+            //    identical scope (they cannot drift). A time-based ~6 s trace,
+            //    smooth curve gliding at ~60 fps, bright peaks / dim troughs, no
+            //    bright outline. It owns its own render loop; we size it to this
+            //    row and feed it the {ts, lvl} data ring (bound in onLoaded).
+            Loader {
+                id: scopeLoader
+                Layout.fillWidth: true
+                Layout.preferredHeight: Kirigami.Units.gridUnit * 3   // 54
+                source: "waveform.qml"
+                onLoaded: {
+                    if (item) {
+                        item.width     = Qt.binding(() => scopeLoader.width)
+                        item.height    = Qt.binding(() => scopeLoader.height)
+                        item.samples   = Qt.binding(() => root.samples)
+                        item.animating = Qt.binding(() => root.animating)
                     }
                 }
             }
 
+            // 2 — one-line status (the state + model/detail live here, not the row)
             PlasmaComponents3.Label {
-                text: root.statusOk && root.detail.length > 0
-                    ? root.detail
-                    : (root.statusOk
-                        ? i18n("checking status…")
-                        : i18n("No status yet — try 'tays status' in a terminal."))
                 Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                opacity: 0.85
+                Layout.alignment: Qt.AlignHCenter
+                elide: Text.ElideRight
+                text: root.popupStatus
+                opacity: root.running ? 1.0 : 0.8
             }
 
-            // Transcript: live while a session runs (read-only), editable once
-            // it ends. Bounded height + internal scroll (bounded+scroll choice).
-            ScrollView {
-                id: transcriptScroll
-                visible: root.transcriptVisible()
-                Layout.fillWidth: true
-                Layout.preferredHeight: Kirigami.Units.gridUnit * 6
-                TextArea {
-                    id: transcriptArea
-                    text: root.transcriptText
-                    readOnly: root.running
-                    wrapMode: Text.WordWrap
-                    selectByMouse: true
-                    activeFocusOnPress: !root.running
-                    onTextChanged: if (!root.running) root.transcriptText = text
-                }
-                ScrollBar.vertical: ScrollBar {}
-            }
-
-            // Copy: explicit, only after the session (no auto-copy).
+            // 3 — the three controls, equal width (balanced, no "massive Start")
             RowLayout {
-                visible: !root.running && root.transcriptText.length > 0
                 Layout.fillWidth: true
-                PlasmaComponents3.Button {
-                    text: root.justCopied ? i18n("Copied") : i18n("Copy")
-                    implicitHeight: Kirigami.Units.gridUnit * 3
-                    onClicked: {
-                        Qt.copy(root.transcriptText);
-                        root.justCopied = true;
-                        copyReset.restart();
-                    }
-                }
-                Item { Layout.fillWidth: true }
-            }
-
-            // One primary Start/Stop + a small Settings affordance beside it.
-            RowLayout {
                 spacing: Kirigami.Units.smallSpacing
                 PlasmaComponents3.Button {
-                    text: root.running ? i18n("Stop") : i18n("Start")
                     Layout.fillWidth: true
-                    implicitHeight: Kirigami.Units.gridUnit * 3.5
+                    focusPolicy: Qt.NoFocus
+                    text: root.running ? i18n("Stop") : i18n("Start")
                     onClicked: root.toggle()
                 }
-                PlasmaComponents3.ToolButton {
-                    icon.name: "configure"
-                    Layout.alignment: Qt.AlignVCenter
-                    onClicked: root.runGui()
+                PlasmaComponents3.Button {
+                    Layout.fillWidth: true
+                    focusPolicy: Qt.NoFocus
+                    text: i18n("Monitor")
+                    onClicked: root.runMonitor()
+                }
+                PlasmaComponents3.Button {
+                    Layout.fillWidth: true
+                    focusPolicy: Qt.NoFocus
+                    text: i18n("Settings")
+                    onClicked: root.runSettings()
                 }
             }
-
-            PlasmaComponents3.Label {
-                visible: root.lastError.length > 0
-                text: root.lastError
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                color: "#B04A42"
-                font.pixelSize: Math.floor(Kirigami.Units.fontPixelSize) - 1
-            }
-
-            // Bottom row: repo link (left) + app version (right).
-            RowLayout {
-                Layout.fillWidth: true
-                // Kirigami.LinkButton (not PlasmaComponents3.LinkButton): the
-                // Plasma 6 PC3 compat module does not export LinkButton on all
-                // distros, so the applet would fail to compile ("is not a type").
-                Kirigami.LinkButton {
-                    text: "github.com/iller7/type-as-you-speak"
-                    Layout.alignment: Qt.AlignLeft
-                    onClicked: Qt.openUrlExternally("https://github.com/iller7/type-as-you-speak")
-                }
-                Item {
-                    Layout.fillWidth: true    // spacer pushes the version to the right
-                }
-                PlasmaComponents3.Label {
-                    visible: root.version.length > 0
-                    text: "v" + root.version
-                    opacity: 0.6
-                    font.pixelSize: Math.floor(Kirigami.Units.fontPixelSize) - 1
-                }
-            }
-        }
-
-        // Transient "Copied" confirmation (resets the Copy button's label).
-        Timer {
-            id: copyReset
-            interval: 1500
-            repeat: false
-            triggeredOnStart: false
-            onTriggered: root.justCopied = false
         }
     }
 }
