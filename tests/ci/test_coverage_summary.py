@@ -65,18 +65,20 @@ def test_render_without_a_configured_floor():
     assert "TOTAL" in md
 
 
-def test_render_multi_lists_every_cell_and_judges_the_canonical_one():
+def test_render_multi_lists_every_cell_in_the_table_and_judges_the_canonical_one():
     mod = summary()
     low = _coverage([("src/a.py", 90.0)], 70.0)
     high = _coverage([("src/a.py", 90.0)], 88.0)
     md = mod.render_multi(
         [("Python 3.11", low), ("Python 3.14", high)], 85, "Python 3.14"
     )
-    assert "| Python 3.11 | 70% |" in md
-    assert "| Python 3.14 | 88% |" in md
+    # One per-module table, one coverage column per Python version.
+    assert "| Module | Python 3.11 | Python 3.14 |" in md
+    assert "| `src/a.py` | 90% | 90% |" in md
+    # Each cell's overall coverage is the TOTAL row.
+    assert "| **TOTAL** | **70%** | **88%** |" in md
     assert "canonical cell **Python 3.14**" in md
     assert "PASS" in md
-    assert "`src/a.py`" in md  # the canonical cell's per-module detail
 
 
 def test_render_multi_flags_a_canonical_cell_below_the_floor():
@@ -95,7 +97,9 @@ def test_render_multi_marks_an_unreported_cell():
     md = mod.render_multi(
         [("Python 3.11", None), ("Python 3.14", high)], 85, "Python 3.14"
     )
-    assert "(unavailable)" in md
+    # The missing cell is a dash column, in every row including the TOTAL.
+    assert "| `src/a.py` | — | 90% |" in md
+    assert "| **TOTAL** | — | **88%** |" in md
     assert "PASS" in md
 
 
@@ -112,7 +116,11 @@ def test_render_multi_without_a_floor():
     b = _coverage([("src/b.py", 50.0)], 80.0)
     md = mod.render_multi([("cell a", a), ("cell b", b)], None)
     assert "No floor configured." in md
-    assert "| cell a | 88% |" in md and "| cell b | 80% |" in md
+    # The union of both cells' modules, a dash where a cell lacks the module.
+    assert "| Module | cell a | cell b |" in md
+    assert "| `src/a.py` | 90% | — |" in md
+    assert "| `src/b.py` | — | 50% |" in md
+    assert "| **TOTAL** | **88%** | **80%** |" in md
 
 
 def test_main_multi_prints_the_consolidated_summary_outside_ci(
@@ -136,8 +144,9 @@ def test_main_multi_prints_the_consolidated_summary_outside_ci(
     )
     assert rc == 0
     out = capsys.readouterr().out
-    assert "| Python 3.11 | 86% |" in out
-    assert "| Python 3.14 | 88% |" in out
+    assert "| Module | Python 3.11 | Python 3.14 |" in out
+    assert "| `src/a.py` | 90% | 90% |" in out
+    assert "| **TOTAL** | **86%** | **88%** |" in out
     assert "canonical cell **Python 3.14**" in out
     assert "PASS" in out
 
@@ -163,7 +172,7 @@ def test_main_multi_appends_and_tolerates_a_missing_report(monkeypatch, tmp_path
     assert rc == 0
     text = target.read_text()
     assert text.startswith("# existing summary")  # appended, not replaced
-    assert "(unavailable)" in text
+    assert "| `src/a.py` | — | 90% |" in text  # the missing cell is a dash
     assert "PASS" in text
 
 

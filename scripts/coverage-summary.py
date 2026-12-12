@@ -11,10 +11,11 @@ stdout, so the report works locally:
     uv run --locked python scripts/coverage-summary.py
 
 Multi-report mode: each positional argument is ``LABEL=PATH`` (or a bare
-path) to a coverage.py JSON report. One consolidated table is rendered with
-a row per reported cell, the floor verdict against the report named by
-``--canonical``, and that cell's per-module detail — so several cells (e.g.
-every Python version of a matrix) produce a single summary:
+path) to a coverage.py JSON report. One consolidated per-module table is
+rendered with one coverage column per cell (a TOTAL row carries each
+cell's overall figure), plus the floor verdict against the report named by
+``--canonical`` — so several cells (e.g. every Python version of a matrix)
+produce a single summary:
 
     python scripts/coverage-summary.py \\
         "Python 3.11=coverage-3.11.json" "Python 3.14=coverage-3.14.json" \\
@@ -72,6 +73,44 @@ def render(coverage: dict, floor: int | float | None) -> str:
     return "\n".join(lines) + "\n"
 
 
+def module_table_multi(reports: list[tuple[str, dict | None]]) -> list[str]:
+    """Per-module rows with one coverage column per reported cell.
+
+    The rows are the union of the cells' modules, so a module present in
+    one Python version but not another renders as ``—`` in the missing
+    column; the TOTAL row carries each cell's overall coverage.
+    """
+    labels = [label for label, _ in reports]
+    lines = [
+        "| Module | " + " | ".join(labels) + " |",
+        "| --- | " + " | ".join("---:" for _ in labels) + " |",
+    ]
+    modules = sorted(
+        {
+            path
+            for _, report in reports
+            if report is not None
+            for path in report["files"]
+        }
+    )
+    for path in modules:
+        cells = []
+        for _, report in reports:
+            entry = report["files"].get(path) if report is not None else None
+            cells.append(
+                "—"
+                if entry is None
+                else f"{entry['summary']['percent_covered_display']}%"
+            )
+        lines.append(f"| `{path}` | " + " | ".join(cells) + " |")
+    totals = [
+        "—" if report is None else f"**{report['totals']['percent_covered_display']}%**"
+        for _, report in reports
+    ]
+    lines.append("| **TOTAL** | " + " | ".join(totals) + " |")
+    return lines
+
+
 def render_multi(
     reports: list[tuple[str, dict | None]],
     floor: int | float | None,
@@ -80,19 +119,11 @@ def render_multi(
     """One consolidated summary for several reported cells.
 
     ``reports`` is an ordered ``(label, report)`` list; a ``None`` report
-    renders as an unavailable row. ``canonical`` names the report the
-    no-regress floor applies to — its verdict and per-module detail are
-    included; the other cells are shown for comparison only.
+    renders as an unavailable column. The per-module table has one coverage
+    column per cell (with a TOTAL row for each cell's overall figure), and
+    the floor verdict is judged against the report named by ``canonical``.
     """
-    lines = ["## Coverage", "", "| Cell | Coverage |", "| --- | ---: |"]
-    for label, report in reports:
-        if report is None:
-            lines.append(f"| {label} | (unavailable) |")
-        else:
-            lines.append(
-                f"| {label} | {report['totals']['percent_covered_display']}% |"
-            )
-    lines.append("")
+    lines = ["## Coverage", ""]
     if floor is None:
         lines.append("No floor configured.")
     elif canonical is None:
@@ -111,7 +142,11 @@ def render_multi(
                 f"Floor: **{float(floor):g}%** — canonical cell **{canonical}**: "
                 f"**{measured}%** — **{'PASS' if passed else 'BELOW FLOOR'}**"
             )
-            lines += ["", f"### {canonical} — per module", ""] + module_table(report)
+    lines.append("")
+    if any(report is not None for _, report in reports):
+        lines += module_table_multi(reports)
+    else:
+        lines.append("No coverage reports were available.")
     return "\n".join(lines) + "\n"
 
 
