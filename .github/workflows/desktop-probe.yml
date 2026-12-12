@@ -90,8 +90,9 @@ jobs:
       - name: Probe
         run: |
           set -u
-          probe() { printf 'PROBE %-28s %s — %s\n' "$1" "$2" "$3"
-          export XDG_RUNTIME_DIR=/run/user/$(id -u)
+          probe() { printf 'PROBE %-28s %s — %s\n' "$1" "$2" "$3"; }
+          XDG_RUNTIME_DIR=/run/user/$(id -u)
+          export XDG_RUNTIME_DIR
           mkdir -p "$XDG_RUNTIME_DIR"
           # --- weston (headless backend) ---
           weston --backend=headless-backend.so --shell=headless >/dev/null 2>&1 &
@@ -153,8 +154,9 @@ jobs:
       - name: Probe each session under Xvfb
         run: |
           set -u
-          probe() { printf 'PROBE %-28s %s — %s\n' "$1" "$2" "$3"
-          export XDG_RUNTIME_DIR=/run/user/$(id -u)
+          probe() { printf 'PROBE %-28s %s — %s\n' "$1" "$2" "$3"; }
+          XDG_RUNTIME_DIR=/run/user/$(id -u)
+          export XDG_RUNTIME_DIR
           mkdir -p "$XDG_RUNTIME_DIR"
           run_session() { # run_session <name> <launcher> <panel-proc>
             local name=$1 launcher=$2 panel=$3
