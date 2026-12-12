@@ -16,7 +16,7 @@ GitHub Releases is the current publication source. The publisher assembles verif
 | --- | --- | --- |
 | Python wheel and sdist | Build, validate and attach to GitHub Releases | PyPI ownership/trusted-publisher setup and publication are tracked in [#15](https://github.com/iller7/type-as-you-speak/issues/15) / [#16](https://github.com/iller7/type-as-you-speak/issues/16) |
 | Debian 12/13 and Ubuntu 24.04/26.04 | Publish four distro-specific x86-64 DEBs with matching Python ABIs | Desktop, input and migration acceptance remains separate from container package qualification |
-| Fedora 44/45 | Publish x86-64 binary RPMs and source RPMs, including Fedora 45's native ONNX provider profile | These upstream bundled packages are not Fedora-repository or Copr acceptance; Copr promotion remains #16 |
+| Fedora 45 | Publish x86-64 binary RPMs and source RPMs with Fedora 45's native ONNX provider profile | These upstream bundled packages are not Fedora-repository or Copr acceptance; Copr promotion remains #16 |
 | Arch/AUR | CI renders the template from this checkout and builds it as a non-root package user | No AUR submission step in the publisher; dependency/runtime qualification, source/hash updates and `.SRCINFO` remain #15/#16 |
 | Flatpak/Flathub | Experimental local manifest and dependency-generation tooling | Excluded from tagged publication; sandbox, desktop/runtime and human-authored submission requirements remain [#25](https://github.com/iller7/type-as-you-speak/issues/25) |
 

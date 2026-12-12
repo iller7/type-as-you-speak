@@ -24,7 +24,7 @@ The Python release-assembly job disables the uv cache. Native uv environments, m
 
 ## Native toolchain boundary
 
-The six DEB/RPM profiles share trusted master toolchains under `tays-toolchain-v1-<distro>`. The `toolchain` target contains system packages and build tools, including a small `/tools` environment for uv. Application environments, source, tests, audits, model files, installed qualification systems and package outputs remain beyond that target. Docker exports only the toolchain with `mode=min` and a three-minute timeout; build-record artifact uploads remain disabled.
+The five DEB/RPM profiles share trusted master toolchains under `tays-toolchain-v1-<distro>`. The `toolchain` target contains system packages and build tools, including a small `/tools` environment for uv. Application environments, source, tests, audits, model files, installed qualification systems and package outputs remain beyond that target. Docker exports only the toolchain with `mode=min` and a three-minute timeout; build-record artifact uploads remain disabled.
 
 {% include diagrams/toolchain-cache.html %}
 
@@ -32,7 +32,7 @@ The six DEB/RPM profiles share trusted master toolchains under `tays-toolchain-v
 | --- | --- | --- |
 | Pull request | Restore matching master layers; no Docker cache export | Build current source and run selected package tests, audits and install/upgrade checks |
 | Release tag | Restore matching master layers; no Docker cache export | Qualify the exact release source and produce package assets |
-| Relevant master push | `toolchain-cache.yml` forces all six toolchains to rebuild and exports them | Toolchain-only: no predecessor download, application build/tests, Arch or package upload |
+| Relevant master push | `toolchain-cache.yml` forces all five toolchains to rebuild and exports them | Toolchain-only: no predecessor download, application build/tests, Arch or package upload |
 | Weekly full CI on master | Force fresh toolchains and export them before application builds | Full current application/package qualification, including Arch |
 | Manual cache refresh on master | Same forced toolchain-only rebuild as the master-push workflow | No application qualification; dispatch full CI separately if needed |
 | Manual full CI on master | Restore/build and export toolchains; does not force a rebuild merely because it is manual | Full application/package qualification |
