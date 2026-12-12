@@ -82,6 +82,21 @@ def test_normal_package_build_restores_cache_without_exporting_results(job):
 
 
 @pytest.mark.parametrize("job", ["deb", "rpm"])
+def test_inline_buildx_exposes_the_github_runtime_for_the_gha_cache(job):
+    steps = workflow("packages.yml")["jobs"][job]["steps"]
+    # Inline buildx silently drops the gha cache import unless the runtime
+    # token and URL are in its environment, so the exposure step must run
+    # before the first gha build in each job.
+    expose = next(
+        (s for s in steps if "ghaction-github-runtime@" in s.get("uses", "")), None
+    )
+    assert expose is not None
+    assert "if" not in expose
+    first_gha = next(i for i, s in enumerate(steps) if "type=gha" in s.get("run", ""))
+    assert steps.index(expose) < first_gha
+
+
+@pytest.mark.parametrize("job", ["deb", "rpm"])
 def test_toolchain_only_mode_skips_predecessor_build_and_package_upload(job):
     steps = workflow("packages.yml")["jobs"][job]["steps"]
     # Predecessor, package build, build-report upload and package upload are
