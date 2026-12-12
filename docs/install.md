@@ -54,4 +54,4 @@ These channels are **not yet published**. Use the published packages above today
 | Fedora / Copr | Planned — repository promotion pending | [#16](https://github.com/iller7/type-as-you-speak/issues/16) |
 | Flatpak / Flathub | Experimental — not published | [#25](https://github.com/iller7/type-as-you-speak/issues/25) |
 
-See [Distribution](distribution.md) for channel boundaries and package provenance. Windows, macOS and ARM native packages are not currently published; their ports remain tracked in [#106](https://github.com/iller7/type-as-you-speak/issues/106).
+See [Distribution](distribution.md) for channel boundaries and package provenance. Windows, macOS and ARM native packages are not currently published.
