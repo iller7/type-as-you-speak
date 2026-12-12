@@ -19,7 +19,6 @@ GitHub Releases is the current publication source. The publisher assembles verif
 | Fedora 44/45 | Publish x86-64 binary RPMs and source RPMs, including Fedora 45's native ONNX provider profile | These upstream bundled packages are not Fedora-repository or Copr acceptance; Copr promotion remains #16 |
 | Arch/AUR | CI renders the template from this checkout and builds it as a non-root package user | No AUR submission step in the publisher; dependency/runtime qualification, source/hash updates and `.SRCINFO` remain #15/#16 |
 | Flatpak/Flathub | Experimental local manifest and dependency-generation tooling | Excluded from tagged publication; sandbox, desktop/runtime and human-authored submission requirements remain [#25](https://github.com/iller7/type-as-you-speak/issues/25) |
-| macOS / Windows / ARM native packages | No current tagged native distribution pipeline | Ports and architecture qualification remain [#23](https://github.com/iller7/type-as-you-speak/issues/23), [#24](https://github.com/iller7/type-as-you-speak/issues/24), [#28](https://github.com/iller7/type-as-you-speak/issues/28) and [#106](https://github.com/iller7/type-as-you-speak/issues/106) |
 
 The maintainer approved GitHub Releases, PyPI, AUR, Copr and Flathub as destinations in #16. Approval does not skip channel ownership, registry rules or installed-artifact qualification. The Flathub research in #25 also records its human-authorship/submission policy; this guide does not supply a submission manifest or automate one.
 

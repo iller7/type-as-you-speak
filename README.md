@@ -6,7 +6,7 @@ Real-time dictation with privacy built in. Speak into the app you are using: tex
 
 Linux packages and Python distributions are available in [the latest release](https://github.com/iller7/type-as-you-speak/releases/latest). Desktop/GPU acceptance remains in progress; the current source checkout includes later, unreleased changes.
 
-Linux desktop integration is available today. macOS, Windows and an optional cloud service are planned; they are not current desktop/service features.
+Linux desktop integration is available today. macOS and Windows are not current targets, and no cloud service is offered.
 
 Audio stays on your machine. The first model download needs network access; recognition then runs locally. No cloud LLM provider or account is required.
 
@@ -28,7 +28,7 @@ Bind `tays toggle` to a spare key. Press it to start dictation and press it agai
 
 [Documentation website](https://iller7.github.io/type-as-you-speak/) · [Installation](docs/install.md) · [Usage](docs/usage.md) · [Troubleshooting](docs/troubleshooting.md)
 
-Linux is the current target. Fedora 45 has a native-RPM Python 3.15 profile; ordinary PyPI-only installs use Python 3.11–3.14. Native-package CI and real-desktop verification have different scopes; see the [distribution guide](packaging/README.md). Flatpak is experimental, and macOS/Windows desktop ports remain open.
+Linux is the current target. Fedora 45 has a native-RPM Python 3.15 profile; ordinary PyPI-only installs use Python 3.11–3.14. Native-package CI and real-desktop verification have different scopes; see the [distribution guide](packaging/README.md). Flatpak is experimental.
 
 [GitHub Issues](https://github.com/iller7/type-as-you-speak/issues) owns tasks and status. [GitHub Releases](https://github.com/iller7/type-as-you-speak/releases) contains downloads and the automatic changelog.
 

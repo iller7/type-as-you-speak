@@ -37,7 +37,7 @@ The six DEB/RPM profiles share trusted master toolchains under `tays-toolchain-v
 | Manual cache refresh on master | Same forced toolchain-only rebuild as the master-push workflow | No application qualification; dispatch full CI separately if needed |
 | Manual full CI on master | Restore/build and export toolchains; does not force a rebuild merely because it is manual | Full application/package qualification |
 
-Only `push`, `schedule` and `workflow_dispatch` events on `refs/heads/master` can export. PRs and tags are readers. A scope name does not bypass GitHub's branch access rules; keeping the writer on master lets sibling PRs restore the default-branch cache instead of creating isolated PR exports. Docker's maintained build action supplies cache-service authentication, with no separate runtime-token exposure.
+Only `push`, `schedule` and `workflow_dispatch` events on `refs/heads/master` can export. PRs and tags are readers. A scope name does not bypass GitHub's branch access rules; keeping the writer on master lets sibling PRs restore the default-branch cache instead of creating isolated PR exports. The package builds run as plain `docker buildx build` steps, and buildx silently drops a `type=gha` cache import unless the cache-service token and URL are in its environment; GitHub injects those runtime variables only into actions that declare them, so each build job first exposes them with a pinned [`crazy-max/ghaction-github-runtime`](https://github.com/crazy-max/ghaction-github-runtime) step.
 
 ## Refresh and invalidation
 

@@ -187,7 +187,25 @@ def test_missing_or_invalid_event_data_falls_back_to_full_validation(payload):
 def test_required_gate_rejects_failures_cancellations_and_unexpected_skips(
     full, required, conditional, expected
 ):
-    assert policy().gate_passes(full, required, conditional) is expected
+    assert policy().gate_passes(full, required, [conditional]) is expected
+
+
+@pytest.mark.parametrize(
+    "full,conditionals,expected",
+    [
+        ("true", ["success", "success"], True),
+        ("true", ["success", "failure"], False),
+        ("true", ["failure", "success"], False),
+        ("true", ["success", "cancelled"], False),
+        ("false", ["skipped", "skipped"], True),
+        ("false", ["skipped", "success"], False),
+        ("false", ["success", "skipped"], False),
+    ],
+)
+def test_gate_supports_multiple_conditional_jobs(full, conditionals, expected):
+    # e.g. the test matrix AND its consolidated coverage report are both
+    # gated by the full_tests flag
+    assert policy().gate_passes(full, ["success"], conditionals) is expected
 
 
 @pytest.mark.parametrize(
@@ -206,15 +224,15 @@ def test_required_gate_rejects_failures_cancellations_and_unexpected_skips(
 def test_docs_gate_checks_the_docs_pair(docs, docs_conditional, expected):
     # full=true with a successful packages job is a valid base; only the docs pair varies
     assert (
-        policy().gate_passes("true", ["success"], "success", docs, docs_conditional)
+        policy().gate_passes("true", ["success"], ["success"], docs, docs_conditional)
         is expected
     )
 
 
 def test_docs_pair_is_optional_and_omitted_keeps_old_behavior():
     module = policy()
-    assert module.gate_passes("true", ["success"], "success") is True
-    assert module.gate_passes("false", ["success"], "skipped") is True
+    assert module.gate_passes("true", ["success"], ["success"]) is True
+    assert module.gate_passes("false", ["success"], ["skipped"]) is True
 
 
 @pytest.mark.parametrize(

@@ -12,6 +12,7 @@ import argparse
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from . import __version__
@@ -144,6 +145,22 @@ def cmd_setup(_args) -> int:
                 pass
     elif hotwords_path.is_file():
         print(f"  [ok  ] hotwords file present -> {hotwords_path}")
+
+    # The tray icon is part of the product on non-KDE desktops (issue #207):
+    # make sure the login autostart entry matches the setting (default: on),
+    # so the icon is there from first install. Disabling hides the entry
+    # (Hidden=true), which also shadows a system-wide entry a package shipped.
+    from . import autostart
+    try:
+        if system._config.load_config().get("tray_visible", True):
+            p = autostart.enable(sys.executable)
+            print(f"  [ok  ] tray icon autostart -> {p}")
+            print("         (turn it off in the settings window, General > Desktop)")
+        else:
+            autostart.disable()
+            print("  [--  ] tray icon disabled (tray_visible = false)")
+    except OSError as e:
+        print(f"  [--  ] could not write the tray autostart entry: {e}")
 
     print("\nKeybind: bind your Dictation key to a *toggle* (press to start, press again to stop).")
     print("  Run `tays keybind` for copy-paste steps for your desktop (KDE/GNOME/Sway/…).")

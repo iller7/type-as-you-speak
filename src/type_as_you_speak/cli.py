@@ -97,7 +97,7 @@ __all__ = [
     "_DE_ALIASES", "_detect_de", "_toggle_command", "_KEYBIND_STEPS",
     "cmd_keybind",
     # facade
-    "cmd_gui", "cmd_monitor", "build_parser", "main",
+    "cmd_gui", "cmd_monitor", "cmd_tray", "build_parser", "main",
     # re-exported stdlib
     "subprocess", "shutil", "time",
 ]
@@ -211,6 +211,53 @@ def cmd_monitor(_args) -> int:
         lifecycle._release_lock(lock)
 
 
+def cmd_tray(_args) -> int:
+    """Show the system tray icon for desktops without the Plasma applet:
+    a grey/red status icon plus a click-shown popup with the live scope and
+    Start/Stop, Monitor, Settings (see tray.py for the design).
+
+    Single instance via the tray.pid lock — a second launch (or the settings
+    window's "ensure it is running" path) is a clean no-op, which is exactly
+    the behaviour that makes "start it if not running" safe.
+
+    Like ``gui``/``monitor`` it is an optional extra (PySide6); the refusal
+    happens before the import so it works even where the extra is missing.
+    ``--detach`` (used by the autostart entry and the settings window)
+    launches the icon in its own session and returns immediately."""
+    if getattr(_args, "detach", False):
+        try:
+            tray_log = system._state_dir() / "tray.log"
+            system._bounded_log(tray_log)
+            out = open(tray_log, "ab")
+            subprocess.Popen(
+                [sys.executable, "-m", "type_as_you_speak", "tray"],
+                stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                start_new_session=True, env=system._privacy.python_environment())
+            return 0
+        except Exception as e:
+            print(f"type-as-you-speak: failed to launch the tray icon: {e!r}",
+                  file=sys.stderr)
+            return 1
+    lock = lifecycle._acquire_lock("tray.pid", os.getpid())
+    if lock is None:
+        holder = lifecycle._read_pid_file(system._state_dir() / "tray.pid") or "?"
+        print(f"type-as-you-speak: tray icon already running (pid {holder})")
+        return 0
+    try:
+        try:
+            from . import tray
+        except ImportError as e:
+            missing = e.name or "PySide6"
+            print(f"The tray icon needs the 'gui' extra (missing: {missing}).",
+                  file=sys.stderr)
+            print("Install it with:  pip install 'type-as-you-speak[gui]'",
+                  file=sys.stderr)
+            return 1
+        return tray.main()
+    finally:
+        lifecycle._release_lock(lock)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="tays",
@@ -257,6 +304,11 @@ def build_parser() -> argparse.ArgumentParser:
     mo.add_argument("--settings", action="store_true",
                     help="open on the Settings tab")
     mo.set_defaults(func=cmd_monitor)
+    tp = sub.add_parser("tray",
+                        help="show the system tray icon for GNOME, XFCE, … (optional 'gui' extra)")
+    tp.add_argument("--detach", action="store_true",
+                    help="launch the icon in its own session and return immediately (used by the autostart entry)")
+    tp.set_defaults(func=cmd_tray)
     kb = sub.add_parser("keybind", help="print the steps to bind a Dictation key for your desktop")
     kb.add_argument("--de", default=None, metavar="DE",
                     help="target desktop: kde|gnome|sway|hyprland|xfce|generic (default: auto-detect)")

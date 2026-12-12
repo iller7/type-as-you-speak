@@ -39,7 +39,7 @@ Normal installation uses `uv.lock` and installs a snapshot of the application wi
 
 The default profile detects an NVIDIA driver and selects the locked CUDA 12/cuDNN 9 runtime libraries on Linux x86-64; other machines use CPU dependencies. Choose `./install.sh --cpu` to skip these large downloads or `./install.sh --cuda` to request them explicitly. The launcher supplies their library paths before starting Python, as [faster-whisper requires](https://github.com/SYSTRAN/faster-whisper#gpu). Compatible drivers and actual GPU inference still need verification in [#8](https://github.com/iller7/type-as-you-speak/issues/8); installing runtime wheels is not hardware certification. No models are downloaded automatically.
 
-Use `--no-daemon` to leave daemon setup to you and `--applet` to install the optional KDE widget. Configuration already present is preserved; new sample configuration is private. The [published package routes](install.md#published-packages) have their own verified build and lifecycle paths. Fedora 45 source installation with Python 3.15 remains outside this profile; use its native RPM.
+Use `--no-daemon` to leave daemon setup to you and `--applet` to install the optional KDE widget. The tray icon's autostart entry (the always-present surface on GNOME, XFCE and the like) is installed by default, unless your config already sets `tray_visible = false`. Configuration already present is preserved; new sample configuration is private. The [published package routes](install.md#published-packages) have their own verified build and lifecycle paths. Fedora 45 source installation with Python 3.15 remains outside this profile; use its native RPM.
 
 ## Alternative: pipx or pip
 

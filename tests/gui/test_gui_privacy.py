@@ -24,6 +24,13 @@ def settings(monkeypatch, tmp_path):
             [], 0, json.dumps({"running": False})
         ),
     )
+    # Save applies the tray checkbox immediately (issue #207): record instead
+    # of spawning a real tray process in the test environment.
+    monkeypatch.setattr(
+        gui.SettingsWindow,
+        "_launch_tray",
+        lambda self: None,
+    )
     window = gui.SettingsWindow()
     yield window
     window._timer.stop()

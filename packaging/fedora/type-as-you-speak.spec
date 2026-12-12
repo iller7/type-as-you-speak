@@ -64,6 +64,10 @@ from type_as_you_speak.cli import main
 sys.exit(main())
 PY
 install -Dm644 data/type-as-you-speak.desktop %{buildroot}/usr/share/applications/type-as-you-speak.desktop
+# The tray icon (issue #207): the standard system-wide autostart default. A
+# per-user entry (settings window / `tays setup`) shadows this — Hidden=true
+# disables it.
+install -Dm644 data/type-as-you-speak-tray.desktop %{buildroot}/etc/xdg/autostart/type-as-you-speak-tray.desktop
 install -Dm644 data/type-as-you-speak.metainfo.xml %{buildroot}/usr/share/metainfo/type-as-you-speak.metainfo.xml
 for size in 512 256 128 64 32; do
   install -Dm644 data/icons/type-as-you-speak-$size.png %{buildroot}/usr/share/icons/hicolor/${size}x${size}/apps/type-as-you-speak.png
@@ -88,6 +92,7 @@ PYTHONPATH=%{buildroot}/opt/%{name}/pydeps python3 -c 'import numpy, onnxruntime
 /opt/%{name}
 /usr/bin/tays
 /usr/share/applications/type-as-you-speak.desktop
+/etc/xdg/autostart/type-as-you-speak-tray.desktop
 /usr/share/metainfo/type-as-you-speak.metainfo.xml
 /usr/share/icons/hicolor/*/apps/type-as-you-speak.png
 %doc /usr/share/doc/%{name}

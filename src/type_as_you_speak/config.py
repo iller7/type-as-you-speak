@@ -61,6 +61,12 @@ DEFAULTS = {
     # duck_volume_pct = 0 restores the old hard-mute behaviour.
     "duck_volume_pct": 5,
     "duck_ramp_ms": 400,
+    # Desktop surface (NOT an engine setting — the settings window applies it
+    # immediately, and it needs no session to mean anything): the system tray
+    # icon (`tays tray`, for GNOME/XFCE/…) and its login autostart entry.
+    # On KDE the panel applet can fill the same role; turning this off there
+    # avoids the double icon.
+    "tray_visible": True,
     # Whisper "end-of-speech" hallucinations: when it hits trailing silence it emits a
     # stock closing line (or re-emits your last phrase). These trailing phrases are
     # stripped before typing (see clean_hallucinations in engine.py). Add any you spot.

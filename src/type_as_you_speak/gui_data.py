@@ -257,4 +257,13 @@ TIPS = {
                                  "it's easy to share or keep out of the "
                                  "settings file. Edit the box above and Save "
                                  "writes it there."),
+    "tray_visible": ("Keep an icon in your desktop's system tray — grey when "
+                     "stopped, red while dictating — with the live voice-level "
+                     "meter and Start/Stop, Monitor and Settings in a "
+                     "click-shown popup (the surface for GNOME, XFCE and the "
+                     "like). Turned on, it also appears automatically at "
+                     "login. It's a UI surface, not an engine setting: saving "
+                     "applies it right away, starting or stopping the icon. "
+                     "On KDE the panel applet already provides it, so you can "
+                     "turn this off there."),
 }

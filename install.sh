@@ -237,6 +237,27 @@ else
   ok "config present at $CFG_FILE (left untouched)"
 fi
 
+# The tray icon (tays tray) is the always-present surface on non-KDE desktops
+# (issue #207): make it there from first install via the standard freedesktop
+# autostart entry. Respect a tray_visible = false in an existing config.
+AUTO_DIR="$HOME/.config/autostart"
+AUTO_FILE="$AUTO_DIR/type-as-you-speak-tray.desktop"
+if grep -qE '^[[:space:]]*tray_visible[[:space:]]*=[[:space:]]*false' "$CFG_FILE" 2>/dev/null; then
+  ok "tray icon left off (tray_visible = false in config)"
+else
+  install -d -m 700 "$AUTO_DIR"
+  cat > "$AUTO_FILE" <<EOF
+[Desktop Entry]
+Type=Application
+Name=type-as-you-speak (tray icon)
+Comment=The type-as-you-speak system tray icon: live voice-level meter, start/stop, monitor and settings.
+Exec=$VENV/bin/python -m type_as_you_speak tray --detach
+Terminal=false
+X-GNOME-Autostart-enabled=true
+EOF
+  ok "tray icon autostart -> $AUTO_FILE (turn it off in the settings window)"
+fi
+
 # ---- 6. optional: KDE Plasma panel applet (./install.sh --applet) -------------
 if [ "$ENABLE_APPLET" = "1" ] && [ -d "$SCRIPT_DIR/applet" ]; then
   say "Installing the KDE panel applet"

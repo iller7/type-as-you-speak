@@ -39,6 +39,10 @@ sys.exit(main())
 EOF
 chmod 755 "$STAGE/usr/bin/tays"
 install -Dm644 data/type-as-you-speak.desktop "$STAGE/usr/share/applications/type-as-you-speak.desktop"
+# The tray icon (issue #207): the standard system-wide autostart default. A
+# per-user entry (settings window / `tays setup` / install.sh) shadows this —
+# Hidden=true disables it.
+install -Dm644 data/type-as-you-speak-tray.desktop "$STAGE/etc/xdg/autostart/type-as-you-speak-tray.desktop"
 install -Dm644 data/type-as-you-speak.metainfo.xml "$STAGE/usr/share/metainfo/type-as-you-speak.metainfo.xml"
 for size in 512 256 128 64 32; do
   install -Dm644 "data/icons/type-as-you-speak-$size.png" "$STAGE/usr/share/icons/hicolor/${size}x${size}/apps/type-as-you-speak.png"

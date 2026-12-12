@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Version=1.4
+Name=type-as-you-speak (tray icon)
+Comment=The type-as-you-speak system tray icon: live voice-level meter, start/stop, monitor and settings.
+Exec=tays tray --detach
+Terminal=false
+X-GNOME-Autostart-enabled=true

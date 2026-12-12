@@ -43,6 +43,9 @@ def _env(monkeypatch, tmp_path, session, present, daemon_running=True, in_input=
         ),
     )
     monkeypatch.setenv("HF_HOME", str(tmp_path))
+    # cmd_setup writes the tray autostart entry (issue #207): keep it in the
+    # temp dir, never the real ~/.config/autostart.
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
 
 
 def _satisfied_tools():
@@ -131,6 +134,40 @@ def test_setup_keeps_an_existing_config_and_hotwords(monkeypatch, tmp_path, caps
     assert "config present" in out
     assert "hotwords file present" in out
     assert (tmp_path / "config.toml").read_text() == "model_name = 'large-v3'\n"
+
+
+def test_setup_writes_the_tray_autostart_entry_by_default(
+    monkeypatch, tmp_path, capsys
+):
+    """The tray icon is on by default, so first install (pip/pipx route)
+    writes the per-user autostart entry into the temp XDG_CONFIG_HOME."""
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    setup.cmd_setup(SimpleNamespace(download_model=False))
+    out = capsys.readouterr().out
+    entry = tmp_path / "autostart" / "type-as-you-speak-tray.desktop"
+    assert entry.is_file(), "the default-on tray icon needs its autostart entry"
+    assert "Hidden" not in entry.read_text(encoding="utf-8")
+    assert "tray icon autostart" in out
+
+
+def test_setup_hides_the_tray_autostart_when_disabled(monkeypatch, tmp_path, capsys):
+    """tray_visible = false must be respected: the entry is hidden
+    (Hidden=true), which also shadows any system-wide one a package shipped."""
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    monkeypatch.setattr(
+        setup.system,
+        "_config",
+        SimpleNamespace(
+            load_config=lambda: {"model_name": "small.en", "tray_visible": False},
+            user_config_path=lambda: tmp_path / "config.toml",
+            DEFAULTS={"model_name": "small.en"},
+        ),
+    )
+    setup.cmd_setup(SimpleNamespace(download_model=False))
+    out = capsys.readouterr().out
+    entry = tmp_path / "autostart" / "type-as-you-speak-tray.desktop"
+    assert "Hidden=true" in entry.read_text(encoding="utf-8")
+    assert "tray icon disabled" in out
 
 
 def test_setup_can_trigger_the_model_download(monkeypatch, tmp_path, capsys):

@@ -54,9 +54,11 @@ package-dir = { "" = "src" }
 where = ["src"]
 
 # The monitor window hosts the shared live-scope QML (waveform.qml); ship it as
-# package data so a wheel install can find it next to the Python modules.
+# package data so a wheel install can find it next to the Python modules. The
+# tray icon (tays tray) ships its grey/red mic pair the same way, so a wheel
+# install (and every deb/rpm that installs one) can find it next to the module.
 [tool.setuptools.package-data]
-type_as_you_speak = ["*.qml"]
+type_as_you_speak = ["*.qml", "icons/*.svg"]
 
 [dependency-groups]
 dev = [

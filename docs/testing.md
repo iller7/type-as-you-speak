@@ -6,7 +6,7 @@ nav_order: 3
 
 # Testing and platform targets
 
-The product target is Linux across distributions and desktops, plus Windows and macOS. Current working desktop integration is Linux-specific; Windows/macOS desktop ports remain tracked in [#23](https://github.com/iller7/type-as-you-speak/issues/23) and [#24](https://github.com/iller7/type-as-you-speak/issues/24). A portable-code CI pass does not mean desktop dictation or installers work on that operating system.
+The product target is Linux across distributions and desktops. Current working desktop integration is Linux-specific. A portable-code CI pass does not mean desktop dictation or installers work on that operating system.
 
 {% include page-outline.md %}
 
@@ -38,7 +38,7 @@ Every DEB/RPM lane verifies a signed stable predecessor strictly older than the 
 
 PR #157 verified v0.5.7 → the v0.6.0 candidate on all six profiles. This is evidence for that tested pair; future candidate builds select their own predecessor. Merging the checks does not publish a new app release or certify desktop-user behaviour/configuration migrations.
 
-macOS and Windows ports and runners remain paused until native deliverables are planned ([#23](https://github.com/iller7/type-as-you-speak/issues/23), [#24](https://github.com/iller7/type-as-you-speak/issues/24)). CPU-hosted tests do not certify NVIDIA, AMD/ROCm or Apple acceleration. The ARM64 tooling used for small harness fixtures is not ARM64 application/package certification; native release assets currently target x86-64.
+CPU-hosted tests do not certify NVIDIA, AMD/ROCm or Apple acceleration. The ARM64 tooling used for small harness fixtures is not ARM64 application/package certification; native release assets currently target x86-64.
 
 ## CI validation scope
 
@@ -62,8 +62,6 @@ CodeQL retains its separate PR, master and weekly triggers. Release-please still
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Linux on Wayland | KDE Plasma, GNOME and representative wlroots compositors such as Sway; verify input/clipboard tools and permission paths independently                                                |
 | Linux on X11     | KDE Plasma, GNOME and representative desktops such as Xfce, Cinnamon, MATE or LXQt; verify display-protocol behaviour rather than assuming a desktop name implies compatibility       |
-| Windows desktop  | Supported Windows versions and architectures must be selected; test microphone permission, input injection, shortcuts, focus, clipboard, installer/update and signing                 |
-| macOS desktop    | Supported macOS versions and Intel/Apple Silicon coverage must be selected; test microphone/accessibility permissions, input, shortcuts, focus, clipboard, packaging and notarisation |
 
 Use a risk-based matrix rather than every distro × desktop × GPU × Python combination. Start with each distinct platform API, display protocol and package ABI; add regressions for reported combinations. Record versions and actual evidence in [#6](https://github.com/iller7/type-as-you-speak/issues/6), Linux desktop QA in [#7](https://github.com/iller7/type-as-you-speak/issues/7), and hardware inference in [#8](https://github.com/iller7/type-as-you-speak/issues/8).
 
@@ -88,7 +86,7 @@ Automated coverage is not a full platform certification. [#4](https://github.com
 
 ## Real CPU recognition baseline
 
-The Python 3.14 matrix job explicitly downloads a pinned public tiny.en model, verifies every model-file hash, then runs the recognition marker with offline loading and Python socket guards. Recognition runs only on Linux jobs — the policy is to test the OSes we ship releases for (macOS/Windows have no release assets yet, so their CI is trimmed until those releases exist) — without uploading weights/audio as artifacts. Public model downloads need no token or cloud inference account.
+The Python 3.14 matrix job explicitly downloads a pinned public tiny.en model, verifies every model-file hash, then runs the recognition marker with offline loading and Python socket guards. Recognition runs only on Linux jobs — the policy is to test the OSes we ship releases for — without uploading weights/audio as artifacts. Public model downloads need no token or cloud inference account.
 
 Run the same two stages locally on Linux, Windows or macOS, using a writable model directory:
 
