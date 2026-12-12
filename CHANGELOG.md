@@ -2,6 +2,13 @@
 
 All notable changes to **type-as-you-speak** are documented here. New entries are generated automatically by [release-please](https://github.com/googleapis/release-please) from the Conventional Commit titles of merged pull requests; the same entry becomes the GitHub release notes, so the two never drift. The project follows [Semantic Versioning](https://semver.org/). Do not hand-edit entries above the pre-automation history.
 
+## [0.8.0](https://github.com/iller7/type-as-you-speak/compare/v0.7.0...v0.8.0) (2026-12-12)
+
+
+### Features
+
+* **tray:** add the system tray icon and popup for non-KDE desktops ([#208](https://github.com/iller7/type-as-you-speak/issues/208)) ([ba83c3d](https://github.com/iller7/type-as-you-speak/commit/ba83c3dea17182c32827f34c8bbdaae4ffd3fdaf)), closes [#207](https://github.com/iller7/type-as-you-speak/issues/207)
+
 ## [0.7.0](https://github.com/iller7/type-as-you-speak/compare/v0.6.1...v0.7.0) (2026-12-12)
 
 
