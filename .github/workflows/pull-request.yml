@@ -1,0 +1,84 @@
+name: pull-request
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pull-request-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  title:
+    permissions:
+      contents: read
+      pull-requests: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      # The standard Conventional Commit title check: read-only, fork-safe on the
+      # plain pull_request trigger, with the validation logic owned upstream.
+      - uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          # The nine contribution types from CONTRIBUTING.md.
+          types: |
+            feat
+            fix
+            ci
+            docs
+            refactor
+            test
+            chore
+            build
+            security
+          # Release-please PRs follow their own title format.
+          ignoreLabels: |
+            release-please
+
+  body:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      # Metadata only: the body is pull-request metadata, never PR code.
+      - name: PR template sections
+        env:
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          # Bot PRs follow their own body format; the quoted pattern matches the literal "[bot]" suffix.
+          case "$AUTHOR" in
+            *"[bot]") exit 0 ;;
+          esac
+          missing=0
+          for section in "## Change" "## Validation" "## Compatibility and rollback" "## Privacy" "## Linked issue"; do
+            if ! grep -qF "$section" <<<"$BODY"; then
+              echo "::error title=PR template::Missing required section: $section"
+              missing=1
+            fi
+          done
+          [ "$missing" -eq 0 ]
+
+  branch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      # Metadata only: the branch name is pull-request metadata, never PR code.
+      - name: Branch naming
+        env:
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          # Bot PRs follow their own branch naming; the quoted pattern matches the literal "[bot]" suffix.
+          case "$AUTHOR" in
+            *"[bot]") exit 0 ;;
+          esac
+          re='^(feat|fix|ci|docs|refactor|test|chore|build|security)/[a-z0-9]+(-[a-z0-9]+)*$'
+          if [[ ! "$BRANCH" =~ $re ]]; then
+            echo "::error title=Branch naming::Branch must be <type>/<short-kebab-name> with type feat|fix|ci|docs|refactor|test|chore|build|security (see CONTRIBUTING.md)"
+            exit 1
+          fi
