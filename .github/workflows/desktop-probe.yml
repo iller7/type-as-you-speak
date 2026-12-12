@@ -4,6 +4,9 @@ name: desktop-probe
 # about what the hosted runners can actually do before the desktop test matrix
 # is designed. Every check logs a PROBE line; capability gaps are RESULTS, not
 # CI failures, so jobs exit 0 and write their findings to the log.
+#
+# NOTE: GitHub runs every step with `bash -e -o pipefail`, so every standalone
+# command here must either be guaranteed to succeed or carry `|| true`.
 
 on:
   workflow_dispatch:
@@ -23,7 +26,7 @@ jobs:
       - name: Install probe tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ydotool xvfb xterm dbus-x11 || \
+          sudo apt-get install -y -qq ydotool xvfb xterm dbus-x11 xclip || \
             echo "note: some probe packages unavailable in repos (probes will report which)"
       - name: Probe
         run: |
@@ -31,28 +34,30 @@ jobs:
           probe() { # probe <name> <pass-bool> <detail>
             printf 'PROBE %-28s %s — %s\n' "$1" "$2" "$3"
           }
-          # 1. the uinput device node itself
+          # 1. the uinput device node itself (owner:mode tells the whole story)
           if [ -e /dev/uinput ]; then
             probe "uinput-node" PASS "$(stat -c '%U:%G %a' /dev/uinput) /dev/uinput"
           else
             probe "uinput-node" FAIL "no /dev/uinput device node"
           fi
-          # 2. get into the uinput group if one exists
+          # 2. join the uinput group if the distro has one
           if getent group uinput >/dev/null; then
-            sudo usermod -aG uinput "$USER"
+            sudo usermod -aG uinput "$USER" || true
           fi
           export DISPLAY=:99
-          Xvfb :99 -screen 0 1024x768x24 &
+          Xvfb :99 -screen 0 1024x768x24 >/dev/null 2>&1 &
           sleep 3
-          # 3. start ydotool's daemon in the background (plain, no tray)
-          ydotool daemon --forever >/dev/null 2>&1 &
+          # 3. ydotool daemon (needs /dev/uinput; keep its stderr for the report)
+          ydotool daemon --forever >/tmp/ydotool-daemon.log 2>&1 &
           sleep 2
           if pgrep -x ydotool >/dev/null; then
             probe "ydotool-daemon" PASS "daemon running"
           else
-            probe "ydotool-daemon" FAIL "daemon not running"
+            probe "ydotool-daemon" FAIL "daemon not running: $(tail -n 1 /tmp/ydotool-daemon.log 2>/dev/null)"
           fi
-          # 4. real injection: type into a cat-in-xterm and read it back
+          # 4. real injection: type into a cat-in-xterm and read it back.
+          #    If non-root fails, try sudo: distinguishes "uinput works, permission
+          #    only" from "uinput unusable" (a self-hosted runner design question).
           xterm -T probe -e "cat > /tmp/injected.txt" >/dev/null 2>&1 &
           sleep 4
           if sg uinput -c "ydotool type --delay 25 'tays-probe-ok-123'" >/dev/null 2>&1 \
@@ -61,32 +66,41 @@ jobs:
             if grep -q "tays-probe-ok-123" /tmp/injected.txt 2>/dev/null; then
               probe "ydotool-inject-x11" PASS "text landed in focused window"
             else
-              probe "ydotool-inject-x11" FAIL "type command ok but text not in xterm: $(head -c 200 /tmp/injected.txt 2>/dev/null | tr '\n' ' ')"
+              probe "ydotool-inject-x11" FAIL "type ok but text not in xterm: $(head -c 200 /tmp/injected.txt 2>/dev/null | tr '\n' ' ')"
+            fi
+          elif sudo ydotool type --delay 25 'tays-probe-ok-123' >/dev/null 2>&1; then
+            sleep 2
+            if grep -q "tays-probe-ok-123" /tmp/injected.txt 2>/dev/null; then
+              probe "ydotool-inject-x11" PASS "text landed via sudo (uinput functional; non-root permission-only gap)"
+            else
+              probe "ydotool-inject-x11" FAIL "sudo type ok but text not in xterm"
             fi
           else
-            probe "ydotool-inject-x11" FAIL "ydotool type exited non-zero (uinput access denied?)"
+            probe "ydotool-inject-x11" FAIL "non-root and sudo type both non-zero (uinput unavailable)"
           fi
           # 5. X11 clipboard fallback path (the app's second choice)
-          sudo apt-get install -y -qq xclip >/dev/null
-          if echo "clip-fallback" | xclip -selection clipboard \
-             && [ "$(xclip -selection clipboard -o)" = "clip-fallback" ]; then
-            probe "xclip-fallback" PASS "round-trip ok"
+          if command -v xclip >/dev/null; then
+            if echo "clip-fallback" | xclip -selection clipboard \
+               && [ "$(xclip -selection clipboard -o)" = "clip-fallback" ]; then
+              probe "xclip-fallback" PASS "round-trip ok"
+            else
+              probe "xclip-fallback" FAIL "xclip round-trip failed"
+            fi
           else
-            probe "xclip-fallback" FAIL "xclip round-trip failed"
+            probe "xclip-fallback" FAIL "xclip not installed"
           fi
-          true
         shell: bash
 
   input-wayland:
-    name: input Wayland (weston/wayfire + wl-clipboard)
+    name: input Wayland (weston + wl-clipboard)
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - name: Install probe tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ydotool weston wl-clipboard dbus-x11 || true
-          sudo apt-get install -y -qq wayfire || echo "wayfire not in repos"
+          sudo apt-get install -y -qq ydotool weston wl-clipboard || \
+            echo "note: some probe packages unavailable in repos (probes will report which)"
       - name: Probe
         run: |
           set -u
@@ -94,51 +108,26 @@ jobs:
           XDG_RUNTIME_DIR=/run/user/$(id -u)
           export XDG_RUNTIME_DIR
           mkdir -p "$XDG_RUNTIME_DIR"
-          # --- weston (headless backend) ---
-          weston --backend=headless-backend.so --shell=headless >/dev/null 2>&1 &
+          # --- weston (headless backend; keep stderr for the report) ---
+          weston --backend=headless-backend.so >/tmp/weston.log 2>&1 &
           WPID=$!
           sleep 5
           if kill -0 "$WPID" 2>/dev/null; then
             probe "weston-headless" PASS "compositor running"
           else
-            probe "weston-headless" FAIL "weston exited early"
+            probe "weston-headless" FAIL "weston exited early: $(tail -n 1 /tmp/weston.log 2>/dev/null)"
           fi
           if echo "wl-clip" | wl-copy 2>/dev/null && [ "$(wl-paste 2>/dev/null)" = "wl-clip" ]; then
             probe "wl-copy-paste" PASS "round-trip ok"
           else
-            probe "wl-copy-paste" FAIL "wl-copy/wl-paste round-trip failed"
+            probe "wl-copy-paste" FAIL "wl-copy/wl-paste round-trip failed (no compositor or no data device)"
           fi
           if timeout 15 ydotool type --delay 25 'wl-inject-test' >/dev/null 2>&1; then
             probe "ydotool-wayland-weston" PASS "type exited 0 (verification needs a focused client)"
           else
-            probe "ydotool-wayland-weston" FAIL "ydotool type non-zero under weston"
+            probe "ydotool-wayland-weston" FAIL "ydotool type non-zero under weston (uinput root-only on hosted runners)"
           fi
-          kill "$WPID" 2>/dev/null
-          # --- wayfire (wlroots; ydotool's documented wayland target) ---
-          if command -v wayfire >/dev/null; then
-            wayfire --decoration-theme=default >/dev/null 2>&1 &
-            WPID=$!
-            sleep 6
-            if kill -0 "$WPID" 2>/dev/null; then
-              probe "wayfire-headless" PASS "compositor running"
-            else
-              probe "wayfire-headless" FAIL "wayfire exited early"
-            fi
-            if echo "wl2-clip" | wl-copy 2>/dev/null && [ "$(wl-paste 2>/dev/null)" = "wl2-clip" ]; then
-              probe "wl-copy-paste-wayfire" PASS "round-trip ok"
-            else
-              probe "wl-copy-paste-wayfire" FAIL "round-trip failed under wayfire"
-            fi
-            if timeout 15 ydotool type --delay 25 'wf-inject-test' >/dev/null 2>&1; then
-              probe "ydotool-wayland-wayfire" PASS "type exited 0 (verification needs a focused client)"
-            else
-              probe "ydotool-wayland-wayfire" FAIL "ydotool type non-zero under wayfire"
-            fi
-            kill "$WPID" 2>/dev/null
-          else
-            probe "wayfire-headless" FAIL "wayfire package unavailable in this repo set"
-          fi
-          true
+          kill "$WPID" 2>/dev/null || true
         shell: bash
 
   de-sessions:
@@ -149,43 +138,59 @@ jobs:
       - name: Install desktop environments
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xfce4 cinnamon plasma-desktop dbus-x11 xvfb >/dev/null || \
+          sudo apt-get install -y -qq xfce4 cinnamon plasma-desktop gnome-session dbus-x11 xvfb || \
             echo "note: some DE packages unavailable (probes will report which)"
       - name: Probe each session under Xvfb
         run: |
           set -u
           probe() { printf 'PROBE %-28s %s — %s\n' "$1" "$2" "$3"; }
-          XDG_RUNTIME_DIR=/run/user/$(id -u)
-          export XDG_RUNTIME_DIR
-          mkdir -p "$XDG_RUNTIME_DIR"
-          run_session() { # run_session <name> <launcher> <panel-proc>
-            local name=$1 launcher=$2 panel=$3
-            pkill -f "Xvfb :9[0-9]" 2>/dev/null; sleep 1
-            Xvfb :99 -screen 0 1024x768x24 >/dev/null 2>&1 &
+          # Helper runs INSIDE the session's dbus-run-session: only there is the
+          # session bus (and any StatusNotifierWatcher) reachable. It reports
+          # panel + SNI-watcher state to a file the outer step reads.
+          cat > /tmp/tays-de-probe.sh <<'HELPER'
+          #!/usr/bin/env bash
+          panel=$1
+          rm -f /tmp/tays-sni-result
+          bash -c "$2" >/dev/null 2>&1 &
+          session=$!
+          for _ in $(seq 1 45); do
+            pgrep -x "$panel" >/dev/null && break
             sleep 2
-            DISPLAY=:99 XDG_SESSION_TYPE=x11 dbus-run-session env DISPLAY=:99 \
-              bash -c "$launcher" >/dev/null 2>&1 &
-            local ok=0
-            for _ in $(seq 1 60); do
-              if pgrep -x "$panel" >/dev/null; then ok=1; break; fi
-              sleep 2
-            done
-            if [ "$ok" = 1 ]; then
-              probe "session-$name" PASS "$panel running under Xvfb"
-            else
-              probe "session-$name" FAIL "no $panel after 120s (launcher: $launcher)"
-            fi
+          done
+          {
+            if pgrep -x "$panel" >/dev/null; then echo "panel=running"; else echo "panel=dead"; fi
             if dbus-send --session --dest=org.freedesktop.DBus --type=method_call \
                  /org/freedesktop/DBus org.freedesktop.DBus.ListNames 2>/dev/null \
-                 | grep -q "org.kde.StatusNotifierWatcher"; then
-              probe "tray-surface-$name" PASS "StatusNotifierWatcher present (tray items will be accepted)"
+               | grep -q "org.kde.StatusNotifierWatcher"; then
+              echo "sni=yes"
             else
-              probe "tray-surface-$name" FAIL "no StatusNotifierWatcher on session bus (tray needs an extension/applet)"
+              echo "sni=no"
             fi
-            pkill -x "$panel" 2>/dev/null
-            pkill -f "$launcher" 2>/dev/null
-            pkill -x Xvfb 2>/dev/null
+          } > /tmp/tays-sni-result
+          kill "$session" 2>/dev/null
+          sleep 2
+          HELPER
+          chmod +x /tmp/tays-de-probe.sh
+          run_session() { # run_session <name> <launcher> <panel-proc>
+            local name=$1 launcher=$2 panel=$3
+            pkill -x Xvfb 2>/dev/null || true
+            sleep 1
+            Xvfb :99 -screen 0 1024x768x24 >/dev/null 2>&1 &
             sleep 2
+            DISPLAY=:99 XDG_SESSION_TYPE=x11 timeout 150 dbus-run-session \
+              bash /tmp/tays-de-probe.sh "$panel" "$launcher" >/dev/null 2>&1 || true
+            if grep -q "panel=running" /tmp/tays-sni-result 2>/dev/null; then
+              probe "session-$name" PASS "$panel running under Xvfb"
+            else
+              probe "session-$name" FAIL "no $panel after 90s (launcher: $launcher)"
+            fi
+            if grep -q "sni=yes" /tmp/tays-sni-result 2>/dev/null; then
+              probe "tray-surface-$name" PASS "StatusNotifierWatcher on the session bus"
+            else
+              probe "tray-surface-$name" FAIL "no StatusNotifierWatcher on the session bus (tray needs extension/applet)"
+            fi
+            pkill -x Xvfb 2>/dev/null || true
+            sleep 1
           }
           run_session "xfce"     "startxfce4"        "xfce4-panel"
           run_session "cinnamon" "startcinnamon"     "cinnamon-panel"
@@ -193,9 +198,8 @@ jobs:
           run_session "plasma"   "startplasma-x11"   "plasmashell"
           # plasmoidtest: the standard headless applet harness
           if command -v plasmoidtest >/dev/null; then
-            probe "plasmoidtest" PASS "$(plasmoidtest --version 2>/dev/null | head -1)"
+            probe "plasmoidtest" PASS "$(plasmoidtest --version 2>/dev/null | head -n 1)"
           else
-            probe "plasmoidtest" FAIL "not installed with plasma-desktop (try plasma-workspace-test)"
+            probe "plasmoidtest" FAIL "not installed with plasma-desktop (try the plasma-workspace-test package)"
           fi
-          true
         shell: bash
