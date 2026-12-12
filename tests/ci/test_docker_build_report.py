@@ -1,6 +1,6 @@
 """The per-OS Docker build report: BuildKit log parsing (cache utilisation),
 the build ID/duration rendering, the JSON report the package summary
-consolidates, and the step-summary row it prints."""
+consolidates, and the row it prints to the job log."""
 
 import importlib.util
 import json

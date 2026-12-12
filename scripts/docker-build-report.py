@@ -2,8 +2,8 @@
 
 Parses a BuildKit build log (plain progress) for step cache utilisation,
 adds the measured duration and a short build ID, prints one markdown table
-row (for the job's own step summary) and writes the machine-readable report
-that the "package summary" job consolidates:
+row (to the job log) and writes the machine-readable report that the
+consolidated "package summary" job turns into its single table:
 
     start=$(date +%s)
     rc=0

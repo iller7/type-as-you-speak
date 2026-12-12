@@ -89,7 +89,7 @@ jobs:
           python3 scripts/docker-build-report.py --log build.log --os "$OS_NAME" \
             --entry toolchain --dockerfile packaging/containers/debian.Dockerfile \
             --status "$([ "$rc" -eq 0 ] && echo completed || echo failed)" \
-            --duration "$(( $(date +%s) - start ))" >> "$GITHUB_STEP_SUMMARY"
+            --duration "$(( $(date +%s) - start ))"
           exit "$rc"
       - name: Build, audit and install native package
         if: ${{ !inputs.toolchain_only }}
@@ -110,7 +110,7 @@ jobs:
           python3 scripts/docker-build-report.py --log build.log --os "$OS_NAME" \
             --entry package --dockerfile packaging/containers/debian.Dockerfile \
             --status "$([ "$rc" -eq 0 ] && echo completed || echo failed)" \
-            --duration "$(( $(date +%s) - start ))" >> "$GITHUB_STEP_SUMMARY"
+            --duration "$(( $(date +%s) - start ))"
           exit "$rc"
       - name: Upload the build report
         if: always() && !inputs.toolchain_only
@@ -206,7 +206,7 @@ jobs:
           python3 scripts/docker-build-report.py --log build.log --os "$OS_NAME" \
             --entry toolchain --dockerfile packaging/containers/fedora.Dockerfile \
             --status "$([ "$rc" -eq 0 ] && echo completed || echo failed)" \
-            --duration "$(( $(date +%s) - start ))" >> "$GITHUB_STEP_SUMMARY"
+            --duration "$(( $(date +%s) - start ))"
           exit "$rc"
       - name: Build, audit and install native RPM
         if: ${{ !inputs.toolchain_only }}
@@ -229,7 +229,7 @@ jobs:
           python3 scripts/docker-build-report.py --log build.log --os "$OS_NAME" \
             --entry package --dockerfile packaging/containers/fedora.Dockerfile \
             --status "$([ "$rc" -eq 0 ] && echo completed || echo failed)" \
-            --duration "$(( $(date +%s) - start ))" >> "$GITHUB_STEP_SUMMARY"
+            --duration "$(( $(date +%s) - start ))"
           exit "$rc"
       - name: Upload the build report
         if: always() && !inputs.toolchain_only
@@ -268,7 +268,7 @@ jobs:
           python3 scripts/docker-build-report.py --log build.log --os "Arch Linux" \
             --entry package --dockerfile packaging/containers/arch.Dockerfile \
             --status "$([ "$rc" -eq 0 ] && echo completed || echo failed)" \
-            --duration "$(( $(date +%s) - start ))" >> "$GITHUB_STEP_SUMMARY"
+            --duration "$(( $(date +%s) - start ))"
           exit "$rc"
       - name: Upload the build report
         if: always()
