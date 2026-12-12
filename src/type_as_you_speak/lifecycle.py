@@ -74,6 +74,25 @@ def _release_lock(lock) -> None:
         lock.close()
 
 
+def stop_tray() -> bool:
+    """Stop a running tray icon process (if any). True if one was signalled.
+
+    The tray holds the ``tray.pid`` lock (see ``cmd_tray`` in cli.py). A
+    missing or dead pid means there is nothing to stop — the normal case
+    when the setting is switched off on a desktop that never started it.
+    """
+    pid = _read_pid_file(system._state_dir() / "tray.pid")
+    if pid is None or pid == os.getpid():
+        return False
+    if not system._alive(pid):
+        return False
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return False
+    return True
+
+
 # ---- commands -------------------------------------------------------------------
 def cmd_start(_args) -> int:
     strict_offline = system._config.load_config()["strict_offline"]

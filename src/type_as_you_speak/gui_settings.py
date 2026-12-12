@@ -166,6 +166,7 @@ class SettingsWindow(QMainWindow):
         gl = QVBoxLayout(general)
         gl.addWidget(self._model_group())
         gl.addWidget(self._audio_group())
+        gl.addWidget(self._desktop_group())
         gl.addStretch(1)
 
         corrections = QWidget()
@@ -614,6 +615,16 @@ class SettingsWindow(QMainWindow):
         f.addRow(self.tr("Fade time (ms):"), self._spin("duck_ramp_ms"))
         return g
 
+    def _desktop_group(self) -> QGroupBox:
+        g = QGroupBox(self.tr("Desktop"))
+        f = QFormLayout(g)
+        w = QCheckBox(self.tr("Show the system tray icon (and at login)"))
+        w.setChecked(bool(load_config().get("tray_visible", True)))
+        self._register(w, gui_data.TIPS["tray_visible"])
+        self._fields["tray_visible"] = w
+        f.addRow(w)
+        return g
+
     def _decode_group(self) -> QGroupBox:
         g = QGroupBox(self.tr("Decode stability"))
         f = QFormLayout(g)
@@ -868,6 +879,41 @@ class SettingsWindow(QMainWindow):
             return
         self.statusBar().showMessage(
             self.tr("Saved to {p} — applies to the next session.").format(p=str(path)))
+        self._apply_tray_visible()
+
+    def _launch_tray(self) -> None:
+        """Start the tray icon in the background. A no-op if one is already
+        running (the tray.pid lock in cmd_tray refuses the second launch
+        cleanly), so this is safe to call unconditionally."""
+        subprocess.run(
+            [sys.executable, "-m", "type_as_you_speak", "tray", "--detach"],
+            capture_output=True, timeout=30,
+            env=privacy.python_environment())
+
+    def _apply_tray_visible(self) -> None:
+        """The tray icon is a UI surface, not an engine setting: apply the
+        checkbox right away (start or stop the icon + the login autostart
+        entry) instead of waiting for a next session. A failure here never
+        undoes the config write — the saved value is the source of truth and
+        the next save (or `tays tray`) retries the effect."""
+        from . import autostart, lifecycle
+        visible = bool(self._fields["tray_visible"].isChecked())
+        try:
+            if visible:
+                autostart.enable(sys.executable)
+                self._launch_tray()
+            else:
+                lifecycle.stop_tray()
+                autostart.disable()
+        except Exception as e:
+            QMessageBox.warning(
+                self, self.tr("Tray icon"),
+                self.tr("Saved to config, but the tray icon could not be "
+                        "started/stopped: {e}").format(e=e))
+            return
+        self.statusBar().showMessage(
+            self.tr("Tray icon: {s} (applied now)").format(
+                s="on" if visible else "off"), 4000)
 
     def _open_config_file(self) -> None:
         self._open_file(str(user_config_path()))

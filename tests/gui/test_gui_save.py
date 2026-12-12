@@ -32,8 +32,15 @@ def settings(monkeypatch, tmp_path):
     monkeypatch.setattr(gui.QMessageBox, "critical", record)
     monkeypatch.setattr(gui.QMessageBox, "warning", record)
     monkeypatch.setattr(gui.QMessageBox, "information", record)
+    # Save applies the tray checkbox immediately (issue #207): record instead
+    # of spawning a real tray process in the test environment.
+    launched = []
+    monkeypatch.setattr(
+        gui.SettingsWindow, "_launch_tray", lambda self: launched.append(1)
+    )  # noqa: E731
     window = gui.SettingsWindow()
     window._dialogs = dialogs
+    window._launched = launched
     yield window
     window._timer.stop()
     window.close()

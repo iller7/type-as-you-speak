@@ -142,3 +142,14 @@ hallucination_tails_file = ""
 # hard-mute behaviour.
 duck_volume_pct = 5     # duck the default sink to this % (0 = hard mute)
 duck_ramp_ms = 400      # fade time per ramp, ms (smoothness of the dip/restore)
+
+# ---- desktop surface -----------------------------------------------------------
+# Show the system tray icon (grey while stopped, red while dictating) with the
+# live voice-level meter and Start/Stop, Monitor, Settings in a click-shown
+# popup — the surface for GNOME, XFCE, Cinnamon and the like (on KDE the panel
+# applet already provides it, so you may turn this off there). On, it also
+# appears automatically at login (the autostart entry in ~/.config/autostart/).
+# This is a UI surface, not an engine setting: the settings window applies a
+# change to it right away (starts/stops the icon), it doesn't wait for a
+# session.
+tray_visible = true
