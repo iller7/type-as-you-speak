@@ -59,45 +59,47 @@ def _audio(seconds: float, amplitude: float) -> np.ndarray:
     return np.full(int(seconds * runtime.SR), amplitude, dtype=np.float32)
 
 
+def _vad_silent(a: np.ndarray) -> np.ndarray:
+    return np.zeros(len(a) // 512, dtype=np.float32)
+
+
+def _vad_loud(a: np.ndarray) -> np.ndarray:
+    return np.ones(len(a) // 512, dtype=np.float32)
+
+
 def test_span_has_speech_keeps_spans_too_short_to_judge():
-    vad = lambda a: np.zeros(1)  # never called for a short span
-    assert text.span_has_speech(vad, _audio(2.0, 0.0), 0.0, 0.01) is True
+    # never called for a short span
+    assert text.span_has_speech(_vad_silent, _audio(2.0, 0.0), 0.0, 0.01) is True
 
 
 def test_span_has_speech_sees_a_loud_span_as_speech():
-    vad = lambda a: np.ones(len(a) // 512, dtype=np.float32)
     audio = _audio(1.0, 0.5)
-    assert text.span_has_speech(vad, audio, 0.0, 0.5, min_prob=0.5) is True
+    assert text.span_has_speech(_vad_loud, audio, 0.0, 0.5, min_prob=0.5) is True
 
 
 def test_span_has_speech_rejects_a_span_the_vad_silences():
-    vad = lambda a: np.zeros(len(a) // 512, dtype=np.float32)
     audio = _audio(1.0, 0.0)
-    assert text.span_has_speech(vad, audio, 0.0, 0.5, min_prob=0.5) is False
+    assert text.span_has_speech(_vad_silent, audio, 0.0, 0.5, min_prob=0.5) is False
 
 
 def test_guard_trailing_drops_up_to_two_silent_words_only():
-    vad = lambda a: np.zeros(len(a) // 512, dtype=np.float32)  # all silence
     audio = _audio(2.0, 0.0)
     words = [_word(0.0, 0.5), _word(0.5, 0.9), _word(0.9, 1.1), _word(1.1, 1.3)]
-    kept = text.guard_trailing(words, audio, vad)
+    kept = text.guard_trailing(words, audio, _vad_silent)
     assert len(kept) == 2, "at most the last two words may be dropped"
 
 
 def test_guard_trailing_keeps_words_the_vad_hears():
-    vad = lambda a: np.ones(len(a) // 512, dtype=np.float32)
     audio = _audio(2.0, 0.5)
     words = [_word(0.0, 0.5), _word(0.5, 0.9), _word(0.9, 1.3)]
-    assert text.guard_trailing(words, audio, vad) == words
+    assert text.guard_trailing(words, audio, _vad_loud) == words
 
 
 def test_speech_fraction_measures_the_speech_share():
     loud = _audio(1.0, 0.5)
-    vad_loud = lambda a: np.ones(len(a) // 512, dtype=np.float32)
-    vad_silent = lambda a: np.zeros(len(a) // 512, dtype=np.float32)
-    assert text.speech_fraction(vad_loud, loud) == 1.0
-    assert text.speech_fraction(vad_silent, loud) == 0.0
-    assert text.speech_fraction(vad_loud, np.zeros(100, dtype=np.float32)) == 0.0
+    assert text.speech_fraction(_vad_loud, loud) == 1.0
+    assert text.speech_fraction(_vad_silent, loud) == 0.0
+    assert text.speech_fraction(_vad_loud, np.zeros(100, dtype=np.float32)) == 0.0
 
 
 # ---- hotword prompt leak ------------------------------------------------------
