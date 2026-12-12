@@ -11,7 +11,7 @@ import tempfile
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
-DISTROS = ("ubuntu24.04", "ubuntu26.04", "debian12", "debian13", "fedora44", "fedora45")
+DISTROS = ("ubuntu24.04", "ubuntu26.04", "debian12", "debian13", "fedora45")
 CORE_VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 
 

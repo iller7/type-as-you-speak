@@ -118,7 +118,7 @@ def run_helper(
 
 @pytest.mark.parametrize(
     "distro",
-    ["ubuntu24.04", "ubuntu26.04", "debian12", "debian13", "fedora44", "fedora45"],
+    ["ubuntu24.04", "ubuntu26.04", "debian12", "debian13", "fedora45"],
 )
 def test_verified_package_has_exact_distro_arch_and_trusted_provenance(
     tmp_path, monkeypatch, distro
