@@ -48,11 +48,16 @@ jobs:
       - name: PR template sections
         env:
           AUTHOR: ${{ github.event.pull_request.user.login }}
+          BRANCH: ${{ github.head_ref }}
           BODY: ${{ github.event.pull_request.body }}
         run: |
           # Bot PRs follow their own body format; the quoted pattern matches the literal "[bot]" suffix.
           case "$AUTHOR" in
             *"[bot]") exit 0 ;;
+          esac
+          # The release-please app authors from "release-please--" branches (no "[bot]" suffix).
+          case "$BRANCH" in
+            release-please--*) exit 0 ;;
           esac
           missing=0
           for section in "## Change" "## Validation" "## Compatibility and rollback" "## Privacy" "## Linked issue"; do
@@ -76,6 +81,10 @@ jobs:
           # Bot PRs follow their own branch naming; the quoted pattern matches the literal "[bot]" suffix.
           case "$AUTHOR" in
             *"[bot]") exit 0 ;;
+          esac
+          # The release-please app authors from "release-please--" branches (no "[bot]" suffix).
+          case "$BRANCH" in
+            release-please--*) exit 0 ;;
           esac
           re='^(feat|fix|ci|docs|refactor|test|chore|build|security)/[a-z0-9]+(-[a-z0-9]+)*$'
           if [[ ! "$BRANCH" =~ $re ]]; then

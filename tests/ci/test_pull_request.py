@@ -91,11 +91,15 @@ def test_body_check_requires_exactly_the_template_sections():
     )
 
 
-def test_body_and_branch_checks_exempt_bot_pull_requests():
+def test_body_and_branch_checks_exempt_bot_and_release_please_pull_requests():
     for job in ("body", "branch"):
+        script = step_run(job)
         # Quoted: an unquoted "[bot]" glob is a one-character class and never
         # matches a real bot login such as "release-please[bot]".
-        assert '*"[bot]")' in step_run(job)
+        assert '*"[bot]")' in script
+        # The release-please app has no "[bot]" login; its branches are the
+        # stable identifier (release-please--branches--master--...).
+        assert "release-please--*) exit 0" in script
 
 
 def branch_regex():
