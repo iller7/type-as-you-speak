@@ -6,7 +6,7 @@ nav_order: 2
 
 # Fedora
 
-Install the published binary RPM matching Fedora 44 or 45 and x86-64 architecture from [the latest release](https://github.com/iller7/type-as-you-speak/releases/latest). Source RPMs (`.src.rpm`) are for rebuilding, not the normal desktop installation.
+Install the published binary RPM matching Fedora 45 and x86-64 architecture from [the latest release](https://github.com/iller7/type-as-you-speak/releases/latest). Source RPMs (`.src.rpm`) are for rebuilding, not the normal desktop installation.
 
 {% include page-outline.md %}
 
@@ -14,7 +14,6 @@ Install the published binary RPM matching Fedora 44 or 45 and x86-64 architectur
 
 | Your system | Profile | Native Python / ONNX Runtime |
 | --- | --- | --- |
-| Fedora 44 | `fc44` | Python 3.14 with the locked bundled runtime |
 | Fedora 45 | `fc45` | Python 3.15 with Fedora's native ONNX Runtime RPM |
 
 Choose the matching profile below; the example is Fedora 45. The release page must contain the resulting filename.
