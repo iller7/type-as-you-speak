@@ -203,3 +203,32 @@ jobs:
           persist-credentials: false
       - name: Build Arch package from this checkout
         run: docker build -f packaging/containers/arch.Dockerfile .
+
+  # One report at the end instead of one per distro: the per-distro jobs stay
+  # (each is a genuinely different build and must remain individually visible
+  # when it fails) - this consolidates their results into a single summary.
+  summary:
+    name: package summary
+    if: always() && !inputs.toolchain_only
+    needs: [deb, rpm, arch]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Single package build summary
+        env:
+          DEB: ${{ needs.deb.result }}
+          RPM: ${{ needs.rpm.result }}
+          ARCH: ${{ needs.arch.result }}
+        run: |
+          {
+            echo "## Package builds"
+            echo
+            echo "| Family | Distributions | Result |"
+            echo "| --- | --- | --- |"
+            echo "| deb | Ubuntu 24.04, Ubuntu 26.04, Debian 12, Debian 13 | ${DEB} |"
+            echo "| rpm | Fedora 44, Fedora 45 | ${RPM} |"
+            echo "| arch | Arch Linux | ${ARCH} |"
+          } >> "${GITHUB_JOB_SUMMARY}"

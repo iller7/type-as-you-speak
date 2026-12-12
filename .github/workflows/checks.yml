@@ -99,12 +99,21 @@ jobs:
       - name: Report test host
         run: python -c "import platform; print(platform.platform()); print(platform.machine()); print(platform.python_version())"
       - run: uv sync --locked --extra gui
-      - run: uv run --locked pytest --cov=type_as_you_speak --cov-report=term --cov-report=json --cov-report=html
+      # One canonical coverage report per run, on the latest Python on the
+      # ship OS (the same cell that carries the recognition checks): the other
+      # matrix cells run the tests without measuring, so the floor gate has
+      # exactly one source of truth instead of one report per cell.
+      - name: Run tests with coverage (canonical cell)
+        if: matrix.python == '3.14'
+        run: uv run --locked pytest --cov=type_as_you_speak --cov-report=term --cov-report=json --cov-report=html
+      - name: Run tests
+        if: matrix.python != '3.14'
+        run: uv run --locked pytest
       - name: Coverage report (per module + total vs the no-regress floor)
-        if: always()
+        if: always() && matrix.python == '3.14'
         run: uv run --locked python scripts/coverage-summary.py
       - name: Upload the HTML coverage report
-        if: always()
+        if: always() && matrix.python == '3.14'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-report
