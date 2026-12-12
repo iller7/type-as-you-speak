@@ -34,12 +34,16 @@ jobs:
       matrix:
         include:
           - distro: ubuntu24.04
+            os: Ubuntu 24.04
             image: ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
           - distro: ubuntu26.04
+            os: Ubuntu 26.04
             image: ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
           - distro: debian12
+            os: Debian 12
             image: debian:12-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
           - distro: debian13
+            os: Debian 13
             image: debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -59,37 +63,62 @@ jobs:
         run: python3 scripts/prepare-upgrade-package.py --distro "$DISTRO" --output-dir "$RUNNER_TEMP/previous-package" --repo "$GH_REPO"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # Only trusted master events publish shared layers; PRs and release tags restore them.
+      # Builds run as plain buildx with the log captured, so every OS reports its
+      # build (ID, Dockerfile, status, cache utilisation, duration) to the
+      # consolidated "package summary" job.
       - name: Refresh shared package toolchain
         if: >-
           github.ref == 'refs/heads/master' &&
           (github.event_name == 'push' || github.event_name == 'schedule' ||
            github.event_name == 'workflow_dispatch')
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
-          DOCKER_BUILD_RECORD_UPLOAD: "false"
-        with:
-          context: .
-          file: packaging/containers/debian.Dockerfile
-          target: toolchain
-          no-cache-filters: ${{ inputs.refresh_toolchain && 'toolchain' || '' }}
-          build-args: BASE_IMAGE=${{ matrix.image }}
-          outputs: type=cacheonly
-          cache-from: type=gha,scope=tays-toolchain-v1-${{ matrix.distro }}
-          cache-to: type=gha,mode=min,scope=tays-toolchain-v1-${{ matrix.distro }},timeout=3m
+          BASE_IMAGE: ${{ matrix.image }}
+          DISTRO: ${{ matrix.distro }}
+          OS_NAME: ${{ matrix.os }}
+          NO_CACHE_FILTER: ${{ inputs.refresh_toolchain && 'toolchain' || '' }}
+        run: |
+          args=(--target toolchain --output type=cacheonly
+            --cache-from "type=gha,scope=tays-toolchain-v1-${DISTRO}"
+            --cache-to "type=gha,mode=min,scope=tays-toolchain-v1-${DISTRO},timeout=3m")
+          if [ -n "$NO_CACHE_FILTER" ]; then args+=(--no-cache-filter "$NO_CACHE_FILTER"); fi
+          start=$(date +%s)
+          rc=0
+          docker buildx build -f packaging/containers/debian.Dockerfile \
+            --build-arg "BASE_IMAGE=${BASE_IMAGE}" "${args[@]}" . > build.log 2>&1 || rc=$?
+          cat build.log
+          python3 scripts/docker-build-report.py --log build.log --os "$OS_NAME" \
+            --entry toolchain --dockerfile packaging/containers/debian.Dockerfile \
+            --status "$([ "$rc" -eq 0 ] && echo completed || echo failed)" \
+            --duration "$(( $(date +%s) - start ))" >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
       - name: Build, audit and install native package
         if: ${{ !inputs.toolchain_only }}
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
-          DOCKER_BUILD_RECORD_UPLOAD: "false"
+          BASE_IMAGE: ${{ matrix.image }}
+          DISTRO: ${{ matrix.distro }}
+          OS_NAME: ${{ matrix.os }}
+        run: |
+          start=$(date +%s)
+          rc=0
+          docker buildx build -f packaging/containers/debian.Dockerfile \
+            --build-context "previous=${RUNNER_TEMP}/previous-package" \
+            --build-arg "BASE_IMAGE=${BASE_IMAGE}" --build-arg "REQUIRE_UPGRADE=1" \
+            --cache-from "type=gha,scope=tays-toolchain-v1-${DISTRO}" \
+            --output "type=local,dest=dist/packages/${DISTRO}" \
+            . > build.log 2>&1 || rc=$?
+          cat build.log
+          python3 scripts/docker-build-report.py --log build.log --os "$OS_NAME" \
+            --entry package --dockerfile packaging/containers/debian.Dockerfile \
+            --status "$([ "$rc" -eq 0 ] && echo completed || echo failed)" \
+            --duration "$(( $(date +%s) - start ))" >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+      - name: Upload the build report
+        if: always() && !inputs.toolchain_only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          context: .
-          file: packaging/containers/debian.Dockerfile
-          build-contexts: previous=${{ runner.temp }}/previous-package
-          build-args: |
-            BASE_IMAGE=${{ matrix.image }}
-            REQUIRE_UPGRADE=1
-          cache-from: type=gha,scope=tays-toolchain-v1-${{ matrix.distro }}
-          outputs: type=local,dest=dist/packages/${{ matrix.distro }}
+          name: build-report-${{ matrix.distro }}
+          path: build-report.json
+          if-no-files-found: ignore
       - if: ${{ !inputs.toolchain_only && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -114,9 +143,11 @@ jobs:
       matrix:
         include:
           - distro: fedora44
+            os: Fedora 44
             version: "44"
             image: fedora:44@sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e
           - distro: fedora45
+            os: Fedora 45
             version: "45"
             image: ""
     steps:
@@ -147,40 +178,66 @@ jobs:
           echo "value=$BASE_IMAGE" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # Only trusted master events publish shared layers; PRs and release tags restore them.
+      # Builds run as plain buildx with the log captured, so every OS reports its
+      # build (ID, Dockerfile, status, cache utilisation, duration) to the
+      # consolidated "package summary" job.
       - name: Refresh shared package toolchain
         if: >-
           github.ref == 'refs/heads/master' &&
           (github.event_name == 'push' || github.event_name == 'schedule' ||
            github.event_name == 'workflow_dispatch')
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
-          DOCKER_BUILD_RECORD_UPLOAD: "false"
-        with:
-          context: .
-          file: packaging/containers/fedora.Dockerfile
-          target: toolchain
-          no-cache-filters: ${{ inputs.refresh_toolchain && 'toolchain' || '' }}
-          build-args: |
-            BASE_IMAGE=${{ steps.image.outputs.value }}
-            EXPECTED_FEDORA=${{ matrix.version }}
-          outputs: type=cacheonly
-          cache-from: type=gha,scope=tays-toolchain-v1-${{ matrix.distro }}
-          cache-to: type=gha,mode=min,scope=tays-toolchain-v1-${{ matrix.distro }},timeout=3m
+          BASE_IMAGE: ${{ steps.image.outputs.value }}
+          FEDORA_VERSION: ${{ matrix.version }}
+          DISTRO: ${{ matrix.distro }}
+          OS_NAME: ${{ matrix.os }}
+          NO_CACHE_FILTER: ${{ inputs.refresh_toolchain && 'toolchain' || '' }}
+        run: |
+          args=(--target toolchain --output type=cacheonly
+            --cache-from "type=gha,scope=tays-toolchain-v1-${DISTRO}"
+            --cache-to "type=gha,mode=min,scope=tays-toolchain-v1-${DISTRO},timeout=3m")
+          if [ -n "$NO_CACHE_FILTER" ]; then args+=(--no-cache-filter "$NO_CACHE_FILTER"); fi
+          start=$(date +%s)
+          rc=0
+          docker buildx build -f packaging/containers/fedora.Dockerfile \
+            --build-arg "BASE_IMAGE=${BASE_IMAGE}" --build-arg "EXPECTED_FEDORA=${FEDORA_VERSION}" \
+            "${args[@]}" . > build.log 2>&1 || rc=$?
+          cat build.log
+          python3 scripts/docker-build-report.py --log build.log --os "$OS_NAME" \
+            --entry toolchain --dockerfile packaging/containers/fedora.Dockerfile \
+            --status "$([ "$rc" -eq 0 ] && echo completed || echo failed)" \
+            --duration "$(( $(date +%s) - start ))" >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
       - name: Build, audit and install native RPM
         if: ${{ !inputs.toolchain_only }}
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
-          DOCKER_BUILD_RECORD_UPLOAD: "false"
+          BASE_IMAGE: ${{ steps.image.outputs.value }}
+          FEDORA_VERSION: ${{ matrix.version }}
+          DISTRO: ${{ matrix.distro }}
+          OS_NAME: ${{ matrix.os }}
+        run: |
+          start=$(date +%s)
+          rc=0
+          docker buildx build -f packaging/containers/fedora.Dockerfile \
+            --build-context "previous=${RUNNER_TEMP}/previous-package" \
+            --build-arg "BASE_IMAGE=${BASE_IMAGE}" \
+            --build-arg "EXPECTED_FEDORA=${FEDORA_VERSION}" --build-arg "REQUIRE_UPGRADE=1" \
+            --cache-from "type=gha,scope=tays-toolchain-v1-${DISTRO}" \
+            --output "type=local,dest=dist/packages/${DISTRO}" \
+            . > build.log 2>&1 || rc=$?
+          cat build.log
+          python3 scripts/docker-build-report.py --log build.log --os "$OS_NAME" \
+            --entry package --dockerfile packaging/containers/fedora.Dockerfile \
+            --status "$([ "$rc" -eq 0 ] && echo completed || echo failed)" \
+            --duration "$(( $(date +%s) - start ))" >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+      - name: Upload the build report
+        if: always() && !inputs.toolchain_only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          context: .
-          file: packaging/containers/fedora.Dockerfile
-          build-contexts: previous=${{ runner.temp }}/previous-package
-          build-args: |
-            BASE_IMAGE=${{ steps.image.outputs.value }}
-            EXPECTED_FEDORA=${{ matrix.version }}
-            REQUIRE_UPGRADE=1
-          cache-from: type=gha,scope=tays-toolchain-v1-${{ matrix.distro }}
-          outputs: type=local,dest=dist/packages/${{ matrix.distro }}
+          name: build-report-${{ matrix.distro }}
+          path: build-report.json
+          if-no-files-found: ignore
       - if: ${{ !inputs.toolchain_only && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -202,7 +259,24 @@ jobs:
           ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - name: Build Arch package from this checkout
-        run: docker build -f packaging/containers/arch.Dockerfile .
+        run: |
+          start=$(date +%s)
+          rc=0
+          docker buildx build -f packaging/containers/arch.Dockerfile \
+            . > build.log 2>&1 || rc=$?
+          cat build.log
+          python3 scripts/docker-build-report.py --log build.log --os "Arch Linux" \
+            --entry package --dockerfile packaging/containers/arch.Dockerfile \
+            --status "$([ "$rc" -eq 0 ] && echo completed || echo failed)" \
+            --duration "$(( $(date +%s) - start ))" >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+      - name: Upload the build report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-report-arch
+          path: build-report.json
+          if-no-files-found: ignore
 
   # One report at the end instead of one per distro: the per-distro jobs stay
   # (each is a genuinely different build and must remain individually visible
@@ -217,18 +291,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Download the per-OS build reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: build-report-*
+          if-no-files-found: warn
       - name: Single package build summary
         env:
           DEB: ${{ needs.deb.result }}
           RPM: ${{ needs.rpm.result }}
           ARCH: ${{ needs.arch.result }}
-        run: |
-          {
-            echo "## Package builds"
-            echo
-            echo "| Family | Distributions | Result |"
-            echo "| --- | --- | --- |"
-            echo "| deb | Ubuntu 24.04, Ubuntu 26.04, Debian 12, Debian 13 | ${DEB} |"
-            echo "| rpm | Fedora 44, Fedora 45 | ${RPM} |"
-            echo "| arch | Arch Linux | ${ARCH} |"
-          } >> "${GITHUB_STEP_SUMMARY}"
+        run: >
+          python3 scripts/package-summary.py
+          --family "deb=${DEB}" --family "rpm=${RPM}" --family "arch=${ARCH}"
+          --dir .

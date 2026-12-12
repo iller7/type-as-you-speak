@@ -39,6 +39,7 @@ def enabled(expression, *, event="pull_request", ref="refs/pull/171/merge", **in
             ),
             "true": True,
             "false": False,
+            "always": lambda: True,
             "startsWith": lambda value, prefix: value.startswith(prefix),
         },
     )
@@ -61,7 +62,7 @@ def enabled(expression, *, event="pull_request", ref="refs/pull/171/merge", **in
 )
 def test_only_trusted_master_events_can_export_cache(job, event, ref, can_write):
     steps = workflow("packages.yml")["jobs"][job]["steps"]
-    exporters = [s for s in steps if s.get("with", {}).get("cache-to")]
+    exporters = [s for s in steps if "--cache-to" in s.get("run", "")]
     assert exporters
     assert all(
         bool(enabled(s.get("if"), event=event, ref=ref)) == can_write for s in exporters
@@ -71,22 +72,20 @@ def test_only_trusted_master_events_can_export_cache(job, event, ref, can_write)
 @pytest.mark.parametrize("job", ["deb", "rpm"])
 def test_normal_package_build_restores_cache_without_exporting_results(job):
     steps = workflow("packages.yml")["jobs"][job]["steps"]
-    builds = [
-        s
-        for s in steps
-        if s.get("with", {}).get("outputs", "").startswith("type=local,")
-    ]
+    builds = [s for s in steps if "type=local," in s.get("run", "")]
     assert builds
     for step in builds:
         assert enabled(step.get("if"))
-        assert step["with"].get("cache-from", "").startswith("type=gha,")
-        assert not step["with"].get("cache-to")
-        assert not step["with"].get("no-cache")
+        assert "--cache-from" in step["run"] and "type=gha," in step["run"]
+        assert "--cache-to" not in step["run"]
+        assert "--no-cache" not in step["run"]
 
 
 @pytest.mark.parametrize("job", ["deb", "rpm"])
 def test_toolchain_only_mode_skips_predecessor_build_and_package_upload(job):
     steps = workflow("packages.yml")["jobs"][job]["steps"]
+    # Predecessor, package build, build-report upload and package upload are
+    # all gated on the toolchain_only input.
     skipped = [
         s
         for s in steps
@@ -95,7 +94,7 @@ def test_toolchain_only_mode_skips_predecessor_build_and_package_upload(job):
         )
         or "actions/upload-artifact@" in s.get("uses", "")
     ]
-    assert len(skipped) == 3
+    assert len(skipped) == 4
     for step in skipped:
         assert not enabled(
             step.get("if"),
@@ -140,17 +139,19 @@ def test_cache_refresh_builds_only_toolchains_and_covers_all_toolchain_sources()
     for job_name in ("deb", "rpm"):
         steps = workflow("packages.yml")["jobs"][job_name]["steps"]
         toolchain = next(
-            s for s in steps if s.get("with", {}).get("target") == "toolchain"
+            s for s in steps if s.get("name") == "Refresh shared package toolchain"
         )
-        source = toolchain["with"]["file"]
+        source = re.search(r"-f ([^\s]+\.Dockerfile)", toolchain["run"]).group(1)
         sources.add(source)
         prefix = (ROOT / source).read_text().split("FROM toolchain AS build")[0]
         sources.update(re.findall(r"^COPY ([^\s]+) ", prefix, re.MULTILINE))
+        # The no-cache-filter is applied when (and only when) the caller asks
+        # for a toolchain refresh.
         assert (
-            enabled(toolchain["with"].get("no-cache-filters"), refresh_toolchain=True)
+            enabled(toolchain["env"]["NO_CACHE_FILTER"], refresh_toolchain=True)
             == "toolchain"
         )
-        assert not enabled(toolchain["with"].get("no-cache-filters"))
+        assert not enabled(toolchain["env"]["NO_CACHE_FILTER"])
     assert all(
         any(fnmatchcase(source, pattern) for pattern in paths) for source in sources
     )
