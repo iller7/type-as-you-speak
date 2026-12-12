@@ -125,7 +125,7 @@ def check_release_assets(directory: Path) -> None:
     name, version = project["name"], project["version"]
     # Release inventory policy: update alongside .github/workflows/packages.yml.
     debian = ("debian12", "debian13", "ubuntu24.04", "ubuntu26.04")
-    fedora = (44, 45)
+    fedora = (45,)
     debs = [f"{name}_{version}_{distro}_amd64.deb" for distro in debian]
     rpms = {
         f"{name}-{version}-1.fc{distro}.{arch}.rpm": (

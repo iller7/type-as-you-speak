@@ -144,9 +144,9 @@ def native_artifacts(tmp_path_factory):
         timeout=30,
     )
     for profile, fedora, version in (
-        ("rpm44", 44, VERSION),
         ("rpm45", 45, VERSION),
-        ("wrong-version", 44, "0.0.1"),
+        ("wrong-version", 45, "0.0.1"),
+        ("wrong-release", 44, VERSION),
     ):
         top = root / profile
         (top / "SOURCES").mkdir(parents=True)
@@ -197,15 +197,13 @@ def release_bundle(distributions, native_artifacts):
             native_artifacts / "valid.deb",
             distributions / f"type-as-you-speak_{VERSION}_{distro}_amd64.deb",
         )
-    for fedora in (44, 45):
-        for artifact in (native_artifacts / f"rpm{fedora}").rglob("*.rpm"):
-            shutil.copy2(artifact, distributions / artifact.name)
+    for artifact in (native_artifacts / "rpm45").rglob("*.rpm"):
+        shutil.copy2(artifact, distributions / artifact.name)
     for distro in (
         "debian12",
         "debian13",
         "ubuntu24.04",
         "ubuntu26.04",
-        "fedora44",
         "fedora45",
     ):
         (distributions / f"{distro}-dependencies.cdx.json").write_text(
@@ -277,13 +275,13 @@ def test_mislabelled_native_package_headers_are_rejected(
     else:
         source = kind.startswith("source-rpm")
         suffix = "src" if source else "x86_64"
-        target = next(release_bundle.glob(f"*.fc44.{suffix}.rpm"))
+        target = next(release_bundle.glob(f"*.fc45.{suffix}.rpm"))
         if kind.endswith("version"):
             wrong = next((native_artifacts / "wrong-version").rglob(f"*.{suffix}.rpm"))
         elif kind.endswith("kind"):
-            wrong = next(release_bundle.glob("*.fc44.x86_64.rpm"))
+            wrong = next(release_bundle.glob("*.fc45.x86_64.rpm"))
         else:
-            wrong = next(release_bundle.glob(f"*.fc45.{suffix}.rpm"))
+            wrong = next((native_artifacts / "wrong-release").rglob(f"*.{suffix}.rpm"))
         shutil.copyfile(wrong, target)
     with pytest.raises(ValueError, match="metadata"):
         checker().check_release_assets(release_bundle)

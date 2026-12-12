@@ -5,7 +5,7 @@ KDE Plasma and GNOME are desktops; Debian/Ubuntu, Arch and Fedora are distributi
 | Channel                          | Build path                               | Automated scope                                                                                     | Publication                                                      |
 | -------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
 | Debian 12/13, Ubuntu 24.04/26.04 | `packaging/containers/debian.Dockerfile` | Native interpreter, locked dependencies, vulnerability audit, install, imports, offscreen Qt launch | Tagged GitHub release assets                                     |
-| Fedora 44/45                     | `packaging/containers/fedora.Dockerfile` | Offline RPM/SRPM, native ABI, audit, install, imports, offscreen Qt and installed CPU recognition   | Tagged GitHub release assets; Copr is separate                   |
+| Fedora 45                        | `packaging/containers/fedora.Dockerfile` | Offline RPM/SRPM, native ABI, audit, install, imports, offscreen Qt and installed CPU recognition   | Tagged GitHub release assets; Copr is separate                   |
 | Arch                             | `packaging/aur/PKGBUILD.in`              | Non-root makepkg build from the current checkout                                                    | AUR submission and runtime dependency validation remain separate |
 | Flatpak                          | `packaging/flatpak/`                     | Prototype with pinned source commits and an offline dependency generator                            | Experimental; not a release asset or a Flathub-ready submission  |
 
@@ -13,7 +13,7 @@ These are CI targets, not a claim that every desktop/hardware combination has be
 
 ## Native upgrade qualification
 
-PR, master and tagged-release CI require the DEB/RPM lifecycle checks on all six supported distro profiles before producing publishable artifacts. The checks reuse each built candidate inside the existing matrix job, alongside its separate clean-install checks. The source checkout and any supplied release commit must match the triggering workflow commit.
+PR, master and tagged-release CI require the DEB/RPM lifecycle checks on all five supported distro profiles before producing publishable artifacts. The checks reuse each built candidate inside the existing matrix job, alongside its separate clean-install checks. The source checkout and any supplied release commit must match the triggering workflow commit.
 
 `scripts/prepare-upgrade-package.py` selects the newest published stable version strictly older than the candidate. It verifies GitHub's signed immutable release, the selected package's membership and its build provenance against the signed source commit, tag and publishing workflow. Only the verified package enters Docker through the `previous` named context; GitHub tokens remain outside the build. A missing or unverifiable predecessor fails the selected lane rather than silently testing a different version.
 
@@ -90,7 +90,7 @@ Pull requests still build, install and audit the native packages, but do not upl
 
 ### Fedora 45 native ONNX provider
 
-The default container is Fedora 45; the CI matrix also retains Fedora 44 through an explicit base-image override. `make package-rpm` writes to `dist/packages/fedora/`; RPM filenames distinguish their Fedora release. The expected-distro check in CI prevents a future base-image upgrade from being tested under an old lane name.
+The default container is Fedora 45. `make package-rpm` writes to `dist/packages/fedora/`; RPM filenames distinguish their Fedora release. The expected-distro check in CI prevents a future base-image upgrade from being tested under an old lane name.
 
 For Python 3.15, the build creates a system-site-enabled build environment and deliberately omits the ONNX wheel from the private wheelhouse. The spec declares `python3-onnxruntime >= 1.26` as a build/runtime dependency on Fedora 45+, and records the provider's build NEVRA under `/usr/share/doc/type-as-you-speak/native-onnx-build.txt`. Other dependencies stay in the locked offline wheelhouse. Standard bundles still select ONNX Runtime 1.32; the lower declared floor reflects the native API version now tested.
 

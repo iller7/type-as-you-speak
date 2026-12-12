@@ -79,8 +79,7 @@ def test_render_lists_every_os_including_a_failed_one():
     assert "✅ success" in md  # the family results stay visible
     # The OSes that never reported are marked with their family's result.
     assert "| Debian 12 | — | — |" in md
-    assert "| Fedora 44 | — | — |" in md and "❌ failure" in md
-    assert "| Fedora 45 | — | — |" in md
+    assert "| Fedora 45 | — | — |" in md and "❌ failure" in md
     assert "| Arch Linux | package | ABC123" in md
 
 
@@ -170,7 +169,6 @@ def test_main_prints_outside_ci_and_tolerates_no_reports(monkeypatch, tmp_path, 
         "Ubuntu 26.04",
         "Debian 12",
         "Debian 13",
-        "Fedora 44",
         "Fedora 45",
         "Arch Linux",
     ):

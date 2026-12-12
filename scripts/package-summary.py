@@ -27,10 +27,7 @@ FAMILY_OS = {
         ("Debian 12", "debian12", "packaging/containers/debian.Dockerfile"),
         ("Debian 13", "debian13", "packaging/containers/debian.Dockerfile"),
     ),
-    "rpm": (
-        ("Fedora 44", "fedora44", "packaging/containers/fedora.Dockerfile"),
-        ("Fedora 45", "fedora45", "packaging/containers/fedora.Dockerfile"),
-    ),
+    "rpm": (("Fedora 45", "fedora45", "packaging/containers/fedora.Dockerfile"),),
     "arch": (("Arch Linux", "arch", "packaging/containers/arch.Dockerfile"),),
 }
 

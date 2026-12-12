@@ -18,14 +18,15 @@ The files under [`.github/workflows/`](https://github.com/iller7/type-as-you-spe
 | --- | --- | --- |
 | `ci.yml` | Pull requests; manual dispatch; Monday 06:23 UTC | Select validation, call shared checks/packages and docs, then enforce the aggregate `passed` gate |
 | `checks.yml` | Reusable `workflow_call` from CI or publish | Quality checks, optional full Ubuntu/Python 3.11–3.14 matrix, recognition/network checks, installed wheel, inner aggregate gate |
-| `packages.yml` | Reusable calls from full CI, publish or toolchain refresh | Four DEB profiles, Fedora 44/45 RPMs and Arch; toolchain-only mode skips application qualification and Arch |
-| `toolchain-cache.yml` | Relevant master toolchain/workflow/spec changes; manual dispatch on master | Force-rebuild and export six shared master toolchains without application builds or package uploads |
+| `packages.yml` | Reusable calls from full CI, publish or toolchain refresh | Four DEB profiles, Fedora 45 RPMs and Arch; toolchain-only mode skips application qualification and Arch |
+| `toolchain-cache.yml` | Relevant master toolchain/workflow/spec changes; manual dispatch on master | Force-rebuild and export five shared master toolchains without application builds or package uploads |
 | `docs-build.yml` | Reusable `workflow_call` from CI or Pages | Generate references, build the locked Jekyll site, check rendered links, optionally upload a Pages artifact |
 | `codeql.yml` | PRs targeting master; master pushes; manual dispatch; Monday 05:15 UTC | Separate Python and Actions analysis |
 | `release-please.yml` | Master pushes; manual dispatch | Update the release PR or create its tag/draft after the authorised release merge |
 | `publish.yml` | `v*` tag pushes; manual dispatch on that same tag | Verify source identity, run full checks/packages, assemble assets, attest, publish, verify public downloads |
 | `pages.yml` | Relevant master paths; manual dispatch on master; successful same-repository publish completion | Build fresh trusted master and deploy GitHub Pages |
 | `labels.yml` | `pull_request_target` opened, synchronised, reopened or edited; manual dispatch with a PR number | Label metadata from branch type and changed paths; never check out or execute PR code |
+| `pull-request.yml` | `pull_request` opened, synchronised, reopened or edited | Validate the Conventional Commit title (standard semantic-pull-request action), the PR template sections and the branch name (bot and release-please PRs are exempt from the latter two); read-only, never checks out or executes PR code |
 
 Reusable workflows have no independent push or schedule trigger. Manual CI selects full validation. Manual publication is a separate operation: selecting master while entering a release tag fails the publisher's source/provenance checks. See [Releases](releases.md).
 

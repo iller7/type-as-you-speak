@@ -15,8 +15,8 @@ The product target is Linux across distributions and desktops. Current working d
 | Layer | Environments | What it establishes |
 | --- | --- | --- |
 | Shared behaviour and installed wheel | Ubuntu 24.04 with Python 3.11, 3.12, 3.13 and 3.14 | Configuration/session/privacy regressions, installed help/version and inference/GUI dependency imports |
-| Native DEB/RPM packages | Six x86-64 profiles listed below | Locked dependency build/audit, clean install, offscreen Qt and installed input-helper checks; verified predecessor upgrade, rejected archive, downgrade/re-upgrade and uninstall |
-| Known-audio inference | Ubuntu Python 3.14; installed Fedora 44/45 packages | Pinned public recordings, noisy/streamed variants and silence through real CPU inference; explicit model download followed by offline loading |
+| Native DEB/RPM packages | Five x86-64 profiles listed below | Locked dependency build/audit, clean install, offscreen Qt and installed input-helper checks; verified predecessor upgrade, rejected archive, downgrade/re-upgrade and uninstall |
+| Known-audio inference | Ubuntu Python 3.14; installed Fedora 45 package | Pinned public recordings, noisy/streamed variants and silence through real CPU inference; explicit model download followed by offline loading |
 | Arch | Current digest-pinned Arch image, x86-64 package build | Recipe/build validation; separate from installed desktop acceptance or AUR publication |
 | Documentation | Locked Jekyll/Just the Docs build on Ubuntu 24.04 | Generated CLI/default references and rendered local links/fragments/HTML resource URLs; Pages publication after merge |
 | Desktop, permissions and GPU | Target hardware or disposable graphical machines | Microphone, focused-window input, shortcuts, clipboard, permissions, acceleration and installer/update behaviour; manual acceptance remains open |
@@ -29,7 +29,6 @@ The product target is Linux across distributions and desktops. Current working d
 | Debian 13 | 3.13 | Locked bundled wheel | Clean install and full package lifecycle |
 | Ubuntu 24.04 | 3.12 | Locked bundled wheel | Clean install and full package lifecycle |
 | Ubuntu 26.04 | 3.14 | Locked bundled wheel | Clean install and full package lifecycle |
-| Fedora 44 | 3.14 | Locked bundled wheel | Clean install, full package lifecycle and installed CPU recognition |
 | Fedora 45 | 3.15 | Fedora's native `python3-onnxruntime` RPM | Clean install, full package lifecycle and installed CPU recognition |
 
 These are the native distro interpreters recorded by [package CI](https://github.com/iller7/type-as-you-speak/blob/master/.github/workflows/packages.yml), separate from the four-version shared-Python matrix. Patch versions move with distro security updates. Fedora 45's native ONNX profile does not establish Python 3.15 support for ordinary PyPI-only source installs; those currently use Python 3.11–3.14.
@@ -124,11 +123,11 @@ This recognition harness controls capture/input/notification boundaries and bloc
 
 ## Fedora 45 and Python 3.15
 
-The Fedora matrix retains Fedora 44 and adds Fedora 45. Fedora 45 uses its system Python 3.15 and `python3-onnxruntime` RPM rather than a nonexistent cp315 PyPI wheel. The ONNX Runtime API floor is 1.26; ordinary wheel bundles remain locked to 1.32. A Fedora build records its native ONNX provider NEVRA, validates the combined environment, and audits the actual provider plus its installed Python dependency closure. It rejects a bundled ONNX copy shadowing the declared native provider.
+The Fedora matrix builds Fedora 45, which uses its system Python 3.15 and `python3-onnxruntime` RPM rather than a nonexistent cp315 PyPI wheel. The ONNX Runtime API floor is 1.26; ordinary wheel bundles remain locked to 1.32. A Fedora build records its native ONNX provider NEVRA, validates the combined environment, and audits the actual provider plus its installed Python dependency closure. It rejects a bundled ONNX copy shadowing the declared native provider.
 
 Both RPM lanes build and install into a clean runtime image, launch Qt offscreen, and run the recognition suite against code copied from the installed RPM, with an assertion that the app is imported from that installed path. Model download and inference remain separate. This verifies packaged CPU inference rather than a microphone, compositor or GPU. Fedora 45 therefore adds Python 3.15 evidence without claiming that PyPI-only Python 3.15 installs on other platforms work.
 
-The CI lane using the default image checks its expected Fedora version, so a future Dependabot major-image change cannot silently test or label a different distro. Fedora 44 is retained explicitly. Native OS libraries are serviced by Fedora; the Python advisory scan is not a complete OS vulnerability scan.
+The CI lane using the default image checks its expected Fedora version, so a future Dependabot major-image change cannot silently test or label a different distro. Native OS libraries are serviced by Fedora; the Python advisory scan is not a complete OS vulnerability scan.
 
 
 ## Privacy probe diagnostics
