@@ -14,14 +14,25 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def _required_uv_version() -> str:
-    """The exact uv the installer pins, read from the installer itself so this
-    skip can't drift from it."""
+def _min_uv_version() -> str:
+    """The minimum uv the installer accepts, read from the installer itself so
+    this skip can't drift from it."""
     m = re.search(
-        r'UV_VERSION\s*=\s*"([^"]+)"',
+        r'MIN_UV_VERSION\s*=\s*"([^"]+)"',
         (ROOT / "scripts" / "install-source.py").read_text(),
     )
-    return m.group(1) if m else ""
+    return m.group(1) if m else "0"
+
+
+def _version_tuple(text):
+    """Parse a dotted version like '0.13.15' into a comparable (major, minor, patch)."""
+    parts = []
+    for piece in str(text).split(".")[:3]:
+        digits = "".join(ch for ch in piece if ch.isdigit())
+        parts.append(int(digits) if digits else 0)
+    while len(parts) < 3:
+        parts.append(0)
+    return tuple(parts)
 
 
 def _local_uv_version() -> str | None:
@@ -60,7 +71,7 @@ def source(tmp_path, monkeypatch):
         """import json, os, pathlib, shutil, subprocess, sys, venv
 args = sys.argv[1:]
 if args == ['--version']:
-    print('uv 0.13.9')
+    print('uv 0.13.15')
     sys.exit(0)
 with open(os.environ['TAYS_INSTALL_LOG'], 'a') as log:
     log.write(json.dumps(args) + '\\n')
@@ -174,15 +185,38 @@ def test_no_previous_environment_rejects_rollback(source):
         installer().rollback(root)
 
 
+def _fake_uv(source, reported):
+    """Rewrite the fake uv the fixture put on PATH so `uv --version` prints `reported`."""
+    project, _ = source
+    uv = project.parent / "uv"
+    uv.write_text(uv.read_text().replace("uv 0.13.15", f"uv {reported}"))
+    uv.chmod(0o755)
+
+
+def test_uv_at_the_floor_is_accepted(source):
+    """A uv exactly at the minimum floor passes — the floor is inclusive."""
+    project, root = source
+    _fake_uv(source, _min_uv_version())
+    assert installer().install(project, root, sys.executable)
+
+
+def test_uv_below_the_floor_is_rejected(source):
+    """A uv older than the floor is rejected before any install side effects."""
+    project, root = source
+    _fake_uv(source, "0.8.99")
+    with pytest.raises(ValueError, match="too old"):
+        installer().install(project, root, sys.executable)
+
+
 @pytest.mark.skipif(
     sys.platform != "linux"
     or sys.version_info >= (3, 15)
     or not shutil.which("uv")
-    or _local_uv_version() != _required_uv_version(),
+    or _version_tuple(_local_uv_version() or "0") < _version_tuple(_min_uv_version()),
     reason=(
         "Real source profile needs Linux, PyPI-compatible Python 3.11-3.14, and "
-        "the exact uv the installer pins (CI installs that; a different local uv "
-        "is out of scope for this integration test)"
+        "a uv at or above the installer's floor (the exact version is not "
+        "required; only an ancient uv is rejected)"
     ),
 )
 def test_real_locked_app_installs_outside_checkout(tmp_path):

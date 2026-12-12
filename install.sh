@@ -46,7 +46,7 @@ for argument in "$@"; do
     --rollback) ROLLBACK=1 ;;
     --help)
       echo "Usage: ./install.sh [--cpu|--cuda] [--no-daemon] [--applet] [--rollback]"
-      echo "Requires Python 3.11–3.14 and uv 0.13.9; rollback does not download dependencies."
+      echo "Requires Python 3.11–3.14 and uv 0.9 or later; rollback does not download dependencies."
       exit 0
       ;;
     *) echo "Unknown option: $argument (use --help)" >&2; exit 2 ;;
@@ -79,7 +79,7 @@ if [ "$ROLLBACK" -eq 1 ]; then
   exit 0
 fi
 if ! have uv; then
-  fail "uv 0.13.9 is required — see docs/install.md for setup instructions"
+  fail "uv 0.9 or later is required — see the source install docs (docs/install-source.md) for setup"
   exit 1
 fi
 PYVER="$("$PY" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null || echo 0)"

@@ -15,7 +15,27 @@ import tempfile
 import tomllib
 import uuid
 
-UV_VERSION = "0.13.9"
+# Minimum supported uv. This is a low, honest floor — NOT an exact pin: users
+# and developers should be free to use their own toolchain. The floor is chosen
+# for a concrete reason, not arbitrarily: the installer's `uv sync` command uses
+# --no-managed-python (added in uv 0.6.8) along with --no-default-groups and
+# --reinstall-package (added in the 0.5.x line), and 0.9.0 (Oct 2025) comfortably
+# predates all of them. Anything older than that may lack those flags, so 0.9.0
+# is the lowest floor we can honestly stand behind; anything 0.9.0 or newer
+# works. CI and the QA goldens separately pin a specific current uv for
+# reproducibility.
+MIN_UV_VERSION = "0.9.0"
+
+
+def _version_tuple(text):
+    """Parse a dotted version like '0.13.9' into a comparable (major, minor, patch)."""
+    parts = []
+    for piece in str(text).split(".")[:3]:
+        digits = "".join(ch for ch in piece if ch.isdigit())
+        parts.append(int(digits) if digits else 0)
+    while len(parts) < 3:
+        parts.append(0)
+    return tuple(parts)
 
 
 def child_environment():
@@ -159,9 +179,18 @@ def install(project, root, python, cuda=False):
             root / "previous-venv"
         ).is_symlink():
             raise ValueError("Existing previous-venv must be an environment symlink")
-        result = subprocess.check_output(["uv", "--version"], text=True, timeout=30)
-        if result.split()[:2] != ["uv", UV_VERSION]:
-            raise ValueError(f"Source installation requires uv {UV_VERSION}")
+        result = subprocess.check_output(
+            ["uv", "--version"], text=True, timeout=30
+        ).strip()
+        # 'uv --version' -> "uv 0.9.0" (or "uv 0.13.15 (x86_64-...)")
+        tokens = result.split()
+        if len(tokens) < 2 or tokens[0] != "uv":
+            raise ValueError(f"Could not determine uv version from: {result!r}")
+        if _version_tuple(tokens[1]) < _version_tuple(MIN_UV_VERSION):
+            raise ValueError(
+                f"uv {tokens[1]} is too old for a source install — uv "
+                f"{MIN_UV_VERSION} or later is required. Upgrade uv and retry."
+            )
         expected = tomllib.loads((project / "pyproject.toml").read_text())["project"][
             "version"
         ]
