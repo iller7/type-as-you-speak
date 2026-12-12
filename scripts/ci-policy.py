@@ -189,7 +189,7 @@ def full_validation(
 def gate_passes(
     full: str,
     required: list[str],
-    conditional: str,
+    conditional: list[str],
     docs: str | None = None,
     docs_conditional: str | None = None,
 ) -> bool:
@@ -197,14 +197,15 @@ def gate_passes(
     the outcome its boolean flag demands: ``success`` when the flag is ``true``,
     ``skipped`` when it is ``false``.
 
-    ``full`` gates ``conditional``. The optional ``docs``/``docs_conditional`` pair
+    ``full`` gates each entry of ``conditional`` (typically the test matrix and
+    its consolidated report). The optional ``docs``/``docs_conditional`` pair
     is a second, independent gate for the docs job; when omitted (e.g. from
     checks.yml, which has no docs job) the check is skipped entirely.
     """
     if not required or any(result != "success" for result in required):
         return False
     expected = {"true": "success", "false": "skipped"}.get(full)
-    if expected is None or conditional != expected:
+    if expected is None or any(result != expected for result in conditional):
         return False
     if docs is not None:
         docs_expected = {"true": "success", "false": "skipped"}.get(docs)
@@ -220,7 +221,7 @@ def main() -> None:
     gate = commands.add_parser("gate")
     gate.add_argument("--full", choices=["true", "false"], required=True)
     gate.add_argument("--required", action="append", required=True)
-    gate.add_argument("--conditional", required=True)
+    gate.add_argument("--conditional", action="append", required=True)
     gate.add_argument("--docs", choices=["true", "false"], default=None)
     gate.add_argument("--docs-conditional", default=None)
     args = parser.parse_args()

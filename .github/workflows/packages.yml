@@ -231,4 +231,4 @@ jobs:
             echo "| deb | Ubuntu 24.04, Ubuntu 26.04, Debian 12, Debian 13 | ${DEB} |"
             echo "| rpm | Fedora 44, Fedora 45 | ${RPM} |"
             echo "| arch | Arch Linux | ${ARCH} |"
-          } >> "${GITHUB_JOB_SUMMARY}"
+          } >> "${GITHUB_STEP_SUMMARY}"
