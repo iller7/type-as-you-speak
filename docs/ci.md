@@ -18,8 +18,8 @@ The files under [`.github/workflows/`](https://github.com/iller7/type-as-you-spe
 | --- | --- | --- |
 | `ci.yml` | Pull requests; manual dispatch; Monday 06:23 UTC | Select validation, call shared checks/packages and docs, then enforce the aggregate `passed` gate |
 | `checks.yml` | Reusable `workflow_call` from CI or publish | Quality checks, optional full Ubuntu/Python 3.11–3.14 matrix, recognition/network checks, installed wheel, inner aggregate gate |
-| `packages.yml` | Reusable calls from full CI, publish or toolchain refresh | Four DEB profiles, Fedora 44/45 RPMs and Arch; toolchain-only mode skips application qualification and Arch |
-| `toolchain-cache.yml` | Relevant master toolchain/workflow/spec changes; manual dispatch on master | Force-rebuild and export six shared master toolchains without application builds or package uploads |
+| `packages.yml` | Reusable calls from full CI, publish or toolchain refresh | Four DEB profiles, Fedora 45 RPMs and Arch; toolchain-only mode skips application qualification and Arch |
+| `toolchain-cache.yml` | Relevant master toolchain/workflow/spec changes; manual dispatch on master | Force-rebuild and export five shared master toolchains without application builds or package uploads |
 | `docs-build.yml` | Reusable `workflow_call` from CI or Pages | Generate references, build the locked Jekyll site, check rendered links, optionally upload a Pages artifact |
 | `codeql.yml` | PRs targeting master; master pushes; manual dispatch; Monday 05:15 UTC | Separate Python and Actions analysis |
 | `release-please.yml` | Master pushes; manual dispatch | Update the release PR or create its tag/draft after the authorised release merge |

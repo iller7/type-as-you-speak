@@ -21,7 +21,7 @@ Get binaries from [the latest published release](https://github.com/iller7/type-
 | --- | --- | --- |
 | Debian 12 / 13 | Distro-specific `.deb` for x86-64 | [Debian and Ubuntu](install-deb.md) |
 | Ubuntu 24.04 / 26.04 | Distro-specific `.deb` for x86-64 | [Debian and Ubuntu](install-deb.md) |
-| Fedora 44 / 45 | Distro-specific binary `.rpm` for x86-64 | [Fedora](install-fedora.md) |
+| Fedora 45 | Distro-specific binary `.rpm` for x86-64 | [Fedora](install-fedora.md) |
 
 The release also contains a Python wheel and source archive. Use the package matching your exact distro/version; a build for a different Python ABI is not interchangeable. Release assets and notes define what is available in that version.
 
