@@ -583,7 +583,9 @@ class SettingsWindow(QMainWindow):
                     if heading:
                         return heading
             if isinstance(p, QGroupBox) and p.title().strip():
-                return p.title().strip()
+                # the stored title escapes a literal ampersand as && (Qt's
+                # mnemonic prefix, issue #225); the heading shows a plain &
+                return p.title().strip().replace("&&", "&")
             p = p.parentWidget()
         return self.tr("Help")
 
@@ -825,7 +827,10 @@ class SettingsWindow(QMainWindow):
         return self.tr("● Stopped - {m} (device: {d}{x})").format(m=model, d=dev, x=extra)
 
     def _model_group(self) -> QGroupBox:
-        g = QGroupBox(self.tr("Model & device"))
+        # && escapes the ampersand: a single & is Qt's mnemonic prefix - it
+        # is swallowed and the next character underlined, which rendered the
+        # heading as a stray underline between the words (issue #225).
+        g = QGroupBox(self.tr("Model && device"))
         f = QFormLayout(g)
 
         # language first: it decides which model family the slider means
@@ -936,7 +941,7 @@ class SettingsWindow(QMainWindow):
         return g
 
     def _timing_group(self) -> QGroupBox:
-        g = QGroupBox(self.tr("Typing & pacing"))
+        g = QGroupBox(self.tr("Typing && pacing"))  # && = literal ampersand (#225)
         f = QFormLayout(g)
         f.addRow(self.tr("Type speed (ms/key):"), self._spin("type_ms"))
         f.addRow(self.tr("Commit lag (s):"), self._dspin("commit_lag_s"))
