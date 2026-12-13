@@ -209,3 +209,24 @@ def test_every_field_names_itself_for_the_panel_heading(embedded):
 
     assert len(titles) == len(embedded._tips)
     assert all(t and t != embedded.tr("Help") for t in titles), titles
+
+
+def test_hovering_a_form_label_streams_the_field_help(embedded):
+    """Issue #244: the label is the natural hover target - hovering it must
+    stream the field's help under the label's own heading, not leave the
+    panel on the previous field's words."""
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui_data
+
+    tips: list[tuple[str, str]] = []
+    embedded.help_tip.connect(lambda title, tip: tips.append((title, tip)))
+
+    spin = embedded._fields["duck_ramp_ms"]
+    lay = spin.parentWidget().layout()
+    label = lay.labelForField(spin)
+    assert label is not None, "the fade-time row must carry its label"
+    QApplication.sendEvent(label, QEvent(QEvent.Type.Enter))
+
+    assert tips == [("Fade time (ms)", gui_data.TIPS["duck_ramp_ms"])]

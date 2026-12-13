@@ -285,6 +285,13 @@ class HelpPanel(QWidget):
         self._body.setPlainText(tip)
 
 
+def _heading_of(label_text: str) -> str:
+    """The Help-panel heading a form label reads as: its first line, colon
+    stripped - the words the field itself resolves for its heading."""
+    lines = label_text.strip().splitlines()
+    return lines[0].rstrip(":").strip() if lines else ""
+
+
 class SettingsWindow(QMainWindow):
     """The settings logic owner: builds every page once, owns the fields,
     tips, save/revert and the model download. Standalone (``tays gui``) it
@@ -411,6 +418,9 @@ class SettingsWindow(QMainWindow):
         # itself (stays a hidden child of the host).
 
         self.reload()
+        # The pages exist now, so each field's form-row label can join the
+        # hover stream (issue #244) - see _wire_row_labels.
+        self._wire_row_labels()
         # Forward the shared bar's controls so the window's public interface is
         # unchanged for callers and tests (status line, Start/Stop, timer, the
         # status-line builder and the toggle helper all live on the panel now).
@@ -465,6 +475,34 @@ class SettingsWindow(QMainWindow):
         if title:
             self._titles[w] = title
 
+    def _wire_row_labels(self) -> None:
+        """One pass after the pages are built: every registered field's form-
+        row label joins the hover stream (issue #244). The label is the
+        biggest, most natural hover target, and an unwired one left the Help
+        panel on the previous field's words while the cursor sat on this
+        field's name; the label carries the field's tip and its own text as
+        the heading. The pass has to come after construction because the
+        builders register a field while they still hold it - before addRow
+        parents it - so the form row does not exist yet at registration.
+        A field without a form row (radios, corrections editors) keeps
+        today's behaviour."""
+        for w in list(self._tips):
+            tip = self._tips.get(w, "")
+            if not tip:
+                continue
+            p = w.parentWidget()
+            while p is not None:
+                lay = p.layout()
+                if isinstance(lay, QFormLayout):
+                    lab = lay.labelForField(w)
+                    if lab is not None and lab not in self._tips:
+                        lab.setAttribute(Qt.WA_Hover, True)
+                        lab.installEventFilter(self)
+                        self._tips[lab] = tip
+                        self._titles[lab] = _heading_of(lab.text())
+                    break
+                p = p.parentWidget()
+
     def eventFilter(self, obj, ev) -> bool:
         if ev.type() in (QEvent.Type.Enter, QEvent.Type.FocusIn):
             tip = self._tips.get(obj)
@@ -486,9 +524,10 @@ class SettingsWindow(QMainWindow):
             lay = p.layout()
             if isinstance(lay, QFormLayout):
                 lbl = lay.labelForField(w)
-                if lbl is not None and lbl.text().strip():
-                    first = lbl.text().strip().splitlines()[0]
-                    return first.rstrip(":").strip()
+                if lbl is not None:
+                    heading = _heading_of(lbl.text())
+                    if heading:
+                        return heading
             if isinstance(p, QGroupBox) and p.title().strip():
                 return p.title().strip()
             p = p.parentWidget()
