@@ -467,15 +467,176 @@ def test_settings_status_messages_land_in_the_monitor_status_bar(make_monitor):
     assert "reloaded" in mon.statusBar().currentMessage().lower()
 
 
-def test_hover_tips_land_in_the_monitor_status_bar(make_monitor):
+# ---- Help panel (issue #230 — replaces the cropped status-bar line of #223) ---
+
+
+def test_help_button_rides_the_shared_bar_and_toggles_the_panel(make_monitor):
+    mon = make_monitor()
+    mon.show()
+    # The Help button sits at the end of the shared status line, right of
+    # Start/Stop — one line, not the tab strip's corner.
+    lay = mon._status.layout()
+    assert lay.itemAt(lay.count() - 1).widget() is mon._help_btn
+    # shut by default — the restored state must have closed it explicitly
+    assert not mon._help_open and not mon._help.isVisible()
+    mon._help_btn.click()
+    assert mon._help_open and mon._help.isVisible()
+    assert mon._help_btn.isChecked()
+    mon._help_btn.click()
+    assert not mon._help_open and not mon._help.isVisible()
+    assert not mon._help_btn.isChecked()
+    # shut again: the tabs reclaim the panel's space (no empty gap left)
+    assert mon.tabs.width() == mon._middle.width()
+
+
+def test_help_panel_sits_between_the_bar_and_the_action_row(make_monitor):
+    """The panel is split in beside the tabs — below the shared status
+    line, above the action row — the band those two rows frame. A dock
+    could never do this: docks span the full window edge."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    mon.resize(1000, 600)
+    mon.show()
+    mon.tabs.setCurrentIndex(1)  # Settings: the action row shows
+    mon._help_btn.click()
+    QApplication.processEvents()
+    # The central layout stacks: shared bar -> splitter row -> action row.
+    root = mon.centralWidget().layout()
+    assert root.indexOf(mon._status) < root.indexOf(mon._middle)
+    assert root.indexOf(mon._middle) < root.indexOf(mon._settings_actions)
+    # The splitter row holds exactly [tabs | help panel].
+    assert mon._middle.count() == 2
+    assert mon._middle.widget(0) is mon.tabs
+    assert mon._middle.widget(1) is mon._help
+    # Geometry: below the bar, above the action row — it overlaps neither.
+    # (The panel's geometry is relative to the splitter, so shift it into
+    # the central widget's frame before comparing.)
+    mid = mon._middle.geometry()
+    panel = mon._help.geometry()
+    assert mid.top() + panel.top() >= mon._status.geometry().bottom()
+    assert mid.top() + panel.bottom() <= mon._settings_actions.geometry().top()
+
+
+def test_hover_and_focus_stream_help_to_the_panel(make_monitor):
+    """Mouse (Enter) and keyboard (FocusIn) both update the panel — the
+    accessibility requirement of #223 — and hover no longer writes to the
+    status bar: the panel replaces that line."""
     from PySide6.QtCore import QEvent
     from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui_data
 
     mon = make_monitor()
     field = mon._settings._fields["cpu_threads"]
     QApplication.sendEvent(field, QEvent(QEvent.Type.Enter))
-    assert field.toolTip(), "the field must carry a tip to show"
-    assert mon.statusBar().currentMessage() == field.toolTip()
+    assert mon._help._heading.text() == "CPU threads"
+    assert mon._help._body.toPlainText() == gui_data.TIPS["cpu_threads"]
+    # the panel is the only help surface now — the field carries no tooltip
+    assert not field.toolTip()
+
+    other = mon._settings._fields["type_ms"]
+    QApplication.sendEvent(other, QEvent(QEvent.Type.FocusIn))
+    assert mon._help._body.toPlainText() == gui_data.TIPS["type_ms"]
+    assert mon.statusBar().currentMessage() == ""
+
+
+def test_monitor_tab_views_stream_help_to_the_panel(make_monitor):
+    """The waveform and the transcript carry the same context help as the
+    settings fields — the Monitor tab's views are explained too.
+
+    The waveform is a QQuickWidget, and dispatching a synthetic hover event
+    into it offscreen is unreliable (the QML scene may not have settled, and
+    Qt can segfault before it does) — so its routing is exercised by calling
+    the window's event filter directly, which is the code under test. Qt's
+    delivery of Enter/FocusIn to an installed event filter is Qt's guarantee,
+    already proven end-to-end below on the transcript (a plain widget) and by
+    the settings-field test above."""
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui_data
+
+    mon = make_monitor()
+    # both views are registered for help, carrying the shared TIPS text ...
+    assert mon._help_targets[mon.wave] == ("Waveform", gui_data.TIPS["waveform"])
+    assert mon._help_targets[mon.transcript] == (
+        "Transcript",
+        gui_data.TIPS["transcript"],
+    )
+    # ... and the panel is their only surface: no duplicate tooltips
+    assert not mon.wave.toolTip()
+    assert not mon.transcript.toolTip()
+
+    # hover (Enter) on the waveform streams its help to the panel
+    mon.eventFilter(mon.wave, QEvent(QEvent.Type.Enter))
+    assert mon._help._heading.text() == "Waveform"
+    assert mon._help._body.toPlainText() == gui_data.TIPS["waveform"]
+
+    # focus (FocusIn) on the transcript does the same — via real Qt dispatch,
+    # which is stable for a plain widget and proves the filter is installed
+    QApplication.sendEvent(mon.transcript, QEvent(QEvent.Type.FocusIn))
+    assert mon._help._heading.text() == "Transcript"
+    assert mon._help._body.toPlainText() == gui_data.TIPS["transcript"]
+
+
+def test_close_button_syncs_the_help_button(make_monitor):
+    """The panel's own ✕ shuts it, exactly like the bar button."""
+    mon = make_monitor()
+    mon._help_btn.click()
+    mon._help._close_btn.click()
+    assert not mon._help_open and not mon._help_btn.isChecked()
+
+
+def test_close_button_hugs_the_panel_right_edge(make_monitor):
+    """The ✕ sits flush against the panel's right edge, level with the
+    heading's first line. A push button reserves the style's ~80px minimum
+    width, which floats the glyph well inside the edge and reads as
+    misaligned at every window width — hence the compact tool button."""
+    mon = make_monitor()
+    mon.show()
+    mon._help_btn.click()
+    btn = mon._help._close_btn
+    panel = mon._help
+    assert btn.width() <= 40, f"close button too wide: {btn.width()}"
+    # QRect.right() is inclusive (x + width - 1); compare exclusive ends
+    assert btn.geometry().x() + btn.geometry().width() == panel.width() - 10
+    assert btn.geometry().top() == panel._heading.geometry().top()
+
+
+def test_window_hide_show_does_not_read_as_closing_the_panel(make_monitor):
+    """Hiding and re-showing the window is not a panel action: the intent
+    flag (and the button) must survive it."""
+    mon = make_monitor()
+    mon._help_btn.click()
+    mon.hide()
+    mon.show()
+    assert mon._help_open and mon._help_btn.isChecked()
+
+
+def test_help_state_persists_across_windows(make_monitor):
+    from PySide6.QtWidgets import QApplication
+
+    first = make_monitor()
+    first.resize(1200, 600)
+    first.show()
+    QApplication.processEvents()
+    first._help_btn.click()  # open
+    QApplication.processEvents()
+    # Split to an exact 430 px panel: wide enough that the tabs' minimum
+    # width cannot clamp it, and sized against the live widget space (the
+    # splitter's handle is not widget space).
+    avail = sum(first._middle.sizes())
+    first._middle.setSizes([avail - 430, 430])
+    first.close()  # closeEvent persists state + width
+
+    second = make_monitor()
+    assert second._help_open and second._help_btn.isChecked()  # restored open
+    second.resize(1200, 600)
+    second.show()
+    # the first layout pass can reset the split, so the saved width is
+    # applied once the window is on screen
+    assert second._middle.sizes()[1] == 430
 
 
 # ---- entry point -------------------------------------------------------------

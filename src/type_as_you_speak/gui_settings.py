@@ -30,7 +30,8 @@ from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox,
     QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
     QMainWindow, QMessageBox, QPushButton, QPlainTextEdit, QRadioButton,
-    QSpinBox, QSlider, QTabWidget, QVBoxLayout, QWidget,
+    QSpinBox, QSlider, QTabWidget, QToolButton, QTextBrowser, QVBoxLayout,
+    QWidget,
 )
 
 import tomlkit
@@ -76,6 +77,12 @@ class StatusPanel(QWidget):
         self._timer.timeout.connect(self._update_status)
         self._update_status()
         self._timer.start()
+
+    def add_end_widget(self, w: QWidget) -> None:
+        """Append a widget to the end of the bar (after Start/Stop). The
+        monitor uses this for the Help toggle; the standalone settings
+        window never calls it, so its bar stays status + Start/Stop."""
+        self.layout().addWidget(w)
 
     def stop(self) -> None:
         self._timer.stop()
@@ -138,6 +145,69 @@ class AboutView(QWidget):
                           "https://github.com/sponsors/iller7"))
 
 
+class HelpPanel(QWidget):
+    """The context-help surface (issue #230, replacing the cropped
+    status-bar line of #223): one word-wrapped, never-cropped view of the
+    help text for the setting under the cursor.
+
+    The monitor splits one of these in beside the tab strip (below the
+    shared status line, above the action row) and feeds it from
+    ``SettingsWindow.help_tip`` (hover OR keyboard focus) plus the Monitor
+    tab's own views. The panel keeps updating while it is shut, so opening
+    it always shows the field the cursor is on. The standalone window does
+    not carry a panel — the monitor is the only host with one.
+    """
+
+    MIN_WIDTH = 220
+
+    closeRequested = Signal()
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setMinimumWidth(self.MIN_WIDTH)
+        self.setAccessibleName(self.tr("Help"))
+        v = QVBoxLayout(self)
+        v.setContentsMargins(10, 10, 10, 10)
+        self._heading = QLabel(self.tr("Help"))
+        hf = self._heading.font()
+        hf.setBold(True)
+        self._heading.setFont(hf)
+        self._heading.setWordWrap(True)
+        # The panel's own close (✕), in the heading's corner — the job the
+        # dock's title-bar button did before the panel moved out of the
+        # dock area. A tool button, not a push button: a push button reserves
+        # the style's ~80px minimum width, which would leave the glyph
+        # floating well inside the right edge at every window width.
+        self._close_btn = QToolButton()
+        self._close_btn.setText(self.tr("✕"))
+        self._close_btn.setAutoRaise(True)
+        self._close_btn.setAccessibleName(self.tr("Close help"))
+        self._close_btn.setToolTip(self.tr("Close the help panel"))
+        self._close_btn.clicked.connect(self.closeRequested.emit)
+        header = QHBoxLayout()
+        header.setContentsMargins(0, 0, 0, 0)
+        header.addWidget(self._heading, 1)
+        header.addWidget(self._close_btn, 0, Qt.AlignTop)
+        self._body = QTextBrowser()
+        self._body.setReadOnly(True)
+        v.addLayout(header)
+        v.addWidget(self._body, 1)
+        self.show_hint()
+
+    def show_hint(self) -> None:
+        """The neutral first state: what the panel is for."""
+        self._heading.setText(self.tr("Help"))
+        self._body.setPlainText(self.tr(
+            "Hover over a setting — or Tab to it — to read what it does."))
+
+    def show_tip(self, title: str, tip: str) -> None:
+        """Show one field's help; an empty tip leaves the panel unchanged."""
+        if not tip:
+            return
+        self._heading.setText(title or self.tr("Help"))
+        self._body.setPlainText(tip)
+
+
 class SettingsWindow(QMainWindow):
     """The settings logic owner: builds every page once, owns the fields,
     tips, save/revert and the model download. Standalone (``tays gui``) it
@@ -152,6 +222,12 @@ class SettingsWindow(QMainWindow):
     # showMessage timeout in ms (0 = until the next message), passed through
     # unchanged — the signal drops straight onto QStatusBar.showMessage.
     feedback = Signal(str, int)
+
+    # The context-help stream (issue #230): (field title, help text), emitted
+    # when the cursor enters a field OR a field takes keyboard focus — mouse
+    # and keyboard users read the same help. The monitor docks a Help panel
+    # and listens; the standalone window has no panel (native tooltips only).
+    help_tip = Signal(str, str)
 
     def __init__(self, embedded: bool = False) -> None:
         super().__init__()
@@ -178,8 +254,11 @@ class SettingsWindow(QMainWindow):
         # ---- pages (built once; the hosts compose them) ------------------------
         # key -> widget; populated by the builders below.
         self._fields: dict[str, QWidget] = {}
-        # widget -> context-help text (status bar on hover)
+        # widget -> context-help text (Help panel on hover/focus)
         self._tips: dict[QWidget, str] = {}
+        # widget -> explicit heading for the panel (when the form label or
+        # the widget's own text can't name the field)
+        self._titles: dict[QWidget, str] = {}
 
         self._download: ModelDownload | None = None
         self._repair_model: str | None = None
@@ -237,12 +316,6 @@ class SettingsWindow(QMainWindow):
             actions.addWidget(b)
         av.addLayout(actions)
 
-        hint = QLabel(self.tr(
-            "Changes take effect for the next session — stop and start the "
-            "session to apply them.  Hover any field for an explanation."))
-        hint.setWordWrap(True)
-        av.addWidget(hint)
-
         if not embedded:
             # Standalone: status panel above, tab strip, then the action row.
             tabs = QTabWidget()
@@ -285,9 +358,9 @@ class SettingsWindow(QMainWindow):
 
     @property
     def actions_widget(self) -> QWidget:
-        """The Save / Revert / Open-config row plus the hint label — ONE
-        widget, placed once per host: every settings page saves through this
-        same row, so it shows on whichever settings-family tab is active."""
+        """The Save / Revert / Open-config row — ONE widget, placed once per
+        host: every settings page saves through this same row, so it shows on
+        whichever settings-family tab is active."""
         return self._actions_widget
 
     def _say(self, text: str, timeout: int = 0) -> None:
@@ -300,30 +373,51 @@ class SettingsWindow(QMainWindow):
         else:
             self.statusBar().showMessage(text, timeout)
 
-    # ---- context help (status bar) + tooltips --------------------------------
-    def _register(self, w: QWidget, tip: str) -> None:
-        """Wire a widget for context-sensitive help: status-bar line on hover
-        (robust across desktops) plus the native tooltip."""
+    # ---- context help (Help panel) + tooltips ---------------------------------
+    def _register(self, w: QWidget, tip: str, title: str = "") -> None:
+        """Wire a widget for context-sensitive help: the ``help_tip`` stream
+        on hover OR focus (keyboard users read the same help). The Help panel
+        is the help surface now, so the per-field native tooltip is gone —
+        hovering never shows a second copy of the same words. ``title`` names
+        the field for the panel heading; left empty it is resolved from the
+        form label when help is shown."""
         w.setAttribute(Qt.WA_Hover, True)
         w.installEventFilter(self)
         if tip:
             self._tips[w] = tip
-            w.setToolTip(tip)
+        if title:
+            self._titles[w] = title
 
     def eventFilter(self, obj, ev) -> bool:
-        if ev.type() == QEvent.Type.Enter:
+        if ev.type() in (QEvent.Type.Enter, QEvent.Type.FocusIn):
             tip = self._tips.get(obj)
             if tip:
-                self._say(tip)
+                self.help_tip.emit(self._title_for(obj), tip)
         return super().eventFilter(obj, ev)
 
-    # ---- widget builders ------------------------------------------------------
-    def _line(self, key: str) -> QLineEdit:
-        w = QLineEdit(str(load_config().get(key, "")))
-        self._register(w, gui_data.TIPS.get(key, ""))
-        self._fields[key] = w
-        return w
+    def _title_for(self, w: QWidget) -> str:
+        """A short human name for a field, for the Help panel heading: the
+        explicit title, the widget's own label (checkbox/radio), its form
+        row's label, its group box's title — or just "Help"."""
+        title = self._titles.get(w)
+        if title:
+            return title
+        if isinstance(w, (QCheckBox, QRadioButton)) and w.text().strip():
+            return w.text().strip()
+        p = w.parentWidget()
+        while p is not None:
+            lay = p.layout()
+            if isinstance(lay, QFormLayout):
+                lbl = lay.labelForField(w)
+                if lbl is not None and lbl.text().strip():
+                    first = lbl.text().strip().splitlines()[0]
+                    return first.rstrip(":").strip()
+            if isinstance(p, QGroupBox) and p.title().strip():
+                return p.title().strip()
+            p = p.parentWidget()
+        return self.tr("Help")
 
+    # ---- widget builders ------------------------------------------------------
     def _spin(self, key: str) -> QSpinBox:
         lo, hi, step = gui_data._SPIN_INT[key]
         w = QSpinBox()
@@ -579,10 +673,7 @@ class SettingsWindow(QMainWindow):
         f.addRow(self.tr("Language:"), self.lang_combo)
 
         offline = QCheckBox(self.tr("Strict offline dictation"))
-        offline.setToolTip(self.tr(
-            "Block direct Internet access during dictation and require downloaded models. "
-            "Model downloads remain available here and during setup. No cloud dictation "
-            "service currently exists. Save, then stop/restart dictation to apply."))
+        self._register(offline, gui_data.TIPS["strict_offline"])
         self._fields["strict_offline"] = offline
         f.addRow(offline)
         if "DICTATE_STRICT_OFFLINE" in os.environ:
@@ -600,7 +691,10 @@ class SettingsWindow(QMainWindow):
         self.model_slider.setTracking(False)
         self.model_slider.valueChanged.connect(self._slider_moved)
         self.model_custom: str | None = None   # set: a model not on the slider
-        self._register(self.model_slider, gui_data.TIPS["model_name"])
+        # the slider shares its form row with the Download button, so the
+        # label can't be found by walking the layout — name it explicitly
+        self._register(self.model_slider, gui_data.TIPS["model_name"],
+                       title=self.tr("Model size"))
         self._fields["model_name"] = self.model_slider
 
         self.dl_btn = QPushButton(self.tr("Download"))
@@ -722,11 +816,14 @@ class SettingsWindow(QMainWindow):
             key, key + ".txt")
         return str(user_config_path().parent / name)
 
-    def _file_row(self, key: str, browse_title: str) -> QHBoxLayout:
-        """[path] [Browse…] [Open in editor] — where the list is kept."""
+    def _file_row(self, key: str, browse_title: str,
+                  row_title: str = "") -> QHBoxLayout:
+        """[path] [Browse…] [Open in editor] — where the list is kept.
+        ``row_title`` names the row for the Help panel heading (the field
+        sits in a sub-layout, so its form label can't be found by walking)."""
         cfg = str(load_config().get(key, "")).strip() or self._default_file_for(key)
         w = QLineEdit(cfg)
-        self._register(w, gui_data.TIPS[key])
+        self._register(w, gui_data.TIPS[key], title=row_title)
         self._fields[key] = w
         hf = QHBoxLayout()
         hf.addWidget(w, 1)
@@ -779,14 +876,16 @@ class SettingsWindow(QMainWindow):
         self.hw_area = self._listarea(self.tr("One word or phrase per line…"))
         self._register(self.hw_area, gui_data.TIPS["hotwords"])
         f.addRow(self.tr("Hotwords\nwords it should hear right:"), self.hw_area)
-        f.addRow(self.tr("Hotwords file:"), self._file_row("hotwords_file",
-                                    self.tr("Choose a hotwords file")))
+        f.addRow(self.tr("Hotwords file:"), self._file_row(
+            "hotwords_file", self.tr("Choose a hotwords file"),
+            row_title=self.tr("Hotwords file")))
 
         self.tails_area = self._listarea(self.tr("One phrase per line…"))
         self._register(self.tails_area, gui_data.TIPS["hallucination_tails"])
         f.addRow(self.tr("Tails\nphrases to strip off the end:"), self.tails_area)
-        f.addRow(self.tr("Tails file:"), self._file_row("hallucination_tails_file",
-                                    self.tr("Choose a tails file")))
+        f.addRow(self.tr("Tails file:"), self._file_row(
+            "hallucination_tails_file", self.tr("Choose a tails file"),
+            row_title=self.tr("Tails file")))
         return g
 
     def _load_areas(self) -> None:

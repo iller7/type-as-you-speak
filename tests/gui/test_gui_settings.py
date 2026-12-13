@@ -59,6 +59,46 @@ def embedded(gui_env, destroy_window):
     destroy_window(win)
 
 
+def test_every_field_carries_a_help_tip(standalone):
+    # Issue #230 (fixing #223): the Help panel is the context-help surface —
+    # every field-shaped widget must carry its plain-English explanation (the
+    # help stream's text), so no field is ever help-less. The panel is the
+    # surface now: the fields no longer double it as a native tooltip.
+    from PySide6.QtWidgets import (
+        QCheckBox,
+        QComboBox,
+        QDoubleSpinBox,
+        QLineEdit,
+        QPlainTextEdit,
+        QRadioButton,
+        QSlider,
+        QSpinBox,
+        QWidget,
+    )
+
+    field_types = (
+        QCheckBox,
+        QRadioButton,
+        QComboBox,
+        QSpinBox,
+        QDoubleSpinBox,
+        QLineEdit,
+        QPlainTextEdit,
+        QSlider,
+    )
+    missing = []
+    for w in standalone.findChildren(QWidget):
+        if not isinstance(w, field_types) or standalone._tips.get(w):
+            continue
+        parent = w.parent()
+        if isinstance(parent, field_types) and standalone._tips.get(parent):
+            continue  # internal part of a widget that carries its own help
+        missing.append(f"{type(w).__name__}({w.objectName()!r})")
+    assert not missing, f"fields without help: {missing}"
+    # …and the panel is the ONLY surface for it: no duplicate tooltips
+    assert all(not w.toolTip() for w in standalone._tips)
+
+
 # ---- the standalone window: one flat strip, the shared action row inside -----
 
 
@@ -130,3 +170,42 @@ def test_embedded_feedback_carries_status_messages(embedded):
 def test_standalone_status_messages_stay_in_its_own_status_bar(standalone):
     standalone.reload()
     assert "reloaded" in standalone.statusBar().currentMessage().lower()
+
+
+# ---- help stream (issue #230): help_tip carries hover/focus help -------------
+
+
+def test_hover_streams_help_tip_not_the_status_line(embedded):
+    """Hover help travels on ``help_tip`` (the monitor's Help panel is the
+    listener); the ``feedback`` -> status-bar path is for save/reload/
+    download messages only. That replacement is the #223 fix."""
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication
+
+    tips: list[tuple[str, str]] = []
+    feedback: list[str] = []
+    embedded.help_tip.connect(lambda title, tip: tips.append((title, tip)))
+    embedded.feedback.connect(lambda text, timeout: feedback.append(text))
+
+    from type_as_you_speak import gui_data
+
+    field = embedded._fields["cpu_threads"]
+    QApplication.sendEvent(field, QEvent(QEvent.Type.Enter))
+
+    assert tips == [("CPU threads", gui_data.TIPS["cpu_threads"])]
+    assert feedback == [], "hover must not ride the feedback/status-bar path"
+
+
+def test_every_field_names_itself_for_the_panel_heading(embedded):
+    """Every registered field's panel heading names the field — not the
+    generic fallback. (The coverage test above: every field carries a tip.)"""
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication
+
+    titles: list[str] = []
+    embedded.help_tip.connect(lambda title, tip: titles.append(title))
+    for w in embedded._tips:
+        QApplication.sendEvent(w, QEvent(QEvent.Type.Enter))
+
+    assert len(titles) == len(embedded._tips)
+    assert all(t and t != embedded.tr("Help") for t in titles), titles

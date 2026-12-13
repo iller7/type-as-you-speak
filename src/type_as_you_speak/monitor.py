@@ -4,17 +4,21 @@
 
 Layout (one window, no duplication):
 
-  ┌─────────────────────────────────────────────────────────────┐
-  │ [shared bar]  ● Listening — small.en on RTX 5090   [Start]   │  <- the
-  ├─────────────────────────────────────────────────────────────┤   settings'
-  │  Monitor  Settings  Corrections  Advanced  About              │   status line
-  │  ┌─────────────────────────────────────────────────────────┐ │   + Start/Stop,
-  │  │ (tab content)                                            │ │   shared by
-  │  │  Monitor    : waveform + transcript + Copy + Pin         │ │   every tab —
-  │  │  Settings / Corrections / Advanced : one settings page   │ │   any future
-  │  │  each (Save row below the strip);  About : version etc.  │ │   tab inherits
-  │  └─────────────────────────────────────────────────────────┘ │
-  └─────────────────────────────────────────────────────────────┘
+  ┌──────────────────────────────────────────────────────────────────┐
+  │ [shared bar]  ● Listening — small.en on RTX 5090   [Start][Help] │ <- the
+  ├──────────────────────────────────────────────────────────────────┤   settings'
+  │  Monitor  Settings  Corrections  Advanced  About      │  Help    │   status line
+  │  ┌────────────────────────────────────────────────┐   │  panel   │   + Start/Stop,
+  │  │ (tab content)                                   │   │  (split  │   + Help toggle,
+  │  │  Monitor    : waveform + transcript + Copy + Pin │   │   right, │   shared by
+  │  │  Settings / Corrections / Advanced : one page    │   │   drag)  │   every tab —
+  │  │  each (Save row below the strip); About: version │   │          │   any future
+  │  └────────────────────────────────────────────────┘   │          │   tab inherits
+  │  [Save] [Revert] [Open config file]  (settings tabs only)        │
+  └──────────────────────────────────────────────────────────────────┘
+
+The Help panel spans exactly the band between the shared bar and the action
+row — it never overlaps either (issue #230).
 
 One navigation level — no tabs within tabs (issue #222): the three settings
 pages, the shared bar and the action row are the SAME
@@ -38,16 +42,17 @@ import json
 import os
 import time
 
-from PySide6.QtCore import QUrl, Qt, QTimer
+from PySide6.QtCore import QEvent, QSettings, QUrl, Qt, QTimer
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import (
     QApplication, QHBoxLayout, QMainWindow, QPushButton, QPlainTextEdit,
-    QTabWidget, QVBoxLayout, QWidget,
+    QSplitter, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from . import __version__
 from . import cli
-from . import gui_settings
+from . import gui_data, gui_settings
+from .config import user_config_path
 
 # The live scope is one shared QML file (``waveform.qml``, next to this module)
 # that BOTH the monitor window and the panel applet load — one implementation,
@@ -117,8 +122,8 @@ class MonitorWindow(QMainWindow):
         self._settings = gui_settings.SettingsWindow(embedded=True)
         self._settings.setParent(self)
 
-        # Shared bar (status line + Start/Stop) above every tab — the same
-        # implementation the standalone settings window uses.
+        # Shared bar (status line + Start/Stop + Help toggle) above every
+        # tab — the same implementation the standalone settings window uses.
         self._status = gui_settings.StatusPanel(self._settings, self)
 
         central = QWidget()
@@ -127,12 +132,26 @@ class MonitorWindow(QMainWindow):
         root.addWidget(self._status)
         self._status.sessionFeedback.connect(self.statusBar().showMessage)
         # The embedded settings window is never visible: its status-line
-        # messages (saved/reloaded, hover tips, download results) travel via
-        # `feedback` to this window's status bar instead.
+        # messages (saved/reloaded, download results) travel via `feedback`
+        # to this window's status bar instead. Hover help goes elsewhere:
+        # the Help panel below, fed by `help_tip`.
         self._settings.feedback.connect(self.statusBar().showMessage)
 
+        # The middle row: the tab strip beside the Help panel (issue #230
+        # rework) — the panel sits below the shared bar and above the action
+        # row, exactly the band those two rows frame. A splitter, not a
+        # dock: docks always span the full window edge, so they can never
+        # be bounded that tightly.
+        self._middle = QSplitter(Qt.Orientation.Horizontal)
+        root.addWidget(self._middle, 1)
+
+        # The Monitor tab's views stream their help through this window's
+        # own event filter (`_help_register`); the map must exist before
+        # the first tab is built.
+        self._help_targets: dict[QWidget, tuple[str, str]] = {}
+
         self.tabs = QTabWidget()
-        root.addWidget(self.tabs, 1)
+        self._middle.addWidget(self.tabs)
         self.tabs.addTab(self._build_monitor_tab(), self.tr("Monitor"))               # 0
         self.tabs.addTab(self._settings.page("settings"), self.tr("Settings"))        # 1
         self.tabs.addTab(self._settings.page("corrections"), self.tr("Corrections"))  # 2
@@ -148,6 +167,27 @@ class MonitorWindow(QMainWindow):
         self.tabs.currentChanged.connect(self._tab_changed)
         self._tab_changed(self.tabs.currentIndex())
         self.tabs.setCurrentIndex(initial_tab)
+
+        # ---- Help panel (issue #230, replacing the cropped status-bar line
+        # of #223): the Help button sits at the end of the shared bar (right
+        # of Start/Stop) and toggles the panel split in beside the tab
+        # strip. The settings page streams its context help here (hover OR
+        # keyboard focus), as do the Monitor tab's waveform and transcript;
+        # the panel keeps updating while shut, so opening it always shows
+        # what the cursor is on. Open/shut state and width persist per user
+        # in QSettings — the engine's config.toml stays free of window
+        # chrome.
+        self._help_btn = QPushButton(self.tr("Help"))
+        self._help_btn.setCheckable(True)
+        self._status.add_end_widget(self._help_btn)
+        self._help = gui_settings.HelpPanel(self)
+        self._middle.addWidget(self._help)
+        self._help_open = False          # the panel's intent, single source
+        self._help_pending_width = 0     # saved width, applied on first show
+        self._help_btn.clicked.connect(self._help_toggled)
+        self._help.closeRequested.connect(self._help_closed)
+        self._settings.help_tip.connect(self._help.show_tip)
+        self._restore_help_state()
 
         self.resize(620, 480)
 
@@ -191,12 +231,16 @@ class MonitorWindow(QMainWindow):
         self.wave.setSource(QUrl.fromLocalFile(self._wave_qml_path))
         self.wave._fit()
         root.addWidget(self.wave, 2)
+        self._help_register(self.wave, gui_data.TIPS["waveform"],
+                            self.tr("Waveform"))
 
         self.transcript = QPlainTextEdit()
         self.transcript.setReadOnly(True)
         self.transcript.setPlaceholderText(
             "Start a session — the words you dictate appear here as they commit.")
         root.addWidget(self.transcript, 3)
+        self._help_register(self.transcript, gui_data.TIPS["transcript"],
+                            self.tr("Transcript"))
 
         # No Start/Stop here: the shared bar above the tabs owns it.
         actions = QHBoxLayout()
@@ -259,6 +303,102 @@ class MonitorWindow(QMainWindow):
         About needs no actions)."""
         self._settings_actions.setVisible(index in self._SETTINGS_TABS)
 
+    # ---- context help for the Monitor tab's own views --------------------------
+    def _help_register(self, w: QWidget, tip: str, title: str) -> None:
+        """Wire one Monitor-tab view into the same context-help stream the
+        settings fields use — hover OR keyboard focus. (The settings fields
+        go through the embedded settings window's ``help_tip``; these views
+        belong to this window, so they are filtered here and feed the panel
+        directly.) The Help panel is the help surface, so these views carry
+        no native tooltip of their own."""
+        w.setAttribute(Qt.WA_Hover, True)
+        w.installEventFilter(self)
+        self._help_targets[w] = (title, tip)
+
+    def eventFilter(self, obj, ev) -> bool:
+        if ev.type() in (QEvent.Type.Enter, QEvent.Type.FocusIn):
+            hit = self._help_targets.get(obj)
+            if hit:
+                self._help.show_tip(hit[0], hit[1])
+        return super().eventFilter(obj, ev)
+
+    # ---- Help panel state (issue #230) -----------------------------------------
+    def _help_settings(self) -> QSettings:
+        """Per-user UI state in ~/.config/type-as-you-speak/monitor.conf —
+        deliberately not the engine's config.toml. An explicit path (not
+        ``QSettings(org, app)``) so the file is resolved from the *current*
+        XDG_CONFIG_HOME on every access: the org/app form caches its storage
+        process-wide and would ignore a changed environment."""
+        path = user_config_path().parent / "monitor.conf"
+        return QSettings(str(path), QSettings.Format.IniFormat)
+
+    def _help_toggled(self, on: bool) -> None:
+        self._set_help_open(on, save=True)
+
+    def _help_closed(self) -> None:
+        """The panel's own ✕ — the same as shutting it from the bar button."""
+        self._set_help_open(False, save=True)
+
+    def _set_help_open(self, on: bool, save: bool = False) -> None:
+        """One place decides the panel's state: the flag is the intent, the
+        widget follows. Idempotent, so a double toggle settles without
+        recursing."""
+        if self._help_open == on:
+            if self._help_btn.isChecked() != on:
+                self._help_btn.setChecked(on)
+            return
+        self._help_open = on
+        self._help.setVisible(on)
+        if on:
+            self._apply_help_width()
+        if self._help_btn.isChecked() != on:
+            self._help_btn.setChecked(on)
+        if save:
+            self._save_help_state()
+
+    def _apply_help_width(self) -> None:
+        """Give the panel its saved width in the split — once, when it is on
+        screen, never again (the user's live drag wins after that). The
+        space is taken from the live sizes (the splitter's handle is not
+        widget space), so the split lands on the saved width instead of
+        being re-normalised a pixel or two off it."""
+        if not self._help_pending_width:
+            return
+        sizes = self._middle.sizes()
+        avail = sum(sizes) or self._middle.width()
+        width = min(self._help_pending_width,
+                    max(avail - 100, gui_settings.HelpPanel.MIN_WIDTH))
+        if avail > width:
+            self._middle.setSizes([avail - width, width])
+        self._help_pending_width = 0
+
+    def _save_help_state(self) -> None:
+        s = self._help_settings()
+        s.setValue("help/visible", self._help_open)
+        if self._help_open:
+            sizes = self._middle.sizes()
+            if len(sizes) == 2 and sizes[1] > 0:
+                s.setValue("help/width", sizes[1])
+        s.sync()          # on disk before a window-close can race app-quit
+
+    def _restore_help_state(self) -> None:
+        s = self._help_settings()
+        width = s.value("help/width", 0, int)
+        if width >= gui_settings.HelpPanel.MIN_WIDTH:
+            self._help_pending_width = width
+        self._help_open = s.value("help/visible", False, bool)
+        # the saved state decides, in both directions
+        self._help.setVisible(self._help_open)
+        self._help_btn.setChecked(self._help_open)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        # The first layout pass can reset the split, so the saved width is
+        # applied once the window is on screen — and only then (a panel
+        # restored shut applies its width when it is next opened).
+        if self._help_open:
+            self._apply_help_width()
+
     def _poll_request(self) -> None:
         """A second launch (e.g. the applet) writes the tab it wants; apply it
         and bring this window forward, then consume it."""
@@ -299,6 +439,7 @@ class MonitorWindow(QMainWindow):
         self.show()
 
     def closeEvent(self, event) -> None:
+        self._save_help_state()          # persist the panel's last width
         for t in (self._t_wave, self._t_text, self._t_req):
             t.stop()
         self._status.stop()                      # shared bar's status timer

@@ -15,7 +15,7 @@ The user interface and state reporting of this app target **WCAG 2.2 Level AA** 
 - **A global dictation key.** `tays keybind` prints the exact steps to bind a run-command shortcut on your desktop (KDE, GNOME, Sway, …). One press starts dictation, the next stops it — no mouse, no menu. The KDE Plasma applet offers the same start/stop from a menu.
 - **A fully keyboard-operable settings window.** It is built from standard Qt widgets (sliders, combo boxes, check boxes, text fields), so Tab order, arrow-key slider adjustment, and keyboard combo-box input come from the platform style.
 - **Visible focus and system theming.** The window uses the desktop's own style and colour palette, so it inherits the user's theme, font size, and focus indicators. Nothing in the window is mouse-only.
-- **Plain-language help on every field.** Each control has a tooltip, and hovering shows the same explanation in the status bar — readable at a glance or by screen reader.
+- **Plain-language help on every field and view.** Hovering **or tabbing** to any control — and the Monitor tab's waveform and transcript — shows its plain-English explanation in the window's Help panel: word-wrapped, never cropped, readable at a glance or by screen reader. The panel is the help surface; controls carry no duplicate hover tooltips.
 
 ## Requirements when creating or modifying the GUI (PySide6)
 
@@ -23,7 +23,7 @@ The user interface and state reporting of this app target **WCAG 2.2 Level AA** 
 - **Keep the focus indicator.** Do not suppress the platform focus rectangle. If a custom style is introduced, provide a visible focus state of equivalent contrast.
 - **System colours, never hard-coded low-contrast text.** Use the platform palette (or `QStyle` standard colours) so the window follows the user's theme and high-contrast settings. Text on any background must hold WCAG 1.4.3 contrast (4.5:1 for normal text).
 - **Not by colour alone (WCAG 1.4.1).** States that differ only by colour (enabled/disabled, warnings) must also differ by text, icon, or state.
-- **Every new field gets a `TIPS` entry** (in `gui_data.py`) written plain-English-first, so the tooltip and status-bar help stay complete.
+- **Every new field gets a `TIPS` entry** (in `gui_data.py`) written plain-English-first, so the Help-panel help stays complete — a test fails if any field is left without one.
 - **Announce state changes** through `system._notify(...)` — a user who cannot watch the window must still hear about start, stop, and errors.
 - **Give non-obvious widgets accessible names** (`setAccessibleName`) when their label does not already describe them.
 - **No loss of content at larger text.** Keep text in scrollable or resizable containers rather than fixed-size labels that clip when the user enlarges system fonts.
