@@ -5,7 +5,7 @@
 A single window to pick the model and every other option instead of editing config.toml by hand:
 
   * session panel — live status (polled from ``tays status --json``, showing the EXACT runtime device, e.g. "medium.en on NVIDIA GeForce RTX 5090 (CUDA)") and a start/stop button (drives ``tays toggle`` as a subprocess, so the engine always runs in its own process, exactly like the CLI);
-  * General tab — Model & device (downloaded marks + Download button, Auto / GPU-CUDA / GPU-ROCm / CPU radios gated on what the installed CTranslate2 build can actually use), Background audio ducking;
+  * Settings tab — Model & device (downloaded marks + Download button, Auto / GPU-CUDA / GPU-ROCm / CPU radios gated on what the installed CTranslate2 build can actually use), Background audio ducking;
   * Corrections tab — hotwords (inline + file, with the file's contents shown in an editable area below), hallucination tails (inline + file, same treatment);
   * Advanced tab — Typing & pacing, Decode stability.
 

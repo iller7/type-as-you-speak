@@ -104,7 +104,7 @@ def test_child_error_codes_are_bounded_statuses(
 
 
 @pytest.fixture
-def settings(application, monkeypatch, tmp_path):
+def settings(application, monkeypatch, tmp_path, destroy_window):
     import json
     from type_as_you_speak import gui
 
@@ -125,7 +125,7 @@ def settings(application, monkeypatch, tmp_path):
     window = gui.SettingsWindow()
     window._timer.stop()
     yield window
-    window.close()
+    destroy_window(window)
 
 
 def test_window_close_stops_its_download(settings, monkeypatch):

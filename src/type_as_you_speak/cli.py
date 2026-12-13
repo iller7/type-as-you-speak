@@ -153,9 +153,10 @@ def cmd_gui(_args) -> int:
 
 
 def cmd_monitor(_args) -> int:
-    """Open the main window: a Monitor tab (waveform + transcript) and a
-    Settings tab (the full settings). Passive — the engine types into the
-    focused window; this just shows and controls it.
+    """Open the main window: one flat tab strip — Monitor (waveform +
+    transcript), the settings pages (Settings, Corrections, Advanced) and
+    About. Passive — the engine types into the focused window; this just
+    shows and controls it.
 
     ``--settings`` opens on the Settings tab. If a window is already open, a
     new invocation switches that window to the requested tab and raises it

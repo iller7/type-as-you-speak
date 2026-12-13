@@ -5,7 +5,7 @@ import pytest
 
 
 @pytest.fixture
-def settings(monkeypatch, tmp_path):
+def settings(monkeypatch, tmp_path, destroy_window):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.delenv("DICTATE_STRICT_OFFLINE", raising=False)
@@ -34,7 +34,7 @@ def settings(monkeypatch, tmp_path):
     window = gui.SettingsWindow()
     yield window
     window._timer.stop()
-    window.close()
+    destroy_window(window)
     assert application is not None
 
 
@@ -74,7 +74,7 @@ def test_saved_strict_setting_cannot_claim_an_unprotected_session_is_protected(
 
 
 def test_environment_override_is_visible_and_does_not_overwrite_saved_policy(
-    settings, monkeypatch
+    settings, monkeypatch, destroy_window
 ):
     import tomllib
     from type_as_you_speak import config, gui
@@ -91,7 +91,7 @@ def test_environment_override_is_visible_and_does_not_overwrite_saved_policy(
         assert saved["strict_offline"] is True
     finally:
         overridden._timer.stop()
-        overridden.close()
+        destroy_window(overridden)
 
 
 def test_settings_use_utf8_even_with_a_windows_style_default_encoding(
