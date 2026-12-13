@@ -45,13 +45,32 @@ def test_about_tab_lists_version_license_and_links(window):
 def test_about_names_the_product_and_documents_the_cli(window):
     """Issue #224: the About tab shows the product as "Dictation" with the full
     project name in parentheses, and documents the `tays` command-line surface
-    so the tab reads as complete rather than sparse."""
-    from PySide6.QtWidgets import QLabel, QTabWidget
+    as a table - one row per command - so the tab reads as complete rather
+    than sparse."""
+    from PySide6.QtWidgets import QLabel, QTabWidget, QTableWidget
 
     tabs = window.findChildren(QTabWidget)
     tw = tabs[0]
-    texts = [lbl.text() for lbl in tw.widget(tw.count() - 1).findChildren(QLabel)]
+    page = tw.widget(tw.count() - 1)
+    texts = [lbl.text() for lbl in page.findChildren(QLabel)]
     joined = "\n".join(texts)
     assert "Dictation (type-as-you-speak)" in joined
     assert "Command line" in joined
-    assert "tays status" in joined
+
+    tables = page.findChildren(QTableWidget)
+    assert len(tables) == 1, "the CLI surface is exactly one table"
+    table = tables[0]
+    commands = {table.item(row, 0).text() for row in range(table.rowCount())}
+    assert commands == {
+        "tays start",
+        "tays stop",
+        "tays toggle",
+        "tays status",
+        "tays setup",
+        "tays download",
+        "tays models",
+        "tays gui",
+        "tays monitor",
+        "tays tray",
+        "tays keybind",
+    }, "every tays command has exactly one table row"

@@ -27,11 +27,11 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, Qt
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox,
-    QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
-    QMainWindow, QMessageBox, QPushButton, QPlainTextEdit, QRadioButton,
-    QSpinBox, QSlider, QTabWidget, QToolButton, QTextBrowser, QVBoxLayout,
-    QWidget,
+    QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox,
+    QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
+    QHeaderView, QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton,
+    QPlainTextEdit, QRadioButton, QSpinBox, QSlider, QTableWidgetItem,
+    QTableWidget, QTabWidget, QToolButton, QTextBrowser, QVBoxLayout, QWidget,
 )
 
 import tomlkit
@@ -110,6 +110,25 @@ class StatusPanel(QWidget):
         self._update_status()
 
 
+# The `tays` commands the About table lists, as (command, what it does):
+# curated one-liners kept under the table's width budget - the CLI's own
+# --help stays the full reference. Data, not chrome: no tr(), the same
+# convention as the gui_data.TIPS tables.
+_CLI_COMMANDS = (
+    ("tays start", "run a live session in the foreground"),
+    ("tays stop", "stop the running session"),
+    ("tays toggle", "stop if running, else start (bind to a key)"),
+    ("tays status", "show session state and the model in use"),
+    ("tays setup", "check requirements and write sample config"),
+    ("tays download", "download a model for offline dictation"),
+    ("tays models", "list the available Whisper models and sizes"),
+    ("tays gui", "open the Monitor window on the Settings tab"),
+    ("tays monitor", "open the main window (Monitor + Settings tabs)"),
+    ("tays tray", "show the system tray icon"),
+    ("tays keybind", "print the steps to bind a Dictation key"),
+)
+
+
 class AboutView(QWidget):
     """The About content (name, version, license, links) as a standalone widget,
     so the standalone settings window (where it is a sub-tab) and the combined
@@ -131,17 +150,15 @@ class AboutView(QWidget):
         v.addWidget(desc)
         # Populate the tab with the command-line surface too (issue #224) so it
         # reads as complete rather than sparse: the same engine this window
-        # mirrors is driven by the `tays` command.
+        # mirrors is driven by the `tays` command, one table row per command.
         cli_head = QLabel(self.tr("Command line"))
         cli_head.setStyleSheet("font-weight: bold;")
         v.addWidget(cli_head)
-        cli = QLabel(self.tr(
-            "Dictation also runs from a terminal as the `tays` command. "
-            "`tays start`, `tays stop` and `tays toggle` control a session; "
-            "`tays status` shows the running model and device; `tays --help` "
-            "lists every command."))
-        cli.setWordWrap(True)
-        v.addWidget(cli)
+        intro = QLabel(self.tr(
+            "Dictation also runs from a terminal as the `tays` command:"))
+        intro.setWordWrap(True)
+        v.addWidget(intro)
+        v.addWidget(self._command_table())
         v.addWidget(QLabel(self.tr("License: AGPL-3.0-only")))
         v.addStretch(1)
 
@@ -156,6 +173,36 @@ class AboutView(QWidget):
                           "https://github.com/iller7/type-as-you-speak/issues"))
         v.addWidget(_link(self.tr("Sponsor (donate)"),
                           "https://github.com/sponsors/iller7"))
+
+    def _command_table(self) -> QTableWidget:
+        """The `tays` commands as a read-only table: one row per command,
+        the command in bold, the description column taking the slack. No
+        selection or editing - it documents, it does not interact."""
+        table = QTableWidget(len(_CLI_COMMANDS), 2)
+        table.setHorizontalHeaderLabels([self.tr("Command"),
+                                         self.tr("What it does")])
+        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        table.verticalHeader().setVisible(False)
+        head = table.horizontalHeader()
+        head.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        head.setStretchLastSection(True)
+        for row, (cmd, what) in enumerate(_CLI_COMMANDS):
+            item = QTableWidgetItem(cmd)
+            f = item.font()
+            f.setBold(True)
+            item.setFont(f)
+            table.setItem(row, 0, item)
+            table.setItem(row, 1, QTableWidgetItem(what))
+        # The table shows every row at its natural height: it sits on a page
+        # that scrolls as a whole, and a second scrollbar nested inside the
+        # page's would be noise. The metrics come from the style, not a
+        # literal, so any font or desktop keeps every row visible - the
+        # frame's own border is part of the widget height, not the viewport.
+        rows = sum(table.rowHeight(i) for i in range(table.rowCount()))
+        table.setMinimumHeight(table.horizontalHeader().height() + rows
+                               + 2 * table.frameWidth())
+        return table
 
 
 class HelpPanel(QWidget):

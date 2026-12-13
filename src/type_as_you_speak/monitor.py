@@ -159,15 +159,17 @@ class MonitorWindow(QMainWindow):
         self.tabs = QTabWidget()
         self._middle.addWidget(self.tabs)
         self.tabs.addTab(self._build_monitor_tab(), self.tr("Monitor"))               # 0
-        # The three settings-family pages are scroll-wrapped (issue #224): the
+        # The settings-family pages are scroll-wrapped (issue #224): the
         # default height fits them at their natural size — no scrollbar shows —
         # and a user who shrinks the window scrolls a page instead of it being
         # cropped. Their heights no longer set the window's floor (see
-        # ``_scrollable``).
+        # ``_scrollable``). About joins the wrap: its command table is the
+        # tallest content of the lot and must not prop the window up either.
         self.tabs.addTab(self._scrollable(self._settings.page("settings")), self.tr("Settings"))        # 1
         self.tabs.addTab(self._scrollable(self._settings.page("corrections")), self.tr("Corrections"))  # 2
         self.tabs.addTab(self._scrollable(self._settings.page("advanced")), self.tr("Advanced"))        # 3
-        self.tabs.addTab(gui_settings.AboutView(self), self.tr("About"))              # 4
+        self._about = gui_settings.AboutView(self)
+        self.tabs.addTab(self._scrollable(self._about), self.tr("About"))                               # 4
 
         # The settings action row (Save / Revert / Open config + hint) lives
         # below the strip and shows only on the settings-family tabs — the

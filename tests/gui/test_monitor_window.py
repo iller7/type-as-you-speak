@@ -431,10 +431,17 @@ def test_action_row_shows_only_on_the_settings_tabs(make_monitor):
 
 
 def test_about_tab_is_the_shared_about_view(make_monitor):
+    from PySide6.QtWidgets import QScrollArea
+
     from type_as_you_speak import gui_settings
 
     mon = make_monitor()
-    assert isinstance(mon.tabs.widget(4), gui_settings.AboutView)
+    tab = mon.tabs.widget(4)
+    assert isinstance(tab, QScrollArea), (
+        "About is scroll-wrapped like the rest of the settings family: its "
+        "command table must not prop the window's height floor up"
+    )
+    assert isinstance(tab.widget(), gui_settings.AboutView)
 
 
 def test_monitor_scope_is_the_shared_waveform_qml(make_monitor):
@@ -489,7 +496,7 @@ def test_waveform_pane_leads_the_transcript(make_monitor):
     waveform pane is the bigger of the two (it used to be the other way)."""
     from PySide6.QtWidgets import QApplication
 
-    mon = make_monitor()          # opens on the Monitor tab (index 0)
+    mon = make_monitor()  # opens on the Monitor tab (index 0)
     mon.show()
     for _ in range(3):
         QApplication.processEvents()
@@ -499,7 +506,8 @@ def test_waveform_pane_leads_the_transcript(make_monitor):
 def test_settings_tabs_have_no_horizontal_scrollbar(make_monitor):
     """Issue #224: the window carries a minimum-width floor computed from the
     content, so shrinking never crops a settings page sideways. At the narrowest
-    the window will go, no settings tab may show a horizontal scrollbar."""
+    the window will go, no settings tab may show a horizontal scrollbar - About
+    included (its command table is scroll-wrapped with the rest)."""
     from PySide6.QtWidgets import QApplication, QScrollArea
 
     mon = make_monitor()
@@ -517,7 +525,7 @@ def test_settings_tabs_have_no_horizontal_scrollbar(make_monitor):
     assert mon.width() >= widest, (
         f"window settled at {mon.width()}, below the widest page ({widest})"
     )
-    for i in (1, 2, 3):
+    for i in (1, 2, 3, 4):
         mon.tabs.setCurrentIndex(i)
         QApplication.processEvents()
         area = mon.tabs.widget(i)
