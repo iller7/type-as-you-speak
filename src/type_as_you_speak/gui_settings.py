@@ -2,6 +2,15 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The settings window (``tays gui``) and its entry point.
 
+One implementation of every settings page, two hosts that compose it (issue
+#222 — no window shows tabs within tabs): the standalone window tabs the
+pages itself (Settings / Corrections / Advanced / About), while the combined
+monitor window lifts the SAME page widgets to its own top-level tabs and
+places the shared action row below its strip. An embedded ``SettingsWindow``
+is therefore a hidden logic owner (fields, tips, save/revert, downloads) —
+never shown itself — and its status-line messages travel to the host through
+the ``feedback`` signal.
+
 The window reads the data tables (gui_data) and the system probing
 (gui_system) through their owning modules, so a test that patches
 ``gui.gui_data.<name>`` / ``gui.gui_system.<name>`` reaches every caller.
@@ -130,6 +139,20 @@ class AboutView(QWidget):
 
 
 class SettingsWindow(QMainWindow):
+    """The settings logic owner: builds every page once, owns the fields,
+    tips, save/revert and the model download. Standalone (``tays gui``) it
+    shows itself — status panel + tab strip + action row. Embedded (a tab of
+    the monitor window) it is a hidden child the host composes through
+    :meth:`page` / :attr:`actions_widget`, and its status-line messages go
+    out through :attr:`feedback` instead of a status bar of its own."""
+
+    # One status-line message for the host to show (embedded mode): the host
+    # displays it in its own status bar (above every tab in the monitor),
+    # because the embedded window is never visible itself. The int is the
+    # showMessage timeout in ms (0 = until the next message), passed through
+    # unchanged — the signal drops straight onto QStatusBar.showMessage.
+    feedback = Signal(str, int)
+
     def __init__(self, embedded: bool = False) -> None:
         super().__init__()
         self._embedded = embedded
@@ -152,7 +175,7 @@ class SettingsWindow(QMainWindow):
             self._status.sessionFeedback.connect(self.statusBar().showMessage)
             root.addWidget(self._status)
 
-        # ---- settings (three tabs) ------------------------------------------
+        # ---- pages (built once; the hosts compose them) ------------------------
         # key -> widget; populated by the builders below.
         self._fields: dict[str, QWidget] = {}
         # widget -> context-help text (status bar on hover)
@@ -162,8 +185,8 @@ class SettingsWindow(QMainWindow):
         self._repair_model: str | None = None
         self._dl_name = ""
 
-        general = QWidget()
-        gl = QVBoxLayout(general)
+        settings_page = QWidget()
+        gl = QVBoxLayout(settings_page)
         gl.addWidget(self._model_group())
         gl.addWidget(self._audio_group())
         gl.addWidget(self._desktop_group())
@@ -180,19 +203,20 @@ class SettingsWindow(QMainWindow):
         al.addWidget(self._decode_group())
         al.addStretch(1)
 
-        tabs = QTabWidget()
-        self.tabs = tabs
-        tabs.addTab(general, self.tr("General"))
-        tabs.addTab(corrections, self.tr("Corrections"))
-        tabs.addTab(advanced, self.tr("Advanced"))
-        # About is a sub-tab only in the standalone window. In the combined
-        # window (embedded) it is promoted to a top-level tab by the parent, so
-        # it is not shown twice here.
-        if not embedded:
-            tabs.addTab(AboutView(self), self.tr("About"))
-        root.addWidget(tabs, 1)
+        # The settings pages, keyed. The standalone window tabs them (plus
+        # About); the combined monitor window lifts the SAME widgets to its
+        # own top-level tabs — one navigation level, no tabs within tabs.
+        self._pages: dict[str, QWidget] = {
+            "settings": settings_page,
+            "corrections": corrections,
+            "advanced": advanced,
+        }
 
-        # ---- actions ----------------------------------------------------------
+        # ---- actions (one row, shared by every settings page) ------------------
+        self._actions_widget = QWidget()
+        av = QVBoxLayout(self._actions_widget)
+        av.setContentsMargins(0, 0, 0, 0)
+        av.setSpacing(4)
         actions = QHBoxLayout()
         self.save_btn = QPushButton(self.tr("Save"))
         self.save_btn.clicked.connect(self.save)
@@ -203,13 +227,30 @@ class SettingsWindow(QMainWindow):
         actions.addStretch(1)
         for b in (self.revert_btn, self.open_btn, self.save_btn):
             actions.addWidget(b)
-        root.addLayout(actions)
+        av.addLayout(actions)
 
         hint = QLabel(self.tr(
             "Changes take effect for the next session — stop and start the "
             "session to apply them.  Hover any field for an explanation."))
         hint.setWordWrap(True)
-        root.addWidget(hint)
+        av.addWidget(hint)
+
+        if not embedded:
+            # Standalone: status panel above, tab strip, then the action row.
+            tabs = QTabWidget()
+            self.tabs = tabs
+            tabs.addTab(self._pages["settings"], self.tr("Settings"))
+            tabs.addTab(self._pages["corrections"], self.tr("Corrections"))
+            tabs.addTab(self._pages["advanced"], self.tr("Advanced"))
+            # About is a sub-tab only in the standalone window. In the combined
+            # window (embedded) it is promoted to a top-level tab by the parent, so
+            # it is not shown twice here.
+            tabs.addTab(AboutView(self), self.tr("About"))
+            root.addWidget(tabs, 1)
+            root.addWidget(self._actions_widget)
+        # Embedded: the host lifts page() widgets into its own tab strip and
+        # places actions_widget where it wants; this window shows nothing
+        # itself (stays a hidden child of the host).
 
         self.reload()
         # Forward the shared bar's controls so the window's public interface is
@@ -225,6 +266,32 @@ class SettingsWindow(QMainWindow):
         else:
             self._timer = QTimer(self)
 
+    # ---- composition (the hosts build the window around these) ----------------
+    def page(self, key: str) -> QWidget:
+        """One settings page — ``settings``, ``corrections`` or ``advanced``.
+        The standalone window tabs them (plus About) itself; the combined
+        monitor window lifts them to its own top-level tabs instead, so no
+        window shows tabs within tabs. (An embedded window has no ``tabs``
+        attribute of its own — the host owns the strip.)"""
+        return self._pages[key]
+
+    @property
+    def actions_widget(self) -> QWidget:
+        """The Save / Revert / Open-config row plus the hint label — ONE
+        widget, placed once per host: every settings page saves through this
+        same row, so it shows on whichever settings-family tab is active."""
+        return self._actions_widget
+
+    def _say(self, text: str, timeout: int = 0) -> None:
+        """One status-line message. Standalone: this window's own status bar.
+        Embedded: the window is never visible, so the ``feedback`` signal
+        carries the message to the host's status bar instead (the monitor
+        shows it above every tab)."""
+        if self._embedded:
+            self.feedback.emit(text, timeout)
+        else:
+            self.statusBar().showMessage(text, timeout)
+
     # ---- context help (status bar) + tooltips --------------------------------
     def _register(self, w: QWidget, tip: str) -> None:
         """Wire a widget for context-sensitive help: status-bar line on hover
@@ -239,7 +306,7 @@ class SettingsWindow(QMainWindow):
         if ev.type() == QEvent.Type.Enter:
             tip = self._tips.get(obj)
             if tip:
-                self.statusBar().showMessage(tip)
+                self._say(tip)
         return super().eventFilter(obj, ev)
 
     # ---- widget builders ------------------------------------------------------
@@ -323,7 +390,7 @@ class SettingsWindow(QMainWindow):
             native = next((n for c, n, _f in gui_data.LANGUAGES if c == lang), lang)
             state = self.tr("downloaded") if gui_system._model_available(ml) \
                 else self.tr("not downloaded yet — press Download")
-            self.statusBar().showMessage(self.tr(
+            self._say(self.tr(
                 "{e} is English-only — using {m} for {n} ({state}).").format(
                 e=en, m=ml, n=native, state=state))
         self._refresh_model_label()
@@ -367,7 +434,7 @@ class SettingsWindow(QMainWindow):
         if outcome == "ready":
             self._repair_model = None
             self._refresh_model_label()
-            self.statusBar().showMessage(
+            self._say(
                 self.tr("Model downloaded and validated for offline use.")
             )
         else:
@@ -808,7 +875,7 @@ class SettingsWindow(QMainWindow):
         self._set_device(str(cfg.get("device", "auto")))
         self._load_areas()
         self._refresh_model_label()
-        self.statusBar().showMessage(self.tr("Settings reloaded from config."))
+        self._say(self.tr("Settings reloaded from config."))
 
     # ---- save / revert / open ---------------------------------------------------
     def save(self) -> None:
@@ -852,7 +919,10 @@ class SettingsWindow(QMainWindow):
                         pass
                 target.write_text(body, encoding="utf-8")
         except Exception as e:
-            QMessageBox.critical(self, self.tr("Save failed"),
+            # self.window(): the top-level window (this one standalone; the
+            # monitor when embedded — an embedded window is never visible,
+            # so it must not parent a dialog).
+            QMessageBox.critical(self.window(), self.tr("Save failed"),
                                  self.tr("Could not write the corrections file: "
                                          "{e}").format(e=e))
             return
@@ -874,10 +944,10 @@ class SettingsWindow(QMainWindow):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(tomlkit.dumps(doc), encoding="utf-8")
         except Exception as e:
-            QMessageBox.critical(self, self.tr("Save failed"),
+            QMessageBox.critical(self.window(), self.tr("Save failed"),
                                  self.tr("Could not write {p}:").format(p=path) + f"\n{e}")
             return
-        self.statusBar().showMessage(
+        self._say(
             self.tr("Saved to {p} — applies to the next session.").format(p=str(path)))
         self._apply_tray_visible()
 
@@ -907,11 +977,11 @@ class SettingsWindow(QMainWindow):
                 autostart.disable()
         except Exception as e:
             QMessageBox.warning(
-                self, self.tr("Tray icon"),
+                self.window(), self.tr("Tray icon"),
                 self.tr("Saved to config, but the tray icon could not be "
                         "started/stopped: {e}").format(e=e))
             return
-        self.statusBar().showMessage(
+        self._say(
             self.tr("Tray icon: {s} (applied now)").format(
                 s="on" if visible else "off"), 4000)
 
@@ -920,7 +990,7 @@ class SettingsWindow(QMainWindow):
 
     def _open_file(self, path: str) -> None:
         if not path or not Path(path).is_file():
-            QMessageBox.information(self, self.tr("Open"), self.tr("No such file."))
+            QMessageBox.information(self.window(), self.tr("Open"), self.tr("No such file."))
             return
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).expanduser())))
 

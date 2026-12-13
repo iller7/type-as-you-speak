@@ -268,7 +268,16 @@ def test_poll_request_targets_the_about_tab(make_monitor):
     mon._req_file.write_text("about:123")
 
     mon._poll_request()
-    assert mon.tabs.currentIndex() == 2
+    assert mon.tabs.currentIndex() == 4
+
+
+@pytest.mark.parametrize("name,index", [("corrections", 2), ("advanced", 3)])
+def test_poll_request_targets_the_flattened_settings_tabs(make_monitor, name, index):
+    mon = make_monitor()
+    mon._req_file.write_text(f"{name}:123")
+
+    mon._poll_request()
+    assert mon.tabs.currentIndex() == index
 
 
 def test_poll_request_defaults_unknown_tabs_to_monitor(make_monitor):
@@ -357,28 +366,73 @@ def test_close_shuts_down_an_in_flight_download(make_monitor):
     assert shut == [1], "the monitor owns the embedded settings' download lifetime"
 
 
-# ---- window structure: the "one implementation, no duplication" contract ----
+# ---- window structure: one flat level, one implementation, no duplication ----
 
 
-def test_window_has_the_three_documented_tabs(make_monitor):
+def test_window_has_one_flat_tab_strip(make_monitor):
     mon = make_monitor()
-    assert mon.tabs.count() == 3
-    assert [mon.tabs.tabText(i) for i in range(3)] == ["Monitor", "Settings", "About"]
+    assert mon.tabs.count() == 5
+    assert [mon.tabs.tabText(i) for i in range(5)] == [
+        "Monitor",
+        "Settings",
+        "Corrections",
+        "Advanced",
+        "About",
+    ]
 
 
-def test_settings_tab_is_the_shared_settings_window(make_monitor):
+def test_settings_tabs_are_the_shared_settings_pages(make_monitor):
     mon = make_monitor()
-    assert mon.tabs.widget(1) is mon._settings, (
-        "the Settings tab must be the SAME embedded SettingsWindow that drives "
-        "the shared bar — one implementation, not a copy"
+    for index, key in ((1, "settings"), (2, "corrections"), (3, "advanced")):
+        assert mon.tabs.widget(index) is mon._settings.page(key), (
+            "each settings tab must be the SAME page the settings window "
+            "builds — one implementation, not a copy"
+        )
+
+
+def test_no_tab_hides_a_nested_tab_widget(make_monitor):
+    """The #222 contract: one navigation level — no window shows tabs within
+    tabs. No tab page may itself contain a tab widget."""
+    from PySide6.QtWidgets import QTabWidget
+
+    mon = make_monitor()
+    for i in range(mon.tabs.count()):
+        nested = mon.tabs.widget(i).findChildren(QTabWidget)
+        assert not nested, f"tab {mon.tabs.tabText(i)} contains nested tabs"
+
+
+def test_settings_window_is_a_hidden_helper_not_a_tab(make_monitor):
+    mon = make_monitor()
+    assert mon._settings.parent() is mon, (
+        "the embedded settings window is a hidden logic owner, composed "
+        "through its pages — never shown itself"
     )
+    assert all(mon.tabs.widget(i) is not mon._settings for i in range(mon.tabs.count()))
+
+
+def test_action_row_shows_only_on_the_settings_tabs(make_monitor):
+    for index in range(5):
+        mon = make_monitor(initial_tab=index)
+        expected = index in mon._SETTINGS_TABS
+        assert mon._settings_actions.isHidden() == (not expected), (
+            f"the Save row must show on tab {index} only if it is a settings-family tab"
+        )
+
+
+def test_action_row_follows_tab_switches(make_monitor):
+    mon = make_monitor(initial_tab=0)
+    assert mon._settings_actions.isHidden()  # Monitor: hidden
+    mon.tabs.setCurrentIndex(2)  # Corrections: shown
+    assert not mon._settings_actions.isHidden()
+    mon.tabs.setCurrentIndex(4)  # About: hidden again
+    assert mon._settings_actions.isHidden()
 
 
 def test_about_tab_is_the_shared_about_view(make_monitor):
     from type_as_you_speak import gui_settings
 
     mon = make_monitor()
-    assert isinstance(mon.tabs.widget(2), gui_settings.AboutView)
+    assert isinstance(mon.tabs.widget(4), gui_settings.AboutView)
 
 
 def test_monitor_scope_is_the_shared_waveform_qml(make_monitor):
@@ -403,6 +457,30 @@ def test_start_stop_button_cannot_take_focus(make_monitor):
 
 def test_window_opens_on_the_requested_tab(make_monitor):
     assert make_monitor(initial_tab=1).tabs.currentIndex() == 1
+    assert make_monitor(initial_tab=3).tabs.currentIndex() == 3
+
+
+# ---- status-line routing (the embedded window is never visible) ---------------
+
+
+def test_settings_status_messages_land_in_the_monitor_status_bar(make_monitor):
+    """The embedded settings window has no visible status bar of its own —
+    its messages (reloaded/saved, download results) must travel to the
+    monitor's status bar via the feedback signal."""
+    mon = make_monitor()
+    mon._settings.reload()
+    assert "reloaded" in mon.statusBar().currentMessage().lower()
+
+
+def test_hover_tips_land_in_the_monitor_status_bar(make_monitor):
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    field = mon._settings._fields["cpu_threads"]
+    QApplication.sendEvent(field, QEvent(QEvent.Type.Enter))
+    assert field.toolTip(), "the field must carry a tip to show"
+    assert mon.statusBar().currentMessage() == field.toolTip()
 
 
 # ---- entry point -------------------------------------------------------------

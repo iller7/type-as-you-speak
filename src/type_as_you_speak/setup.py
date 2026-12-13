@@ -156,7 +156,7 @@ def cmd_setup(_args) -> int:
         if system._config.load_config().get("tray_visible", True):
             p = autostart.enable(sys.executable)
             print(f"  [ok  ] tray icon autostart -> {p}")
-            print("         (turn it off in the settings window, General > Desktop)")
+            print("         (turn it off in the settings window, Settings > Desktop)")
         else:
             autostart.disable()
             print("  [--  ] tray icon disabled (tray_visible = false)")

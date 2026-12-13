@@ -1,26 +1,28 @@
 # SPDX-FileCopyrightText: 2026 Faizal Sahebdin
 # SPDX-License-Identifier: AGPL-3.0-only
-"""The main window (``tays monitor``): a shared bar above three tabs.
+"""The main window (``tays monitor``): a shared bar above five tabs.
 
 Layout (one window, no duplication):
 
   ┌─────────────────────────────────────────────────────────────┐
   │ [shared bar]  ● Listening — small.en on RTX 5090   [Start]   │  <- the
   ├─────────────────────────────────────────────────────────────┤   settings'
-  │  Monitor    Settings    About                                 │   status line
+  │  Monitor  Settings  Corrections  Advanced  About              │   status line
   │  ┌─────────────────────────────────────────────────────────┐ │   + Start/Stop,
   │  │ (tab content)                                            │ │   shared by
-  │  │  Monitor  : waveform + transcript + Copy + Pin           │ │   every tab —
-  │  │  Settings : General / Corrections / Advanced + Save      │ │   any future
-  │  │  About    : version, license, links                      │ │   tab inherits
+  │  │  Monitor    : waveform + transcript + Copy + Pin         │ │   every tab —
+  │  │  Settings / Corrections / Advanced : one settings page   │ │   any future
+  │  │  each (Save row below the strip);  About : version etc.  │ │   tab inherits
   │  └─────────────────────────────────────────────────────────┘ │
   └─────────────────────────────────────────────────────────────┘
 
-The shared bar and the Settings tab are the SAME ``gui_settings.SettingsWindow``
-(one embedded instance drives both), and the About tab is the same
-``AboutView`` the standalone ``tays gui`` window uses — so there is one
-implementation of the status line, the Start/Stop, and the About content, not
-a copy per tab.
+One navigation level — no tabs within tabs (issue #222): the three settings
+pages, the shared bar and the action row are the SAME
+``gui_settings.SettingsWindow`` (one embedded instance: its pages become the
+top-level tabs, its Save row sits below the strip, its ``_tays``/``_status_line``
+drive the bar), and the About tab is the same ``AboutView`` the standalone
+``tays gui`` window uses — so there is one implementation of the status line,
+the Start/Stop, the settings pages and the About content, not a copy per tab.
 
 Passive — it is NOT the typing target. The engine types into whatever window is
 focused; this window only MIRRORS the session by reading the files the engine
@@ -79,6 +81,10 @@ class _ScopeView(QQuickWidget):
 
 
 class MonitorWindow(QMainWindow):
+    # The settings-family tabs: the shared action row (Save / Revert / Open
+    # config file) shows on these and nowhere else.
+    _SETTINGS_TABS = (1, 2, 3)
+
     def __init__(self, initial_tab: int = 0) -> None:
         super().__init__()
         self.setWindowTitle(f"type-as-you-speak {__version__}")
@@ -98,12 +104,18 @@ class MonitorWindow(QMainWindow):
         self._wave_samples: list[tuple[float, float]] = []
         self._wave_fresh = 0.0
 
-        # One embedded settings window, reused twice (no duplication):
-        #   * it is the SETTINGS tab (General / Corrections / Advanced + Save);
+        # One embedded settings window, reused three ways (no duplication):
+        #   * its three PAGES (Settings / Corrections / Advanced) are this
+        #     window's top-level tabs — one navigation level, no tabs within
+        #     tabs (issue #222);
+        #   * its action row (Save / Revert / Open config + hint) sits below
+        #     the strip, on the settings-family tabs;
         #   * it DRIVES the shared bar (its _tays/_status_line are what the
-        #     Start/Stop and the live status line call).
+        #     Start/Stop and the live status line call), and owns the fields,
+        #     tips and model download. It is never shown itself: a hidden
+        #     child of this window, so its dialogs resolve to this window.
         self._settings = gui_settings.SettingsWindow(embedded=True)
-        self._settings.setWindowFlags(Qt.WindowType.Widget)
+        self._settings.setParent(self)
 
         # Shared bar (status line + Start/Stop) above every tab — the same
         # implementation the standalone settings window uses.
@@ -114,12 +126,27 @@ class MonitorWindow(QMainWindow):
         root = QVBoxLayout(central)
         root.addWidget(self._status)
         self._status.sessionFeedback.connect(self.statusBar().showMessage)
+        # The embedded settings window is never visible: its status-line
+        # messages (saved/reloaded, hover tips, download results) travel via
+        # `feedback` to this window's status bar instead.
+        self._settings.feedback.connect(self.statusBar().showMessage)
 
         self.tabs = QTabWidget()
         root.addWidget(self.tabs, 1)
-        self.tabs.addTab(self._build_monitor_tab(), self.tr("Monitor"))   # 0
-        self.tabs.addTab(self._settings, self.tr("Settings"))            # 1
-        self.tabs.addTab(gui_settings.AboutView(self), self.tr("About"))  # 2
+        self.tabs.addTab(self._build_monitor_tab(), self.tr("Monitor"))               # 0
+        self.tabs.addTab(self._settings.page("settings"), self.tr("Settings"))        # 1
+        self.tabs.addTab(self._settings.page("corrections"), self.tr("Corrections"))  # 2
+        self.tabs.addTab(self._settings.page("advanced"), self.tr("Advanced"))        # 3
+        self.tabs.addTab(gui_settings.AboutView(self), self.tr("About"))              # 4
+
+        # The settings action row (Save / Revert / Open config + hint) lives
+        # below the strip and shows only on the settings-family tabs — the
+        # Monitor tab has its own Copy/Pin row and About needs none. One
+        # implementation: the settings window's own action row.
+        self._settings_actions = self._settings.actions_widget
+        root.addWidget(self._settings_actions)
+        self.tabs.currentChanged.connect(self._tab_changed)
+        self._tab_changed(self.tabs.currentIndex())
         self.tabs.setCurrentIndex(initial_tab)
 
         self.resize(620, 480)
@@ -226,6 +253,12 @@ class MonitorWindow(QMainWindow):
         except (OSError, ValueError, TypeError):
             pass
 
+    def _tab_changed(self, index: int) -> None:
+        """The action row belongs to the settings pages: show it on the
+        settings-family tabs only (the Monitor tab has Copy/Pin of its own,
+        About needs no actions)."""
+        self._settings_actions.setVisible(index in self._SETTINGS_TABS)
+
     def _poll_request(self) -> None:
         """A second launch (e.g. the applet) writes the tab it wants; apply it
         and bring this window forward, then consume it."""
@@ -235,7 +268,8 @@ class MonitorWindow(QMainWindow):
                 if content and content != self._last_req:
                     self._last_req = content
                     tab = content.split(":", 1)[0]
-                    index = {"monitor": 0, "settings": 1, "about": 2}.get(tab, 0)
+                    index = {"monitor": 0, "settings": 1, "corrections": 2,
+                             "advanced": 3, "about": 4}.get(tab, 0)
                     self.tabs.setCurrentIndex(index)
                     self.raise_()
                     self.activateWindow()
