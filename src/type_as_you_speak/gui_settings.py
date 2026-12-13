@@ -316,12 +316,6 @@ class SettingsWindow(QMainWindow):
             actions.addWidget(b)
         av.addLayout(actions)
 
-        hint = QLabel(self.tr(
-            "Changes take effect for the next session — stop and start the "
-            "session to apply them.  Hover any field for an explanation."))
-        hint.setWordWrap(True)
-        av.addWidget(hint)
-
         if not embedded:
             # Standalone: status panel above, tab strip, then the action row.
             tabs = QTabWidget()
@@ -364,9 +358,9 @@ class SettingsWindow(QMainWindow):
 
     @property
     def actions_widget(self) -> QWidget:
-        """The Save / Revert / Open-config row plus the hint label — ONE
-        widget, placed once per host: every settings page saves through this
-        same row, so it shows on whichever settings-family tab is active."""
+        """The Save / Revert / Open-config row — ONE widget, placed once per
+        host: every settings page saves through this same row, so it shows on
+        whichever settings-family tab is active."""
         return self._actions_widget
 
     def _say(self, text: str, timeout: int = 0) -> None:
