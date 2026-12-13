@@ -92,9 +92,10 @@ class MonitorWindow(QMainWindow):
 
     def __init__(self, initial_tab: int = 0) -> None:
         super().__init__()
-        # The product is shown as "Dictation" in the GUI (issue #224); the full
-        # project name lives on the About tab as "Dictation (type-as-you-speak)".
-        self.setWindowTitle(f"Dictation {__version__}")
+        # The title names the product both ways (issue #224): "Dictation"
+        # first, the full project name and the version in parentheses - the
+        # same header the About tab shows on its first line.
+        self.setWindowTitle(f"Dictation (type-as-you-speak {__version__})")
         icon = self._icon()
         if icon:
             self.setWindowIcon(icon)

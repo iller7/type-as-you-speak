@@ -137,12 +137,12 @@ class AboutView(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         v = QVBoxLayout(self)
-        name = QLabel(self.tr("Dictation (type-as-you-speak)"))
+        # The header is the window title's string, version included: the
+        # version does not get a line of its own (issue #224 follow-up).
+        name = QLabel(self.tr("Dictation (type-as-you-speak {v})")
+                      .format(v=__version__))
         name.setStyleSheet("font-weight: bold; font-size: 14pt;")
         v.addWidget(name)
-        ver = QLabel("v" + __version__)
-        ver.setObjectName("about-version")
-        v.addWidget(ver)
         desc = QLabel(self.tr(
             "Local, privacy-first dictation: your voice types into "
             "whatever is focused, entirely on this machine."))

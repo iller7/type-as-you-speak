@@ -477,12 +477,13 @@ def test_window_opens_on_the_requested_tab(make_monitor):
 
 
 def test_window_title_uses_the_dictation_name(make_monitor):
-    """The GUI names the product "Dictation"; the full project name lives on
-    the About tab (and in the CLI, which keeps "type-as-you-speak")."""
+    """The title names the product both ways: "Dictation" first, the full
+    project name and the version in parentheses - the same header the About
+    tab shows on its first line."""
     from type_as_you_speak import __version__
 
     mon = make_monitor()
-    assert mon.windowTitle() == f"Dictation {__version__}"
+    assert mon.windowTitle() == f"Dictation (type-as-you-speak {__version__})"
 
 
 def test_status_bar_opens_on_an_idle_placeholder(make_monitor):
