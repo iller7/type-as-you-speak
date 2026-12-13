@@ -60,18 +60,21 @@ def offscreen(monkeypatch, tmp_path):
 
 
 @pytest.fixture
-def tray(offscreen):
+def tray(offscreen, destroy_window):
     """A real TrayIcon; the poll timer is stopped after the test."""
     from type_as_you_speak import tray as tray_mod
 
     t = tray_mod.TrayIcon()
     yield t
     t._t_status.stop()
-    t.deleteLater()
+    # deleteLater alone would leak: no event loop runs in tests, so the
+    # deferred delete never fires and the icon survives to interpreter
+    # shutdown, where Qt 6.12 crashes on it.
+    destroy_window(t)
 
 
 @pytest.fixture
-def settings(monkeypatch, offscreen, tmp_path):
+def settings(monkeypatch, offscreen, tmp_path, destroy_window):
     """A real SettingsWindow with the tray side-effects recorded instead of
     performed (no real tray process in tests)."""
     from type_as_you_speak import gui
@@ -93,7 +96,7 @@ def settings(monkeypatch, offscreen, tmp_path):
     window._dialogs = dialogs
     yield window
     window._timer.stop()
-    window.close()
+    destroy_window(window)
 
 
 # ---- the shipped icon pair ------------------------------------------------------

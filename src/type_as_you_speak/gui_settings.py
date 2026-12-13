@@ -185,19 +185,24 @@ class SettingsWindow(QMainWindow):
         self._repair_model: str | None = None
         self._dl_name = ""
 
-        settings_page = QWidget()
+        # Every page starts parented to this window: the standalone host tabs
+        # them (addTab reparents), the embedded host lifts them into its own
+        # strip (also a reparent). A parentless page would outlive the window
+        # and be torn down by the GC at interpreter shutdown — Qt 6.12 crashes
+        # on objects deleted directly during finalization.
+        settings_page = QWidget(self)
         gl = QVBoxLayout(settings_page)
         gl.addWidget(self._model_group())
         gl.addWidget(self._audio_group())
         gl.addWidget(self._desktop_group())
         gl.addStretch(1)
 
-        corrections = QWidget()
+        corrections = QWidget(self)
         cl = QVBoxLayout(corrections)
         cl.addWidget(self._corrections_group())
         cl.addStretch(1)
 
-        advanced = QWidget()
+        advanced = QWidget(self)
         al = QVBoxLayout(advanced)
         al.addWidget(self._timing_group())
         al.addWidget(self._decode_group())
@@ -213,7 +218,10 @@ class SettingsWindow(QMainWindow):
         }
 
         # ---- actions (one row, shared by every settings page) ------------------
-        self._actions_widget = QWidget()
+        # Parented like the pages: the host places this widget once (standalone
+        # layout or monitor action row); a parentless actions widget would
+        # outlive the window and crash the shutdown walk (Qt 6.12).
+        self._actions_widget = QWidget(self)
         av = QVBoxLayout(self._actions_widget)
         av.setContentsMargins(0, 0, 0, 0)
         av.setSpacing(4)

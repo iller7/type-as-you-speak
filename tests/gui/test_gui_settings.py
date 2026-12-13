@@ -41,22 +41,22 @@ def gui_env(monkeypatch, tmp_path):
 
 
 @pytest.fixture
-def standalone(gui_env):
+def standalone(gui_env, destroy_window):
     from type_as_you_speak import gui_settings
 
     win = gui_settings.SettingsWindow()
     win._timer.stop()
     yield win
-    win.close()
+    destroy_window(win)
 
 
 @pytest.fixture
-def embedded(gui_env):
+def embedded(gui_env, destroy_window):
     from type_as_you_speak import gui_settings
 
     win = gui_settings.SettingsWindow(embedded=True)
     yield win
-    win.close()
+    destroy_window(win)
 
 
 # ---- the standalone window: one flat strip, the shared action row inside -----

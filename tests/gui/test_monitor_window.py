@@ -54,7 +54,7 @@ def gui_env(monkeypatch, tmp_path):
 
 
 @pytest.fixture
-def make_monitor(gui_env, tmp_path):
+def make_monitor(gui_env, tmp_path, destroy_window):
     """Build a real ``MonitorWindow`` with its state files pointed at a temp dir.
     The polling timers are stopped immediately so they don't race the direct
     method calls below; tests that need them running start them explicitly."""
@@ -75,10 +75,7 @@ def make_monitor(gui_env, tmp_path):
 
     yield factory
     for w in made:
-        try:
-            w.close()
-        except Exception:  # noqa: BLE001 - teardown must not mask the test result
-            pass
+        destroy_window(w)
 
 
 # ---- helpers -----------------------------------------------------------------
@@ -411,21 +408,15 @@ def test_settings_window_is_a_hidden_helper_not_a_tab(make_monitor):
 
 
 def test_action_row_shows_only_on_the_settings_tabs(make_monitor):
-    for index in range(5):
-        mon = make_monitor(initial_tab=index)
-        expected = index in mon._SETTINGS_TABS
-        assert mon._settings_actions.isHidden() == (not expected), (
-            f"the Save row must show on tab {index} only if it is a settings-family tab"
-        )
-
-
-def test_action_row_follows_tab_switches(make_monitor):
+    """One window, switched through every tab — pins the initial state and the
+    switching without building a QML-hosting window per tab."""
     mon = make_monitor(initial_tab=0)
     assert mon._settings_actions.isHidden()  # Monitor: hidden
-    mon.tabs.setCurrentIndex(2)  # Corrections: shown
-    assert not mon._settings_actions.isHidden()
-    mon.tabs.setCurrentIndex(4)  # About: hidden again
-    assert mon._settings_actions.isHidden()
+    for index in range(5):
+        mon.tabs.setCurrentIndex(index)
+        assert mon._settings_actions.isHidden() == (index not in mon._SETTINGS_TABS), (
+            f"the Save row must show on tab {index} only if it is a settings-family tab"
+        )
 
 
 def test_about_tab_is_the_shared_about_view(make_monitor):
@@ -457,7 +448,11 @@ def test_start_stop_button_cannot_take_focus(make_monitor):
 
 def test_window_opens_on_the_requested_tab(make_monitor):
     assert make_monitor(initial_tab=1).tabs.currentIndex() == 1
-    assert make_monitor(initial_tab=3).tabs.currentIndex() == 3
+    mon = make_monitor(initial_tab=3)
+    assert mon.tabs.currentIndex() == 3
+    assert not mon._settings_actions.isHidden(), (
+        "a settings-family initial tab must start with the action row shown"
+    )
 
 
 # ---- status-line routing (the embedded window is never visible) ---------------
