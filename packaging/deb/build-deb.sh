@@ -62,9 +62,11 @@ INSTALLED_SIZE="$(du -sk "$STAGE" | cut -f1)"
   sed "s/@PYTHON@/python${PYVER}/g" packaging/deb/control
 } > "$STAGE/DEBIAN/control"
 OUT="dist/type-as-you-speak_${VER}_${DISTRO}_${ARCH}.deb"
-# zstd like the RPM side (see packaging/README.md): every target dpkg reads
-# it (>= 1.21.18) and the per-distro dpkg-deb defaults differ — the gzip
-# default on some images costs ~70-80s of compression per build.
-dpkg-deb -Zzstd --build --root-owner-group "$STAGE" "$OUT"
+# zstd level 3 like the RPM side (see packaging/README.md): every target dpkg
+# reads it (>= 1.21.18), and pinning type and level avoids the expensive
+# dpkg-deb defaults (level 19 zstd on current Ubuntu, gzip elsewhere) —
+# measured ~19s locally and ~65-85s in CI on a release-sized tree versus
+# seconds at level 3, for ~26% more payload size.
+dpkg-deb -Zzstd -z3 --build --root-owner-group "$STAGE" "$OUT"
 cp "$STAGE/usr/share/doc/type-as-you-speak/dependency-sbom.cdx.json" "dist/${DISTRO}-dependencies.cdx.json"
 echo "Built $OUT (requires Python $PYVER on $DISTRO)"
