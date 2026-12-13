@@ -14,18 +14,6 @@ from type_as_you_speak import cli
 import type_as_you_speak
 
 
-def _install_fake_gui(monkeypatch, calls: list) -> None:
-    """Stand in for the real PySide6 module so cmd_gui can run in tests.
-
-    Both the sys.modules entry and the package attribute must point at the
-    fake: `from . import gui` resolves the package attribute first, and the
-    real module may already be imported (and set as that attribute) by
-    other tests in the same session."""
-    fake = SimpleNamespace(main=lambda: calls.append("gui.main") or 0)
-    monkeypatch.setitem(sys.modules, "type_as_you_speak.gui", fake)
-    monkeypatch.setattr(type_as_you_speak, "gui", fake, raising=False)
-
-
 @pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
 def test_second_acquire_is_denied_while_held(tmp_path, monkeypatch):
     monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
@@ -69,40 +57,47 @@ def test_cmd_start_refuses_a_live_holder(tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
-def test_cmd_gui_refuses_without_calling_gui_main(tmp_path, monkeypatch, capsys):
+def test_cmd_gui_alias_brings_the_open_window_to_the_settings_tab(
+    tmp_path, monkeypatch, capsys
+):
+    # `tays gui` is an alias that rides the monitor's single-instance
+    # protocol: an open window is switched to the Settings tab and raised,
+    # never duplicated.
     monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
-    holder = cli._acquire_lock("gui.pid", 999)
+    holder = cli._acquire_lock("monitor.pid", 999)
     try:
         calls = []
-        _install_fake_gui(monkeypatch, calls)
-        monkeypatch.setattr(
-            cli.system, "_notify", lambda summary, body: calls.append("notify")
-        )
+        _install_fake_monitor(monkeypatch, calls)
         assert cli.cmd_gui(SimpleNamespace()) == 0
     finally:
         cli._release_lock(holder)
-    assert calls == ["notify"]
-    assert "settings already open" in capsys.readouterr().out
+    assert calls == [], "an already-open window must not spawn a second one"
+    assert "window already open" in capsys.readouterr().out
+    assert (tmp_path / "window.request").read_text().strip().startswith("settings:")
 
 
 @pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
-def test_cmd_gui_holds_the_lock_for_gui_mains_lifetime(tmp_path, monkeypatch):
+def test_cmd_gui_alias_opens_the_monitor_on_the_settings_tab_and_holds_its_lock(
+    tmp_path, monkeypatch
+):
     monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
     observed = {}
 
-    def fake_main():
+    def fake_main(initial_tab: int = 0):
+        observed["tab"] = initial_tab
         # while the window is open, a second launch must be denied
-        observed["second_acquire"] = cli._acquire_lock("gui.pid", 4242)
+        observed["second_acquire"] = cli._acquire_lock("monitor.pid", 4242)
         return 0
 
     fake = SimpleNamespace(main=fake_main)
-    monkeypatch.setitem(sys.modules, "type_as_you_speak.gui", fake)
-    monkeypatch.setattr(type_as_you_speak, "gui", fake, raising=False)
+    monkeypatch.setitem(sys.modules, "type_as_you_speak.monitor", fake)
+    monkeypatch.setattr(type_as_you_speak, "monitor", fake, raising=False)
 
     assert cli.cmd_gui(SimpleNamespace()) == 0
+    assert observed["tab"] == 1, "the alias must open on the Settings tab"
     assert observed["second_acquire"] is None, "a second window slipped through"
     # once the window has closed, the lock is free for the next launch
-    after = cli._acquire_lock("gui.pid", 4242)
+    after = cli._acquire_lock("monitor.pid", 4242)
     assert after is not None
     cli._release_lock(after)
 
@@ -465,15 +460,19 @@ def _detach_env(monkeypatch, tmp_path):
     return launched
 
 
-def test_cmd_gui_detach_launches_a_detached_window_and_returns(tmp_path, monkeypatch):
+def test_cmd_gui_detach_launches_the_monitor_detached_on_the_settings_tab(
+    tmp_path, monkeypatch
+):
     launched = _detach_env(monkeypatch, tmp_path)
     assert cli.cmd_gui(SimpleNamespace(detach=True)) == 0
     cmd, kw = launched[0]
-    assert cmd == [sys.executable, "-m", "type_as_you_speak", "gui"]
+    assert cmd[-2:] == ["monitor", "--settings"], (
+        "the alias launches the monitor window on the Settings tab"
+    )
     assert kw.get("start_new_session") is True, (
         "the window must outlive the caller (the applet)"
     )
-    assert (tmp_path / "gui.log").is_file(), "window output goes to the log"
+    assert (tmp_path / "monitor.log").is_file(), "window output goes to the log"
 
 
 @pytest.mark.parametrize("settings,tab", [(False, "monitor"), (True, "settings")])
@@ -504,19 +503,20 @@ def test_detach_failure_reports_and_returns_one(tmp_path, monkeypatch, capsys):
 
     monkeypatch.setattr(cli.subprocess, "Popen", _popen)
     assert cli.cmd_gui(SimpleNamespace(detach=True)) == 1
-    assert "failed to launch GUI" in capsys.readouterr().err
+    assert "failed to launch window" in capsys.readouterr().err
 
 
 def test_cmd_gui_reports_the_missing_gui_extra(tmp_path, monkeypatch, capsys):
-    # `from . import gui` reuses an already-imported module via the package
-    # attribute WITHOUT touching sys.modules — so both the attribute and the
-    # sys.modules entry must be cleared (the None entry is the documented way
-    # to make a real import attempt raise ImportError).
+    # The alias rides the monitor's import path, so the missing-extra report
+    # is the monitor's (one message, not a copy). `from . import monitor`
+    # reuses an already-imported module via the package attribute WITHOUT
+    # touching sys.modules — so both the attribute and the sys.modules entry
+    # must be cleared (the None entry is the documented way to make a real
+    # import attempt raise ImportError).
     monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
-    monkeypatch.delattr(type_as_you_speak, "gui", raising=False)
-    monkeypatch.setitem(sys.modules, "type_as_you_speak.gui", None)
+    monkeypatch.delattr(type_as_you_speak, "monitor", raising=False)
+    monkeypatch.setitem(sys.modules, "type_as_you_speak.monitor", None)
     rc = cli.cmd_gui(SimpleNamespace())
     err = capsys.readouterr().err
     assert rc == 1
     assert "'gui' extra" in err
-    assert "config" in err  # points at the config file as the alternative

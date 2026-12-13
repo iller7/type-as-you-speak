@@ -19,7 +19,7 @@ tays status    # show state + the model/device in use + recent log
 tays setup     # check requirements, enable the daemon, write a sample config
 tays keybind   # print copy-paste steps to bind a Dictation key for your desktop
 tays models    # list the Whisper models, their sizes, and your current choice
-tays gui       # settings window: pick model & options, start/stop (optional extra)
+tays gui       # alias: opens the Monitor window on the Settings tab (optional extra)
 tays tray      # system tray icon — the default always-present surface, every desktop (optional extra)
 ```
 
@@ -33,17 +33,20 @@ Easiest: `tays keybind` prints the exact steps for your desktop (auto-detects KD
 - **KDE:** _System Settings → Keyboard → Custom Shortcuts_ → new shortcut, action _Run command/URL_ → `tays toggle`.
 - **Any compositor:** point its keybinding at `tays toggle` (it restores a stripped environment itself, so it also works when triggered from a background agent).
 
-## Settings window
+## Settings
 
-Open the settings window:
+The settings pages live in the Monitor window — one window, one navigation level. Open them with either:
 
 ```sh
-tays gui
+tays monitor    # the window, on the Monitor tab
+tays gui        # alias: the same window, opened on the Settings tab
 ```
+
+If a window is already open, either command brings it forward and switches to the requested tab.
 
 Published packages and the default source installer include the settings UI. For a pipx/pip installation, include the GUI extra as shown in [Install from source](install-source.md#alternative-pipx-or-pip).
 
-It shows a live start/stop panel (driven by `tays status --json`, naming the exact runtime device — e.g. "small.en on NVIDIA GeForce RTX 5090 (CUDA)"; while a session is running on one device but the config selects another, it says "(configured: … — applies to the next session)" so the two never look out of sync) and every config option, on one flat tab strip — no tabs within tabs (the Monitor window hosts the same settings pages as its top-level tabs):
+It shows a live start/stop panel (driven by `tays status --json`, naming the exact runtime device — e.g. "small.en on NVIDIA GeForce RTX 5090 (CUDA)"; while a session is running on one device but the config selects another, it says "(configured: … — applies to the next session)" so the two never look out of sync) and every config option, on one flat tab strip — no tabs within tabs:
 
 - **Settings** — Model & device, Background audio, and **Desktop** (the system tray icon — see below; unlike the engine settings it applies the moment you Save)
 - **Corrections** — Hotwords and Hallucination tails. Each list has **one editor** (the words/phrases that are actually in effect — inline and file combined, one per line) and **one file entry** (where the list is kept; it comes pre-filled with the natural home next to your settings, and saving creates the file if it doesn't exist yet). Save writes the list to exactly one place — the file when a path is set (the inline copy is cleared so the list isn't in two places), or the settings when no path.

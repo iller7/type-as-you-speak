@@ -103,53 +103,22 @@ __all__ = [
 ]
 
 
-def cmd_gui(_args) -> int:
-    """Open the settings window. The GUI is an optional extra so the core
-    stays lean — if its dependencies are missing, say so and point at the fix.
+def cmd_gui(args) -> int:
+    """``tays gui`` is an alias: it opens the Monitor window on the Settings
+    tab — one window, one settings surface (issue #232). It rides the
+    monitor's single-instance protocol verbatim: no window open yet → open it
+    on the Settings tab; one already open → switch it to that tab and raise
+    it instead of opening a second one.
 
-    ``--detach`` (used by the Plasma applet) launches the window in its own
-    session and returns immediately, so the caller isn't held open for the
-    lifetime of the window."""
-    if getattr(_args, "detach", False):
-        try:
-            gui_log = system._state_dir() / "gui.log"
-            system._bounded_log(gui_log)   # cap the previous window's log before appending
-            out = open(gui_log, "ab")
-            subprocess.Popen(
-                [sys.executable, "-m", "type_as_you_speak", "gui"],
-                stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                start_new_session=True, env=system._privacy.python_environment())
-            return 0
-        except Exception as e:
-            print(f"type-as-you-speak: failed to launch GUI: {e!r}",
-                  file=sys.stderr)
-            return 1
-    # Single-instance: only one settings window — a second one could race
-    # the first over the same config file. Checked before the GUI is
-    # imported so the refusal works even where the 'gui' extra is missing.
-    lock = lifecycle._acquire_lock("gui.pid", os.getpid())
-    if lock is None:
-        holder = lifecycle._read_pid_file(system._state_dir() / "gui.pid") or "?"
-        print(f"type-as-you-speak: settings already open (pid {holder}) "
-              f"— not opening a second window")
-        system._notify("Settings already open",
-                       "A settings window is already open; not opening a second one.")
-        return 0
-    try:
-        try:
-            from . import gui
-        except ImportError as e:
-            missing = e.name or "PySide6"
-            print("The settings GUI needs the 'gui' extra "
-                  f"(missing: {missing}).", file=sys.stderr)
-            print("Install it with:  pip install 'type-as-you-speak[gui]'",
-                  file=sys.stderr)
-            print("Or edit the config directly: "
-                  f"{system._config.user_config_path()}", file=sys.stderr)
-            return 1
-        return gui.main()
-    finally:
-        lifecycle._release_lock(lock)
+    The GUI is an optional extra so the core stays lean — if its dependencies
+    are missing, the monitor path says so and points at the fix.
+
+    ``--detach`` launches the window in its own session and returns
+    immediately, so the caller isn't held open for the lifetime of the
+    window."""
+    return cmd_monitor(
+        argparse.Namespace(settings=True, detach=getattr(args, "detach", False))
+    )
 
 
 def cmd_monitor(_args) -> int:
@@ -296,9 +265,10 @@ def build_parser() -> argparse.ArgumentParser:
     download.add_argument("--force", action="store_true", help="redownload Hub model files to repair a corrupt cache")
     download.set_defaults(func=cmd_download)
     sub.add_parser("models", help="list the available Whisper models and sizes").set_defaults(func=cmd_models)
-    gp = sub.add_parser("gui", help="open the settings window (optional 'gui' extra)")
+    gp = sub.add_parser("gui",
+                        help="alias: open the Monitor window on the Settings tab (optional 'gui' extra)")
     gp.add_argument("--detach", action="store_true",
-                    help="launch the window in its own session and return immediately (used by the panel applet)")
+                    help="launch the window in its own session and return immediately")
     gp.set_defaults(func=cmd_gui)
     mo = sub.add_parser("monitor",
                         help="open the main window (Monitor + Settings tabs, optional 'gui' extra)")
