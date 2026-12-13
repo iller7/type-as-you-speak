@@ -490,18 +490,68 @@ class SettingsWindow(QMainWindow):
             tip = self._tips.get(w, "")
             if not tip:
                 continue
-            p = w.parentWidget()
-            while p is not None:
-                lay = p.layout()
-                if isinstance(lay, QFormLayout):
-                    lab = lay.labelForField(w)
-                    if lab is not None and lab not in self._tips:
-                        lab.setAttribute(Qt.WA_Hover, True)
-                        lab.installEventFilter(self)
-                        self._tips[lab] = tip
-                        self._titles[lab] = _heading_of(lab.text())
-                    break
-                p = p.parentWidget()
+            lab = self._row_label_for(w)
+            if lab is not None and lab not in self._tips:
+                lab.setAttribute(Qt.WA_Hover, True)
+                lab.installEventFilter(self)
+                self._tips[lab] = tip
+                self._titles[lab] = _heading_of(lab.text())
+
+    def _row_label_for(self, w: QWidget) -> QLabel | None:
+        """The form-row label whose value column holds w - directly, or inside
+        a nested layout: the model slider shares its row with the Download
+        button and the device radios share theirs, so a plain labelForField()
+        finds nothing for either (issue #244). The first registered widget of
+        a row lends the label its tip - the auto device radio and the model
+        slider carry the field's generic tip.
+
+        PySide6's form layout enumerates ITEMS, not rows: itemAt(i) walks
+        label/field items in order and getItemPosition(i) says which row and
+        role each is, while rowCount() can lag the last rows - hence the
+        generous bound and the position-based pairing."""
+        p = w.parentWidget()
+        while p is not None:
+            lay = p.layout()
+            if isinstance(lay, QFormLayout):
+                labels: dict[int, QWidget] = {}
+                fields: dict[int, object] = {}
+                for i in range(2 * lay.rowCount() + 4):
+                    item = lay.itemAt(i)
+                    if item is None:
+                        continue
+                    row, role = lay.getItemPosition(i)
+                    widget = item.widget() or item.layout()
+                    if widget is None:
+                        continue
+                    if role == QFormLayout.ItemRole.LabelRole:
+                        labels[row] = widget
+                    else:
+                        fields[row] = widget
+                for row, holder in fields.items():
+                    if self._holds(holder, w):
+                        return labels.get(row)
+            p = p.parentWidget()
+        return None
+
+    @classmethod
+    def _holds(cls, holder, w) -> bool:
+        """w is holder itself, or sits inside holder's layout tree."""
+        if isinstance(holder, QWidget):
+            if holder is w:
+                return True
+            holder = holder.layout()
+        if holder is None:
+            return False
+        for i in range(holder.count()):
+            item = holder.itemAt(i)
+            if item is None:
+                continue
+            if item.widget() is w:
+                return True
+            sub = item.layout()
+            if sub is not None and cls._holds(sub, w):
+                return True
+        return False
 
     def eventFilter(self, obj, ev) -> bool:
         if ev.type() in (QEvent.Type.Enter, QEvent.Type.FocusIn):

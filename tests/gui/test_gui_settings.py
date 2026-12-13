@@ -230,3 +230,16 @@ def test_hovering_a_form_label_streams_the_field_help(embedded):
     QApplication.sendEvent(label, QEvent(QEvent.Type.Enter))
 
     assert tips == [("Fade time (ms)", gui_data.TIPS["duck_ramp_ms"])]
+
+    # Rows whose value column is a nested layout resolve too: the model
+    # slider shares its row with the Download button, the radios share the
+    # device row (issue #244 follow-up).
+    from PySide6.QtWidgets import QLabel
+
+    for text, heading, key in (
+        ("Model size:", "Model size", "model_name"),
+        ("Device:", "Device", "device"),
+    ):
+        label = next(lbl for lbl in embedded.findChildren(QLabel) if lbl.text() == text)
+        QApplication.sendEvent(label, QEvent(QEvent.Type.Enter))
+        assert tips[-1] == (heading, gui_data.TIPS[key]), text
