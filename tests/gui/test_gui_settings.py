@@ -62,7 +62,8 @@ def embedded(gui_env, destroy_window):
 def test_every_field_carries_a_help_tip(standalone):
     # Issue #230 (fixing #223): the Help panel is the context-help surface —
     # every field-shaped widget must carry its plain-English explanation (the
-    # tooltip is the help stream's text), so no field is ever help-less.
+    # help stream's text), so no field is ever help-less. The panel is the
+    # surface now: the fields no longer double it as a native tooltip.
     from PySide6.QtWidgets import (
         QCheckBox,
         QComboBox,
@@ -87,13 +88,15 @@ def test_every_field_carries_a_help_tip(standalone):
     )
     missing = []
     for w in standalone.findChildren(QWidget):
-        if not isinstance(w, field_types) or w.toolTip():
+        if not isinstance(w, field_types) or standalone._tips.get(w):
             continue
         parent = w.parent()
-        if isinstance(parent, field_types) and parent.toolTip():
+        if isinstance(parent, field_types) and standalone._tips.get(parent):
             continue  # internal part of a widget that carries its own help
         missing.append(f"{type(w).__name__}({w.objectName()!r})")
     assert not missing, f"fields without help: {missing}"
+    # …and the panel is the ONLY surface for it: no duplicate tooltips
+    assert all(not w.toolTip() for w in standalone._tips)
 
 
 # ---- the standalone window: one flat strip, the shared action row inside -----
@@ -184,10 +187,12 @@ def test_hover_streams_help_tip_not_the_status_line(embedded):
     embedded.help_tip.connect(lambda title, tip: tips.append((title, tip)))
     embedded.feedback.connect(lambda text, timeout: feedback.append(text))
 
+    from type_as_you_speak import gui_data
+
     field = embedded._fields["cpu_threads"]
     QApplication.sendEvent(field, QEvent(QEvent.Type.Enter))
 
-    assert tips == [("CPU threads", field.toolTip())]
+    assert tips == [("CPU threads", gui_data.TIPS["cpu_threads"])]
     assert feedback == [], "hover must not ride the feedback/status-bar path"
 
 

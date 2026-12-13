@@ -525,15 +525,19 @@ def test_hover_and_focus_stream_help_to_the_panel(make_monitor):
     from PySide6.QtCore import QEvent
     from PySide6.QtWidgets import QApplication
 
+    from type_as_you_speak import gui_data
+
     mon = make_monitor()
     field = mon._settings._fields["cpu_threads"]
     QApplication.sendEvent(field, QEvent(QEvent.Type.Enter))
     assert mon._help._heading.text() == "CPU threads"
-    assert mon._help._body.toPlainText() == field.toolTip()
+    assert mon._help._body.toPlainText() == gui_data.TIPS["cpu_threads"]
+    # the panel is the only help surface now — the field carries no tooltip
+    assert not field.toolTip()
 
     other = mon._settings._fields["type_ms"]
     QApplication.sendEvent(other, QEvent(QEvent.Type.FocusIn))
-    assert mon._help._body.toPlainText() == other.toolTip()
+    assert mon._help._body.toPlainText() == gui_data.TIPS["type_ms"]
     assert mon.statusBar().currentMessage() == ""
 
 
@@ -560,9 +564,9 @@ def test_monitor_tab_views_stream_help_to_the_panel(make_monitor):
         "Transcript",
         gui_data.TIPS["transcript"],
     )
-    # ... and the native tooltip too
-    assert mon.wave.toolTip() == gui_data.TIPS["waveform"]
-    assert mon.transcript.toolTip() == gui_data.TIPS["transcript"]
+    # ... and the panel is their only surface: no duplicate tooltips
+    assert not mon.wave.toolTip()
+    assert not mon.transcript.toolTip()
 
     # hover (Enter) on the waveform streams its help to the panel
     mon.eventFilter(mon.wave, QEvent(QEvent.Type.Enter))
@@ -582,6 +586,22 @@ def test_close_button_syncs_the_help_button(make_monitor):
     mon._help_btn.click()
     mon._help._close_btn.click()
     assert not mon._help_open and not mon._help_btn.isChecked()
+
+
+def test_close_button_hugs_the_panel_right_edge(make_monitor):
+    """The ✕ sits flush against the panel's right edge, level with the
+    heading's first line. A push button reserves the style's ~80px minimum
+    width, which floats the glyph well inside the edge and reads as
+    misaligned at every window width — hence the compact tool button."""
+    mon = make_monitor()
+    mon.show()
+    mon._help_btn.click()
+    btn = mon._help._close_btn
+    panel = mon._help
+    assert btn.width() <= 40, f"close button too wide: {btn.width()}"
+    # QRect.right() is inclusive (x + width - 1); compare exclusive ends
+    assert btn.geometry().x() + btn.geometry().width() == panel.width() - 10
+    assert btn.geometry().top() == panel._heading.geometry().top()
 
 
 def test_window_hide_show_does_not_read_as_closing_the_panel(make_monitor):

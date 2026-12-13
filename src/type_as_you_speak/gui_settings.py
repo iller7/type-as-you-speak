@@ -30,7 +30,8 @@ from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox,
     QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
     QMainWindow, QMessageBox, QPushButton, QPlainTextEdit, QRadioButton,
-    QSpinBox, QSlider, QTabWidget, QTextBrowser, QVBoxLayout, QWidget,
+    QSpinBox, QSlider, QTabWidget, QToolButton, QTextBrowser, QVBoxLayout,
+    QWidget,
 )
 
 import tomlkit
@@ -174,9 +175,12 @@ class HelpPanel(QWidget):
         self._heading.setWordWrap(True)
         # The panel's own close (✕), in the heading's corner — the job the
         # dock's title-bar button did before the panel moved out of the
-        # dock area.
-        self._close_btn = QPushButton(self.tr("✕"))
-        self._close_btn.setFlat(True)
+        # dock area. A tool button, not a push button: a push button reserves
+        # the style's ~80px minimum width, which would leave the glyph
+        # floating well inside the right edge at every window width.
+        self._close_btn = QToolButton()
+        self._close_btn.setText(self.tr("✕"))
+        self._close_btn.setAutoRaise(True)
         self._close_btn.setAccessibleName(self.tr("Close help"))
         self._close_btn.setToolTip(self.tr("Close the help panel"))
         self._close_btn.clicked.connect(self.closeRequested.emit)
@@ -378,14 +382,15 @@ class SettingsWindow(QMainWindow):
     # ---- context help (Help panel) + tooltips ---------------------------------
     def _register(self, w: QWidget, tip: str, title: str = "") -> None:
         """Wire a widget for context-sensitive help: the ``help_tip`` stream
-        on hover OR focus (keyboard users read the same help) plus the
-        native tooltip. ``title`` names the field for the panel heading;
-        left empty it is resolved from the form label when help is shown."""
+        on hover OR focus (keyboard users read the same help). The Help panel
+        is the help surface now, so the per-field native tooltip is gone —
+        hovering never shows a second copy of the same words. ``title`` names
+        the field for the panel heading; left empty it is resolved from the
+        form label when help is shown."""
         w.setAttribute(Qt.WA_Hover, True)
         w.installEventFilter(self)
         if tip:
             self._tips[w] = tip
-            w.setToolTip(tip)
         if title:
             self._titles[w] = title
 

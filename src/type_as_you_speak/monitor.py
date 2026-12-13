@@ -306,13 +306,13 @@ class MonitorWindow(QMainWindow):
     # ---- context help for the Monitor tab's own views --------------------------
     def _help_register(self, w: QWidget, tip: str, title: str) -> None:
         """Wire one Monitor-tab view into the same context-help stream the
-        settings fields use — hover OR keyboard focus — plus its native
-        tooltip. (The settings fields go through the embedded settings
-        window's ``help_tip``; these views belong to this window, so they
-        are filtered here and feed the panel directly.)"""
+        settings fields use — hover OR keyboard focus. (The settings fields
+        go through the embedded settings window's ``help_tip``; these views
+        belong to this window, so they are filtered here and feed the panel
+        directly.) The Help panel is the help surface, so these views carry
+        no native tooltip of their own."""
         w.setAttribute(Qt.WA_Hover, True)
         w.installEventFilter(self)
-        w.setToolTip(tip)
         self._help_targets[w] = (title, tip)
 
     def eventFilter(self, obj, ev) -> bool:
