@@ -30,7 +30,10 @@ WORKDIR /work
 COPY . .
 RUN uv sync --locked --python /usr/bin/python3 --extra gui
 ENV PATH="/work/.venv/bin:/tools/bin:${PATH}"
-RUN uv run --locked pytest && uv run --locked python -m build --no-isolation && uv run --locked twine check dist/*.whl dist/*.tar.gz
+# The full test suite is gated by the checks matrix (Python 3.11-3.14); this
+# stage qualifies the package itself, and the smoke stage runs the installed
+# result.
+RUN uv run --locked python -m build --no-isolation && uv run --locked twine check dist/*.whl dist/*.tar.gz
 RUN desktop-file-validate data/type-as-you-speak.desktop && appstreamcli validate --no-net data/type-as-you-speak.metainfo.xml
 RUN bash packaging/deb/build-deb.sh
 FROM apt-base AS upgrade

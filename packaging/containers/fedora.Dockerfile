@@ -24,7 +24,9 @@ RUN . /build-profile.env && if [ "$TAYS_NATIVE_ONNX" = 1 ]; then \
       uv sync --locked --python /usr/bin/python3 --extra gui --no-install-package onnxruntime; \
     else uv sync --locked --python /usr/bin/python3 --extra gui; fi
 ENV PATH="/work/.venv/bin:/tools/bin:${PATH}" UV_NO_SYNC=1
-RUN python -m pip check && uv run --locked pytest && uv run --locked python -m build --no-isolation && \
+# The full test suite is gated by the checks matrix (Python 3.11-3.14); this
+# stage qualifies the package itself.
+RUN python -m pip check && uv run --locked python -m build --no-isolation && \
     . /build-profile.env && bash scripts/prepare-wheelhouse.sh
 RUN mkdir -p /root/rpmbuild/SOURCES && cp dist/*.tar.gz /root/rpmbuild/SOURCES/ && \
     tar -czf /root/rpmbuild/SOURCES/wheelhouse.tar.gz -C dist/wheelhouse .

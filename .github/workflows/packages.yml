@@ -23,7 +23,12 @@ permissions:
 jobs:
   deb:
     name: deb (${{ matrix.distro }})
-    if: ${{ !inputs.toolchain_only || github.ref == 'refs/heads/master' }}
+    # PRs qualify the newest DEB profile only; master, schedule, dispatch and
+    # release tags build all four. The profiles run in parallel, so the
+    # wall-clock saving is small — the queue pressure is not.
+    if: >-
+      ${{ (!inputs.toolchain_only || github.ref == 'refs/heads/master') &&
+      (github.event_name != 'pull_request' || matrix.distro == 'ubuntu26.04') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -68,6 +73,9 @@ jobs:
       - name: Expose the GitHub runtime to the build steps
         uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
       # Only trusted master events publish shared layers; PRs and release tags restore them.
+      # mode=max exports the whole toolchain chain: mode=min skipped unchanged
+      # middle layers, so some PR restores missed them and rebuilt (the uv
+      # install, ~26s per profile).
       # Builds run as plain buildx with the log captured, so every OS reports its
       # build (ID, Dockerfile, status, cache utilisation, duration) to the
       # consolidated "package summary" job.
@@ -84,7 +92,7 @@ jobs:
         run: |
           args=(--target toolchain --output type=cacheonly
             --cache-from "type=gha,scope=tays-toolchain-v1-${DISTRO}"
-            --cache-to "type=gha,mode=min,scope=tays-toolchain-v1-${DISTRO},timeout=3m")
+            --cache-to "type=gha,mode=max,scope=tays-toolchain-v1-${DISTRO},timeout=10m")
           if [ -n "$NO_CACHE_FILTER" ]; then args+=(--no-cache-filter "$NO_CACHE_FILTER"); fi
           start=$(date +%s)
           rc=0
@@ -184,6 +192,9 @@ jobs:
       - name: Expose the GitHub runtime to the build steps
         uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
       # Only trusted master events publish shared layers; PRs and release tags restore them.
+      # mode=max exports the whole toolchain chain: mode=min skipped unchanged
+      # middle layers, so some PR restores missed them and rebuilt (the uv
+      # install, ~26s per profile).
       # Builds run as plain buildx with the log captured, so every OS reports its
       # build (ID, Dockerfile, status, cache utilisation, duration) to the
       # consolidated "package summary" job.
@@ -201,7 +212,7 @@ jobs:
         run: |
           args=(--target toolchain --output type=cacheonly
             --cache-from "type=gha,scope=tays-toolchain-v1-${DISTRO}"
-            --cache-to "type=gha,mode=min,scope=tays-toolchain-v1-${DISTRO},timeout=3m")
+            --cache-to "type=gha,mode=max,scope=tays-toolchain-v1-${DISTRO},timeout=10m")
           if [ -n "$NO_CACHE_FILTER" ]; then args+=(--no-cache-filter "$NO_CACHE_FILTER"); fi
           start=$(date +%s)
           rc=0

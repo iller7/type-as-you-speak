@@ -22,7 +22,14 @@ def workflow(name):
     return yaml.load(path.read_text(), Loader=yaml.BaseLoader)
 
 
-def enabled(expression, *, event="pull_request", ref="refs/pull/171/merge", **inputs):
+def enabled(
+    expression,
+    *,
+    event="pull_request",
+    ref="refs/pull/171/merge",
+    matrix=None,
+    **inputs,
+):
     """Evaluate the boolean/comparison subset used by our workflow guards."""
     if expression is None:
         return True
@@ -37,6 +44,7 @@ def enabled(expression, *, event="pull_request", ref="refs/pull/171/merge", **in
             "inputs": SimpleNamespace(
                 **{"toolchain_only": False, "refresh_toolchain": False, **inputs}
             ),
+            "matrix": SimpleNamespace(**(matrix or {})),
             "true": True,
             "false": False,
             "always": lambda: True,
@@ -67,6 +75,45 @@ def test_only_trusted_master_events_can_export_cache(job, event, ref, can_write)
     assert all(
         bool(enabled(s.get("if"), event=event, ref=ref)) == can_write for s in exporters
     )
+
+
+def test_pull_requests_qualify_the_newest_deb_profile_only():
+    job = workflow("packages.yml")["jobs"]["deb"]
+    entries = job["strategy"]["matrix"]["include"]
+    assert {entry["distro"] for entry in entries} == {
+        "ubuntu24.04",
+        "ubuntu26.04",
+        "debian12",
+        "debian13",
+    }
+    for entry in entries:
+        matrix = {"distro": entry["distro"]}
+        newest = entry["distro"] == "ubuntu26.04"
+        # PRs build the newest profile; trusted events build all of them.
+        assert enabled(job["if"], matrix=matrix) is newest
+        for event, ref in (
+            ("push", "refs/heads/master"),
+            ("schedule", "refs/heads/master"),
+            ("push", "refs/tags/v0.9.0"),
+        ):
+            assert enabled(job["if"], event=event, ref=ref, matrix=matrix)
+        # Toolchain-only refreshes on master keep writing every profile.
+        assert enabled(
+            job["if"],
+            event="workflow_dispatch",
+            ref="refs/heads/master",
+            toolchain_only=True,
+            matrix=matrix,
+        )
+
+
+def test_toolchain_exports_the_full_cache_chain():
+    # mode=min can leave unchanged middle layers (the uv install) out of the
+    # exported chain, so PR restores miss them and rebuild; max exports all.
+    for job_name in ("deb", "rpm"):
+        steps = workflow("packages.yml")["jobs"][job_name]["steps"]
+        exporter = next(s for s in steps if "--cache-to" in s.get("run", ""))
+        assert "mode=max" in exporter["run"]
 
 
 @pytest.mark.parametrize("job", ["deb", "rpm"])
