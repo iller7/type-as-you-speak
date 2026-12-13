@@ -23,6 +23,8 @@ tays gui       # alias: opens the Monitor window on the Settings tab (optional e
 tays tray      # system tray icon — the default always-present surface, every desktop (optional extra)
 ```
 
+`man tays` documents the full command line — every packaged install and the source install ships the page.
+
 **Typical day:** bind your Logitech **Dictation** key (or any spare key) to `toggle`, then just press it, talk, press it again to stop. Background audio is ducked (lowered to `duck_volume_pct`) while the mic is live and ramped back up the moment the session ends.
 
 ## Bind the key

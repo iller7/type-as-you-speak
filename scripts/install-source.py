@@ -172,6 +172,27 @@ exec "$environment/bin/python" -I -m type_as_you_speak "$@"
         temporary.unlink(missing_ok=True)
 
 
+def install_man_page(project):
+    """Ship the manual page with the source install too (issue #248):
+    ~/.local/share/man is on man-db's default search path, so `man tays`
+    works after install.sh. Deliberately outside install(): the environment
+    is the function, the page is documentation - a copy failure warns and
+    moves on instead of rolling back a working install."""
+    source = Path(project) / "man" / "tays.1"
+    if not source.is_file():
+        return
+    xdg = os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))
+    target = Path(xdg) / "man" / "man1" / "tays.1"
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+    except OSError as e:
+        print(
+            f"Warning: could not install the manual page ({target}): {e}",
+            file=sys.stderr,
+        )
+
+
 def install(project, root, python, cuda=False):
     project, root = project.resolve(), root.resolve()
     with installation_lock(root):
@@ -293,6 +314,7 @@ def main():
                 args.project, args.install_root, args.python, args.cuda
             )
             print(f"Validated source environment: {environment}")
+            install_man_page(args.project)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"Source installation failed: {error}", file=sys.stderr)
         return 1

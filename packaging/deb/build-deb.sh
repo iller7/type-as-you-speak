@@ -46,6 +46,7 @@ install -Dm644 data/type-as-you-speak.desktop "$STAGE/usr/share/applications/typ
 # Hidden=true disables it.
 install -Dm644 data/type-as-you-speak-tray.desktop "$STAGE/etc/xdg/autostart/type-as-you-speak-tray.desktop"
 install -Dm644 data/type-as-you-speak.metainfo.xml "$STAGE/usr/share/metainfo/type-as-you-speak.metainfo.xml"
+install -Dm644 man/tays.1 "$STAGE/usr/share/man/man1/tays.1"
 for size in 512 256 128 64 32; do
   install -Dm644 "data/icons/type-as-you-speak-$size.png" "$STAGE/usr/share/icons/hicolor/${size}x${size}/apps/type-as-you-speak.png"
 done
