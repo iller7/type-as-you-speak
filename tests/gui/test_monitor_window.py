@@ -378,12 +378,23 @@ def test_window_has_one_flat_tab_strip(make_monitor):
     ]
 
 
-def test_settings_tabs_are_the_shared_settings_pages(make_monitor):
+def test_settings_tabs_wrap_the_shared_settings_pages(make_monitor):
+    """Issue #224: the three settings-family pages are scroll-wrapped so their
+    heights no longer prop the window up - but the wrap must not duplicate or
+    replace the page. Each tab is a QScrollArea whose ``widget()`` IS the same
+    page object the settings window builds (one implementation, not a copy)."""
+    from PySide6.QtWidgets import QScrollArea
+
     mon = make_monitor()
     for index, key in ((1, "settings"), (2, "corrections"), (3, "advanced")):
-        assert mon.tabs.widget(index) is mon._settings.page(key), (
-            "each settings tab must be the SAME page the settings window "
-            "builds — one implementation, not a copy"
+        tab = mon.tabs.widget(index)
+        assert isinstance(tab, QScrollArea), (
+            f"tab {mon.tabs.tabText(index)} must be scroll-wrapped so a short "
+            "window scrolls the page instead of cropping it"
+        )
+        assert tab.widget() is mon._settings.page(key), (
+            "the wrapped page must be the SAME page the settings window "
+            "builds - one implementation, not a copy"
         )
 
 
@@ -453,6 +464,68 @@ def test_window_opens_on_the_requested_tab(make_monitor):
     assert not mon._settings_actions.isHidden(), (
         "a settings-family initial tab must start with the action row shown"
     )
+
+
+# ---- issue #224: proportions, min-width floor, naming -------------------------
+
+
+def test_window_title_uses_the_dictation_name(make_monitor):
+    """The GUI names the product "Dictation"; the full project name lives on
+    the About tab (and in the CLI, which keeps "type-as-you-speak")."""
+    from type_as_you_speak import __version__
+
+    mon = make_monitor()
+    assert mon.windowTitle() == f"Dictation {__version__}"
+
+
+def test_status_bar_opens_on_an_idle_placeholder(make_monitor):
+    """The bar never sits blank on load: it opens stating the idle state."""
+    mon = make_monitor()
+    assert mon.statusBar().currentMessage() == "Dictation: stopped"
+
+
+def test_waveform_pane_leads_the_transcript(make_monitor):
+    """Issue #224: the scope leads the split and the transcript follows - the
+    waveform pane is the bigger of the two (it used to be the other way)."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()          # opens on the Monitor tab (index 0)
+    mon.show()
+    for _ in range(3):
+        QApplication.processEvents()
+    assert mon.wave.height() > mon.transcript.height()
+
+
+def test_settings_tabs_have_no_horizontal_scrollbar(make_monitor):
+    """Issue #224: the window carries a minimum-width floor computed from the
+    content, so shrinking never crops a settings page sideways. At the narrowest
+    the window will go, no settings tab may show a horizontal scrollbar."""
+    from PySide6.QtWidgets import QApplication, QScrollArea
+
+    mon = make_monitor()
+    mon.show()
+    QApplication.processEvents()
+
+    # Shrink as far as asked; the window settles at its floor.
+    mon.resize(120, 480)
+    for _ in range(3):
+        QApplication.processEvents()
+
+    widest = max(
+        mon.tabs.widget(i).widget().minimumSizeHint().width() for i in (1, 2, 3)
+    )
+    assert mon.width() >= widest, (
+        f"window settled at {mon.width()}, below the widest page ({widest})"
+    )
+    for i in (1, 2, 3):
+        mon.tabs.setCurrentIndex(i)
+        QApplication.processEvents()
+        area = mon.tabs.widget(i)
+        assert isinstance(area, QScrollArea)
+        hs = area.horizontalScrollBar()
+        assert not (hs.isVisible() and hs.maximum() > 0), (
+            f"tab {mon.tabs.tabText(i)} shows a horizontal scrollbar"
+        )
 
 
 # ---- status-line routing (the embedded window is never visible) ---------------
@@ -528,6 +601,9 @@ def test_hover_and_focus_stream_help_to_the_panel(make_monitor):
     from type_as_you_speak import gui_data
 
     mon = make_monitor()
+    # The bar opens on an idle placeholder (issue #224); hovering/focusing a
+    # field must not disturb it - the Help panel is the only help surface.
+    baseline = mon.statusBar().currentMessage()
     field = mon._settings._fields["cpu_threads"]
     QApplication.sendEvent(field, QEvent(QEvent.Type.Enter))
     assert mon._help._heading.text() == "CPU threads"
@@ -538,7 +614,7 @@ def test_hover_and_focus_stream_help_to_the_panel(make_monitor):
     other = mon._settings._fields["type_ms"]
     QApplication.sendEvent(other, QEvent(QEvent.Type.FocusIn))
     assert mon._help._body.toPlainText() == gui_data.TIPS["type_ms"]
-    assert mon.statusBar().currentMessage() == ""
+    assert mon.statusBar().currentMessage() == baseline
 
 
 def test_monitor_tab_views_stream_help_to_the_panel(make_monitor):

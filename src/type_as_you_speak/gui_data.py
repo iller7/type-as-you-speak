@@ -194,7 +194,7 @@ def _lang_code(text: str) -> str:
 # Help panel as you hover or Tab to the field (context-sensitive help).
 TIPS = {
     "model_name": ("How big (and accurate) the speech-recognition model is. "
-                   "Slide right for better accuracy — bigger models are slower "
+                   "Slide right for better accuracy - bigger models are slower "
                    "and use more memory. When your language isn't English, the "
                    "notch automatically means the multilingual model of that "
                    "size, so you're covered."),
@@ -203,11 +203,11 @@ TIPS = {
                "processor (CPU). The GPU is faster; the CPU is calmer on the "
                "battery and doesn't compete with other GPU work."),
     "device_rocm": ("Support for AMD graphics cards. Not available on this "
-                    "machine — the installed build is for NVIDIA (CUDA) cards. "
+                    "machine - the installed build is for NVIDIA (CUDA) cards. "
                     "For an AMD GPU you'd need CTranslate2's ROCm build."),
     "language": ("The language you'll be speaking. Setting it makes recognition "
                  "more accurate and a bit faster. If it's not English, avoid the "
-                 ".en models — they understand English only (the list will mark "
+                 ".en models - they understand English only (the list will mark "
                  "them, and can switch to the matching all-language model)."),
     "strict_offline": ("Block direct Internet access during dictation and "
                        "require models you already downloaded. Model downloads "
@@ -218,11 +218,11 @@ TIPS = {
                     "cores = faster, but a bigger short CPU spike. Leave it at "
                     "the default unless transcription feels slow."),
     "type_ms": ("How quickly words are typed into your window (milliseconds "
-                "per key). If an app sometimes drops letters, raise this — 10 "
+                "per key). If an app sometimes drops letters, raise this - 10 "
                 "is a good test value."),
     "commit_lag_s": ("How long a word waits before it's typed. This little "
                      "pause is what lets it phrase things with the full "
-                     "sentence in mind, so words land and then never change — "
+                     "sentence in mind, so words land and then never change - "
                      "the Mac-like feel. Lower = snappier, higher = more "
                      "polished."),
     "transcribe_every_s": ("How often it re-listens to what you've just said "
@@ -231,7 +231,7 @@ TIPS = {
     "silence_timeout_s": ("If you stop talking for this long, dictation ends "
                           "on its own: the microphone is released and the "
                           "volume is brought back. A short pause inside a "
-                          "paragraph is fine — the count restarts every time "
+                          "paragraph is fine - the count restarts every time "
                           "it hears you. 0 = it never ends on its own; it "
                           "waits for the key."),
     "duck_volume_pct": ("How quiet the music and other sound get while you're "
@@ -246,7 +246,7 @@ TIPS = {
     "condition_on_previous_text": ("Let the model use your earlier words as "
                                    "context. Off is safer: it stops the model "
                                    "re-typing a phrase it already gave you."),
-    "hotwords": ("Words the app keeps getting wrong — names, products, "
+    "hotwords": ("Words the app keeps getting wrong - names, products, "
                  "jargon. One per line (commas work too). Keep it short: "
                  "every entry nudges the model a little, so a very long list "
                  "can backfire."),
@@ -254,7 +254,7 @@ TIPS = {
                       "to share or keep out of the settings file. Edit the box "
                       "above and Save writes it there."),
     "hallucination_tails": ("Nonsense phrases the model sometimes adds at the "
-                            "end of a sentence when you pause — like 'thanks "
+                            "end of a sentence when you pause - like 'thanks "
                             "for watching' or 'see you next time'. Add any you "
                             "see, one per line, and they'll be stripped before "
                             "they're typed."),
@@ -262,8 +262,8 @@ TIPS = {
                                  "it's easy to share or keep out of the "
                                  "settings file. Edit the box above and Save "
                                  "writes it there."),
-    "tray_visible": ("Keep an icon in your desktop's system tray — grey when "
-                     "stopped, red while dictating — with the live voice-level "
+    "tray_visible": ("Keep an icon in your desktop's system tray - grey when "
+                     "stopped, red while dictating - with the live voice-level "
                      "meter and Start/Stop, Monitor and Settings in a "
                      "click-shown popup (the surface for GNOME, XFCE and the "
                      "like). Turned on, it also appears automatically at "
@@ -273,11 +273,11 @@ TIPS = {
                      "turn this off there."),
     # The Monitor tab's two views (not config fields): the same context-help
     # stream covers them, so their plain-English tips live here too.
-    "waveform": ("A live picture of your voice while you speak — the taller "
+    "waveform": ("A live picture of your voice while you speak - the taller "
                  "the trace, the louder you're being. It shows volume only, "
                  "never the audio itself, and the trace rests a few seconds "
                  "after you stop."),
-    "transcript": ("The words you've dictated so far — text the app has "
+    "transcript": ("The words you've dictated so far - text the app has "
                    "already committed. It stays here after the session ends "
                    "so you can Copy it; nothing leaves your machine."),
 }

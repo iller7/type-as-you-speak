@@ -45,8 +45,8 @@ import time
 from PySide6.QtCore import QEvent, QSettings, QUrl, Qt, QTimer
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import (
-    QApplication, QHBoxLayout, QMainWindow, QPushButton, QPlainTextEdit,
-    QSplitter, QTabWidget, QVBoxLayout, QWidget,
+    QApplication, QFrame, QHBoxLayout, QMainWindow, QPushButton, QPlainTextEdit,
+    QScrollArea, QSplitter, QStyle, QStyleOption, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from . import __version__
@@ -92,7 +92,9 @@ class MonitorWindow(QMainWindow):
 
     def __init__(self, initial_tab: int = 0) -> None:
         super().__init__()
-        self.setWindowTitle(f"type-as-you-speak {__version__}")
+        # The product is shown as "Dictation" in the GUI (issue #224); the full
+        # project name lives on the About tab as "Dictation (type-as-you-speak)".
+        self.setWindowTitle(f"Dictation {__version__}")
         icon = self._icon()
         if icon:
             self.setWindowIcon(icon)
@@ -136,6 +138,10 @@ class MonitorWindow(QMainWindow):
         # to this window's status bar instead. Hover help goes elsewhere:
         # the Help panel below, fed by `help_tip`.
         self._settings.feedback.connect(self.statusBar().showMessage)
+        # Keep the status bar from sitting blank on load (issue #224): a quiet
+        # placeholder stating the idle state. Real session feedback replaces it
+        # while it lasts, then this is what the bar shows again on a fresh load.
+        self.statusBar().showMessage(self.tr("Dictation: stopped"))
 
         # The middle row: the tab strip beside the Help panel (issue #230
         # rework) — the panel sits below the shared bar and above the action
@@ -153,9 +159,14 @@ class MonitorWindow(QMainWindow):
         self.tabs = QTabWidget()
         self._middle.addWidget(self.tabs)
         self.tabs.addTab(self._build_monitor_tab(), self.tr("Monitor"))               # 0
-        self.tabs.addTab(self._settings.page("settings"), self.tr("Settings"))        # 1
-        self.tabs.addTab(self._settings.page("corrections"), self.tr("Corrections"))  # 2
-        self.tabs.addTab(self._settings.page("advanced"), self.tr("Advanced"))        # 3
+        # The three settings-family pages are scroll-wrapped (issue #224): the
+        # default height fits them at their natural size — no scrollbar shows —
+        # and a user who shrinks the window scrolls a page instead of it being
+        # cropped. Their heights no longer set the window's floor (see
+        # ``_scrollable``).
+        self.tabs.addTab(self._scrollable(self._settings.page("settings")), self.tr("Settings"))        # 1
+        self.tabs.addTab(self._scrollable(self._settings.page("corrections")), self.tr("Corrections"))  # 2
+        self.tabs.addTab(self._scrollable(self._settings.page("advanced")), self.tr("Advanced"))        # 3
         self.tabs.addTab(gui_settings.AboutView(self), self.tr("About"))              # 4
 
         # The settings action row (Save / Revert / Open config + hint) lives
@@ -217,6 +228,40 @@ class MonitorWindow(QMainWindow):
         except Exception:
             return None
 
+    @staticmethod
+    def _scrollable(page: QWidget) -> QWidget:
+        """Wrap one settings-family page for the tab strip (issue #224).
+
+        ``QTabWidget`` sizes the window to the MAXIMUM of all pages' minimum
+        heights, so the tall settings pages used to prop the whole window up —
+        the 480 px default was silently rendered taller, and the height was
+        driven by tabs the user could not even see. Wrapped in a scroll area a
+        page no longer sets the floor: the default height still fits it at its
+        natural size, and shrinking is the user's choice (the page then
+        scrolls). ``widgetResizable`` lets the page fill the viewport exactly
+        when there is room, so a wrapped tab looks identical to a plain one;
+        the frameless border keeps that true.
+        """
+        area = QScrollArea()
+        area.setWidget(page)
+        area.setWidgetResizable(True)
+        area.setFrameShape(QFrame.Shape.NoFrame)
+        # Floor the tab at the page's own minimum width (Qt computes it from the
+        # page layout - the device radio row, the form labels) so the window can
+        # never shrink below the content and raise a HORIZONTAL scrollbar
+        # (issue #224: "no horizontal scroll"). Reserve the vertical scrollbar's
+        # thickness on top of that: at the default short height the page is
+        # taller than the viewport, so a vertical scrollbar shows and eats that
+        # much width - without it the floor lands a few px short and the h-scroll
+        # returns. The metric (not a literal) keeps it right under any style.
+        # Vertical scrolling is unaffected - and still wanted when short.
+        opt = QStyleOption()
+        opt.initFrom(area)
+        extent = area.style().pixelMetric(
+            QStyle.PixelMetric.PM_ScrollBarExtent, opt, area)
+        area.setMinimumWidth(page.minimumSizeHint().width() + extent)
+        return area
+
     def _build_monitor_tab(self) -> QWidget:
         w = QWidget()
         root = QVBoxLayout(w)
@@ -230,15 +275,17 @@ class MonitorWindow(QMainWindow):
         self.wave.setMinimumHeight(72)
         self.wave.setSource(QUrl.fromLocalFile(self._wave_qml_path))
         self.wave._fit()
-        root.addWidget(self.wave, 2)
+        # The scope leads the split and the transcript follows (issue #224 —
+        # it used to be the other way round and the transcript dominated).
+        root.addWidget(self.wave, 3)
         self._help_register(self.wave, gui_data.TIPS["waveform"],
                             self.tr("Waveform"))
 
         self.transcript = QPlainTextEdit()
         self.transcript.setReadOnly(True)
         self.transcript.setPlaceholderText(
-            "Start a session — the words you dictate appear here as they commit.")
-        root.addWidget(self.transcript, 3)
+            "Start a session - the words you dictate appear here as they commit.")
+        root.addWidget(self.transcript, 2)
         self._help_register(self.transcript, gui_data.TIPS["transcript"],
                             self.tr("Transcript"))
 

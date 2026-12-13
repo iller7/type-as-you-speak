@@ -118,7 +118,7 @@ class AboutView(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         v = QVBoxLayout(self)
-        name = QLabel(self.tr("type-as-you-speak"))
+        name = QLabel(self.tr("Dictation (type-as-you-speak)"))
         name.setStyleSheet("font-weight: bold; font-size: 14pt;")
         v.addWidget(name)
         ver = QLabel("v" + __version__)
@@ -129,6 +129,19 @@ class AboutView(QWidget):
             "whatever is focused, entirely on this machine."))
         desc.setWordWrap(True)
         v.addWidget(desc)
+        # Populate the tab with the command-line surface too (issue #224) so it
+        # reads as complete rather than sparse: the same engine this window
+        # mirrors is driven by the `tays` command.
+        cli_head = QLabel(self.tr("Command line"))
+        cli_head.setStyleSheet("font-weight: bold;")
+        v.addWidget(cli_head)
+        cli = QLabel(self.tr(
+            "Dictation also runs from a terminal as the `tays` command. "
+            "`tays start`, `tays stop` and `tays toggle` control a session; "
+            "`tays status` shows the running model and device; `tays --help` "
+            "lists every command."))
+        cli.setWordWrap(True)
+        v.addWidget(cli)
         v.addWidget(QLabel(self.tr("License: AGPL-3.0-only")))
         v.addStretch(1)
 
@@ -198,7 +211,7 @@ class HelpPanel(QWidget):
         """The neutral first state: what the panel is for."""
         self._heading.setText(self.tr("Help"))
         self._body.setPlainText(self.tr(
-            "Hover over a setting — or Tab to it — to read what it does."))
+            "Hover over a setting - or Tab to it - to read what it does."))
 
     def show_tip(self, title: str, tip: str) -> None:
         """Show one field's help; an empty tip leaves the panel unchanged."""
@@ -232,7 +245,7 @@ class SettingsWindow(QMainWindow):
     def __init__(self, embedded: bool = False) -> None:
         super().__init__()
         self._embedded = embedded
-        self.setWindowTitle(self.tr("type-as-you-speak {v} — settings").format(v=__version__))
+        self.setWindowTitle(self.tr("Dictation {v} - settings").format(v=__version__))
         icon = gui_system._icon()
         if icon:
             self.setWindowIcon(icon)
@@ -469,17 +482,17 @@ class SettingsWindow(QMainWindow):
             return
         if self.model_custom is not None:
             self.model_label.setText(self.tr(
-                "Currently set to '{m}' (not on this slider — moving the slider "
+                "Currently set to '{m}' (not on this slider - moving the slider "
                 "switches to the standard models).").format(m=self.model_custom))
             return
         name = gui_data._model_name_at(self.model_slider.value(), self._selected_lang())
         size = gui_data._model_size(name)
         base = name + (f"  ({size})" if size else "")
         if gui_system._model_available(name):
-            self.model_label.setText(base + " — " + self.tr("cached locally ✓"))
+            self.model_label.setText(base + " - " + self.tr("cached locally ✓"))
         else:
             self.model_label.setText(
-                base + " — " + self.tr("not downloaded (press Download)"))
+                base + " - " + self.tr("not downloaded (press Download)"))
 
     def _model_lang_sync(self) -> None:
         """Language changed: the current notch now stands for its
@@ -491,9 +504,9 @@ class SettingsWindow(QMainWindow):
             self.model_custom = None
             native = next((n for c, n, _f in gui_data.LANGUAGES if c == lang), lang)
             state = self.tr("downloaded") if gui_system._model_available(ml) \
-                else self.tr("not downloaded yet — press Download")
+                else self.tr("not downloaded yet - press Download")
             self._say(self.tr(
-                "{e} is English-only — using {m} for {n} ({state}).").format(
+                "{e} is English-only - using {m} for {n} ({state}).").format(
                 e=en, m=ml, n=native, state=state))
         self._refresh_model_label()
         self._update_download_btn()
@@ -632,9 +645,9 @@ class SettingsWindow(QMainWindow):
                 on = f"{cpu} (CPU)" if cpu else self.tr("CPU (int8)")
             else:
                 on = dev.upper()
-            caption = (self.tr("● Listening — {m} on {d}")
+            caption = (self.tr("● Listening - {m} on {d}")
                        if st.get("state") == "listening"
-                       else self.tr("● Preparing — {m} on {d}"))
+                       else self.tr("● Preparing - {m} on {d}"))
             line = caption.format(m=model, d=on)
             # The bar states what runs and stays quiet otherwise (#226): the
             # always-on privacy and device tails were noise, and a config
@@ -645,14 +658,14 @@ class SettingsWindow(QMainWindow):
             # counts; the bar never claims protection it does not have.
             policy = st.get("strict_offline")
             if isinstance(policy, bool) and policy != load_config()["strict_offline"]:
-                line += " — " + self.tr("privacy setting changed; stop and restart to apply")
+                line += " - " + self.tr("privacy setting changed; stop and restart to apply")
             cfg_dev = str(load_config().get("device", "auto"))
             if cfg_dev != "auto" and cfg_dev != dev:
-                line += "  " + self.tr("(configured: {c} — applies to the next session)").format(c=cfg_dev)
+                line += "  " + self.tr("(configured: {c} - applies to the next session)").format(c=cfg_dev)
             return line
         cpu = st.get("cpu")
-        extra = f" — {cpu}" if cpu and dev in ("cpu", "auto") else ""
-        return self.tr("● Stopped — {m} (device: {d}{x})").format(m=model, d=dev, x=extra)
+        extra = f" - {cpu}" if cpu and dev in ("cpu", "auto") else ""
+        return self.tr("● Stopped - {m} (device: {d}{x})").format(m=model, d=dev, x=extra)
 
     def _model_group(self) -> QGroupBox:
         g = QGroupBox(self.tr("Model & device"))
@@ -726,7 +739,7 @@ class SettingsWindow(QMainWindow):
             rocm_tip = cuda_tip
         elif nv and amd:
             cuda_tip = gui_data.TIPS["device"]
-            rocm_tip = self.tr("A CUDA build is active on this machine — "
+            rocm_tip = self.tr("A CUDA build is active on this machine - "
                                "install CTranslate2's ROCm wheel to use the "
                                "AMD GPU.")
         else:
@@ -741,8 +754,8 @@ class SettingsWindow(QMainWindow):
             rocm_tip = rocm_tip + self.tr(" Detected: {g}.").format(g=amd)
         options: list[tuple[str, str, str, bool]] = [
             ("auto", self.tr("Auto"), gui_data.TIPS["device"], True),
-            ("cuda", self.tr("GPU — CUDA (NVIDIA)"), cuda_tip, cuda_ok),
-            ("rocm", self.tr("GPU — ROCm (AMD)"), rocm_tip, rocm_ok),
+            ("cuda", self.tr("GPU - CUDA (NVIDIA)"), cuda_tip, cuda_ok),
+            ("rocm", self.tr("GPU - ROCm (AMD)"), rocm_tip, rocm_ok),
             ("cpu", self.tr("CPU"), gui_data.TIPS["device"], True),
         ]
         dev_row = QHBoxLayout()
@@ -771,14 +784,14 @@ class SettingsWindow(QMainWindow):
         f.addRow(self.tr("Type speed (ms/key):"), self._spin("type_ms"))
         f.addRow(self.tr("Commit lag (s):"), self._dspin("commit_lag_s"))
         f.addRow(self.tr("Transcribe every (s):"), self._dspin("transcribe_every_s"))
-        f.addRow(self.tr("Stop after silence (s — 0 = off):"),
+        f.addRow(self.tr("Stop after silence (s - 0 = off):"),
                  self._dspin("silence_timeout_s"))
         return g
 
     def _audio_group(self) -> QGroupBox:
         g = QGroupBox(self.tr("Background audio while dictating"))
         f = QFormLayout(g)
-        f.addRow(self.tr("Reduce background volume to (% — 0 = mute):"),
+        f.addRow(self.tr("Reduce background volume to (% - 0 = mute):"),
                  self._spin("duck_volume_pct"))
         f.addRow(self.tr("Fade time (ms):"), self._spin("duck_ramp_ms"))
         return g
@@ -1054,7 +1067,7 @@ class SettingsWindow(QMainWindow):
                                  self.tr("Could not write {p}:").format(p=path) + f"\n{e}")
             return
         self._say(
-            self.tr("Saved to {p} — applies to the next session.").format(p=str(path)))
+            self.tr("Saved to {p} - applies to the next session.").format(p=str(path)))
         self._apply_tray_visible()
 
     def _launch_tray(self) -> None:

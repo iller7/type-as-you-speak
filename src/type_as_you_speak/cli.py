@@ -163,7 +163,7 @@ def cmd_monitor(_args) -> int:
             (system._state_dir() / "window.request").write_text(req)
         except OSError:
             pass
-        print(f"type-as-you-speak: window already open (pid {holder}) — "
+        print(f"type-as-you-speak: window already open (pid {holder}) - "
               f"bringing it to the {tab} tab")
         return 0
     try:
@@ -233,7 +233,7 @@ def cmd_tray(_args) -> int:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="tays",
-        description="type-as-you-speak — Mac-like type-as-you-speak dictation "
+        description="type-as-you-speak - Mac-like type-as-you-speak dictation "
                     "for Linux (Wayland & X11).",
     )
     p.add_argument("--version", action="version",
@@ -241,7 +241,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd")
     st = sub.add_parser("start", help="run a live session in the foreground")
     st.add_argument("--model", default=None, metavar="NAME",
-                    help="model for this run (e.g. small.en, medium.en) — overrides your config")
+                    help="model for this run (e.g. small.en, medium.en) - overrides your config")
     st.set_defaults(func=cmd_start)
     sp = sub.add_parser("stop", help="stop the running session")
     sp.add_argument("--json", action="store_true",

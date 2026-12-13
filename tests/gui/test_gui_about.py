@@ -40,3 +40,18 @@ def test_about_tab_lists_version_license_and_links(window):
     assert "github.com/iller7/type-as-you-speak" in joined
     assert "github.com/iller7/type-as-you-speak/issues" in joined
     assert "github.com/sponsors/iller7" in joined
+
+
+def test_about_names_the_product_and_documents_the_cli(window):
+    """Issue #224: the About tab shows the product as "Dictation" with the full
+    project name in parentheses, and documents the `tays` command-line surface
+    so the tab reads as complete rather than sparse."""
+    from PySide6.QtWidgets import QLabel, QTabWidget
+
+    tabs = window.findChildren(QTabWidget)
+    tw = tabs[0]
+    texts = [lbl.text() for lbl in tw.widget(tw.count() - 1).findChildren(QLabel)]
+    joined = "\n".join(texts)
+    assert "Dictation (type-as-you-speak)" in joined
+    assert "Command line" in joined
+    assert "tays status" in joined
