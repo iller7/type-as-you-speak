@@ -99,11 +99,12 @@ jobs:
       - name: Report test host
         run: python -c "import platform; print(platform.platform()); print(platform.machine()); print(platform.python_version())"
       - run: uv sync --locked --extra gui
-      # Every cell measures coverage so the final "coverage summary" job can
-      # show one row per cell; the no-regress floor (pytest fail_under) is
-      # applied on the canonical cell only - the latest Python on the ship OS,
-      # the same cell that carries the recognition checks - so the gate has
-      # exactly one source of truth.
+      # Every cell measures coverage and uploads its JSON report for
+      # diagnostics; the consolidated summary renders the canonical cell
+      # only. The no-regress floor (pytest fail_under) is applied on the
+      # canonical cell only - the latest Python on the ship OS, the same cell
+      # that carries the recognition checks - so the gate has exactly one
+      # source of truth.
       - name: Run tests with coverage (canonical cell, gated at the floor)
         if: matrix.python == '3.14'
         run: uv run --locked pytest --cov=type_as_you_speak --cov-report=term --cov-report=json --cov-report=html
@@ -150,11 +151,12 @@ jobs:
           "$GITHUB_WORKSPACE/.venv/$( [ "$RUNNER_OS" = Windows ] && echo Scripts || echo bin )/python" -m type_as_you_speak --version
           "$GITHUB_WORKSPACE/.venv/$( [ "$RUNNER_OS" = Windows ] && echo Scripts || echo bin )/python" -c 'import numpy, onnxruntime, faster_whisper; from PySide6 import QtWidgets'
 
-  # One coverage summary for the whole run (one row per cell) instead of one
-  # report per cell: the per-cell JSON reports are uploaded as artifacts and
-  # this job consolidates them into a single table. Informational only - the
-  # gate is pytest's fail_under on the canonical cell, which already ran in
-  # the tests matrix above.
+  # One coverage summary for the whole run instead of one report per cell:
+  # every cell uploads its JSON report as an artifact for diagnostics, and
+  # this job renders the canonical cell's report as the single summary - the
+  # app has no version-conditional code, so per-version columns repeated the
+  # same numbers. Informational only - the gate is pytest's fail_under on the
+  # canonical cell, which already ran in the tests matrix above.
   coverage-summary:
     name: coverage summary
     if: always() && inputs.full_tests
@@ -171,23 +173,24 @@ jobs:
         with:
           pattern: coverage-Python-*
           merge-multiple: false
-      - name: Render the single consolidated coverage summary
+      - name: Render the canonical cell's coverage summary
         run: |
-          reports=()
+          canonical=""
           for report in coverage-Python-*/coverage.json; do
             [ -f "$report" ] || continue
-            cell="$(basename "$(dirname "$report")" | sed 's/^coverage-Python-//')"
-            reports+=("Python $cell=$report")
+            case "$report" in
+              coverage-Python-3.14/*) canonical="$report" ;;
+            esac
           done
-          if [ "${#reports[@]}" -eq 0 ]; then
+          if [ -z "$canonical" ]; then
             {
               echo "## Coverage"
               echo
-              echo "No coverage reports were uploaded - the test matrix did not complete."
+              echo "The canonical cell (Python 3.14) did not upload a coverage report - the test matrix did not complete."
             } >> "${GITHUB_STEP_SUMMARY}"
             exit 0
           fi
-          python3 scripts/coverage-summary.py "${reports[@]}" --canonical "Python 3.14"
+          python3 scripts/coverage-summary.py "$canonical"
 
   passed:
     if: always()
