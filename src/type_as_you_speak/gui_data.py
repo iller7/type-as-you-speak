@@ -271,4 +271,13 @@ TIPS = {
                      "applies it right away, starting or stopping the icon. "
                      "On KDE the panel applet already provides it, so you can "
                      "turn this off there."),
+    # The Monitor tab's two views (not config fields): the same context-help
+    # stream covers them, so their plain-English tips live here too.
+    "waveform": ("A live picture of your voice while you speak — the taller "
+                 "the trace, the louder you're being. It shows volume only, "
+                 "never the audio itself, and the trace rests a few seconds "
+                 "after you stop."),
+    "transcript": ("The words you've dictated so far — text the app has "
+                   "already committed. It stays here after the session ends "
+                   "so you can Copy it; nothing leaves your machine."),
 }

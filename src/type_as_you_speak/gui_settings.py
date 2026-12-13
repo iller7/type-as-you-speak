@@ -77,6 +77,12 @@ class StatusPanel(QWidget):
         self._update_status()
         self._timer.start()
 
+    def add_end_widget(self, w: QWidget) -> None:
+        """Append a widget to the end of the bar (after Start/Stop). The
+        monitor uses this for the Help toggle; the standalone settings
+        window never calls it, so its bar stays status + Start/Stop."""
+        self.layout().addWidget(w)
+
     def stop(self) -> None:
         self._timer.stop()
 
@@ -143,14 +149,17 @@ class HelpPanel(QWidget):
     status-bar line of #223): one word-wrapped, never-cropped view of the
     help text for the setting under the cursor.
 
-    The monitor docks one of these on the right-hand side and feeds it from
-    ``SettingsWindow.help_tip`` (hover OR keyboard focus). The panel keeps
-    updating while it is shut, so opening it always shows the field the
-    cursor is on. The standalone window does not carry a panel — the
-    monitor is the only host with one.
+    The monitor splits one of these in beside the tab strip (below the
+    shared status line, above the action row) and feeds it from
+    ``SettingsWindow.help_tip`` (hover OR keyboard focus) plus the Monitor
+    tab's own views. The panel keeps updating while it is shut, so opening
+    it always shows the field the cursor is on. The standalone window does
+    not carry a panel — the monitor is the only host with one.
     """
 
     MIN_WIDTH = 220
+
+    closeRequested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -163,9 +172,21 @@ class HelpPanel(QWidget):
         hf.setBold(True)
         self._heading.setFont(hf)
         self._heading.setWordWrap(True)
+        # The panel's own close (✕), in the heading's corner — the job the
+        # dock's title-bar button did before the panel moved out of the
+        # dock area.
+        self._close_btn = QPushButton(self.tr("✕"))
+        self._close_btn.setFlat(True)
+        self._close_btn.setAccessibleName(self.tr("Close help"))
+        self._close_btn.setToolTip(self.tr("Close the help panel"))
+        self._close_btn.clicked.connect(self.closeRequested.emit)
+        header = QHBoxLayout()
+        header.setContentsMargins(0, 0, 0, 0)
+        header.addWidget(self._heading, 1)
+        header.addWidget(self._close_btn, 0, Qt.AlignTop)
         self._body = QTextBrowser()
         self._body.setReadOnly(True)
-        v.addWidget(self._heading)
+        v.addLayout(header)
         v.addWidget(self._body, 1)
         self.show_hint()
 

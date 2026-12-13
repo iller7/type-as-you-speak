@@ -15,7 +15,7 @@ The user interface and state reporting of this app target **WCAG 2.2 Level AA** 
 - **A global dictation key.** `tays keybind` prints the exact steps to bind a run-command shortcut on your desktop (KDE, GNOME, Sway, …). One press starts dictation, the next stops it — no mouse, no menu. The KDE Plasma applet offers the same start/stop from a menu.
 - **A fully keyboard-operable settings window.** It is built from standard Qt widgets (sliders, combo boxes, check boxes, text fields), so Tab order, arrow-key slider adjustment, and keyboard combo-box input come from the platform style.
 - **Visible focus and system theming.** The window uses the desktop's own style and colour palette, so it inherits the user's theme, font size, and focus indicators. Nothing in the window is mouse-only.
-- **Plain-language help on every field.** Each control has a tooltip, and hovering **or tabbing** to it shows the same explanation in the window's Help panel — word-wrapped, never cropped, readable at a glance or by screen reader.
+- **Plain-language help on every field and view.** Each control — and the Monitor tab's waveform and transcript — has a tooltip, and hovering **or tabbing** to it shows the same explanation in the window's Help panel — word-wrapped, never cropped, readable at a glance or by screen reader.
 
 ## Requirements when creating or modifying the GUI (PySide6)
 
