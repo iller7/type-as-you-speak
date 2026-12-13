@@ -243,3 +243,23 @@ def test_hovering_a_form_label_streams_the_field_help(embedded):
         label = next(lbl for lbl in embedded.findChildren(QLabel) if lbl.text() == text)
         QApplication.sendEvent(label, QEvent(QEvent.Type.Enter))
         assert tips[-1] == (heading, gui_data.TIPS[key]), text
+
+
+def test_group_titles_keep_a_literal_ampersand(standalone):
+    """Issue #225: a single & in a Qt title is the mnemonic prefix - Qt
+    swallows it and underlines the next character, which rendered the
+    heading as a stray underline between the words. The stored titles
+    escape it as &&, and the Help heading unescapes it back to a plain
+    ampersand."""
+    from PySide6.QtWidgets import QGroupBox, QWidget
+
+    groups = {g.title() for g in standalone.findChildren(QGroupBox)}
+    assert "Model && device" in groups, groups
+    assert "Typing && pacing" in groups, groups
+    model = next(
+        g for g in standalone.findChildren(QGroupBox) if g.title() == "Model && device"
+    )
+    # a widget with no form row and no own text: the only path that reads
+    # the group-box title as heading text
+    throwaway = QWidget(model)
+    assert standalone._title_for(throwaway) == "Model & device"
