@@ -7,7 +7,8 @@ in the wild:
     ``samples`` property (``setProperty``), never by mutating it in place — the
     applet's blank-popup bug was exactly a mutation-only feed; and
   * the shared Start/Stop button is ``NoFocus`` so the dictation it is mirroring
-    can't re-trigger it (the start/stop loop).
+    can't re-trigger it (the start/stop loop) - and so are the Help button and
+    the panel's ✕, with F1 as the keyboard path (issue #243).
 
 Everything is driven offscreen against a real ``MonitorWindow`` with the
 ``gui`` extra, using the same offscreen harness the other GUI tests use.
@@ -462,6 +463,51 @@ def test_start_stop_button_cannot_take_focus(make_monitor):
         "a focusable Start/Stop would be re-triggered by the dictation it mirrors "
         "(the start/stop loop)"
     )
+
+
+def test_help_button_and_its_close_cannot_take_focus(make_monitor):
+    """Issue #243: the Help button is checkable and the panel carries a ✕ -
+    if either holds focus, the dictated space/enter the window mirrors
+    toggles the panel open and shut with every word (the flash)."""
+    from PySide6.QtCore import Qt
+
+    mon = make_monitor()
+    assert mon._help_btn.focusPolicy() == Qt.FocusPolicy.NoFocus, (
+        "a focusable Help button is toggled open and shut by the dictation it mirrors"
+    )
+    assert mon._help._close_btn.focusPolicy() == Qt.FocusPolicy.NoFocus, (
+        "a focusable ✕ is closed by the dictation it mirrors"
+    )
+
+
+def test_f1_toggles_the_help_panel(make_monitor):
+    """F1 is the keyboard path NoFocus takes away from the Help button
+    (issue #243): F1 is never part of dictated text, so the shortcut cannot
+    be re-triggered by the session it mirrors. Shown window only - Qt
+    delivers shortcuts through the focused window's shortcut map."""
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QKeyEvent
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    mon.show()
+    # The shortcut map only matches once the window is exposed - one event-
+    # loop pass after show() (probed: a shown-but-unprocessed window takes
+    # no shortcuts).
+    QApplication.processEvents()
+
+    def press_f1():
+        QApplication.sendEvent(
+            mon,
+            QKeyEvent(QEvent.Type.KeyPress, Qt.Key_F1, Qt.KeyboardModifier.NoModifier),
+        )
+
+    press_f1()
+    assert mon._help_open and mon._help.isVisible()
+    assert mon._help_btn.isChecked()
+    press_f1()
+    assert not mon._help_open and not mon._help.isVisible()
+    assert not mon._help_btn.isChecked()
 
 
 def test_window_opens_on_the_requested_tab(make_monitor):

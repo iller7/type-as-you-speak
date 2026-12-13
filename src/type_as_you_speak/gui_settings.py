@@ -258,6 +258,10 @@ class HelpPanel(QWidget):
         self._close_btn = QToolButton()
         self._close_btn.setText(self.tr("✕"))
         self._close_btn.setAutoRaise(True)
+        # NoFocus: the same reason as the bar's Start/Stop button - a
+        # focusable ✕ is closed by the dictated space/enter the monitor
+        # mirrors (issue #243). F1 is the keyboard path to the panel.
+        self._close_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._close_btn.setAccessibleName(self.tr("Close help"))
         self._close_btn.setToolTip(self.tr("Close the help panel"))
         self._close_btn.clicked.connect(self.closeRequested.emit)
