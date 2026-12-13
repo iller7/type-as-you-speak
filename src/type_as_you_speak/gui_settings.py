@@ -44,6 +44,12 @@ from . import gui_data, gui_system
 from .gui_download import ModelDownload, OUTCOMES
 
 
+# The idle state's words (issue #224): the shared bar opens on them on load
+# and shows them again after a session ends, so one state never carries two
+# names. The CLI's own stop line stays terminal copy.
+IDLE_STATUS = "Dictation: stopped"
+
+
 class StatusPanel(QWidget):
     """The shared session bar: the live status line plus the Start/Stop button.
 
@@ -94,20 +100,31 @@ class StatusPanel(QWidget):
             st = json.loads(p.stdout)
         except Exception:
             self.status_label.setText(self.tr("status: (unavailable)"))
-            return
+            return None
         self.status_label.setText(self._owner._status_line(st))
         self.session_btn.setText(self.tr("Stop") if st.get("running") else self.tr("Start"))
+        return st
 
     def _session_clicked(self) -> None:
+        line = ""
         try:
             p = self._owner._tays("toggle")
             detail = (p.stdout or p.stderr).strip().splitlines()
             if detail:
-                self.sessionFeedback.emit(detail[-1])
+                line = detail[-1]
         except Exception as e:
             QMessageBox.warning(self, self.tr("Session"),
                                 self.tr("toggle failed: {e!r}").format(e=e))
-        self._update_status()
+        st = self._update_status()
+        # A session that just ended leaves the bar on the idle state's own
+        # words - the ones the bar opens on - not the CLI's stop line: that
+        # line is terminal copy, and mirroring it put two names for one state
+        # side by side (#224). A session that just started keeps the CLI's
+        # feedback line.
+        if st is not None and not st.get("running"):
+            self.sessionFeedback.emit(IDLE_STATUS)
+        elif line:
+            self.sessionFeedback.emit(line)
 
 
 # The `tays` commands the About table lists, as (command, what it does):

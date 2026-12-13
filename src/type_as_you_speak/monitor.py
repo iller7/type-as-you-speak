@@ -141,8 +141,8 @@ class MonitorWindow(QMainWindow):
         self._settings.feedback.connect(self.statusBar().showMessage)
         # Keep the status bar from sitting blank on load (issue #224): a quiet
         # placeholder stating the idle state. Real session feedback replaces it
-        # while it lasts, then this is what the bar shows again on a fresh load.
-        self.statusBar().showMessage(self.tr("Dictation: stopped"))
+        # while it lasts, and a finished session shows the same words again.
+        self.statusBar().showMessage(gui_settings.IDLE_STATUS)
 
         # The middle row: the tab strip beside the Help panel (issue #230
         # rework) — the panel sits below the shared bar and above the action

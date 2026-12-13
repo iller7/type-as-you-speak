@@ -549,6 +549,42 @@ def test_settings_status_messages_land_in_the_monitor_status_bar(make_monitor):
     assert "reloaded" in mon.statusBar().currentMessage().lower()
 
 
+def test_a_finished_session_leaves_the_bar_on_the_idle_words(make_monitor, monkeypatch):
+    """Issue #224: the bar opens on the idle state's words and a session that
+    ends shows the same words again - the CLI's stop line is terminal copy,
+    and mirroring it left two names for one state side by side."""
+    import subprocess
+
+    mon = make_monitor()
+
+    def fake_tays(*args):
+        if args[:2] == ("status", "--json"):
+            return subprocess.CompletedProcess([], 0, json.dumps({"running": False}))
+        return subprocess.CompletedProcess([], 0, "type-as-you-speak: stopped\n")
+
+    monkeypatch.setattr(mon._settings, "_tays", fake_tays)
+    mon._status._session_clicked()
+    assert mon.statusBar().currentMessage() == "Dictation: stopped"
+
+
+def test_a_started_session_keeps_the_cli_feedback_line(make_monitor, monkeypatch):
+    """The other direction: a session that just started still reports the
+    CLI's launch line - the idle words are the stopped state's, not the
+    started one's."""
+    import subprocess
+
+    mon = make_monitor()
+
+    def fake_tays(*args):
+        if args[:2] == ("status", "--json"):
+            return subprocess.CompletedProcess([], 0, json.dumps({"running": True}))
+        return subprocess.CompletedProcess([], 0, "session launched\n")
+
+    monkeypatch.setattr(mon._settings, "_tays", fake_tays)
+    mon._status._session_clicked()
+    assert mon.statusBar().currentMessage() == "session launched"
+
+
 # ---- Help panel (issue #230 — replaces the cropped status-bar line of #223) ---
 
 
