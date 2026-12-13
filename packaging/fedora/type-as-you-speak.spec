@@ -84,6 +84,13 @@ install -Dm644 COMMERCIAL.md %{buildroot}/usr/share/doc/%{name}/COMMERCIAL.md
 %py3_shebang_fix %{buildroot}/opt/%{name}/pydeps
 
 %check
+# Keep the build tree bytecode-free: %files packs the whole /opt tree, and any
+# .pyc written here would ship stale — the runtime's source-mtime check fails
+# (Fedora clamps packaged mtimes to SOURCE_DATE_EPOCH while .pyc headers keep
+# the compile-time source mtime), Python regenerates them, and post-install
+# file checks (rpm -V in the container smoke) fail on files that should never
+# have been packaged.
+export PYTHONDONTWRITEBYTECODE=1
 python3 scripts/check-third-party-notices.py --installed %{buildroot}/opt/%{name}/pydeps \
   --notices %{buildroot}/usr/share/licenses/%{name}/third-party
 PYTHONPATH=%{buildroot}/opt/%{name}/pydeps python3 -c 'import numpy, onnxruntime, faster_whisper; from PySide6 import QtWidgets; from type_as_you_speak.cli import main; main(["--version"])'
