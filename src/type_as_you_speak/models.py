@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Model selection and loading (faster-whisper + Silero VAD), with the GPU/CPU
 device ladder, the NVIDIA preload, and the in-session CPU fallback helper."""
+
 import ctypes
 import os
 import site
@@ -32,10 +33,15 @@ def _load_model(name, **options):
     _privacy.disable_inference_telemetry()
     from faster_whisper import WhisperModel
     from huggingface_hub.errors import LocalEntryNotFoundError
+
     try:
-        return WhisperModel(name, local_files_only=runtime.CFG.get("strict_offline", True), **options)
+        return WhisperModel(
+            name, local_files_only=runtime.CFG.get("strict_offline", True), **options
+        )
     except LocalEntryNotFoundError as error:
-        raise RuntimeError("Model is not cached. Use the GUI Download button or `tays download` before strict offline dictation.") from error
+        raise RuntimeError(
+            "Model is not cached. Use the GUI Download button or `tays download` before strict offline dictation."
+        ) from error
 
 
 def build_model():
@@ -78,12 +84,20 @@ def build_model():
     ladder = [name] + [n for n in ("medium.en", "small.en", "base.en") if n != name]
     for cand in ladder:
         try:
-            m = _load_model(cand, device="cuda", compute_type="float16",
-                             cpu_threads=cpu_threads)
-            runtime._log(f"model: {cand} on {gpu_label} (cpu_threads={cpu_threads})"
-                  + (f" [actual GPU: {actual_gpu}]" if actual_gpu else ""))
+            m = _load_model(
+                cand, device="cuda", compute_type="float16", cpu_threads=cpu_threads
+            )
+            runtime._log(
+                f"model: {cand} on {gpu_label} (cpu_threads={cpu_threads})"
+                + (f" [actual GPU: {actual_gpu}]" if actual_gpu else "")
+            )
             runtime.RUNTIME.update(model=cand, device=gpu_label)
             return m
+        except _privacy.TelemetryOptOutError:
+            # The opt-out is a process-wide precondition, not a per-model
+            # condition: it must escape the ladder, never be logged as
+            # "unavailable" and masked by the device-failure error below.
+            raise
         except Exception as e:
             runtime._log(f"{gpu_label} {cand} unavailable ({type(e).__name__})")
 
@@ -92,13 +106,15 @@ def build_model():
         raise RuntimeError(
             "device=cuda was requested but no CUDA model could load. Check the "
             "NVIDIA driver, and that faster-whisper is built with CUDA support "
-            "(on a fresh install: `pip install -U faster-whisper`).")
+            "(on a fresh install: `pip install -U faster-whisper`)."
+        )
     if device == "rocm":
         raise RuntimeError(
             "device=rocm was requested but no GPU model could load. AMD ROCm "
             "support needs CTranslate2's ROCm wheel — the standard pip wheel "
             "is CUDA/CPU only. See https://github.com/OpenNMT/CTranslate2/releases "
-            "for the ROCm build (then reinstall faster-whisper against it).")
+            "for the ROCm build (then reinstall faster-whisper against it)."
+        )
     m = _load_model(name, device="cpu", compute_type="int8")
     runtime._log(f"model: {name} on cpu (int8)")
     runtime.RUNTIME.update(model=name, device="cpu")
@@ -108,4 +124,5 @@ def build_model():
 def get_vad():
     _privacy.disable_inference_telemetry()
     from faster_whisper.vad import get_vad_model
+
     return get_vad_model()

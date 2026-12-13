@@ -18,21 +18,43 @@ def configure_environment() -> None:
     os.environ["DO_NOT_TRACK"] = "1"
 
 
+class TelemetryOptOutError(RuntimeError):
+    """The runtime telemetry opt-out could not be enforced.
+
+    Inference must not proceed without the opt-out, so this error must
+    escape every load path. Loaders that retry down a device ladder (the GPU
+    ladder in ``models.build_model``) must re-raise it instead of treating it
+    as "this model doesn't fit" — otherwise the guard's failure is masked by
+    a model-load error and the user gets the wrong cause."""
+
+
 def disable_inference_telemetry() -> None:
     """Also disable ONNX events via its API before model/session construction.
 
     The API covers legacy Windows events as well as supported native providers.
-    Errors propagate: inference must not silently proceed without the opt-out.
-    """
+    Errors propagate as ``TelemetryOptOutError`` (the original exception is
+    chained): inference must not silently proceed without the opt-out, and
+    load paths need to tell an opt-out failure apart from a model-load
+    failure."""
     configure_environment()
     import onnxruntime
 
-    onnxruntime.disable_telemetry_events()
+    try:
+        onnxruntime.disable_telemetry_events()
+    except Exception as e:
+        raise TelemetryOptOutError(str(e)) from e
 
 
 def python_environment() -> dict:
     """Preserve the private native-package import path in Python children."""
     environment = dict(os.environ)
-    environment["PYTHONPATH"] = os.pathsep.join(filter(None, (
-        str(Path(__file__).resolve().parent.parent), environment.get("PYTHONPATH", ""))))
+    environment["PYTHONPATH"] = os.pathsep.join(
+        filter(
+            None,
+            (
+                str(Path(__file__).resolve().parent.parent),
+                environment.get("PYTHONPATH", ""),
+            ),
+        )
+    )
     return environment
