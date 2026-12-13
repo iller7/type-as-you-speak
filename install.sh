@@ -237,7 +237,7 @@ else
   ok "config present at $CFG_FILE (left untouched)"
 fi
 
-# The tray icon (tays tray) is the always-present surface on non-KDE desktops
+# The tray icon (tays tray) is the always-present surface on every desktop
 # (issue #207): make it there from first install via the standard freedesktop
 # autostart entry. Respect a tray_visible = false in an existing config.
 AUTO_DIR="$HOME/.config/autostart"
