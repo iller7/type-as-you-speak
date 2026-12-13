@@ -1,10 +1,14 @@
 # SPDX-FileCopyrightText: 2026 Faizal Sahebdin
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Keybind helper: detect the desktop environment and print copy-paste steps
-for binding the Dictation key to `tays toggle` (KDE/GNOME/Sway/Hyprland/Xfce/
-generic). Self-contained — no other cli module is needed."""
+"""Keybind helper: detect the desktop environment, print copy-paste steps for
+binding the Dictation key to `tays toggle` (KDE/GNOME/Sway/Hyprland/Xfce/
+generic), and - on the desktops that let an app configure global shortcuts -
+apply the binding the GUI recorded (issue #241). Self-contained — no other
+cli module is needed."""
 import os
 import shutil
+import subprocess
+from pathlib import Path
 
 # ---- keybind helper -----------------------------------------------------------
 _DE_ALIASES = {
@@ -41,8 +45,8 @@ _KEYBIND_STEPS = {
     "kde": (
         "1. System Settings → **Keyboard** → **Global Shortcuts** → **Custom Shortcuts**.\n"
         "2. **Add New…** → **Global/Window Shortcut** (name it “Dictation”).\n"
-        "3. **Shortcut** tab → *Record Shortcut* → press your key or combo (e.g. `Ctrl+M`,\n"
-        "   or a single key). It's a *run-command* binding, so it won't type into your window.\n"
+        "3. **Shortcut** tab → *Record Shortcut* → press {combo_press}.\n"
+        "   It's a *run-command* binding, so it won't type into your window.\n"
         "4. **Action** tab → **Run command/URL** → paste:\n\n"
         "         {cmd}\n\n"
         "5. OK / Apply. Done — one press starts, the next stops."
@@ -51,22 +55,23 @@ _KEYBIND_STEPS = {
         "GNOME has no built-in “run command” shortcut — install the **Custom Shortcut**\n"
         "extension (GNOME Extensions site), then add:\n"
         "  • Command:  {cmd}\n"
-        "  • Shortcut: your key/combo (e.g. `Ctrl+M`)\n"
+        "  • Shortcut: {combo_short}\n"
         "It's a run-command binding, so nothing gets typed into your window."
     ),
     "sway": (
         "In your Sway config (usually `~/.config/sway/config`), add:\n\n"
-        "         bindsym ctrl+m exec {cmd}\n\n"
-        "then reload with `swmsg -reload`."
+        "         {bindsym_line}\n\n"
+        "then reload with `swaymsg reload`."
     ),
     "hyprland": (
-        "In your Hyprland config (`~/.config/hypr/hyprland.conf`), add:\n\n"
-        "         bind = CTRL + M, exec, {cmd}\n\n"
+        "In your Hyprland config — `~/.config/hypr/hyprland.lua` on 0.57+,\n"
+        "`~/.config/hypr/hyprland.conf` on older releases — add:\n\n"
+        "         {hypr_line}\n\n"
         "then `hyprctl reload`."
     ),
     "xfce": (
-        "In **Settings → Keyboard → Application Shortcuts**, click **Add**, press your\n"
-        "key/combo, and set the command to:\n\n"
+        "In **Settings → Keyboard → Application Shortcuts**, click **Add**, press\n"
+        "{combo_press}, and set the command to:\n\n"
         "         {cmd}\n\n"
         "OK. One press starts, the next stops."
     ),
@@ -82,6 +87,121 @@ _KEYBIND_STEPS = {
 }
 
 
+# ---- combo conversion (issue #241) ----------------------------------------------
+# The GUI recorder stores Qt's portable notation ("Ctrl+Shift+M", "Meta+M" -
+# Qt spells the Super key "Meta"). Each desktop names the same combo in its
+# own keyspec dialect; the mappings below follow each desktop's documented
+# syntax (XFCE's xfconf custom-shortcut channel, sway's bindsym keyspecs,
+# Hyprland's bind syntax - hyprlang before 0.57, Lua's hl.bind after it).
+
+# The desktops an app can write a binding to. KDE and GNOME have no
+# supported app-write path (KDE's hotkey store is a daemon registration
+# flow, GNOME needs an extension), so they stay guidance-only.
+APPLY_DES = ("xfce", "sway", "hyprland")
+
+_QT_MODS = ("Ctrl", "Shift", "Alt", "Meta")
+
+
+def _split_combo(combo: str) -> tuple[list[str], str]:
+    """'Ctrl+Shift+M' -> (['Ctrl', 'Shift'], 'M'). Unknown modifier tokens
+    are dropped by _known_mods, so a stray token never reaches a keyspec."""
+    parts = [p for p in combo.split("+") if p]
+    if not parts:
+        return [], ""
+    return parts[:-1], parts[-1]
+
+
+def _known_mods(tokens: list[str]) -> list[str]:
+    return [t for t in tokens if t in _QT_MODS]
+
+
+def combo_to_xfce(combo: str) -> str:
+    """Qt combo -> XFCE keyspec: '<Primary><Shift>m' (channel
+    xfce4-keyboard-shortcuts, property /commands/custom/<keyspec>)."""
+    mods, key = _split_combo(combo)
+    table = {"Ctrl": "<Primary>", "Shift": "<Shift>", "Alt": "<Alt>",
+             "Meta": "<Super>"}
+    prefix = "".join(table[m] for m in _known_mods(mods))
+    return prefix + _xfce_key(key)
+
+
+def _xfce_key(token: str) -> str:
+    if len(token) == 1:
+        return token.lower()
+    return {"Del": "Delete", "Space": "space"}.get(token, token)
+
+
+def combo_to_sway(combo: str) -> str:
+    """Qt combo -> sway bindsym keyspec: 'Ctrl+Shift+m' (Super is Mod4)."""
+    mods, key = _split_combo(combo)
+    table = {"Ctrl": "Ctrl", "Shift": "Shift", "Alt": "Alt", "Meta": "Mod4"}
+    parts = [table[m] for m in _known_mods(mods)]
+    parts.append(_sway_key(key))
+    return "+".join(parts)
+
+
+def _sway_key(token: str) -> str:
+    if len(token) == 1:
+        return token.lower()
+    return {"Del": "Delete", "Space": "space"}.get(token, token)
+
+
+def combo_to_hyprland(combo: str, lua: bool) -> str:
+    """Qt combo -> Hyprland key string. 0.57+ configures binds in Lua
+    ('SUPER + SHIFT + Q'); older releases use hyprlang's
+    'bind = SUPER, SHIFT, Q, ...'. Modifiers are upper-cased in both;
+    key names take their XKB keysym form (the documented 'segment after
+    XKB_KEY_' rule: Tab, Print, Delete)."""
+    mods, key = _split_combo(combo)
+    table = {"Ctrl": "CTRL", "Shift": "SHIFT", "Alt": "ALT", "Meta": "SUPER"}
+    parts = [table[m] for m in _known_mods(mods)]
+    parts.append(_hypr_key(key))
+    return (" + " if lua else ", ").join(parts)
+
+
+def _hypr_key(token: str) -> str:
+    if len(token) == 1:
+        return token.upper()
+    return {"Del": "Delete", "Space": "space", "Return": "Return",
+            "Tab": "Tab"}.get(token, token)
+
+
+def _lua_escape(text: str) -> str:
+    return text.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _hypr_example_line(combo: str, cmd: str) -> str:
+    """The example line in whichever Hyprland config format exists on this
+    machine: Lua on 0.57+ (hyprland.lua), hyprlang on older releases
+    (hyprland.conf)."""
+    base = Path.home() / ".config" / "hypr"
+    if (base / "hyprland.lua").is_file():
+        return (f'hl.bind("{combo_to_hyprland(combo, lua=True)}", '
+                f'hl.dsp.exec_cmd("{_lua_escape(cmd)}"))')
+    return f"bind = {combo_to_hyprland(combo, lua=False)}, exec, {cmd}"
+
+
+def steps_for(de: str | None = None, combo: str | None = None,
+              cmd: str | None = None) -> str:
+    """The copy-paste steps, personalised with the recorded combo when one
+    is known (issue #241): the GUI's guidance dialog and `tays keybind`
+    print the same text, so the words never drift between the surfaces."""
+    de = (de or _detect_de()).lower()
+    if de not in _KEYBIND_STEPS:
+        de = "generic"
+    cmd = cmd or _toggle_command()
+    example = combo or "Ctrl+M"
+    return _KEYBIND_STEPS[de].format(
+        cmd=cmd,
+        combo_press=(f"**{combo}**" if combo
+                     else "your key or combo (e.g. `Ctrl+M`, or a single key)"),
+        combo_short=(f"`{combo}`" if combo
+                     else "your key/combo (e.g. `Ctrl+M`)"),
+        bindsym_line=f"bindsym {combo_to_sway(example)} exec {cmd}",
+        hypr_line=_hypr_example_line(example, cmd),
+    )
+
+
 def cmd_keybind(args) -> int:
     de = (args.de or _detect_de()).lower()
     if de not in _KEYBIND_STEPS:
@@ -91,6 +211,114 @@ def cmd_keybind(args) -> int:
     print("press again to stop):\n")
     print(f"    {cmd}\n")
     print(f"### {de.upper()} ###\n")
-    print(_KEYBIND_STEPS[de].format(cmd=cmd))
+    print(steps_for(de=de, cmd=cmd))
     print("\n(Use `tays keybind --de <kde|gnome|sway|hyprland|xfce|generic>` to target a specific one.)")
     return 0
+
+
+# ---- applying the binding (issue #241) -------------------------------------------
+# XFCE stores custom shortcuts in its settings daemon (xfconf); Sway and
+# Hyprland read key binds from their config files. The config-file writes
+# are marker-guarded: the block is replaced on the next apply, never
+# duplicated, and user content around it is never touched. A missing tool
+# or config file is a user-facing message, never an exception.
+
+
+def apply_binding(combo: str, de: str | None = None,
+                  cmd: str | None = None) -> tuple[bool, str]:
+    """Bind the recorded combo on the desktop that supports app-written
+    shortcuts. Returns (ok, message) - the message is user-facing feedback."""
+    de = (de or _detect_de()).lower()
+    cmd = cmd or _toggle_command()
+    if de == "xfce":
+        return _apply_xfce(combo, cmd)
+    if de == "sway":
+        return _apply_sway(combo, cmd)
+    if de == "hyprland":
+        return _apply_hyprland(combo, cmd)
+    return False, f"{de} has no app-writable shortcut store - use the steps instead."
+
+
+def _run(argv: list[str]) -> subprocess.CompletedProcess:
+    return subprocess.run(argv, capture_output=True, text=True, timeout=15)
+
+
+def _apply_xfce(combo: str, cmd: str) -> tuple[bool, str]:
+    keyspec = combo_to_xfce(combo)
+    try:
+        proc = _run(["xfconf-query", "-c", "xfce4-keyboard-shortcuts",
+                     "-p", f"/commands/custom/{keyspec}",
+                     "-s", cmd, "--create", "--type", "string"])
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return False, f"Could not run xfconf-query: {e}"
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()
+        return False, f"xfconf-query failed: {detail or proc.returncode}"
+    return True, f"Dictation key {combo} bound on XFCE - applied now."
+
+
+_MARKER = "tays dictation key"
+
+
+def _replace_block(path: Path, comment: str, line: str) -> None:
+    """Upsert the marker-guarded block in path: replace it when the markers
+    are there, append otherwise - so saving twice never duplicates the
+    binding, and user content around the block is never touched."""
+    begin = f"{comment} {_MARKER}"
+    end = f"{comment} end {_MARKER}"
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    lines = text.splitlines()
+    start = next((i for i, ln in enumerate(lines) if ln.strip() == begin), None)
+    stop = None
+    if start is not None:
+        stop = next((i for i, ln in enumerate(lines)
+                     if i > start and ln.strip() == end), None)
+    if start is not None and stop is not None:
+        lines[start:stop + 1] = [begin, line, end]
+    else:
+        if lines and lines[-1].strip():
+            lines.append("")
+        lines.extend([begin, line, end])
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _apply_sway(combo: str, cmd: str) -> tuple[bool, str]:
+    path = Path.home() / ".config" / "sway" / "config"
+    if not path.is_file():
+        return False, (f"No Sway config at {path} - the app won't create one. "
+                       "Use the steps (tays keybind).")
+    try:
+        _replace_block(path, "#", f"bindsym {combo_to_sway(combo)} exec {cmd}")
+        proc = _run(["swaymsg", "reload"])
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return False, f"Config updated, but reloading Sway failed: {e}"
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()
+        return False, (f"Config updated, but `swaymsg reload` failed: {detail}"
+                       " - run it yourself or log in again.")
+    return True, f"Dictation key {combo} bound on Sway - applied now."
+
+
+def _apply_hyprland(combo: str, cmd: str) -> tuple[bool, str]:
+    base = Path.home() / ".config" / "hypr"
+    lua, conf = base / "hyprland.lua", base / "hyprland.conf"
+    if lua.is_file():
+        path, comment = lua, "--"
+        line = (f'hl.bind("{combo_to_hyprland(combo, lua=True)}", '
+                f'hl.dsp.exec_cmd("{_lua_escape(cmd)}"))')
+    elif conf.is_file():
+        path, comment = conf, "#"
+        line = f"bind = {combo_to_hyprland(combo, lua=False)}, exec, {cmd}"
+    else:
+        return False, ("No Hyprland config (~/.config/hypr/hyprland.lua or "
+                       ".conf) - the app won't create one. Use the steps.")
+    try:
+        _replace_block(path, comment, line)
+        proc = _run(["hyprctl", "reload"])
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return False, f"Config updated, but reloading Hyprland failed: {e}"
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()
+        return False, (f"Config updated, but `hyprctl reload` failed: {detail}"
+                       " - run it yourself or log in again.")
+    return True, f"Dictation key {combo} bound on Hyprland - applied now."

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from type_as_you_speak import cli
+from type_as_you_speak import cli, keybind
 
 # These exercise POSIX-only APIs (os.getuid, AF_UNIX sockets) that don't exist
 # on Windows. They keep running on macOS; rework them when Windows support lands.
@@ -179,6 +179,168 @@ def test_cmd_keybind_detects_the_de_when_unspecified(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert rc == 0
     assert "KDE" in out
+
+
+# ---- combo conversion (issue #241) -----------------------------------------------
+# The GUI recorder stores Qt's portable notation; each desktop names the same
+# combo in its own keyspec dialect. These pin the mappings.
+
+
+@pytest.mark.parametrize(
+    "combo,expected",
+    [
+        ("Ctrl+M", "<Primary>m"),
+        ("Ctrl+Shift+M", "<Primary><Shift>m"),
+        ("Meta+M", "<Super>m"),
+        ("Alt+Space", "<Alt>space"),
+        ("Shift+F1", "<Shift>F1"),
+        ("Ctrl+Alt+Del", "<Primary><Alt>Delete"),
+    ],
+)
+def test_combo_to_xfce_keyspec(combo, expected):
+    assert keybind.combo_to_xfce(combo) == expected
+
+
+@pytest.mark.parametrize(
+    "combo,expected",
+    [
+        ("Ctrl+M", "Ctrl+m"),
+        ("Ctrl+Shift+M", "Ctrl+Shift+m"),
+        ("Meta+M", "Mod4+m"),
+        ("Alt+Space", "Alt+space"),
+        ("Shift+F1", "Shift+F1"),
+        ("Ctrl+Alt+Del", "Ctrl+Alt+Delete"),
+    ],
+)
+def test_combo_to_sway_keyspec(combo, expected):
+    assert keybind.combo_to_sway(combo) == expected
+
+
+@pytest.mark.parametrize(
+    "combo,hyprlang,lua",
+    [
+        ("Ctrl+M", "CTRL, M", "CTRL + M"),
+        ("Ctrl+Shift+M", "CTRL, SHIFT, M", "CTRL + SHIFT + M"),
+        ("Meta+M", "SUPER, M", "SUPER + M"),
+        ("Alt+Space", "ALT, space", "ALT + space"),
+        ("Shift+F1", "SHIFT, F1", "SHIFT + F1"),
+    ],
+)
+def test_combo_to_hyprland_keys(combo, hyprlang, lua):
+    assert keybind.combo_to_hyprland(combo, lua=False) == hyprlang
+    assert keybind.combo_to_hyprland(combo, lua=True) == lua
+
+
+# ---- applying the binding (issue #241) --------------------------------------------
+
+
+def _fake_run(monkeypatch, returncode=0, stderr=""):
+    """Record the commands apply would run, without running them."""
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append(list(argv))
+        return subprocess.CompletedProcess(argv, returncode, "", stderr)
+
+    monkeypatch.setattr(keybind.subprocess, "run", run)
+    return calls
+
+
+def test_apply_xfce_writes_the_custom_shortcut(monkeypatch):
+    calls = _fake_run(monkeypatch)
+    ok, msg = keybind.apply_binding("Ctrl+M", de="xfce", cmd="/bin/tays toggle")
+    assert ok and "XFCE" in msg
+    assert calls == [
+        [
+            "xfconf-query",
+            "-c",
+            "xfce4-keyboard-shortcuts",
+            "-p",
+            "/commands/custom/<Primary>m",
+            "-s",
+            "/bin/tays toggle",
+            "--create",
+            "--type",
+            "string",
+        ]
+    ]
+
+
+def test_apply_xfce_reports_tool_failure(monkeypatch):
+    _fake_run(monkeypatch, returncode=1, stderr="no such channel")
+    ok, msg = keybind.apply_binding("Ctrl+M", de="xfce", cmd="/bin/tays toggle")
+    assert not ok and "no such channel" in msg
+
+
+def test_apply_sway_replaces_its_marker_block(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    cfg = tmp_path / ".config" / "sway" / "config"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text("set $mod Mod4\nbindsym $mod+Return exec foot\n")
+    calls = _fake_run(monkeypatch)
+    ok, _ = keybind.apply_binding("Ctrl+Shift+M", de="sway", cmd="/bin/tays toggle")
+    assert ok
+    text = cfg.read_text()
+    assert "bindsym Ctrl+Shift+m exec /bin/tays toggle" in text
+    assert "set $mod Mod4" in text  # user content untouched
+    assert text.count("tays dictation key") == 2  # begin + end markers
+    assert calls == [["swaymsg", "reload"]]
+    # a second apply replaces the block instead of duplicating it
+    ok2, _ = keybind.apply_binding("Ctrl+J", de="sway", cmd="/bin/tays toggle")
+    assert ok2
+    text2 = cfg.read_text()
+    assert "Ctrl+Shift+m" not in text2
+    assert text2.count("bindsym Ctrl+j exec") == 1
+    assert text2.count("tays dictation key") == 2
+    assert "set $mod Mod4" in text2
+
+
+def test_apply_sway_without_config_does_not_create_one(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    calls = _fake_run(monkeypatch)
+    ok, msg = keybind.apply_binding("Ctrl+M", de="sway", cmd="/bin/tays toggle")
+    assert not ok and "won't create" in msg
+    assert calls == []
+    assert not (tmp_path / ".config" / "sway" / "config").exists()
+
+
+def test_apply_hyprland_prefers_lua_and_reloads(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    cfg = tmp_path / ".config" / "hypr" / "hyprland.lua"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text("-- user config\n")
+    calls = _fake_run(monkeypatch)
+    ok, _ = keybind.apply_binding("Meta+Shift+M", de="hyprland", cmd="/bin/tays toggle")
+    assert ok
+    text = cfg.read_text()
+    assert 'hl.bind("SUPER + SHIFT + M", hl.dsp.exec_cmd("/bin/tays toggle"))' in text
+    assert "-- user config" in text
+    assert calls == [["hyprctl", "reload"]]
+
+
+def test_apply_hyprland_falls_back_to_hyprlang(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    cfg = tmp_path / ".config" / "hypr" / "hyprland.conf"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text("exec-once = waybar\n")
+    _fake_run(monkeypatch)
+    ok, _ = keybind.apply_binding("Ctrl+M", de="hyprland", cmd="/bin/tays toggle")
+    assert ok
+    text = cfg.read_text()
+    assert "bind = CTRL, M, exec, /bin/tays toggle" in text
+    assert "exec-once = waybar" in text
+
+
+def test_apply_rejects_de_without_a_writable_store():
+    ok, msg = keybind.apply_binding("Ctrl+M", de="kde", cmd="/bin/tays toggle")
+    assert not ok and "steps" in msg
+
+
+def test_steps_for_personalises_the_combo():
+    text = keybind.steps_for(de="kde", combo="Ctrl+M", cmd="/bin/tays toggle")
+    assert "**Ctrl+M**" in text and "/bin/tays toggle" in text
+    plain = keybind.steps_for(de="gnome", cmd="/bin/tays toggle")
+    assert "your key/combo" in plain  # no combo recorded: guidance text
 
 
 # ---- platform gate ---------------------------------------------------------------

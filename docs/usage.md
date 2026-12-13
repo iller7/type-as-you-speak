@@ -27,7 +27,9 @@ tays tray      # system tray icon — the default always-present surface, every 
 
 ## Bind the key
 
-Easiest: `tays keybind` prints the exact steps for your desktop (auto-detects KDE/GNOME/Sway/…; `--de <name>` to pick one).
+Easiest: the settings window's **Desktop → Dictation key** row — click it, press the combo (at least one modifier), hit **Save**. On XFCE, Sway and Hyprland the app applies the binding right away (the Sway/Hyprland writes are marker-guarded in your config file, so saving twice never duplicates); on KDE and GNOME it shows the desktop's own steps, personalised with your combo. The combo itself is remembered in `monitor.conf`, not the engine's config.
+
+No settings window handy? `tays keybind` prints the exact steps for any desktop (auto-detects KDE/GNOME/Sway/…; `--de <name>` to pick one).
 
 - **OpenLogi:** the `KeyDictation` action → _Run shell command_ → `tays toggle`.
 - **KDE:** _System Settings → Keyboard → Custom Shortcuts_ → new shortcut, action _Run command/URL_ → `tays toggle`.

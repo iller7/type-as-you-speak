@@ -24,14 +24,15 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, Qt
+from PySide6.QtCore import QEvent, QSettings, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QKeySequence, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox,
     QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
-    QHeaderView, QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton,
-    QPlainTextEdit, QRadioButton, QSpinBox, QSlider, QTableWidgetItem,
-    QTableWidget, QTabWidget, QToolButton, QTextBrowser, QVBoxLayout, QWidget,
+    QHeaderView, QKeySequenceEdit, QLabel, QLineEdit, QMainWindow, QMessageBox,
+    QPushButton, QPlainTextEdit, QRadioButton, QSpinBox, QSlider,
+    QTableWidgetItem, QTableWidget, QTabWidget, QToolButton, QTextBrowser,
+    QVBoxLayout, QWidget,
 )
 
 import tomlkit
@@ -351,6 +352,11 @@ class SettingsWindow(QMainWindow):
         self._download: ModelDownload | None = None
         self._repair_model: str | None = None
         self._dl_name = ""
+        # issue #241: the dictation key recorder is desktop chrome, persisted
+        # in monitor.conf (never the engine's config.toml). _dictation_saved
+        # tracks the persisted value so a save only acts when the combo
+        # actually changed - no re-apply, no dialog on an unchanged save.
+        self._dictation_saved = ""
 
         # Every page starts parented to this window: the standalone host tabs
         # them (addTab reparents), the embedded host lifts them into its own
@@ -966,6 +972,13 @@ class SettingsWindow(QMainWindow):
         self._register(w, gui_data.TIPS["tray_visible"])
         self._fields["tray_visible"] = w
         f.addRow(w)
+        # issue #241: the Dictation key recorder. Not a config field - the
+        # combo is desktop chrome, persisted in monitor.conf and acted on
+        # by save() through _apply_dictation_key().
+        self._dictation_edit = QKeySequenceEdit()
+        self._dictation_edit.setClearButtonEnabled(True)
+        self._register(self._dictation_edit, gui_data.TIPS["dictation_key"])
+        f.addRow(self.tr("Dictation key:"), self._dictation_edit)
         return g
 
     def _decode_group(self) -> QGroupBox:
@@ -1156,6 +1169,7 @@ class SettingsWindow(QMainWindow):
         self._set_device(str(cfg.get("device", "auto")))
         self._load_areas()
         self._refresh_model_label()
+        self._load_dictation_key()
         self._say(self.tr("Settings reloaded from config."))
 
     # ---- save / revert / open ---------------------------------------------------
@@ -1231,6 +1245,7 @@ class SettingsWindow(QMainWindow):
         self._say(
             self.tr("Saved to {p} - applies to the next session.").format(p=str(path)))
         self._apply_tray_visible()
+        self._apply_dictation_key()
 
     def _launch_tray(self) -> None:
         """Start the tray icon in the background. A no-op if one is already
@@ -1265,6 +1280,90 @@ class SettingsWindow(QMainWindow):
         self._say(
             self.tr("Tray icon: {s} (applied now)").format(
                 s="on" if visible else "off"), 4000)
+
+    # ---- dictation key (issue #241) -------------------------------------------
+    def _monitor_settings(self) -> QSettings:
+        """Per-user UI state in monitor.conf next to config.toml - the engine's
+        config stays free of desktop-binding chrome, the same reasoning as the
+        Monitor's help-panel state. An explicit path (not the org/app form) so
+        the file resolves from the *current* XDG_CONFIG_HOME on every access."""
+        path = user_config_path().parent / "monitor.conf"
+        return QSettings(str(path), QSettings.Format.IniFormat)
+
+    def _load_dictation_key(self) -> None:
+        """Show the persisted combo in the recorder. Revert is reload, so this
+        is also what Revert restores."""
+        combo = self._monitor_settings().value("dictation/key", "", str)
+        self._dictation_saved = combo
+        self._dictation_edit.setKeySequence(
+            QKeySequence(combo) if combo else QKeySequence())
+
+    @staticmethod
+    def _combo_has_modifier(seq) -> bool:
+        """True when the recorded sequence carries Ctrl/Shift/Alt/Super. The
+        recorder accepts bare keys; a bare key as a global binding would fire
+        while typing, so save() refuses it (issue #241)."""
+        return any(item.keyboardModifiers() != Qt.KeyboardModifier.NoModifier
+                   for item in seq)
+
+    @staticmethod
+    def _plain(text: str) -> str:
+        """The steps carry markdown-ish emphasis for the terminal; a dialog
+        would show the markers literally, so drop them instead of shipping
+        HTML."""
+        return text.replace("**", "").replace("`", "")
+
+    def _apply_dictation_key(self) -> None:
+        """Persist the recorded combo and act on it when it changed. The
+        binding itself is desktop chrome, not an engine setting (same family
+        as the tray icon): XFCE/Sway/Hyprland get it applied right away;
+        KDE/GNOME/generic get the guidance steps personalised with the
+        combo. The desktop keeps its previous binding until the user removes
+        it there - clearing the record never reaches into the desktop's own
+        shortcut settings."""
+        from . import keybind
+
+        seq = self._dictation_edit.keySequence()
+        combo = seq.toString() if seq.count() else ""
+        if combo and not self._combo_has_modifier(seq):
+            self._say(self.tr("Dictation key: pick a combo with at least one "
+                              "modifier (Ctrl, Shift, Alt or Super) - a bare "
+                              "key would fire while typing."), 8000)
+            return
+        if combo == self._dictation_saved:
+            return
+        s = self._monitor_settings()
+        s.setValue("dictation/key", combo)
+        s.sync()          # on disk before a window-close can race app-quit
+        self._dictation_saved = combo
+        if not combo:
+            self._say(self.tr("Dictation key cleared - the desktop keeps its "
+                              "existing binding until you remove it there."),
+                      8000)
+            return
+        de = keybind._detect_de()
+        cmd = keybind._toggle_command()
+        if de in keybind.APPLY_DES:
+            ok, msg = keybind.apply_binding(combo, de=de, cmd=cmd)
+            if ok:
+                self._say(msg, 8000)
+            else:
+                QMessageBox.warning(
+                    self.window(), self.tr("Dictation key"),
+                    msg + "\n\n"
+                    + self._plain(keybind.steps_for(de=de, combo=combo, cmd=cmd)))
+            return
+        box = QMessageBox(QMessageBox.Icon.Information,
+                          self.tr("Dictation key"),
+                          self._plain(keybind.steps_for(de=de, combo=combo,
+                                                        cmd=cmd)),
+                          QMessageBox.StandardButton.Ok, self.window())
+        copy_btn = box.addButton(self.tr("Copy command"),
+                                 QMessageBox.ButtonRole.ActionRole)
+        box.exec()
+        if box.clickedButton() is copy_btn:
+            QApplication.clipboard().setText(cmd)
+            self._say(self.tr("Dictation command copied."), 4000)
 
     def _open_config_file(self) -> None:
         self._open_file(str(user_config_path()))

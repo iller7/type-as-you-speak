@@ -68,6 +68,7 @@ def test_every_field_carries_a_help_tip(standalone):
         QCheckBox,
         QComboBox,
         QDoubleSpinBox,
+        QKeySequenceEdit,
         QLineEdit,
         QPlainTextEdit,
         QRadioButton,
@@ -83,6 +84,7 @@ def test_every_field_carries_a_help_tip(standalone):
         QSpinBox,
         QDoubleSpinBox,
         QLineEdit,
+        QKeySequenceEdit,  # the Dictation key recorder (issue #241)
         QPlainTextEdit,
         QSlider,
     )
@@ -243,6 +245,101 @@ def test_hovering_a_form_label_streams_the_field_help(embedded):
         label = next(lbl for lbl in embedded.findChildren(QLabel) if lbl.text() == text)
         QApplication.sendEvent(label, QEvent(QEvent.Type.Enter))
         assert tips[-1] == (heading, gui_data.TIPS[key]), text
+
+
+# ---- dictation key recorder (issue #241) -----------------------------------------
+
+
+def test_dictation_key_persists_and_applies(standalone, monkeypatch):
+    """The recorder is desktop chrome: the combo persists to monitor.conf
+    (never config.toml), a changed combo applies on save - XFCE here, via a
+    captured apply_binding - and an unchanged save does nothing. Reload (and
+    with it Revert) restores the recorded combo."""
+    from PySide6.QtGui import QKeySequence
+
+    from type_as_you_speak import gui_settings, keybind
+
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "xfce")
+    monkeypatch.setattr(gui_settings.SettingsWindow, "_launch_tray", lambda self: None)
+    applied = []
+    monkeypatch.setattr(
+        keybind,
+        "apply_binding",
+        lambda combo, de=None, cmd=None: (
+            applied.append((combo, de)),
+            (True, f"bound {combo}"),
+        )[1],
+    )
+
+    standalone._dictation_edit.setKeySequence(QKeySequence("Ctrl+M"))
+    standalone.save()
+
+    assert applied == [("Ctrl+M", "xfce")]
+    assert "bound Ctrl+M" in standalone.statusBar().currentMessage()
+    conf = gui_settings.user_config_path().parent / "monitor.conf"
+    assert conf.is_file()
+    assert "Ctrl+M" in conf.read_text(encoding="utf-8")
+    # an unchanged combo does not re-apply
+    standalone.save()
+    assert applied == [("Ctrl+M", "xfce")]
+    # reload restores the recorded combo into the recorder
+    standalone._dictation_edit.setKeySequence(QKeySequence())
+    standalone.reload()
+    assert standalone._dictation_edit.keySequence().toString() == "Ctrl+M"
+
+
+def test_dictation_key_refuses_a_bare_key(standalone, monkeypatch):
+    """A one-key global binding would fire while typing: the recorder refuses
+    a combo without a modifier, persists nothing, and never reaches apply."""
+    from PySide6.QtGui import QKeySequence
+
+    from type_as_you_speak import gui_settings, keybind
+
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "xfce")
+    monkeypatch.setattr(gui_settings.SettingsWindow, "_launch_tray", lambda self: None)
+
+    def _no_apply(*args, **kwargs):
+        raise AssertionError("a bare key must never reach apply_binding")
+
+    monkeypatch.setattr(keybind, "apply_binding", _no_apply)
+    standalone._dictation_edit.setKeySequence(QKeySequence("M"))
+    standalone.save()
+
+    assert "modifier" in standalone.statusBar().currentMessage()
+    conf = gui_settings.user_config_path().parent / "monitor.conf"
+    assert not conf.is_file()
+
+
+def test_dictation_key_guidance_dialog_for_kde(standalone, monkeypatch):
+    """KDE has no app-writable shortcut store: save shows the desktop's own
+    steps personalised with the recorded combo (never a real modal box)."""
+    from PySide6.QtGui import QKeySequence
+    from PySide6.QtWidgets import QMessageBox
+
+    from type_as_you_speak import gui_settings
+
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
+    monkeypatch.setattr(gui_settings.SettingsWindow, "_launch_tray", lambda self: None)
+
+    class RecordingBox(QMessageBox):
+        shown = []
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            RecordingBox.shown.append(self)
+
+        def exec(self):  # never block: the test reads the box afterwards
+            return QMessageBox.StandardButton.Ok
+
+    monkeypatch.setattr(gui_settings, "QMessageBox", RecordingBox)
+    standalone._dictation_edit.setKeySequence(QKeySequence("Ctrl+M"))
+    standalone.save()
+
+    assert len(RecordingBox.shown) == 1
+    text = RecordingBox.shown[0].text()
+    assert "Ctrl+M" in text  # the recorded combo, personalised
+    assert "toggle" in text  # the resolved command
+    assert "**" not in text  # terminal emphasis stripped for the dialog
 
 
 def test_group_titles_keep_a_literal_ampersand(standalone):
