@@ -1,6 +1,11 @@
 # SPDX-FileCopyrightText: 2026 Faizal Sahebdin
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Optional settings GUI — ``tays gui``.
+"""Optional settings GUI — the settings pages hosted by the Monitor window.
+
+``tays gui`` is an alias that opens the Monitor window on the Settings tab
+(one window, one settings surface — issue #232). The standalone window is no
+longer a command surface: ``gui_settings.main()`` remains only as the
+programmatic construction path the composition tests pin.
 
 A single window to pick the model and every other option instead of editing config.toml by hand:
 
@@ -19,7 +24,9 @@ This module is now a thin facade over the focused submodules:
 
   gui_data     — spin-box ranges, model ranks, language entries, field tips
   gui_system   — icon, Hugging Face cache, model availability, GPU detection
-  gui_settings — the SettingsWindow itself + main()
+  gui_settings — the SettingsWindow itself (embedded in the Monitor window)
+                 + main() — programmatic standalone construction, no CLI
+                 surface since ``tays gui`` became the alias
 
 All of those names are re-exported here so ``import type_as_you_speak.gui``
 and ``gui.<name>`` keep working (tests, tooling, back-compat).

@@ -20,9 +20,9 @@ One navigation level — no tabs within tabs (issue #222): the three settings
 pages, the shared bar and the action row are the SAME
 ``gui_settings.SettingsWindow`` (one embedded instance: its pages become the
 top-level tabs, its Save row sits below the strip, its ``_tays``/``_status_line``
-drive the bar), and the About tab is the same ``AboutView`` the standalone
-``tays gui`` window uses — so there is one implementation of the status line,
-the Start/Stop, the settings pages and the About content, not a copy per tab.
+drive the bar), and the About tab is the same ``AboutView`` the settings window
+builds — so there is one implementation of the status line, the Start/Stop,
+the settings pages and the About content, not a copy per tab.
 
 Passive — it is NOT the typing target. The engine types into whatever window is
 focused; this window only MIRRORS the session by reading the files the engine
