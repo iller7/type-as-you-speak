@@ -1,7 +1,8 @@
 """The consolidated package build summary: one table with a row per OS
 (build ID, Dockerfile, status, cache utilisation, duration), a fallback row
-for an OS that failed before it could report, and the job summary append
-contract (vs plain stdout outside CI)."""
+for an OS that failed before it could report, the PR-scope marker for DEB
+profiles pull requests do not build, and the job summary append contract
+(vs plain stdout outside CI)."""
 
 import importlib.util
 import json
@@ -83,6 +84,30 @@ def test_render_lists_every_os_including_a_failed_one():
     assert "| Arch Linux | package | ABC123" in md
 
 
+def test_render_pr_scope_marks_the_profiles_pull_requests_skip():
+    mod = summary()
+    dockerfile = "`packaging/containers/debian.Dockerfile`"
+    md = mod.render(
+        [("deb", "success"), ("rpm", "success"), ("arch", "success")],
+        {("Ubuntu 26.04", "package"): _report("Ubuntu 26.04")},
+        pr_scope=True,
+    )
+    # The profile PRs build keeps its report row.
+    assert "| Ubuntu 26.04 | package | ABC123" in md
+    # The others are marked out of scope, not dressed up as family results.
+    for os_name in ("Ubuntu 24.04", "Debian 12", "Debian 13"):
+        assert (
+            f"| {os_name} | — | — | {dockerfile} | ⏭ skipped (PR scope) | — | — |" in md
+        )
+    # A PR-scope run where the built profile never reported still shows the
+    # family result — it was due to build and did not deliver one.
+    failed = mod.render([("deb", "failure")], {}, pr_scope=True)
+    assert f"| Ubuntu 26.04 | — | — | {dockerfile} | ❌ failure | — | — |" in failed
+    # Without the flag, the same missing reports keep the family-result rows.
+    plain = mod.render([("deb", "failure")], {})
+    assert f"| Ubuntu 24.04 | — | — | {dockerfile} | ❌ failure | — | — |" in plain
+
+
 def test_render_shows_both_entries_for_an_os_when_it_reported_them():
     mod = summary()
     md = mod.render(
@@ -143,6 +168,14 @@ def test_main_appends_the_consolidated_table_in_ci(monkeypatch, tmp_path):
     assert "## Package builds" in text
     assert "| OS | Entry | ID | Dockerfile | Status | Cached | Duration |" in text
     assert "| Ubuntu 24.04 | package | ABC123" in text
+
+
+def test_main_marks_pr_scope_rows_with_the_flag(monkeypatch, tmp_path, capsys):
+    mod = summary()
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    rc = mod.main(["--family", "deb=success", "--dir", str(tmp_path), "--pr-scope"])
+    assert rc == 0
+    assert "⏭ skipped (PR scope)" in capsys.readouterr().out
 
 
 def test_main_prints_outside_ci_and_tolerates_no_reports(monkeypatch, tmp_path, capsys):

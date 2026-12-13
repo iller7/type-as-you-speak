@@ -11,6 +11,11 @@ that was due to build:
     python3 scripts/package-summary.py \\
         --family "deb=success" --family "rpm=failure" --family "arch=success"
 
+With ``--pr-scope`` the DEB profiles a pull request does not build are
+marked "skipped (PR scope)" instead of showing the family result — PRs
+qualify the newest DEB profile only (see ``PR_SCOPE_BUILT`` below and the
+deb job's step conditions in ``packages.yml``).
+
 With ``$GITHUB_STEP_SUMMARY`` set the table is appended to the job summary,
 otherwise it is printed to stdout.
 """
@@ -30,6 +35,12 @@ FAMILY_OS = {
     "rpm": (("Fedora 45", "fedora45", "packaging/containers/fedora.Dockerfile"),),
     "arch": (("Arch Linux", "arch", "packaging/containers/arch.Dockerfile"),),
 }
+
+# The DEB profiles pull requests build. packages.yml gates the deb job's
+# work steps on exactly this set for pull_request events (pinned by
+# tests/ci/test_toolchain_cache.py); the summary marks the other DEB
+# profiles as skipped under --pr-scope.
+PR_SCOPE_BUILT = {"ubuntu26.04"}
 
 
 def collect_reports(directory: Path) -> dict[tuple[str, str], dict]:
@@ -59,7 +70,9 @@ def _row(os_name: str, report: dict) -> str:
 
 
 def render(
-    families: list[tuple[str, str]], reports: dict[tuple[str, str], dict]
+    families: list[tuple[str, str]],
+    reports: dict[tuple[str, str], dict],
+    pr_scope: bool = False,
 ) -> str:
     lines = ["## Package builds", "", "| Family | Result |", "| --- | --- |"]
     for family, result in families:
@@ -78,6 +91,14 @@ def render(
                 if os_ == os_name
             ]
             if not os_reports:
+                if pr_scope and family == "deb" and distro not in PR_SCOPE_BUILT:
+                    # Not due to build on a pull request — don't dress this
+                    # up as a family-result row.
+                    lines.append(
+                        f"| {os_name} | — | — | `{dockerfile}` "
+                        f"| ⏭ skipped (PR scope) | — | — |"
+                    )
+                    continue
                 result = results.get(family, "skipped")
                 lines.append(
                     f"| {os_name} | — | — | `{dockerfile}` "
@@ -101,13 +122,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--dir", default=".", help="directory holding build-report-* artifacts"
     )
+    parser.add_argument(
+        "--pr-scope",
+        action="store_true",
+        help="mark DEB profiles pull requests do not build as skipped",
+    )
     args = parser.parse_args(argv)
 
     families = []
     for raw in args.family:
         name, _, result = raw.partition("=")
         families.append((name, result))
-    markdown = render(families, collect_reports(Path(args.dir)))
+    markdown = render(families, collect_reports(Path(args.dir)), pr_scope=args.pr_scope)
 
     target = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
     if target:

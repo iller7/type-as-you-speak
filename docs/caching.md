@@ -24,7 +24,7 @@ The Python release-assembly job disables the uv cache. Native uv environments, m
 
 ## Native toolchain boundary
 
-The five DEB/RPM profiles share trusted master toolchains under `tays-toolchain-v1-<distro>`. The `toolchain` target contains system packages and build tools, including a small `/tools` environment for uv. Application environments, source, tests, audits, model files, installed qualification systems and package outputs remain beyond that target. Docker exports only the toolchain with `mode=min` and a three-minute timeout; build-record artifact uploads remain disabled.
+The five DEB/RPM profiles share trusted master toolchains under `tays-toolchain-v1-<distro>`. The `toolchain` target contains system packages and build tools, including a small `/tools` environment for uv. Application environments, source, tests, audits, model files, installed qualification systems and package outputs remain beyond that target. Docker exports only the toolchain with `mode=max` and a ten-minute timeout — the full chain, so restores never miss an unchanged middle layer; build-record artifact uploads remain disabled.
 
 {% include diagrams/toolchain-cache.html %}
 

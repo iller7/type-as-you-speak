@@ -1,8 +1,10 @@
 """Exercise cache trust and refresh policy from the workflows used by CI."""
 
 from fnmatch import fnmatchcase
+import importlib.util
 from pathlib import Path
 import re
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -22,7 +24,14 @@ def workflow(name):
     return yaml.load(path.read_text(), Loader=yaml.BaseLoader)
 
 
-def enabled(expression, *, event="pull_request", ref="refs/pull/171/merge", **inputs):
+def enabled(
+    expression,
+    *,
+    event="pull_request",
+    ref="refs/pull/171/merge",
+    matrix=None,
+    **inputs,
+):
     """Evaluate the boolean/comparison subset used by our workflow guards."""
     if expression is None:
         return True
@@ -37,6 +46,7 @@ def enabled(expression, *, event="pull_request", ref="refs/pull/171/merge", **in
             "inputs": SimpleNamespace(
                 **{"toolchain_only": False, "refresh_toolchain": False, **inputs}
             ),
+            "matrix": SimpleNamespace(**(matrix or {})),
             "true": True,
             "false": False,
             "always": lambda: True,
@@ -69,13 +79,91 @@ def test_only_trusted_master_events_can_export_cache(job, event, ref, can_write)
     )
 
 
+def test_pull_requests_build_only_the_newest_deb_profile():
+    job = workflow("packages.yml")["jobs"]["deb"]
+    entries = job["strategy"]["matrix"]["include"]
+    assert {entry["distro"] for entry in entries} == {
+        "ubuntu24.04",
+        "ubuntu26.04",
+        "debian12",
+        "debian13",
+    }
+    # The job-level condition cannot see the matrix context, so the subset is
+    # enforced on the steps that do the work.
+    build = next(
+        s
+        for s in job["steps"]
+        if s.get("name") == "Build, audit and install native package"
+    )
+    predecessor = next(
+        s
+        for s in job["steps"]
+        if s.get("name") == "Prepare a verified predecessor for upgrade checks"
+    )
+    upload = next(s for s in job["steps"] if s.get("name") == "Upload the build report")
+    for entry in entries:
+        matrix = {"distro": entry["distro"]}
+        newest = entry["distro"] == "ubuntu26.04"
+        # PRs: only the newest profile builds.
+        assert enabled(build["if"], matrix=matrix) is newest
+        assert enabled(predecessor["if"], matrix=matrix) is newest
+        assert enabled(upload["if"], matrix=matrix) is newest
+        # Trusted events: every profile builds.
+        for event, ref in (
+            ("push", "refs/heads/master"),
+            ("schedule", "refs/heads/master"),
+            ("push", "refs/tags/v0.9.0"),
+        ):
+            assert enabled(build["if"], event=event, ref=ref, matrix=matrix)
+            assert enabled(predecessor["if"], event=event, ref=ref, matrix=matrix)
+        # Toolchain-only refreshes never build packages, on any event.
+        assert not enabled(build["if"], toolchain_only=True, matrix=matrix)
+        assert not enabled(predecessor["if"], toolchain_only=True, matrix=matrix)
+
+
+def test_the_summary_pr_scope_matches_the_deb_subset():
+    # scripts/package-summary.py marks the DEB profiles pull requests skip;
+    # its built set must be exactly the distros the deb job's step conditions
+    # allow on pull_request events.
+    job = workflow("packages.yml")["jobs"]["deb"]
+    entries = job["strategy"]["matrix"]["include"]
+    build = next(
+        s
+        for s in job["steps"]
+        if s.get("name") == "Build, audit and install native package"
+    )
+    pr_built = {
+        entry["distro"]
+        for entry in entries
+        if enabled(build["if"], matrix={"distro": entry["distro"]})
+    }
+    spec = importlib.util.spec_from_file_location(
+        "package_summary_drift", ROOT / "scripts/package-summary.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    assert pr_built == module.PR_SCOPE_BUILT
+
+
+def test_toolchain_exports_the_full_cache_chain():
+    # mode=min can leave unchanged middle layers (the uv install) out of the
+    # exported chain, so PR restores miss them and rebuild; max exports all.
+    for job_name in ("deb", "rpm"):
+        steps = workflow("packages.yml")["jobs"][job_name]["steps"]
+        exporter = next(s for s in steps if "--cache-to" in s.get("run", ""))
+        assert "mode=max" in exporter["run"]
+
+
 @pytest.mark.parametrize("job", ["deb", "rpm"])
 def test_normal_package_build_restores_cache_without_exporting_results(job):
     steps = workflow("packages.yml")["jobs"][job]["steps"]
     builds = [s for s in steps if "type=local," in s.get("run", "")]
     assert builds
     for step in builds:
-        assert enabled(step.get("if"))
+        # The deb build step carries the PR subset condition, which reads the
+        # matrix context; ubuntu26.04 is the profile PRs build.
+        assert enabled(step.get("if"), matrix={"distro": "ubuntu26.04"})
         assert "--cache-from" in step["run"] and "type=gha," in step["run"]
         assert "--cache-to" not in step["run"]
         assert "--no-cache" not in step["run"]
