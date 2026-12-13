@@ -14,7 +14,7 @@ A single window to pick the model and every other option instead of editing conf
   * Corrections tab — hotwords (inline + file, with the file's contents shown in an editable area below), hallucination tails (inline + file, same treatment);
   * Advanced tab — Typing & pacing, Decode stability.
 
-Every field carries a hover tooltip AND a context-help line in the window's status bar (shown as you hover — robust across desktops). Language is a dropdown of flags + native names; picking a non-English language warns about English-only (.en) models and switches to their multilingual twin when that is already downloaded.
+Every field carries a hover tooltip, and hovering (or tabbing to it) shows the same explanation in the window's Help panel. Language is a dropdown of flags + native names; picking a non-English language warns about English-only (.en) models and switches to their multilingual twin when that is already downloaded.
 
 User-facing strings go through QObject.tr() so the window is translatable once .ts/.qm files are added.
 

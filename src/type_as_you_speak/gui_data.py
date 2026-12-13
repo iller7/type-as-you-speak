@@ -191,7 +191,7 @@ def _lang_code(text: str) -> str:
 
 # Hover explanations for every field. Plain English first; the technical
 # detail (if any) comes after the first sentence. Also shown in the window's
-# status bar as you hover (context-sensitive help).
+# Help panel as you hover or Tab to the field (context-sensitive help).
 TIPS = {
     "model_name": ("How big (and accurate) the speech-recognition model is. "
                    "Slide right for better accuracy — bigger models are slower "
@@ -209,6 +209,11 @@ TIPS = {
                  "more accurate and a bit faster. If it's not English, avoid the "
                  ".en models — they understand English only (the list will mark "
                  "them, and can switch to the matching all-language model)."),
+    "strict_offline": ("Block direct Internet access during dictation and "
+                       "require models you already downloaded. Model downloads "
+                       "remain available here and during setup. No cloud "
+                       "dictation service currently exists. Save, then "
+                       "stop/restart dictation to apply."),
     "cpu_threads": ("How many CPU cores the model may use while thinking. More "
                     "cores = faster, but a bigger short CPU spike. Leave it at "
                     "the default unless transcription feels slow."),

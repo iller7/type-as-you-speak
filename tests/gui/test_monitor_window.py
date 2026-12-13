@@ -467,15 +467,71 @@ def test_settings_status_messages_land_in_the_monitor_status_bar(make_monitor):
     assert "reloaded" in mon.statusBar().currentMessage().lower()
 
 
-def test_hover_tips_land_in_the_monitor_status_bar(make_monitor):
+# ---- Help panel (issue #230 — replaces the cropped status-bar line of #223) ---
+
+
+def test_help_button_toggles_the_docked_panel(make_monitor):
+    mon = make_monitor()
+    mon.show()
+    # a dock shows itself with the window unless explicitly hidden — the
+    # restored state (shut by default) must have closed it explicitly
+    assert not mon._help_open and not mon._help_dock.isVisible()
+    mon._help_btn.click()
+    assert mon._help_open and mon._help_dock.isVisible()
+    assert mon._help_btn.isChecked()
+    mon._help_btn.click()
+    assert not mon._help_open and not mon._help_dock.isVisible()
+
+
+def test_hover_and_focus_stream_help_to_the_panel(make_monitor):
+    """Mouse (Enter) and keyboard (FocusIn) both update the panel — the
+    accessibility requirement of #223 — and hover no longer writes to the
+    status bar: the panel replaces that line."""
     from PySide6.QtCore import QEvent
     from PySide6.QtWidgets import QApplication
 
     mon = make_monitor()
     field = mon._settings._fields["cpu_threads"]
     QApplication.sendEvent(field, QEvent(QEvent.Type.Enter))
-    assert field.toolTip(), "the field must carry a tip to show"
-    assert mon.statusBar().currentMessage() == field.toolTip()
+    assert mon._help._heading.text() == "CPU threads"
+    assert mon._help._body.toPlainText() == field.toolTip()
+
+    other = mon._settings._fields["type_ms"]
+    QApplication.sendEvent(other, QEvent(QEvent.Type.FocusIn))
+    assert mon._help._body.toPlainText() == other.toolTip()
+    assert mon.statusBar().currentMessage() == ""
+
+
+def test_closing_the_dock_syncs_the_help_button(make_monitor):
+    mon = make_monitor()
+    mon._help_btn.click()
+    mon._help_dock.hide()  # the dock's own close (X)
+    assert not mon._help_open and not mon._help_btn.isChecked()
+
+
+def test_window_hide_show_does_not_read_as_closing_the_panel(make_monitor):
+    """Qt propagates visibilityChanged to docked children when the window
+    hides/shows — that must not be mistaken for the user shutting the
+    panel (which would also persist a wrong state)."""
+    mon = make_monitor()
+    mon._help_btn.click()
+    mon.hide()
+    mon.show()
+    assert mon._help_open and mon._help_btn.isChecked()
+
+
+def test_help_state_persists_across_windows(make_monitor):
+    first = make_monitor()
+    first._help_btn.click()  # open
+    first._help_dock.resize(430, 300)
+    first.close()  # closeEvent persists state + width
+
+    second = make_monitor()
+    assert second._help_open and second._help_btn.isChecked()  # restored open
+    second.show()
+    # the first layout pass resets dock widths to their minimum, so the
+    # saved width is applied once the window is on screen
+    assert second._help_dock.width() == 430
 
 
 # ---- entry point -------------------------------------------------------------

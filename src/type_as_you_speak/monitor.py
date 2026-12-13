@@ -38,16 +38,17 @@ import json
 import os
 import time
 
-from PySide6.QtCore import QUrl, Qt, QTimer
+from PySide6.QtCore import QSettings, QUrl, Qt, QTimer
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import (
-    QApplication, QHBoxLayout, QMainWindow, QPushButton, QPlainTextEdit,
-    QTabWidget, QVBoxLayout, QWidget,
+    QApplication, QDockWidget, QHBoxLayout, QMainWindow, QPushButton,
+    QPlainTextEdit, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from . import __version__
 from . import cli
 from . import gui_settings
+from .config import user_config_path
 
 # The live scope is one shared QML file (``waveform.qml``, next to this module)
 # that BOTH the monitor window and the panel applet load — one implementation,
@@ -127,8 +128,9 @@ class MonitorWindow(QMainWindow):
         root.addWidget(self._status)
         self._status.sessionFeedback.connect(self.statusBar().showMessage)
         # The embedded settings window is never visible: its status-line
-        # messages (saved/reloaded, hover tips, download results) travel via
-        # `feedback` to this window's status bar instead.
+        # messages (saved/reloaded, download results) travel via `feedback`
+        # to this window's status bar instead. Hover help goes elsewhere:
+        # the Help panel below, fed by `help_tip`.
         self._settings.feedback.connect(self.statusBar().showMessage)
 
         self.tabs = QTabWidget()
@@ -148,6 +150,30 @@ class MonitorWindow(QMainWindow):
         self.tabs.currentChanged.connect(self._tab_changed)
         self._tab_changed(self.tabs.currentIndex())
         self.tabs.setCurrentIndex(initial_tab)
+
+        # ---- Help panel (issue #230, replacing the cropped status-bar line
+        # of #223): docked on the right, toggled by the Help button in the
+        # tab strip's corner. The settings page streams its context help
+        # here (hover OR keyboard focus); the panel keeps updating while
+        # shut, so opening it always shows the field under the cursor.
+        # Open/shut state and width persist per user in QSettings — the
+        # engine's config.toml stays free of window chrome.
+        self._help_btn = QPushButton(self.tr("Help"))
+        self._help_btn.setCheckable(True)
+        self.tabs.setCornerWidget(self._help_btn, Qt.Corner.TopRightCorner)
+        self._help = gui_settings.HelpPanel(self)
+        self._help_dock = QDockWidget(self.tr("Help"), self)
+        self._help_dock.setWidget(self._help)
+        self._help_dock.setAllowedAreas(Qt.RightDockWidgetArea)
+        self._help_dock.setFeatures(QDockWidget.DockWidgetClosable
+                                    | QDockWidget.DockWidgetMovable)
+        self.addDockWidget(Qt.RightDockWidgetArea, self._help_dock)
+        self._help_open = False          # the panel's intent, single source
+        self._help_pending_width = 0     # saved width, applied on first show
+        self._help_btn.clicked.connect(self._help_toggled)
+        self._help_dock.visibilityChanged.connect(self._help_visibility)
+        self._settings.help_tip.connect(self._help.show_tip)
+        self._restore_help_state()
 
         self.resize(620, 480)
 
@@ -259,6 +285,72 @@ class MonitorWindow(QMainWindow):
         About needs no actions)."""
         self._settings_actions.setVisible(index in self._SETTINGS_TABS)
 
+    # ---- Help panel state (issue #230) -----------------------------------------
+    def _help_settings(self) -> QSettings:
+        """Per-user UI state in ~/.config/type-as-you-speak/monitor.conf —
+        deliberately not the engine's config.toml. An explicit path (not
+        ``QSettings(org, app)``) so the file is resolved from the *current*
+        XDG_CONFIG_HOME on every access: the org/app form caches its storage
+        process-wide and would ignore a changed environment."""
+        path = user_config_path().parent / "monitor.conf"
+        return QSettings(str(path), QSettings.Format.IniFormat)
+
+    def _help_toggled(self, on: bool) -> None:
+        self._set_help_open(on, save=True)
+
+    def _set_help_open(self, on: bool, save: bool = False) -> None:
+        """One place decides the panel's state: the flag is the intent, the
+        widget follows. Idempotent, so the visibilityChanged echo below
+        (setVisible re-fires it) settles without recursing."""
+        if self._help_open == on:
+            if self._help_btn.isChecked() != on:
+                self._help_btn.setChecked(on)
+            return
+        self._help_open = on
+        self._help_dock.setVisible(on)
+        if self._help_btn.isChecked() != on:
+            self._help_btn.setChecked(on)
+        if save:
+            self._save_help_state()
+
+    def _help_visibility(self, visible: bool) -> None:
+        """The dock's own close (X) must keep the corner button in step —
+        but the window's hide/show/close fires this too (Qt propagates it to
+        docked children), and that is not a panel action: only an explicit
+        hide of the dock itself (isHidden) is the user shutting the panel."""
+        if visible:
+            self._help_btn.setChecked(self._help_open)
+        elif self._help_dock.isHidden():
+            self._set_help_open(False, save=True)
+
+    def _save_help_state(self) -> None:
+        s = self._help_settings()
+        s.setValue("help/visible", self._help_open)
+        if self._help_open:
+            s.setValue("help/width", self._help_dock.width())
+        s.sync()          # on disk before a window-close can race app-quit
+
+    def _restore_help_state(self) -> None:
+        s = self._help_settings()
+        width = s.value("help/width", 0, int)
+        if width >= gui_settings.HelpPanel.MIN_WIDTH:
+            self._help_pending_width = width
+        self._help_open = s.value("help/visible", False, bool)
+        # a dock shows itself with the window unless explicitly hidden —
+        # the saved state decides, in both directions
+        self._help_dock.setVisible(self._help_open)
+        self._help_btn.setChecked(self._help_open)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        # The window's first layout pass resets dock widths to their
+        # minimum, so the saved width is applied once the window is on
+        # screen — and only then, never again (the user's live width wins).
+        if self._help_pending_width:
+            self._help_dock.resize(self._help_pending_width,
+                                   self._help_dock.height())
+            self._help_pending_width = 0
+
     def _poll_request(self) -> None:
         """A second launch (e.g. the applet) writes the tab it wants; apply it
         and bring this window forward, then consume it."""
@@ -299,6 +391,7 @@ class MonitorWindow(QMainWindow):
         self.show()
 
     def closeEvent(self, event) -> None:
+        self._save_help_state()          # persist the panel's last width
         for t in (self._t_wave, self._t_text, self._t_req):
             t.stop()
         self._status.stop()                      # shared bar's status timer
