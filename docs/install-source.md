@@ -33,7 +33,7 @@ cd type-as-you-speak
 ./install.sh
 ```
 
-Install [uv 0.13.9](https://docs.astral.sh/uv/getting-started/installation/) first (for example, `pipx install uv==0.13.9`). The installer uses your existing Python 3.11–3.14 and never replaces system Python or downloads another interpreter. It reports OS prerequisites without sudo. Stop dictation before installing or updating.
+Install uv 0.9 or later first — for example `pipx install uv`, or use your distro's uv. The installer uses your existing Python 3.11–3.14 and never replaces system Python or downloads another interpreter. It reports OS prerequisites without sudo. Stop dictation before installing or updating.
 
 Normal installation uses `uv.lock` and installs a snapshot of the application with its GUI into a new private environment. Build, dependency consistency and CLI checks must pass before the active environment changes. Editing or pulling the checkout then leaves the installed snapshot unchanged. Contributors who want editable code should use `make setup`; see [CONTRIBUTING.md](https://github.com/iller7/type-as-you-speak/blob/master/CONTRIBUTING.md).
 

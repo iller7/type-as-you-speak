@@ -12,7 +12,7 @@ Use an editable checkout to develop the application. The user-facing `install.sh
 
 ## Tools and supported hosts
 
-Develop with Python 3.14 and uv 0.13.9, matching shared CI. Standard wheel-based environments support Python 3.11–3.14. Fedora 45 packages use Python 3.15 with the distro's native ONNX Runtime; that exception does not make a normal Python 3.15 `uv sync` supported. The lockfile pins the resolved Python dependencies and build tools.
+Develop with Python 3.14 and uv 0.9 or later — CI pins a specific current uv for reproducibility, so a different-but-recent local uv is fine. Standard wheel-based environments support Python 3.11–3.14. Fedora 45 packages use Python 3.15 with the distro's native ONNX Runtime; that exception does not make a normal Python 3.15 `uv sync` supported. The lockfile pins the resolved Python dependencies and build tools.
 
 Install Git and Make, plus `actionlint` and ShellCheck for `make check`. CI pins actionlint 1.7.12; the lint commands also use Ruff and Zizmor from the locked development group. Native package builds need Docker with Buildx and Linux x86-64 execution. Documentation builds separately need Ruby 3.3.14 and Bundler 4.1.1, matching `docs/.ruby-version` and `docs/Gemfile.lock`.
 

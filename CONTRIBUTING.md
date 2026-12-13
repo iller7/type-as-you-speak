@@ -4,7 +4,7 @@ The [Developing section](docs/developing.md) is the maintained guide to setup, a
 
 ## Local workflow
 
-Use Python 3.14 and uv 0.13.9, matching shared CI. Standard source/wheel environments support Python 3.11–3.14; Fedora 45's native ONNX/Python 3.15 packaging is a separate profile. `make setup` is editable development; user source installations use a locked, non-editable snapshot through `install.sh`.
+Use Python 3.14 and uv 0.9 or later — CI pins a specific current uv for reproducibility, so a different-but-recent local uv is fine. Standard source/wheel environments support Python 3.11–3.14; Fedora 45's native ONNX/Python 3.15 packaging is a separate profile. `make setup` is editable development; user source installations use a locked, non-editable snapshot through `install.sh`.
 
 ```sh
 make setup

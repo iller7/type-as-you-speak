@@ -153,9 +153,10 @@ def cmd_gui(_args) -> int:
 
 
 def cmd_monitor(_args) -> int:
-    """Open the main window: a Monitor tab (waveform + transcript) and a
-    Settings tab (the full settings). Passive — the engine types into the
-    focused window; this just shows and controls it.
+    """Open the main window: one flat tab strip — Monitor (waveform +
+    transcript), the settings pages (Settings, Corrections, Advanced) and
+    About. Passive — the engine types into the focused window; this just
+    shows and controls it.
 
     ``--settings`` opens on the Settings tab. If a window is already open, a
     new invocation switches that window to the requested tab and raises it
@@ -212,9 +213,11 @@ def cmd_monitor(_args) -> int:
 
 
 def cmd_tray(_args) -> int:
-    """Show the system tray icon for desktops without the Plasma applet:
-    a grey/red status icon plus a click-shown popup with the live scope and
-    Start/Stop, Monitor, Settings (see tray.py for the design).
+    """Show the system tray icon — the always-present surface on every
+    desktop: a grey/red status icon; a left-click is the quick dictate
+    control (start dictation + open the Monitor window, or stop it —
+    the Monitor window stays open); the right-click menu carries
+    Start/Stop, Monitor, Settings and Quit (see tray.py for the design).
 
     Single instance via the tray.pid lock — a second launch (or the settings
     window's "ensure it is running" path) is a clean no-op, which is exactly

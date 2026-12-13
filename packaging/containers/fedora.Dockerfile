@@ -14,7 +14,7 @@ RUN python3 -c 'import subprocess; deps=subprocess.check_output(["rpmspec", "--q
     rm /tmp/type-as-you-speak.spec && dnf clean all
 RUN python3 -m venv /tools
 ENV PATH="/tools/bin:${PATH}"
-RUN pip install --no-cache-dir uv==0.13.9
+RUN pip install --no-cache-dir uv==0.13.15
 ENV UV_PYTHON=/usr/bin/python3 UV_PYTHON_DOWNLOADS=never
 FROM toolchain AS build
 WORKDIR /work

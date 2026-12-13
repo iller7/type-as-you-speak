@@ -1,19 +1,18 @@
-"""The system tray icon (``tays tray``, tray.py) — the always-present surface
-for desktops without the Plasma applet (issue #207).
+"""The system tray icon (``tays tray``, tray.py) — the always-present
+surface on every desktop (issue #207).
 
 Pins the contracts the icon is built on:
 
   * the grey/red mic pair ships inside the package and renders (a null SVG
     icon would be an invisible tray icon);
-  * the status poll drives the icon swap and the one-line status (the
+  * the status poll drives the icon swap and the tooltip status (the
     applet's words, so every desktop reads the same line), and keeps the
     last known state when the poll fails;
-  * the scope feed keeps the monitor's 1 s freshness gate (stale = freeze)
-    and feeds the shared scope by REASSIGNING ``samples`` (the contract the
-    monitor's tests pin — the applet's blank-popup bug);
-  * the popup controls are NoFocus (the start/stop loop) and drive the
-    applet's exact command set; the popup is a transient Qt.Popup (it closes
-    on outside click);
+  * the left-click is the quick dictate control — stopped: start
+    dictation + open the Monitor window; recording: stop it, the Monitor
+    stays open (issue #221: no app-drawn popup on any desktop — Wayland
+    cannot place one) — with the double-click contract pinned; the
+    right-click menu drives the applet's exact command set;
   * ``tays tray`` is single-instance, ``--detach`` spawns in its own
     session, and a missing 'gui' extra is refused cleanly;
   * the settings window applies the checkbox immediately (autostart entry +
@@ -61,20 +60,21 @@ def offscreen(monkeypatch, tmp_path):
 
 
 @pytest.fixture
-def tray(offscreen):
-    """A real TrayIcon with its state files in a temp dir; the poll timers
-    are stopped after the test."""
+def tray(offscreen, destroy_window):
+    """A real TrayIcon; the poll timer is stopped after the test."""
     from type_as_you_speak import tray as tray_mod
 
     t = tray_mod.TrayIcon()
     yield t
     t._t_status.stop()
-    t._t_wave.stop()
-    t.close()
+    # deleteLater alone would leak: no event loop runs in tests, so the
+    # deferred delete never fires and the icon survives to interpreter
+    # shutdown, where Qt 6.12 crashes on it.
+    destroy_window(t)
 
 
 @pytest.fixture
-def settings(monkeypatch, offscreen, tmp_path):
+def settings(monkeypatch, offscreen, tmp_path, destroy_window):
     """A real SettingsWindow with the tray side-effects recorded instead of
     performed (no real tray process in tests)."""
     from type_as_you_speak import gui
@@ -96,26 +96,7 @@ def settings(monkeypatch, offscreen, tmp_path):
     window._dialogs = dialogs
     yield window
     window._timer.stop()
-    window.close()
-
-
-class _FakeScopeRoot:
-    def __init__(self) -> None:
-        self.props = {}
-
-    def setProperty(self, name, value) -> None:
-        self.props[name] = value
-
-
-class _FakeWave:
-    """A stand-in for ``_ScopeView`` whose ``rootObject()`` records writes, so
-    the feed contract is tested without depending on QML load timing."""
-
-    def __init__(self) -> None:
-        self.root = _FakeScopeRoot()
-
-    def rootObject(self):
-        return self.root
+    destroy_window(window)
 
 
 # ---- the shipped icon pair ------------------------------------------------------
@@ -191,7 +172,7 @@ def test_status_text(tray, st, expected):
     assert tray_mod._status_text(st) == expected
 
 
-def test_status_tick_swaps_icon_and_label(tray, monkeypatch):
+def test_status_tick_swaps_icon_and_tooltip(tray, monkeypatch):
     monkeypatch.setattr(
         tray,
         "_status_json",
@@ -204,7 +185,7 @@ def test_status_tick_swaps_icon_and_label(tray, monkeypatch):
     )
     tray._tick_status()
     assert tray._running is True
-    assert "Listening" in tray.status_label.text()
+    assert "Listening" in tray.tray_icon.toolTip()
     assert not tray.tray_icon.icon().isNull()
     assert "Stop" in tray.act_session.text()
 
@@ -215,7 +196,7 @@ def test_status_tick_swaps_icon_and_label(tray, monkeypatch):
     )
     tray._tick_status()
     assert tray._running is False
-    assert "Stopped" in tray.status_label.text()
+    assert "Stopped" in tray.tray_icon.toolTip()
     assert "Start" in tray.act_session.text()
 
 
@@ -226,7 +207,7 @@ def test_status_tick_keeps_last_state_when_the_poll_fails(tray, monkeypatch):
         lambda: {"running": True, "state": "listening", "model": "m", "device": "cpu"},
     )
     tray._tick_status()
-    label = tray.status_label.text()
+    tip = tray.tray_icon.toolTip()
 
     def boom():
         raise RuntimeError("no status")
@@ -234,80 +215,63 @@ def test_status_tick_keeps_last_state_when_the_poll_fails(tray, monkeypatch):
     monkeypatch.setattr(tray, "_status_json", boom)
     tray._tick_status()
     assert tray._running is True, "a failed poll must not flip the icon"
-    assert tray.status_label.text() == label
+    assert tray.tray_icon.toolTip() == tip
 
 
-# ---- the live scope feed (same contract as the monitor) ------------------------
+# ---- the left-click: the quick dictate control (issue #221) ---------------------
 
 
-def test_wave_feed_reassigns_the_scope_samples(tray, monkeypatch):
-    """The shared scope is fed by REASSIGNING ``samples`` (setProperty) — a
-    mutation-only feed would not repaint (the applet's blank-popup bug)."""
-    fake = _FakeWave()
-    monkeypatch.setattr(tray, "wave", fake)
-    tray._wave_samples = []
-
-    now = time.time()
-    tray._push_wave(now, 0.5)
-
-    assert fake.root.props["samples"] == [{"ts": now, "lvl": 0.5}]
-    assert fake.root.props["animating"] is True
-
-
-def test_wave_freshness_gate_freezes_stale_data(tray, monkeypatch, tmp_path):
-    fake = _FakeWave()
-    monkeypatch.setattr(tray, "wave", fake)
-    tray._wave_samples = []
-
-    # A stale sample (session over) is ignored — the scope holds its value.
-    stale = {"ts": time.time() - 5.0, "level": 0.9}
-    tray._level_file.write_text(json.dumps(stale))
-    tray._tick_wave()
-    assert tray._wave_samples == []
-
-    # A fresh sample (a live session writes ~30x/sec) is pushed into the ring.
-    fresh = {"ts": time.time(), "level": 0.7}
-    tray._level_file.write_text(json.dumps(fresh))
-    tray._tick_wave()
-    assert len(tray._wave_samples) == 1
-    assert abs(tray._wave_samples[0][1] - 0.7) < 1e-9
-
-
-# ---- the popup: transient + NoFocus controls + the applet's command set --------
-
-
-def test_popup_is_transient_and_toggles(tray):
-    """A Qt.Popup closes itself on any outside click — the documented way to
-    do a transient panel from a tray icon (never a second window)."""
-    from PySide6.QtCore import Qt
-
-    assert tray.windowFlags() & Qt.WindowType.Popup
-    assert not tray.isVisible()
-    tray._toggle_popup()
-    assert tray.isVisible()
-    tray._toggle_popup()
-    assert not tray.isVisible()
-
-
-def test_popup_controls_are_nofocus_and_drive_the_applet_commands(tray, monkeypatch):
-    """NoFocus guards against the start/stop loop (a focused Start/Stop
-    re-triggers `tays toggle` on every transcribed space/enter); the command
-    set is the applet's exact one."""
-    from PySide6.QtCore import Qt
+def test_left_click_starts_dictation_and_opens_the_monitor(tray, monkeypatch):
+    """Stopped: the left-click starts dictation AND opens the Monitor
+    window (single-instance: opens when closed, comes forward when
+    already open). No app-drawn popup on any desktop — on Wayland it
+    cannot be placed, and the Monitor window is the visual surface
+    everywhere (issue #221)."""
+    from PySide6.QtWidgets import QSystemTrayIcon
 
     runs = []
     monkeypatch.setattr(tray, "_run", lambda *args: runs.append(args))
-    for b in (tray.session_btn, tray.monitor_btn, tray.settings_btn):
-        assert b.focusPolicy() == Qt.FocusPolicy.NoFocus
+    tray._running = False
 
-    tray.session_btn.click()
-    tray.monitor_btn.click()
-    tray.settings_btn.click()
-    assert runs == [
-        ("toggle",),
-        ("monitor", "--detach"),
-        ("monitor", "--settings", "--detach"),
-    ]
+    tray._activated(QSystemTrayIcon.ActivationReason.Trigger)
+    assert runs == [("toggle",), ("monitor", "--detach")]
+
+
+def test_left_click_while_recording_stops_and_leaves_the_monitor_open(
+    tray, monkeypatch
+):
+    """Recording: the left-click stops the dictation and does nothing to
+    the Monitor window — it stays open and keeps the transcript."""
+    from PySide6.QtWidgets import QSystemTrayIcon
+
+    runs = []
+    monkeypatch.setattr(tray, "_run", lambda *args: runs.append(args))
+    tray._running = True
+
+    tray._activated(QSystemTrayIcon.ActivationReason.Trigger)
+    assert runs == [("toggle",)]
+
+
+def test_double_click_counts_as_one_click(tray, monkeypatch):
+    """kwin delivers a double left-click as two Activates (issue #221).
+    The pair counts as one click — load-bearing here: two toggles inside
+    one gesture would start the session and stop it again immediately."""
+    from PySide6.QtGui import QGuiApplication
+    from PySide6.QtWidgets import QSystemTrayIcon
+
+    runs = []
+    monkeypatch.setattr(tray, "_run", lambda *args: runs.append(args))
+    tray._running = False
+    trigger = QSystemTrayIcon.ActivationReason.Trigger
+
+    tray._activated(trigger)
+    tray._activated(trigger)
+    assert runs == [("toggle",), ("monitor", "--detach")], "the pair is one click"
+
+    interval = QGuiApplication.styleHints().mouseDoubleClickInterval() / 1000.0
+    tray._last_trigger -= interval + 0.1
+    tray._activated(trigger)
+    assert len(runs) == 4, "a click after the interval acts as usual"
 
 
 # ---- `tays tray`: single instance, detach, missing extra -----------------------

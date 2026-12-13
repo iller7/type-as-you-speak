@@ -11,7 +11,7 @@ This guide describes the current source checkout. Download binaries from [the la
 
 ## Strict offline dictation
 
-**Strict offline dictation is enabled by default.** In the GUI, use General → **Strict offline dictation**, save, then stop and restart dictation. The status panel shows the active session's protection separately from your saved preference. An older session with no protection status is shown as unknown; restart it.
+**Strict offline dictation is enabled by default.** In the GUI, use Settings → **Strict offline dictation**, save, then stop and restart dictation. The status panel shows the active session's protection separately from your saved preference. An older session with no protection status is shown as unknown; restart it.
 
 Download the selected model with the GUI's **Download** button, `tays download`, or `tays setup --download-model` before dictating. `tays download tiny.en` downloads a particular model; it does not change your selected model. Setup/download processes can contact upstream hosting services, exposing ordinary connection metadata such as your IP address. They do not send your dictation. Model download access remains available when strict mode is selected.
 

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from type_as_you_speak import cli, engine
+from type_as_you_speak import cli, engine, privacy
 
 
 def test_dry_run_does_not_log_dictation(monkeypatch, capsys):
@@ -188,8 +188,9 @@ def test_gui_download_child_uses_app_privacy_policy(monkeypatch, tmp_path):
     assert result.returncode == 0, result.stderr
 
 
-@pytest.mark.parametrize("boundary", ["get_vad", "build_model"])
-def test_inference_fails_closed_when_runtime_opt_out_fails(monkeypatch, boundary):
+def _stub_broken_opt_out(monkeypatch):
+    """Make the runtime opt-out API fail, the way a broken ONNX install would."""
+
     def broken_opt_out():
         raise RuntimeError("telemetry opt-out unavailable")
 
@@ -198,8 +199,32 @@ def test_inference_fails_closed_when_runtime_opt_out_fails(monkeypatch, boundary
         "onnxruntime",
         SimpleNamespace(disable_telemetry_events=broken_opt_out),
     )
+
+
+@pytest.mark.parametrize("boundary", ["get_vad", "build_model"])
+def test_inference_fails_closed_when_runtime_opt_out_fails(monkeypatch, boundary):
+    # Hermetic: the outcome must not depend on the host's device setting —
+    # this test used to read the real config (green on a CPU CI host, red on
+    # a GPU machine with device = "cuda").
+    monkeypatch.setattr(engine.runtime, "CFG", {**engine.runtime.CFG, "device": "cpu"})
+    _stub_broken_opt_out(monkeypatch)
     with pytest.raises(RuntimeError, match="telemetry opt-out unavailable"):
         getattr(engine, boundary)()
+
+
+@pytest.mark.parametrize("device", ["cuda", "rocm", "auto"])
+def test_opt_out_failure_escapes_the_gpu_ladder(monkeypatch, device):
+    # The ladder's "fall back down / fail clearly" loop must never mistake
+    # the opt-out failure for "this model doesn't fit" (issue #231): the
+    # guard's error escapes as TelemetryOptOutError — not masked by the
+    # device-failure error, and not logged as a per-model unavailability.
+    monkeypatch.setattr(engine.runtime, "CFG", {**engine.runtime.CFG, "device": device})
+    monkeypatch.setattr(engine.runtime, "_detect_gpu_name", lambda: "test GPU")
+    _stub_broken_opt_out(monkeypatch)
+    with pytest.raises(
+        privacy.TelemetryOptOutError, match="telemetry opt-out unavailable"
+    ):
+        engine.build_model()
 
 
 @pytest.mark.parametrize(

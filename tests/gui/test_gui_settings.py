@@ -1,0 +1,132 @@
+"""The settings window's composition contracts (issue #222 — flattened tabs).
+
+One implementation of every settings page, two hosts: the standalone window
+(``tays gui``) tabs the pages itself (Settings / Corrections / Advanced /
+About), the embedded one is a hidden logic owner the monitor composes through
+``page()`` / ``actions_widget``. These tests pin that split — and the
+``feedback`` routing that keeps every status-line message visible from
+either host (the embedded window is never visible, so it has no status bar
+of its own to speak through).
+"""
+
+import pytest
+
+
+@pytest.fixture
+def gui_env(monkeypatch, tmp_path):
+    """An offscreen QApplication plus the patches a real SettingsWindow needs
+    at construction (no GPU probes, no real ``tays`` subprocess)."""
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.delenv("DICTATE_STRICT_OFFLINE", raising=False)
+
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(gui.gui_system, "_nvidia_gpu", lambda: None)
+    monkeypatch.setattr(gui.gui_system, "_amd_gpu", lambda: None)
+    monkeypatch.setattr(gui.gui_system, "_gpu_count", lambda: 0)
+    monkeypatch.setattr(gui.gui_system, "_model_available", lambda name: False)
+    monkeypatch.setattr(
+        gui.SettingsWindow,
+        "_tays",
+        lambda *args: __import__("subprocess").CompletedProcess(
+            [], 0, '{"running": false}'
+        ),
+    )
+    yield app
+
+
+@pytest.fixture
+def standalone(gui_env, destroy_window):
+    from type_as_you_speak import gui_settings
+
+    win = gui_settings.SettingsWindow()
+    win._timer.stop()
+    yield win
+    destroy_window(win)
+
+
+@pytest.fixture
+def embedded(gui_env, destroy_window):
+    from type_as_you_speak import gui_settings
+
+    win = gui_settings.SettingsWindow(embedded=True)
+    yield win
+    destroy_window(win)
+
+
+# ---- the standalone window: one flat strip, the shared action row inside -----
+
+
+def test_standalone_tabs_the_pages_in_one_flat_strip(standalone):
+    assert [standalone.tabs.tabText(i) for i in range(standalone.tabs.count())] == [
+        "Settings",
+        "Corrections",
+        "Advanced",
+        "About",
+    ]
+
+
+def test_standalone_tabs_are_the_same_widgets_page_returns(standalone):
+    for index, key in ((0, "settings"), (1, "corrections"), (2, "advanced")):
+        assert standalone.tabs.widget(index) is standalone.page(key), (
+            "the standalone strip must tab the SAME page widgets page() "
+            "hands the monitor — one implementation"
+        )
+
+
+def test_standalone_places_the_action_row_in_its_window(standalone):
+    assert standalone.centralWidget().isAncestorOf(standalone.actions_widget), (
+        "standalone: the Save row belongs to the window itself"
+    )
+
+
+# ---- the embedded window: a hidden logic owner, no tabs of its own -----------
+
+
+def test_embedded_window_builds_no_tab_widget_of_its_own(embedded):
+    from PySide6.QtWidgets import QTabWidget
+
+    assert embedded.findChildren(QTabWidget) == [], (
+        "the embedded window must not build tabs — the host composes its "
+        "pages into the window's own strip (no tabs within tabs)"
+    )
+    assert not hasattr(embedded, "tabs"), (
+        "an embedded window has no tab strip — the host owns it"
+    )
+
+
+def test_embedded_pages_and_actions_are_available_for_composition(embedded):
+    from PySide6.QtWidgets import QPushButton
+
+    for key in ("settings", "corrections", "advanced"):
+        assert embedded.page(key) is not None
+    row = embedded.actions_widget
+    texts = [b.text() for b in row.findChildren(QPushButton)]
+    assert {"Save", "Revert", "Open config file"} <= set(texts), (
+        "the action row carries all three settings actions"
+    )
+
+
+# ---- status-line routing: feedback when embedded, own bar standalone ---------
+
+
+def test_embedded_feedback_carries_status_messages(embedded):
+    got: list[tuple[str, int]] = []
+    embedded.feedback.connect(lambda text, timeout: got.append((text, timeout)))
+
+    embedded.reload()
+
+    assert any("reloaded" in text.lower() for text, _ in got), (
+        "the embedded window's status-line messages must travel via feedback "
+        "to the host (it is never visible itself)"
+    )
+
+
+def test_standalone_status_messages_stay_in_its_own_status_bar(standalone):
+    standalone.reload()
+    assert "reloaded" in standalone.statusBar().currentMessage().lower()
