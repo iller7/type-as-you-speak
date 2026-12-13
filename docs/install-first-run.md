@@ -31,6 +31,6 @@ If files are incomplete or you suspect cache corruption, use **Repair download**
 
 ## Start dictation
 
-Open settings with `tays gui` to choose a model, then follow [Using dictation](usage.md) to bind the shortcut and check your focused application's input. CPU inference is available without an NVIDIA GPU. Installing GPU runtime libraries or passing a container build does not establish GPU acceleration; see [explicit hardware verification](testing.md#explicit-gpu-recognition).
+Open settings with `tays gui` — an alias that opens the Monitor window on the Settings tab — to choose a model, then follow [Using dictation](usage.md) to bind the shortcut and check your focused application's input. CPU inference is available without an NVIDIA GPU. Installing GPU runtime libraries or passing a container build does not establish GPU acceleration; see [explicit hardware verification](testing.md#explicit-gpu-recognition).
 
 For installation updates and removal, return to the guide for your [Debian/Ubuntu](install-deb.md#update-or-remove), [Fedora](install-fedora.md#update-or-remove) or [source](install-source.md#update-and-rollback) route.

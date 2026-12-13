@@ -44,7 +44,7 @@ DICTATE_STRICT_OFFLINE=1 DICTATE_DEVICE=cpu DICTATE_MODEL=tiny.en uv run --locke
 
 The download command deliberately accesses the public model service and validates the local model. The start command then captures your microphone and types into the focused window: use a disposable text editor and synthetic test phrases. Stop with Ctrl+C. Strict offline processing remains enabled; keep it enabled while developing the dictation path. See [privacy](privacy.md) for the process guard and [configuration](configuration.md) for override precedence and file locations.
 
-To inspect the settings UI, run `uv run --locked tays gui`. Use the GUI tests for automated checks; do not let ordinary tests capture a microphone or send input to the desktop. GPU development additionally needs a compatible backend and real hardware validation, described under [explicit GPU recognition](testing.md#explicit-gpu-recognition).
+To inspect the settings UI, run `uv run --locked tays gui` (an alias that opens the Monitor window on the Settings tab). Use the GUI tests for automated checks; do not let ordinary tests capture a microphone or send input to the desktop. GPU development additionally needs a compatible backend and real hardware validation, described under [explicit GPU recognition](testing.md#explicit-gpu-recognition).
 
 ## Select checks for the change
 

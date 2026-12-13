@@ -27,8 +27,9 @@ dependencies = [
 [project.optional-dependencies]
 # Only needed if you want to generate synthetic speech for testing without a mic.
 dev = ["gTTS>=2.5.4,<3"]
-# Needed for the settings window (`tays gui`). Kept optional so the core — and
-# the CPU-only store builds — stay lean; `tays gui` degrades with a hint if absent.
+# Needed for the Monitor window (`tays monitor`; `tays gui` is an alias that
+# opens it on the Settings tab). Kept optional so the core — and the CPU-only
+# store builds — stay lean; the window commands degrade with a hint if absent.
 gui = ["PySide6-Essentials>=6.12,<7", "tomlkit>=0.15.3,<1"]
 
 # Explicit source-install GPU profile; uv.lock fixes the actual versions and hashes.
