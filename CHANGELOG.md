@@ -2,6 +2,13 @@
 
 All notable changes to **type-as-you-speak** are documented here. New entries are generated automatically by [release-please](https://github.com/googleapis/release-please) from the Conventional Commit titles of merged pull requests; the same entry becomes the GitHub release notes, so the two never drift. The project follows [Semantic Versioning](https://semver.org/). Do not hand-edit entries above the pre-automation history.
 
+## [0.8.1](https://github.com/iller7/type-as-you-speak/compare/v0.8.0...v0.8.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* replace the exact uv pin with an honest floor and track a current uv ([#219](https://github.com/iller7/type-as-you-speak/issues/219)) ([f486ee6](https://github.com/iller7/type-as-you-speak/commit/f486ee6203f1b72e35cd4875f48a981058aa6d58)), closes [#218](https://github.com/iller7/type-as-you-speak/issues/218)
+
 ## [0.8.0](https://github.com/iller7/type-as-you-speak/compare/v0.7.0...v0.8.0) (2026-12-12)
 
 
