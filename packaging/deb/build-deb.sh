@@ -26,7 +26,9 @@ wheels=("$WHEELHOUSE"/type_as_you_speak-*.whl)
 rm -rf "${STAGE:?}/${PYDEPS:?}/bin"
 "$PY" scripts/audit.py "$STAGE/$PYDEPS" --format cyclonedx-json \
   --output "$STAGE/usr/share/doc/type-as-you-speak/dependency-sbom.cdx.json"
-PYTHONPATH="$STAGE/$PYDEPS" "$PY" -c 'import numpy, onnxruntime, faster_whisper; from PySide6 import QtWidgets; from type_as_you_speak.cli import main; main(["--version"])'
+# The import smoke must not leave bytecode in the staged tree: shipped .pyc
+# are stale from install and make post-install file checks order-dependent.
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$STAGE/$PYDEPS" "$PY" -c 'import numpy, onnxruntime, faster_whisper; from PySide6 import QtWidgets; from type_as_you_speak.cli import main; main(["--version"])'
 bash packaging/build-ydotool.sh "$STAGE"
 cat > "$STAGE/usr/bin/tays" <<EOF
 #!/usr/bin/python${PYVER}
@@ -52,6 +54,8 @@ cp -R packaging/third-party-notices "$STAGE/usr/share/doc/type-as-you-speak/thir
 "$PY" scripts/check-third-party-notices.py --installed "$STAGE/$PYDEPS" \
   --notices "$STAGE/usr/share/doc/type-as-you-speak/third-party"
 mkdir -p "$STAGE/DEBIAN" dist
+# Belt and braces: never ship build-time bytecode, whatever created it.
+find "$STAGE" -name __pycache__ -type d -prune -exec rm -rf {} +
 INSTALLED_SIZE="$(du -sk "$STAGE" | cut -f1)"
 {
   printf 'Version: %s\nArchitecture: %s\nInstalled-Size: %s\n' "$VER" "$ARCH" "$INSTALLED_SIZE"
