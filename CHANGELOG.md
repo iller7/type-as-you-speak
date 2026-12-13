@@ -2,6 +2,27 @@
 
 All notable changes to **type-as-you-speak** are documented here. New entries are generated automatically by [release-please](https://github.com/googleapis/release-please) from the Conventional Commit titles of merged pull requests; the same entry becomes the GitHub release notes, so the two never drift. The project follows [Semantic Versioning](https://semver.org/). Do not hand-edit entries above the pre-automation history.
 
+## [0.9.0](https://github.com/iller7/type-as-you-speak/compare/v0.8.1...v0.9.0) (2026-12-13)
+
+
+### Features
+
+* **cli:** tays gui becomes an alias that opens the Monitor on Settings ([#235](https://github.com/iller7/type-as-you-speak/issues/235)) ([6ccc244](https://github.com/iller7/type-as-you-speak/commit/6ccc24482a6a96e6850f36943d645e0aa043d50a)), closes [#232](https://github.com/iller7/type-as-you-speak/issues/232)
+* **gui:** record the Dictation key in Settings and apply it on XFCE/Sway/Hyprland ([#249](https://github.com/iller7/type-as-you-speak/issues/249)) ([49f0c9f](https://github.com/iller7/type-as-you-speak/commit/49f0c9f297ded364f64db126ba540296bb07a49a)), closes [#241](https://github.com/iller7/type-as-you-speak/issues/241)
+* **gui:** resizable Help panel replaces the cropped status-bar help line ([#230](https://github.com/iller7/type-as-you-speak/issues/230)) ([#236](https://github.com/iller7/type-as-you-speak/issues/236)) ([3337666](https://github.com/iller7/type-as-you-speak/commit/33376660587d236a2c5208aa499e89f2f345dcf7))
+* **monitor:** flatten the nested settings tabs into one navigation level ([#229](https://github.com/iller7/type-as-you-speak/issues/229)) ([8cc14f5](https://github.com/iller7/type-as-you-speak/commit/8cc14f574f39caa7e29d287f46975656c1880796))
+* **packaging:** ship the tays manual page with every install path ([#250](https://github.com/iller7/type-as-you-speak/issues/250)) ([ba3f237](https://github.com/iller7/type-as-you-speak/commit/ba3f2375154124a85cd3ed0ac600066ba5a9f52a)), closes [#248](https://github.com/iller7/type-as-you-speak/issues/248)
+
+
+### Bug Fixes
+
+* **gui:** the group titles escape their ampersands so no stray underline renders ([#247](https://github.com/iller7/type-as-you-speak/issues/247)) ([a82ba58](https://github.com/iller7/type-as-you-speak/commit/a82ba58af5020d584a2a9fb5eb3f797edcb9140f)), closes [#225](https://github.com/iller7/type-as-you-speak/issues/225)
+* **gui:** the Help button and the panel's ✕ cannot take focus; F1 toggles ([#245](https://github.com/iller7/type-as-you-speak/issues/245)) ([7b01113](https://github.com/iller7/type-as-you-speak/commit/7b0111305d4e6fbfd45a9e56226c3bca73842d59)), closes [#243](https://github.com/iller7/type-as-you-speak/issues/243)
+* **gui:** the listening bar keeps model and device; tails only on real drift ([#226](https://github.com/iller7/type-as-you-speak/issues/226)) ([#237](https://github.com/iller7/type-as-you-speak/issues/237)) ([abbde2c](https://github.com/iller7/type-as-you-speak/commit/abbde2cc406371aaaac473df3ce7b64019e22441))
+* **monitor:** the waveform leads, the 480 px height is real, no tab scrolls sideways ([#224](https://github.com/iller7/type-as-you-speak/issues/224)) ([#242](https://github.com/iller7/type-as-you-speak/issues/242)) ([25ad1bd](https://github.com/iller7/type-as-you-speak/commit/25ad1bdf03149326c2f3ec13af9ef92bf4615654)), closes [#244](https://github.com/iller7/type-as-you-speak/issues/244)
+* **privacy:** the telemetry opt-out failure escapes the GPU model ladder ([#233](https://github.com/iller7/type-as-you-speak/issues/233)) ([7d634f9](https://github.com/iller7/type-as-you-speak/commit/7d634f9685fc84c283156e4f9a21d82bfb4aab96)), closes [#231](https://github.com/iller7/type-as-you-speak/issues/231)
+* **tray:** left-click starts/stops dictation and opens the monitor ([#227](https://github.com/iller7/type-as-you-speak/issues/227)) ([0279e92](https://github.com/iller7/type-as-you-speak/commit/0279e92efdfc7a36f9d14381ce696661b40f0274))
+
 ## [0.8.1](https://github.com/iller7/type-as-you-speak/compare/v0.8.0...v0.8.1) (2026-12-12)
 
 
