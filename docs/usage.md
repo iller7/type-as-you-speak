@@ -20,7 +20,7 @@ tays setup     # check requirements, enable the daemon, write a sample config
 tays keybind   # print copy-paste steps to bind a Dictation key for your desktop
 tays models    # list the Whisper models, their sizes, and your current choice
 tays gui       # settings window: pick model & options, start/stop (optional extra)
-tays tray      # system tray icon for GNOME, XFCE, …: live scope + start/stop (optional extra)
+tays tray      # system tray icon — the default always-present surface, every desktop (optional extra)
 ```
 
 **Typical day:** bind your Logitech **Dictation** key (or any spare key) to `toggle`, then just press it, talk, press it again to stop. Background audio is ducked (lowered to `duck_volume_pct`) while the mic is live and ramped back up the moment the session ends.
@@ -85,17 +85,17 @@ Then right-click your panel → **Add Widgets…** → search "type-as-you-speak
 
 **Updating the applet:** remove it from the panel, re-run the install step, re-add. Plasma keeps the version it first loaded in memory for the life of the session — if the applet still misbehaves after remove/re-add, the running session itself is holding the old code, and a desktop logout (or restarting `plasmashell`) is the one-time fix.
 
-## Tray icon (every other desktop)
+## Tray icon (every desktop)
 
-KDE gets the applet; GNOME, XFCE, Cinnamon, MATE and the like get the standard freedesktop **system tray icon** — the same grey/red mic pair, the same one-line status, the same three controls:
+The standard freedesktop **system tray icon** is the always-present surface on every desktop — GNOME, XFCE, Cinnamon, MATE and KDE alike: the same grey/red mic pair, the same status line, the same quick controls. On KDE you can additionally place the [panel applet](#panel-applet-kde-plasma) inside the panel; the two can coexist:
 
 ```bash
 tays tray
 ```
 
-- **Grey mic icon** while stopped, **red** while the session is live — the same pair and the same status line the applet shows, polled from `tays status --json`.
-- **Left-click** — a compact popup (it closes itself when you click away) with the live voice-level scope — the same shared scope the Monitor window hosts — and Start/Stop, **Monitor**, **Settings**.
-- **Right-click** — Start/Stop, Monitor, Settings, and **Quit tray icon** (there is no window to close).
+- **Grey mic icon** while stopped, **red** while the session is live — the same pair and the same status line the applet shows, polled from `tays status --json` (the line is also the icon's tooltip).
+- **Left-click** — the quick dictate control: while stopped it **starts dictation and opens the Monitor window**; while recording it **stops the dictation** and leaves the Monitor window open (it keeps the transcript after the session ends). A double-click counts as one click. There is deliberately no popup: a tray app cannot draw one that sits next to the icon — on Wayland the desktop, not the app, places windows — and one behaviour on every desktop beats two. The Monitor window is the visual surface everywhere.
+- **Right-click** — Start/Stop, Monitor, Settings, and **Quit tray icon**.
 
 It is a passive surface exactly like the applet: it reads the state the engine already publishes and drives the CLI (`tays toggle`, `tays monitor --detach`) — it never touches the microphone or the keyboard, and one instance runs at a time (a second `tays tray` is a clean no-op).
 
@@ -105,4 +105,4 @@ It is on by default (`tray_visible = true`):
 - **`tays setup`** writes the per-user autostart entry for pip/pipx installs.
 - **The settings window** has the switch (General → **Desktop** → "Show the system tray icon (and at login)"). It is a UI surface, not an engine setting: **Save** applies it right away — starting or stopping the icon — and writes/removes the per-user autostart entry (unchecking hides it with `Hidden=true`, which also shadows the system-wide entry a package may have installed).
 
-On KDE the applet already fills this role, so you can turn the tray icon off there to avoid a double icon. On a desktop with no tray host at all, `tays tray` says so and exits instead of running invisibly — use `tays monitor` or bind `tays toggle`.
+On KDE you may prefer the [applet](#panel-applet-kde-plasma) alone — an in-panel icon you can place anywhere — and turn the tray icon off in the settings window to avoid a double icon. On a desktop with no tray host at all, `tays tray` says so and exits instead of running invisibly — use `tays monitor` or bind `tays toggle`.

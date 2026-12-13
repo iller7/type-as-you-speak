@@ -146,10 +146,11 @@ def cmd_setup(_args) -> int:
     elif hotwords_path.is_file():
         print(f"  [ok  ] hotwords file present -> {hotwords_path}")
 
-    # The tray icon is part of the product on non-KDE desktops (issue #207):
-    # make sure the login autostart entry matches the setting (default: on),
-    # so the icon is there from first install. Disabling hides the entry
-    # (Hidden=true), which also shadows a system-wide entry a package shipped.
+    # The tray icon is the always-present surface on every desktop (issue
+    # #207): make sure the login autostart entry matches the setting
+    # (default: on), so the icon is there from first install. Disabling
+    # hides the entry (Hidden=true), which also shadows a system-wide
+    # entry a package shipped.
     from . import autostart
     try:
         if system._config.load_config().get("tray_visible", True):
