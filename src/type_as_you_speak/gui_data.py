@@ -271,6 +271,15 @@ TIPS = {
                      "applies it right away, starting or stopping the icon. "
                      "On KDE the panel applet already provides it, so you can "
                      "turn this off there."),
+     "dictation_key": ("The key combo that runs tays toggle - press once to "
+                       "start dictating, again to stop. Click the box and press "
+                       "the combo (at least one modifier: Ctrl, Shift, Alt or "
+                       "Super - a bare key would fire while typing). On Save "
+                       "the app binds it on XFCE, Sway and Hyprland right "
+                       "away; on KDE and GNOME it shows the desktop's own "
+                       "steps, personalised with your combo. It's desktop "
+                       "chrome, remembered in monitor.conf - not the engine's "
+                       "config file."),
     # The Monitor tab's two views (not config fields): the same context-help
     # stream covers them, so their plain-English tips live here too.
     "waveform": ("A live picture of your voice while you speak - the taller "
