@@ -43,6 +43,7 @@ import os
 import time
 
 from PySide6.QtCore import QEvent, QSettings, QUrl, Qt, QTimer
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import (
     QApplication, QFrame, QHBoxLayout, QMainWindow, QPushButton, QPlainTextEdit,
@@ -193,6 +194,12 @@ class MonitorWindow(QMainWindow):
         # chrome.
         self._help_btn = QPushButton(self.tr("Help"))
         self._help_btn.setCheckable(True)
+        # NoFocus for the same reason as Start/Stop (gui_settings.StatusPanel):
+        # the button is checkable, so a focusable Help button is toggled
+        # open and shut by the dictated space/enter the window mirrors - the
+        # panel flashing with every word (issue #243). F1 below is the
+        # keyboard path NoFocus takes away.
+        self._help_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._status.add_end_widget(self._help_btn)
         self._help = gui_settings.HelpPanel(self)
         self._middle.addWidget(self._help)
@@ -200,6 +207,11 @@ class MonitorWindow(QMainWindow):
         self._help_pending_width = 0     # saved width, applied on first show
         self._help_btn.clicked.connect(self._help_toggled)
         self._help.closeRequested.connect(self._help_closed)
+        # F1 toggles the panel (issue #243): F1 is never part of dictated
+        # text - the engine types characters, never function keys - so the
+        # shortcut cannot be re-triggered by the session it mirrors.
+        self._help_f1 = QShortcut(QKeySequence(Qt.Key_F1), self)
+        self._help_f1.activated.connect(self._help_f1_toggled)
         self._settings.help_tip.connect(self._help.show_tip)
         self._restore_help_state()
 
@@ -388,6 +400,11 @@ class MonitorWindow(QMainWindow):
     def _help_closed(self) -> None:
         """The panel's own ✕ — the same as shutting it from the bar button."""
         self._set_help_open(False, save=True)
+
+    def _help_f1_toggled(self) -> None:
+        """F1 toggles the panel — the keyboard path NoFocus takes away from
+        the bar button (issue #243)."""
+        self._set_help_open(not self._help_open, save=True)
 
     def _set_help_open(self, on: bool, save: bool = False) -> None:
         """One place decides the panel's state: the flag is the intent, the
