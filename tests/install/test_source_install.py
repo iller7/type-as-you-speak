@@ -382,6 +382,25 @@ def test_interruption_after_completed_commit_reports_valid_active_install(
     assert (root / "previous-venv").resolve() == first
 
 
+def test_man_page_installs_beside_the_environment(source, monkeypatch, tmp_path):
+    """The source install ships the manual page too (issue #248): man-db's
+    default search path picks up ~/.local/share/man. A checkout without the
+    page is a silent no-op - nothing is created."""
+    project, _ = source
+    tools = installer()
+    data = tmp_path / "data"
+    monkeypatch.setenv("XDG_DATA_HOME", str(data))
+    (project / "man").mkdir()
+    (project / "man" / "tays.1").write_text(".TH TAYS 1\n")
+    tools.install_man_page(project)
+    assert (data / "man" / "man1" / "tays.1").is_file()
+    # no page in the checkout: nothing happens
+    shutil.rmtree(data)
+    (project / "man" / "tays.1").unlink()
+    tools.install_man_page(project)
+    assert not (data / "man").exists()
+
+
 def test_validation_children_do_not_inherit_github_credentials(source, monkeypatch):
     project, root = source
     monkeypatch.setenv("GH_TOKEN", "synthetic-token-not-a-secret")

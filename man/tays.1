@@ -1,0 +1,157 @@
+.TH TAYS 1 "December 2026" "type-as-you-speak" "User Commands"
+.SH NAME
+tays \- Mac-like type-as-you-speak dictation for Linux
+.SH SYNOPSIS
+tays [\-\-version] [\-\-help]
+.br
+tays <command> [<args>]
+.SS Commands
+start, stop, toggle, status, setup, download, models, gui, monitor, tray, keybind
+.SH DESCRIPTION
+type-as-you-speak is local, streaming speech-to-text dictation for Linux
+(Wayland and X11), using faster-whisper. Audio never leaves your machine,
+and dictation works offline after the first model download. Recognised
+text is typed at the cursor position.
+.PP
+The one-key model is the toggle: bind \fBtays toggle\fR to a key of your
+choice \- \fBtays keybind\fR prints the exact steps for your desktop
+(KDE, GNOME, Sway, Hyprland, XFCE, or generic). One press starts a
+session, the next press stops it. The settings window (Monitor) offers
+the same binding as a recorded shortcut under Desktop \[u2192]
+Dictation key.
+.PP
+The window commands (\fBgui\fR, \fBmonitor\fR, \fBtray\fR) need the
+optional GUI extra: install it with
+.BR "pip install 'type-as-you-speak[gui]'" .
+.SH COMMANDS
+.TP
+\fBstart\fR [\-\-model NAME]
+Run a live session in the foreground. Output volume is ducked while the
+microphone is live. Ctrl-C stops.
+.RS
+.TP
+\-\-model NAME
+Use this model for the run (e.g.\ \fIsmall.en\fR, \fImedium.en\fR),
+overriding your configuration.
+.RE
+.TP
+\fBstop\fR [\-\-json]
+Stop the running session: commits pending text and restores the volume.
+.RS
+.TP
+\-\-json
+Print machine-readable JSON status on stdout.
+.RE
+.TP
+\fBtoggle\fR [\-\-model NAME] [\-\-json]
+Stop if a session is running, otherwise start one \- the command to bind
+to your Dictation key (see \fBtays keybind\fR).
+.RS
+.TP
+\-\-model NAME
+Model for the session you start (ignored when stopping).
+.TP
+\-\-json
+Print machine-readable JSON status on stdout.
+.RE
+.TP
+\fBstatus\fR [\-\-json]
+Show session state, the model and device in use, and the recent log.
+.RS
+.TP
+\-\-json
+Print machine-readable JSON status on stdout.
+.RE
+.TP
+\fBsetup\fR [\-\-download-model]
+Check requirements, enable the typing daemon, and write a sample
+configuration.
+.RS
+.TP
+\-\-download-model
+Download the configured model during setup.
+.RE
+.TP
+\fBdownload\fR [MODEL] [\-\-force]
+Download a model for offline dictation; defaults to your configured
+model.
+.RS
+.TP
+MODEL
+The model name to download.
+.TP
+\-\-force
+Redownload the Hub model files to repair a corrupt cache.
+.RE
+.TP
+\fBmodels\fR
+List the available Whisper models, their sizes, and your current choice.
+.TP
+\fBgui\fR [\-\-detach]
+Alias: open the Monitor window on the Settings tab.
+.RS
+.TP
+\-\-detach
+Launch the window in its own session and return immediately.
+.RE
+.TP
+\fBmonitor\fR [\-\-detach] [\-\-settings]
+Open the main window (Monitor and Settings tabs).
+.RS
+.TP
+\-\-detach
+Launch in its own session and return immediately (used by the panel
+applet).
+.TP
+\-\-settings
+Open on the Settings tab.
+.RE
+.TP
+\fBtray\fR [\-\-detach]
+Show the system tray icon \- the default always-present surface on
+GNOME, XFCE and the like.
+.RS
+.TP
+\-\-detach
+Launch the icon in its own session and return immediately (used by the
+autostart entry).
+.RE
+.TP
+\fBkeybind\fR [\-\-de DE]
+Print the copy-paste steps to bind a Dictation key for your desktop
+(auto-detects KDE, GNOME, Sway, Hyprland, XFCE, or generic).
+.RS
+.TP
+\-\-de DE
+Target a specific desktop: kde, gnome, sway, hyprland, xfce or generic
+(default: auto-detect).
+.RE
+.SH OPTIONS
+.TP
+\-\-version
+Print the version and exit.
+.TP
+\-\-help, \-h
+Print the help and exit. Without a command, \fBtays\fR prints its help.
+.SH FILES
+.TP
+.I $XDG_CONFIG_HOME/type-as-you-speak/config.toml
+The engine configuration (default
+.IR ~/.config/type-as-you-speak/config.toml );
+written by \fBtays setup\fR and the settings window.
+.TP
+.I $XDG_CONFIG_HOME/type-as-you-speak/monitor.conf
+Per-user window state (help panel, recorded Dictation key) \- interface
+chrome, not engine configuration.
+.TP
+.I $XDG_STATE_HOME/type-as-you-speak/
+The live session state (default
+.IR ~/.local/state/type-as-you-speak/ ):
+live.json, level.json and transcript.json.
+.TP
+.I ~/.cache/huggingface/hub
+The Hugging Face hub cache holding downloaded models (override with
+.BR HF_HUB_CACHE ).
+.SH SEE ALSO
+The project documentation and usage guide:
+https://github.com/iller7/type-as-you-speak/tree/master/docs
