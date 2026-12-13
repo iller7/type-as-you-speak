@@ -632,23 +632,22 @@ class SettingsWindow(QMainWindow):
                 on = f"{cpu} (CPU)" if cpu else self.tr("CPU (int8)")
             else:
                 on = dev.upper()
-            caption = (self.tr("● Listening — {m} on {d} (pid {p})")
+            caption = (self.tr("● Listening — {m} on {d}")
                        if st.get("state") == "listening"
-                       else self.tr("● Preparing — {m} on {d} (pid {p}"))
-            line = caption.format(m=model, d=on, p=st.get("pid"))
-            # The running session keeps the device it STARTED with; a config
-            # change applies to the next session. Say so, or the bar and the
-            # radio buttons look out of sync.
-            if st.get("strict_offline") is True and st.get("network_guard") is True:
-                line += " — " + self.tr("strict offline active")
-            elif st.get("strict_offline") is False:
-                line += " — " + self.tr("strict offline disabled")
-            else:
-                line += " — " + self.tr("privacy status unknown — restart dictation")
-            if load_config()["strict_offline"] != st.get("strict_offline"):
+                       else self.tr("● Preparing — {m} on {d}"))
+            line = caption.format(m=model, d=on)
+            # The bar states what runs and stays quiet otherwise (#226): the
+            # always-on privacy and device tails were noise, and a config
+            # device of "auto" resolves to the device the session runs on —
+            # agreement, not drift. A tail fires only on a genuine
+            # disagreement with the saved config. The runtime reports no
+            # policy until it is up (Preparing), so only a known bool
+            # counts; the bar never claims protection it does not have.
+            policy = st.get("strict_offline")
+            if isinstance(policy, bool) and policy != load_config()["strict_offline"]:
                 line += " — " + self.tr("privacy setting changed; stop and restart to apply")
             cfg_dev = str(load_config().get("device", "auto"))
-            if cfg_dev != dev:
+            if cfg_dev != "auto" and cfg_dev != dev:
                 line += "  " + self.tr("(configured: {c} — applies to the next session)").format(c=cfg_dev)
             return line
         cpu = st.get("cpu")
