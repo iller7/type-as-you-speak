@@ -54,15 +54,20 @@ COPY --from=build /work/dist/*.cdx.json /packages/
 COPY --from=build /work/scripts/check-input-helper.py /tmp/check-input-helper.py
 COPY --from=build /work/scripts/check-third-party-notices.py /tmp/check-third-party-notices.py
 # Minimal images strip documentation; retain this package's tree for installed-notice verification.
+# File-level checks come first — the autostart entry is present, the installed
+# files match their checksums — and only then the package runs: executing tays
+# can legitimately touch runtime state (Python writes bytecode caches), so
+# integrity is asserted on what the package manager installed, before anything
+# runs it.
 RUN --mount=type=cache,id=tays-apt-${BASE_IMAGE}-${TARGETARCH}-archives,target=/var/cache/apt/archives,sharing=locked \
     --mount=type=cache,id=tays-apt-${BASE_IMAGE}-${TARGETARCH}-lists,target=/var/lib/apt/lists,sharing=locked \
     printf '%s\n' 'path-include /usr/share/doc/type-as-you-speak' \
       'path-include /usr/share/doc/type-as-you-speak/*' > /etc/dpkg/dpkg.cfg.d/zz-type-as-you-speak-docs && \
     apt-get update && apt-get install -y --no-install-recommends /packages/*.deb && \
-    test "$(tays --version)" = "type-as-you-speak $(dpkg-query --show --showformat='${Version}' type-as-you-speak)" && \
-    tays --help && \
     test -f /etc/xdg/autostart/type-as-you-speak-tray.desktop && \
     dpkg -V type-as-you-speak && \
+    test "$(tays --version)" = "type-as-you-speak $(dpkg-query --show --showformat='${Version}' type-as-you-speak)" && \
+    tays --help && \
     PY="$(sed -n '1s/^#!//p' /usr/bin/tays)" && "$PY" -c 'import sys; sys.path.insert(0,"/opt/type-as-you-speak/pydeps"); import numpy, onnxruntime, faster_whisper; from PySide6.QtWidgets import QApplication; app=QApplication([])' && \
     PATH="/opt/type-as-you-speak/bin:$PATH" PYTHONPATH=/opt/type-as-you-speak/pydeps "$PY" /tmp/check-input-helper.py && \
     "$PY" /tmp/check-third-party-notices.py --installed /opt/type-as-you-speak/pydeps \
