@@ -144,7 +144,7 @@ def test_icon_files_are_the_applet_pair():
                 "device": "cuda",
                 "gpu": "NVIDIA GeForce RTX 5090",
             },
-            "● Listening — small.en on NVIDIA GeForce RTX 5090 (CUDA)",
+            "● Listening - small.en on NVIDIA GeForce RTX 5090 (CUDA)",
         ),
         (
             {
@@ -154,15 +154,15 @@ def test_icon_files_are_the_applet_pair():
                 "device": "cpu",
                 "cpu": "Ryzen 9",
             },
-            "● Preparing — small.en on Ryzen 9 (CPU)",
+            "● Preparing - small.en on Ryzen 9 (CPU)",
         ),
         (
             {"running": False, "model": "small.en", "device": "auto"},
-            "● Stopped — small.en (device: auto)",
+            "● Stopped - small.en (device: auto)",
         ),
         (
             {"running": False, "model": "base.en", "device": "cpu", "cpu": "Ryzen 9"},
-            "● Stopped — base.en (device: cpu — Ryzen 9)",
+            "● Stopped - base.en (device: cpu - Ryzen 9)",
         ),
     ],
 )

@@ -40,3 +40,43 @@ def test_about_tab_lists_version_license_and_links(window):
     assert "github.com/iller7/type-as-you-speak" in joined
     assert "github.com/iller7/type-as-you-speak/issues" in joined
     assert "github.com/sponsors/iller7" in joined
+
+
+def test_about_names_the_product_and_documents_the_cli(window):
+    """Issue #224: the About tab's header is the window title's string -
+    "Dictation" with the full project name and the version in parentheses,
+    on one line - and the tab documents the `tays` command-line surface as a
+    table, one row per command, so it reads as complete rather than sparse."""
+    from PySide6.QtWidgets import QLabel, QTabWidget, QTableWidget
+
+    from type_as_you_speak import __version__
+
+    tabs = window.findChildren(QTabWidget)
+    tw = tabs[0]
+    page = tw.widget(tw.count() - 1)
+    texts = [lbl.text() for lbl in page.findChildren(QLabel)]
+    joined = "\n".join(texts)
+    header = f"Dictation (type-as-you-speak {__version__})"
+    assert header in joined, "the header is the window title's string"
+    assert f"v{__version__}" not in joined, (
+        "the version lives in the header, not on a line of its own"
+    )
+    assert "Command line" in joined
+
+    tables = page.findChildren(QTableWidget)
+    assert len(tables) == 1, "the CLI surface is exactly one table"
+    table = tables[0]
+    commands = {table.item(row, 0).text() for row in range(table.rowCount())}
+    assert commands == {
+        "tays start",
+        "tays stop",
+        "tays toggle",
+        "tays status",
+        "tays setup",
+        "tays download",
+        "tays models",
+        "tays gui",
+        "tays monitor",
+        "tays tray",
+        "tays keybind",
+    }, "every tays command has exactly one table row"

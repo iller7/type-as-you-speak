@@ -27,11 +27,11 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, Qt
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox,
-    QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
-    QMainWindow, QMessageBox, QPushButton, QPlainTextEdit, QRadioButton,
-    QSpinBox, QSlider, QTabWidget, QToolButton, QTextBrowser, QVBoxLayout,
-    QWidget,
+    QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox,
+    QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
+    QHeaderView, QLabel, QLineEdit, QMainWindow, QMessageBox, QPushButton,
+    QPlainTextEdit, QRadioButton, QSpinBox, QSlider, QTableWidgetItem,
+    QTableWidget, QTabWidget, QToolButton, QTextBrowser, QVBoxLayout, QWidget,
 )
 
 import tomlkit
@@ -42,6 +42,12 @@ from . import privacy
 from .config import load_config, user_config_path
 from . import gui_data, gui_system
 from .gui_download import ModelDownload, OUTCOMES
+
+
+# The idle state's words (issue #224): the shared bar opens on them on load
+# and shows them again after a session ends, so one state never carries two
+# names. The CLI's own stop line stays terminal copy.
+IDLE_STATUS = "Dictation: stopped"
 
 
 class StatusPanel(QWidget):
@@ -94,20 +100,50 @@ class StatusPanel(QWidget):
             st = json.loads(p.stdout)
         except Exception:
             self.status_label.setText(self.tr("status: (unavailable)"))
-            return
+            return None
         self.status_label.setText(self._owner._status_line(st))
         self.session_btn.setText(self.tr("Stop") if st.get("running") else self.tr("Start"))
+        return st
 
     def _session_clicked(self) -> None:
+        line = ""
         try:
             p = self._owner._tays("toggle")
             detail = (p.stdout or p.stderr).strip().splitlines()
             if detail:
-                self.sessionFeedback.emit(detail[-1])
+                line = detail[-1]
         except Exception as e:
             QMessageBox.warning(self, self.tr("Session"),
                                 self.tr("toggle failed: {e!r}").format(e=e))
-        self._update_status()
+        st = self._update_status()
+        # A session that just ended leaves the bar on the idle state's own
+        # words - the ones the bar opens on - not the CLI's stop line: that
+        # line is terminal copy, and mirroring it put two names for one state
+        # side by side (#224). A session that just started keeps the CLI's
+        # feedback line.
+        if st is not None and not st.get("running"):
+            self.sessionFeedback.emit(IDLE_STATUS)
+        elif line:
+            self.sessionFeedback.emit(line)
+
+
+# The `tays` commands the About table lists, as (command, what it does):
+# curated one-liners kept under the table's width budget - the CLI's own
+# --help stays the full reference. Data, not chrome: no tr(), the same
+# convention as the gui_data.TIPS tables.
+_CLI_COMMANDS = (
+    ("tays start", "run a live session in the foreground"),
+    ("tays stop", "stop the running session"),
+    ("tays toggle", "stop if running, else start (bind to a key)"),
+    ("tays status", "show session state and the model in use"),
+    ("tays setup", "check requirements and write sample config"),
+    ("tays download", "download a model for offline dictation"),
+    ("tays models", "list the available Whisper models and sizes"),
+    ("tays gui", "open the Monitor window on the Settings tab"),
+    ("tays monitor", "open the main window (Monitor + Settings tabs)"),
+    ("tays tray", "show the system tray icon"),
+    ("tays keybind", "print the steps to bind a Dictation key"),
+)
 
 
 class AboutView(QWidget):
@@ -118,17 +154,28 @@ class AboutView(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         v = QVBoxLayout(self)
-        name = QLabel(self.tr("type-as-you-speak"))
+        # The header is the window title's string, version included: the
+        # version does not get a line of its own (issue #224 follow-up).
+        name = QLabel(self.tr("Dictation (type-as-you-speak {v})")
+                      .format(v=__version__))
         name.setStyleSheet("font-weight: bold; font-size: 14pt;")
         v.addWidget(name)
-        ver = QLabel("v" + __version__)
-        ver.setObjectName("about-version")
-        v.addWidget(ver)
         desc = QLabel(self.tr(
             "Local, privacy-first dictation: your voice types into "
             "whatever is focused, entirely on this machine."))
         desc.setWordWrap(True)
         v.addWidget(desc)
+        # Populate the tab with the command-line surface too (issue #224) so it
+        # reads as complete rather than sparse: the same engine this window
+        # mirrors is driven by the `tays` command, one table row per command.
+        cli_head = QLabel(self.tr("Command line"))
+        cli_head.setStyleSheet("font-weight: bold;")
+        v.addWidget(cli_head)
+        intro = QLabel(self.tr(
+            "Dictation also runs from a terminal as the `tays` command:"))
+        intro.setWordWrap(True)
+        v.addWidget(intro)
+        v.addWidget(self._command_table())
         v.addWidget(QLabel(self.tr("License: AGPL-3.0-only")))
         v.addStretch(1)
 
@@ -143,6 +190,36 @@ class AboutView(QWidget):
                           "https://github.com/iller7/type-as-you-speak/issues"))
         v.addWidget(_link(self.tr("Sponsor (donate)"),
                           "https://github.com/sponsors/iller7"))
+
+    def _command_table(self) -> QTableWidget:
+        """The `tays` commands as a read-only table: one row per command,
+        the command in bold, the description column taking the slack. No
+        selection or editing - it documents, it does not interact."""
+        table = QTableWidget(len(_CLI_COMMANDS), 2)
+        table.setHorizontalHeaderLabels([self.tr("Command"),
+                                         self.tr("What it does")])
+        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        table.verticalHeader().setVisible(False)
+        head = table.horizontalHeader()
+        head.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        head.setStretchLastSection(True)
+        for row, (cmd, what) in enumerate(_CLI_COMMANDS):
+            item = QTableWidgetItem(cmd)
+            f = item.font()
+            f.setBold(True)
+            item.setFont(f)
+            table.setItem(row, 0, item)
+            table.setItem(row, 1, QTableWidgetItem(what))
+        # The table shows every row at its natural height: it sits on a page
+        # that scrolls as a whole, and a second scrollbar nested inside the
+        # page's would be noise. The metrics come from the style, not a
+        # literal, so any font or desktop keeps every row visible - the
+        # frame's own border is part of the widget height, not the viewport.
+        rows = sum(table.rowHeight(i) for i in range(table.rowCount()))
+        table.setMinimumHeight(table.horizontalHeader().height() + rows
+                               + 2 * table.frameWidth())
+        return table
 
 
 class HelpPanel(QWidget):
@@ -198,7 +275,7 @@ class HelpPanel(QWidget):
         """The neutral first state: what the panel is for."""
         self._heading.setText(self.tr("Help"))
         self._body.setPlainText(self.tr(
-            "Hover over a setting — or Tab to it — to read what it does."))
+            "Hover over a setting - or Tab to it - to read what it does."))
 
     def show_tip(self, title: str, tip: str) -> None:
         """Show one field's help; an empty tip leaves the panel unchanged."""
@@ -206,6 +283,13 @@ class HelpPanel(QWidget):
             return
         self._heading.setText(title or self.tr("Help"))
         self._body.setPlainText(tip)
+
+
+def _heading_of(label_text: str) -> str:
+    """The Help-panel heading a form label reads as: its first line, colon
+    stripped - the words the field itself resolves for its heading."""
+    lines = label_text.strip().splitlines()
+    return lines[0].rstrip(":").strip() if lines else ""
 
 
 class SettingsWindow(QMainWindow):
@@ -232,7 +316,7 @@ class SettingsWindow(QMainWindow):
     def __init__(self, embedded: bool = False) -> None:
         super().__init__()
         self._embedded = embedded
-        self.setWindowTitle(self.tr("type-as-you-speak {v} — settings").format(v=__version__))
+        self.setWindowTitle(self.tr("Dictation {v} - settings").format(v=__version__))
         icon = gui_system._icon()
         if icon:
             self.setWindowIcon(icon)
@@ -334,6 +418,9 @@ class SettingsWindow(QMainWindow):
         # itself (stays a hidden child of the host).
 
         self.reload()
+        # The pages exist now, so each field's form-row label can join the
+        # hover stream (issue #244) - see _wire_row_labels.
+        self._wire_row_labels()
         # Forward the shared bar's controls so the window's public interface is
         # unchanged for callers and tests (status line, Start/Stop, timer, the
         # status-line builder and the toggle helper all live on the panel now).
@@ -388,6 +475,84 @@ class SettingsWindow(QMainWindow):
         if title:
             self._titles[w] = title
 
+    def _wire_row_labels(self) -> None:
+        """One pass after the pages are built: every registered field's form-
+        row label joins the hover stream (issue #244). The label is the
+        biggest, most natural hover target, and an unwired one left the Help
+        panel on the previous field's words while the cursor sat on this
+        field's name; the label carries the field's tip and its own text as
+        the heading. The pass has to come after construction because the
+        builders register a field while they still hold it - before addRow
+        parents it - so the form row does not exist yet at registration.
+        A field without a form row (radios, corrections editors) keeps
+        today's behaviour."""
+        for w in list(self._tips):
+            tip = self._tips.get(w, "")
+            if not tip:
+                continue
+            lab = self._row_label_for(w)
+            if lab is not None and lab not in self._tips:
+                lab.setAttribute(Qt.WA_Hover, True)
+                lab.installEventFilter(self)
+                self._tips[lab] = tip
+                self._titles[lab] = _heading_of(lab.text())
+
+    def _row_label_for(self, w: QWidget) -> QLabel | None:
+        """The form-row label whose value column holds w - directly, or inside
+        a nested layout: the model slider shares its row with the Download
+        button and the device radios share theirs, so a plain labelForField()
+        finds nothing for either (issue #244). The first registered widget of
+        a row lends the label its tip - the auto device radio and the model
+        slider carry the field's generic tip.
+
+        PySide6's form layout enumerates ITEMS, not rows: itemAt(i) walks
+        label/field items in order and getItemPosition(i) says which row and
+        role each is, while rowCount() can lag the last rows - hence the
+        generous bound and the position-based pairing."""
+        p = w.parentWidget()
+        while p is not None:
+            lay = p.layout()
+            if isinstance(lay, QFormLayout):
+                labels: dict[int, QWidget] = {}
+                fields: dict[int, object] = {}
+                for i in range(2 * lay.rowCount() + 4):
+                    item = lay.itemAt(i)
+                    if item is None:
+                        continue
+                    row, role = lay.getItemPosition(i)
+                    widget = item.widget() or item.layout()
+                    if widget is None:
+                        continue
+                    if role == QFormLayout.ItemRole.LabelRole:
+                        labels[row] = widget
+                    else:
+                        fields[row] = widget
+                for row, holder in fields.items():
+                    if self._holds(holder, w):
+                        return labels.get(row)
+            p = p.parentWidget()
+        return None
+
+    @classmethod
+    def _holds(cls, holder, w) -> bool:
+        """w is holder itself, or sits inside holder's layout tree."""
+        if isinstance(holder, QWidget):
+            if holder is w:
+                return True
+            holder = holder.layout()
+        if holder is None:
+            return False
+        for i in range(holder.count()):
+            item = holder.itemAt(i)
+            if item is None:
+                continue
+            if item.widget() is w:
+                return True
+            sub = item.layout()
+            if sub is not None and cls._holds(sub, w):
+                return True
+        return False
+
     def eventFilter(self, obj, ev) -> bool:
         if ev.type() in (QEvent.Type.Enter, QEvent.Type.FocusIn):
             tip = self._tips.get(obj)
@@ -409,9 +574,10 @@ class SettingsWindow(QMainWindow):
             lay = p.layout()
             if isinstance(lay, QFormLayout):
                 lbl = lay.labelForField(w)
-                if lbl is not None and lbl.text().strip():
-                    first = lbl.text().strip().splitlines()[0]
-                    return first.rstrip(":").strip()
+                if lbl is not None:
+                    heading = _heading_of(lbl.text())
+                    if heading:
+                        return heading
             if isinstance(p, QGroupBox) and p.title().strip():
                 return p.title().strip()
             p = p.parentWidget()
@@ -469,17 +635,17 @@ class SettingsWindow(QMainWindow):
             return
         if self.model_custom is not None:
             self.model_label.setText(self.tr(
-                "Currently set to '{m}' (not on this slider — moving the slider "
+                "Currently set to '{m}' (not on this slider - moving the slider "
                 "switches to the standard models).").format(m=self.model_custom))
             return
         name = gui_data._model_name_at(self.model_slider.value(), self._selected_lang())
         size = gui_data._model_size(name)
         base = name + (f"  ({size})" if size else "")
         if gui_system._model_available(name):
-            self.model_label.setText(base + " — " + self.tr("cached locally ✓"))
+            self.model_label.setText(base + " - " + self.tr("cached locally ✓"))
         else:
             self.model_label.setText(
-                base + " — " + self.tr("not downloaded (press Download)"))
+                base + " - " + self.tr("not downloaded (press Download)"))
 
     def _model_lang_sync(self) -> None:
         """Language changed: the current notch now stands for its
@@ -491,9 +657,9 @@ class SettingsWindow(QMainWindow):
             self.model_custom = None
             native = next((n for c, n, _f in gui_data.LANGUAGES if c == lang), lang)
             state = self.tr("downloaded") if gui_system._model_available(ml) \
-                else self.tr("not downloaded yet — press Download")
+                else self.tr("not downloaded yet - press Download")
             self._say(self.tr(
-                "{e} is English-only — using {m} for {n} ({state}).").format(
+                "{e} is English-only - using {m} for {n} ({state}).").format(
                 e=en, m=ml, n=native, state=state))
         self._refresh_model_label()
         self._update_download_btn()
@@ -632,9 +798,9 @@ class SettingsWindow(QMainWindow):
                 on = f"{cpu} (CPU)" if cpu else self.tr("CPU (int8)")
             else:
                 on = dev.upper()
-            caption = (self.tr("● Listening — {m} on {d}")
+            caption = (self.tr("● Listening - {m} on {d}")
                        if st.get("state") == "listening"
-                       else self.tr("● Preparing — {m} on {d}"))
+                       else self.tr("● Preparing - {m} on {d}"))
             line = caption.format(m=model, d=on)
             # The bar states what runs and stays quiet otherwise (#226): the
             # always-on privacy and device tails were noise, and a config
@@ -645,14 +811,14 @@ class SettingsWindow(QMainWindow):
             # counts; the bar never claims protection it does not have.
             policy = st.get("strict_offline")
             if isinstance(policy, bool) and policy != load_config()["strict_offline"]:
-                line += " — " + self.tr("privacy setting changed; stop and restart to apply")
+                line += " - " + self.tr("privacy setting changed; stop and restart to apply")
             cfg_dev = str(load_config().get("device", "auto"))
             if cfg_dev != "auto" and cfg_dev != dev:
-                line += "  " + self.tr("(configured: {c} — applies to the next session)").format(c=cfg_dev)
+                line += "  " + self.tr("(configured: {c} - applies to the next session)").format(c=cfg_dev)
             return line
         cpu = st.get("cpu")
-        extra = f" — {cpu}" if cpu and dev in ("cpu", "auto") else ""
-        return self.tr("● Stopped — {m} (device: {d}{x})").format(m=model, d=dev, x=extra)
+        extra = f" - {cpu}" if cpu and dev in ("cpu", "auto") else ""
+        return self.tr("● Stopped - {m} (device: {d}{x})").format(m=model, d=dev, x=extra)
 
     def _model_group(self) -> QGroupBox:
         g = QGroupBox(self.tr("Model & device"))
@@ -726,7 +892,7 @@ class SettingsWindow(QMainWindow):
             rocm_tip = cuda_tip
         elif nv and amd:
             cuda_tip = gui_data.TIPS["device"]
-            rocm_tip = self.tr("A CUDA build is active on this machine — "
+            rocm_tip = self.tr("A CUDA build is active on this machine - "
                                "install CTranslate2's ROCm wheel to use the "
                                "AMD GPU.")
         else:
@@ -741,8 +907,8 @@ class SettingsWindow(QMainWindow):
             rocm_tip = rocm_tip + self.tr(" Detected: {g}.").format(g=amd)
         options: list[tuple[str, str, str, bool]] = [
             ("auto", self.tr("Auto"), gui_data.TIPS["device"], True),
-            ("cuda", self.tr("GPU — CUDA (NVIDIA)"), cuda_tip, cuda_ok),
-            ("rocm", self.tr("GPU — ROCm (AMD)"), rocm_tip, rocm_ok),
+            ("cuda", self.tr("GPU - CUDA (NVIDIA)"), cuda_tip, cuda_ok),
+            ("rocm", self.tr("GPU - ROCm (AMD)"), rocm_tip, rocm_ok),
             ("cpu", self.tr("CPU"), gui_data.TIPS["device"], True),
         ]
         dev_row = QHBoxLayout()
@@ -771,14 +937,14 @@ class SettingsWindow(QMainWindow):
         f.addRow(self.tr("Type speed (ms/key):"), self._spin("type_ms"))
         f.addRow(self.tr("Commit lag (s):"), self._dspin("commit_lag_s"))
         f.addRow(self.tr("Transcribe every (s):"), self._dspin("transcribe_every_s"))
-        f.addRow(self.tr("Stop after silence (s — 0 = off):"),
+        f.addRow(self.tr("Stop after silence (s - 0 = off):"),
                  self._dspin("silence_timeout_s"))
         return g
 
     def _audio_group(self) -> QGroupBox:
         g = QGroupBox(self.tr("Background audio while dictating"))
         f = QFormLayout(g)
-        f.addRow(self.tr("Reduce background volume to (% — 0 = mute):"),
+        f.addRow(self.tr("Reduce background volume to (% - 0 = mute):"),
                  self._spin("duck_volume_pct"))
         f.addRow(self.tr("Fade time (ms):"), self._spin("duck_ramp_ms"))
         return g
@@ -1054,7 +1220,7 @@ class SettingsWindow(QMainWindow):
                                  self.tr("Could not write {p}:").format(p=path) + f"\n{e}")
             return
         self._say(
-            self.tr("Saved to {p} — applies to the next session.").format(p=str(path)))
+            self.tr("Saved to {p} - applies to the next session.").format(p=str(path)))
         self._apply_tray_visible()
 
     def _launch_tray(self) -> None:

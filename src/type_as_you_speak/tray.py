@@ -82,10 +82,10 @@ def _status_text(st: dict) -> str:
         else:
             on = dev.upper()
         phase = "Listening" if st.get("state") == "listening" else "Preparing"
-        return f"● {phase} — {model} on {on}"
+        return f"● {phase} - {model} on {on}"
     cpu = st.get("cpu")
-    extra = f" — {cpu}" if cpu and dev in ("cpu", "auto") else ""
-    return f"● Stopped — {model} (device: {dev}{extra})"
+    extra = f" - {cpu}" if cpu and dev in ("cpu", "auto") else ""
+    return f"● Stopped - {model} (device: {dev}{extra})"
 
 
 class TrayIcon(QObject):
@@ -198,7 +198,7 @@ class TrayIcon(QObject):
             self._running = running
             self.tray_icon.setIcon(self._icon_active if running else self._icon_idle)
             self.tray_icon.setToolTip(
-                "type-as-you-speak — " + _status_text(st).lstrip("● ").strip())
+                "type-as-you-speak - " + _status_text(st).lstrip("● ").strip())
             self.act_session.setText(
                 self.tr("Stop dictation") if running else self.tr("Start dictation"))
 
@@ -210,7 +210,7 @@ def main() -> int:
     if not icon.tray_available():
         print(
             "type-as-you-speak: no system tray is available on this desktop "
-            "(no StatusNotifier host) — use `tays monitor` or bind `tays toggle`.",
+            "(no StatusNotifier host) - use `tays monitor` or bind `tays toggle`.",
             file=sys.stderr)
         icon.tray_icon.hide()
         return 1

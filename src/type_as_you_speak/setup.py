@@ -35,7 +35,7 @@ def _session() -> str:
 
 
 def cmd_setup(_args) -> int:
-    print(f"type-as-you-speak {__version__} — setup check\n")
+    print(f"type-as-you-speak {__version__} - setup check\n")
 
     sess = _session()
     checks: list[tuple[str, bool, str]] = []
@@ -70,7 +70,7 @@ def cmd_setup(_args) -> int:
         mark = "ok  " if ok else "MISS"
         line = f"  [{mark}] {label}"
         if hint:
-            line += f"  —  {hint}"
+            line += f"  -  {hint}"
         print(line)
 
     # GPU / model info (informational)
@@ -192,9 +192,9 @@ def cmd_download(_args) -> int:
 
 
 _MODELS = [
-    ("tiny.en",        "75 MB",  "fastest, weakest — quick drafts or very low power"),
+    ("tiny.en",        "75 MB",  "fastest, weakest - quick drafts or very low power"),
     ("base.en",        "145 MB", "light and fast, noticeably rougher accuracy"),
-    ("small.en",       "484 MB", "good everyday balance — the default for most people"),
+    ("small.en",       "484 MB", "good everyday balance - the default for most people"),
     ("medium.en",      "1.5 GB", "very good accuracy; best quality-per-size for English"),
     ("large-v3-turbo", "1.6 GB", "top-tier accuracy and still fast; needs more VRAM"),
     ("large-v3",       "3 GB",   "highest accuracy, slowest and heaviest"),

@@ -123,7 +123,7 @@ def test_device_tail_needs_a_genuine_mismatch(settings, monkeypatch):
     assert "configured:" not in same
     # A real divergence — explain it.
     diverged = settings._status_line(dict(base, device="cuda", gpu="RTX 5090"))
-    assert "(configured: cpu — applies to the next session)" in diverged
+    assert "(configured: cpu - applies to the next session)" in diverged
 
 
 def test_environment_override_is_visible_and_does_not_overwrite_saved_policy(
