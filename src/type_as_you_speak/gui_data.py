@@ -280,8 +280,9 @@ TIPS = {
                        "steps, personalised with your combo. It's desktop "
                        "chrome, remembered in monitor.conf - not the engine's "
                        "config file."),
-    # The Monitor tab's two views (not config fields): the same context-help
-    # stream covers them, so their plain-English tips live here too.
+    # The Monitor tab's own views and buttons (not config fields): the same
+    # context-help stream covers them, so their plain-English tips live here
+    # too.
     "waveform": ("A live picture of your voice while you speak - the taller "
                  "the trace, the louder you're being. It shows volume only, "
                  "never the audio itself, and the trace rests a few seconds "
@@ -289,4 +290,27 @@ TIPS = {
     "transcript": ("The words you've dictated so far - text the app has "
                    "already committed. It stays here after the session ends "
                    "so you can Copy it; nothing leaves your machine."),
+    "copy": ("Copies the transcript text above to your clipboard, so you can "
+             "paste it anywhere. The status line confirms the copy; nothing "
+             "is copied automatically."),
+    "pin": ("Keeps this window above your other windows, so the transcript "
+            "stays in view while you work. Click it again to let the window "
+            "go."),
+    "pin_wayland": ("Keeps this window above your other windows. On Wayland - "
+                    "the modern display protocol - the desktop, not the app, "
+                    "decides which window stays on top, so this button can't "
+                    "do it here."),
 }
+
+# Desktop-specific keep-above guidance for Wayland sessions (issue #267): the
+# compositor owns stacking there, so the pin button can only point at the
+# desktop's own control. keybind._detect_de() picks the fragment (standard
+# env vars); unknown desktops get the generic one. The fragment completes
+# both the help tip (TIPS["pin_wayland"]) and the status-line message.
+PIN_WAYLAND_ADVICE = {
+    "kde": ("On KDE, right-click the window's title bar and choose "
+            "'Keep Above Others'."),
+    "gnome": ("GNOME has no built-in keep-above control - the Window on Top "
+              "extension adds an 'Always on Top' item to your window's menu."),
+}
+PIN_WAYLAND_ADVICE_DEFAULT = "Use your desktop's own window controls instead."

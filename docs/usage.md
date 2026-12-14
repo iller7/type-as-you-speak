@@ -75,7 +75,7 @@ For an always-present mic icon in your panel. The applet is a pure control — i
 - **Left-click** — a compact control: the status (model + where it runs — GPU name, or the CPU name on CPU), Start/Stop, a **Monitor** button, and a Settings gear (the app version is in the corner); if an action fails, the popup says why instead of doing nothing.
 - **Right-click** — Start/Stop (flips with the live state), Monitor, Settings.
 
-**Monitor window** — the live capture surface is a separate, passive window: `tays monitor`, or the applet's **Monitor** button. It mirrors the session — a scrolling waveform of your voice activity (amplitude only, never audio content) plus the transcript of exactly what the engine committed — by reading the state files the engine already writes, so it never grabs keyboard focus (the engine types into whatever window you have focused, e.g. your editor). **Copy** grabs the transcript when you're done (explicit — nothing is copied automatically), and Start/Stop and Pin-on-top live on the window itself. It also hosts the settings — Settings, Corrections, Advanced and About sit as top-level tabs beside Monitor, one navigation level (no tabs within tabs), with the shared status bar above every tab and a **Help** button beside Start that opens a resizable panel explaining whichever field — or the waveform and the transcript themselves — you hover or Tab to. It's for dictating while you watch what it heard, or reviewing what you dictated into a field. The transcript stays visible and copyable after Stop for up to one hour from its last update, or until the next session starts. It uses a `0600` local state file; Monitor removes expired data when it reads it. If the app is closed, those bytes remain on disk until Monitor next accesses them or a new session clears them. This is a last-session convenience, not secure erasure or a background deletion service; nothing leaves the machine.
+**Monitor window** — the live capture surface is a separate, passive window: `tays monitor`, or the applet's **Monitor** button. It mirrors the session — a scrolling waveform of your voice activity (amplitude only, never audio content) plus the transcript of exactly what the engine committed — by reading the state files the engine already writes, so it never grabs keyboard focus (the engine types into whatever window you have focused, e.g. your editor). **Copy** grabs the transcript when you're done (explicit — nothing is copied automatically), and Start/Stop and Pin-on-top live on the window itself. Pin-on-top is an X11 behaviour: on Wayland the desktop owns stacking (there is no client-side "stay on top" request), so there the button explains your desktop's own control instead — on KDE, right-click the title bar and choose **Keep Above Others**. It also hosts the settings — Settings, Corrections, Advanced and About sit as top-level tabs beside Monitor, one navigation level (no tabs within tabs), with the shared status bar above every tab and a **Help** button beside Start that opens a resizable panel explaining whichever field — or the waveform, the transcript, or the window's own buttons — you hover or Tab to. It's for dictating while you watch what it heard, or reviewing what you dictated into a field. The transcript stays visible and copyable after Stop for up to one hour from its last update, or until the next session starts. It uses a `0600` local state file; Monitor removes expired data when it reads it. If the app is closed, those bytes remain on disk until Monitor next accesses them or a new session clears them. This is a last-session convenience, not secure erasure or a background deletion service; nothing leaves the machine.
 
 Install it (needs the app installed as above — the applet finds `tays` in your usual locations; the mic icons go into your icon theme, where Plasma looks for applet icons):
 
@@ -92,9 +92,9 @@ Then right-click your panel → **Add Widgets…** → search "type-as-you-speak
 
 **Updating the applet:** remove it from the panel, re-run the install step, re-add. Plasma keeps the version it first loaded in memory for the life of the session — if the applet still misbehaves after remove/re-add, the running session itself is holding the old code, and a desktop logout (or restarting `plasmashell`) is the one-time fix.
 
-## Tray icon (every desktop)
+## Tray icon
 
-The standard freedesktop **system tray icon** is the always-present surface on every desktop — GNOME, XFCE, Cinnamon, MATE and KDE alike: the same grey/red mic pair, the same status line, the same quick controls. On KDE you can additionally place the [panel applet](#panel-applet-kde-plasma) inside the panel; the two can coexist:
+The standard freedesktop **system tray icon** is the same surface on every desktop — the same grey/red mic pair, the same status line, the same quick controls — though whether it *appears* depends on your desktop's tray host; see [Desktop compatibility](#desktop-compatibility) below. On KDE you can additionally place the [panel applet](#panel-applet-kde-plasma) inside the panel; the two can coexist:
 
 ```bash
 tays tray
@@ -115,3 +115,22 @@ It is on by default (`tray_visible = true`):
 On KDE you may prefer the [applet](#panel-applet-kde-plasma) alone — an in-panel icon you can place anywhere — and turn the tray icon off in the settings window to avoid a double icon. On a desktop with no tray host at all, `tays tray` says so and exits instead of running invisibly — use `tays monitor` or bind `tays toggle`.
 
 The Dictation key recorder accepts one combination with a modifier, such as `Ctrl+Shift+M`. An unsupported older multi-stroke record must be replaced. Save retries a failed desktop binding after you fix its tool/configuration, including after reopening Settings; unchanged successfully applied shortcuts are not applied again.
+
+## Desktop compatibility
+
+The GUI is plain Qt on freedesktop standards — ordinary windows, the StatusNotifierItem tray protocol, the XDG autostart spec — with no desktop-specific tooling required anywhere. What varies per desktop is the chrome around those standards:
+
+| Desktop | Monitor / Settings windows | Tray icon | Dictation key | Login autostart |
+| --- | --- | --- | --- | --- |
+| KDE Plasma | yes | yes — native tray host (or the [panel applet](#panel-applet-kde-plasma)) | guided steps | yes |
+| GNOME | yes | needs the AppIndicator extension¹ | guided steps (Custom Shortcut extension) | yes |
+| XFCE | yes | yes — native tray host | applied by the app | yes |
+| Cinnamon | yes | X11-era tray only² | generic guidance | yes |
+| MATE | yes | X11-era tray only² | generic guidance | yes |
+| Sway / Hyprland / other WMs | yes | via your bar's tray host (e.g. waybar) | Sway/Hyprland: written by the app; others: generic guidance | your compositor's own mechanism |
+
+¹ GNOME Shell does not render tray icons itself: enable the *AppIndicator and KStatusNotifierItem Support* extension (Ubuntu enables it by default; most other distros ship it as the `gnome-shell-extension-appindicator` package). The Monitor window — the main visual surface — is unaffected.
+
+² The tray icon is Qt's `QSystemTrayIcon`: on Linux it speaks the freedesktop **StatusNotifierItem** D-Bus protocol (Qt's documented hosts include KDE, GNOME, Xfce and LXQt) and, for X11 window managers, the older **XEmbed** protocol. KDE and XFCE host StatusNotifierItem natively; Cinnamon and MATE's trays predate it — they host X11-era XEmbed/xapp indicators instead ([linuxmint/cinnamon#9176](https://github.com/linuxmint/cinnamon/issues/9176)) — and Wayland sessions have no XEmbed to fall back to (Cinnamon's tray applet is X11-only, [linuxmint/cinnamon#14210](https://github.com/linuxmint/cinnamon/issues/14210); MATE 1.28's Wayland tray shows indicator-style applets only). Where no tray host answers, `tays tray` says so and exits with guidance instead of running invisibly.
+
+Windows are unaffected by any of the above: the Monitor and Settings windows are ordinary application windows on any X11 window manager or Wayland compositor. Login autostart is the standard XDG entry (`~/.config/autostart/type-as-you-speak-tray.desktop`), which compliant desktops — GNOME, KDE, XFCE, Cinnamon, MATE, LXQt — run at login. One thing no desktop can do for the app: on Wayland the compositor, not the application, decides window stacking, so there is no client-side "keep above" request anywhere — the Monitor's Pin on top button explains your desktop's own control instead (X11 is the exception, where the flag works).
