@@ -128,9 +128,9 @@ def test_main_multi_prints_the_consolidated_summary_outside_ci(
 ):
     mod = summary()
     cell_a = tmp_path / "coverage-3.11.json"
-    cell_a.write_text(json.dumps(_coverage([("src/a.py", 90.0)], 86.0)))
+    cell_a.write_text(json.dumps(_coverage([("src/a.py", 90.0)], 91.0)))
     cell_b = tmp_path / "coverage-3.14.json"
-    cell_b.write_text(json.dumps(_coverage([("src/a.py", 90.0)], 88.0)))
+    cell_b.write_text(json.dumps(_coverage([("src/a.py", 90.0)], 92.0)))
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     rc = mod.main(
         [
@@ -146,7 +146,7 @@ def test_main_multi_prints_the_consolidated_summary_outside_ci(
     out = capsys.readouterr().out
     assert "| Module | Python 3.11 | Python 3.14 |" in out
     assert "| `src/a.py` | 90% | 90% |" in out
-    assert "| **TOTAL** | **86%** | **88%** |" in out
+    assert "| **TOTAL** | **91%** | **92%** |" in out
     assert "canonical cell **Python 3.14**" in out
     assert "PASS" in out
 
@@ -154,7 +154,7 @@ def test_main_multi_prints_the_consolidated_summary_outside_ci(
 def test_main_multi_appends_and_tolerates_a_missing_report(monkeypatch, tmp_path):
     mod = summary()
     cell_b = tmp_path / "coverage-3.14.json"
-    cell_b.write_text(json.dumps(_coverage([("src/a.py", 90.0)], 88.0)))
+    cell_b.write_text(json.dumps(_coverage([("src/a.py", 90.0)], 92.0)))
     target = tmp_path / "summary.md"
     target.write_text("# existing summary\n")
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(target))
@@ -178,7 +178,7 @@ def test_main_multi_appends_and_tolerates_a_missing_report(monkeypatch, tmp_path
 
 def test_floor_is_read_from_pyproject():
     mod = summary()
-    assert mod.floor_from_pyproject(ROOT / "pyproject.toml") == 85
+    assert mod.floor_from_pyproject(ROOT / "pyproject.toml") == 90
     assert mod.floor_from_pyproject(ROOT / "no-such.toml") is None
 
 

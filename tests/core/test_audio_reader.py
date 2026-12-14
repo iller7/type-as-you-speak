@@ -1,10 +1,13 @@
+import os
 import threading
+import time
+from contextlib import contextmanager
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from type_as_you_speak import engine
+from type_as_you_speak import audio, engine
 
 
 def buffered_reader(samples):
@@ -154,3 +157,184 @@ def test_close_kills_when_the_process_ignores_terminate():
     )
     reader.close()
     assert actions == ["kill"]
+
+
+# ---- AudioReader.__init__ / _drain: the real capture path -----------------------
+#
+# The tests above build readers with __new__ to exercise the buffer logic in
+# isolation. These wire the whole object to an os.pipe instead of a real
+# ffmpeg child, so construction, the drainer thread and read_chunk are all
+# exercised without a microphone, a display or the network.
+
+
+@contextmanager
+def _pipe_env(monkeypatch, env=None, poll_rc=None):
+    """AudioReader fed from a pipe; yields (reader, write_fd, spawned).
+
+    Write float32 frames to write_fd; close it for EOF. The drainer thread
+    reads the other end, exactly as it does with a real ffmpeg child.
+    """
+    read_fd, write_fd = os.pipe()
+    spawned = []
+
+    class FakeProc:
+        def __init__(self, argv, **kwargs):
+            self.argv = argv
+            self.stdout = os.fdopen(read_fd, "rb")
+            spawned.append(self)
+
+        def poll(self):
+            return poll_rc
+
+        def terminate(self):
+            pass
+
+        def wait(self, timeout=None):
+            return 0
+
+        def kill(self):
+            pass
+
+    monkeypatch.setattr(audio.subprocess, "Popen", FakeProc)
+    monkeypatch.delenv("DICTATE_WAV", raising=False)
+    for key, value in (env or {}).items():
+        monkeypatch.setenv(key, value)
+    reader = engine.AudioReader()
+    try:
+        yield reader, write_fd, spawned
+    finally:
+        try:
+            os.close(write_fd)
+        except OSError:
+            pass
+        reader.close()
+
+
+def test_wav_source_feeds_frames_and_reaches_eof(monkeypatch):
+    from type_as_you_speak import runtime
+
+    samples = np.arange(48000, dtype=np.float32) / 48000.0
+    with _pipe_env(monkeypatch, {"DICTATE_WAV": "synthetic.wav"}) as (
+        reader,
+        write_fd,
+        spawned,
+    ):
+        assert spawned[0].argv == [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-i",
+            "synthetic.wav",
+            "-ar",
+            str(runtime.SR),
+            "-ac",
+            "1",
+            "-f",
+            "f32le",
+            "-",
+        ]
+        os.write(write_fd, samples.tobytes())
+        os.close(write_fd)
+        reader._thread.join(timeout=5)
+        assert reader._drain_exit == "EOF"
+        chunks = []
+        while True:
+            chunk = reader.read_chunk(timeout_s=1.0)
+            if chunk is None:
+                break
+            chunks.append(chunk)
+        # Every sample arrives exactly once, in order, then a clean end.
+        np.testing.assert_array_equal(np.concatenate(chunks), samples)
+
+
+@pytest.mark.parametrize(
+    ("env", "device"),
+    [({}, "default"), ({"DICTATE_INPUT": "synthetic_source"}, "synthetic_source")],
+    ids=["default-device", "configured-device"],
+)
+def test_mic_source_uses_the_configured_pulse_device(monkeypatch, env, device):
+    from type_as_you_speak import runtime
+
+    with _pipe_env(monkeypatch, env) as (reader, write_fd, spawned):
+        assert spawned[0].argv == [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "pulse",
+            "-i",
+            device,
+            "-ar",
+            str(runtime.SR),
+            "-ac",
+            "1",
+            "-f",
+            "f32le",
+            "-",
+        ]
+
+
+def test_drain_trims_the_buffer_to_the_prebuf_cap(monkeypatch):
+    from type_as_you_speak import runtime
+
+    cap = int(runtime.PREBUF_CAP_S * runtime.SR * 4)
+    with _pipe_env(monkeypatch) as (reader, write_fd, spawned):
+        second = np.ones(runtime.SR, dtype=np.float32).tobytes()  # 1 s of audio
+        for _ in range(int(runtime.PREBUF_CAP_S) + 3):  # well past the cap
+            os.write(write_fd, second)
+        os.close(write_fd)
+        reader._thread.join(timeout=10)
+        # A model load longer than the cap must not grow the buffer without
+        # bound: the oldest audio is dropped, the newest kept.
+        assert 0 < len(reader._buf) <= cap
+
+
+def test_read_chunk_gives_up_at_the_deadline(monkeypatch):
+    # A dead source must not hang the session: no audio ever arrives, so
+    # read_chunk returns None once its deadline passes.
+    with _pipe_env(monkeypatch) as (reader, write_fd, spawned):
+        assert reader.read_chunk(timeout_s=0) is None
+
+
+def test_drain_records_a_read_error_and_stops(monkeypatch):
+    # A failing read (e.g. the descriptor vanished) ends the drain with a
+    # recorded reason instead of crashing the drainer thread.
+    def fail_read(fd, n):
+        raise OSError(9, "synthetic bad fd")
+
+    monkeypatch.setattr(audio.os, "read", fail_read)
+    with _pipe_env(monkeypatch) as (reader, write_fd, spawned):
+        reader._thread.join(timeout=5)
+        assert reader._drain_exit.startswith("read error:")
+        assert reader._eof is True
+
+
+def test_drain_appends_the_ffmpeg_exit_code(monkeypatch):
+    # EOF with an already-exited ffmpeg: the exit code belongs in the drain
+    # status, so a source that died early is attributable in the session log.
+    with _pipe_env(monkeypatch, poll_rc=3) as (reader, write_fd, spawned):
+        os.close(write_fd)
+        reader._thread.join(timeout=5)
+        assert reader._drain_exit == "EOF ffmpeg_exit=3"
+
+
+def test_level_meter_errors_never_disturb_the_session(monkeypatch):
+    # The meter is cosmetic: a failing level write must not stop the drain —
+    # the audio still has to reach the transcription buffer.
+    from type_as_you_speak import runtime
+
+    def fail(level):
+        raise OSError("synthetic")
+
+    monkeypatch.setattr(runtime, "_write_level", fail)
+    with _pipe_env(monkeypatch) as (reader, write_fd, spawned):
+        window = reader._lvl_pub_bytes
+        os.write(write_fd, np.full(window // 4, 0.5, dtype=np.float32).tobytes())
+        deadline = time.time() + 5
+        while len(reader._buf) < window and time.time() < deadline:
+            time.sleep(0.01)
+        assert len(reader._buf) >= window, (
+            "audio must still buffer with the meter failing"
+        )
