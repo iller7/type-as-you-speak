@@ -305,3 +305,117 @@ def test_failed_live_metadata_replace_preserves_previous_state(monkeypatch, tmp_
     engine._write_live_state()
     assert target.read_text() == '{"state":"old"}'
     assert list(target.parent.iterdir()) == [target]
+
+
+# ---- log-redaction regressions (#26) ---------------------------------------
+# The sentinels below stand in for private content — transcript text, hotwords
+# and credentials — that must never reach any log channel. The synthetic
+# session helper touches no microphone, model download or GPU.
+
+
+def _run_synthetic_session(monkeypatch, segments, typed, transcribe_kwargs=None):
+    """Run one synthetic dictation session; return the engine exit code.
+
+    `segments` are emitted by the fake model exactly once; `typed` collects
+    everything the session would type; `transcribe_kwargs` (optional dict)
+    captures the keyword arguments the model actually received.
+    """
+    chunks = iter([np.ones(16000, dtype=np.float32), None])
+    reader = SimpleNamespace(
+        read_chunk=lambda **kw: next(chunks),
+        close=lambda: None,
+        _src=None,
+        _buf=b"",
+        _thread=SimpleNamespace(is_alive=lambda: False),
+    )
+
+    def transcribe(*args, **kwargs):
+        if transcribe_kwargs is not None:
+            transcribe_kwargs.update(kwargs)
+        return (list(segments), None)
+
+    monkeypatch.setattr(engine.models, "_preload_nvidia", lambda: None)
+    monkeypatch.setattr(
+        engine.models, "build_model", lambda: SimpleNamespace(transcribe=transcribe)
+    )
+    monkeypatch.setattr(
+        engine.models, "get_vad", lambda: lambda a: np.ones((len(a) + 511) // 512)
+    )
+    monkeypatch.setattr(engine.runtime, "_write_live_state", lambda *a, **kw: None)
+    monkeypatch.setattr(engine.runtime, "_write_level", lambda *a, **kw: None)
+    monkeypatch.setattr(engine.runtime, "_write_transcript", lambda *a, **kw: None)
+    monkeypatch.setattr(
+        engine.typing, "make_type", lambda: lambda text: typed.append(text) or True
+    )
+    monkeypatch.setattr(engine.typing, "notify_done", lambda: None)
+    monkeypatch.setattr(engine.typing, "notify_ready", lambda: None)
+    monkeypatch.setattr(engine.runtime, "_stop", {"flag": False})
+    return engine.run_session(reader, engine.time.time())
+
+
+def test_readable_private_word_files_feed_inference_without_logging(tmp_path, capsys):
+    hotwords = tmp_path / "hotwords.txt"
+    hotwords.write_text("zebrafish observatory\n# sentinel-comment stays out\n")
+    tails = tmp_path / "tails.txt"
+    tails.write_text("sentinel tail phrase\n")
+
+    entries = engine.runtime.load_hotwords("", str(hotwords))
+    tail_lines = engine.runtime.load_tail_lines([], str(tails))
+
+    # Positive controls: the file contents really do feed inference...
+    assert entries == "zebrafish observatory"
+    assert tail_lines == ["sentinel tail phrase"]
+    # ...and reading them logs nothing — not even the comment line.
+    err = capsys.readouterr().err
+    assert err == ""
+
+
+def test_hotword_leak_logging_omits_content(monkeypatch, capsys):
+    secret = "zebrafish observatory per-disk glue"
+    monkeypatch.setattr(
+        engine.runtime, "HOTWORDS", "zebrafish observatory, per-disk, glue"
+    )
+    monkeypatch.setattr(
+        engine.runtime, "HOTWORD_ENTRIES", ["zebrafish observatory", "per-disk", "glue"]
+    )
+    leaked = SimpleNamespace(text=secret, start=0.0, end=0.8, words=[])
+    kwargs = {}
+    typed = []
+    # 3 = session ended, nothing typed: the dropped leak must not be typed.
+    assert _run_synthetic_session(monkeypatch, [leaked], typed, kwargs) == 3
+    assert typed == []
+
+    # Positive controls: the hotwords reached the model and the leak path ran...
+    assert kwargs.get("hotwords") == "zebrafish observatory, per-disk, glue"
+    err = capsys.readouterr().err
+    assert "hotword leak dropped" in err
+    # ...and the dropped segment is logged as a character count only.
+    assert "zebrafish" not in err
+    assert "per-disk" not in err
+    assert "glue" not in err
+
+
+def test_session_sentinels_never_reach_the_log_file(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setenv("HF_TOKEN", "sentinel-credential-token")
+    secret = "confidential customer account"
+    word = SimpleNamespace(word=secret, start=0.0, end=0.8)
+    segment = SimpleNamespace(text=secret, start=0.0, end=0.8, words=[word])
+    monkeypatch.setattr(engine.runtime, "HOTWORDS", "zebrafish observatory")
+    monkeypatch.setattr(engine.runtime, "HOTWORD_ENTRIES", ["zebrafish observatory"])
+    typed = []
+    # Bracket the session the way the CLI brackets a real one.
+    cli._log_line(f"START (foreground) pid={os.getpid()}")
+    assert _run_synthetic_session(monkeypatch, [segment], typed) == 0
+    cli._log_line("STOP (manual) session_pid=1")
+
+    log = (tmp_path / "type-as-you-speak" / "live.log").read_text(encoding="utf-8")
+    err = capsys.readouterr().err
+    # Positive controls: the sentinel transcript was really typed and the
+    # session's diagnostics (char counts) really were logged.
+    assert secret in " ".join(typed)
+    assert "chars" in err
+    for channel in (log, err):
+        assert secret not in channel
+        assert "zebrafish" not in channel
+        assert "sentinel-credential-token" not in channel
