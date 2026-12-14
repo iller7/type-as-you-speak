@@ -343,11 +343,14 @@ def _remove_pid(expected_pid: int | None = None) -> bool:
         (_state_dir() / "level.json").unlink()
     except OSError:
         pass
-    try:
-        (_state_dir() / "transcript.json").unlink()
-    except OSError:
-        pass
+    # Keep the final transcript for Monitor; the next session clears it and readers expire it.
     return True
+
+
+def _reset_capture_state() -> None:
+    """Clear the previous session only after the new owner acquires its lock."""
+    for name in ("transcript.json", "level.json"):
+        (_state_dir() / name).unlink(missing_ok=True)
 
 
 # ---- notifications --------------------------------------------------------------

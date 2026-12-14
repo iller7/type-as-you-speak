@@ -159,6 +159,40 @@ def _write_transcript(text: str) -> None:
                 pass
 
 
+TRANSCRIPT_MAX_AGE_S = 3600
+
+
+def _read_transcript(path: Path) -> str:
+    """Read the last session for up to one hour; expire the file on access.
+
+    Physical deletion requires an app process to run. This is bounded display retention, not secure erasure or a background deletion service.
+    """
+    import json
+    import math
+    import time
+
+    try:
+        snapshot = path.read_text(encoding="utf-8")
+        payload = json.loads(snapshot)
+        stamp = float(payload["ts"] if "ts" in payload else path.stat().st_mtime)
+        age = time.time() - stamp
+        if not math.isfinite(age) or age < -60 or age >= TRANSCRIPT_MAX_AGE_S:
+            from .lifecycle import _acquire_lock, _release_lock
+
+            # Every engine writer owns live.lock. Recheck under that guard so expiry cannot unlink a new session or final commit that replaced the initial snapshot.
+            lock = _acquire_lock("live.pid")
+            if lock is not None:
+                try:
+                    if path.read_text(encoding="utf-8") == snapshot:
+                        path.unlink(missing_ok=True)
+                finally:
+                    _release_lock(lock)
+            return ""
+        return str(payload.get("text", ""))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return ""
+
+
 def _clear_transcript() -> None:
     try:
         _transcript_file().unlink()

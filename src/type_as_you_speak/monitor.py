@@ -33,8 +33,7 @@ focused; this window only MIRRORS the session by reading the files the engine
 already writes:
   * ``transcript.json`` — the committed text (drives the transcript pane)
   * ``level.json``      — the live voice level, ~30×/sec (drives the waveform)
-``transcript.json`` and ``level.json`` persist after stop, so the last
-transcript stays Copyable and the waveform holds its last value.
+The last transcript remains copyable for up to one hour or until the next session. Readers expire the private file on access; stopping clears live level state.
 
 Requires the optional ``gui`` extra (PySide6); the core stays lean.
 """
@@ -52,7 +51,7 @@ from PySide6.QtWidgets import (
 
 from . import __version__
 from . import cli
-from . import gui_data, gui_settings
+from . import gui_data, gui_settings, runtime
 from .config import user_config_path
 
 # The live scope is one shared QML file (``waveform.qml``, next to this module)
@@ -348,16 +347,12 @@ class MonitorWindow(QMainWindow):
             pass
 
     def _tick_text(self) -> None:
-        try:
-            if self._transcript_file.is_file():
-                text = str(json.loads(self._transcript_file.read_text()).get("text", ""))
-                if text != self._last_text:
-                    self._last_text = text
-                    self.transcript.setPlainText(text)
-                    sb = self.transcript.verticalScrollBar()
-                    sb.setValue(sb.maximum())               # keep newest in view
-        except (OSError, ValueError, TypeError):
-            pass
+        text = runtime._read_transcript(self._transcript_file)
+        if text != self._last_text:
+            self._last_text = text
+            self.transcript.setPlainText(text)
+            sb = self.transcript.verticalScrollBar()
+            sb.setValue(sb.maximum())
 
     def _tab_changed(self, index: int) -> None:
         """The action row belongs to the settings pages: show it on the

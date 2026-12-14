@@ -360,3 +360,48 @@ def test_group_titles_keep_a_literal_ampersand(standalone):
     # the group-box title as heading text
     throwaway = QWidget(model)
     assert standalone._title_for(throwaway) == "Model & device"
+
+
+def test_dictation_recorder_accepts_only_one_stroke(standalone):
+    assert standalone._dictation_edit.maximumSequenceLength() == 1
+
+
+def test_failed_dictation_binding_retries_after_reload(standalone, monkeypatch):
+    from PySide6.QtGui import QKeySequence
+    from PySide6.QtWidgets import QMessageBox
+    from type_as_you_speak import keybind
+
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "xfce")
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: None)
+    calls = []
+
+    def apply(combo, **kwargs):
+        calls.append(combo)
+        return (len(calls) > 1, "bound" if len(calls) > 1 else "missing tool")
+
+    monkeypatch.setattr(keybind, "apply_binding", apply)
+    standalone._dictation_edit.setKeySequence(QKeySequence("Ctrl+M"))
+    standalone._apply_dictation_key()
+    standalone._load_dictation_key()
+    standalone._apply_dictation_key()
+    standalone._apply_dictation_key()
+    assert calls == ["Ctrl+M", "Ctrl+M"]
+
+
+def test_loading_multistroke_record_does_not_silently_truncate(standalone):
+    settings = standalone._monitor_settings()
+    settings.setValue("dictation/key", "Ctrl+M, Alt+N")
+    settings.sync()
+    standalone._load_dictation_key()
+    assert standalone._dictation_edit.keySequence().isEmpty()
+    assert "single" in standalone.statusBar().currentMessage().lower()
+
+
+def test_unchanged_empty_shortcut_does_not_replace_save_feedback(
+    standalone, monkeypatch
+):
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "xfce")
+    messages = []
+    monkeypatch.setattr(standalone, "_say", lambda *args: messages.append(args))
+    standalone._apply_dictation_key()
+    assert messages == []

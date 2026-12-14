@@ -332,3 +332,46 @@ def test_release_cli_rejects_python_only_inventory(distributions):
     )
     assert result.returncode != 0
     assert "inventory" in result.stderr
+
+
+def test_installed_native_layout_can_execute_its_saved_autostart_command(
+    tmp_path, python_artifacts
+):
+    import os
+    import zipfile
+
+    private = tmp_path / "opt/type-as-you-speak/pydeps"
+    with zipfile.ZipFile(next(python_artifacts.glob("*.whl"))) as wheel:
+        wheel.extractall(private)
+    binary = tmp_path / "usr/bin"
+    binary.mkdir(parents=True)
+    interpreter = binary / "python3"
+    interpreter.symlink_to(sys.executable)
+    launcher = binary / "tays"
+    template = (
+        (ROOT / "packaging/deb/build-deb.sh")
+        .read_text()
+        .split('cat > "$STAGE/usr/bin/tays" <<EOF\n', 1)[1]
+        .split("\nEOF", 1)[0]
+    )
+    template = template.replace(
+        "#!/usr/bin/python${PYVER}", f"#!{sys.executable}"
+    ).replace("/opt/type-as-you-speak/pydeps", str(private))
+    launcher.write_text(template + "\n")
+    launcher.chmod(0o755)
+    environment = {**os.environ, "PYTHONPATH": str(private)}
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts/check-autostart.py"),
+            "--python",
+            str(interpreter),
+        ],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=40,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "Installed autostart launcher and opt-out verified" in result.stdout

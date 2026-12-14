@@ -89,3 +89,5 @@ Strict offline dictation applies an irreversible process-local Linux network res
 | `docs/` | User and developer site sources; generated output stays ignored |
 
 [#20](https://github.com/iller7/type-as-you-speak/issues/20) keeps these responsibility boundaries. Move or split code when a concrete ownership problem requires it; a new wrapper directory or framework is not needed to navigate the existing application. Start with [contributor setup](contributor-setup.md), then choose checks from [Testing and platforms](testing.md).
+
+Tray login entries select the installation launcher rather than assuming the interpreter can import private native-package modules. Monitor consumes the last committed transcript independently of live process metadata: Stop removes live PID/level state, a new session clears the previous capture state under the session lock, and transcript readers enforce a one-hour display lifetime with deletion on access. See [privacy](privacy.md) for disk-retention limits.

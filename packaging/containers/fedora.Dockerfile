@@ -47,6 +47,7 @@ COPY --from=upgrade /upgrade-verified /upgrade-verified
 ENV QT_QPA_PLATFORM=offscreen
 COPY --from=build /root/rpmbuild/RPMS/ /packages/
 COPY --from=build /work/scripts/check-input-helper.py /tmp/check-input-helper.py
+COPY --from=build /work/scripts/check-autostart.py /tmp/check-autostart.py
 COPY --from=build /work/scripts/check-third-party-notices.py /tmp/check-third-party-notices.py
 # File-level checks come first — the autostart entry is present, the installed
 # files match their checksums — and only then the package runs: executing tays
@@ -60,6 +61,7 @@ RUN dnf install -y /packages/*/*.rpm && \
     tays --help && \
     /usr/bin/python3 -c 'import sys; from pathlib import Path; sys.path.insert(0,"/opt/type-as-you-speak/pydeps"); import numpy, onnxruntime, faster_whisper; from PySide6.QtWidgets import QApplication; app=QApplication([]); Path("/native-onnx-version").write_text(onnxruntime.__version__)' && \
     PYTHONPATH=/opt/type-as-you-speak/pydeps /usr/bin/python3 /tmp/check-input-helper.py && \
+    PYTHONPATH=/opt/type-as-you-speak/pydeps /usr/bin/python3 /tmp/check-autostart.py && \
     /usr/bin/python3 /tmp/check-third-party-notices.py --installed /opt/type-as-you-speak/pydeps \
       --notices /usr/share/licenses/type-as-you-speak/third-party
 FROM build AS verify
