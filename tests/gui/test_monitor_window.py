@@ -318,7 +318,9 @@ def test_copy_reports_when_there_is_nothing(make_monitor, monkeypatch):
     assert any("copy" in str(a).lower() for a in msgs)
 
 
-def test_pin_toggles_stays_on_top(make_monitor):
+def test_pin_toggles_stays_on_top_on_x11(make_monitor):
+    """X11 honours the keep-above hint: the button toggles the flag. The
+    Wayland path - where the flag would be ignored - is the next test."""
     from PySide6.QtCore import Qt
 
     mon = make_monitor()
@@ -328,6 +330,82 @@ def test_pin_toggles_stays_on_top(make_monitor):
     assert mon.windowFlags() & on_top
     mon._pin_toggled(False)
     assert not (mon.windowFlags() & on_top)
+
+
+@pytest.mark.parametrize(
+    ("platform", "expected"),
+    [("wayland", True), ("x11", False), ("offscreen", False), ("windows", False)],
+)
+def test_on_wayland_reads_the_qt_platform(monkeypatch, platform, expected):
+    """The pin's platform switch follows the platform Qt actually runs on:
+    native Wayland (xdg-shell, where no keep-above request exists) versus
+    everything else (issue #267)."""
+    from PySide6.QtGui import QGuiApplication
+
+    from type_as_you_speak import monitor as m
+
+    monkeypatch.setattr(QGuiApplication, "platformName", staticmethod(lambda: platform))
+    assert m._on_wayland() is expected
+
+
+def test_pin_button_explains_on_wayland_instead_of_toggling(make_monitor, monkeypatch):
+    """Wayland regression (issue #267): the compositor ignores a client-side
+    keep-above request, and changing window flags re-shows the window so it
+    flashes and jumps back to the centre. There the button must not touch
+    window flags at all - it explains the desktop-side alternative instead,
+    and stays live so its context help still reaches the panel."""
+    from PySide6.QtCore import Qt
+
+    from type_as_you_speak import monitor as m
+
+    monkeypatch.setattr(m, "_on_wayland", lambda: True)
+    mon = make_monitor()
+    on_top = Qt.WindowType.WindowStaysOnTopHint
+
+    assert not mon.pin_btn.isCheckable()
+    mon.pin_btn.click()
+    assert not (mon.windowFlags() & on_top), "no flag churn: no re-show"
+    assert not mon.pin_btn.isChecked()
+    msg = mon.statusBar().currentMessage()
+    assert "Wayland" in msg
+    assert "desktop" in msg.lower()
+
+
+def test_copy_and_pin_buttons_stream_help_to_the_panel(make_monitor):
+    """Issue #267: the Monitor tab's two buttons carry the same context help
+    as its views - hover or Tab explains them in the Help panel."""
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui_data
+
+    mon = make_monitor()
+    # both buttons are registered for help, carrying the shared TIPS text ...
+    assert mon._help_targets[mon.copy_btn] == ("Copy", gui_data.TIPS["copy"])
+    assert mon._help_targets[mon.pin_btn] == ("Pin on top", gui_data.TIPS["pin"])
+    # ... and the panel is their only surface: no duplicate tooltips
+    assert not mon.copy_btn.toolTip()
+    assert not mon.pin_btn.toolTip()
+
+    # hover (Enter) on Copy streams its help to the panel ...
+    QApplication.sendEvent(mon.copy_btn, QEvent(QEvent.Type.Enter))
+    assert mon._help._heading.text() == "Copy"
+    assert mon._help._body.toPlainText() == gui_data.TIPS["copy"]
+
+    # ... and focus (FocusIn) on Pin does the same
+    QApplication.sendEvent(mon.pin_btn, QEvent(QEvent.Type.FocusIn))
+    assert mon._help._heading.text() == "Pin on top"
+    assert mon._help._body.toPlainText() == gui_data.TIPS["pin"]
+
+
+def test_wayland_pin_button_carries_the_wayland_tip(make_monitor, monkeypatch):
+    """The Wayland variant explains why the button can't pin and where the
+    desktop's own control lives (issue #267)."""
+    from type_as_you_speak import gui_data, monitor as m
+
+    monkeypatch.setattr(m, "_on_wayland", lambda: True)
+    mon = make_monitor()
+    assert mon._help_targets[mon.pin_btn][1] == gui_data.TIPS["pin_wayland"]
 
 
 # ---- close cleans up every timer and owned resource -------------------------

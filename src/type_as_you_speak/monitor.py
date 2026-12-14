@@ -42,7 +42,7 @@ import os
 import time
 
 from PySide6.QtCore import QEvent, QSettings, QUrl, Qt, QTimer
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import (
     QApplication, QFrame, QHBoxLayout, QMainWindow, QPushButton, QPlainTextEdit,
@@ -58,6 +58,14 @@ from .config import user_config_path
 # that BOTH the monitor window and the panel applet load — one implementation,
 # not two. This constant is only for the ring-buffer cutoff below.
 _WAVE_SECONDS = 6.0
+
+
+def _on_wayland() -> bool:
+    """True when Qt talks to the compositor natively (xdg-shell), where a
+    client-side keep-above request does not exist: the compositor decides
+    stacking, not the application (issue #267). Tests patch this to pin the
+    behaviour of each platform."""
+    return QGuiApplication.platformName() == "wayland"
 
 
 class _ScopeView(QQuickWidget):
@@ -303,14 +311,28 @@ class MonitorWindow(QMainWindow):
         self._help_register(self.transcript, gui_data.TIPS["transcript"],
                             self.tr("Transcript"))
 
-        # No Start/Stop here: the shared bar above the tabs owns it.
+        # No Start/Stop here: the shared bar above the tabs owns it. Both
+        # buttons carry context help like every other view on this tab.
         actions = QHBoxLayout()
         actions.addStretch(1)
         self.copy_btn = QPushButton(self.tr("Copy"))
         self.copy_btn.clicked.connect(self._copy)
+        self._help_register(self.copy_btn, gui_data.TIPS["copy"],
+                            self.tr("Copy"))
         self.pin_btn = QPushButton(self.tr("Pin on top"))
-        self.pin_btn.setCheckable(True)
-        self.pin_btn.toggled.connect(self._pin_toggled)
+        if _on_wayland():
+            # xdg-shell has no keep-above request: the flag would be ignored,
+            # and changing window flags re-shows the window, which the
+            # compositor then re-centres (issue #267). The button stays live
+            # — so its help still works — but explains the desktop-side
+            # alternative instead of touching flags.
+            self.pin_btn.clicked.connect(self._pin_unavailable)
+            pin_tip = gui_data.TIPS["pin_wayland"]
+        else:
+            self.pin_btn.setCheckable(True)
+            self.pin_btn.toggled.connect(self._pin_toggled)
+            pin_tip = gui_data.TIPS["pin"]
+        self._help_register(self.pin_btn, pin_tip, self.tr("Pin on top"))
         actions.addWidget(self.copy_btn)
         actions.addWidget(self.pin_btn)
         root.addLayout(actions)
@@ -499,6 +521,14 @@ class MonitorWindow(QMainWindow):
             flags &= ~Qt.WindowType.WindowStaysOnTopHint
         self.setWindowFlags(flags)
         self.show()
+
+    def _pin_unavailable(self) -> None:
+        """Wayland (issue #267): the compositor, not the app, decides
+        stacking — xdg-shell has no keep-above request — so there is no flag
+        to set here. Point at the desktop's own control instead."""
+        self.statusBar().showMessage(
+            self.tr("Pinning is up to the desktop on Wayland - use your "
+                    "window menu (KDE: Keep Above Others)"), 5000)
 
     def closeEvent(self, event) -> None:
         self._save_help_state()          # persist the panel's last width
