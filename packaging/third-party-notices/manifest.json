@@ -22,13 +22,13 @@
     {
       "kind": "native",
       "packages": {
-        "pyside6-essentials": "6.12.0",
-        "shiboken6": "6.12.0"
+        "pyside6-essentials": "6.12.1",
+        "shiboken6": "6.12.1"
       },
       "source": {
         "repository": "https://github.com/pyside/pyside-setup",
-        "commit": "f50facb83fc3dc5f3240c854668c7a6dd93871b2",
-        "tag": "v6.12.0"
+        "commit": "64a6b68ee0c82fe10e73235113f6362593c33a9a",
+        "tag": "v6.12.1"
       },
       "files": [
         {
