@@ -824,3 +824,113 @@ def test_sys_argv_returns_the_process_args():
     from type_as_you_speak import monitor as m
 
     assert m.sys_argv() == sys.argv
+
+
+def test_final_transcript_survives_stop_before_monitor_poll(
+    make_monitor, monkeypatch, tmp_path
+):
+    from type_as_you_speak import runtime, system
+
+    monkeypatch.setattr(
+        runtime, "_transcript_file", lambda: tmp_path / "transcript.json"
+    )
+    monkeypatch.setattr(system, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(system, "_pidfile", lambda: tmp_path / "live.pid")
+    mon = make_monitor()
+    runtime._write_transcript("first words")
+    mon._tick_text()
+    runtime._write_transcript("first words final sentence")
+    system._remove_pid()
+    mon._tick_text()
+    assert mon.transcript.toPlainText() == "first words final sentence"
+    reopened = make_monitor()
+    reopened._tick_text()
+    assert reopened.transcript.toPlainText() == "first words final sentence"
+    assert (tmp_path / "transcript.json").stat().st_mode & 0o777 == 0o600
+
+
+def test_monitor_clears_last_session_when_file_disappears(make_monitor):
+    mon = make_monitor()
+    mon._transcript_file.write_text(
+        json.dumps({"text": "old session", "ts": time.time()})
+    )
+    mon._tick_text()
+    mon._transcript_file.unlink()
+    mon._tick_text()
+    assert mon.transcript.toPlainText() == ""
+
+
+def test_monitor_expires_transcript(make_monitor):
+    mon = make_monitor()
+    mon._transcript_file.write_text(
+        json.dumps({"text": "synthetic old text", "ts": time.time() - 3601})
+    )
+    mon._tick_text()
+    assert mon.transcript.toPlainText() == ""
+    assert not mon._transcript_file.exists()
+
+
+def test_next_session_clears_previous_transcript_and_level(
+    make_monitor, monkeypatch, tmp_path
+):
+    from type_as_you_speak import runtime, system
+
+    monkeypatch.setattr(
+        runtime, "_transcript_file", lambda: tmp_path / "transcript.json"
+    )
+    monkeypatch.setattr(system, "_state_dir", lambda: tmp_path)
+    runtime._write_transcript("previous session")
+    (tmp_path / "level.json").write_text("{}")
+    mon = make_monitor()
+    mon._tick_text()
+    system._reset_capture_state()
+    mon._tick_text()
+    assert mon.transcript.toPlainText() == ""
+    assert not (tmp_path / "level.json").exists()
+    runtime._write_transcript("new session")
+    mon._tick_text()
+    assert mon.transcript.toPlainText() == "new session"
+
+
+@pytest.mark.parametrize("stamp", [float("nan"), float("inf"), time.time() + 7200])
+def test_monitor_does_not_retain_invalid_transcript_timestamps(make_monitor, stamp):
+    mon = make_monitor()
+    mon._transcript_file.write_text(json.dumps({"text": "synthetic text", "ts": stamp}))
+    mon._tick_text()
+    assert mon.transcript.toPlainText() == ""
+    assert not mon._transcript_file.exists()
+
+
+def test_expiry_does_not_delete_a_replacement_transcript(make_monitor, monkeypatch):
+    from type_as_you_speak import lifecycle
+
+    mon = make_monitor()
+    mon._transcript_file.write_text(
+        json.dumps({"text": "expired", "ts": time.time() - 3601})
+    )
+    acquire = lifecycle._acquire_lock
+
+    def replace_before_cleanup(*args, **kwargs):
+        mon._transcript_file.write_text(
+            json.dumps({"text": "fresh final commit", "ts": time.time()})
+        )
+        return acquire(*args, **kwargs)
+
+    monkeypatch.setattr(lifecycle, "_acquire_lock", replace_before_cleanup)
+    mon._tick_text()
+    assert mon._transcript_file.exists()
+    mon._tick_text()
+    assert mon.transcript.toPlainText() == "fresh final commit"
+
+
+def test_expiry_never_unlinks_while_a_session_owns_the_guard(make_monitor, monkeypatch):
+    from type_as_you_speak import lifecycle
+
+    mon = make_monitor()
+    mon._transcript_file.write_text(
+        json.dumps({"text": "expired", "ts": time.time() - 3601})
+    )
+    monkeypatch.setattr(lifecycle, "_acquire_lock", lambda *args, **kwargs: None)
+    mon._tick_text()
+    assert mon.transcript.toPlainText() == ""
+    assert mon._transcript_file.exists()

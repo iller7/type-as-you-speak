@@ -976,6 +976,7 @@ class SettingsWindow(QMainWindow):
         # combo is desktop chrome, persisted in monitor.conf and acted on
         # by save() through _apply_dictation_key().
         self._dictation_edit = QKeySequenceEdit()
+        self._dictation_edit.setMaximumSequenceLength(1)
         self._dictation_edit.setClearButtonEnabled(True)
         self._register(self._dictation_edit, gui_data.TIPS["dictation_key"])
         f.addRow(self.tr("Dictation key:"), self._dictation_edit)
@@ -1295,8 +1296,12 @@ class SettingsWindow(QMainWindow):
         is also what Revert restores."""
         combo = self._monitor_settings().value("dictation/key", "", str)
         self._dictation_saved = combo
-        self._dictation_edit.setKeySequence(
-            QKeySequence(combo) if combo else QKeySequence())
+        seq = QKeySequence(combo) if combo else QKeySequence()
+        if seq.count() > 1:
+            self._dictation_edit.clear()
+            self._say(self.tr("Record a single key combination to replace the unsupported sequence."), 8000)
+            return
+        self._dictation_edit.setKeySequence(seq)
 
     @staticmethod
     def _combo_has_modifier(seq) -> bool:
@@ -1324,28 +1329,39 @@ class SettingsWindow(QMainWindow):
         from . import keybind
 
         seq = self._dictation_edit.keySequence()
+        if seq.count() > 1:
+            self._say(self.tr("Record a single key combination, not a sequence."), 8000)
+            return
         combo = seq.toString() if seq.count() else ""
         if combo and not self._combo_has_modifier(seq):
             self._say(self.tr("Dictation key: pick a combo with at least one "
                               "modifier (Ctrl, Shift, Alt or Super) - a bare "
                               "key would fire while typing."), 8000)
             return
-        if combo == self._dictation_saved:
-            return
+        de = keybind._detect_de()
+        cmd = keybind._toggle_command()
         s = self._monitor_settings()
+        applied = s.value("dictation/applied", "", str)
+        target = f"{de}:{cmd}:{combo}"
+        if combo == self._dictation_saved and (not combo or de not in keybind.APPLY_DES or applied == target):
+            return
         s.setValue("dictation/key", combo)
         s.sync()          # on disk before a window-close can race app-quit
         self._dictation_saved = combo
         if not combo:
+            s.remove("dictation/applied")
+            s.sync()
             self._say(self.tr("Dictation key cleared - the desktop keeps its "
                               "existing binding until you remove it there."),
                       8000)
             return
-        de = keybind._detect_de()
-        cmd = keybind._toggle_command()
         if de in keybind.APPLY_DES:
+            s.remove("dictation/applied")
+            s.sync()
             ok, msg = keybind.apply_binding(combo, de=de, cmd=cmd)
             if ok:
+                s.setValue("dictation/applied", target)
+                s.sync()
                 self._say(msg, 8000)
             else:
                 QMessageBox.warning(

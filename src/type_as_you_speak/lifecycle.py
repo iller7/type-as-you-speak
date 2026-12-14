@@ -120,6 +120,7 @@ def cmd_start(_args) -> int:
                   f"— use 'tays stop' first")
         return 0
     try:
+        system._reset_capture_state()
         if getattr(_args, "model", None):
             # Per-run model override. Must be set BEFORE the engine is imported —
             # the engine reads its config (and DICTATE_MODEL) at import time.

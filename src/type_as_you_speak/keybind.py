@@ -105,6 +105,8 @@ _QT_MODS = ("Ctrl", "Shift", "Alt", "Meta")
 def _split_combo(combo: str) -> tuple[list[str], str]:
     """'Ctrl+Shift+M' -> (['Ctrl', 'Shift'], 'M'). Unknown modifier tokens
     are dropped by _known_mods, so a stray token never reaches a keyspec."""
+    if ", " in combo:
+        raise ValueError("Record a single key combination, not a sequence")
     parts = [p for p in combo.split("+") if p]
     if not parts:
         return [], ""
@@ -149,14 +151,16 @@ def _sway_key(token: str) -> str:
 def combo_to_hyprland(combo: str, lua: bool) -> str:
     """Qt combo -> Hyprland key string. 0.57+ configures binds in Lua
     ('SUPER + SHIFT + Q'); older releases use hyprlang's
-    'bind = SUPER, SHIFT, Q, ...'. Modifiers are upper-cased in both;
+    'bind = SUPER SHIFT, Q, ...'. Modifiers are upper-cased in both;
     key names take their XKB keysym form (the documented 'segment after
     XKB_KEY_' rule: Tab, Print, Delete)."""
     mods, key = _split_combo(combo)
     table = {"Ctrl": "CTRL", "Shift": "SHIFT", "Alt": "ALT", "Meta": "SUPER"}
     parts = [table[m] for m in _known_mods(mods)]
     parts.append(_hypr_key(key))
-    return (" + " if lua else ", ").join(parts)
+    if lua:
+        return " + ".join(parts)
+    return " ".join(parts[:-1]) + ", " + parts[-1]
 
 
 def _hypr_key(token: str) -> str:

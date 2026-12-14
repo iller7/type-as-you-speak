@@ -279,18 +279,12 @@ def test_missing_native_library_cannot_silently_enable_network(monkeypatch):
         offline.enforce()
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux-only libseccomp")
 def test_library_exposes_working_seccomp_signatures():
-    # _library() only opens libseccomp and sets the prototypes — it installs
-    # no filter — so it is safe to call in the test process.
-    @pytest.mark.skipif(sys.platform != "linux", reason="Linux-only library")
-    def run():
-        from type_as_you_speak import offline
+    from type_as_you_speak import offline
 
-        lib = offline._library()
-        number = lib.seccomp_syscall_resolve_name(b"socket")
-        assert number >= 0, "a correctly-typed resolve must find the socket syscall"
-
-    run()
+    lib = offline._library()
+    assert lib.seccomp_syscall_resolve_name(b"socket") >= 0
 
 
 def test_check_passes_zero_and_fails_nonzero():
@@ -301,6 +295,7 @@ def test_check_passes_zero_and_fails_nonzero():
         offline._check(-1, "op")
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux /proc descriptor policy")
 def test_reject_inherited_allows_unix_but_rejects_internet_sockets():
     import socket as _socket
 

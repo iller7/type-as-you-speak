@@ -220,7 +220,7 @@ def test_combo_to_sway_keyspec(combo, expected):
     "combo,hyprlang,lua",
     [
         ("Ctrl+M", "CTRL, M", "CTRL + M"),
-        ("Ctrl+Shift+M", "CTRL, SHIFT, M", "CTRL + SHIFT + M"),
+        ("Ctrl+Shift+M", "CTRL SHIFT, M", "CTRL + SHIFT + M"),
         ("Meta+M", "SUPER, M", "SUPER + M"),
         ("Alt+Space", "ALT, space", "ALT + space"),
         ("Shift+F1", "SHIFT, F1", "SHIFT + F1"),
@@ -426,3 +426,16 @@ def test_path_restoration_recovers_missing_environment_with_source_tools(
     assert result.stdout.strip() == "source-helper"
     cli._prepare_env()
     assert os.environ["PATH"] == restored
+
+
+@pytest.mark.parametrize(
+    "convert",
+    [
+        keybind.combo_to_sway,
+        keybind.combo_to_xfce,
+        lambda combo: keybind.combo_to_hyprland(combo, lua=False),
+    ],
+)
+def test_shortcut_translators_reject_multiple_strokes(convert):
+    with pytest.raises(ValueError, match="single"):
+        convert("Ctrl+M, Alt+N")

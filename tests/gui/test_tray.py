@@ -358,7 +358,7 @@ def test_autostart_enable_and_disable_roundtrip(monkeypatch, tmp_path):
     p = autostart.enable("/usr/bin/python3.12")
     assert p == tmp_path / "autostart" / "type-as-you-speak-tray.desktop"
     text = p.read_text(encoding="utf-8")
-    assert "Exec=/usr/bin/python3.12 -m type_as_you_speak tray --detach" in text
+    assert 'Exec="/usr/bin/python3.12" -m type_as_you_speak tray --detach' in text
     assert "Hidden" not in text
 
     p2 = autostart.disable()
@@ -457,3 +457,44 @@ def test_tray_launch_failure_keeps_the_saved_value(settings, monkeypatch):
 
     assert config.load_config()["tray_visible"] is True
     assert any("could not be started/stopped" in str(a) for a in settings._dialogs)
+
+
+def test_autostart_prefers_native_launcher_over_private_python(monkeypatch, tmp_path):
+    from type_as_you_speak import autostart
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    binary = tmp_path / "native/bin"
+    binary.mkdir(parents=True)
+    launcher = binary / "tays"
+    launcher.write_text("#!/bin/sh\nexit 0\n")
+    launcher.chmod(0o755)
+    entry = autostart.enable(str(binary / "python3"))
+    assert f'Exec="{launcher}" tray --detach' in entry.read_text()
+
+
+def test_autostart_uses_stable_source_launcher(monkeypatch, tmp_path):
+    from type_as_you_speak import autostart
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    root = tmp_path / "source install"
+    binary = root / "environments/generation/bin"
+    binary.mkdir(parents=True)
+    launcher = root / "tays"
+    launcher.write_text("#!/bin/sh\nexit 0\n")
+    launcher.chmod(0o755)
+    entry = autostart.enable(str(binary / "python"))
+    assert f'Exec="{launcher}" tray --detach' in entry.read_text()
+
+
+def test_autostart_escapes_desktop_entry_special_characters(monkeypatch, tmp_path):
+    from type_as_you_speak import autostart
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    executable = '/example/space $`"%\\python'
+    entry = autostart.enable(executable).read_text()
+    command = next(line for line in entry.splitlines() if line.startswith("Exec="))
+    assert "\\\\$" in command
+    assert "\\\\`" in command
+    assert '\\\\"' in command
+    assert "%%" in command
+    assert "\\" * 4 in command

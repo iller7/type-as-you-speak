@@ -1,19 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Faizal Sahebdin
 # SPDX-License-Identifier: AGPL-3.0-only
-"""The freedesktop autostart entry for the tray icon.
+"""Own the per-user tray login entry and its installation-aware launcher.
 
-Every desktop starts programs from the user's ``autostart`` directory at
-session start — the same mechanism every other tray app (Dropbox, Spotify)
-uses to be there from first install. This module owns the ONE per-user
-entry for `tays tray`:
-
-  * ``enable(executable)`` writes it (``Exec=<executable> -m
-    type_as_you_speak tray --detach`` — the interpreter that wrote it is the
-    one that can always run the package, so no PATH guessing);
-  * ``disable()`` turns it off WITHOUT deleting it: ``Hidden=true`` is the
-    documented Desktop Entry way to switch an autostart off, and because a
-    user entry shadows a system-wide one with the same name, this also
-    disables the /etc/xdg/autostart entry a package may have shipped.
+A user entry shadows the native package's system entry. Preserve the native import path and source CUDA environment by selecting their launcher rather than invoking the interpreter directly. Hidden=true disables either entry.
 """
 import os
 import sys
@@ -29,16 +18,47 @@ def entry_path() -> Path:
     return Path(xdg) / "autostart" / f"{APP_ID}.desktop"
 
 
+def _command(executable: str) -> list[str]:
+    binary = Path(executable).parent
+    environment = binary.parent
+    candidates = []
+    if environment.parent.name == "environments":
+        candidates.append(environment.parent.parent / "tays")
+    candidates.extend((binary / "tays-launcher", binary / "tays"))
+    for candidate in candidates:
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return [str(candidate), "tray", "--detach"]
+    return [executable, "-m", "type_as_you_speak", "tray", "--detach"]
+
+
+def _exec_arg(value: str) -> str:
+    """Desktop Entry strings unescape before Exec quoting and field expansion."""
+    escaped = ""
+    for character in value:
+        if character == "\\":
+            escaped += "\\" * 4
+        elif character in '\"`$':
+            escaped += "\\" * 2 + character
+        elif character == "%":
+            escaped += "%%"
+        elif character in "\n\r":
+            raise ValueError("A login launcher cannot contain a line break")
+        else:
+            escaped += character
+    return '"' + escaped + '"'
+
+
 def _write(executable: str, hidden: bool) -> Path:
     path = entry_path()
     path.parent.mkdir(parents=True, exist_ok=True)
+    command = _command(executable)
     lines = [
         "[Desktop Entry]",
         "Type=Application",
         "Name=type-as-you-speak (tray icon)",
         "Comment=The type-as-you-speak system tray icon: live voice-level "
         "meter, start/stop, monitor and settings.",
-        f"Exec={executable} -m type_as_you_speak tray --detach",
+        "Exec=" + _exec_arg(command[0]) + " " + " ".join(command[1:]),
         "Terminal=false",
         "X-GNOME-Autostart-enabled=true",
     ]
