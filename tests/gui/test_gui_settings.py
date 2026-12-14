@@ -342,6 +342,84 @@ def test_dictation_key_guidance_dialog_for_kde(standalone, monkeypatch):
     assert "**" not in text  # terminal emphasis stripped for the dialog
 
 
+def test_dictation_key_clear_button_removes_the_record(standalone, monkeypatch):
+    """The × inside the recorder is the way to remove a combo (issue #271):
+    it names itself for hover discovery, clicking it empties the recorder,
+    saving persists the empty record without re-binding, and the record
+    stays empty across reload (and with it Revert)."""
+    from PySide6.QtGui import QKeySequence
+    from PySide6.QtWidgets import QToolButton
+
+    from type_as_you_speak import gui_settings, keybind
+
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "xfce")
+    monkeypatch.setattr(gui_settings.SettingsWindow, "_launch_tray", lambda self: None)
+    applied = []
+    monkeypatch.setattr(
+        keybind,
+        "apply_binding",
+        lambda combo, de=None, cmd=None: (
+            applied.append((combo, de)),
+            (True, f"bound {combo}"),
+        )[1],
+    )
+
+    standalone._dictation_edit.setKeySequence(QKeySequence("Ctrl+M"))
+    standalone.save()
+    assert applied == [("Ctrl+M", "xfce")]
+
+    buttons = standalone._dictation_edit.findChildren(QToolButton)
+    assert len(buttons) == 1, "Qt's built-in clear button is the only clear path"
+    assert buttons[0].toolTip(), "the clear button names itself for discovery"
+    buttons[0].click()
+    assert standalone._dictation_edit.keySequence().toString() == ""
+
+    standalone.save()
+    assert applied == [("Ctrl+M", "xfce")], "clearing never re-binds"
+    conf = gui_settings.user_config_path().parent / "monitor.conf"
+    assert "Ctrl+M" not in conf.read_text(encoding="utf-8")
+    assert "cleared" in standalone.statusBar().currentMessage()
+    # the record stays empty across a reload (and with it Revert)
+    standalone.reload()
+    assert standalone._dictation_edit.keySequence().toString() == ""
+
+
+def test_dictation_key_cleared_record_never_reopens_guidance(standalone, monkeypatch):
+    """Clearing a saved combo and saving never reopens the guidance dialog
+    (issue #271): the cleared branch answers with the status message on
+    every desktop — the generic combo example lives in `tays keybind`, not
+    in a box personalised around nothing."""
+    from PySide6.QtGui import QKeySequence
+    from PySide6.QtWidgets import QMessageBox, QToolButton
+
+    from type_as_you_speak import gui_settings
+
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
+    monkeypatch.setattr(gui_settings.SettingsWindow, "_launch_tray", lambda self: None)
+
+    class RecordingBox(QMessageBox):
+        shown = []
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            RecordingBox.shown.append(self)
+
+        def exec(self):  # never block: the test reads the box afterwards
+            return QMessageBox.StandardButton.Ok
+
+    monkeypatch.setattr(gui_settings, "QMessageBox", RecordingBox)
+    standalone._dictation_edit.setKeySequence(QKeySequence("Ctrl+M"))
+    standalone.save()
+    assert len(RecordingBox.shown) == 1
+    assert "Ctrl+M" in RecordingBox.shown[0].text()
+
+    standalone._dictation_edit.findChildren(QToolButton)[0].click()
+    standalone.save()
+    assert len(RecordingBox.shown) == 1, "clearing shows the status, not a box"
+    assert "cleared" in standalone.statusBar().currentMessage()
+    assert standalone._dictation_edit.keySequence().toString() == ""
+
+
 def test_group_titles_keep_a_literal_ampersand(standalone):
     """Issue #225: a single & in a Qt title is the mnemonic prefix - Qt
     swallows it and underlines the next character, which rendered the

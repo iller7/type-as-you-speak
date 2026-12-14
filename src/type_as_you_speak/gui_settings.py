@@ -978,6 +978,12 @@ class SettingsWindow(QMainWindow):
         self._dictation_edit = QKeySequenceEdit()
         self._dictation_edit.setMaximumSequenceLength(1)
         self._dictation_edit.setClearButtonEnabled(True)
+        # The × inside the recorder is the only way to remove a recorded
+        # combo (issue #271): no key clears it — Backspace, Escape and
+        # Delete are recorded as keys. Qt keeps the button internal, so
+        # look for it defensively; a build without it just gets no tooltip.
+        for button in self._dictation_edit.findChildren(QToolButton):
+            button.setToolTip(self.tr("Clear the recorded combo"))
         self._register(self._dictation_edit, gui_data.TIPS["dictation_key"])
         f.addRow(self.tr("Dictation key:"), self._dictation_edit)
         return g
