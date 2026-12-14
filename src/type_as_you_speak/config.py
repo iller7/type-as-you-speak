@@ -57,6 +57,8 @@ DEFAULTS = {
     # names). Plain string, separate entries with commas; "" = off.
     # Warning: a strong bias can also make the decoder INSERT the word where
     # you never said it (notably at sentence ends) — remove it if that happens.
+    # Whisper only: the other engines have no prompt API to inject them into
+    # (they transcribe hotwords as ordinary words — never dropped as leaks).
     "hotwords": "",
     # Optional text file of hotwords (one per line, '#' comments and blank
     # lines ignored) — shareable with other users. Combined with the inline

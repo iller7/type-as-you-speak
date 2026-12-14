@@ -9,6 +9,8 @@ re-verified (#205 stays parked). A provider declares:
   name                 the config value that selects it (`engine = "…"`)
   has_word_timestamps  True  → the word-level commit gate (#120)
                        False → the wordless re-decode-survival gate
+  injects_hotwords     True  → the hotword-leak guard applies (only engines
+                       that feed hotwords into the decode can re-emit them)
   build()              load the model; update runtime.RUNTIME (model/device)
   warmup(model)        one throwaway decode before capture opens
   transcribe(model, audio, prompt)
@@ -33,6 +35,13 @@ class EngineProvider:
     transcribe: Optional[Callable[[object, object, Optional[str]], str]] = None
     label: Callable[[], str] = lambda: ""
     download: Optional[Callable[..., int]] = None
+    # Capability: True when the engine feeds config hotwords into the decode
+    # (whisper's `hotwords=` kwarg). The session's hotword-leak guard drops a
+    # reading that names 3+ hotwords — that is prompt re-emission, a failure
+    # mode only injection can produce. An engine without a prompt API
+    # transcribes hotwords faithfully: naming them is genuine dictation, so
+    # the guard must not fire there.
+    injects_hotwords: bool = False
 
 
 _PROVIDERS: dict = {}
@@ -92,6 +101,7 @@ def _register_whisper() -> None:
         warmup=warmup,
         label=lambda: "Whisper",
         download=download,
+        injects_hotwords=True,   # the session feeds config hotwords into the decode
     ))
 
 

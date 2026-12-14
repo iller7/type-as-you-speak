@@ -21,6 +21,7 @@ def blob_session(
     hotwords="",
     prompt_tail_words=12,
     max_pending_s=8.0,
+    injects_hotwords=False,
 ):
     clock = SimpleNamespace(now=1000.0)
     step = 0.5  # a speech chunk arrives every half second (continuous talking)
@@ -86,6 +87,7 @@ def blob_session(
             has_word_timestamps=False,
             build=lambda: object(),
             transcribe=transcribe,
+            injects_hotwords=injects_hotwords,
         ),
     )
 
@@ -172,14 +174,30 @@ def test_hallucination_only_reading_is_never_typed(monkeypatch, tmp_path):
 
 
 def test_hotword_leak_reading_is_dropped(monkeypatch, tmp_path):
+    # an engine that injects the hotwords into the decode can re-emit the
+    # prompt as "transcription" — a reading naming 3+ of them is the leak
+    s = blob_session(
+        monkeypatch,
+        tmp_path,
+        ["for the glue productised per-disk of all"],
+        hotwords="glue, productised, per-disk",
+        injects_hotwords=True,
+    )
+    assert s.run(speech(2)) == 3
+    assert s.typed == []
+
+
+def test_hotword_reading_commits_when_engine_does_not_inject(monkeypatch, tmp_path):
+    # an engine without a prompt API never receives the hotwords: a reading
+    # naming them is genuine dictation — the leak guard must not drop it
     s = blob_session(
         monkeypatch,
         tmp_path,
         ["for the glue productised per-disk of all"],
         hotwords="glue, productised, per-disk",
     )
-    assert s.run(speech(2)) == 3
-    assert s.typed == []
+    assert s.run(speech(2)) == 0
+    assert s.typed == ["for the glue productised per-disk of all"]
 
 
 def test_empty_reading_holds_and_retries(monkeypatch, tmp_path):
