@@ -268,6 +268,7 @@ def load_hotwords(inline, path):
 
 
 MODEL_NAME = CFG["model_name"]                  # any faster-whisper model
+GRANITE_MODEL = str(CFG.get("granite_model", "470m"))  # granite: size name or full repo id
 ENGINE = str(CFG.get("engine", "whisper")).lower()  # recognition engine (config `engine`)
 LANG = CFG["language"]
 TYPE_MS = int(CFG["type_ms"])                   # ydotool ms per key

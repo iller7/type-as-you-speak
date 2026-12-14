@@ -117,14 +117,17 @@ def main():
     signal.signal(signal.SIGINT, session._on_signal)
 
     t0 = time.time()
-    prepared = None
-    if runtime.CFG.get("strict_offline", True):
-        try:
-            models._preload_nvidia()
-            prepared = (engines.get(runtime.ENGINE).build(), models.get_vad())
-        except RuntimeError as error:
-            runtime._log(str(error))
-            return 2
+    # Both paths prepare here (strict-offline and not): the model must load —
+    # and any failure must surface as a logged exit 2 — before capture opens.
+    # A missing [granite] extra or uncached weights then reach the user
+    # identically: foreground stderr, background via the session log + the
+    # launcher's "session failed to start" line.
+    try:
+        models._preload_nvidia()
+        prepared = (engines.get(runtime.ENGINE).build(), models.get_vad())
+    except RuntimeError as error:
+        runtime._log(str(error))
+        return 2
     if runtime._stop["flag"]:
         return 3
     reader = audio.AudioReader()
