@@ -359,6 +359,8 @@ def test_pin_button_explains_on_wayland_instead_of_toggling(make_monitor, monkey
     from type_as_you_speak import monitor as m
 
     monkeypatch.setattr(m, "_on_wayland", lambda: True)
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
+    monkeypatch.delenv("DESKTOP_SESSION", raising=False)
     mon = make_monitor()
     on_top = Qt.WindowType.WindowStaysOnTopHint
 
@@ -399,13 +401,42 @@ def test_copy_and_pin_buttons_stream_help_to_the_panel(make_monitor):
 
 
 def test_wayland_pin_button_carries_the_wayland_tip(make_monitor, monkeypatch):
-    """The Wayland variant explains why the button can't pin and where the
-    desktop's own control lives (issue #267)."""
+    """The Wayland variant explains why the button can't pin, then points at
+    the detected desktop's own control (issue #267)."""
     from type_as_you_speak import gui_data, monitor as m
 
     monkeypatch.setattr(m, "_on_wayland", lambda: True)
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
+    monkeypatch.delenv("DESKTOP_SESSION", raising=False)
     mon = make_monitor()
-    assert mon._help_targets[mon.pin_btn][1] == gui_data.TIPS["pin_wayland"]
+    tip = mon._help_targets[mon.pin_btn][1]
+    assert tip.startswith(gui_data.TIPS["pin_wayland"])
+    assert "Keep Above Others" in tip
+
+
+@pytest.mark.parametrize(
+    ("desktop", "expected"),
+    [
+        ("KDE", "Keep Above Others"),
+        ("GNOME", "Window on Top"),
+        ("X-Cinnamon", "window controls"),
+    ],
+    ids=["kde", "gnome", "generic-fallback"],
+)
+def test_pin_guidance_is_desktop_aware(make_monitor, monkeypatch, desktop, expected):
+    """The Wayland explanation follows the detected desktop (issue #267):
+    KDE has a built-in keep-above menu item, GNOME needs an extension, and
+    everything else gets the generic pointer."""
+    from type_as_you_speak import monitor as m
+
+    monkeypatch.setattr(m, "_on_wayland", lambda: True)
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", desktop)
+    monkeypatch.delenv("DESKTOP_SESSION", raising=False)
+    mon = make_monitor()
+    mon.pin_btn.click()
+    msg = mon.statusBar().currentMessage()
+    assert msg.startswith("Pinning is up to the desktop on Wayland.")
+    assert expected in msg
 
 
 # ---- close cleans up every timer and owned resource -------------------------

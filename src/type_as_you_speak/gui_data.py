@@ -299,7 +299,18 @@ TIPS = {
     "pin_wayland": ("Keeps this window above your other windows. On Wayland - "
                     "the modern display protocol - the desktop, not the app, "
                     "decides which window stays on top, so this button can't "
-                    "do it here. Use your desktop's own control instead: on "
-                    "KDE, right-click the window's title bar and choose "
-                    "'Keep Above Others'."),
+                    "do it here."),
 }
+
+# Desktop-specific keep-above guidance for Wayland sessions (issue #267): the
+# compositor owns stacking there, so the pin button can only point at the
+# desktop's own control. keybind._detect_de() picks the fragment (standard
+# env vars); unknown desktops get the generic one. The fragment completes
+# both the help tip (TIPS["pin_wayland"]) and the status-line message.
+PIN_WAYLAND_ADVICE = {
+    "kde": ("On KDE, right-click the window's title bar and choose "
+            "'Keep Above Others'."),
+    "gnome": ("GNOME has no built-in keep-above control - the Window on Top "
+              "extension adds an 'Always on Top' item to your window's menu."),
+}
+PIN_WAYLAND_ADVICE_DEFAULT = "Use your desktop's own window controls instead."

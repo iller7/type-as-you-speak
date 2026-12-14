@@ -51,7 +51,7 @@ from PySide6.QtWidgets import (
 
 from . import __version__
 from . import cli
-from . import gui_data, gui_settings, runtime
+from . import gui_data, gui_settings, keybind, runtime
 from .config import user_config_path
 
 # The live scope is one shared QML file (``waveform.qml``, next to this module)
@@ -66,6 +66,14 @@ def _on_wayland() -> bool:
     stacking, not the application (issue #267). Tests patch this to pin the
     behaviour of each platform."""
     return QGuiApplication.platformName() == "wayland"
+
+
+def _pin_advice() -> str:
+    """Desktop-specific keep-above guidance for Wayland sessions (issue
+    #267): the compositor owns stacking there, so the answer lives with the
+    desktop. Detection is keybind's — the standard env vars."""
+    return (gui_data.PIN_WAYLAND_ADVICE.get(keybind._detect_de())
+            or gui_data.PIN_WAYLAND_ADVICE_DEFAULT)
 
 
 class _ScopeView(QQuickWidget):
@@ -327,7 +335,7 @@ class MonitorWindow(QMainWindow):
             # — so its help still works — but explains the desktop-side
             # alternative instead of touching flags.
             self.pin_btn.clicked.connect(self._pin_unavailable)
-            pin_tip = gui_data.TIPS["pin_wayland"]
+            pin_tip = gui_data.TIPS["pin_wayland"] + " " + _pin_advice()
         else:
             self.pin_btn.setCheckable(True)
             self.pin_btn.toggled.connect(self._pin_toggled)
@@ -525,10 +533,10 @@ class MonitorWindow(QMainWindow):
     def _pin_unavailable(self) -> None:
         """Wayland (issue #267): the compositor, not the app, decides
         stacking — xdg-shell has no keep-above request — so there is no flag
-        to set here. Point at the desktop's own control instead."""
+        to set here. Point at the detected desktop's own control instead."""
         self.statusBar().showMessage(
-            self.tr("Pinning is up to the desktop on Wayland - use your "
-                    "window menu (KDE: Keep Above Others)"), 5000)
+            self.tr("Pinning is up to the desktop on Wayland. ")
+            + _pin_advice(), 5000)
 
     def closeEvent(self, event) -> None:
         self._save_help_state()          # persist the panel's last width
