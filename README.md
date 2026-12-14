@@ -12,7 +12,13 @@ Audio stays on your machine. The first model download needs network access; reco
 
 ## Get started
 
-Download a matching distro package from [Releases](https://github.com/iller7/type-as-you-speak/releases), or install from source on Linux:
+Download a matching distro package from [Releases](https://github.com/iller7/type-as-you-speak/releases), or run the one-step installer on Linux:
+
+```sh
+curl -fsSL https://github.com/iller7/type-as-you-speak/releases/latest/download/install.sh | bash
+```
+
+Prefer a checkout? Clone the repository and run the installer from it:
 
 ```sh
 git clone https://github.com/iller7/type-as-you-speak.git

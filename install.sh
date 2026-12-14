@@ -18,6 +18,9 @@
 #   ./install.sh              # everything
 #   ./install.sh --no-daemon  # skip enabling the ydotool daemon (I'll do it myself)
 #   ./install.sh --applet     # also install the KDE Plasma panel applet (+ its icon)
+#
+# One-step install (no checkout needed — installs the latest release):
+#   curl -fsSL https://github.com/iller7/type-as-you-speak/releases/latest/download/install.sh | bash
 set -euo pipefail
 
 if [ "$(uname -s)" != Linux ]; then
@@ -25,7 +28,9 @@ if [ "$(uname -s)" != Linux ]; then
   exit 1
 fi
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Piped runs (curl … | bash) have no BASH_SOURCE[0]; fall back to the working
+# directory, where the tree check in the bootstrap below decides the route.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-}")" && pwd)"
 INSTALL_ROOT="${TAYS_HOME:-$HOME/.local/share/type-as-you-speak}"
 VENV="$INSTALL_ROOT/venv"
 BIN_DIR="$HOME/.local/bin"
@@ -83,6 +88,38 @@ hicolor_theme_ready() {
     gtk-update-icon-cache -f "$THEME_DIR" 2>/dev/null || true
   fi
 }
+
+# ---- 0. self-bootstrap (issue #270): no repo tree beside this script — e.g.
+# `curl … | bash`, or a copy run from anywhere — installs the latest release.
+# GitHub's releases/latest redirect names the newest tag without an API call;
+# the installer asset and the source tarball both come from github.com, and
+# every flag is forwarded to the run from the extracted tree.
+if [ ! -f "$SCRIPT_DIR/scripts/install-source.py" ]; then
+  REPO="iller7/type-as-you-speak"
+  if ! have curl; then
+    fail "curl is required to bootstrap the installer — clone the repo and run ./install.sh from the checkout instead"
+    exit 1
+  fi
+  say "No repo tree beside this script — bootstrapping the latest release"
+  tag_url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest")" || {
+    fail "Could not reach github.com to resolve the latest release"
+    exit 1
+  }
+  case "$tag_url" in
+    */tag/v[0-9]*) TAG="${tag_url##*/tag/}" ;;
+    *) fail "Could not resolve the latest release tag (got: $tag_url)"; exit 1 ;;
+  esac
+  BOOT_DIR="$(mktemp -d)"
+  trap 'rm -rf "$BOOT_DIR"' EXIT
+  curl -fsSL "https://github.com/$REPO/archive/refs/tags/$TAG.tar.gz" | tar -xz --strip-components=1 -C "$BOOT_DIR" || {
+    fail "Could not download the $TAG source tarball"
+    exit 1
+  }
+  ok "fetched $TAG"
+  status=0
+  TAYS_BOOTSTRAP=1 bash "$BOOT_DIR/install.sh" "$@" || status=$?
+  exit "$status"
+fi
 
 echo "type-as-you-speak — installer"
 echo "  repo:        $SCRIPT_DIR"
@@ -344,6 +381,10 @@ echo "  Bind your Dictation key to run:   tays toggle"
 echo "    OpenLogi: KeyDictation action -> run command: tays toggle"
 echo "    KDE:     System Settings > Keyboard > Custom shortcut > 'tays toggle'"
 echo
-echo "  To update: stop dictation, git pull, then re-run ./install.sh with the same profile."
+if [ "${TAYS_BOOTSTRAP:-0}" = 1 ]; then
+  echo "  To update: stop dictation, then re-run the one-line install command with the same profile."
+else
+  echo "  To update: stop dictation, git pull, then re-run ./install.sh with the same profile."
+fi
 echo "  Code changes apply only after the new locked environment passes validation."
 echo "  To restore the retained environment without downloads: ./install.sh --rollback"

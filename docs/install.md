@@ -41,7 +41,7 @@ Continue with [First run and models](install-first-run.md) to check desktop tool
 
 ## Other installation routes
 
-[Install from source](install-source.md) covers `install.sh`, pipx/pip, system prerequisites, updates and rollback. For package updates or removal, use the [Debian/Ubuntu](install-deb.md#update-or-remove) or [Fedora](install-fedora.md#update-or-remove) guide. Contributors should use [contributor setup](contributor-setup.md).
+[Install from source](install-source.md) covers the one-step `curl … | bash` route, `install.sh`, pipx/pip, system prerequisites, updates and rollback. For package updates or removal, use the [Debian/Ubuntu](install-deb.md#update-or-remove) or [Fedora](install-fedora.md#update-or-remove) guide. Contributors should use [contributor setup](contributor-setup.md).
 
 ## Planned package-manager channels
 

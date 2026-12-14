@@ -209,6 +209,8 @@ def release_bundle(distributions, native_artifacts):
         (distributions / f"{distro}-dependencies.cdx.json").write_text(
             '{"bomFormat":"CycloneDX"}'
         )
+    # The one-step installer is attached to every release too (issue #270).
+    shutil.copy2(ROOT / "install.sh", distributions / "install.sh")
     return distributions
 
 

@@ -142,6 +142,8 @@ def check_release_assets(directory: Path) -> None:
         *rpms,
         f"type_as_you_speak-{version}-py3-none-any.whl",
         f"type_as_you_speak-{version}.tar.gz",
+        # The one-step installer is attached to every release (issue #270).
+        "install.sh",
         *(f"{distro}-dependencies.cdx.json" for distro in debian),
         *(f"fedora{distro}-dependencies.cdx.json" for distro in fedora),
     }

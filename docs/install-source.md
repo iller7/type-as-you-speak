@@ -25,6 +25,14 @@ Use this route if you want a source installation and can manage its system prere
 
 For source installs, `ydotool type` must support `--file=-` and `--escape=0`: speech is sent through stdin with literal backslashes. An unsupported or failed client falls back to the clipboard without retrying speech in process arguments. For source installs, verify the client/daemon version and current distro availability. Debian 12 supplies an older ydotool, while Debian 13 may require backports or a reviewed source build. The new Debian/Ubuntu packages include private compatible tools. Source-installer validation is tracked under [#18](https://github.com/iller7/type-as-you-speak/issues/18).
 
+## One-step install
+
+```bash
+curl -fsSL https://github.com/iller7/type-as-you-speak/releases/latest/download/install.sh | bash
+```
+
+No checkout needed. The installer script is attached to every release — checksummed in `SHA256SUMS` and attested like the other assets — and when it runs without the repository beside it, it resolves the latest release through GitHub's own redirect, fetches that release's source tarball from github.com, and installs from there: the same locked source environment, the same flags (`--cpu`, `--cuda`, `--no-daemon`, `--applet`). Updating is re-running the same command. The command takes effect from the first release carrying the installer asset; releases are cut in batches, so until then use the checkout route below.
+
 ## Install with the source installer
 
 ```bash
