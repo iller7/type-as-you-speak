@@ -7,7 +7,9 @@
 #   3. puts `tays` on your PATH (~/.local/bin/tays)
 #   4. makes sure the ydotool daemon (a systemd *user* service) is running
 #   5. writes a sample config
-#   6. (optional, --applet) installs the KDE Plasma panel applet + its icon
+#   6. writes the desktop entries: the tray icon's autostart entry and the
+#      app-menu entry (opens the Monitor window) plus the icon it resolves
+#   7. (optional, --applet) installs the KDE Plasma panel applet + its icon
 #
 # Re-run after fetching code to install a validated, non-editable source snapshot.
 # It does NOT use sudo: OS packages are reported, not installed.
@@ -58,6 +60,29 @@ ok()   { printf '\033[1;32m  ok\033[0m  %s\n' "$*"; }
 warn() { printf '\033[1;33m  !!\033[0m  %s\n' "$*"; }
 fail() { printf '\033[1;31m  x\033[0m  %s\n' "$*"; }
 have() { command -v "$1" >/dev/null 2>&1; }
+
+# Icon lookup tools only see a hicolor theme's directories through its
+# index.theme — write a standard one (listing every directory already there)
+# when the user doesn't have it, then refresh the cache when the tool is
+# available. Both the desktop menu icon and the optional panel applet
+# resolve their icons through the theme.
+hicolor_theme_ready() {
+  THEME_DIR="$HOME/.local/share/icons/hicolor"
+  if [ ! -f "$THEME_DIR/index.theme" ]; then
+    dirs=""
+    for d in "$THEME_DIR"/*/; do
+      [ -d "$d" ] || continue
+      dirs="${dirs:+$dirs,}$(basename "$d"):$(basename "$d")"
+    done
+    { printf '[Icon Theme Directory]\nName=hicolor\n'
+      [ -n "$dirs" ] && printf 'Directories=%s\n' "$dirs"
+    } > "$THEME_DIR/index.theme"
+    ok "wrote $THEME_DIR/index.theme (was missing)"
+  fi
+  if have gtk-update-icon-cache; then
+    gtk-update-icon-cache -f "$THEME_DIR" 2>/dev/null || true
+  fi
+}
 
 echo "type-as-you-speak — installer"
 echo "  repo:        $SCRIPT_DIR"
@@ -258,6 +283,30 @@ EOF
   ok "tray icon autostart -> $AUTO_FILE (turn it off in the settings window)"
 fi
 
+# ---- 5b. desktop menu entry (issue #269) --------------------------------------
+# The menu entry opens the Monitor window — the tray icon already offers
+# start/stop, and users who turn the tray off still need a way to start the
+# application. It is written from the shared data/ entry so Name, Comment and
+# Keywords never drift from the package routes; only Exec (the absolute
+# launcher path) and Icon are route-specific. The icon gets its own theme
+# name: the optional panel applet installs its grey/red state icons under the
+# bare "type-as-you-speak" name in the same hicolor directory, and the two
+# must not clobber each other.
+APPS_DIR="$HOME/.local/share/applications"
+APP_FILE="$APPS_DIR/type-as-you-speak.desktop"
+APP_ICON="type-as-you-speak-app"
+install -d -m 700 "$APPS_DIR"
+sed -e "s|^Exec=.*|Exec=$BIN_LINK monitor|" \
+    -e "s|^Icon=.*|Icon=$APP_ICON|" \
+    "$SCRIPT_DIR/data/type-as-you-speak.desktop" > "$APP_FILE"
+ok "desktop menu entry -> $APP_FILE (opens the Monitor window)"
+
+ICON_DIR="$HOME/.local/share/icons/hicolor/scalable/apps"
+install -d -m 755 "$ICON_DIR"
+install -m 644 "$SCRIPT_DIR/data/icons/type-as-you-speak.svg" "$ICON_DIR/$APP_ICON.svg"
+hicolor_theme_ready
+ok "app icon -> $ICON_DIR/$APP_ICON.svg"
+
 # ---- 6. optional: KDE Plasma panel applet (./install.sh --applet) -------------
 if [ "$ENABLE_APPLET" = "1" ] && [ -d "$SCRIPT_DIR/applet" ]; then
   say "Installing the KDE panel applet"
@@ -266,24 +315,7 @@ if [ "$ENABLE_APPLET" = "1" ] && [ -d "$SCRIPT_DIR/applet" ]; then
   ICON_DIR="$HOME/.local/share/icons/hicolor/scalable/apps"
   mkdir -p "$ICON_DIR"
   cp "$SCRIPT_DIR/applet/contents/icons/"*.svg "$ICON_DIR/"
-  # Applet icons resolve through the icon theme. A hicolor theme needs an
-  # index.theme for lookup tools to see its directories — write a standard
-  # one (listing every directory already there) if the user doesn't have it.
-  THEME_DIR="$HOME/.local/share/icons/hicolor"
-  if [ ! -f "$THEME_DIR/index.theme" ]; then
-    dirs=""
-    for d in "$THEME_DIR"/*/; do
-      [ -d "$d" ] || continue
-      dirs="${dirs:+$dirs,}$(basename "$d"):$(basename "$d")"
-    done
-    { printf '[Icon Theme Directory]\nName=hicolor\n'
-      [ -n "$dirs" ] && printf 'Directories=%s\n' "$dirs"
-    } > "$THEME_DIR/index.theme"
-    ok "wrote $THEME_DIR/index.theme (was missing)"
-  fi
-  if command -v gtk-update-icon-cache >/dev/null 2>&1; then
-    gtk-update-icon-cache -f "$THEME_DIR" 2>/dev/null || true
-  fi
+  hicolor_theme_ready
   ok "installed icons -> $ICON_DIR"
 
   PKG_ID="$(sed -n 's/.*"Id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \

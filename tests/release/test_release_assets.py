@@ -375,3 +375,23 @@ def test_installed_native_layout_can_execute_its_saved_autostart_command(
     )
     assert result.returncode == 0, result.stderr
     assert "Installed autostart launcher and opt-out verified" in result.stdout
+
+
+def test_the_shared_desktop_entry_opens_the_monitor_window():
+    """Issue #269: the app menu entry launches the Monitor window. Starting
+    dictation from the menu would type into whatever window holds focus; the
+    tray icon already offers start/stop."""
+    text = (ROOT / "data/type-as-you-speak.desktop").read_text(encoding="utf-8")
+    assert "Exec=tays monitor" in text
+    assert "Exec=tays toggle" not in text
+
+
+def test_the_packaged_app_icon_matches_the_repo_artwork():
+    """The pip/pipx route installs its menu icon from inside the package
+    (icons/type-as-you-speak-app.svg); the copy must stay byte-identical to
+    the repo artwork so the menu icon looks the same on every route."""
+    repo = (ROOT / "data/icons/type-as-you-speak.svg").read_bytes()
+    packaged = (
+        ROOT / "src/type_as_you_speak/icons/type-as-you-speak-app.svg"
+    ).read_bytes()
+    assert packaged == repo

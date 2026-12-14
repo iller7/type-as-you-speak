@@ -17,7 +17,7 @@ tays setup
 tays status
 ```
 
-Setup reports missing requirements; it does not silently grant input-device permissions. You need a Wayland or X11 desktop, microphone capture through ffmpeg, PulseAudio/PipeWire tools, a compatible ydotool client/daemon, clipboard fallback tools and desktop notifications. Follow the reported steps and [troubleshooting guide](troubleshooting.md) for your desktop. The [source requirements](install-source.md#requirements) list these components individually.
+Setup reports missing requirements; it does not silently grant input-device permissions. You need a Wayland or X11 desktop, microphone capture through ffmpeg, PulseAudio/PipeWire tools, a compatible ydotool client/daemon, clipboard fallback tools and desktop notifications. Follow the reported steps and [troubleshooting guide](troubleshooting.md) for your desktop. The [source requirements](install-source.md#requirements) list these components individually. Setup also (re)writes the desktop menu entry that opens the Monitor window — the way to start the application when the tray icon is turned off or unavailable.
 
 Strict offline dictation is enabled by default. Source installations need `libseccomp2` (Debian/Ubuntu) or `libseccomp` (Fedora/Arch); the Linux process guard must be available before microphone capture. Model downloads happen separately; see [privacy controls](privacy.md).
 

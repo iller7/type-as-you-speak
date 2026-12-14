@@ -95,3 +95,53 @@ fi
     config = tmp_path / ".config/type-as-you-speak/config.toml"
     assert config.is_file()
     assert config.stat().st_mode & 0o777 == 0o600
+
+
+def test_installer_writes_the_desktop_menu_entry_and_icon(tmp_path):
+    """The source route installs the app menu entry (issue #269): it opens
+    the Monitor window through the absolute launcher path, and its icon
+    resolves through the user's hicolor theme under its own name (the panel
+    applet uses the bare app name for its state icons)."""
+    commands = tmp_path / "bin"
+    commands.mkdir()
+    for name in ("uname", "ffmpeg", "pactl", "ydotool", "wl-copy", "notify-send"):
+        command = commands / name
+        command.write_text("#!/bin/sh\necho Linux\n")
+        command.chmod(0o755)
+    python = commands / "python3.14"
+    python.write_text("""#!/bin/sh
+if [ "$1" = -c ]; then
+  echo 3.14
+elif [ "$1" = -I ]; then
+  echo 'type-as-you-speak synthetic'
+else
+  mkdir -p "$TAYS_HOME/venv/bin"
+  ln -s "$0" "$TAYS_HOME/venv/bin/python"
+  printf '#!/bin/sh\\necho synthetic\\n' > "$TAYS_HOME/tays"
+  chmod +x "$TAYS_HOME/tays"
+fi
+""")
+    python.chmod(0o755)
+    result = subprocess.run(
+        ["bash", str(ROOT / "install.sh"), "--no-daemon"],
+        env={
+            **os.environ,
+            "HOME": str(tmp_path),
+            "TAYS_HOME": str(tmp_path / "installation"),
+            "PATH": f"{commands}:{os.environ['PATH']}",
+            "WAYLAND_DISPLAY": "synthetic",
+        },
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "desktop menu entry" in result.stdout
+    entry = tmp_path / ".local/share/applications/type-as-you-speak.desktop"
+    text = entry.read_text()
+    assert f"Exec={tmp_path}/.local/bin/tays monitor" in text
+    assert "Icon=type-as-you-speak-app" in text
+    icon = (
+        tmp_path / ".local/share/icons/hicolor/scalable/apps/type-as-you-speak-app.svg"
+    )
+    assert icon.read_bytes() == (ROOT / "data/icons/type-as-you-speak.svg").read_bytes()
