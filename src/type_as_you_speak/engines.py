@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The engine registry — the seam between config and the recognition engines.
 
-Whisper registers here first; Granite Speech and Parakeet register with
-their engine PRs (#274), and Qwen3-ASR has room here when it is
-re-verified (#205 stays parked). A provider declares:
+Whisper registers here first; Granite Speech registered with its engine
+PR (#279); Parakeet's engine PR is paused (#274 decision 4 — room is left
+here for it), and Qwen3-ASR has room when it is re-verified (#205 stays
+parked). A provider declares:
 
   name                 the config value that selects it (`engine = "…"`)
   has_word_timestamps  True  → the word-level commit gate (#120)
