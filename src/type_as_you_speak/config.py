@@ -22,8 +22,9 @@ except ImportError:      # also allow running the file directly
 DEFAULTS = {
     "strict_offline": True,
     # model / device
-    "engine": "whisper",             # recognition engine; whisper is the only engine until the #274 engine PRs land
+    "engine": "whisper",             # recognition engine: whisper | granite (parakeet lands with step 4 of #274)
     "model_name": "small.en",       # whisper: good everyday balance (tiny/base/small.en, medium.en, large-v3, …)
+    "granite_model": "470m",        # granite: the 470M TurboCTC (the only release); a full owner/repo id works too
     "language": "en",
     "device": "auto",               # auto | cuda | rocm | cpu   (auto = GPU if present, else CPU)
     "cpu_threads": 2,               # CTranslate2 CPU-side threads (caps the per-round CPU spike)
@@ -107,6 +108,7 @@ _ENV_MAP = {
     "DICTATE_STRICT_OFFLINE": ("strict_offline", lambda raw: raw.strip().lower() not in ("0", "false", "no", "off")),
     "DICTATE_ENGINE": ("engine", str),
     "DICTATE_MODEL": ("model_name", str),
+    "DICTATE_GRANITE_MODEL": ("granite_model", str),
     "DICTATE_LANG": ("language", str),
     "DICTATE_DEVICE": ("device", str),
     "DICTATE_TYPE_MS": ("type_ms", int),

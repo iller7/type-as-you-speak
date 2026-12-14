@@ -13,8 +13,10 @@ strict_offline = true
 #     DICTATE_DEVICE=cpu  DICTATE_MODEL=small.en  tays start
 
 # ---- model & where it runs ----------------------------------------------------
-# Recognition engine. Whisper is the only engine today; more arrive as
-# optional extras in later releases. Unknown values fall back to whisper.
+# Recognition engine: "whisper" (default) or "granite" (IBM Granite Speech —
+# needs the [granite] extra: pip install "type-as-you-speak[granite]"; without
+# it the session fails with an install hint, never a silent switch).
+# Unknown values fall back to whisper.
 engine = "whisper"
 
 # Any faster-whisper model (run `tays models` to see sizes):
@@ -22,6 +24,10 @@ engine = "whisper"
 # .en variants are English-only: fastest and most accurate for English speech.
 # small.en is the default (good balance); use medium.en or larger for more accuracy.
 model_name = "small.en"
+
+# Granite Speech model (engine = "granite" only): "470m" is the only release
+# (~905 MB); a full owner/repo Hub id also works for advanced use.
+granite_model = "470m"
 
 # Language code for Whisper.
 language = "en"

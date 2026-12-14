@@ -28,7 +28,16 @@ The [generated reference](reference.md#configuration-defaults) lists every optio
 
 ## Engine
 
-`engine = "whisper"` selects the recognition engine. Whisper is the only engine today; further engines arrive as optional extras in later releases. An unknown value falls back to `whisper`, and `DICTATE_ENGINE` overrides it per run. The engine's model is a separate setting — `model_name` in the reference.
+`engine` selects the recognition engine: `"whisper"` (the default) or `"granite"` (IBM's Granite Speech, an optional extra — see below). An unknown value falls back to `whisper`, and `DICTATE_ENGINE` overrides it per run. Each engine's model is a separate setting: `model_name` for whisper, `granite_model` for granite (both in the reference).
+
+### Granite Speech
+
+```toml
+engine = "granite"
+granite_model = "470m"   # the only release; a full owner/repo id also works
+```
+
+The engine needs the optional extra — `pip install "type-as-you-speak[granite]"` (the multi-GB torch + transformers chain; the core install stays lean). Without it, `engine = "granite"` fails at session start with an install hint, never a silent whisper switch. The model (~905 MB) must be in the Hugging Face cache before strict-offline dictation; pre-fetch it with `huggingface-hub` (a core dependency — no extra needed): `python -c "from huggingface_hub import snapshot_download; snapshot_download('ibm-granite/granite-speech-5.0-470m-turboctc')"`. Engine-aware `tays download` support arrives with the follow-up engine step. Granite speaks seven languages (English, French, German, Spanish, Portuguese, Italian, Japanese) with native punctuation and capitalisation; the `language` setting is a whisper setting and is not consulted. Committed-tail context (`prompt_tail_words`) applies to whisper; the Granite model card documents no prompt API, so granite sessions ignore it.
 
 ## Per-run overrides
 

@@ -278,6 +278,12 @@ def test_engine_failure_closes_reader_restores_audio_and_clears_state(
         engine.runtime, "CFG", {**engine.runtime.CFG, "strict_offline": False}
     )
     monkeypatch.setattr(engine.signal, "signal", lambda *a: None)
+    # main() prepares the model before capture on every path — let that phase
+    # succeed so the test's failure (raised inside run_session) is what the
+    # cleanup contract has to survive.
+    monkeypatch.setattr(engine.models, "_preload_nvidia", lambda: None)
+    monkeypatch.setattr(engine.models, "build_model", lambda: SimpleNamespace())
+    monkeypatch.setattr(engine.models, "get_vad", lambda: None)
     monkeypatch.setattr(
         engine.audio,
         "AudioReader",

@@ -1,0 +1,494 @@
+# SPDX-FileCopyrightText: 2026 Faizal Sahebdin
+# SPDX-License-Identifier: AGPL-3.0-only
+"""The Granite Speech engine module: config surface, the package import
+contract, device ladder, the transcribe seam (one text blob per call), the
+cache/download twins, the registry seam, the engine-aware status label, and
+the startup failure path — all hermetic (fake torch/transformers/hub via
+sys.modules; no real model, no network)."""
+
+import errno
+import os
+import subprocess
+import sys
+import types
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from type_as_you_speak import config, engines, granite_asr
+
+REPO = "ibm-granite/granite-speech-5.0-470m-turboctc"
+
+
+def _clear_env(monkeypatch, tmp_path):
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+
+
+# ---- fakes --------------------------------------------------------------------
+
+
+class LocalEntryNotFoundError(Exception):
+    """Stands in for the hub error name the strict-offline check matches."""
+
+
+def fake_torch(monkeypatch, cuda_available=True):
+    torch = types.ModuleType("torch")
+    torch.cuda = SimpleNamespace(is_available=lambda: cuda_available)
+    torch.float32 = "float32"
+    torch.bfloat16 = "bfloat16"
+
+    class _NoGrad:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    torch.no_grad = _NoGrad
+    monkeypatch.setitem(sys.modules, "torch", torch)
+    return torch
+
+
+def fake_transformers(monkeypatch, record, load_error=None):
+    """A stand-in transformers package: records every call the engine makes
+    (from_pretrained kwargs, the processor call, inputs.to, generate,
+    batch_decode) so the transcribe seam is checked as a call chain."""
+    fake = types.ModuleType("transformers")
+
+    class _Inputs:
+        """Stands in for a BatchFeature: .to() records, and ** unpacking feeds
+        model.generate(**inputs) like the real mapping does."""
+
+        def __init__(self):
+            self._data = {"input_features": "feature-sentinel"}
+
+        def to(self, device, dtype=None):
+            record["inputs_to"] = (device, dtype)
+            return self
+
+        def keys(self):
+            return self._data.keys()
+
+        def __getitem__(self, key):
+            return self._data[key]
+
+    class _Processor:
+        def __call__(self, audio_list, sampling_rate, device):
+            record["processor_call"] = (audio_list, sampling_rate, device)
+            return _Inputs()
+
+        def batch_decode(self, outputs, skip_special_tokens=True):
+            record["batch_decode"] = (outputs, skip_special_tokens)
+            return ["  hello world  "]
+
+    class AutoProcessor:
+        @staticmethod
+        def from_pretrained(repo, **kwargs):
+            record["processor"] = (repo, kwargs)
+            return _Processor()
+
+    class _Model:
+        device = "cuda:0"
+        dtype = "bfloat16"
+
+        def eval(self):
+            record["eval"] = True
+
+        def generate(self, **kwargs):
+            record["generated"] = kwargs
+            return "outputs-sentinel"
+
+    class AutoModelForCTC:
+        @staticmethod
+        def from_pretrained(repo, **kwargs):
+            record["model"] = (repo, kwargs)
+            if load_error is not None:
+                raise load_error
+            return _Model()
+
+    fake.AutoProcessor = AutoProcessor
+    fake.AutoModelForCTC = AutoModelForCTC
+    monkeypatch.setitem(sys.modules, "transformers", fake)
+    return fake
+
+
+def fake_hub(monkeypatch, tmp_path, download=None):
+    """A stand-in huggingface_hub: snapshot_download is the test's callable;
+    constants.HF_HUB_CACHE points at tmp so model_cache.cache_root() works."""
+    hub = types.ModuleType("huggingface_hub")
+    hub.constants = SimpleNamespace(HF_HUB_CACHE=str(tmp_path))
+    hub.snapshot_download = download or (lambda *a, **kw: tmp_path)
+    monkeypatch.setitem(sys.modules, "huggingface_hub", hub)
+    return hub
+
+
+def _granite_files(directory: Path) -> None:
+    (directory / "config.json").write_text("{}")
+    (directory / "model.safetensors").write_bytes(b"\x00" * 8)
+
+
+def _cfg(monkeypatch, **overrides):
+    cfg = {"granite_model": "470m", "device": "auto", "strict_offline": True}
+    cfg.update(overrides)
+    monkeypatch.setattr(granite_asr.runtime, "CFG", cfg)
+    monkeypatch.setattr(granite_asr.runtime, "RUNTIME", {})
+    monkeypatch.setattr(granite_asr.runtime, "_log", lambda msg: None)
+
+
+# ---- config surface -----------------------------------------------------------
+
+
+def test_default_engine_is_whisper_with_the_granite_model(tmp_path, monkeypatch):
+    _clear_env(monkeypatch, tmp_path)
+    cfg = config.load_config()
+    assert cfg["engine"] == "whisper"
+    assert cfg["granite_model"] == "470m"
+
+
+def test_granite_env_overrides(tmp_path, monkeypatch):
+    _clear_env(monkeypatch, tmp_path)
+    monkeypatch.setenv("DICTATE_ENGINE", "granite")
+    monkeypatch.setenv("DICTATE_GRANITE_MODEL", "me/my-variant")
+    cfg = config.load_config()
+    assert cfg["engine"] == "granite"
+    assert cfg["granite_model"] == "me/my-variant"
+
+
+def test_granite_validates_without_the_extra(tmp_path, monkeypatch):
+    # engine = "granite" must never fall back to whisper just because the
+    # [granite] extra — or even the engine module — is absent.
+    _clear_env(monkeypatch, tmp_path)
+    monkeypatch.setenv("DICTATE_ENGINE", "GRANITE")
+    assert config.load_config()["engine"] == "granite"
+
+
+def test_invalid_engine_still_falls_back_to_whisper(tmp_path, monkeypatch):
+    _clear_env(monkeypatch, tmp_path)
+    monkeypatch.setenv("DICTATE_ENGINE", "nope")
+    assert config.load_config()["engine"] == "whisper"
+
+
+# ---- repo mapping + labels ------------------------------------------------------
+
+
+def test_granite_sizes_is_the_one_official_model():
+    assert granite_asr.GRANITE_SIZES == {"470m": REPO}
+
+
+def test_repo_id_short_case_and_full(monkeypatch):
+    monkeypatch.setattr(granite_asr.runtime, "CFG", {"granite_model": "470m"})
+    assert granite_asr.repo_id() == REPO
+    monkeypatch.setattr(granite_asr.runtime, "CFG", {"granite_model": "470M"})
+    assert granite_asr.repo_id() == REPO
+    monkeypatch.setattr(granite_asr.runtime, "CFG", {"granite_model": "me/x"})
+    assert granite_asr.repo_id() == "me/x"
+
+
+def test_model_label():
+    assert granite_asr.model_label({"granite_model": "470m"}) == "granite-speech-470m"
+    assert granite_asr.model_label({"granite_model": "me/x"}) == "granite-speech"
+
+
+# ---- package import contract ----------------------------------------------------
+
+
+def test_missing_extra_gives_install_hint(monkeypatch):
+    monkeypatch.setitem(sys.modules, "torch", None)  # import -> ImportError
+    with pytest.raises(RuntimeError, match=r"pip install type-as-you-speak\[granite\]"):
+        granite_asr.build_granite_model()
+
+
+def test_missing_transformers_gives_install_hint(monkeypatch):
+    fake_torch(monkeypatch)
+    monkeypatch.setitem(sys.modules, "transformers", None)
+    with pytest.raises(RuntimeError, match=r"pip install type-as-you-speak\[granite\]"):
+        granite_asr.build_granite_model()
+
+
+# ---- device ladder + strict-offline cache check ---------------------------------
+
+
+def test_build_auto_uses_gpu_bfloat16(monkeypatch):
+    fake_torch(monkeypatch, cuda_available=True)
+    record = {}
+    fake_transformers(monkeypatch, record)
+    _cfg(monkeypatch)
+    bundle = granite_asr.build_granite_model()
+    assert record["processor"] == (REPO, {"local_files_only": True})
+    assert record["model"] == (
+        REPO,
+        {"device_map": "cuda:0", "dtype": "bfloat16", "local_files_only": True},
+    )
+    assert record["eval"] is True
+    assert isinstance(bundle, granite_asr.GraniteModel)
+    assert bundle.model is not None
+    assert granite_asr.runtime.RUNTIME == {
+        "model": "granite-speech-470m",
+        "device": "cuda",
+    }
+
+
+def test_build_auto_falls_back_to_cpu(monkeypatch):
+    fake_torch(monkeypatch, cuda_available=False)
+    record = {}
+    fake_transformers(monkeypatch, record)
+    _cfg(monkeypatch)
+    granite_asr.build_granite_model()
+    assert record["model"][1]["device_map"] == "cpu"
+    assert record["model"][1]["dtype"] == "float32"
+    assert granite_asr.runtime.RUNTIME["device"] == "cpu"
+
+
+def test_build_cpu_forces_cpu(monkeypatch):
+    fake_torch(monkeypatch, cuda_available=True)
+    record = {}
+    fake_transformers(monkeypatch, record)
+    _cfg(monkeypatch, device="cpu")
+    granite_asr.build_granite_model()
+    assert record["model"][1]["device_map"] == "cpu"
+    assert record["model"][1]["dtype"] == "float32"
+    assert granite_asr.runtime.RUNTIME == {
+        "model": "granite-speech-470m",
+        "device": "cpu",
+    }
+
+
+def test_build_forced_cuda_fails_clearly(monkeypatch):
+    fake_torch(monkeypatch, cuda_available=False)
+    record = {}
+    fake_transformers(monkeypatch, record)
+    _cfg(monkeypatch, device="cuda")
+    with pytest.raises(RuntimeError, match="device=cuda was requested"):
+        granite_asr.build_granite_model()
+
+
+def test_build_strict_offline_not_cached(monkeypatch):
+    fake_torch(monkeypatch, cuda_available=True)
+    record = {}
+    fake_transformers(monkeypatch, record, load_error=LocalEntryNotFoundError("nope"))
+    _cfg(monkeypatch)
+    # The cuda ladder must not mask the missing-cache error…
+    with pytest.raises(granite_asr.GraniteNotCachedError, match="snapshot_download"):
+        granite_asr.build_granite_model()
+
+
+def test_build_non_offline_error_not_wrapped(monkeypatch):
+    fake_torch(monkeypatch, cuda_available=True)
+    record = {}
+    fake_transformers(monkeypatch, record, load_error=LocalEntryNotFoundError("nope"))
+    _cfg(monkeypatch, device="cpu", strict_offline=False)
+    with pytest.raises(LocalEntryNotFoundError):
+        granite_asr.build_granite_model()
+
+
+# ---- transcribe seam ------------------------------------------------------------
+
+
+def test_transcribe_is_one_blob_and_ignores_the_prompt(monkeypatch):
+    record = {}
+    fake_transformers(monkeypatch, record)
+    fake_torch(monkeypatch)
+    _cfg(monkeypatch)
+    bundle = granite_asr.build_granite_model()
+    audio = np.zeros(1600, dtype=np.float32)
+    text = granite_asr.transcribe_granite(bundle, audio, "a committed tail")
+    assert text == "hello world"  # decoded, stripped
+    audio_list, sr, device = record["processor_call"]
+    assert sr == 16000
+    assert device == "cuda:0"  # the model's device
+    np.testing.assert_array_equal(audio_list[0], audio)
+    assert record["inputs_to"] == ("cuda:0", "bfloat16")
+    assert record["generated"] == {"input_features": "feature-sentinel"}
+    assert record["batch_decode"] == ("outputs-sentinel", True)
+    # The prompt must never reach the decode chain (no prompt API exists).
+    assert "a committed tail" not in repr(record)
+
+
+def test_warmup_is_one_zero_decode(monkeypatch):
+    record = {}
+    fake_transformers(monkeypatch, record)
+    fake_torch(monkeypatch)
+    _cfg(monkeypatch)
+    bundle = granite_asr.build_granite_model()
+    granite_asr.warmup_granite(bundle)
+    audio_list, sr, _device = record["processor_call"]
+    assert sr == 16000
+    assert len(audio_list[0]) == 16000
+    assert not audio_list[0].any()
+
+
+# ---- cache + download twins ------------------------------------------------------
+
+
+def test_has_granite_files(tmp_path):
+    assert not granite_asr._has_granite_files(tmp_path)
+    _granite_files(tmp_path)
+    assert granite_asr._has_granite_files(tmp_path)
+    (tmp_path / "model.safetensors").write_bytes(b"")
+    assert not granite_asr._has_granite_files(tmp_path)
+
+
+def test_cached_granite_reports_the_snapshot(monkeypatch, tmp_path):
+    fake_hub(monkeypatch, tmp_path)
+    _granite_files(tmp_path)
+    assert granite_asr.cached_granite("470m") == tmp_path
+
+
+def test_cached_granite_none_without_files(monkeypatch, tmp_path):
+    fake_hub(monkeypatch, tmp_path)
+    assert granite_asr.cached_granite("470m") is None
+
+
+def test_cached_granite_none_on_error(monkeypatch, tmp_path):
+    def boom(*a, **kw):
+        raise RuntimeError("no network")
+
+    fake_hub(monkeypatch, tmp_path, download=boom)
+    assert granite_asr.cached_granite("470m") is None
+
+
+def test_download_success_validates(monkeypatch, tmp_path, capsys):
+    fake_hub(monkeypatch, tmp_path)
+    _granite_files(tmp_path)
+    record = {}
+    fake_transformers(monkeypatch, record)
+    fake_torch(monkeypatch, cuda_available=False)
+    assert granite_asr.download_granite("470m") == 0
+    assert "validated" in capsys.readouterr().out
+    # The validation load reads the snapshot dir, strictly offline.
+    assert record["processor"][0] == str(tmp_path)
+    assert record["model"][1]["local_files_only"] is True
+
+
+def test_download_disk_full(monkeypatch, tmp_path, capsys):
+    def enospc(*a, **kw):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    fake_hub(monkeypatch, tmp_path, download=enospc)
+    assert granite_asr.download_granite("470m") == 2
+    assert "disk space" in capsys.readouterr().err.lower()
+
+
+def test_download_unavailable(monkeypatch, tmp_path, capsys):
+    class _Resp:
+        status_code = 403
+
+    def denied(*a, **kw):
+        error = RuntimeError("denied")
+        error.response = _Resp()
+        raise error
+
+    fake_hub(monkeypatch, tmp_path, download=denied)
+    assert granite_asr.download_granite("470m") == 3
+
+
+def test_download_files_missing_is_validation(monkeypatch, tmp_path, capsys):
+    fake_hub(monkeypatch, tmp_path)  # snapshot dir has no model files
+    assert granite_asr.download_granite("470m") == 4
+    assert "validation" in capsys.readouterr().err.lower()
+
+
+def test_download_without_extra_is_file_check_only(monkeypatch, tmp_path, capsys):
+    fake_hub(monkeypatch, tmp_path)
+    _granite_files(tmp_path)
+    monkeypatch.setitem(sys.modules, "torch", None)  # no [granite] extra
+    assert granite_asr.download_granite("470m") == 0
+    out = capsys.readouterr().out
+    assert "file check only" in out  # said, so it isn't a full validation
+    assert "validated" in out
+
+
+# ---- registry seam ---------------------------------------------------------------
+
+
+def test_registry_declares_granite_without_importing_it():
+    # A fresh interpreter: the name is valid for config validation without
+    # importing the engine module (which would pull the extra's hints).
+    src = Path(__file__).resolve().parents[2] / "src"
+    code = (
+        "import sys"
+        "; from type_as_you_speak import engines"
+        "; assert 'granite' in engines.names()"
+        "; assert 'type_as_you_speak.granite_asr' not in sys.modules"
+    )
+    env = {**os.environ, "PYTHONPATH": str(src)}
+    subprocess.run(
+        [sys.executable, "-c", code], check=True, capture_output=True, env=env
+    )
+
+
+def test_registry_get_returns_the_granite_provider():
+    provider = engines.get("granite")
+    assert provider.name == "granite"
+    assert provider.has_word_timestamps is False
+    assert provider.label() == "Granite Speech"
+    assert provider.build is granite_asr.build_granite_model
+    assert provider.transcribe is granite_asr.transcribe_granite
+    assert provider.warmup is granite_asr.warmup_granite
+    assert callable(provider.download)
+
+
+def test_registry_download_slot_uses_the_configured_model(monkeypatch, tmp_path):
+    fake_hub(monkeypatch, tmp_path)
+    _granite_files(tmp_path)
+    monkeypatch.setitem(sys.modules, "torch", None)  # file-check-only path
+    monkeypatch.setattr(granite_asr.runtime, "CFG", {"granite_model": "470m"})
+    assert engines.get("granite").download() == 0
+
+
+def test_registry_unknown_engine_still_raises():
+    with pytest.raises(KeyError, match="not-an-engine"):
+        engines.get("not-an-engine")
+
+
+# ---- status + startup failure path ------------------------------------------------
+
+
+def test_status_model_label_is_engine_aware(monkeypatch, tmp_path):
+    from type_as_you_speak import cli
+
+    monkeypatch.setattr(cli.system, "_is_running", lambda: (False, None))
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(cli.status, "_cpu_name", lambda: None)
+    monkeypatch.setattr(
+        cli.system,
+        "_config",
+        SimpleNamespace(
+            load_config=lambda: {
+                "model_name": "small.en",
+                "granite_model": "470m",
+                "engine": "granite",
+                "device": "auto",
+                "strict_offline": True,
+            }
+        ),
+    )
+    st = cli._status_dict()
+    assert st["engine"] == "granite"
+    assert st["model"] == "granite-speech-470m"
+
+
+def test_main_reports_missing_extra_and_exits_2(monkeypatch, capsys):
+    from type_as_you_speak import engine
+
+    monkeypatch.setattr(
+        engine.runtime,
+        "CFG",
+        {**engine.runtime.CFG, "strict_offline": False, "engine": "granite"},
+    )
+    # runtime.ENGINE is resolved at import (like the app does); patch it too.
+    monkeypatch.setattr(engine.runtime, "ENGINE", "granite")
+    monkeypatch.setattr(engine.runtime, "RUNTIME", {})
+    monkeypatch.setattr(engine.signal, "signal", lambda *a: None)
+    monkeypatch.setattr(engine.runtime, "_write_live_state", lambda: None)
+    monkeypatch.setattr(engine.runtime, "_clear_live_state", lambda: None)
+    monkeypatch.setitem(sys.modules, "torch", None)  # no [granite] extra
+    monkeypatch.setattr(
+        engine.audio, "AudioReader", lambda: pytest.fail("microphone opened")
+    )
+    assert engine.main() == 2
+    assert "pip install type-as-you-speak[granite]" in capsys.readouterr().err

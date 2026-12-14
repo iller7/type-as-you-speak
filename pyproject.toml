@@ -30,6 +30,18 @@ dependencies = [
 # store builds — stay lean; the window commands degrade with a hint if absent.
 gui = ["PySide6-Essentials>=6.12,<7", "tomlkit>=0.15.3,<1"]
 
+# The Granite Speech engine (config `engine = "granite"`). Multi-GB torch +
+# transformers chain, kept optional so the core — and the CPU-only store
+# builds — stay lean; uv.lock fixes the exact versions and hashes. Floors are
+# the gate-verified environment (#274, 2026-12-14): torch 2.15 ships Linux
+# wheels for the whole supported Python range (cp311–cp315; the CUDA libraries
+# arrive as torch's nvidia-* deps — no custom index), and transformers 5.27's
+# [torch] extra carries accelerate + kernels.
+granite = [
+  "transformers[torch]>=5.27,<6",
+  "torch>=2.15,<3",
+]
+
 # Explicit source-install GPU profile; uv.lock fixes the actual versions and hashes.
 # CTranslate2's current Linux wheels require CUDA 12 and cuDNN 9. Hardware QA is separate.
 cuda = [

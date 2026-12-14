@@ -37,16 +37,29 @@ class EngineProvider:
 
 _PROVIDERS: dict = {}
 
+# Engines that register on first use: the name is always valid in config (so
+# `engine = "granite"` never silently falls back to whisper), but the engine
+# module — and its heavy optional dependencies — load only when the engine is
+# actually requested. A missing extra degrades at build() to an install hint.
+_LAZY_MODULES = {"granite": "granite_asr"}
+
 
 def register(provider: EngineProvider) -> None:
     _PROVIDERS[provider.name] = provider
 
 
 def names() -> tuple:
-    return tuple(_PROVIDERS)
+    known = list(_PROVIDERS)
+    known += [n for n in _LAZY_MODULES if n not in _PROVIDERS]
+    return tuple(known)
 
 
 def get(name: str) -> EngineProvider:
+    if name not in _PROVIDERS:
+        module = _LAZY_MODULES.get(name)
+        if module is not None:
+            import importlib
+            importlib.import_module(f".{module}", __name__)
     try:
         return _PROVIDERS[name]
     except KeyError:

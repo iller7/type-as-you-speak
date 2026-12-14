@@ -92,6 +92,17 @@ def _read_level() -> dict | None:
     return None
 
 
+def _model_label(cfg: dict, engine: str) -> str:
+    """The `model` field of the status contract, engine-aware: whisper reports
+    the model_name; granite reports its size label (the repo id is an
+    implementation detail). A running session's live.json always wins (below),
+    so this is the pre-launch / stopped-state value."""
+    if engine == "granite":
+        from . import granite_asr
+        return granite_asr.model_label(cfg)
+    return str(cfg["model_name"])
+
+
 def _status_dict() -> dict:
     """Machine-readable session state — the contract GUIs and desktop
     applets consume (via `tays status --json`)."""
@@ -105,7 +116,7 @@ def _status_dict() -> dict:
         "pid": pid if running else None,
         "state": "preparing" if running else "stopped",
         "engine": engine,
-        "model": cfg["model_name"],
+        "model": _model_label(cfg, engine),
         "device": cfg["device"],
         "strict_offline": None if running else cfg["strict_offline"],
         "network_guard": None,
