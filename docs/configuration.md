@@ -18,7 +18,7 @@ mkdir -p ~/.config/type-as-you-speak
 cp config/default.toml ~/.config/type-as-you-speak/config.toml
 ```
 
-Use the settings window for model, device, language and privacy options. Set `strict_offline = true` to require local dictation and download models separately. For terminology and proper nouns, use `hotwords` or a hotwords file.
+Use the settings window for model, device, language and privacy options. Set `strict_offline = true` to require local dictation and download models separately. For terminology and proper nouns, use `hotwords` or a hotwords file (whisper engine only — the other engines have no prompt API to inject them into).
 
 ![Settings window showing model, language, device and strict offline controls](assets/settings-window.png)
 

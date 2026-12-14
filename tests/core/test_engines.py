@@ -9,6 +9,7 @@ def test_whisper_is_the_first_registered_engine():
     assert "whisper" in engines.names()
     provider = engines.get("whisper")
     assert provider.has_word_timestamps is True
+    assert provider.injects_hotwords is True  # whisper feeds hotwords into the decode
     assert provider.label() == "Whisper"
 
 
@@ -24,3 +25,4 @@ def test_register_makes_an_engine_resolvable(monkeypatch):
     monkeypatch.setitem(engines._PROVIDERS, "test-engine", provider)
     assert engines.get("test-engine") is provider
     assert "test-engine" in engines.names()
+    assert provider.injects_hotwords is False  # the default: no prompt API

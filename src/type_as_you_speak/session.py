@@ -304,12 +304,16 @@ def run_session(reader, t0, prepared=None):
         # as "transcription" (observed: 'for the Linux, glue, productised,
         # per-disk, for all the' over 0.06 s of silence). A segment naming
         # 3+ distinct hotwords is a leak — drop just that segment; the real
-        # words around it survive.
-        leaked = [s for s in segs if text.hotword_leak(s.text)]
-        if leaked:
-            for s in leaked:
-                runtime._log(f"hotword leak dropped: {len(s.text.strip())} chars")
-            segs = [s for s in segs if not text.hotword_leak(s.text)]
+        # words around it survive. Only engines that inject the hotwords into
+        # the decode can exhibit this (prompt re-emission is an injection
+        # failure mode): an engine without a prompt API transcribes them
+        # faithfully, so there a hotword-rich reading is genuine dictation.
+        if provider.injects_hotwords:
+            leaked = [s for s in segs if text.hotword_leak(s.text)]
+            if leaked:
+                for s in leaked:
+                    runtime._log(f"hotword leak dropped: {len(s.text.strip())} chars")
+                segs = [s for s in segs if not text.hotword_leak(s.text)]
         last_round_at = now
         for s in segs:
             runtime._log(f"segment [{s.start:5.2f} -> {s.end:5.2f}]: {len(s.text.strip())} chars")
@@ -513,7 +517,10 @@ def run_session(reader, t0, prepared=None):
             last_round_at = now
             return
         last_round_at = now
-        if text.hotword_leak(raw):
+        # Leak guard for engines that inject hotwords only — an engine without
+        # a prompt API names your hotwords as genuine dictation (see
+        # do_round_whisper); dropping such a reading would be data loss.
+        if provider.injects_hotwords and text.hotword_leak(raw):
             runtime._log(f"hotword leak dropped: {len(raw.strip())} chars")
             return
         reading = text.norm(raw)
