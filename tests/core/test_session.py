@@ -45,6 +45,9 @@ def session(monkeypatch, tmp_path):
     monkeypatch.setattr(
         engine.runtime, "RUNTIME", {"model": "base.en", "device": "cuda"}
     )
+    # Pin the engine too: the suite must not depend on the developer's config
+    # or on which engines happen to be registered on this machine.
+    monkeypatch.setattr(engine.runtime, "ENGINE", "whisper")
     monkeypatch.setattr(engine.models, "_preload_nvidia", lambda: None)
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     monkeypatch.setattr(

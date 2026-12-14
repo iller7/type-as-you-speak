@@ -13,11 +13,17 @@ The engine reads a flat dict of keys from load_config(); see the keys below.
 import os
 from pathlib import Path
 
+try:
+    from . import engines as _engines
+except ImportError:      # also allow running the file directly
+    import engines as _engines
+
 # Built-in defaults (identical to the original hard-coded values).
 DEFAULTS = {
     "strict_offline": True,
     # model / device
-    "model_name": "small.en",       # default: good everyday balance (tiny/base/small.en, medium.en, large-v3, …)
+    "engine": "whisper",             # recognition engine; whisper is the only engine until the #274 engine PRs land
+    "model_name": "small.en",       # whisper: good everyday balance (tiny/base/small.en, medium.en, large-v3, …)
     "language": "en",
     "device": "auto",               # auto | cuda | rocm | cpu   (auto = GPU if present, else CPU)
     "cpu_threads": 2,               # CTranslate2 CPU-side threads (caps the per-round CPU spike)
@@ -99,6 +105,7 @@ def _env_bool(raw: str) -> bool:
 # Environment variable -> config key (quick overrides).
 _ENV_MAP = {
     "DICTATE_STRICT_OFFLINE": ("strict_offline", lambda raw: raw.strip().lower() not in ("0", "false", "no", "off")),
+    "DICTATE_ENGINE": ("engine", str),
     "DICTATE_MODEL": ("model_name", str),
     "DICTATE_LANG": ("language", str),
     "DICTATE_DEVICE": ("device", str),
@@ -157,4 +164,9 @@ def load_config() -> dict:
                 pass
     if not isinstance(cfg["strict_offline"], bool):
         cfg["strict_offline"] = True
+    # An unknown engine (typo, or a config written for a not-yet-installed
+    # engine) falls back to whisper — a session must never brick on it.
+    if str(cfg.get("engine", "")).strip().lower() not in _engines.names():
+        cfg["engine"] = "whisper"
+    cfg["engine"] = str(cfg["engine"]).strip().lower()
     return cfg

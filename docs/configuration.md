@@ -26,6 +26,10 @@ Actual settings window with the default configuration, rendered on a Linux offsc
 
 The [generated reference](reference.md#configuration-defaults) lists every option and its shipped default. Download the complete sample there instead of maintaining a second copy of the defaults in this guide.
 
+## Engine
+
+`engine = "whisper"` selects the recognition engine. Whisper is the only engine today; further engines arrive as optional extras in later releases. An unknown value falls back to `whisper`, and `DICTATE_ENGINE` overrides it per run. The engine's model is a separate setting — `model_name` in the reference.
+
 ## Per-run overrides
 
 Override settings without editing the file:

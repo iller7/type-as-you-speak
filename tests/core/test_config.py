@@ -79,3 +79,23 @@ def test_malformed_toml_does_not_prevent_environment_recovery(tmp_path, monkeypa
     path.write_text('model_name = "unterminated\n')
     monkeypatch.setenv("DICTATE_MODEL", "tiny.en")
     assert config.load_config()["model_name"] == "tiny.en"
+
+
+def test_engine_defaults_to_whisper_and_validates(tmp_path, monkeypatch):
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    path = config.user_config_path()
+    path.parent.mkdir()
+    # A legacy config without the key resolves to whisper (migration).
+    path.write_text('model_name = "base.en"\n')
+    assert config.load_config()["engine"] == "whisper"
+    # The value is normalised (case/whitespace).
+    path.write_text('engine = " WHISPER "\n')
+    assert config.load_config()["engine"] == "whisper"
+    # An unknown engine falls back to whisper — a session must never brick.
+    path.write_text('engine = "not-an-engine"\n')
+    assert config.load_config()["engine"] == "whisper"
+    # The environment override is validated the same way.
+    monkeypatch.setenv("DICTATE_ENGINE", "not-an-engine")
+    assert config.load_config()["engine"] == "whisper"

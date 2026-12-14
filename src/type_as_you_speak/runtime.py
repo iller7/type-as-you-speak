@@ -268,6 +268,7 @@ def load_hotwords(inline, path):
 
 
 MODEL_NAME = CFG["model_name"]                  # any faster-whisper model
+ENGINE = str(CFG.get("engine", "whisper")).lower()  # recognition engine (config `engine`)
 LANG = CFG["language"]
 TYPE_MS = int(CFG["type_ms"])                   # ydotool ms per key
 CHUNK_S = float(CFG["chunk_s"])                 # audio chunk size (loop pacing)

@@ -1,0 +1,85 @@
+# SPDX-FileCopyrightText: 2026 Faizal Sahebdin
+# SPDX-License-Identifier: AGPL-3.0-only
+"""The engine registry — the seam between config and the recognition engines.
+
+Whisper registers here first; Granite Speech and Parakeet register with
+their engine PRs (#274), and Qwen3-ASR has room here when it is
+re-verified (#205 stays parked). A provider declares:
+
+  name                 the config value that selects it (`engine = "…"`)
+  has_word_timestamps  True  → the word-level commit gate (#120)
+                       False → the wordless re-decode-survival gate
+  build()              load the model; update runtime.RUNTIME (model/device)
+  warmup(model)        one throwaway decode before capture opens
+  transcribe(model, audio, prompt)
+                       blob engines only: one text reading per call
+  label()              user-facing engine name
+  download(force)      fetch weights so strict-offline dictation works
+
+The module imports nothing from the package at module level — engine
+modules load lazily inside the methods below — so config.py can validate
+the `engine` key against it without an import cycle.
+"""
+from dataclasses import dataclass
+from typing import Callable, Optional
+
+
+@dataclass
+class EngineProvider:
+    name: str
+    has_word_timestamps: bool
+    build: Callable[[], object]
+    warmup: Optional[Callable[[object], None]] = None
+    transcribe: Optional[Callable[[object, object, Optional[str]], str]] = None
+    label: Callable[[], str] = lambda: ""
+    download: Optional[Callable[..., int]] = None
+
+
+_PROVIDERS: dict = {}
+
+
+def register(provider: EngineProvider) -> None:
+    _PROVIDERS[provider.name] = provider
+
+
+def names() -> tuple:
+    return tuple(_PROVIDERS)
+
+
+def get(name: str) -> EngineProvider:
+    try:
+        return _PROVIDERS[name]
+    except KeyError:
+        known = ", ".join(names()) or "none"
+        raise KeyError(f"unknown engine {name!r} (registered: {known})") from None
+
+
+def _register_whisper() -> None:
+    """Whisper wraps the existing models.py functions — models.py itself is
+    untouched; the registry is the only new seam."""
+    def build():
+        from . import models
+        return models.build_model()
+
+    def warmup(model):
+        import numpy as np
+        from . import runtime
+        model.transcribe(np.zeros(runtime.SR * 2, dtype=np.float32),
+                         language=runtime.LANG)
+
+    def download(force=False):
+        from . import model_cache, runtime
+        return model_cache.download_command(str(runtime.CFG["model_name"]),
+                                            force=force)
+
+    register(EngineProvider(
+        name="whisper",
+        has_word_timestamps=True,
+        build=build,
+        warmup=warmup,
+        label=lambda: "Whisper",
+        download=download,
+    ))
+
+
+_register_whisper()
