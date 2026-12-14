@@ -31,6 +31,12 @@ def session(monkeypatch, tmp_path):
     monkeypatch.setattr(engine.runtime, "MIN_PENDING_S", 0.7)
     monkeypatch.setattr(engine.runtime, "MAX_PENDING_S", 8.0)
     monkeypatch.setattr(engine.runtime, "MAX_SESSION_S", 600.0)
+    # Pin the commit-timing knobs too: they shape every round/commit decision
+    # below, and load_config() reads the developer's real config file — the
+    # suite must behave identically on every machine (and on CI, which has
+    # none). Values are the config defaults.
+    monkeypatch.setattr(engine.runtime, "COMMIT_LAG_S", 1.2)
+    monkeypatch.setattr(engine.runtime, "SILENCE_COMMIT_S", 1.0)
     monkeypatch.setattr(engine.runtime, "VAD_THRESHOLD", 0.5)
     monkeypatch.setattr(engine.runtime, "LANG", "en")
     monkeypatch.setattr(engine.runtime, "HOTWORDS", "")
@@ -64,7 +70,7 @@ def session(monkeypatch, tmp_path):
 
     monkeypatch.setattr(engine.models, "get_vad", lambda: vad)
 
-    def run(chunks=None, decode=None, stop=False):
+    def run(chunks=None, decode=None, stop=False, src=""):
         chunks = iter(
             chunks if chunks is not None else [np.ones(16000, dtype=np.float32)]
         )
@@ -79,7 +85,7 @@ def session(monkeypatch, tmp_path):
         reader = SimpleNamespace(
             read_chunk=read_chunk,
             close=lambda: None,
-            _src="",
+            _src=src,
             _buf=b"",
             _thread=SimpleNamespace(is_alive=lambda: False),
         )
@@ -97,6 +103,7 @@ def session(monkeypatch, tmp_path):
 
     return SimpleNamespace(
         run=run,
+        clock=clock,
         typed=typed,
         notified=notified,
         decoded=decoded,
@@ -612,3 +619,230 @@ def test_guard_trailing_still_drops_a_hallucination_over_silence():
     ]
     kept = engine.text.guard_trailing(words, audio, _presence_vad)
     assert [w.word for w in kept] == ["so", "be"]
+
+
+# ---- fallback model, commit-gate details and tail recovery ----------------------
+
+
+def test_cpu_fallback_model_serves_every_later_round(session, monkeypatch):
+    # A GPU transcribe failure engages the CPU fallback once; every later
+    # round must decode with the fallback model instead of retrying the GPU.
+    monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 1.0)
+    gpu_calls = []
+
+    def fail_gpu(*_):
+        gpu_calls.append(True)
+        raise RuntimeError("GPU unavailable")
+
+    cpu_calls = []
+
+    def cpu_transcribe(audio, **kwargs):
+        cpu_calls.append(True)
+        return iter([segment("Hello world.", end=0.8)]), None
+
+    monkeypatch.setitem(
+        sys.modules,
+        "faster_whisper",
+        SimpleNamespace(
+            WhisperModel=lambda *a, **kw: SimpleNamespace(transcribe=cpu_transcribe)
+        ),
+    )
+    assert (
+        session.run(chunks=[np.ones(16000, dtype=np.float32)] * 2, decode=fail_gpu) == 0
+    )
+    assert session.typed == ["Hello world."]
+    assert engine.runtime.RUNTIME["device"] == "cpu"
+    assert gpu_calls == [True], "only the failing round may touch the GPU model"
+    assert len(cpu_calls) >= 2, (
+        "the round after the fallback and the final flush must use it"
+    )
+
+
+def test_hyphen_join_and_whitespace_words_commit_as_one_word(session, monkeypatch):
+    # "open" + "-source" must join into "open-source" (a hyphen-leading word
+    # continues the previous part), and a whitespace-only word is skipped —
+    # all inside the same stable reading.
+    monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 1.0)
+    words = [
+        SimpleNamespace(word="open", start=0.0, end=0.15),
+        SimpleNamespace(word="-source", start=0.15, end=0.3),
+        SimpleNamespace(word=" ", start=0.3, end=0.45),
+    ]
+
+    def decode(audio, kwargs):
+        return iter(
+            [SimpleNamespace(text="open -source", start=0.0, end=0.45, words=words)]
+        )
+
+    assert session.run(decode=decode) == 0
+    assert session.typed == ["open-source"]
+
+
+@pytest.mark.parametrize(
+    ("word", "expected"),
+    [
+        ("World", ["Hello", " world"]),
+        (".World", ["Hello", " World"]),
+    ],
+    ids=["lowercase-continuation", "strip-leading-punctuation"],
+)
+def test_continuation_fixes_apply_to_mid_sentence_commits(
+    session, monkeypatch, word, expected
+):
+    # Whisper treats every decode as a new sentence: it capitalises the first
+    # word and prepends stray punctuation. Mid-sentence, a committed text
+    # without terminal punctuation must get the continuation fixed: leading
+    # ".!?" stripped, and a capital first word lowercased. A reading that is
+    # only punctuation strips to nothing and commits nothing.
+    monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 1.0)
+    readings = [
+        segment("Hello", end=0.8),
+        segment("Hello", end=0.8),
+        segment(word, end=0.8),
+        segment(word, end=0.8),
+    ]
+    calls = []
+
+    def decode(audio, kwargs):
+        calls.append(True)
+        return iter([readings[min(len(calls) - 1, len(readings) - 1)]])
+
+    ones = np.ones(16000, dtype=np.float32)
+    zeros = np.zeros(16000, dtype=np.float32)
+    # speech (held by the gate) -> pause commits "Hello" -> speech again:
+    # the continuation round is where the fixes must apply.
+    assert session.run(chunks=[ones, zeros, zeros, ones, zeros], decode=decode) == 0
+    assert session.typed == expected
+
+
+def test_tail_recovery_retranscribes_the_untranscribed_tail(session):
+    # The decode stopped before the audio did: with VAD-certified speech in
+    # the tail, re-transcribe it primed with what we have and commit the union.
+    def decode(audio, kwargs):
+        if kwargs.get("initial_prompt"):
+            return iter([segment("world", end=0.3)])
+        return iter([segment("Hello", end=0.2)])
+
+    assert session.run(decode=decode) == 0
+    assert session.typed == ["Hello world"]
+
+
+def test_tail_transcribe_error_keeps_the_committed_part(session, monkeypatch, capsys):
+    # A failing tail re-transcription must not lose what was already decoded:
+    # log the error type and commit the part we have.
+    def decode(audio, kwargs):
+        if kwargs.get("initial_prompt"):
+            raise RuntimeError("tail decode failed")
+        return iter([segment("Hello", end=0.2)])
+
+    def broken_model(*a, **kw):
+        raise OSError("no fallback model")
+
+    monkeypatch.setitem(
+        sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=broken_model)
+    )
+    assert session.run(decode=decode) == 0
+    assert session.typed == ["Hello"]
+    assert "tail transcribe error: OSError" in capsys.readouterr().err
+
+
+def test_silent_tail_is_consumed_without_redecoding(session, capsys):
+    # VAD-certified silence in the tail: re-decoding it is exactly how whisper
+    # hallucinates a closing word over a pause — consume it instead.
+    first = np.concatenate(
+        [np.ones(8480, dtype=np.float32), np.zeros(16000 - 8480, dtype=np.float32)]
+    )
+    second = np.zeros(16000, dtype=np.float32)
+    third = np.concatenate(
+        [np.ones(800, dtype=np.float32), np.zeros(9600 - 800, dtype=np.float32)]
+    )
+
+    def decode(audio, kwargs):
+        return iter([segment("Hello", end=0.5)])
+
+    assert session.run(chunks=[first, second, third], decode=decode) == 0
+    assert session.typed == ["Hello"]
+    assert "tail silent" in capsys.readouterr().err
+
+
+def test_max_session_time_ends_the_session(session, monkeypatch, capsys):
+    # The hard session cap must end the session even while audio keeps
+    # arriving, and say why in the log.
+    monkeypatch.setattr(engine.runtime, "MAX_SESSION_S", 2.0)
+    zeros = np.zeros(16000, dtype=np.float32)
+    assert session.run(chunks=[zeros] * 5) == 3
+    assert session.typed == []
+    assert "max session time reached" in capsys.readouterr().err
+
+
+def test_realtime_file_playback_is_paced_like_a_live_mic(session, monkeypatch):
+    # DICTATE_WAV + DICTATE_REALTIME paces file playback at chunk rate, so
+    # the round/commit logic behaves realistically in test mode.
+    monkeypatch.setenv("DICTATE_REALTIME", "1")
+    slept = []
+    monkeypatch.setattr(
+        engine.session,
+        "time",
+        SimpleNamespace(time=lambda: session.clock.now, sleep=slept.append),
+    )
+    zeros = np.zeros(16000, dtype=np.float32)
+    assert session.run(chunks=[zeros], src="synthetic.wav") == 3
+    assert slept == [engine.runtime.CHUNK_S]
+
+
+def test_pending_audio_without_vad_speech_never_reaches_the_model(session, monkeypatch):
+    # A chunk can pass the session VAD gate while the decode-side speech
+    # threshold (0.5) finds no speech frames at all: silence_bounds returns
+    # None and the buffer is dropped without ever being decoded.
+    monkeypatch.setattr(engine.runtime, "VAD_THRESHOLD", 0.2)
+    monkeypatch.setattr(
+        engine.models,
+        "get_vad",
+        lambda: (
+            lambda audio: np.full(np.asarray(audio).size // 512, 0.3, dtype=np.float32)
+        ),
+    )
+    assert session.run() == 3
+    assert session.typed == []
+    assert session.decoded == []
+
+
+def test_round_survives_a_failure_that_outlives_the_fallback(
+    session, monkeypatch, capsys
+):
+    # If even the CPU fallback model cannot be built, the round must not kill
+    # the session: log the error type, keep the session alive, type nothing.
+    def fail(*_):
+        raise RuntimeError("GPU unavailable")
+
+    def broken_model(*a, **kw):
+        raise OSError("no fallback model")
+
+    monkeypatch.setitem(
+        sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=broken_model)
+    )
+    assert session.run(decode=fail) == 3
+    assert session.typed == []
+    assert "transcribe error: OSError" in capsys.readouterr().err
+
+
+def test_onset_head_logs_the_trim_decision():
+    # The head-trim log is the first-word-drop diagnostic: it must report the
+    # decision inputs (first VAD frame, floor, threshold, onset, kept lead-in)
+    # and the lead-in RMS profile — and say "pre none" when there is no
+    # pre-speech region.
+    arr, probs = _frames([(20, 0.0, 0.0), (10, 0.01, 0.3), (10, 0.05, 0.9)])
+    lines = []
+    head = engine.session._onset_head(arr, probs, log=lines.append)
+    assert head < 30 * 512  # same decision as the unlogged call
+    assert len(lines) == 2
+    assert "first=frame 30" in lines[0]
+    assert "floor=" in lines[0] and "thr=" in lines[0]
+    assert "onset=frame" in lines[0] and "lead_in=" in lines[0]
+    assert "capped=False" in lines[0]
+    assert "pre max=" in lines[1] and "lead-in rms[" in lines[1]
+
+    speech_only = _frames([(10, 0.05, 0.9)])
+    lines2 = []
+    engine.session._onset_head(speech_only[0], speech_only[1], log=lines2.append)
+    assert "pre none" in lines2[1]

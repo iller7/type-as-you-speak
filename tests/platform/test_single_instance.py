@@ -520,3 +520,220 @@ def test_cmd_gui_reports_the_missing_gui_extra(tmp_path, monkeypatch, capsys):
     err = capsys.readouterr().err
     assert rc == 1
     assert "'gui' extra" in err
+
+
+# ---- stop / toggle: the remaining branches ---------------------------------------
+
+
+def _stop_env(monkeypatch, state, running):
+    """Everything cmd_stop/cmd_toggle touch around the signal, stubbed."""
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: state)
+    monkeypatch.setattr(cli.system, "_is_running", lambda: running)
+    monkeypatch.setattr(cli.system, "_log_line", lambda message: None)
+    monkeypatch.setattr(cli.system, "_bounded_log", lambda path: None)
+    monkeypatch.setattr(cli.system, "_notify", lambda *args: None)
+    monkeypatch.setattr(cli.lifecycle.time, "sleep", lambda _: None)
+
+
+@pytest.mark.parametrize("as_json", [False, True], ids=["plain", "json"])
+def test_stop_when_not_running_cleans_stale_state_and_reports(
+    isolated_start, monkeypatch, capsys, as_json
+):
+    # A stop with nothing running is not an error: clean stale session state
+    # and report success (the applet calls stop blindly).
+    _stop_env(monkeypatch, isolated_start, (False, None))
+    monkeypatch.setattr(cli.status, "_status_dict", lambda: {"running": False})
+    assert cli.cmd_stop(SimpleNamespace(json=as_json)) == 0
+    out = capsys.readouterr().out
+    if as_json:
+        assert json.loads(out)["running"] is False
+    else:
+        assert "not running" in out
+
+
+def test_stop_tolerates_a_session_that_vanished_before_sigterm(
+    isolated_start, monkeypatch, capsys
+):
+    # The session can exit between _is_running and SIGTERM: ProcessLookupError
+    # is not a failure — finish the cleanup and report stopped.
+    _stop_env(monkeypatch, isolated_start, (True, 111))
+    monkeypatch.setattr(cli.system, "_alive", lambda pid: False)
+
+    def vanish(pid, sig):
+        raise ProcessLookupError
+
+    monkeypatch.setattr(cli.lifecycle.os, "kill", vanish)
+    assert cli.cmd_stop(SimpleNamespace()) == 0
+    assert "stopped" in capsys.readouterr().out
+
+
+def test_stop_escalates_to_sigkill_and_tolerates_its_race(
+    isolated_start, monkeypatch, capsys
+):
+    # A session that ignores SIGTERM must be escalated; if it also vanishes
+    # before SIGKILL lands, that race is tolerated too.
+    signals = []
+    _stop_env(monkeypatch, isolated_start, (True, 111))
+    alive_calls = {"n": 0}
+
+    def flaky_alive(pid):
+        alive_calls["n"] += 1
+        # True in the SIGTERM wait loop, False when it gives up, True for the
+        # escalation check, False for the post-SIGKILL wait loop.
+        return alive_calls["n"] in (1, 3)
+
+    def race(pid, sig):
+        signals.append(sig)
+        if sig == signal.SIGKILL:
+            raise ProcessLookupError
+
+    monkeypatch.setattr(cli.system, "_alive", flaky_alive)
+    monkeypatch.setattr(cli.lifecycle.os, "kill", race)
+    assert cli.cmd_stop(SimpleNamespace()) == 0
+    assert signals == [signal.SIGTERM, signal.SIGKILL]
+    assert "stopped" in capsys.readouterr().out
+
+
+def test_stop_reports_json_when_asked(isolated_start, monkeypatch, capsys):
+    _stop_env(monkeypatch, isolated_start, (True, 111))
+    monkeypatch.setattr(cli.system, "_alive", lambda pid: False)
+    monkeypatch.setattr(cli.lifecycle.os, "kill", lambda pid, sig: None)
+    monkeypatch.setattr(cli.status, "_status_dict", lambda: {"running": False})
+    assert cli.cmd_stop(SimpleNamespace(json=True)) == 0
+    assert json.loads(capsys.readouterr().out)["running"] is False
+
+
+def test_toggle_stops_a_running_session(isolated_start, monkeypatch, capsys):
+    signals = []
+    _stop_env(monkeypatch, isolated_start, (True, 111))
+    monkeypatch.setattr(cli.system, "_alive", lambda pid: False)
+    monkeypatch.setattr(cli.lifecycle.os, "kill", lambda pid, sig: signals.append(sig))
+    assert cli.cmd_toggle(SimpleNamespace()) == 0
+    assert signals == [signal.SIGTERM]
+    assert "stopped" in capsys.readouterr().out
+
+
+def _toggle_launch_env(monkeypatch, state, child):
+    """Everything cmd_toggle needs to launch a detached session, stubbed."""
+    monkeypatch.setattr(cli.system, "_is_running", lambda: (False, None))
+    monkeypatch.setattr(
+        cli.system,
+        "_privacy",
+        SimpleNamespace(python_environment=lambda: {"PATH": "/synthetic"}),
+    )
+    monkeypatch.setattr(cli.system, "_bounded_log", lambda path: None)
+    monkeypatch.setattr(cli.system, "_log_line", lambda message: None)
+    monkeypatch.setattr(cli.system, "_notify", lambda *args: None)
+    monkeypatch.setattr(cli.lifecycle.time, "sleep", lambda _: None)
+    launched = []
+
+    def popen(cmd, **kw):
+        launched.append((cmd, kw))
+        return child
+
+    monkeypatch.setattr(cli.subprocess, "Popen", popen)
+    return launched
+
+
+def test_toggle_launches_a_detached_session_with_the_model_override(
+    isolated_start, monkeypatch, capsys
+):
+    class Child:
+        pid = 4242
+
+        def poll(self):
+            return None  # still running
+
+    launched = _toggle_launch_env(monkeypatch, isolated_start, Child())
+    monkeypatch.setattr(cli.status, "_status_dict", lambda: {"running": True})
+    assert cli.cmd_toggle(SimpleNamespace(model="small.en")) == 0
+    cmd, kw = launched[0]
+    assert cmd == [sys.executable, "-m", "type_as_you_speak", "start"]
+    assert kw["env"]["DICTATE_MODEL"] == "small.en"
+    assert kw["start_new_session"] is True
+    assert "launched" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("as_json", [False, True], ids=["plain", "json"])
+def test_toggle_reports_a_session_that_died_at_launch(
+    isolated_start, monkeypatch, capsys, as_json
+):
+    # The child exited before the grace period ended: clean up after it, say
+    # why, and return 1 (json mode reports through stdout instead).
+    class DeadChild:
+        pid = 4242
+        returncode = 1
+
+        def poll(self):
+            return 1
+
+    launched = _toggle_launch_env(monkeypatch, isolated_start, DeadChild())
+    monkeypatch.setattr(cli.status, "_status_dict", lambda: {"running": False})
+    assert cli.cmd_toggle(SimpleNamespace(json=as_json)) == 1
+    assert "session failed to start (exit 1)" in capsys.readouterr().err
+    assert launched, "the launch itself must still have been attempted"
+
+
+def test_toggle_reports_an_unopenable_log(isolated_start, monkeypatch, capsys):
+    # A log file that cannot be opened for append must fail the launch
+    # cleanly — no child, no half-started session.
+    _stop_env(monkeypatch, isolated_start, (False, None))
+    blocked = isolated_start / "blocked.log"
+    blocked.mkdir()
+    monkeypatch.setattr(cli.system, "_logfile", lambda: str(blocked))
+    monkeypatch.setattr(
+        cli.system,
+        "_privacy",
+        SimpleNamespace(python_environment=lambda: {}),
+    )
+    assert cli.cmd_toggle(SimpleNamespace()) == 1
+    assert "cannot open log" in capsys.readouterr().err
+
+
+def test_toggle_reports_a_failed_launch(isolated_start, monkeypatch, capsys):
+    _stop_env(monkeypatch, isolated_start, (False, None))
+    monkeypatch.setattr(
+        cli.system,
+        "_privacy",
+        SimpleNamespace(python_environment=lambda: {}),
+    )
+
+    def fail_popen(cmd, **kw):
+        raise OSError("fork failed")
+
+    monkeypatch.setattr(cli.subprocess, "Popen", fail_popen)
+    assert cli.cmd_toggle(SimpleNamespace()) == 1
+    assert "failed to launch session" in capsys.readouterr().err
+
+
+def test_cmd_start_reports_already_running_as_json(isolated_start, monkeypatch, capsys):
+    holder = cli._acquire_lock("live.pid", 12345)
+    try:
+        monkeypatch.setattr(
+            cli.status, "_status_dict", lambda: {"running": True, "pid": 12345}
+        )
+        assert cli.cmd_start(SimpleNamespace(json=True)) == 0
+        assert json.loads(capsys.readouterr().out)["pid"] == 12345
+    finally:
+        cli._release_lock(holder)
+
+
+def test_cmd_start_honours_the_model_override(isolated_start, monkeypatch):
+    # The per-run model override must reach the engine through the env before
+    # it is imported — the engine reads DICTATE_MODEL at import time.
+    monkeypatch.setenv("DICTATE_MODEL", "previous")
+    assert cli.cmd_start(SimpleNamespace(model="small.en")) == 0
+    assert os.environ["DICTATE_MODEL"] == "small.en"
+
+
+def test_stop_tray_tolerates_a_tray_that_vanished(isolated_start, monkeypatch):
+    # The tray can exit between the liveness check and SIGTERM: the race is
+    # not a failure — report "nothing to stop".
+    (isolated_start / "tray.pid").write_text("111\n")
+    monkeypatch.setattr(cli.system, "_alive", lambda pid: True)
+
+    def vanish(pid, sig):
+        raise ProcessLookupError
+
+    monkeypatch.setattr(cli.lifecycle.os, "kill", vanish)
+    assert cli.lifecycle.stop_tray() is False
