@@ -4,11 +4,14 @@ with the external dependencies (PATH lookups, subprocess probes, the config
 module) stubbed, so no real daemon, GPU, or user config is touched."""
 
 import ctypes.util
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from type_as_you_speak import setup
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def _env(monkeypatch, tmp_path, session, present, daemon_running=True, in_input=True):
@@ -43,9 +46,11 @@ def _env(monkeypatch, tmp_path, session, present, daemon_running=True, in_input=
         ),
     )
     monkeypatch.setenv("HF_HOME", str(tmp_path))
-    # cmd_setup writes the tray autostart entry (issue #207): keep it in the
-    # temp dir, never the real ~/.config/autostart.
+    # cmd_setup writes the tray autostart entry (issue #207) and the desktop
+    # menu entry + its icon (issue #269): keep them in the temp dir, never
+    # the real ~/.config/autostart or ~/.local/share.
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
 
 
 def _satisfied_tools():
@@ -168,6 +173,50 @@ def test_setup_hides_the_tray_autostart_when_disabled(monkeypatch, tmp_path, cap
     entry = tmp_path / "autostart" / "type-as-you-speak-tray.desktop"
     assert "Hidden=true" in entry.read_text(encoding="utf-8")
     assert "tray icon disabled" in out
+
+
+def test_setup_writes_the_desktop_menu_entry(monkeypatch, tmp_path, capsys):
+    """The app menu entry (issue #269) opens the Monitor window and ships
+    with the canonical coral icon under the bare theme name — the applet's
+    grey/red state icons carry -idle/-active names, so they never collide."""
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    setup.cmd_setup(SimpleNamespace(download_model=False))
+    out = capsys.readouterr().out
+    entry = tmp_path / "applications" / "type-as-you-speak.desktop"
+    assert entry.is_file(), "the menu entry is the way in without the tray icon"
+    text = entry.read_text(encoding="utf-8")
+    exec_line = next(line for line in text.splitlines() if line.startswith("Exec="))
+    assert exec_line.endswith(" monitor"), "the menu opens the Monitor, never dictation"
+    assert "Icon=type-as-you-speak" in text
+    assert "desktop menu entry" in out
+    icon = (
+        tmp_path / "icons" / "hicolor" / "scalable" / "apps" / "type-as-you-speak.svg"
+    )
+    assert (
+        icon.read_bytes()
+        == (ROOT / "src/type_as_you_speak/icons/type-as-you-speak.svg").read_bytes()
+    )
+
+
+def test_setup_writes_the_desktop_menu_entry_even_with_the_tray_off(
+    monkeypatch, tmp_path, capsys
+):
+    """tray_visible = false hides the tray icon; the menu entry is the way
+    in then, so it is written regardless (issue #269)."""
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    monkeypatch.setattr(
+        setup.system,
+        "_config",
+        SimpleNamespace(
+            load_config=lambda: {"model_name": "small.en", "tray_visible": False},
+            user_config_path=lambda: tmp_path / "config.toml",
+            DEFAULTS={"model_name": "small.en"},
+        ),
+    )
+    setup.cmd_setup(SimpleNamespace(download_model=False))
+    out = capsys.readouterr().out
+    assert "tray icon disabled" in out
+    assert (tmp_path / "applications" / "type-as-you-speak.desktop").is_file()
 
 
 def test_setup_can_trigger_the_model_download(monkeypatch, tmp_path, capsys):

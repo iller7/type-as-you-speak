@@ -163,6 +163,18 @@ def cmd_setup(_args) -> int:
     except OSError as e:
         print(f"  [--  ] could not write the tray autostart entry: {e}")
 
+    # The desktop menu entry (issue #269) opens the Monitor window and is
+    # independent of the tray icon: users who turn the tray off still need a
+    # way to start the application.
+    try:
+        entry, icon = autostart.install_app_entry()
+        print(f"  [ok  ] desktop menu entry -> {entry}")
+        if icon is None:
+            print("          (the app icon could not be installed; the menu"
+                  " shows a generic icon)")
+    except OSError as e:
+        print(f"  [--  ] could not write the desktop menu entry: {e}")
+
     print("\nKeybind: bind your Dictation key to a *toggle* (press to start, press again to stop).")
     print("  Run `tays keybind` for copy-paste steps for your desktop (KDE/GNOME/Sway/…).")
     print("\nThen just try:  tays start   (or:  tays status)")

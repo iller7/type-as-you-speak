@@ -209,6 +209,8 @@ def release_bundle(distributions, native_artifacts):
         (distributions / f"{distro}-dependencies.cdx.json").write_text(
             '{"bomFormat":"CycloneDX"}'
         )
+    # The one-step installer is attached to every release too (issue #270).
+    shutil.copy2(ROOT / "install.sh", distributions / "install.sh")
     return distributions
 
 
@@ -375,3 +377,31 @@ def test_installed_native_layout_can_execute_its_saved_autostart_command(
     )
     assert result.returncode == 0, result.stderr
     assert "Installed autostart launcher and opt-out verified" in result.stdout
+
+
+def test_the_shared_desktop_entry_opens_the_monitor_window():
+    """Issue #269: the app menu entry launches the Monitor window. Starting
+    dictation from the menu would type into whatever window holds focus; the
+    tray icon already offers start/stop."""
+    text = (ROOT / "data/type-as-you-speak.desktop").read_text(encoding="utf-8")
+    assert "Exec=tays monitor" in text
+    assert "Exec=tays toggle" not in text
+
+
+def test_one_canonical_icon_set():
+    """Icon standardisation: one canonical folder — the package's icons/
+    holds the coral app icon and the grey/red status pair (the Qt tray
+    reads them directly, install.sh --applet copies the status pair into
+    the hicolor theme, and every route's menu entry uses the bare name).
+    data/icons keeps only the pre-rendered packaging PNGs; the applet
+    bundles no icons of its own."""
+    icons = sorted(
+        path.name for path in (ROOT / "src/type_as_you_speak/icons").glob("*.svg")
+    )
+    assert icons == [
+        "type-as-you-speak-active.svg",
+        "type-as-you-speak-idle.svg",
+        "type-as-you-speak.svg",
+    ]
+    assert not (ROOT / "data/icons/type-as-you-speak.svg").exists()
+    assert not (ROOT / "applet/contents/icons").exists()

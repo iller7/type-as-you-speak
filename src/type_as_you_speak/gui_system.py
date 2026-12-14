@@ -14,13 +14,11 @@ from . import model_cache
 
 
 def _icon() -> QIcon | None:
-    """The project icon (repo ``data/icons/``), when we can find it."""
-    here = Path(__file__).resolve()
-    for base in (here.parents[2], here.parents[1]):
-        p = base / "data" / "icons" / "type-as-you-speak.svg"
-        if p.is_file():
-            return QIcon(str(p))
-    return None
+    """The project icon — the canonical copy in the package's icons folder,
+    so the window icon resolves on every route (pip included), not just from
+    a source checkout."""
+    p = Path(__file__).resolve().parent / "icons" / "type-as-you-speak.svg"
+    return QIcon(str(p)) if p.is_file() else None
 
 
 def _hf_hub_dir() -> Path:

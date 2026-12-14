@@ -7,7 +7,6 @@ on:
       - docs/**
       - config/default.toml
       - src/type_as_you_speak/**
-      - data/icons/type-as-you-speak.svg
       - scripts/prepare-docs.py
       - scripts/check-site.py
       - .github/workflows/docs-build.yml

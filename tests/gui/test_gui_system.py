@@ -10,9 +10,9 @@ from type_as_you_speak import gui_system, model_cache
 # ---- icon / HF cache ---------------------------------------------------------
 
 
-def test_icon_is_found_in_the_repo():
+def test_icon_is_found_in_the_package():
     assert gui_system._icon() is not None, (
-        "the repo ships data/icons/type-as-you-speak.svg"
+        "the package's icons folder ships type-as-you-speak.svg"
     )
 
 

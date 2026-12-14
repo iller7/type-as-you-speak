@@ -113,23 +113,6 @@ def test_tray_icon_pair_ships_and_renders(offscreen):
     assert not active.isNull(), "the active icon would be invisible in the tray"
 
 
-def test_icon_files_are_the_applet_pair():
-    """The package copy must be byte-identical to the applet's pair (the
-    design source of truth) — one artwork, not two drifting copies."""
-    from pathlib import Path
-
-    import type_as_you_speak.tray as tray_mod
-
-    pkg = Path(tray_mod.__file__).resolve().parent / "icons"
-    applet = Path(__file__).resolve().parents[2] / "applet" / "contents" / "icons"
-    assert (pkg / "type-as-you-speak-idle.svg").read_bytes() == (
-        applet / "type-as-you-speak.svg"
-    ).read_bytes()
-    assert (pkg / "type-as-you-speak-active.svg").read_bytes() == (
-        applet / "type-as-you-speak-active.svg"
-    ).read_bytes()
-
-
 # ---- the one-line status (the applet's words) ----------------------------------
 
 

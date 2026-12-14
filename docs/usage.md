@@ -84,7 +84,8 @@ cd type-as-you-speak
 ./install.sh --applet
 # or, manually:
 #   mkdir -p ~/.local/share/icons/hicolor/scalable/apps
-#   cp applet/contents/icons/*.svg ~/.local/share/icons/hicolor/scalable/apps/
+#   cp src/type_as_you_speak/icons/type-as-you-speak-idle.svg ~/.local/share/icons/hicolor/scalable/apps/
+#   cp src/type_as_you_speak/icons/type-as-you-speak-active.svg ~/.local/share/icons/hicolor/scalable/apps/
 #   cp -r applet ~/.local/share/plasma/plasmoids/org.iller7.tays
 ```
 
