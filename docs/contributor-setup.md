@@ -28,7 +28,7 @@ uv run --locked tays --help
 uv run --locked tays --version
 ```
 
-`make setup` runs `uv sync --locked --extra gui` using the selected interpreter. uv installs the project as editable and includes the `dev` dependency group by default; the `gui` extra adds PySide6 and TOML editing support. The optional extra named `dev` is a legacy online gTTS dependency, not the development tool group. It is unnecessary for setup, tests and docs. No cloud LLM account or private audio is required.
+`make setup` runs `uv sync --locked --extra gui` using the selected interpreter. uv installs the project as editable and includes the `dev` dependency group by default; the `gui` extra adds PySide6 and TOML editing support. No cloud LLM account or private audio is required.
 
 Use `uv run --locked` so commands run against this checkout rather than a separately installed `tays`. Keep `uv.lock` committed. A deliberate dependency refresh uses `uv lock --upgrade`, followed by appropriate tests, dependency audits and package checks; do not hand-edit the lockfile.
 

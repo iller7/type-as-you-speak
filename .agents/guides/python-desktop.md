@@ -39,7 +39,7 @@ Use four spaces for Python. Prefer clear functions and names, explicit lifecycle
 
 Use synthetic arrays and stubs for fast unit tests. Add a small set of licensed WAV fixtures and expected transcripts for real recognition tests under [#5](https://github.com/iller7/type-as-you-speak/issues/5); larger datasets and GPU runs belong in separate jobs. Include silence and failure cases, and ensure dry runs cannot inject input.
 
-Use a local TTS generator such as eSpeak NG when generating fixtures, or review the licence of recorded samples before adding them. The legacy gTTS extra uses an online service, so it must not become a requirement for the local-only workflow or offline tests. Record fixture provenance, model version/revision, configuration and expected thresholds.
+Use a local TTS generator such as eSpeak NG when generating fixtures, or review the licence of recorded samples before adding them; an online TTS service must never become a requirement for the local-only workflow or the offline tests. Record fixture provenance, model version/revision, configuration and expected thresholds.
 
 No cloud LLM is required to develop or run the current app. Do not add remote post-processing or a provider SDK just because an example project uses one. If optional LLM integration is proposed, record it in GitHub Issues and design around the maintainer's local setup first.
 
