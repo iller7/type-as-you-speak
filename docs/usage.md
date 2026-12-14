@@ -92,9 +92,9 @@ Then right-click your panel → **Add Widgets…** → search "type-as-you-speak
 
 **Updating the applet:** remove it from the panel, re-run the install step, re-add. Plasma keeps the version it first loaded in memory for the life of the session — if the applet still misbehaves after remove/re-add, the running session itself is holding the old code, and a desktop logout (or restarting `plasmashell`) is the one-time fix.
 
-## Tray icon (every desktop)
+## Tray icon
 
-The standard freedesktop **system tray icon** is the always-present surface on every desktop — GNOME, XFCE, Cinnamon, MATE and KDE alike: the same grey/red mic pair, the same status line, the same quick controls. On KDE you can additionally place the [panel applet](#panel-applet-kde-plasma) inside the panel; the two can coexist:
+The standard freedesktop **system tray icon** is the same surface on every desktop — the same grey/red mic pair, the same status line, the same quick controls — though whether it *appears* depends on your desktop's tray host; see [Desktop compatibility](#desktop-compatibility) below. On KDE you can additionally place the [panel applet](#panel-applet-kde-plasma) inside the panel; the two can coexist:
 
 ```bash
 tays tray
@@ -115,3 +115,22 @@ It is on by default (`tray_visible = true`):
 On KDE you may prefer the [applet](#panel-applet-kde-plasma) alone — an in-panel icon you can place anywhere — and turn the tray icon off in the settings window to avoid a double icon. On a desktop with no tray host at all, `tays tray` says so and exits instead of running invisibly — use `tays monitor` or bind `tays toggle`.
 
 The Dictation key recorder accepts one combination with a modifier, such as `Ctrl+Shift+M`. An unsupported older multi-stroke record must be replaced. Save retries a failed desktop binding after you fix its tool/configuration, including after reopening Settings; unchanged successfully applied shortcuts are not applied again.
+
+## Desktop compatibility
+
+The GUI is plain Qt on freedesktop standards — ordinary windows, the StatusNotifierItem tray protocol, the XDG autostart spec — with no desktop-specific tooling required anywhere. What varies per desktop is the chrome around those standards:
+
+| Desktop | Monitor / Settings windows | Tray icon | Dictation key | Login autostart |
+| --- | --- | --- | --- | --- |
+| KDE Plasma | yes | yes — native tray host (or the [panel applet](#panel-applet-kde-plasma)) | guided steps | yes |
+| GNOME | yes | needs the AppIndicator extension¹ | guided steps (Custom Shortcut extension) | yes |
+| XFCE | yes | yes — native tray host | applied by the app | yes |
+| Cinnamon | yes | X11-era tray only² | generic guidance | yes |
+| MATE | yes | X11-era tray only² | generic guidance | yes |
+| Sway / Hyprland / other WMs | yes | via your bar's tray host (e.g. waybar) | Sway/Hyprland: written by the app; others: generic guidance | your compositor's own mechanism |
+
+¹ GNOME Shell does not render tray icons itself: enable the *AppIndicator and KStatusNotifierItem Support* extension (Ubuntu enables it by default; most other distros ship it as the `gnome-shell-extension-appindicator` package). The Monitor window — the main visual surface — is unaffected.
+
+² The tray icon is Qt's `QSystemTrayIcon`: on Linux it speaks the freedesktop **StatusNotifierItem** D-Bus protocol (Qt's documented hosts include KDE, GNOME, Xfce and LXQt) and, for X11 window managers, the older **XEmbed** protocol. KDE and XFCE host StatusNotifierItem natively; Cinnamon and MATE's trays predate it — they host X11-era XEmbed/xapp indicators instead ([linuxmint/cinnamon#9176](https://github.com/linuxmint/cinnamon/issues/9176)) — and Wayland sessions have no XEmbed to fall back to (Cinnamon's tray applet is X11-only, [linuxmint/cinnamon#14210](https://github.com/linuxmint/cinnamon/issues/14210); MATE 1.28's Wayland tray shows indicator-style applets only). Where no tray host answers, `tays tray` says so and exits with guidance instead of running invisibly.
+
+Windows are unaffected by any of the above: the Monitor and Settings windows are ordinary application windows on any X11 window manager or Wayland compositor. Login autostart is the standard XDG entry (`~/.config/autostart/type-as-you-speak-tray.desktop`), which compliant desktops — GNOME, KDE, XFCE, Cinnamon, MATE, LXQt — run at login. One thing no desktop can do for the app: on Wayland the compositor, not the application, decides window stacking, so there is no client-side "keep above" request anywhere — the Monitor's Pin on top button explains your desktop's own control instead (X11 is the exception, where the flag works).
