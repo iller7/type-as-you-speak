@@ -13,6 +13,10 @@ strict_offline = true
 #     DICTATE_DEVICE=cpu  DICTATE_MODEL=small.en  tays start
 
 # ---- model & where it runs ----------------------------------------------------
+# Recognition engine. Whisper is the only engine today; more arrive as
+# optional extras in later releases. Unknown values fall back to whisper.
+engine = "whisper"
+
 # Any faster-whisper model (run `tays models` to see sizes):
 #   tiny.en, base.en, small.en, medium.en, large-v3-turbo, large-v3, …
 # .en variants are English-only: fastest and most accurate for English speech.

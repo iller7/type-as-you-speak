@@ -175,6 +175,20 @@ def test_status_dict_omits_gpu_without_a_confirmed_gpu_session(monkeypatch, tmp_
     assert "gpu" not in st, "no confirmed live session -> no speculative GPU name"
 
 
+def test_status_dict_reports_the_configured_engine(monkeypatch, tmp_path):
+    # the fake config below has no engine key -> the whisper default
+    _base(monkeypatch, tmp_path, running=False, device="cpu")
+    assert cli._status_dict()["engine"] == "whisper"
+
+
+def test_status_dict_live_engine_overrides_the_config(monkeypatch, tmp_path):
+    _base(monkeypatch, tmp_path, running=True, device="cpu")
+    (tmp_path / "live.json").write_text(
+        json.dumps({"pid": 123, "state": "listening", "engine": "test-blob"})
+    )
+    assert cli._status_dict()["engine"] == "test-blob"
+
+
 # ---- the log lookups ---------------------------------------------------------
 
 

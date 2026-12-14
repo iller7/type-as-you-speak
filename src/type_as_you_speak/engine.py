@@ -15,6 +15,7 @@ This module is now a thin facade over the focused submodules:
   runtime — every tunable + shared state (CFG, RUNTIME, live.json, logging)
   text    — normalisation, hallucination stripping, word-level guards
   models  — model + VAD selection (GPU/CPU ladder, fallback)
+  engines — the engine registry (config `engine` → provider)
   audio   — the pre-speech ring and the 16 kHz mono reader
   typing  — keystroke injection, volume restore, notifications
   session — the streaming loop (run_session)
@@ -38,14 +39,14 @@ except ImportError:      # also allow running the file directly
     import privacy as _privacy
     import offline as _offline
 
-from . import runtime, text, models, audio, typing, session
+from . import runtime, text, models, audio, typing, session, engines
 from .runtime import (
     CFG, RUNTIME, _stop, _log,
     _live_state_file, _write_live_state, _clear_live_state, _detect_gpu_name,
     _level_file, _write_level, _clear_level,
     _transcript_file, _write_transcript, _clear_transcript,
     load_tail_lines, load_hotwords,
-    MODEL_NAME, LANG, TYPE_MS, CHUNK_S, VAD_THRESHOLD, PREROLL_S,
+    MODEL_NAME, ENGINE, LANG, TYPE_MS, CHUNK_S, VAD_THRESHOLD, PREROLL_S,
     TRANSCRIBE_EVERY_S, COMMIT_LAG_S, SILENCE_COMMIT_S,
     SILENCE_TIMEOUT_S, MIN_PENDING_S, MAX_PENDING_S, PROMPT_TAIL_WORDS,
     MAX_SESSION_S, PREBUF_CAP_S, NO_REPEAT_NGRAM_SIZE, CONDITION_ON_PREVIOUS_TEXT,
@@ -67,14 +68,14 @@ from .session import _on_signal, run_session
 # treat these as intentional re-exports, not unused imports.
 __all__ = [
     # owner modules
-    "runtime", "text", "models", "audio", "typing", "session",
+    "runtime", "text", "models", "audio", "typing", "session", "engines",
     # shared config / state (runtime)
     "CFG", "RUNTIME", "_stop", "_log",
     "_live_state_file", "_write_live_state", "_clear_live_state",
     "_level_file", "_write_level", "_clear_level",
     "_transcript_file", "_write_transcript", "_clear_transcript",
     "_detect_gpu_name", "load_tail_lines", "load_hotwords",
-    "MODEL_NAME", "LANG", "TYPE_MS", "CHUNK_S", "VAD_THRESHOLD", "PREROLL_S",
+    "MODEL_NAME", "ENGINE", "LANG", "TYPE_MS", "CHUNK_S", "VAD_THRESHOLD", "PREROLL_S",
     "TRANSCRIBE_EVERY_S", "COMMIT_LAG_S", "SILENCE_COMMIT_S",
     "SILENCE_TIMEOUT_S", "MIN_PENDING_S", "MAX_PENDING_S",
     "PROMPT_TAIL_WORDS", "MAX_SESSION_S", "PREBUF_CAP_S",
@@ -120,7 +121,7 @@ def main():
     if runtime.CFG.get("strict_offline", True):
         try:
             models._preload_nvidia()
-            prepared = (models.build_model(), models.get_vad())
+            prepared = (engines.get(runtime.ENGINE).build(), models.get_vad())
         except RuntimeError as error:
             runtime._log(str(error))
             return 2
