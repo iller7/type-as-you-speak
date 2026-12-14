@@ -71,7 +71,10 @@ def prepare(output: Path, release: dict) -> None:
         )
         + "\n"
     )
-    shutil.copy2(ROOT / "data/icons/type-as-you-speak.svg", assets / "app-icon.svg")
+    shutil.copy2(
+        ROOT / "src/type_as_you_speak/icons/type-as-you-speak.svg",
+        assets / "app-icon.svg",
+    )
     shutil.copy2(ROOT / "config/default.toml", assets / "default.toml")
 
 

@@ -100,9 +100,9 @@ fi
 
 def test_installer_writes_the_desktop_menu_entry_and_icon(tmp_path):
     """The source route installs the app menu entry (issue #269): it opens
-    the Monitor window through the absolute launcher path, and its icon
-    resolves through the user's hicolor theme under its own name (the panel
-    applet uses the bare app name for its state icons)."""
+    the Monitor window through the absolute launcher path, and its icon is
+    the canonical coral one under the bare theme name (the applet's state
+    icons carry -idle/-active names, so they never collide)."""
     commands = _fake_installer_environment(tmp_path)
     result = subprocess.run(
         ["bash", str(ROOT / "install.sh"), "--no-daemon"],
@@ -122,11 +122,12 @@ def test_installer_writes_the_desktop_menu_entry_and_icon(tmp_path):
     entry = tmp_path / ".local/share/applications/type-as-you-speak.desktop"
     text = entry.read_text()
     assert f"Exec={tmp_path}/.local/bin/tays monitor" in text
-    assert "Icon=type-as-you-speak-app" in text
-    icon = (
-        tmp_path / ".local/share/icons/hicolor/scalable/apps/type-as-you-speak-app.svg"
+    assert "Icon=type-as-you-speak" in text
+    icon = tmp_path / ".local/share/icons/hicolor/scalable/apps/type-as-you-speak.svg"
+    assert (
+        icon.read_bytes()
+        == (ROOT / "src/type_as_you_speak/icons/type-as-you-speak.svg").read_bytes()
     )
-    assert icon.read_bytes() == (ROOT / "data/icons/type-as-you-speak.svg").read_bytes()
 
 
 def _fake_installer_environment(tmp_path):
@@ -166,7 +167,8 @@ def test_piped_installer_bootstraps_the_latest_release(tmp_path):
     # so the child run is the real installer from a real tree.
     tree = tmp_path / "type-as-you-speak-9.9.9"
     (tree / "scripts").mkdir(parents=True)
-    (tree / "data" / "icons").mkdir(parents=True)
+    (tree / "data").mkdir()
+    (tree / "src/type_as_you_speak/icons").mkdir(parents=True)
     (tree / "config").mkdir()
     shutil.copy2(ROOT / "install.sh", tree / "install.sh")
     (tree / "scripts" / "install-source.py").write_text("# stub\n")
@@ -175,8 +177,8 @@ def test_piped_installer_bootstraps_the_latest_release(tmp_path):
         tree / "data/type-as-you-speak.desktop",
     )
     shutil.copy2(
-        ROOT / "data/icons/type-as-you-speak.svg",
-        tree / "data/icons/type-as-you-speak.svg",
+        ROOT / "src/type_as_you_speak/icons/type-as-you-speak.svg",
+        tree / "src/type_as_you_speak/icons/type-as-you-speak.svg",
     )
     (tree / "config" / "default.toml").write_text("model_name = 'small.en'\n")
     tarball = tmp_path / "release.tar.gz"

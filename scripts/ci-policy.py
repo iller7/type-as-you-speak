@@ -36,7 +36,6 @@ REGULAR_MODES = {"100644", "000000"}
 
 SITE_BUILD_INPUTS = {
     "config/default.toml",
-    "data/icons/type-as-you-speak.svg",
     "scripts/prepare-docs.py",
     "scripts/check-site.py",
     ".github/workflows/docs-build.yml",

@@ -177,8 +177,8 @@ def test_setup_hides_the_tray_autostart_when_disabled(monkeypatch, tmp_path, cap
 
 def test_setup_writes_the_desktop_menu_entry(monkeypatch, tmp_path, capsys):
     """The app menu entry (issue #269) opens the Monitor window and ships
-    with its icon under its own theme name — the KDE panel applet installs
-    its state icons under the bare app name, and the two must not collide."""
+    with the canonical coral icon under the bare theme name — the applet's
+    grey/red state icons carry -idle/-active names, so they never collide."""
     _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
     setup.cmd_setup(SimpleNamespace(download_model=False))
     out = capsys.readouterr().out
@@ -187,17 +187,15 @@ def test_setup_writes_the_desktop_menu_entry(monkeypatch, tmp_path, capsys):
     text = entry.read_text(encoding="utf-8")
     exec_line = next(line for line in text.splitlines() if line.startswith("Exec="))
     assert exec_line.endswith(" monitor"), "the menu opens the Monitor, never dictation"
-    assert "Icon=type-as-you-speak-app" in text
+    assert "Icon=type-as-you-speak" in text
     assert "desktop menu entry" in out
     icon = (
-        tmp_path
-        / "icons"
-        / "hicolor"
-        / "scalable"
-        / "apps"
-        / "type-as-you-speak-app.svg"
+        tmp_path / "icons" / "hicolor" / "scalable" / "apps" / "type-as-you-speak.svg"
     )
-    assert icon.read_bytes() == (ROOT / "data/icons/type-as-you-speak.svg").read_bytes()
+    assert (
+        icon.read_bytes()
+        == (ROOT / "src/type_as_you_speak/icons/type-as-you-speak.svg").read_bytes()
+    )
 
 
 def test_setup_writes_the_desktop_menu_entry_even_with_the_tray_off(

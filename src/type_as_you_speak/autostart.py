@@ -87,12 +87,12 @@ def disable(executable: str | None = None) -> Path:
 
 # The application menu entry (issue #269): it opens the Monitor window, never
 # dictation itself — launching from the app menu would type into whatever
-# window holds focus, and the tray icon already offers start/stop. The icon
-# name is deliberately not the bare "type-as-you-speak": the KDE panel applet
-# installs its grey/red state icons under that name in the same hicolor theme
-# directory, and the two must not clobber each other.
+# window holds focus, and the tray icon already offers start/stop. Its icon
+# is the canonical coral app icon under the bare theme name — the same name
+# the packages install their PNGs under. The panel applet's grey/red state
+# icons carry -idle/-active names, so the two never collide.
 APP_ENTRY_ID = "type-as-you-speak"
-APP_ICON_NAME = "type-as-you-speak-app"
+APP_ICON_NAME = "type-as-you-speak"
 
 
 def app_entry_path() -> Path:

@@ -2,8 +2,10 @@
 // type-as-you-speak — Plasma 6 panel applet.
 //
 // The applet is the small CONTROL on the panel — not the capture surface:
-//   • Icon: grey while a session is stopped, red while it is live (both icons
-//     are installed into the hicolor icon theme, where Plasma looks for them).
+//   • Icon: grey while a session is stopped, red while it is live — the
+//     canonical status pair from the package's icons folder, installed into
+//     the hicolor icon theme by ./install.sh --applet, where Plasma looks
+//     for them (the names match the canonical files: -idle / -active).
 //   • LEFT-CLICK: a compact, live control — a real-time voice-level scope
 //     (the thing that makes it feel alive) over a one-line status and the
 //     Start/Stop, Monitor, and Settings buttons.
@@ -247,7 +249,7 @@ PlasmoidItem {
     }
 
     // ----- look ------------------------------------------------------------------
-    Plasmoid.icon: root.running ? "type-as-you-speak-active" : "type-as-you-speak"
+    Plasmoid.icon: root.running ? "type-as-you-speak-active" : "type-as-you-speak-idle"
     Plasmoid.status: root.running
         ? PlasmaCore.Types.ActiveStatus
         : PlasmaCore.Types.PassiveStatus

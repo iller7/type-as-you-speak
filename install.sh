@@ -323,24 +323,24 @@ fi
 # ---- 5b. desktop menu entry (issue #269) --------------------------------------
 # The menu entry opens the Monitor window — the tray icon already offers
 # start/stop, and users who turn the tray off still need a way to start the
-# application. It is written from the shared data/ entry so Name, Comment and
-# Keywords never drift from the package routes; only Exec (the absolute
-# launcher path) and Icon are route-specific. The icon gets its own theme
-# name: the optional panel applet installs its grey/red state icons under the
-# bare "type-as-you-speak" name in the same hicolor directory, and the two
-# must not clobber each other.
+# application. It is written from the shared data/ entry so Name, Comment,
+# Keywords and Icon never drift from the package routes; only Exec (the
+# absolute launcher path) is route-specific. The icon is the canonical coral
+# app icon under the bare "type-as-you-speak" theme name — the same name the
+# packages install their PNGs under. The optional panel applet's grey/red
+# state icons carry -idle/-active names, so the two never collide.
 APPS_DIR="$HOME/.local/share/applications"
 APP_FILE="$APPS_DIR/type-as-you-speak.desktop"
-APP_ICON="type-as-you-speak-app"
+APP_ICON="type-as-you-speak"
 install -d -m 700 "$APPS_DIR"
 sed -e "s|^Exec=.*|Exec=$BIN_LINK monitor|" \
-    -e "s|^Icon=.*|Icon=$APP_ICON|" \
     "$SCRIPT_DIR/data/type-as-you-speak.desktop" > "$APP_FILE"
 ok "desktop menu entry -> $APP_FILE (opens the Monitor window)"
 
 ICON_DIR="$HOME/.local/share/icons/hicolor/scalable/apps"
 install -d -m 755 "$ICON_DIR"
-install -m 644 "$SCRIPT_DIR/data/icons/type-as-you-speak.svg" "$ICON_DIR/$APP_ICON.svg"
+install -m 644 "$SCRIPT_DIR/src/type_as_you_speak/icons/type-as-you-speak.svg" \
+               "$ICON_DIR/$APP_ICON.svg"
 hicolor_theme_ready
 ok "app icon -> $ICON_DIR/$APP_ICON.svg"
 
@@ -349,9 +349,14 @@ if [ "$ENABLE_APPLET" = "1" ] && [ -d "$SCRIPT_DIR/applet" ]; then
   say "Installing the KDE panel applet"
   # The icon must resolve through the icon theme (that's how applet icons are
   # looked up) — the standard place for an app icon is the hicolor theme.
+  # The applet bundles no icons of its own: the canonical grey/red status
+  # pair lives in the package's icons folder (the same files the Qt tray
+  # reads), and its theme names match the file names.
   ICON_DIR="$HOME/.local/share/icons/hicolor/scalable/apps"
   mkdir -p "$ICON_DIR"
-  cp "$SCRIPT_DIR/applet/contents/icons/"*.svg "$ICON_DIR/"
+  install -m 644 "$SCRIPT_DIR/src/type_as_you_speak/icons/type-as-you-speak-idle.svg" \
+                 "$SCRIPT_DIR/src/type_as_you_speak/icons/type-as-you-speak-active.svg" \
+                 "$ICON_DIR/"
   hicolor_theme_ready
   ok "installed icons -> $ICON_DIR"
 
