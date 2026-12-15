@@ -313,6 +313,23 @@ def iter_subcommands():
                 yield name, summaries.get(name, ""), command
 
 
+def format_command_help(command: argparse.ArgumentParser) -> str:
+    """The command's help as plain text: the same words a terminal sees
+    with colour off, for the consumers that are not a TTY — the About
+    table's reference and the generated reference page. Terminal `--help`
+    keeps its colour; only these consumers opt out.
+
+    The switch is the parser's own ``color`` attribute: ``_get_formatter``
+    feeds it into the formatter after construction, so a formatter-side
+    override would be clobbered."""
+    original = command.color
+    command.color = False
+    try:
+        return command.format_help().rstrip()
+    finally:
+        command.color = original
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if not getattr(args, "func", None):

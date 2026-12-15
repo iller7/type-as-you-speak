@@ -248,7 +248,7 @@ class AboutView(QWidget):
         if row < 0:
             return
         name, _summary, command = self._commands[row]
-        text = command.format_help().rstrip()
+        text = cli.format_command_help(command)
         if self._command_detail is not None:
             self._command_detail.setText(text)
         self.reference.emit(f"tays {name}", text)

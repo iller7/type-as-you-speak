@@ -49,7 +49,7 @@ def test_selecting_a_command_shows_its_full_reference(about_env):
         # the table's itemSelectionChanged listens to (selectRow on an
         # unrealized offscreen table fires nothing)
         table.setCurrentCell(row, 0)
-        assert about._command_detail.text() == command.format_help().rstrip()
+        assert about._command_detail.text() == cli.format_command_help(command)
 
 
 def test_the_detail_starts_as_a_hint(about_env):
@@ -70,7 +70,11 @@ def test_hovering_a_command_previews_its_reference(about_env):
     table = _table(about)
     for row, (_name, _summary, command) in enumerate(cli.iter_subcommands()):
         table.cellEntered.emit(row, 0)
-        assert about._command_detail.text() == command.format_help().rstrip()
+        text = about._command_detail.text()
+        assert text == cli.format_command_help(command)
+        # argparse 3.14 colourizes help on a TTY; a window launched from a
+        # terminal must not leak the escapes into the help surface
+        assert "\x1b" not in text
 
 
 def test_the_host_without_a_box_emits_the_reference(about_env):
@@ -86,4 +90,4 @@ def test_the_host_without_a_box_emits_the_reference(about_env):
     table = _table(about)
     name, _summary, command = next(iter(cli.iter_subcommands()))
     table.cellEntered.emit(0, 0)
-    assert seen == [(f"tays {name}", command.format_help().rstrip())]
+    assert seen == [(f"tays {name}", cli.format_command_help(command))]

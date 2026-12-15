@@ -18,7 +18,11 @@ def prepare(output: Path, release: dict) -> None:
     for directory in (includes, data, assets):
         directory.mkdir(parents=True, exist_ok=True)
     sys.path.insert(0, str(ROOT / "src"))
-    from type_as_you_speak.cli import build_parser, iter_subcommands
+    from type_as_you_speak.cli import (
+        build_parser,
+        format_command_help,
+        iter_subcommands,
+    )
 
     cli = build_parser()
     command_help = []
@@ -28,7 +32,7 @@ def prepare(output: Path, release: dict) -> None:
                 f"### tays {name}",
                 "",
                 "```text",
-                command.format_help().rstrip(),
+                format_command_help(command),
                 "```",
                 "",
             ]

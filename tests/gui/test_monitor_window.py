@@ -1068,4 +1068,4 @@ def test_the_about_tab_feeds_the_help_panel(make_monitor):
     name, _summary, command = list(cli.iter_subcommands())[2]
     table.cellEntered.emit(2, 0)
     assert win._help._heading.text() == f"tays {name}"
-    assert win._help._body.toPlainText() == command.format_help().rstrip()
+    assert win._help._body.toPlainText() == cli.format_command_help(command)
