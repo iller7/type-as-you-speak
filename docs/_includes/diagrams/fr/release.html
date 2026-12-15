@@ -1,0 +1,12 @@
+<figure class="flow-diagram" aria-labelledby="release-flow-caption">
+  <figcaption id="release-flow-caption">Deux décisions humaines de fusion séparent une fonctionnalité d'une release immuable.</figcaption>
+  <ol class="flow-steps" role="list">
+    <li><strong>PR de fonctionnalité</strong><span>Vérifications requises → fusion squash autorisée vers master</span></li>
+    <li><strong>PR de release</strong><span>release-please met à jour versions et notes ; attendre la décision humaine de release</span></li>
+    <li><strong>Tag et brouillon</strong><span>Fusion autorisée de la PR de release → release-please crée le tag et le brouillon</span></li>
+    <li><strong>Qualifier la source exacte</strong><span>Vérifier tag/SHA → vérifications complètes et paquets natifs → assembler les artefacts</span></li>
+    <li><strong>Sceller la release</strong><span>Sommes de contrôle + attestations → téléversement et comparaison de l'inventaire → publication immuable</span></li>
+    <li><strong>Vérifier et rafraîchir</strong><span>Vérifier les octets publics et la provenance → Pages reconstruit master de confiance</span></li>
+  </ol>
+  <p class="flow-note">Une vérification publique échouée laisse la release publiée. Relancez la vérification échouée pour les erreurs transitoires ; publiez un nouveau correctif pour un artefact défectueux confirmé.</p>
+</figure>

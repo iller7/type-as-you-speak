@@ -1,7 +1,7 @@
 ---
 lang: fr
 title: "Configuration"
-nav_order: 3
+nav_order: 5
 translated_from: configuration.md
 ---
 
@@ -13,7 +13,7 @@ Choisissez le modèle, l'appareil et les préférences de confidentialité dans 
 
 ## Modifier les paramètres
 
-Toutes les clés sont optionnelles. Utilisez la fenêtre de paramètres ou téléchargez l'exemple depuis la [référence générée](../reference.md#configuration-defaults). Si vous travaillez depuis un dépôt source, copiez son exemple :
+Toutes les clés sont optionnelles. Utilisez la fenêtre de paramètres ou téléchargez l'exemple depuis la [référence générée](reference.md#configuration-defaults). Si vous travaillez depuis un dépôt source, copiez son exemple :
 
 ```bash
 mkdir -p ~/.config/type-as-you-speak
@@ -36,7 +36,7 @@ Si les Paramètres vous demandent de vérifier un fichier, vérifiez-le avant d'
 
 Fenêtre de paramètres réelle avec la configuration par défaut, rendue sur un affichage de test hors ligne Linux. L'intégration bureau et le fonctionnement GPU n'ont pas été testés.
 
-La [référence générée](../reference.md#configuration-defaults) liste chaque option et sa valeur par défaut livrée. Téléchargez l'exemple complet depuis là plutôt que de maintenir une seconde copie des valeurs par défaut dans ce guide.
+La [référence générée](reference.md#configuration-defaults) liste chaque option et sa valeur par défaut livrée. Téléchargez l'exemple complet depuis là plutôt que de maintenir une seconde copie des valeurs par défaut dans ce guide.
 
 ## Moteur
 
@@ -52,7 +52,7 @@ granite_model = "470m"   # la seule version publiée ; un identifiant complet pr
 Choisissez **Install system tools** dans les Paramètres, puis **Download / verify** pour vérifier que le modèle se charge. Whisper n'a besoin d'aucun de ces paquets optionnels.
 
 - **Installations DEB, RPM et Python système** nécessitent `uv` dans le PATH du bureau. Installez-le avec le gestionnaire de paquets de votre distribution s'il est disponible. Le bouton installe des roues binaires pour torch, transformers et torchaudio sous `$XDG_DATA_HOME/type-as-you-speak/tools/<python-tag>`. L'emplacement par défaut est `~/.local/share/type-as-you-speak/tools/` suivi d'un répertoire comme `cpython-314`. Un répertoire d'outils sert Granite et Parakeet de la même façon — les installations antérieures au renommage continuent d'utiliser l'ancien répertoire `granite/`, donc pas de nouveau téléchargement. Aucun privilège d'administrateur ni modification du pip système n'est nécessaire pour les outils.
-- **[Installations depuis les sources](../install-source.md#optional-engine-tools) et environnements virtuels** installent l'extra correspondant dans l'environnement de l'application avec son pip ou, à défaut, uv.
+- **[Installer depuis les sources](install-source.md) et environnements virtuels** installent l'extra correspondant dans l'environnement de l'application avec son pip ou, à défaut, uv.
 
 Après une mise à niveau du Python de la distribution, choisissez à nouveau **Install system tools** pour la nouvelle version de Python. Si une installation native interrompue laisse des outils qui échouent à la vérification, fermez l'application, mettez de côté le répertoire du tag Python affecté et réessayez. Gardez le cache de modèle séparé. Évitez `sudo pip` et `--break-system-packages`.
 
@@ -62,7 +62,7 @@ Après une mise à niveau du Python de la distribution, choisissez à nouveau **
 | GPU-CUDA | torch avec support GPU, environ 5,5 Go avec dépendances. Cliquez à nouveau sur **Install system tools** après être passé d'une build CPU uniquement. |
 | Auto | Roues CPU quand le scan PCI confirme qu'aucune carte NVIDIA n'est présente. Sinon il utilise la build avec support GPU. |
 
-Le modèle supporté est Granite Speech 470m TurboCTC, environ 946 Mo. Si vous spécifiez un dépôt Hub compatible comme `granite_model = "owner/repo"`, les Paramètres conservent cet identifiant à l'enregistrement et l'utilisent pour les téléchargements. Vous pouvez [le télécharger avant d'installer les outils](../install-first-run.md#download-a-model). Les sessions strictement hors ligne nécessitent un modèle en cache. L'adaptateur désactive les noyaux Hub avec `USE_HUB_KERNELS` pour éviter de les résoudre en ligne au chargement.
+Le modèle supporté est Granite Speech 470m TurboCTC, environ 946 Mo. Si vous spécifiez un dépôt Hub compatible comme `granite_model = "owner/repo"`, les Paramètres conservent cet identifiant à l'enregistrement et l'utilisent pour les téléchargements. Vous pouvez [le télécharger avant d'installer les outils](install-first-run.md). Les sessions strictement hors ligne nécessitent un modèle en cache. L'adaptateur désactive les noyaux Hub avec `USE_HUB_KERNELS` pour éviter de les résoudre en ligne au chargement.
 
 Granite détecte l'anglais, le français, l'allemand, l'espagnol, le portugais, l'italien et le japonais et fournit la ponctuation et les majuscules. Les réglages Whisper `language` et `prompt_tail_words` n'ont aucun effet sur Granite.
 
@@ -73,7 +73,7 @@ engine = "parakeet"
 parakeet_model = "0.6b-v3"   # la seule version publiée ; un identifiant complet propriétaire/dépôt fonctionne aussi
 ```
 
-L'installation est identique à celle de Granite — même bouton **Install system tools**, même répertoire d'outils partagé, même flux **Download / verify** (les deux extras portent les mêmes paquets). Le modèle supporté est Parakeet TDT 0.6B v3, environ 2,5 Go ; les fichiers `.nemo` et `.gguf` du dépôt appartiennent à d'autres runtime et ne sont pas téléchargés. Les poids sont sous [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/) — attribution requise, voir le [guide de licence](../licensing.md). Les sessions strictement hors ligne nécessitent un modèle en cache, et l'adaptateur désactive les noyaux Hub avec `USE_HUB_KERNELS` comme celui de Granite.
+L'installation est identique à celle de Granite — même bouton **Install system tools**, même répertoire d'outils partagé, même flux **Download / verify** (les deux extras portent les mêmes paquets). Le modèle supporté est Parakeet TDT 0.6B v3, environ 2,5 Go ; les fichiers `.nemo` et `.gguf` du dépôt appartiennent à d'autres runtime et ne sont pas téléchargés. Les poids sont sous [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/) — attribution requise, voir le [guide de licence](licensing.md). Les sessions strictement hors ligne nécessitent un modèle en cache, et l'adaptateur désactive les noyaux Hub avec `USE_HUB_KERNELS` comme celui de Granite.
 
 Parakeet détecte 25 langues européennes (y compris l'anglais) et fournit une ponctuation native. Il transcrit des horodatages par mot, donc la dictation valide mot à mot comme celle de Whisper. Les réglages Whisper `language`, `hotwords` et `prompt_tail_words` n'ont aucun effet sur lui.
 
@@ -94,4 +94,4 @@ Priorité : **variable d'environnement > fichier de config > valeur par défaut 
 - **`device = "cuda"`** : force le GPU et échoue clairement si aucun n'est utilisable — pas de repli silencieux sur un CPU lent.
 - **`device = "cpu"`** : toujours le CPU (int8). Fonctionne sur n'importe quelle machine, juste plus lentement.
 
-Choisissez un `model_name` plus petit (ex. `small.en`) pour réduire le coût GPU/CPU par tour et augmenter le taux de transcription, au prix d'une légère perte de précision. Si la précision souffre — par exemple un premier mot ou un mot en bordure de phrase ressort toujours mauvais — un modèle plus grand est la solution habituelle sur un GPU ; voir le [guide de dépannage](../troubleshooting.md#typing-and-recognition).
+Choisissez un `model_name` plus petit (ex. `small.en`) pour réduire le coût GPU/CPU par tour et augmenter le taux de transcription, au prix d'une légère perte de précision. Si la précision souffre — par exemple un premier mot ou un mot en bordure de phrase ressort toujours mauvais — un modèle plus grand est la solution habituelle sur un GPU ; voir le [guide de dépannage](troubleshooting.md).

@@ -1,0 +1,35 @@
+---
+lang: fr
+title: "Dépannage"
+nav_order: 7
+translated_from: troubleshooting.md
+---
+
+# Dépannage
+
+Trouvez le symptôme ci-dessous, puis vérifiez l'état de la session avant de modifier la configuration ou les permissions.
+
+{% include page-outline.md %}
+
+## Saisie et reconnaissance
+
+- **Rien ne s'écrit, mais j'entends une notification « copied to clipboard »** — ydotool a échoué à injecter. Vérifiez le socket du démon configuré et les permissions `/dev/uinput` à la portée étroite ; voir [SECURITY.md](https://github.com/iller7/type-as-you-speak/blob/master/SECURITY.md). Les installations depuis les sources peuvent utiliser le service de la distribution ; les paquets Debian/Ubuntu incluent aussi des outils de saisie privés. Utilisez un éditeur de texte jetable pour tester la saisie.
+- **Des touches sont omises ou doublées** — augmentez `type_ms` à `10`.
+- **Les mots continuent de changer / la ponctuation est fausse** — augmentez légèrement `commit_lag_s` pour qu'il y ait plus de contexte quand un mot est finalisé. Whisper et Parakeet maintiennent un minimum de 2,5 s (des retards courts font osciller le minutage de leurs mots — doublons et mots omis) ; Granite peut descendre jusqu'à 0,5 s. Le champ rotatif des paramètres n'offre aucune valeur sous le plancher du moteur sélectionné, et une session ramène un retard court écrit à la main à ce plancher.
+- **Le premier mot (ou un mot en bordure de phrase) ressort mauvais** — utilisez un modèle plus grand : définissez `model_name = "medium.en"` dans les paramètres. #150 a été résolu ainsi sur la machine de la personne qui a signalé : un « the » prononcé à voix basse au début d'une phrase en direct continuait de sortir en « a » sous `small.en`, et `medium.en` l'a arrêté ; sur un GPU rapide le coût par tour reste faible. Sur une machine en CPU uniquement, gardez `small.en` ou plus petit pour une vitesse utilisable.
+- **Il tape une phrase de fermeture que je n'ai pas dite** — ajoutez cette phrase (en minuscules) à `hallucination_tails`.
+
+## Runtime GPU
+
+- **`libcublas.so.12 is not found`** — le backend d'inférence ne trouve pas les bibliothèques d'exécution NVIDIA requises. Vérifiez la compatibilité backend/pilote et le profil `--cuda` de l'installateur depuis les sources verrouillé ainsi que son lanceur généré. Ne supposez pas que la mise à niveau de faster-whisper seul fournit ces bibliothèques ; la QA matérielle reste [#8](https://github.com/iller7/type-as-you-speak/issues/8).
+
+## Commandes et journaux
+
+- **`tays: command not found`** — `~/.local/bin` n'est pas dans votre PATH, ou exécutez `venv/bin/tays` directement ; relancez `./install.sh`.
+- **Où est le journal ?** — `~/.local/state/type-as-you-speak/live.log`.
+
+## Verrous de session et mises à niveau
+
+Fermez la fenêtre de paramètres et arrêtez la dictation avant de mettre à niveau ou de rétrograder l'application. Les anciennes versions utilisent des fichiers PID comme verrous ; les versions actuelles conservent des fichiers persistants `live.lock` et `gui.lock`, ainsi que des métadonnées d'état amovibles.
+
+Ne supprimez pas les fichiers de verrou pour résoudre un avertissement d'instance en cours : le noyau libère la propriété quand le processus se termine, y compris après une termination forcée. Les métadonnées PID périmées sont remplacées au prochain démarrage réussi ; les requêtes d'état les laissent intactes pour éviter toute course avec une nouvelle session.

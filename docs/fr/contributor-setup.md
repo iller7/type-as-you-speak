@@ -1,0 +1,103 @@
+---
+lang: fr
+title: "Configuration des contributeurs"
+parent: Développement
+nav_order: 1
+translated_from: contributor-setup.md
+---
+
+# Configuration des contributeurs
+
+Utilisez un checkout éditable pour développer l'application. Le `install.sh` destiné aux utilisateurs crée une installation verrouillée, non éditable, avec activation progressive et retour arrière ; mettre à jour par pull son checkout source ne met pas à jour cette copie installée. Voir [installation](install.md) et [issue #18](https://github.com/iller7/type-as-you-speak/issues/18) pour ce flux séparé.
+
+{% include page-outline.md %}
+
+## Outils et machines supportées
+
+Développez avec Python 3.14 et uv 0.9 ou ultérieur — la CI épingle une version spécifique et actuelle de uv pour la reproductibilité, donc un uv local différent mais récent convient. Les environnements standard basés sur des roues supportent Python 3.11–3.14. Les paquets Fedora 45 utilisent Python 3.15 avec l'ONNX Runtime natif de la distro ; cette exception ne rend pas supporté un `uv sync` Python 3.15 normal. Le fichier de verrouillage épingle les dépendances Python résolues et les outils de build.
+
+Installez Git et Make, ainsi que `actionlint` et ShellCheck pour `make check`. La CI épingle actionlint 1.7.12 ; les commandes de lint utilisent aussi Ruff et Zizmor du groupe de développement verrouillé. Les builds de paquets natifs nécessitent Docker avec Buildx et une exécution Linux x86-64. Les builds de documentation nécessitent séparément Ruby 3.3.14 et Bundler 4.1.1, correspondant à `docs/.ruby-version` et `docs/Gemfile.lock`.
+
+Vous pouvez inspecter le code, construire le site et exécuter les tests portables sur un Mac. La dictation bureau dépend actuellement des facilités audio, de saisie et d'isolation des processus de Linux. Une exécution de tests Mac réussie avec des skips Linux uniquement n'établit pas un portage macOS bureau ; voir la [matrice des plateformes](testing.md).
+
+## Créer l'environnement de développement
+
+```sh
+git clone https://github.com/iller7/type-as-you-speak.git
+cd type-as-you-speak
+uv sync --locked --python 3.14 --extra gui
+uv run --locked tays --help
+uv run --locked tays --version
+```
+
+`make setup` exécute `uv sync --locked --extra gui` avec l'interpréteur sélectionné. uv installe le projet en mode éditable et inclut le groupe de dépendances `dev` par défaut ; l'extra `gui` ajoute PySide6 et le support d'édition TOML. Aucun compte LLM cloud ni audio privé n'est requis.
+
+Utilisez `uv run --locked` pour que les commandes s'exécutent contre ce checkout plutôt que contre un `tays` installé séparément. Gardez `uv.lock` commité. Un rafraîchissement de dépendances délibéré utilise `uv lock --upgrade`, suivi de tests appropriés, d'audits de dépendances et de vérifications de paquets ; ne modifiez pas le fichier de verrouillage à la main.
+
+## Exécuter l'application sur Linux
+
+Suivez les [exigences système](install-source.md) pour ffmpeg, `pactl`, un accès de saisie ydotool/client-daemon compatible, les outils de presse-papiers, les notifications et libseccomp. `tays setup` diagnostique les outils et crée une configuration d'exemple ; il n'accorde pas les permissions d'appareil ni n'installe les paquets système pour vous.
+
+```sh
+uv run --locked tays setup
+uv run --locked tays download tiny.en
+DICTATE_STRICT_OFFLINE=1 DICTATE_DEVICE=cpu DICTATE_MODEL=tiny.en uv run --locked tays start
+```
+
+La commande de téléchargement accède délibérément au service public de modèles et valide le modèle local. La commande de démarrage capture ensuite votre micro et tape dans la fenêtre active : utilisez un éditeur de texte jetable et des phrases de test synthétiques. Arrêtez avec Ctrl+C. Le traitement strictement hors ligne reste activé ; gardez-le activé pendant le développement du chemin de dictation. Voir [Confidentialité et sécurité](privacy.md) pour la garde du processus et [configuration](configuration.md) pour la précédence des remplacements et l'emplacement des fichiers.
+
+Pour inspecter l'interface des paramètres, exécutez `uv run --locked tays gui` (un alias qui ouvre la fenêtre Monitor sur l'onglet Settings). Utilisez les tests GUI pour les vérifications automatisées ; ne laissez pas les tests ordinaires capturer un micro ni envoyer de la saisie au bureau. Le développement GPU nécessite en plus un backend compatible et une validation matérielle réelle, décrite dans [reconnaissance GPU explicite](test-evidence.md).
+
+## Choisir les vérifications pour le changement
+
+| Commande | But |
+| --- | --- |
+| `uv run --locked pytest tests/core/test_config.py` | Exemple d'exécution de régression ciblée ; choisissez le module de test pour votre changement |
+| `uv run --locked pytest` | Suite rapide ; les cas de reconnaissance sont exclus par défaut |
+| `make check` | Lint Python/workflow/shell, tests rapides, métadonnées de release et cohérence du fichier de verrouillage |
+| `make build` | Build de la roue/sdist et validation des métadonnées Twine |
+| `uv run --locked python scripts/check-dist.py` | Vérifications smoke du contenu de la distribution et de la roue installée après le build |
+| `make audit` | Audit de sécurité de dépendances explicite avec réseau |
+| `make package-deb` / `make package-rpm` | Builds de conteneurs natifs ; lisez le guide d'empaquetage pour la qualification complète des prédécesseurs |
+
+Utilisez [Tests et plateformes](testing.md) pour ce qui est testé, et [Preuves de tests](test-evidence.md) pour les commandes de reconnaissance avec modèle épinglé, la sonde réseau natif Linux et les lignes de base. Les vérifications de paquets en conteneur couvrent plus que `make check`, mais aucune des deux ne certifie le micro, le focus, les permissions ni le comportement GPU. Les détails d'empaquetage natif vivent dans le [guide d'empaquetage](https://github.com/iller7/type-as-you-speak/blob/master/packaging/README.md).
+
+## Exécuter la suite de tests
+
+```sh
+uv sync --locked --extra gui
+uv run --locked pytest
+```
+
+Une exécution complète de la suite laisse plusieurs gigaoctets de scratch sous `/tmp` : les tests d'installation depuis les sources construisent de vrais environnements virtuels, et le test individuel le plus lourd en construit trois. pytest garde par défaut les répertoires scratch des trois dernières exécutions (`tmp_path_retention_count`), donc les exécutions répétées multiplient l'empreinte. Sur les machines où `/tmp` est un petit tmpfs basé sur la RAM, celui-ci peut remplir le système de fichiers et faire échouer des tests non liés avec `No space left on device` — un artefact de pression disque, pas un défaut de code. Supprimez `/tmp/pytest-of-<user>` entre les exécutions, ou passez `--basetemp` pointant vers un répertoire sur disque (pytest supprime ce répertoire quand il existe, ne le pointez donc pas vers quoi que ce soit de précieux).
+
+`make test` et le job hébergé Python 3.14 appliquent le plancher de couverture de branches dans `pyproject.toml`. Gardez le plancher en dessous ou au niveau des résultats reproductibles entre les environnements de développement supportés et augmentez-le quand la couverture s'améliore. Python 3.11–3.13 exécutent la suite avec une couverture informative.
+
+Le job Python 3.14 génère le tableau de couverture directement depuis son propre rapport JSON. GitHub garde le JSON de chaque version de Python et le rapport HTML 3.14 pendant sept jours. Pour inspecter le même résumé localement, exécutez `uv run --locked pytest --cov=type_as_you_speak --cov-report=json` puis `uv run --locked python scripts/coverage-summary.py coverage.json`.
+
+Utilisez `make check` pour les vérifications locales complètes de code/workflow. Sur Windows sans Make ni les linters POSIX, exécutez la commande pytest directement ; le job de qualité hébergé fournit ces outils. Aucun compte LLM cloud local n'est requis.
+
+`make check` exécute aussi le vérificateur hors ligne des notices supplémentaires (`scripts/check-third-party-notices.py`), qui rejette les textes de licence amont manquants, corrompus ou dérivés de version, ainsi que les hashes du manifeste, sans rien télécharger. Les vérifications de paquets natifs vérifient aussi le hash du modèle Silero VAD groupé. Les vérifications de distribution comparent les déclarations de licence et les octets des notices dans les deux archives Python avec le checkout. Voir le [README des notices](https://github.com/iller7/type-as-you-speak/tree/master/packaging/third-party-notices) pour la disposition du manifeste et la revue de mise à niveau.
+
+Les tests sollicitent le vrai code de configuration et de session. Les frontières de décodeur, de source audio, d'horloge, de notification et de commande OS sont contrôlées là où une exécution réelle téléchargerait des modèles, exigerait du matériel ou enverrait de la saisie au bureau. Les tableaux d'échantillons synthétiques testent le flux de contrôle, pas l'exactitude de la parole. Les tests rapides ne doivent pas utiliser de micro, lancer d'outils de saisie, télécharger de modèles ni consommer de l'audio privé. Les nouvelles fixtures d'inférence nécessitent une provenance vérifiée, des réglages de modèle épinglés et des tolérances d'exactitude/latence documentées.
+
+Exécutez `uv run --locked pytest tests/gui tests/privacy --cov=type_as_you_speak --cov-report=term-missing --cov-fail-under=0` pour un rapport de couverture ciblé. Les tests offscreen des Paramètres utilisent des fichiers temporaires, une détection GPU simulée et des substituts aux boîtes de dialogue natives, au presse-papiers et aux éditeurs externes. Ils sollicitent la récupération après erreurs de lecture, la sélection de modèle, l'annulation et le traitement des journaux de téléchargement. Les tests Save injectent des échecs sur chaque fichier, vérifient la restauration octet par octet et vérifient ce que rapporte la boîte de dialogue quand la récupération ou le nettoyage échoue aussi. Seule la suite complète applique le plancher de couverture du projet.
+
+## Construire et prévisualiser la documentation
+
+Depuis la racine du dépôt, avec les versions de Ruby/Bundler ci-dessus disponibles sur le `PATH` :
+
+```sh
+make docs
+make docs-serve
+```
+
+`make docs` génère l'aide CLI, les valeurs par défaut de configuration et les assets publics depuis la source, installe le bundle Ruby verrouillé, construit Jekyll avec un front matter strict et vérifie les liens locaux/fragments/ressources rendus. La première installation du bundle Ruby nécessite un accès réseau. La génération de documentation nécessite Python 3.11+ mais aucune dépendance ML, aucun téléchargement de modèle ni identifiant GitHub. `make docs-serve` démarre une prévisualisation incrémentale à `http://127.0.0.1:4000/type-as-you-speak/` ; arrêtez-la avec Ctrl+C et exécutez `make docs` à nouveau pour la vérification de liens.
+
+Modifiez le Markdown sous `docs/`. Réglez `parent: Developing` et un `nav_order` unique pour un guide développeur. Les fichiers générés `_site/`, `_includes/generated/`, `_data/build.json` et `assets/generated/` sont ignorés : modifiez leurs entrées sources plutôt que de commiter des copies générées. Le générateur de référence utilise localement l'URL de la dernière release ; la CI fournit les métadonnées de release publiques. Le site utilise Jekyll 4.4.1 et Just the Docs 0.12.0, sans polices distantes ni analytics de site ([#19](https://github.com/iller7/type-as-you-speak/issues/19), [#31](https://github.com/iller7/type-as-you-speak/issues/31)).
+
+## Proposer un changement
+
+Lisez [CONTRIBUTING.md](https://github.com/iller7/type-as-you-speak/blob/master/CONTRIBUTING.md) et [AGENTS.md](https://github.com/iller7/type-as-you-speak/blob/master/AGENTS.md). Utilisez une branche liée à une issue telle que `docs/developer-setup` ou `fix/session-readiness` ; les préfixes de branche pilotent les libellés. Décrivez les tests, les lacunes restantes, la compatibilité, la confidentialité et le retour arrière dans le modèle de PR. Listez les liens partiels (`Part of #123`) avant les lignes de fermeture (`Closes #456`), un par ligne. Gardez la prose avec un retour à la ligne naturel dans la source, y compris les messages de commit et de squash.
+
+Le mainteneur autorise séparément les merges et les releases. Utilisez un titre de PR Conventional Commit et un squash-merge après le passage des vérifications requises ; ne contournez pas les protections ni ne vous auto-approuvez. Voir [Publications](releases.md) pour ce qu'un merge publie et ne publie pas.

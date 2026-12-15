@@ -1,0 +1,16 @@
+<figure class="flow-diagram" aria-labelledby="ci-flow-caption">
+  <figcaption id="ci-flow-caption">Validation des PR : le travail sélectionné doit réussir avant que la porte agrégée ne passe.</figcaption>
+  <div class="flow-boundary"><strong>Pull request → classer les changements</strong><p>Valider les identités événement/fusion, puis sélectionner indépendamment le travail applicatif et la validation du site.</p></div>
+  <div class="flow-branches">
+    <div class="flow-boundary">
+      <strong>Branche de sélection</strong>
+      <ol class="flow-steps" role="list">
+        <li><strong>Sélection applicative</strong><span>Docs statiques connues → travail réduit ; autres changements ou incertains → travail complet</span></li>
+        <li><strong>Exécuter les vérifications sélectionnées en parallèle</strong><span>Vérifications qualité/sécurité/distribution ; matrice Python/reconnaissance et qualification native DEB/RPM/Arch en mode complet</span></li>
+      </ol>
+    </div>
+    <div class="flow-boundary"><strong>Sélection documentation</strong><p>Sources du site ou entrées générées modifiées → générer les références, construire Jekyll et vérifier les liens. Changements sans rapport → ignorer. Sélection incertaine → construire.</p></div>
+  </div>
+  <div class="flow-boundary flow-gate"><strong>Porte <code>passed</code> requise</strong><p>Rejeter le travail sélectionné échoué, annulé ou ignoré de façon inattendue</p></div>
+  <p class="flow-note">CodeQL s'exécute séparément et est également requis pour la fusion. La CI hebdomadaire/manuelle exécute le travail complet ; les tags de release utilisent le flux de publication séparé.</p>
+</figure>
