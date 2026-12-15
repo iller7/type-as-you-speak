@@ -9,6 +9,20 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 
+def check_appstream(path: Path, version: str) -> None:
+    current = ET.parse(path).find("releases/release")
+    if current is None or current.get("version") != version:
+        raise ValueError(f"AppStream must start with release {version}")
+    expected = f"https://github.com/iller7/type-as-you-speak/releases/tag/v{version}"
+    if (
+        current.findtext("url[@type='details']") != expected
+        or current.find("description") is not None
+    ):
+        raise ValueError(
+            f"AppStream must link to {expected} without static release notes"
+        )
+
+
 def check_versions(root: Path, tag: str | None = None) -> str:
     project = tomllib.loads((root / "pyproject.toml").read_text())["project"]
     version = project["version"]
@@ -31,7 +45,7 @@ def check_versions(root: Path, tag: str | None = None) -> str:
     app_source = flatpak["modules"][-1]["sources"][0]
     if app_source.get("type") != "dir" or app_source.get("path") != "../..":
         raise ValueError("Flatpak prototype must build the current checkout")
-    appstream = ET.parse(root / "data/type-as-you-speak.metainfo.xml")
+    check_appstream(root / "data/type-as-you-speak.metainfo.xml", version)
     locked = tomllib.loads((root / "uv.lock").read_text())
     roots = [
         package
@@ -49,7 +63,6 @@ def check_versions(root: Path, tag: str | None = None) -> str:
         "uv.lock": roots[0]["version"],
         "Fedora": re.search(r"^Version:\s+(\S+)", spec, re.M).group(1),
         "AUR": re.search(r"^pkgver=(\S+)", aur, re.M).group(1),
-        "AppStream": appstream.find("releases/release").attrib["version"],
     }
     if tag is not None:
         versions["tag"] = (

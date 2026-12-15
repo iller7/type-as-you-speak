@@ -2,6 +2,7 @@ import importlib.util
 import re
 import tomllib
 import shutil
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
@@ -108,3 +109,20 @@ def test_root_lock_version_drift_is_rejected(monkeypatch):
     monkeypatch.setattr(Path, "read_text", read_text)
     with pytest.raises(ValueError, match="uv.lock"):
         release_module().check_versions(ROOT)
+
+
+@pytest.mark.parametrize("problem", ["wrong link", "missing link", "old description"])
+def test_rejects_stale_appstream_notes(tmp_path, problem):
+    source = ROOT / "data/type-as-you-speak.metainfo.xml"
+    tree = ET.parse(source)
+    current = tree.find("releases/release")
+    if problem == "old description":
+        ET.SubElement(current, "description").text = "Old release"
+    elif problem == "missing link":
+        current.remove(current.find("url"))
+    else:
+        current.find("url").text = "https://example.invalid/releases/tag/v0.0.1"
+    path = tmp_path / source.name
+    tree.write(path)
+    with pytest.raises(ValueError, match="AppStream"):
+        release_module().check_appstream(path, PROJECT_VERSION)

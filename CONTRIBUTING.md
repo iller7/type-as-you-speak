@@ -17,7 +17,14 @@ Choose the focused test for your change. Run `make check` for code changes, `mak
 
 ## Pull requests
 
-GitHub Issues owns priorities, decisions, acceptance criteria and live status. Use `Refs #123` for partial work and `Closes #123` only when the acceptance criteria are complete. Record verification evidence and remaining gaps in the linked issue. Do not add agent plans, transcripts or workflow state to the repository.
+GitHub Issues owns priorities, decisions, acceptance criteria and live status. Record verification evidence and remaining gaps in the linked issue. Do not add agent plans, transcripts or workflow state to the repository.
+
+End the PR body with **Linked issue** and list only issue references there, one per line. Put partial references first and closing lines last. Keep this order in the squash message. Release Please can turn a single-word footer such as `Refs #123` into an unintended closure. In this example #123 stays open and #456 is complete.
+
+```text
+Part of #123
+Closes #456
+```
 
 Name branches `<type>/<short-kebab-name>`, using `feat/`, `fix/`, `ci/`, `docs/`, `refactor/`, `test/`, `chore/`, `build/` or `security/`; the `branch` check enforces this and branch prefixes drive PR labels ([#87](https://github.com/iller7/type-as-you-speak/issues/87)). Use a Conventional Commit PR title, enforced by the `title` check (the standard semantic-pull-request action): the squash title determines release-note grouping. Individual commit subjects follow the same format; only the squash title survives merge. Follow the PR template — its sections are required by the `body` check — for purpose, validation, compatibility/rollback and privacy. Release-please PRs are exempt from the `body` and `branch` checks.
 

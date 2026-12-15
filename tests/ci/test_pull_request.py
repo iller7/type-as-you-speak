@@ -1,6 +1,7 @@
 """Exercise the read-only pull-request metadata checks in pull-request.yml."""
 
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -136,3 +137,35 @@ def test_valid_branch_names_pass(branch):
 )
 def test_invalid_branch_names_fail(branch):
     assert not branch_regex().match(branch)
+
+
+@pytest.mark.parametrize(
+    ("links", "valid"),
+    [
+        ("Part of #10", True),
+        ("Closes #42", True),
+        ("Part of #10\r\nCloses #42", True),
+        ("Fixes #42\nResolves #43", True),
+        ("Refs #10", False),
+        ("Refs: #10\nCloses #42", False),
+        ("See #10\nCloses #42", False),
+        ("Closes #42\nPart of #10", False),
+        ("Part of #10\nIssue2 #11", False),
+        ("Part of #10\nCloses #42\nMore prose", False),
+        ("Closes #42  ", False),
+        ("Closes #42\n## Linked issue\nCloses #43", False),
+        ("Part of #", False),
+        ("", False),
+    ],
+)
+def test_issue_links_in_actual_body_check(links, valid):
+    template = (ROOT / ".github/pull_request_template.md").read_text()
+    body = template.split("## Linked issue")[0] + "## Linked issue\n\n" + links
+    result = subprocess.run(
+        ["bash", "-e", "-c", step_run("body")],
+        env={"BODY": body, "AUTHOR": "contributor", "BRANCH": "fix/example"},
+        capture_output=True,
+        text=True,
+        timeout=5,
+    )
+    assert (result.returncode == 0) == valid, result.stdout + result.stderr
