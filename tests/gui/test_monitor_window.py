@@ -924,6 +924,69 @@ def test_a_guide_request_applies_the_same_rule(make_monitor, monkeypatch):
     assert not mon._req_file.exists()  # the request is consumed
 
 
+def _spin_until_done(mon, timeout_s: float = 3.0) -> bool:
+    """Run the real event loop until the flash's effect is gone. The
+    guidance tests above check the button right after the call — the
+    animation's finished signal only arrives once the loop actually
+    ticks, which is exactly the ground the #288 walk RuntimeError was
+    missed on."""
+    from PySide6.QtWidgets import QApplication
+
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        QApplication.processEvents()
+        if mon._settings.dl_btn.graphicsEffect() is None:
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def test_the_flash_runs_to_completion_without_an_error(make_monitor, monkeypatch):
+    """#288 walk: a completed flash's cleanup raised "Internal C++ object
+    already deleted" — setGraphicsEffect(None) deletes the effect (verified
+    against PySide6 6.12), so the old done() deleted it a second time. The
+    test runs the real loop to the finished signal, with the duration
+    shortened, and captures whatever the slot would have printed."""
+    import sys
+
+    from type_as_you_speak import monitor as m
+
+    monkeypatch.setattr(m, "_FLASH_DURATION_MS", 40)
+    caught = []
+    monkeypatch.setattr(sys, "excepthook", lambda *a: caught.append(a))
+    mon = make_monitor()
+    mon.show()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    assert mon._settings.dl_btn.graphicsEffect() is not None  # started
+    assert _spin_until_done(mon), "the flash never completed"
+    assert caught == [], f"flash cleanup raised: {caught}"
+    assert mon._settings.dl_btn.graphicsEffect() is None  # cleaned up
+
+
+def test_closing_the_window_mid_flash_is_quiet(make_monitor, monkeypatch):
+    """The window can close while a flash is still playing — the
+    animation and its effect die with the widgets they belong to, and no
+    cleanup error may surface."""
+    import sys
+
+    from PySide6.QtWidgets import QApplication
+    from type_as_you_speak import monitor as m
+
+    monkeypatch.setattr(m, "_FLASH_DURATION_MS", 5000)  # outlives the test
+    caught = []
+    monkeypatch.setattr(sys, "excepthook", lambda *a: caught.append(a))
+    mon = make_monitor()
+    mon.show()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    QApplication.processEvents()
+    mon.close()
+    for _ in range(5):
+        QApplication.processEvents()
+    assert caught == [], f"closing mid-flash raised: {caught}"
+
+
 # ---- Help panel (issue #230 — replaces the cropped status-bar line of #223) ---
 
 

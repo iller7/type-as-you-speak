@@ -59,6 +59,9 @@ from .config import user_config_path
 # MonitorWindow.__init__); the first-run guidance switches to it.
 _MODEL_TAB_INDEX = 1
 
+# One flash on a blocked Start's fix button: two dips, one event.
+_FLASH_DURATION_MS = 1200
+
 # The live scope is one shared QML file (``waveform.qml``, next to this module)
 # that BOTH the monitor window and the panel applet load — one implementation,
 # not two. This constant is only for the ring-buffer cutoff below.
@@ -564,7 +567,7 @@ class MonitorWindow(QMainWindow):
         fx = QGraphicsOpacityEffect(btn)
         btn.setGraphicsEffect(fx)
         anim = QPropertyAnimation(fx, b"opacity", btn)
-        anim.setDuration(1200)
+        anim.setDuration(_FLASH_DURATION_MS)
         anim.setKeyValueAt(0.0, 1.0)
         anim.setKeyValueAt(0.22, 0.15)
         anim.setKeyValueAt(0.48, 1.0)
@@ -572,8 +575,13 @@ class MonitorWindow(QMainWindow):
         anim.setKeyValueAt(1.0, 1.0)
 
         def done():
+            # Removing the effect from the widget deletes it — verified
+            # against PySide6 6.12: setGraphicsEffect(None) destroys the
+            # effect outright, parented or not. So fx gets no deleteLater
+            # (the #288 walk caught exactly that RuntimeError on a clean
+            # completion), and the animation — which outlives its target
+            # by exactly this line — goes with it.
             btn.setGraphicsEffect(None)
-            fx.deleteLater()
             anim.deleteLater()
 
         anim.finished.connect(done)
