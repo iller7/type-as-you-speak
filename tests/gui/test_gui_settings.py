@@ -571,9 +571,9 @@ def test_install_row_is_granite_only_and_tracks_the_extra(standalone, monkeypatc
     assert standalone.install_btn.isEnabled()
     assert standalone.install_btn.text() == "Install tools"
     assert standalone.install_progress.isHidden()
-    # the status row keeps its reserved space even when blank (static
-    # height: phase lines must not resize the window mid-install)
-    assert standalone.install_status.isHidden() is False
+    # no reserved space when idle — the click opens the output area, and
+    # its height is fixed so phase lines never resize the window
+    assert standalone.install_status.isHidden()
     assert (
         standalone.install_status.minimumHeight()
         == standalone.install_status.maximumHeight()
@@ -630,11 +630,24 @@ def test_install_click_runs_the_child_and_a_failure_shows_the_manual_command(
     assert not standalone.install_btn.isEnabled()
     assert standalone.install_btn.text() == "Installing…"
     assert standalone.install_progress.isHidden() is False
-    # pip's phase lines surface as the status line — real names and
-    # sizes, no fake percentage
+    # the click opened the output area…
+    assert standalone.install_status.isHidden() is False
+    # …and pip's phase lines flow into it as a rolling tail — real names
+    # and sizes, no fake percentage
     standalone._install_phase("Collecting torch")
     assert standalone.install_status.text() == "Collecting torch"
-    assert standalone.install_status.isHidden() is False
+    standalone._install_phase("Downloading torch-2.15.0-py3-none-any.whl (88.8 MB)")
+    standalone._install_phase("Installing collected packages…")
+    assert standalone.install_status.text() == "\n".join(
+        (
+            "Collecting torch",
+            "Downloading torch-2.15.0-py3-none-any.whl (88.8 MB)",
+            "Installing collected packages…",
+        )
+    )
+    standalone._install_phase("Collecting transformers")
+    assert not standalone.install_status.text().startswith("Collecting torch")
+    assert len(standalone.install_status.text().splitlines()) == 3
     # failure: the exact manual command stays on screen, button live for retry
     standalone._install_finished("install-failed", 1)
     assert "pip install" in standalone.install_status.text()
@@ -642,16 +655,17 @@ def test_install_click_runs_the_child_and_a_failure_shows_the_manual_command(
     assert standalone.install_status.isHidden() is False
     assert standalone.install_btn.isEnabled()
     assert standalone.install_btn.text() == "Install tools"
-    # success clears the message and the job; a phase arriving after the
-    # child finished is stale and must not resurrect the line. The row
-    # keeps its reserved space under granite — blank, but there.
+    # success closes the area again (no wasted space in an idle window)
+    # and clears the job; a phase arriving after the child finished is
+    # stale and must not reopen it
     standalone._install_clicked()
     standalone._install_finished("installed", 0)
     assert standalone.install_status.text() == ""
-    assert not standalone.install_status.isHidden()
+    assert standalone.install_status.isHidden()
     assert standalone._install is None
     standalone._install_phase("Collecting torch")
     assert standalone.install_status.text() == ""
+    assert standalone.install_status.isHidden()
 
 
 def test_reload_reflects_a_granite_config(standalone):

@@ -801,10 +801,10 @@ class SettingsWindow(QMainWindow):
         self.install_btn.setVisible(granite)
         running = self._install is not None and self._install.running
         self.install_progress.setVisible(granite and running)
-        # reserved space, not conditional space: the row is there for as
-        # long as granite is selected (the static height above keeps it
-        # from resizing when phase lines arrive)
-        self.install_status.setVisible(granite)
+        # the output area appears for the install (running) or stays for
+        # a failure's manual command — never blank reserved space
+        self.install_status.setVisible(
+            granite and (running or bool(self.install_status.text())))
         if not granite:
             return
         if running:
@@ -824,6 +824,7 @@ class SettingsWindow(QMainWindow):
         if self._install is not None and self._install.running:
             return
         self.install_status.setText("")
+        self._install_lines = []
         job = ToolInstall(self)
         self._install = job
         job.finished.connect(self._install_finished)
@@ -832,13 +833,15 @@ class SettingsWindow(QMainWindow):
         self._update_install_btn()
 
     def _install_phase(self, text: str) -> None:
-        """pip's current phase, piped from the child: real package names
-        and sizes while it runs — still no fake percentage, pip emits
-        none. A phase arriving after the child finished is stale."""
+        """pip's output, piped from the child into the three-line area: a
+        rolling tail of phase lines (real package names and sizes — pip
+        emits no percentage, so the bar stays indeterminate and nothing
+        is faked). A phase arriving after the child finished is stale."""
         if self._install is None:
             return
-        self.install_status.setText(text)
-        self._update_install_btn()
+        self._install_lines.append(text)
+        del self._install_lines[:-3]
+        self.install_status.setText("\n".join(self._install_lines))
 
     def _install_finished(self, outcome: str, exit_code: int) -> None:
         job = self._install
@@ -1025,13 +1028,15 @@ class SettingsWindow(QMainWindow):
         # the manual command must be copyable when an install fails
         self.install_status.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse)
-        # a STATIC height, reserved for two lines: phase lines arrive one
-        # after another while the install runs, and a row that grows with
-        # each of them resizes the window every time (walk feedback). The
-        # space is kept for the whole time granite is selected — blank
-        # when idle — so nothing moves mid-install.
+        # a FIXED height of three lines, shown only while an install runs
+        # (or a failure asks it to stay): phase lines arrive one after
+        # another, and a row that grows with each of them resizes the
+        # window every time (walk feedback). No space is reserved when
+        # idle — an idle window wastes nothing — the click opens the
+        # area, the output flows into it, success closes it again.
         _fm = self.install_status.fontMetrics()
-        self.install_status.setFixedHeight(2 * _fm.height() + 4)
+        self.install_status.setFixedHeight(3 * _fm.height() + 4)
+        self._install_lines: list[str] = []
         iw = QHBoxLayout()
         iw.addWidget(self.install_btn)
         iw.addWidget(self.install_progress, 1)
