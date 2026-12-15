@@ -15,7 +15,7 @@ def application(monkeypatch, tmp_path):
     return app
 
 
-def run_download(job, model="tiny.en", cancel=False, engine="whisper"):
+def run_download(job, model="tiny.en", cancel=False, engine="whisper", phases=None):
     from PySide6.QtCore import QEventLoop, QTimer
 
     loop = QEventLoop()
@@ -29,6 +29,8 @@ def run_download(job, model="tiny.en", cancel=False, engine="whisper"):
         loop.quit()
 
     job.finished.connect(finished)
+    if phases is not None:
+        job.phase.connect(phases.append)
     deadline.start(5000)
     job.start(engine, model)
     if cancel:
@@ -261,3 +263,81 @@ def test_phase_of_line_picks_pips_phase_lines():
     )
     assert phase_of_line("Requirement already satisfied: numpy in /x") == ""
     assert phase_of_line("") == ""
+
+
+def test_download_child_lines_reach_the_phase_signal(application, monkeypatch):
+    """The hub's piped lines — a \\r-overwritten file-count bar on stderr
+    and the success line on stdout — surface as phase lines (the window's
+    output area feeds on them). They stay in the pipe: the window's own
+    streams never see them (the never-escape contract above)."""
+    from type_as_you_speak import gui_download
+
+    monkeypatch.setattr(
+        gui_download,
+        "_DOWNLOAD_CODE",
+        "import sys;"
+        "sys.stderr.write('Fetching 2 files:  50%|     | 1/2 "
+        "[00:00<?, ?it/s]\\r');"
+        "sys.stdout.write('Model downloaded and validated "
+        "for offline use.\\n')",
+    )
+    phases = []
+    job = gui_download.ModelDownload()
+    assert run_download(job, phases=phases) == ("ready", 0)
+    # both streams drain; the order between them is not guaranteed
+    assert len(phases) == 2
+    assert "Fetching 2 files — 1/2 (50%)" in phases
+    assert "Model downloaded and validated for offline use." in phases
+
+
+def test_download_phase_normalises_hub_bars_and_passes_text_through():
+    """The probe's exact segment shapes (hub 2.4.0, piped non-TTY,
+    2026-12-15): a bar normalises to "<desc> — i/n (pct%)"; anything
+    else passes through stripped; blanks vanish."""
+    from type_as_you_speak.gui_download import download_phase
+
+    assert (
+        download_phase("Fetching 14 files:   0%|          | 0/14 [00:00<?, ?it/s]")
+        == "Fetching 14 files — 0/14 (0%)"
+    )
+    assert (
+        download_phase(
+            "Fetching 14 files: 100%|██████████| 14/14 [00:00<00:00, 9165.02it/s]"
+        )
+        == "Fetching 14 files — 14/14 (100%)"
+    )
+    assert (
+        download_phase("  Model validation failed. Check memory.  ")
+        == "Model validation failed. Check memory."
+    )
+    assert download_phase("   ") == ""
+    assert download_phase("") == ""
+
+
+def test_drain_splits_r_overwritten_bars_and_buffers_the_tail():
+    """The shared drain: \\r-terminated bar segments are separate phase
+    updates, an incomplete tail stays buffered until its terminator
+    lands, and a stream that never terminates cannot grow the buffer
+    without bound."""
+    from type_as_you_speak.gui_download import _drain, download_phase
+
+    bar = (
+        "Fetching 2 files:  50%|     | 1/2 [00:00<?, ?it/s]\r"
+        "Fetching 2 files: 100%|██████████| 2/2 "
+        "[00:00<00:00, 9000.0it/s]\n"
+    ).encode()
+    phases, buf = _drain([bar], "", download_phase)
+    assert phases == [
+        "Fetching 2 files — 1/2 (50%)",
+        "Fetching 2 files — 2/2 (100%)",
+    ]
+    assert buf == ""
+    # an incomplete segment stays buffered until its terminator lands
+    phases, buf = _drain([b"Fetching 2 files:  50%|  | 1/2 [00:0"], "", download_phase)
+    assert phases == []
+    phases, buf = _drain([b"0<?, ?it/s]\r"], buf, download_phase)
+    assert phases == ["Fetching 2 files — 1/2 (50%)"]
+    assert buf == ""
+    # the cap: a stream with no terminator is kept to the last 4 KB
+    phases, buf = _drain([b"x" * 70000], "", download_phase)
+    assert len(buf) == 4096

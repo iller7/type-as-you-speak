@@ -714,6 +714,7 @@ def test_download_dispatches_the_engine_and_the_selected_model(standalone, monke
 
         def __init__(self, parent=None):
             self.finished = type("Sig", (), {"connect": lambda self, fn: None})()
+            self.phase = type("Sig", (), {"connect": lambda self, fn: None})()
 
         def start(self, engine, model, *, force=False):
             started.append((engine, model, force))
@@ -728,6 +729,80 @@ def test_download_dispatches_the_engine_and_the_selected_model(standalone, monke
     standalone._eng_btns["whisper"].setChecked(True)
     standalone._download_clicked()
     assert started[-1] == ("whisper", standalone._selected_model(), False)
+
+
+def test_download_output_area_lifecycle(standalone, monkeypatch):
+    """Issue #274 step 5 walk feedback: the model download gets the
+    install row's output-area lifecycle — the click opens a fixed
+    three-line area, the hub's piped lines flow into it as a rolling
+    tail, success and cancel close it, failure keeps it (the failure
+    texts stay copyable there). No space is reserved when idle."""
+    from PySide6.QtWidgets import QSizePolicy
+
+    from type_as_you_speak import gui_settings as gs
+
+    class FakeJob:
+        running = False
+
+        def __init__(self, parent=None):
+            self.finished = type("Sig", (), {"connect": lambda self, fn: None})()
+            self.phase = type("Sig", (), {"connect": lambda self, fn: None})()
+
+        def start(self, engine, model, *, force=False):
+            self.running = True
+
+        def deleteLater(self):
+            pass
+
+        def shutdown(self):
+            pass
+
+    monkeypatch.setattr(gs, "ModelDownload", FakeJob)
+    # idle: no reserved space
+    assert standalone.model_status.isHidden()
+    # the click opens the fixed area — height fixed (phase lines must
+    # not resize the window) and width Ignored (a long token must not
+    # trip a horizontal scrollbar): the install area's anti-flicker rules
+    standalone._download_clicked()
+    assert not standalone.model_status.isHidden()
+    assert (
+        standalone.model_status.minimumHeight()
+        == standalone.model_status.maximumHeight()
+    )
+    assert (
+        standalone.model_status.sizePolicy().horizontalPolicy()
+        == QSizePolicy.Policy.Ignored
+    )
+    # the hub's lines flow in as a rolling three-line tail
+    standalone._download_phase("Fetching 14 files — 6/14 (43%)")
+    assert standalone.model_status.text() == "Fetching 14 files — 6/14 (43%)"
+    standalone._download_phase("Fetching 14 files — 7/14 (50%)")
+    standalone._download_phase(
+        "Model validation failed. Check memory, model compatibility and cache integrity."
+    )
+    standalone._download_phase("Fetching 14 files — 8/14 (57%)")
+    lines = standalone.model_status.text().splitlines()
+    assert len(lines) == 3
+    assert lines[0] == "Fetching 14 files — 7/14 (50%)"  # oldest rolled out
+    # success closes the area again — an idle window wastes no space
+    standalone._download_finished("ready", 0)
+    assert standalone.model_status.isHidden()
+    assert standalone.model_status.text() == ""
+    # failure keeps the area — the texts stay there, copyable
+    standalone._download_clicked()
+    standalone._download_phase("Model validation failed. Check memory.")
+    standalone._download_finished("validation-failed", 4)
+    assert not standalone.model_status.isHidden()
+    assert "validation failed" in standalone.model_status.text()
+    # cancel closes it — the label carries the cancellation message
+    standalone._download_clicked()
+    standalone._download_finished("cancelled", -1)
+    assert standalone.model_status.isHidden()
+    assert standalone.model_status.text() == ""
+    # a phase arriving after the child finished is stale
+    standalone._download_phase("Fetching 14 files — 14/14 (100%)")
+    assert standalone.model_status.isHidden()
+    assert standalone.model_status.text() == ""
 
 
 def test_model_label_reflects_granite_availability(standalone, monkeypatch):

@@ -737,11 +737,31 @@ class SettingsWindow(QMainWindow):
         job = ModelDownload(self)
         self._download = job
         job.finished.connect(self._download_finished)
+        job.phase.connect(self._download_phase)
+        self.model_status.setText("")
+        self._model_lines = []
         self.model_label.setText(self.tr("Downloading and validating model…"))
         self.dl_btn.setText(self.tr("Cancel download"))
         # engine + model cross into the download child via argv — it only
         # ever sees saved config on disk, never unsaved window state.
         job.start(engine, name, force=force)
+        self._update_model_status()   # after start: running is set
+
+    def _download_phase(self, text: str) -> None:
+        """The hub's piped output as a rolling three-line tail — the
+        install area's lifecycle. A phase arriving after the child
+        finished is stale."""
+        if self._download is None:
+            return
+        self._model_lines.append(text)
+        del self._model_lines[:-3]
+        self.model_status.setText("\n".join(self._model_lines))
+
+    def _update_model_status(self) -> None:
+        """The output area exists only while a download runs or failure
+        text asks it to stay — no reserved space when idle."""
+        running = self._download is not None and self._download.running
+        self.model_status.setVisible(running or bool(self.model_status.text()))
 
     def _download_finished(self, outcome: str, exit_code: int) -> None:
         job = self._download
@@ -751,6 +771,8 @@ class SettingsWindow(QMainWindow):
             job.deleteLater()
         if outcome == "ready":
             self._repair_model = None
+            self._model_lines = []
+            self.model_status.setText("")
             self._refresh_model_label()
             self._say(
                 self.tr("Model downloaded and validated for offline use.")
@@ -758,6 +780,11 @@ class SettingsWindow(QMainWindow):
         else:
             if outcome == "validation-failed":
                 self._repair_model = self._dl_name
+            if outcome == "cancelled":
+                # the label carries the cancellation message; the area
+                # closes — there is nothing left to act on in its tail
+                self._model_lines = []
+                self.model_status.setText("")
             messages = {
                 "cancelled": self.tr(
                     "Download cancelled. Cached partial files were kept."
@@ -782,6 +809,7 @@ class SettingsWindow(QMainWindow):
                     ),
                 )
             )
+        self._update_model_status()
         self._update_download_btn()
 
     # ---- install tools: the [granite] extra, one click (issue #274 step 5) ----
@@ -1098,6 +1126,22 @@ class SettingsWindow(QMainWindow):
         mh.addWidget(self.dl_btn)
         f.addRow(self.tr("Model size:"), mh)
         f.addRow("", self.model_label)
+        # the download's output area: the same lifecycle as the install
+        # row's — fixed three lines, Ignored width, no idle waste. The
+        # hub's file-count bar and the failure texts flow into it while a
+        # download runs; success and cancel close it, failure keeps it.
+        self.model_status = QLabel("")
+        self.model_status.setWordWrap(True)
+        # the failure texts must stay copyable, like the install area's
+        self.model_status.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse)
+        _fm = self.model_status.fontMetrics()
+        self.model_status.setFixedHeight(3 * _fm.height() + 4)
+        self.model_status.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.model_status.setVisible(False)
+        self._model_lines: list[str] = []
+        f.addRow("", self.model_status)
 
         # device: radio buttons. A vendor option is enabled ONLY when the
         # installed CTranslate2 build can actually use that GPU — hardware

@@ -1,7 +1,10 @@
 # SPDX-FileCopyrightText: 2026 Faizal Sahebdin
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Qt-owned download child: no raw output, blocking reads or detached workers."""
+"""Qt-owned download children: no blocking reads or detached workers.
+Their output is piped and drained non-blocking — the phase lines are the
+honest progress signal (walk feedback, issue #274 step 5)."""
 
+import re
 import sys
 
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, Signal
@@ -39,14 +42,63 @@ def download_process_command(engine: str, model: str,
     ], privacy.python_environment()
 
 
+def _drain(chunks: list[bytes], buf: str, parser):
+    """Decode drained bytes, split on complete segments and parse each.
+    Segments end on \\n OR \\r: the hub's bars overwrite one line with \\r,
+    so a bar segment is a phase update, not noise. The incomplete tail
+    stays buffered; the buffer is capped so a stream that never ends
+    cannot grow without bound. Returns (phases, new buffer)."""
+    text = buf
+    for chunk in chunks:
+        text += chunk.decode("utf-8", "replace")
+    if len(text) > 65536:      # pathological: no terminator for KBs
+        text = text[-4096:]
+    segments = re.split(r"[\r\n]", text)
+    buf = segments.pop()         # the incomplete tail stays buffered
+    phases = []
+    for segment in segments:
+        phase = parser(segment)
+        if phase:
+            phases.append(phase)
+    return phases, buf
+
+
+# The hub's file-count bar is the only percentage verifiable in piped,
+# non-TTY output (probe 2026-12-15, hub 2.4.0): "Fetching 14 files:
+# 43%|…| 6/14 [00:12<00:16, …]" — one line overwritten with \r. It counts
+# FILES, not bytes (the 946 MB model is one tick of 14), so the window
+# keeps its bar indeterminate and shows these as text; hub 2.4.0's code
+# carries a byte-level bar for the XET path, but the probe never saw it.
+_BAR_SEGMENT = re.compile(
+    r"^(?P<desc>.+?):\s*(?P<pct>\d+)%.*?\|\s*(?P<i>\d+)/(?P<n>\d+)")
+
+
+def download_phase(segment: str) -> str:
+    """One piped segment as a phase line: a hub bar normalises to
+    "<desc> — i/n (pct%)"; anything else (the generic failure texts, the
+    success line, the no-extra note) passes through stripped."""
+    text = segment.strip()
+    if not text:
+        return ""
+    match = _BAR_SEGMENT.match(text)
+    if match:
+        return (f"{match['desc']} — {match['i']}/{match['n']} "
+                f"({match['pct']}%)")
+    return text
+
+
 class ModelDownload(QObject):
+    """The download child behind the model row: stdout AND stderr piped
+    (the hub's progress bar lives on stderr), drained non-blocking on
+    readyRead. Cancel stays: killing the child is a supported outcome."""
     finished = Signal(str, int)
+    phase = Signal(str)
 
     def __init__(self, parent=None, *, timeout_ms: int = 3600000):
         super().__init__(parent)
         self.process = QProcess(self)
-        self.process.setStandardOutputFile(QProcess.nullDevice())
-        self.process.setStandardErrorFile(QProcess.nullDevice())
+        self.process.readyReadStandardOutput.connect(self._read_output)
+        self.process.readyReadStandardError.connect(self._read_output)
         self.process.finished.connect(self._finished)
         self.process.errorOccurred.connect(self._error)
         self.process.started.connect(self._started)
@@ -56,6 +108,17 @@ class ModelDownload(QObject):
         self.timer.timeout.connect(self._timeout)
         self.running = False
         self._stop_reason = None
+        self._buf = ""
+
+    def _read_output(self):
+        """Drain both streams — non-blocking, never a blocking read."""
+        chunks = [
+            bytes(self.process.readAllStandardOutput()),
+            bytes(self.process.readAllStandardError()),
+        ]
+        phases, self._buf = _drain(chunks, self._buf, download_phase)
+        for phase in phases:
+            self.phase.emit(phase)
 
     def start(self, engine: str, model: str, *, force: bool = False) -> None:
         if self.running:
@@ -67,6 +130,7 @@ class ModelDownload(QObject):
         self.process.setProcessEnvironment(qt_environment)
         self.running = True
         self._stop_reason = None
+        self._buf = ""
         self.timer.start()
         self.process.start(command[0], command[1:])
 
@@ -150,8 +214,7 @@ def phase_of_line(line: str) -> str:
 
 class ToolInstall(QObject):
     """The pip child behind the settings window's Install-tools button:
-    the Qt-owned pattern of ModelDownload — no blocking reads, no
-    detached worker. The one difference: piped stdout, drained
+    the same Qt-owned pattern as ModelDownload — piped stdout drained
     non-blocking on readyRead, because pip's phase lines are the honest
     progress signal (no cancel in v1: the button greys out while the
     child runs, and shutdown() — window close — kills it)."""
@@ -178,19 +241,11 @@ class ToolInstall(QObject):
     def _read_output(self):
         """Drain whatever pip has written — non-blocking, never a
         blocking read — and surface its phase lines as they complete."""
-        chunk = bytes(self.process.readAllStandardOutput()).decode(
-            "utf-8", "replace")
-        if not chunk:
-            return
-        self._buf += chunk
-        if len(self._buf) > 65536:      # pathological: no newline for KBs
-            self._buf = self._buf[-4096:]
-        lines = self._buf.split("\n")
-        self._buf = lines.pop()         # the incomplete tail stays buffered
-        for line in lines:
-            phase = phase_of_line(line)
-            if phase:
-                self.phase.emit(phase)
+        phases, self._buf = _drain(
+            [bytes(self.process.readAllStandardOutput())],
+            self._buf, phase_of_line)
+        for phase in phases:
+            self.phase.emit(phase)
 
     def start(self) -> None:
         if self.running:
