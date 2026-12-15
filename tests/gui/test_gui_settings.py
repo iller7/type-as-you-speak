@@ -602,6 +602,7 @@ def test_install_click_runs_the_child_and_a_failure_shows_the_manual_command(
 
         def __init__(self, parent=None):
             self.finished = type("Sig", (), {"connect": lambda self, fn: None})()
+            self.phase = type("Sig", (), {"connect": lambda self, fn: None})()
 
         def start(self):
             started.append(True)
@@ -621,6 +622,11 @@ def test_install_click_runs_the_child_and_a_failure_shows_the_manual_command(
     assert not standalone.install_btn.isEnabled()
     assert standalone.install_btn.text() == "Installing…"
     assert standalone.install_progress.isHidden() is False
+    # pip's phase lines surface as the status line — real names and
+    # sizes, no fake percentage
+    standalone._install_phase("Collecting torch")
+    assert standalone.install_status.text() == "Collecting torch"
+    assert standalone.install_status.isHidden() is False
     # failure: the exact manual command stays on screen, button live for retry
     standalone._install_finished("install-failed", 1)
     assert "pip install" in standalone.install_status.text()
@@ -628,11 +634,14 @@ def test_install_click_runs_the_child_and_a_failure_shows_the_manual_command(
     assert standalone.install_status.isHidden() is False
     assert standalone.install_btn.isEnabled()
     assert standalone.install_btn.text() == "Install tools"
-    # success clears the message and the job
+    # success clears the message and the job; a phase arriving after the
+    # child finished is stale and must not resurrect the line
     standalone._install_clicked()
     standalone._install_finished("installed", 0)
     assert standalone.install_status.isHidden()
     assert standalone._install is None
+    standalone._install_phase("Collecting torch")
+    assert standalone.install_status.isHidden()
 
 
 def test_reload_reflects_a_granite_config(standalone):

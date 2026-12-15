@@ -126,18 +126,45 @@ def install_tools_command() -> tuple[list[str], dict]:
         privacy.python_environment()
 
 
+# pip's phase lines (verified 2026-12-15 against piped, non-TTY stdout):
+# stable plain lines naming the package and its size. There is no
+# percentage in them — pip's % bar is TTY-rendered terminal control — so
+# the window shows these as the status line and keeps the bar
+# indeterminate rather than faking progress.
+_PHASE_PREFIXES = ("Collecting ", "Downloading ", "Using cached ")
+
+
+def phase_of_line(line: str) -> str:
+    """The progress phase a pip stdout line names ("" when it names
+    none). The install phase collapses to one phrase: its package list
+    runs to hundreds of names."""
+    text = line.strip()
+    if text.startswith("Installing collected packages"):
+        return "Installing collected packages…"
+    if ".whl.metadata" in text:
+        return ""   # cache bookkeeping, not a phase
+    if text.startswith(_PHASE_PREFIXES):
+        return text
+    return ""
+
+
 class ToolInstall(QObject):
     """The pip child behind the settings window's Install-tools button:
-    the Qt-owned pattern of ModelDownload — no raw output, no blocking
-    reads, no detached worker. No cancel in v1: the button greys out
-    while the child runs, and shutdown() (window close) kills it."""
+    the Qt-owned pattern of ModelDownload — no blocking reads, no
+    detached worker. The one difference: piped stdout, drained
+    non-blocking on readyRead, because pip's phase lines are the honest
+    progress signal (no cancel in v1: the button greys out while the
+    child runs, and shutdown() — window close — kills it)."""
     finished = Signal(str, int)
+    phase = Signal(str)
 
     def __init__(self, parent=None, *, timeout_ms: int = 3600000):
         super().__init__(parent)
         self.process = QProcess(self)
-        self.process.setStandardOutputFile(QProcess.nullDevice())
+        # stdout is piped (phase lines); stderr stays null — pip's
+        # warnings are not a progress surface
         self.process.setStandardErrorFile(QProcess.nullDevice())
+        self.process.readyReadStandardOutput.connect(self._read_output)
         self.process.finished.connect(self._finished)
         self.process.errorOccurred.connect(self._error)
         self.timer = QTimer(self)
@@ -146,6 +173,24 @@ class ToolInstall(QObject):
         self.timer.timeout.connect(self._timeout)
         self.running = False
         self._stop_reason = None
+        self._buf = ""
+
+    def _read_output(self):
+        """Drain whatever pip has written — non-blocking, never a
+        blocking read — and surface its phase lines as they complete."""
+        chunk = bytes(self.process.readAllStandardOutput()).decode(
+            "utf-8", "replace")
+        if not chunk:
+            return
+        self._buf += chunk
+        if len(self._buf) > 65536:      # pathological: no newline for KBs
+            self._buf = self._buf[-4096:]
+        lines = self._buf.split("\n")
+        self._buf = lines.pop()         # the incomplete tail stays buffered
+        for line in lines:
+            phase = phase_of_line(line)
+            if phase:
+                self.phase.emit(phase)
 
     def start(self) -> None:
         if self.running:

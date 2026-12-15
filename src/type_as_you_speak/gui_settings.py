@@ -825,7 +825,17 @@ class SettingsWindow(QMainWindow):
         job = ToolInstall(self)
         self._install = job
         job.finished.connect(self._install_finished)
+        job.phase.connect(self._install_phase)
         job.start()
+        self._update_install_btn()
+
+    def _install_phase(self, text: str) -> None:
+        """pip's current phase, piped from the child: real package names
+        and sizes while it runs — still no fake percentage, pip emits
+        none. A phase arriving after the child finished is stale."""
+        if self._install is None:
+            return
+        self.install_status.setText(text)
         self._update_install_btn()
 
     def _install_finished(self, outcome: str, exit_code: int) -> None:

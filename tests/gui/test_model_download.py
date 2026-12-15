@@ -232,3 +232,32 @@ def test_download_child_dispatches_through_the_engine_registry(
     assert run_download(job, engine="granite", model="470m") == ("download-failed", 7)
     job2 = gui_download.ModelDownload()
     assert run_download(job2) == ("unavailable", 3)
+
+
+def test_phase_of_line_picks_pips_phase_lines():
+    """pip's non-TTY stdout is stable plain lines (verified 2026-12-15
+    against a piped install): Collecting / Downloading / Using cached
+    carry the package and its size; the install phase collapses to one
+    phrase (its package list runs to hundreds of names); metadata and
+    satisfied lines are noise."""
+    from type_as_you_speak.gui_download import phase_of_line
+
+    assert phase_of_line("Collecting torch") == "Collecting torch"
+    assert (
+        phase_of_line("  Downloading torch-2.15.0-py3-none-any.whl (88.8 MB)")
+        == "Downloading torch-2.15.0-py3-none-any.whl (88.8 MB)"
+    )
+    assert (
+        phase_of_line("  Using cached shellingham-1.5.4-py2.py3-none-any.whl (9.8 kB)")
+        == "Using cached shellingham-1.5.4-py2.py3-none-any.whl (9.8 kB)"
+    )
+    assert (
+        phase_of_line("Installing collected packages: torch, transformers")
+        == "Installing collected packages…"
+    )
+    assert (
+        phase_of_line("  Using cached torch-2.15.0-py3-none-any.whl.metadata (63 kB)")
+        == ""
+    )
+    assert phase_of_line("Requirement already satisfied: numpy in /x") == ""
+    assert phase_of_line("") == ""
