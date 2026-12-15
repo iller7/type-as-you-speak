@@ -2,6 +2,37 @@
 
 All notable changes to **type-as-you-speak** are documented here. New entries are generated automatically by [release-please](https://github.com/googleapis/release-please) from the Conventional Commit titles of merged pull requests; the same entry becomes the GitHub release notes, so the two never drift. The project follows [Semantic Versioning](https://semver.org/). Do not hand-edit entries above the pre-automation history.
 
+## [0.10.0](https://github.com/iller7/type-as-you-speak/compare/v0.9.0...v0.10.0) (2026-12-15)
+
+
+### Features
+
+* **cli:** engine-aware download, models, and per-run engine override ([#282](https://github.com/iller7/type-as-you-speak/issues/282)) ([ea4c55c](https://github.com/iller7/type-as-you-speak/commit/ea4c55c6bc72f39b94fd0d8d6c62935b3b68e54f))
+* desktop entry opens the Monitor; one-step install; one canonical icon set ([#272](https://github.com/iller7/type-as-you-speak/issues/272)) ([b9ea67f](https://github.com/iller7/type-as-you-speak/commit/b9ea67fe562dda1468a847e410724c4f69d1600e)), closes [#269](https://github.com/iller7/type-as-you-speak/issues/269) [#270](https://github.com/iller7/type-as-you-speak/issues/270) [#18](https://github.com/iller7/type-as-you-speak/issues/18)
+* **engine:** engine registry, config surface and the wordless commit gate ([#277](https://github.com/iller7/type-as-you-speak/issues/277)) ([2a0609b](https://github.com/iller7/type-as-you-speak/commit/2a0609b20e86aeceefe4fa22761f7492051e2924))
+* **engine:** Granite Speech engine and the [granite] extra ([#279](https://github.com/iller7/type-as-you-speak/issues/279)) ([59aa7f4](https://github.com/iller7/type-as-you-speak/commit/59aa7f48cf73d30689f114cb53bf56b417076d0c))
+* **gui:** engine picker, per-engine model row, engine-aware download ([#283](https://github.com/iller7/type-as-you-speak/issues/283)) ([b629276](https://github.com/iller7/type-as-you-speak/commit/b6292761636c8d65795e44089ab0eecc1751207a))
+* **gui:** reorganise the settings tabs — model, audio & desktop, typing/stability ([#287](https://github.com/iller7/type-as-you-speak/issues/287)) ([7d75de2](https://github.com/iller7/type-as-you-speak/commit/7d75de28873b185a05cd0772ea60a38b64236a41))
+* **gui:** the granite journey — install-tools button, model-download visibility, size as text, engine tips ([#289](https://github.com/iller7/type-as-you-speak/issues/289)) ([911635d](https://github.com/iller7/type-as-you-speak/commit/911635d6e0d9833bc217576ac87ff54d5e8ef621))
+
+
+### Bug Fixes
+
+* **desktop:** preserve login launch and dictation lifecycle state ([#261](https://github.com/iller7/type-as-you-speak/issues/261)) ([165f815](https://github.com/iller7/type-as-you-speak/commit/165f8153e082a0f076e48bd6aee163fb0beaa372))
+* **engines:** resolve lazy engine imports against the package ([#286](https://github.com/iller7/type-as-you-speak/issues/286)) ([7e7ac61](https://github.com/iller7/type-as-you-speak/commit/7e7ac615a5edb7e31539495e21ff30ebf46b9133))
+* **granite:** install native package tools outside system Python ([#302](https://github.com/iller7/type-as-you-speak/issues/302)) ([6b72371](https://github.com/iller7/type-as-you-speak/commit/6b723713c49c4a4bc0bc1158fb130fc240965794)), closes [#301](https://github.com/iller7/type-as-you-speak/issues/301) [#274](https://github.com/iller7/type-as-you-speak/issues/274)
+* **gui:** make the dictation-key recorder's clear button discoverable ([#273](https://github.com/iller7/type-as-you-speak/issues/273)) ([c10178a](https://github.com/iller7/type-as-you-speak/commit/c10178af98ce7e385dfc09617f4fb0b53acdce44)), closes [#271](https://github.com/iller7/type-as-you-speak/issues/271)
+* **gui:** preserve corrections and custom models when editing settings ([#298](https://github.com/iller7/type-as-you-speak/issues/298)) ([430ef75](https://github.com/iller7/type-as-you-speak/commit/430ef753db1ccf121c753c2f7161a33fe2389d3d)), closes [#265](https://github.com/iller7/type-as-you-speak/issues/265) [#297](https://github.com/iller7/type-as-you-speak/issues/297)
+* **gui:** restore corrections and settings after a failed save ([#300](https://github.com/iller7/type-as-you-speak/issues/300)) ([8331719](https://github.com/iller7/type-as-you-speak/commit/83317193b38b8b38f39ba35da43a8a580098dd43)), closes [#299](https://github.com/iller7/type-as-you-speak/issues/299)
+* **models:** verify offline readiness and trim redundant CI jobs ([#293](https://github.com/iller7/type-as-you-speak/issues/293)) ([71d4ec1](https://github.com/iller7/type-as-you-speak/commit/71d4ec1e59614121975930ac42c7b0f868d2244f))
+* **monitor:** explain Pin on top on Wayland and give Copy/Pin context help ([#268](https://github.com/iller7/type-as-you-speak/issues/268)) ([c632af2](https://github.com/iller7/type-as-you-speak/commit/c632af255d0e9b6948e825306d456f4eb9154a3e)), closes [#267](https://github.com/iller7/type-as-you-speak/issues/267)
+* **session:** gate the hotword-leak guard on hotword injection ([#280](https://github.com/iller7/type-as-you-speak/issues/280)) ([3dcdf1b](https://github.com/iller7/type-as-you-speak/commit/3dcdf1b2375ae3f3aae0fa447e09118c8ac9c82a))
+
+
+### Documentation
+
+* engine-aware download journey, granite size, settings walkthrough ([#284](https://github.com/iller7/type-as-you-speak/issues/284)) ([b2972f7](https://github.com/iller7/type-as-you-speak/commit/b2972f7d46e5dd3edc2ceb4d5a1f9f115af677b6))
+
 ## [0.9.0](https://github.com/iller7/type-as-you-speak/compare/v0.8.1...v0.9.0) (2026-12-13)
 
 
