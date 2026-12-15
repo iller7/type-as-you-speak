@@ -41,18 +41,23 @@ import json
 import os
 import time
 
-from PySide6.QtCore import QEvent, QSettings, QUrl, Qt, QTimer
+from PySide6.QtCore import QEvent, QPropertyAnimation, QSettings, QUrl, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import (
-    QApplication, QFrame, QHBoxLayout, QMainWindow, QPushButton, QPlainTextEdit,
-    QScrollArea, QSplitter, QStyle, QStyleOption, QTabWidget, QVBoxLayout, QWidget,
+    QApplication, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QMainWindow,
+    QPushButton, QPlainTextEdit, QScrollArea, QSplitter, QStyle, QStyleOption,
+    QTabWidget, QVBoxLayout, QWidget,
 )
 
 from . import __version__
 from . import cli
 from . import gui_data, gui_settings, keybind, runtime
 from .config import user_config_path
+
+# "Model && device" — the tab added second (see the addTab order in
+# MonitorWindow.__init__); the first-run guidance switches to it.
+_MODEL_TAB_INDEX = 1
 
 # The live scope is one shared QML file (``waveform.qml``, next to this module)
 # that BOTH the monitor window and the panel applet load — one implementation,
@@ -122,6 +127,7 @@ class MonitorWindow(QMainWindow):
         self._req_file = state_dir / "window.request"
         self._last_req = None
         self._last_text = ""
+        self._first_shown = False
         # Live scope (the shared QML file): its path + the ring of samples it draws.
         self._wave_qml_path = os.path.join(
             os.path.dirname(os.path.abspath(__file__)), "waveform.qml")
@@ -491,6 +497,50 @@ class MonitorWindow(QMainWindow):
         # restored shut applies its width when it is next opened).
         if self._help_open:
             self._apply_help_width()
+        if not self._first_shown:
+            self._first_shown = True
+            self._first_run_guidance()
+
+    def _first_run_guidance(self) -> None:
+        """The first open with nothing to dictate points at the one thing
+        that must happen first — the Model tab's Download button — instead
+        of relying on a status-bar line nobody reads (#288 fresh-install
+        walk: the cue was "very difficult to notice"). Switches to the
+        Model tab when it isn't already open, then flashes Download once.
+        A cached model means dictation can start: no guidance."""
+        try:
+            _engine, name = self._settings._selected_download()
+            cached = bool(name) and self._settings._model_cached(name)
+        except Exception:
+            return
+        if cached:
+            return
+        if self.tabs.currentIndex() != _MODEL_TAB_INDEX:
+            self.tabs.setCurrentIndex(_MODEL_TAB_INDEX)
+        self._flash_download_button()
+
+    def _flash_download_button(self) -> None:
+        """One opacity pulse on the Download button. An effect animation,
+        not a stylesheet blink: a hand-picked highlight would fight the
+        user's palette, and this stays theme-agnostic. Self-removing."""
+        btn = self._settings.dl_btn
+        if btn is None:
+            return
+        fx = QGraphicsOpacityEffect(btn)
+        btn.setGraphicsEffect(fx)
+        anim = QPropertyAnimation(fx, b"opacity", btn)
+        anim.setDuration(900)
+        anim.setKeyValueAt(0.0, 1.0)
+        anim.setKeyValueAt(0.45, 0.15)
+        anim.setKeyValueAt(1.0, 1.0)
+
+        def done():
+            btn.setGraphicsEffect(None)
+            fx.deleteLater()
+            anim.deleteLater()
+
+        anim.finished.connect(done)
+        anim.start()
 
     def _poll_request(self) -> None:
         """A second launch (e.g. the applet) writes the tab it wants; apply it

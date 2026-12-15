@@ -774,6 +774,38 @@ def test_a_refused_start_shows_why_in_the_bar(make_monitor, monkeypatch):
     assert "not cached" in mon.statusBar().currentMessage()
 
 
+def test_a_first_open_with_nothing_cached_points_at_download(make_monitor):
+    """#288 fresh-install walk: the first open with no model to dictate
+    must not rely on a status-bar line nobody reads — it switches to the
+    Model tab and flashes the Download button once."""
+    mon = make_monitor()
+    mon.show()
+    assert mon.tabs.currentIndex() == 1  # Model & device
+    assert mon._settings.dl_btn.graphicsEffect() is not None
+
+
+def test_a_first_open_with_a_cached_model_stays_put(make_monitor, monkeypatch):
+    """Dictation can start: there is nothing to guide anyone to."""
+    from type_as_you_speak import gui_system
+
+    monkeypatch.setattr(gui_system, "_model_available", lambda name: True)
+    mon = make_monitor()
+    mon.show()
+    assert mon.tabs.currentIndex() == 0  # Live — untouched
+    assert mon._settings.dl_btn.graphicsEffect() is None
+
+
+def test_the_guidance_flashes_even_when_the_model_tab_is_already_open(
+    make_monitor,
+):
+    # `tays gui` opens on the settings pages — the flash still fires, the
+    # tab simply doesn't move.
+    mon = make_monitor(initial_tab=1)
+    mon.show()
+    assert mon.tabs.currentIndex() == 1
+    assert mon._settings.dl_btn.graphicsEffect() is not None
+
+
 # ---- Help panel (issue #230 — replaces the cropped status-bar line of #223) ---
 
 
