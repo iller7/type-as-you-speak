@@ -15,7 +15,7 @@ def application(monkeypatch, tmp_path):
     return app
 
 
-def run_download(job, model="tiny.en", cancel=False):
+def run_download(job, model="tiny.en", cancel=False, engine="whisper"):
     from PySide6.QtCore import QEventLoop, QTimer
 
     loop = QEventLoop()
@@ -30,7 +30,7 @@ def run_download(job, model="tiny.en", cancel=False):
 
     job.finished.connect(finished)
     deadline.start(5000)
-    job.start(model)
+    job.start(engine, model)
     if cancel:
         QTimer.singleShot(50, job.cancel)
     if not results:
@@ -114,6 +114,7 @@ def settings(application, monkeypatch, tmp_path, destroy_window):
         monkeypatch.setattr(gui.gui_system, name, lambda: None)
     monkeypatch.setattr(gui.gui_system, "_gpu_count", lambda: 0)
     monkeypatch.setattr(gui.gui_system, "_model_available", lambda name: False)
+    monkeypatch.setattr(gui.gui_system, "_granite_available", lambda name: False)
     monkeypatch.setattr(
         gui.SettingsWindow,
         "_tays",
@@ -201,11 +202,33 @@ def test_validation_failure_offers_explicit_repair(settings, monkeypatch):
     calls = []
     original = gui_download.ModelDownload.start
 
-    def start(job, name, **kwargs):
-        calls.append(kwargs)
-        original(job, name, **kwargs)
+    def start(job, engine, name, **kwargs):
+        calls.append((engine, name, kwargs))
+        original(job, engine, name, **kwargs)
 
     monkeypatch.setattr(gui_download.ModelDownload, "start", start)
     settings._download_clicked()
-    assert calls == [{"force": True}]
+    assert calls == [("whisper", settings._selected_model(), {"force": True})]
     assert run_download(settings._download)[0] == "validation-failed"
+
+
+def test_download_child_dispatches_through_the_engine_registry(
+    application, monkeypatch
+):
+    """The engine name crosses into the download child via argv and rides
+    the registry seam (issue #274 step 5): the stub answers with an exit
+    code that names the engine it saw."""
+    from type_as_you_speak import gui_download
+
+    command, _env = gui_download.download_process_command("granite", "470m", force=True)
+    assert command[-3:] == ["granite", "470m", "1"]
+
+    monkeypatch.setattr(
+        gui_download,
+        "_DOWNLOAD_CODE",
+        "import sys; sys.exit(7 if sys.argv[1] == 'granite' else 3)",
+    )
+    job = gui_download.ModelDownload()
+    assert run_download(job, engine="granite", model="470m") == ("download-failed", 7)
+    job2 = gui_download.ModelDownload()
+    assert run_download(job2) == ("unavailable", 3)

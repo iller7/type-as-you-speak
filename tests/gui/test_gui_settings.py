@@ -30,6 +30,7 @@ def gui_env(monkeypatch, tmp_path):
     monkeypatch.setattr(gui.gui_system, "_amd_gpu", lambda: None)
     monkeypatch.setattr(gui.gui_system, "_gpu_count", lambda: 0)
     monkeypatch.setattr(gui.gui_system, "_model_available", lambda name: False)
+    monkeypatch.setattr(gui.gui_system, "_granite_available", lambda name: False)
     monkeypatch.setattr(
         gui.SettingsWindow,
         "_tays",
@@ -483,3 +484,102 @@ def test_unchanged_empty_shortcut_does_not_replace_save_feedback(
     monkeypatch.setattr(standalone, "_say", lambda *args: messages.append(args))
     standalone._apply_dictation_key()
     assert messages == []
+
+
+# ---- engine surface (issue #274 step 5): picker, greying, download -----------
+
+
+def test_engine_defaults_to_whisper_and_shows_its_model_picker(standalone):
+    assert standalone._engine_value() == "whisper"
+    assert not standalone.model_slider.isHidden()
+    assert standalone.granite_combo.isHidden()
+    assert standalone.engine_note.isHidden()
+    assert standalone.lang_combo.isEnabled()
+
+
+def test_engine_switch_swaps_the_picker_and_greys_whisper_knobs(standalone):
+    standalone._eng_btns["granite"].setChecked(True)
+    # the model row shows the granite picker, the reason row appears…
+    assert standalone.granite_combo.isHidden() is False
+    assert standalone.model_slider.isHidden()
+    assert standalone.engine_note.isHidden() is False
+    # …and whisper-only knobs grey out (granite handles language itself and
+    # has no hotword injection or decode-stability settings)
+    for key in (
+        "language",
+        "cpu_threads",
+        "no_repeat_ngram_size",
+        "condition_on_previous_text",
+    ):
+        assert not standalone._fields[key].isEnabled(), key
+    assert not standalone.hw_area.isEnabled()
+    assert not standalone._fields["hotwords_file"].isEnabled()
+    # engine-independent controls stay live
+    assert standalone._fields["strict_offline"].isEnabled()
+    assert standalone._fields["type_ms"].isEnabled()
+    # …and switching back restores everything
+    standalone._eng_btns["whisper"].setChecked(True)
+    assert not standalone.model_slider.isHidden()
+    assert standalone.granite_combo.isHidden()
+    assert standalone.engine_note.isHidden()
+    for key in (
+        "language",
+        "cpu_threads",
+        "no_repeat_ngram_size",
+        "condition_on_previous_text",
+    ):
+        assert standalone._fields[key].isEnabled(), key
+    assert standalone.hw_area.isEnabled()
+
+
+def test_reload_reflects_a_granite_config(standalone):
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('engine = "granite"\n', encoding="utf-8")
+    standalone.reload()
+    assert standalone._engine_value() == "granite"
+    assert standalone.granite_combo.isHidden() is False
+    assert not standalone.lang_combo.isEnabled()
+    assert standalone.granite_combo.currentText() == "470m"  # the config default
+
+
+def test_download_dispatches_the_engine_and_the_selected_model(standalone, monkeypatch):
+    from type_as_you_speak import gui_settings as gs
+
+    started = []
+
+    class FakeJob:
+        running = False
+
+        def __init__(self, parent=None):
+            self.finished = type("Sig", (), {"connect": lambda self, fn: None})()
+
+        def start(self, engine, model, *, force=False):
+            started.append((engine, model, force))
+
+        def shutdown(self):
+            pass
+
+    monkeypatch.setattr(gs, "ModelDownload", FakeJob)
+    standalone._eng_btns["granite"].setChecked(True)
+    standalone._download_clicked()
+    assert started == [("granite", "470m", False)]
+    standalone._eng_btns["whisper"].setChecked(True)
+    standalone._download_clicked()
+    assert started[-1] == ("whisper", standalone._selected_model(), False)
+
+
+def test_model_label_reflects_granite_availability(standalone, monkeypatch):
+    from type_as_you_speak import gui
+
+    monkeypatch.setattr(gui.gui_system, "_granite_available", lambda name: True)
+    standalone._eng_btns["granite"].setChecked(True)
+    label = standalone.model_label.text()
+    assert "granite-speech-470m" in label
+    assert "946 MB" in label  # the size is part of the journey
+    assert "cached locally" in label
+    monkeypatch.setattr(gui.gui_system, "_granite_available", lambda name: False)
+    standalone._refresh_model_label()
+    assert "not downloaded" in standalone.model_label.text()

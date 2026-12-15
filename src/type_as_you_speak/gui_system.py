@@ -43,6 +43,15 @@ def _model_available(name: str) -> bool:
     return model_cache.cached_model_path(name) is not None
 
 
+def _granite_available(name: str) -> bool:
+    """The granite twin of _model_available (issue #274 step 5): the weights
+    are in the Hugging Face cache. The engine module is imported lazily —
+    it is a core-install module (numpy only), but only load it when the
+    granite rows are actually shown."""
+    from . import granite_asr
+    return granite_asr.cached_granite(name) is not None
+
+
 def _nvidia_gpu() -> str | None:
     try:
         out = subprocess.run(

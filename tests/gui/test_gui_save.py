@@ -17,6 +17,7 @@ def settings(monkeypatch, tmp_path, destroy_window):
     monkeypatch.setattr(gui.gui_system, "_amd_gpu", lambda: None)
     monkeypatch.setattr(gui.gui_system, "_gpu_count", lambda: 0)
     monkeypatch.setattr(gui.gui_system, "_model_available", lambda name: False)
+    monkeypatch.setattr(gui.gui_system, "_granite_available", lambda name: False)
     monkeypatch.setattr(
         gui.SettingsWindow,
         "_tays",
@@ -187,3 +188,19 @@ def test_save_then_reload_roundtrips(settings, tmp_path):
     assert settings._fields["strict_offline"].isChecked() is False
     assert "round" in settings.hw_area.toPlainText()
     assert str(settings._fields["hotwords_file"].text()).strip() == str(target)
+
+
+def test_save_writes_the_selected_engine(settings):
+    """The engine radios are a first-class saved setting (issue #274 step
+    5): picking granite and saving writes engine + granite_model, and a
+    reload brings the whole granite state back."""
+    settings._eng_btns["granite"].setChecked(True)
+    settings.save()
+    cfg = _cfg()
+    assert cfg["engine"] == "granite"
+    assert cfg["granite_model"] == "470m"
+
+    settings._eng_btns["whisper"].setChecked(True)
+    settings.reload()
+    assert settings._engine_value() == "granite"  # the file wins over the widget
+    assert not settings.lang_combo.isEnabled()
