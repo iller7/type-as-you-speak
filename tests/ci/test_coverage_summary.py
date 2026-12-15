@@ -123,6 +123,13 @@ def test_render_multi_without_a_floor():
     assert "| **TOTAL** | **88%** | **80%** |" in md
 
 
+def _sample_project(tmp_path):
+    # Synthetic reports must have a stable threshold as the real floor rises.
+    project = tmp_path / "pyproject.toml"
+    project.write_text("[tool.coverage.report]\nfail_under = 90\n", encoding="utf-8")
+    return str(project)
+
+
 def test_main_multi_prints_the_consolidated_summary_outside_ci(
     monkeypatch, tmp_path, capsys
 ):
@@ -139,7 +146,7 @@ def test_main_multi_prints_the_consolidated_summary_outside_ci(
             "--canonical",
             "Python 3.14",
             "--pyproject",
-            str(ROOT / "pyproject.toml"),
+            _sample_project(tmp_path),
         ]
     )
     assert rc == 0
@@ -166,7 +173,7 @@ def test_main_multi_appends_and_tolerates_a_missing_report(monkeypatch, tmp_path
             "--canonical",
             "Python 3.14",
             "--pyproject",
-            str(ROOT / "pyproject.toml"),
+            _sample_project(tmp_path),
         ]
     )
     assert rc == 0
@@ -178,7 +185,7 @@ def test_main_multi_appends_and_tolerates_a_missing_report(monkeypatch, tmp_path
 
 def test_floor_is_read_from_pyproject():
     mod = summary()
-    assert mod.floor_from_pyproject(ROOT / "pyproject.toml") == 90
+    assert mod.floor_from_pyproject(ROOT / "pyproject.toml") >= 91
     assert mod.floor_from_pyproject(ROOT / "no-such.toml") is None
 
 
@@ -187,7 +194,7 @@ def test_main_prints_the_report_outside_ci(monkeypatch, tmp_path, capsys):
     report = tmp_path / "coverage.json"
     report.write_text(json.dumps(_coverage([("src/a.py", 90.0)], 90.0)))
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
-    assert mod.main([str(report), "--pyproject", str(ROOT / "pyproject.toml")]) == 0
+    assert mod.main([str(report), "--pyproject", _sample_project(tmp_path)]) == 0
     out = capsys.readouterr().out
     assert "## Coverage" in out and "TOTAL" in out
 
@@ -199,7 +206,7 @@ def test_main_appends_to_the_job_summary_in_ci(monkeypatch, tmp_path):
     target = tmp_path / "summary.md"
     target.write_text("# existing summary\n")
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(target))
-    mod.main([str(report), "--pyproject", str(ROOT / "pyproject.toml")])
+    mod.main([str(report), "--pyproject", _sample_project(tmp_path)])
     text = target.read_text()
     assert text.startswith("# existing summary")  # appended, not replaced
     assert "## Coverage" in text and "TOTAL" in text

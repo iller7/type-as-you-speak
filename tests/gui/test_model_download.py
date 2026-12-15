@@ -543,3 +543,45 @@ def test_no_uv_fallback_for_system_python(monkeypatch):
     command, _ = gui_download.install_tools_command("cpu")
     assert command[:3] == [gui_download.sys.executable, "-m", "pip"]
     assert "--break-system-packages" not in command
+
+
+def test_cancel_after_changing_model_restores_download_controls(settings, monkeypatch):
+    from type_as_you_speak import gui_download
+
+    monkeypatch.setattr(gui_download, "_DOWNLOAD_CODE", "import time; time.sleep(30)")
+    settings.dl_btn.click()
+    job = settings._download
+    assert job.process.waitForStarted(5000)
+    settings.model_slider.setValue(0)
+    assert "Downloading" in settings.model_label.text()
+    assert settings.dl_btn.text() == "Cancel download"
+    settings.dl_btn.click()
+    if job.running:
+        assert job.process.waitForFinished(5000)
+    assert settings._download is None
+    assert "cancelled" in settings.model_label.text()
+    assert settings.dl_btn.isEnabled()
+    assert settings.dl_btn.text() == "Download"
+    assert settings.model_status.isHidden()
+
+
+def test_download_log_preserves_hard_linked_files(settings, tmp_path):
+    from type_as_you_speak import cli
+
+    target = tmp_path / "original"
+    target.write_bytes(b"unchanged")
+    (cli._state_dir() / "model-download.log").hardlink_to(target)
+    settings._log_download("ready", 0)
+    assert target.read_bytes() == b"unchanged"
+
+
+def test_oversize_download_log_restarts_with_only_the_new_event(settings, monkeypatch):
+    from type_as_you_speak import cli
+
+    log = cli._state_dir() / "model-download.log"
+    monkeypatch.setattr(cli.system, "MAX_LOG_BYTES", 4)
+    log.write_bytes(b"stale\n")
+    settings._log_download("ready", 0)
+    text = log.read_text(encoding="utf-8")
+    assert len(text.splitlines()) == 1
+    assert text.endswith("outcome=ready exit=0\n")

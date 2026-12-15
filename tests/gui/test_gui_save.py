@@ -219,3 +219,149 @@ def test_granite_repository_survives_unrelated_save(settings):
     settings.save()
     assert _cfg()["engine"] == "whisper"
     assert _cfg()["granite_model"] == "example/ctc"
+
+
+def test_browse_cancel_preserves_the_corrections_target(
+    settings, monkeypatch, tmp_path
+):
+    from type_as_you_speak import gui_settings as gs
+
+    target = tmp_path / "chosen.txt"
+    choices = iter([(str(target), "Text files (*.txt)"), ("", "")])
+    monkeypatch.setattr(gs.QFileDialog, "getOpenFileName", lambda *args: next(choices))
+    for _ in range(2):
+        settings._browse_file("hotwords_file", "Choose file")
+        assert settings._fields["hotwords_file"].text() == str(target)
+
+
+def test_open_editor_expands_home_and_reports_missing_files(
+    settings, monkeypatch, tmp_path
+):
+    from type_as_you_speak import gui_settings as gs
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    opened = []
+    monkeypatch.setattr(
+        gs.QDesktopServices,
+        "openUrl",
+        lambda url: opened.append(url.toLocalFile()) or True,
+    )
+    settings._open_config_file()
+    assert not opened
+    assert "No such file" in settings._dialogs[-1][-1]
+
+    target = tmp_path / "list with spaces.txt"
+    target.touch()
+    settings._open_file("~/list with spaces.txt")
+    assert opened == [str(target)]
+    assert len(settings._dialogs) == 1
+
+
+def test_save_preserves_unreadable_corrections(settings, monkeypatch, tmp_path):
+    from pathlib import Path
+    from type_as_you_speak import config
+
+    target = tmp_path / "existing.txt"
+    target.write_bytes(b"# header\nalpha\n")
+    settings._fields["hallucination_tails_file"].setText(str(target))
+    settings.tails_area.setPlainText("beta")
+    read = Path.read_text
+
+    def deny(path, *args, **kwargs):
+        if path == target:
+            raise PermissionError("Access denied")
+        return read(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", deny)
+    settings.save()
+    assert target.read_bytes() == b"# header\nalpha\n"
+    assert not config.user_config_path().exists()
+    assert not (config.user_config_path().parent / "hotwords.txt").exists()
+    assert settings._dialogs[-1][1] == "Save failed"
+
+
+def test_custom_whisper_model_survives_language_change_and_save(settings):
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('model_name = "example/custom"\n', encoding="utf-8")
+    settings.reload()
+    settings.lang_combo.setEditText("fr")
+    assert "example/custom" in settings.model_label.text()
+    settings.save()
+    assert _cfg()["model_name"] == "example/custom"
+    assert _cfg()["language"] == "fr"
+
+    settings.model_slider.setValue(0)
+    assert settings._selected_download() == ("whisper", "tiny")
+
+
+def test_reload_merges_default_and_inline_entries_and_tolerates_missing_file(
+    settings, tmp_path
+):
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        'hotwords = "alpha; beta"\n'
+        'hallucination_tails = ["gamma"]\n'
+        f'hallucination_tails_file = "{tmp_path / "absent.txt"}"\n',
+        encoding="utf-8",
+    )
+    (path.parent / "hotwords.txt").write_text(
+        "# header\nALPHA\n\nDelta # comment\n", encoding="utf-8"
+    )
+    settings.reload()
+    assert settings.hw_area.toPlainText() == "alpha\nbeta\nDelta"
+    assert settings.tails_area.toPlainText() == "gamma"
+    settings.save()
+    assert not settings._dialogs
+    assert (tmp_path / "absent.txt").read_text(encoding="utf-8") == "gamma\n"
+
+
+def test_failed_load_requires_revert_before_overwriting_recovered_file(settings):
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    original = b"hallucination_tails = []\n"
+    path.write_bytes(original)
+    target = path.parent / "hallucination-tails.txt"
+    target.write_bytes(b"\xff")
+    settings.reload()
+    target.write_bytes(b"alpha\n")
+    settings.save()
+    assert settings._dialogs[-1][1] == "Save failed"
+    assert target.read_bytes() == b"alpha\n"
+    assert not (path.parent / "hotwords.txt").exists()
+    assert path.read_bytes() == original
+
+    settings.revert_btn.click()
+    assert settings.tails_area.toPlainText() == "alpha"
+    settings.save()
+    assert path.read_bytes() != original
+    assert target.read_bytes() == b"alpha\n"
+
+
+def test_invalid_home_in_file_field_shows_a_dialog(settings, monkeypatch):
+    from pathlib import Path
+    from type_as_you_speak import config
+
+    def missing_home(path):
+        raise RuntimeError("No home directory")
+
+    monkeypatch.setattr(Path, "expanduser", missing_home)
+    settings._fields["hotwords_file"].setText("~/list.txt")
+    settings._open_file("~/list.txt")
+    assert settings._dialogs[-1][1] == "Open"
+    settings.save()
+    assert settings._dialogs[-1][1] == "Save failed"
+    assert not config.user_config_path().exists()
+
+
+def test_directory_as_a_corrections_target_is_rejected(settings, tmp_path):
+    settings._fields["hotwords_file"].setText(str(tmp_path))
+    settings.save()
+    assert settings._dialogs[-1][1] == "Save failed"

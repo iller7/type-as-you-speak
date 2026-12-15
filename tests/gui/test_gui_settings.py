@@ -323,8 +323,12 @@ def test_dictation_key_guidance_dialog_for_kde(standalone, monkeypatch):
     from PySide6.QtGui import QKeySequence
     from PySide6.QtWidgets import QMessageBox
 
-    from type_as_you_speak import gui_settings
+    from unittest.mock import Mock
+    from type_as_you_speak import gui_settings, keybind
 
+    clipboard = Mock()
+    monkeypatch.setattr(gui_settings.QApplication, "clipboard", lambda: clipboard)
+    monkeypatch.setattr(keybind, "_toggle_command", lambda: "tays toggle")
     monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
     monkeypatch.setattr(gui_settings.SettingsWindow, "_launch_tray", lambda self: None)
 
@@ -335,7 +339,8 @@ def test_dictation_key_guidance_dialog_for_kde(standalone, monkeypatch):
             super().__init__(*args, **kwargs)
             RecordingBox.shown.append(self)
 
-        def exec(self):  # never block: the test reads the box afterwards
+        def exec(self):
+            next(btn for btn in self.buttons() if btn.text() == "Copy command").click()
             return QMessageBox.StandardButton.Ok
 
     monkeypatch.setattr(gui_settings, "QMessageBox", RecordingBox)
@@ -347,6 +352,7 @@ def test_dictation_key_guidance_dialog_for_kde(standalone, monkeypatch):
     assert "Ctrl+M" in text  # the recorded combo, personalised
     assert "toggle" in text  # the resolved command
     assert "**" not in text  # terminal emphasis stripped for the dialog
+    clipboard.setText.assert_called_once_with("tays toggle")
 
 
 def test_dictation_key_clear_button_removes_the_record(standalone, monkeypatch):
@@ -636,6 +642,7 @@ def test_install_click_runs_the_child_and_a_failure_shows_the_manual_command(
     monkeypatch.setattr(gs, "ToolInstall", FakeTool)
     standalone._eng_btns["granite"].setChecked(True)
     standalone._install_clicked()
+    standalone._install_clicked()  # Ignore re-entry while the child is running.
     assert started == [("auto", False)]
     # running: the button greys out "Installing…", the bar is busy
     assert not standalone.install_btn.isEnabled()
@@ -894,3 +901,86 @@ def test_model_label_reflects_granite_availability(standalone, monkeypatch):
     monkeypatch.setattr(gui.gui_system, "_granite_available", lambda name: False)
     standalone._refresh_model_label()
     assert "not downloaded" in standalone.model_label.text()
+
+
+def test_toggle_failure_warns_and_refreshes_session_state(standalone, monkeypatch):
+    import subprocess
+    from PySide6.QtWidgets import QMessageBox
+
+    def command(*args):
+        if args == ("toggle",):
+            raise OSError("unavailable")
+        return subprocess.CompletedProcess([], 0, '{"running": true}')
+
+    warnings = []
+    monkeypatch.setattr(standalone, "_tays", command)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[-1]))
+    standalone.session_btn.click()
+    assert "toggle failed" in warnings[0]
+    assert standalone.session_btn.text() == "Stop"
+
+
+def test_help_keeps_last_tip_when_focus_has_no_description(embedded):
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication, QLineEdit
+    from type_as_you_speak import gui_settings as gs
+
+    panel = gs.HelpPanel(embedded)
+    embedded.help_tip.connect(panel.show_tip)
+    field = QLineEdit(embedded)
+    embedded._register(field, "Synthetic tip")
+    QApplication.sendEvent(field, QEvent(QEvent.Type.FocusIn))
+    assert panel._heading.text() == "Help"
+    panel.show_tip("Unused", "")
+    assert panel._body.toPlainText() == "Synthetic tip"
+    assert panel._heading.text() == "Help"
+
+
+@pytest.mark.parametrize(
+    "nvidia, amd, count, enabled",
+    [
+        (True, True, 1, "cuda"),
+        (False, True, 1, "rocm"),
+        (True, False, 0, None),
+    ],
+)
+def test_gpu_options_require_a_usable_backend(
+    gui_env, monkeypatch, destroy_window, nvidia, amd, count, enabled
+):
+    from type_as_you_speak import gui_settings as gs
+
+    monkeypatch.setattr(
+        gs.gui_system, "_nvidia_gpu", lambda: "Card A" if nvidia else None
+    )
+    monkeypatch.setattr(gs.gui_system, "_amd_gpu", lambda: "Card B" if amd else None)
+    monkeypatch.setattr(gs.gui_system, "_gpu_count", lambda: count)
+    win = gs.SettingsWindow(embedded=True)
+    try:
+        for key, detected, name in (
+            ("cuda", nvidia, "Card A"),
+            ("rocm", amd, "Card B"),
+        ):
+            button = win._dev_btns[key]
+            assert button.isEnabled() == (key == enabled)
+            assert (name in win._tips[button]) == detected
+            assert name not in button.text()
+            win._set_device(key)
+            assert win._device_value() == (key if key == enabled else "auto")
+    finally:
+        destroy_window(win)
+
+
+@pytest.mark.parametrize("cached", [False, True])
+def test_language_switch_tracks_the_multilingual_model(standalone, monkeypatch, cached):
+    from type_as_you_speak import gui_system
+
+    monkeypatch.setattr(
+        gui_system, "_model_available", lambda name: cached and name == "tiny"
+    )
+    standalone.model_slider.setValue(0)
+    assert standalone._selected_model() == "tiny.en"
+    standalone.lang_combo.setEditText("fr")
+    assert standalone._selected_download() == ("whisper", "tiny")
+    assert "tiny.en is English-only" in standalone.statusBar().currentMessage()
+    assert ("cached locally" in standalone.model_label.text()) == cached
+    assert ("verify" in standalone.dl_btn.text()) == cached

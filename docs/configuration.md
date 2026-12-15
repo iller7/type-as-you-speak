@@ -20,6 +20,12 @@ cp config/default.toml ~/.config/type-as-you-speak/config.toml
 
 Use the settings window for model, device, language and privacy options. Set `strict_offline = true` to require local dictation and download models separately. For terminology and proper nouns, use `hotwords` or a hotwords file (whisper engine only — the other engines have no prompt API to inject them into).
 
+Changing the Whisper language selects the matching multilingual model for a standard slider position. A custom model stays selected until you move the slider.
+
+In **Corrections**, use UTF-8 text files with one entry per line. Settings combines inline entries with file entries, ignores comments starting with `#` and keeps the first spelling of each entry. Cancelling **Browse** leaves the current path in place. **Open in editor** accepts paths starting with `~/`.
+
+If Settings cannot load a corrections file, it blocks **Save** to protect the original entries. Check the path, permissions and encoding, then click **Revert** to reload all settings. Revert discards unsaved edits. Dictation can still use the inline entries when a file is unreadable.
+
 ![Settings window showing model, language, device and strict offline controls](assets/settings-window.png)
 
 Actual settings window with the default configuration, rendered on a Linux offscreen test display. Desktop integration and GPU operation were not exercised.

@@ -11,6 +11,8 @@ Precedence (highest wins):
 The engine reads a flat dict of keys from load_config(); see the keys below.
 """
 import os
+import re
+import stat
 from pathlib import Path
 
 try:
@@ -127,6 +129,31 @@ _ENV_MAP = {
     "DICTATE_DUCK_RAMP_MS": ("duck_ramp_ms", int),
     "DICTATE_DEBUG_HEAD": ("debug_head", _env_bool),
 }
+
+
+def read_corrections(target: Path, *, missing_ok: bool = False) -> str:
+    """Read a regular UTF-8 file. Settings can create a missing list on Save."""
+    try:
+        mode = target.stat().st_mode
+    except FileNotFoundError:
+        if missing_ok:
+            return ""
+        raise
+    if not stat.S_ISREG(mode):
+        raise OSError("Expected a regular corrections file")
+    return target.read_text(encoding="utf-8")
+
+
+def correction_entries(inline: str | list[str], text: str) -> list[str]:
+    """Merge inline entries and file lines, preserving the first spelling and order."""
+    values = re.split(r"[,;]", inline) if isinstance(inline, str) else inline
+    entries = [str(value).strip() for value in values]
+    entries.extend(line.partition("#")[0].strip() for line in text.splitlines())
+    unique = {}
+    for entry in entries:
+        if entry:
+            unique.setdefault(entry.casefold(), entry)
+    return list(unique.values())
 
 
 def user_config_path() -> Path:
