@@ -38,7 +38,7 @@ DEFAULTS = {
     "vad_threshold": 0.5,           # mean Silero probability that counts as speech
     "preroll_s": 2.0,              # pre-speech audio retained so a soft sentence onset isn't clipped
     "transcribe_every_s": 0.9,      # re-transcribe the pending audio this often while talking
-    "commit_lag_s": 1.2,            # hold this much recent audio uncommitted (words finalise with context); per-engine floors clamp it — see runtime.COMMIT_LAG_FLOORS_S
+    "commit_lag_s": 1.2,            # hold this much recent audio uncommitted (words finalise with context); per-engine floors clamp it — see COMMIT_LAG_FLOORS_S below
     "silence_commit_s": 1.0,        # after this much silence, commit the remaining tail
     "silence_timeout_s": 20.0,      # auto-end the session after this much silence (0 = off)
     "min_pending_s": 0.7,           # don't transcribe less than this of pending audio
@@ -103,6 +103,16 @@ DEFAULTS = {
     # inline list still applies).
     "hallucination_tails_file": "",
 }
+
+# Per-engine commit-lag floors (#288 install-tools walk, 2026-12-15): a lag
+# under ~2.5 s commits words before Whisper's first-sentence context forms
+# and before TDT's clipped-window re-decodes settle — the walk saw flipped
+# readings, duplicates and dropped words at 0.5 s. Granite's blob gate only
+# commits a reading that survives a re-decode, so it tolerates a shorter
+# lag. Sessions clamp a short configured value to the floor; the settings
+# spin offers none below it (saving Settings then stores the floored
+# value).
+COMMIT_LAG_FLOORS_S = {"whisper": 2.5, "granite": 0.5, "parakeet": 2.5}
 
 def _env_bool(raw: str) -> bool:
     return raw.strip().lower() in ("1", "true", "yes", "on")

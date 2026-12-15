@@ -44,7 +44,10 @@ import tomlkit
 from . import __version__
 from . import cli
 from . import privacy, settings_store
-from .config import correction_entries, load_config, read_corrections, user_config_path
+from .config import (
+    COMMIT_LAG_FLOORS_S, correction_entries, load_config, read_corrections,
+    user_config_path,
+)
 from . import gui_data, gui_system
 from .gui_download import ModelDownload, ToolInstall, OUTCOMES
 
@@ -1529,6 +1532,16 @@ class SettingsWindow(QMainWindow):
         self.parakeet_size_label.setVisible(engine == "parakeet")
         for w in self._whisper_only:
             w.setEnabled(whisper)
+        # The commit-lag spin obeys the engine's floor: a session clamps a
+        # short lag anyway, so the control must not offer what the engine
+        # will not run (#288 walk — the spin showed 0.5 under whisper while
+        # the session ran 2.5). Granite tolerates the shorter lag.
+        lag = self._fields.get("commit_lag_s")
+        if lag is not None:
+            floor = COMMIT_LAG_FLOORS_S.get(engine, 2.5)
+            lag.setMinimum(floor)
+            if lag.value() < floor:
+                lag.setValue(floor)
         self._refresh_model_label()
         self._update_download_btn()
         self._update_install_btn()

@@ -1096,6 +1096,28 @@ def test_missing_uv_explains_the_prerequisite(standalone, monkeypatch):
     assert standalone.install_btn.isEnabled()
 
 
+def test_the_commit_lag_spin_obey_the_engine_floor(standalone):
+    """#288 walk: the spin showed 0.5 under whisper while the session ran
+    2.5 — the control must not offer what the engine will not run. Granite
+    tolerates the shorter lag, so the floor follows the radio."""
+    lag = standalone._fields["commit_lag_s"]
+    # The window opens on whisper: the default value sits below the floor,
+    # so it is lifted to it — and nothing below the floor is settable.
+    assert lag.minimum() == 2.5
+    assert lag.value() >= 2.5
+    lag.setValue(1.0)
+    assert lag.value() == 2.5
+    standalone._set_engine("granite")
+    standalone._apply_engine_state()
+    assert lag.minimum() == 0.5
+    lag.setValue(1.0)
+    assert lag.value() == 1.0
+    standalone._set_engine("parakeet")
+    standalone._apply_engine_state()
+    assert lag.minimum() == 2.5
+    assert lag.value() == 2.5
+
+
 def test_download_phase_passes_heartbeats():
     from type_as_you_speak.gui_download import download_phase
 
