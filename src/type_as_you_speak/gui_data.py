@@ -224,15 +224,15 @@ TIPS = {
                        "errors than the compact whisper model on our "
                        "measured fixtures. Built-in language detection, "
                        "native punctuation and capitalisation, seven "
-                       "languages. Runs on the torch/transformers chain - "
-                       "the [granite] extra the Install tools button "
-                       "installs for you."),
-    "install_tools": ("Granite Speech runs on torch + transformers - the "
-                      "[granite] extra. The core install leaves it out so "
-                      "whisper users never carry the multi-GB chain; this "
-                      "button installs it once (a one-time, larger "
-                      "download), after which the model downloads like any "
-                      "other. Whisper needs none of it."),
+                       "languages. Runs on the torch/transformers/"
+                       "torchaudio chain - the [granite] extra the Install "
+                       "tools button installs for you."),
+    "install_tools": ("Granite Speech runs on torch + transformers + "
+                      "torchaudio - the [granite] extra. The core install "
+                      "leaves it out so whisper users never carry the "
+                      "multi-GB chain; this button installs it once (a "
+                      "one-time, larger download), after which the model "
+                      "downloads like any other. Whisper needs none of it."),
     "granite_model": ("The model to download and run. The engine runs the "
                       "470m CTC release; IBM's other granite-speech models "
                       "use architectures this engine does not load."),

@@ -66,12 +66,14 @@ def _packages():
     the [granite] extra is missing — never a bare ImportError."""
     try:
         import torch
+        import torchaudio  # noqa: F401 — the granite feature extractor
+        # requires it; checking it HERE keeps the hint the one error path
         from transformers import AutoModelForCTC, AutoProcessor
     except ImportError as error:
         raise RuntimeError(
             "engine=granite needs the optional [granite] extra: "
             "`pip install type-as-you-speak[granite]` (installs torch + "
-            "transformers). Whisper is unaffected — "
+            "transformers + torchaudio). Whisper is unaffected — "
             'set engine = "whisper" to keep the default.') from error
     return torch, AutoModelForCTC, AutoProcessor
 
@@ -80,10 +82,12 @@ def missing_deps() -> list[str]:
     """The [granite] extra's packages that are NOT importable from this
     interpreter — find_spec only, no import and no side effects, so the
     settings window can call it on every engine switch without ever
-    loading torch (issue #274 step 5: the Install-tools button)."""
+    loading torch (issue #274 step 5: the Install-tools button).
+    torchaudio counts: transformers' granite feature extractor requires
+    it, so "installed ✓" must mean the engine can actually run."""
     import importlib.util
     missing = []
-    for name in ("torch", "transformers"):
+    for name in ("torch", "transformers", "torchaudio"):
         try:
             found = importlib.util.find_spec(name) is not None
         except (ImportError, ValueError):

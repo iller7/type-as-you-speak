@@ -28,6 +28,14 @@ def _clear_env(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
 
 
+@pytest.fixture(autouse=True)
+def fake_torchaudio(monkeypatch):
+    """The engine's package contract imports torchaudio (transformers'
+    granite feature extractor requires it); the heavy packages are faked
+    per-test via sys.modules, so this one gets a standing stub."""
+    monkeypatch.setitem(sys.modules, "torchaudio", types.ModuleType("torchaudio"))
+
+
 # ---- fakes --------------------------------------------------------------------
 
 
@@ -224,13 +232,13 @@ def test_missing_deps_reports_without_importing(monkeypatch):
 
     monkeypatch.setattr(importlib.util, "find_spec", fake_find_spec)
     assert granite_asr.missing_deps() == ["torch"]
-    assert seen == ["torch", "transformers"]
+    assert seen == ["torch", "transformers", "torchaudio"]
 
     def raising_find_spec(name, package=None):
         raise ValueError("no finder")
 
     monkeypatch.setattr(importlib.util, "find_spec", raising_find_spec)
-    assert granite_asr.missing_deps() == ["torch", "transformers"]
+    assert granite_asr.missing_deps() == ["torch", "transformers", "torchaudio"]
 
 
 # ---- device ladder + strict-offline cache check ---------------------------------
