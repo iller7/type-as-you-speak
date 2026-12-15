@@ -82,7 +82,7 @@ Use `make check` for the complete local code/workflow checks. On Windows without
 
 Tests exercise the real configuration and session code. Decoder, audio-source, clock, notification and OS-command boundaries are controlled where real execution would download models, require hardware or type into the desktop. Synthetic sample arrays test control flow, not speech accuracy. Fast tests must not use a microphone, launch input tools, download models or consume private audio. New inference fixtures need reviewed provenance, pinned model settings and documented accuracy/latency tolerances.
 
-Run `uv run --locked pytest tests/gui tests/privacy --cov=type_as_you_speak --cov-report=term-missing --cov-fail-under=0` for a focused coverage report. The offscreen Settings tests use temporary files, simulated GPU detection and substitutes for native dialogs, the clipboard and external editors. They exercise recovery after read errors, model selection, cancellation and download log handling. Only the full suite enforces the project coverage floor.
+Run `uv run --locked pytest tests/gui tests/privacy --cov=type_as_you_speak --cov-report=term-missing --cov-fail-under=0` for a focused coverage report. The offscreen Settings tests use temporary files, simulated GPU detection and substitutes for native dialogs, the clipboard and external editors. They exercise recovery after read errors, model selection, cancellation and download log handling. Save tests inject failures at each file, check byte-for-byte restoration and verify what the dialog reports when recovery or cleanup also fails. Only the full suite enforces the project coverage floor.
 
 ## Current gaps
 

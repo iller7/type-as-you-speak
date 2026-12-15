@@ -1,0 +1,141 @@
+# SPDX-FileCopyrightText: 2026 Faizal Sahebdin
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Save settings and corrections together, with recovery for ordinary I/O failures."""
+
+import os
+import stat
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+from typing import BinaryIO
+
+
+class SaveError(Exception):
+    """The save failed. Only files that could not be restored need manual attention."""
+
+    def __init__(self, reason: str, recovery: list[str], warnings: list[str]):
+        super().__init__(reason)
+        self.recovery = recovery
+        self.warnings = warnings
+
+
+@dataclass
+class _Target:
+    name: str
+    path: Path
+    stream: BinaryIO
+    content: bytes
+    original: bytes | None
+    backup: Path | None = None
+    attempted: bool = False
+
+    def snapshot(self, directory: Path) -> None:
+        if self.original is None or self.original == self.content:
+            return
+        with tempfile.NamedTemporaryFile(
+            dir=directory, prefix=f".{self.name}-", suffix=".bak", delete=False
+        ) as backup:
+            self.backup = Path(backup.name)
+            backup.write(self.original)
+            backup.flush()
+            os.fsync(backup.fileno())
+
+    def write(self, content: bytes) -> None:
+        # Keep existing inodes, permissions and all links. Do not truncate before writing.
+        self.stream.seek(0)
+        if self.stream.write(content) != len(content):
+            raise OSError("Incomplete settings write")
+        self.stream.truncate()
+        os.fsync(self.stream.fileno())
+
+    def restore(self) -> None:
+        if self.original is None:
+            if not os.path.samestat(self.path.stat(), os.fstat(self.stream.fileno())):
+                raise OSError("New destination changed during save")
+            self.stream.close()
+            self.path.unlink()
+        elif self.attempted:
+            self.write(self.original)
+
+    def finish(self, warnings: list[str]) -> None:
+        try:
+            self.stream.close()
+        except OSError:
+            warning = f"Verify {self.path} after a close error."
+            if self.backup:
+                warning += f" Original saved in {self.backup}"
+            warnings.append(warning)
+            return
+        if self.backup:
+            try:
+                self.backup.unlink(missing_ok=True)
+            except OSError:
+                warnings.append(f"Remove temporary copy {self.backup}")
+
+
+def _prepare(name: str, path: Path, content: str) -> _Target:
+    data = content.encode("utf-8")
+    flags = os.O_RDWR | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        resolved = path.resolve(strict=True)
+    except FileNotFoundError:
+        # A path that could not be read must never open an existing file for writing.
+        path.parent.mkdir(parents=True, exist_ok=True)
+        resolved = path.resolve()
+        fd = os.open(resolved, flags | os.O_CREAT | os.O_EXCL, 0o600)
+        new = True
+    else:
+        fd = os.open(resolved, flags)
+        new = False
+    stream = os.fdopen(fd, "r+b", buffering=0)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError("Expected a regular file")
+        return _Target(name, resolved, stream, data, None if new else stream.read())
+    except Exception:
+        stream.close()
+        raise
+
+
+def save_settings(files: list[tuple[str, Path, str]], directory: Path) -> list[str]:
+    """Prepare all destinations before editing. Surface cleanup warnings even if the save fails."""
+    targets: list[_Target] = []
+    warnings: list[str] = []
+    try:
+        seen = set()
+        for name, path, content in files:
+            target = _prepare(name, path, content)
+            targets.append(target)
+            info = os.fstat(target.stream.fileno())
+            identity = (info.st_dev, info.st_ino)
+            if identity in seen:
+                raise ValueError(
+                    "Choose separate files for hotwords, tails and settings."
+                )
+            seen.add(identity)
+
+        for target in targets:
+            target.snapshot(directory)
+
+        for target in targets:
+            if target.content != target.original:
+                target.attempted = True
+                target.write(target.content)
+    except (OSError, ValueError, RuntimeError) as exc:
+        recovery = []
+        for target in reversed(targets):
+            try:
+                target.restore()
+            except OSError:
+                if target.backup:
+                    recovery.append(
+                        f"{target.name} — original saved in {target.backup}"
+                    )
+                    target.backup = None
+                else:
+                    recovery.append(f"{target.name} — check new file {target.path}")
+        raise SaveError(str(exc), recovery, warnings) from exc
+    finally:
+        for target in targets:
+            target.finish(warnings)
+    return warnings

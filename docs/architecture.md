@@ -60,10 +60,13 @@ Application code lives under [`src/type_as_you_speak/`](https://github.com/iller
 | Capture | `audio.py` | Continuous draining and bounded pre-roll preserve speech onset; EOF preserves the final short chunk |
 | Recognition and commit decisions | `session.py`, `models.py`, `text.py`, `runtime.py` | VAD/model loading, pending audio, word stability and append-only commits; actual resolved device/state is observable |
 | Desktop output | `typing.py` and Linux helpers in `system.py` | Send dictated text over stdin, retain clipboard fallback and restore the previous audio state on exit/failure |
-| Configuration | `config.py`, `config/default.toml` | Environment overrides user TOML, then defaults; runtime settings load for the session |
+| Configuration | `config.py`, `config/default.toml` | Environment overrides user TOML, then defaults. Runtime settings load for the session. |
+| Settings persistence | `settings_store.py` | Save checks for duplicate destinations and snapshots changed originals before writing corrections, then TOML. In-place writes preserve existing permissions and links. New files and recovery copies are owner-only. |
 | Model setup/cache | `setup.py`, `model_cache.py`, `granite_asr.py`, `gui_download.py` | Shared download errors, local file checks and CPU load validation. Qt workers report prefetch and tool failures separately. The CLI maps these to exit codes 0 and 4 respectively. |
 | Settings UI | `gui.py`, `gui_settings.py`, `gui_data.py`, `gui_system.py` | Keep blocking work off the Qt event loop; use the CLI/state contracts and testable pure settings helpers |
 | Privacy | `privacy.py`, `offline.py`, `engine.py` | Telemetry opt-outs before inference imports; Linux process network guard before model/helper execution |
+
+Settings can roll back ordinary write failures across directories. Concurrent edits, a crash or a power loss can still leave partial changes. On the next start after an interruption, check for private recovery copies in the [configuration directory](configuration.md#edit-settings).
 
 The engine's normal commit path requires a word to survive re-decoding as well as meet the configured lag. Forced final/max-pending flushes have separate progress rules. Inspect `session.py` and its tests before changing streaming timing; the pipeline summary alone does not describe every commit gate. [#120](https://github.com/iller7/type-as-you-speak/issues/120) records the churn regression and [#124](https://github.com/iller7/type-as-you-speak/issues/124) the onset-preservation fixes.
 
