@@ -26,7 +26,9 @@ from pathlib import Path
 import numpy as np
 
 from . import engines, runtime
-from .model_cache import DOWNLOAD_ERRORS, ModelValidationError, cache_root
+from .model_cache import (
+    DOWNLOAD_ERRORS, ModelValidationError, cache_root, failure_cause_line,
+)
 
 
 # Sizes the AutoModelForCTC adapter runs (2026-12-15, checked against the
@@ -301,6 +303,7 @@ def download_granite(name, *, force: bool = False) -> int:
                 401, 403, 404):
             code = 3
         print(DOWNLOAD_ERRORS[code], file=sys.stderr)
+        print(failure_cause_line(error), file=sys.stderr)
         return code
     print("Model downloaded and validated for offline use.")
     return 0

@@ -425,6 +425,27 @@ def test_download_files_missing_is_validation(monkeypatch, tmp_path, capsys):
     assert "validation" in capsys.readouterr().err.lower()
 
 
+def test_download_validation_failure_names_its_cause(monkeypatch, tmp_path, capsys):
+    """The walk's failure shape (2026-12-15): the load dies on a missing
+    backend library — the cause line names the library, never the message
+    (the privacy contract: failure output never echoes payloads)."""
+    fake_hub(monkeypatch, tmp_path)
+    _granite_files(tmp_path)
+    fake_transformers(
+        monkeypatch,
+        {},
+        load_error=ImportError(
+            "PRIVATE_PATH GraniteSpeech5FeatureExtractor requires the "
+            "torchaudio library but it was not found in your environment"
+        ),
+    )
+    fake_torch(monkeypatch, cuda_available=False)
+    assert granite_asr.download_granite("470m") == 4
+    err = capsys.readouterr().err
+    assert "Missing dependency: torchaudio" in err
+    assert "PRIVATE" not in err
+
+
 def test_download_without_extra_is_file_check_only(monkeypatch, tmp_path, capsys):
     fake_hub(monkeypatch, tmp_path)
     _granite_files(tmp_path)

@@ -147,7 +147,11 @@ def test_explicit_repair_is_forwarded_to_hub(monkeypatch, complete_model):
 
 @pytest.mark.parametrize(
     "failure,expected",
-    [(OSError(errno.ENOSPC, "PRIVATE_PATH"), 2), (RuntimeError("PRIVATE_TOKEN"), 1)],
+    [
+        (OSError(errno.ENOSPC, "PRIVATE_PATH"), 2),
+        (RuntimeError("PRIVATE_TOKEN"), 1),
+        (ImportError("PRIVATE_TOKEN requires the torchaudio library"), 1),
+    ],
 )
 def test_download_failures_do_not_claim_success_or_echo_payloads(
     monkeypatch, capsys, failure, expected
@@ -183,6 +187,52 @@ def test_invalid_weights_do_not_claim_ready(monkeypatch, complete_model, capsys)
     monkeypatch.setattr(faster_whisper, "WhisperModel", invalid)
     assert module.download_command("tiny.en") == 4
     assert "PRIVATE" not in capsys.readouterr().err
+
+
+def test_failure_cause_line_never_echoes_messages():
+    """Cause visibility under the privacy contract: the class name is
+    always safe; a backend ImportError's static phrasing contributes
+    exactly the library word and nothing else of the message."""
+    module = cache_module()
+
+    assert (
+        module.failure_cause_line(RuntimeError("PRIVATE_TOKEN"))
+        == "Cause: RuntimeError"
+    )
+    assert (
+        module.failure_cause_line(ImportError("PRIVATE_MODULE")) == "Cause: ImportError"
+    )
+    assert (
+        module.failure_cause_line(
+            ImportError("PRIVATE_PATH requires the torchaudio library")
+        )
+        == "Missing dependency: torchaudio (ImportError)"
+    )
+    wrapped = module.ModelValidationError("files are fine")
+    wrapped.__cause__ = ImportError("PRIVATE requires the torchaudio library")
+    assert (
+        module.failure_cause_line(wrapped)
+        == "Missing dependency: torchaudio (ImportError)"
+    )
+
+
+def test_download_failure_echoes_only_the_missing_library(monkeypatch, capsys):
+    module = cache_module()
+    import huggingface_hub
+
+    monkeypatch.setattr(module.privacy, "disable_inference_telemetry", lambda: None)
+
+    def fail(*args, **kwargs):
+        raise ImportError(
+            "PRIVATE_TOKEN GraniteSpeech5FeatureExtractor requires the "
+            "torchaudio library but it was not found"
+        )
+
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", fail)
+    assert module.download_command("tiny.en") == 1
+    err = capsys.readouterr().err
+    assert "Missing dependency: torchaudio" in err
+    assert "PRIVATE" not in err
 
 
 def test_interruption_keeps_partial_snapshot_unavailable(monkeypatch, complete_model):
