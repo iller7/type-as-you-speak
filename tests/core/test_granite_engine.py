@@ -361,6 +361,17 @@ def test_build_strict_offline_not_cached(monkeypatch):
         granite_asr.build_granite_model()
 
 
+def test_wrapped_cache_miss_is_not_misreported_as_gpu_failure(monkeypatch):
+    fake_torch(monkeypatch, cuda_available=True)
+    error = OSError("PRIVATE")
+    error.__cause__ = LocalEntryNotFoundError("PRIVATE")
+    fake_transformers(monkeypatch, {}, load_error=error)
+    _cfg(monkeypatch, device="cuda")
+    with pytest.raises(granite_asr.GraniteNotCachedError, match="tays download") as exc:
+        granite_asr.build_granite_model()
+    assert "PRIVATE" not in str(exc.value)
+
+
 def test_build_non_offline_error_not_wrapped(monkeypatch):
     fake_torch(monkeypatch, cuda_available=True)
     record = {}

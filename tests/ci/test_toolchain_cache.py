@@ -246,3 +246,29 @@ def test_cache_refresh_builds_only_toolchains_and_covers_all_toolchain_sources()
     assert all(
         any(fnmatchcase(source, pattern) for pattern in paths) for source in sources
     )
+
+
+@pytest.mark.parametrize("event", ["pull_request", "schedule", "workflow_dispatch"])
+@pytest.mark.parametrize("granite_only", [True, False])
+def test_only_manual_granite_runs_replace_normal_ci(event, granite_only):
+    ci = workflow("ci.yml")
+    assert ci["on"]["workflow_dispatch"]["inputs"]["granite_only"]["default"] == "false"
+    jobs = ci["jobs"]
+    manual = event == "workflow_dispatch" and granite_only
+    for name, expected in (
+        ("granite", manual),
+        ("changes", not manual),
+        ("passed", not manual),
+    ):
+        assert (
+            enabled(jobs[name]["if"], event=event, granite_only=granite_only)
+            == expected
+        )
+    steps = jobs["granite"]["steps"]
+    assert all("upload-artifact" not in step.get("uses", "") for step in steps)
+    assert (
+        next(s for s in steps if "setup-uv@" in s.get("uses", ""))["with"][
+            "enable-cache"
+        ]
+        == "false"
+    )

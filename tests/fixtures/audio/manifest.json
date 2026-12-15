@@ -11,6 +11,19 @@
       "README.md": "1b7816626bf0548e4b71a467f4112b4592924bc818e3117f19aefcc50ce4b6aa"
     }
   },
+  "granite": {
+    "repo_id": "ibm-granite/granite-speech-5.0-470m-turboctc",
+    "revision": "b8e0718e5b6d70b2e079add8a07c7689c95b89f1",
+    "license": "Apache-2.0",
+    "files": {
+      "config.json": "aabd64a2da736a1a1c21237c896b71628f6dd7364f1f5ec8a77f5e04b3ef1011",
+      "generation_config.json": "ad32e8b87734e621ede4a52e64072a90b42b1599973a7c008efc1268541ea034",
+      "processor_config.json": "3d7c14d3ed7a5218b2fd6797eaa5b3aa615c681938bd1734a510d7a6f8c1b9fb",
+      "tokenizer_config.json": "2f61ece3468bf7ca7a1b6dd3fd5b809814315bea9c298feea035fda4931b9f02",
+      "tokenizer.json": "a1c3ca763ce0690faf0df3456365358547acfdf766122c9e4a69be8e8708042e",
+      "model.safetensors": "5b569c3744c42a9172ac976881539926b66176d03fbaaa3c51b5d2960067f6fc"
+    }
+  },
   "recording": {
     "id": "librispeech-test-clean-6930-75918-0000",
     "path": "6930-75918-0000.wav",

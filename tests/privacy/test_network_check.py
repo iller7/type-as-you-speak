@@ -276,3 +276,27 @@ def test_deselected_cases_cannot_establish_full_probe_success(tmp_path, monkeypa
     assert status == 0, f"nested selection run failed: {summary}"
     assert not reporter.succeeded(), f"deselected cases must block success: {summary}"
     assert summary["deselected"] == 1, f"one case must be deselected: {summary}"
+
+
+def test_granite_traces_only_the_explicit_probe_and_rejects_activity(
+    monkeypatch, tmp_path
+):
+    module = checker()
+    calls = []
+    monkeypatch.setenv("PYTEST_ADDOPTS", "-o python_functions=test_missing*")
+    monkeypatch.setenv("PYTEST_PLUGINS", "unrelated")
+
+    def traced(command, log, environment):
+        assert not {"PYTEST_ADDOPTS", "PYTEST_PLUGINS"}.intersection(environment)
+        calls.append(command)
+        assert environment["HF_HUB_OFFLINE"] == "0"
+        if "--control" in command:
+            return "socket(0x2) = 3\\nsocket(0xa) = 3"
+        return "connect(0x4) = -1"
+
+    monkeypatch.setattr(module, "trace_command", traced)
+    with pytest.raises(RuntimeError, match="network activity"):
+        module.check(tmp_path, engine="granite")
+    control, inference = calls
+    assert "granite" not in control
+    assert inference[inference.index("--engine") + 1] == "granite"

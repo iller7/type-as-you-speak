@@ -45,7 +45,8 @@ CPU-hosted tests do not certify NVIDIA, AMD/ROCm or Apple acceleration. The ARM6
 | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Pull request containing only recognized static documentation                      | Quality/security lint, CI policy regressions and wheel/source metadata checks; site build/link checks when site inputs change; no platform matrix, recognition downloads or native package builds |
 | Other pull requests, including runtime, dependency, packaging or workflow changes | Full quality, platform/recognition and native-package validation; PRs qualify Ubuntu 26.04, Fedora 45 and Arch. Scheduled, manual and release builds run the full DEB matrix |
-| Manual/scheduled CI | Full application/package validation and documentation build |
+| Default manual and scheduled CI | Full application/package validation and documentation build |
+| Manual CI with `granite_only` selected | Isolated [Granite CPU probe](#granite-cpu-probe) only |
 | Release tag publisher | Full application/package qualification and release verification; Pages has a separate publication trigger |
 | Master pushes | No duplicate application/package CI; relevant toolchain changes refresh shared caches without application qualification; CodeQL, release-please and Pages retain separate triggers |
 
@@ -101,6 +102,20 @@ The first command deliberately uses the network to obtain and verify model files
 The [fixture provenance and thresholds](https://github.com/iller7/type-as-you-speak/blob/master/tests/fixtures/audio/README.md) record each reference transcript, CC-BY-4.0 attribution, WAV conversion, corpus ID, per-entry WER/CER limits and hashes. The suite covers three speakers (6930, 121, 260), a 10.9 s long utterance, an explicit internal pause (generated composite: speech + 2 s silence + speech), two deterministic noise profiles at the same SNR (seeded Gaussian and a 1/f colored profile), and a deterministic streaming replay (the long utterance delivered in 0.3 s chunks, with session time advanced by samples consumed so decoder speed and tracing overhead cannot change the partial audio windows; bounded by a dedicated streaming limit band because words commit over growing partial context). The session clock is controlled only in the streaming replay; elapsed inference time and the native-network probe’s 15-second idle window still use real time. This replay checks streaming correctness, while live microphone pacing and hardware latency need desktop QA. Every accuracy run asserts the latency budget (≤ 30× real time — a catastrophe ceiling, not a speed target). WER/CER normalize case/punctuation and the baseline permits the documented Concord/Concorde homophone. Silence must commit no text. The decoder and Silero VAD are real; only input, notifications and the audio source boundary are controlled.
 
 Known gaps in the recognition suite: broad non-US accent coverage (LibriSpeech is predominantly US English) and GPU inference (see below). OS-level network isolation is separate. The Python network guard is not a substitute for an OS firewall or a complete privacy audit. A discovered faster-whisper/PyAV file-helper incompatibility is tracked separately in [#42](https://github.com/iller7/type-as-you-speak/issues/42); the app and these PCM tests use float32 arrays rather than that helper.
+
+## Granite CPU probe
+
+Choose **Actions → ci → Run workflow** and select the Granite-only option, or run the following command against a reviewed branch.
+
+```sh
+gh workflow run ci.yml --ref master -f granite_only=true
+```
+
+Use this after changing Granite, torch, torchaudio, transformers or the Hub client. A fresh Ubuntu runner installs CPU wheels with version constraints exported from `uv.lock`. The CPU index supplies the CPU wheel builds. Preparation downloads the six pinned [Granite Speech 470m files](https://huggingface.co/ibm-granite/granite-speech-5.0-470m-turboctc/tree/b8e0718e5b6d70b2e079add8a07c7689c95b89f1) into temporary storage and verifies SHA-256 hashes. Keep Granite and Whisper in separate directories when running the preparation script locally.
+
+The Linux probe applies the network guard before loading the model. It checks the four public recordings against their existing word and character error limits, verifies silence produces no output and expects an actionable error for an uncached model. The existing tracer checks inference and 15 seconds of idle time. The job summary includes versions, timing, errors and temporary disk use. No recordings, transcripts, weights or dependency caches are uploaded.
+
+The probe is manual and independent of the standard PR and release gates. It covers CPU recognition through the session commit path. GPU acceleration and live desktop input need separate testing.
 
 ## Explicit GPU recognition
 

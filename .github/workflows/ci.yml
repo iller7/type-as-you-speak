@@ -5,6 +5,11 @@ name: ci
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      granite_only:
+        description: Run only the pinned Granite CPU recognition and offline probe
+        type: boolean
+        default: false
   schedule:
     - cron: "23 6 * * 1"
 
@@ -12,11 +17,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}-${{ inputs.granite_only && 'granite' || 'standard' }}
   cancel-in-progress: true
 
 jobs:
   changes:
+    if: github.event_name != 'workflow_dispatch' || !inputs.granite_only
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     outputs:
@@ -51,7 +57,9 @@ jobs:
     uses: ./.github/workflows/docs-build.yml # zizmor: ignore[self-repository] -- actionlint requires the documented relative syntax
 
   passed:
-    if: always()
+    # A manual probe must never provide the required PR check, even as a skipped job.
+    name: ${{ inputs.granite_only && 'standard CI omitted' || 'passed' }}
+    if: always() && (github.event_name != 'workflow_dispatch' || !inputs.granite_only)
     needs: [changes, checks, packages, docs]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -75,3 +83,49 @@ jobs:
           --conditional "$PACKAGES"
           --docs "$DOCS"
           --docs-conditional "$DOCS_BUILD"
+
+  granite:
+    if: github.event_name == 'workflow_dispatch' && inputs.granite_only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      HF_HUB_DISABLE_XET: "1"
+      OMP_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.15"
+          enable-cache: false
+      - name: Install the CPU runtime into a fresh environment
+        run: |
+          echo "TAYS_TEST_MODEL_DIR=$RUNNER_TEMP/granite-model" >> "$GITHUB_ENV"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libseccomp2 strace
+          uv sync --locked --no-editable
+          uv export --locked --extra granite --no-emit-project --no-hashes --no-annotate > "$RUNNER_TEMP/constraints.txt"
+          version="$(.venv/bin/python -c 'from type_as_you_speak import __version__; print(__version__)')"
+          uv pip install --no-config --python .venv/bin/python --only-binary :all: --torch-backend cpu \
+            -c "$RUNNER_TEMP/constraints.txt" "type-as-you-speak[granite]==$version"
+          uv pip check --python .venv/bin/python
+      - name: Prepare the hash-verified public model
+        run: .venv/bin/python scripts/prepare-test-model.py --engine granite
+      - name: Check offline Granite recognition under strace
+        run: .venv/bin/python scripts/check-inference-network.py --engine granite --model "$TAYS_TEST_MODEL_DIR"
+      - name: Report outcome and temporary disk use
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+        run: |
+          echo "Granite probe result: $RESULT. No model or cache is uploaded." | tee -a "$GITHUB_STEP_SUMMARY"
+          for path in .venv "$TAYS_TEST_MODEL_DIR" "$(uv cache dir)"; do
+            if [ -d "$path" ]; then
+              echo "- $(basename "$path"): $(du -sh "$path" | cut -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+          done
