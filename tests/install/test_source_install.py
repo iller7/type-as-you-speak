@@ -272,6 +272,24 @@ def test_real_locked_app_installs_outside_checkout(tmp_path):
 
     assert snapshot(previous) == "before"
     assert snapshot(current) == "after"
+    # Use the three existing real snapshots to exercise the public cleanup route offline.
+    for options in ([], ["--apply"]):
+        result = subprocess.run(
+            ["bash", str(ROOT / "install.sh"), "--prune", *options],
+            env={
+                **os.environ,
+                "HOME": str(tmp_path),
+                "TAYS_HOME": str(tmp_path / "real"),
+            },
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert environment.name in result.stdout
+        assert environment.exists() == (not options)
+    assert snapshot(previous) == "before"
+    assert snapshot(current) == "after"
     environment = current
     project = broken / "pyproject.toml"
     current_version = tomllib.loads(project.read_text())["project"]["version"]
@@ -581,3 +599,135 @@ def test_external_environment_links_are_rejected_before_validation(tmp_path, nam
         installer().rollback(root)
     assert link.readlink() == outside
     assert not list(outside.iterdir())
+
+
+def test_prune_preserves_sessions_and_rollback(source, monkeypatch, capsys):
+    from type_as_you_speak import cli
+
+    tools = installer()
+    project, root = source
+    old, previous, active = [
+        tools.install(project, root, sys.executable) for _ in range(3)
+    ]
+    outside = root / "models"
+    outside.mkdir()
+    (old / "models").symlink_to(outside)
+    alias = root.parent / "alias"
+    alias.symlink_to(root)
+    tools.prune(alias)
+    assert f"Would remove {old.name}" in capsys.readouterr().out
+    assert old.is_dir()
+
+    def while_running(_args):
+        tools.prune(alias, apply=True)
+        assert old.is_dir()
+        assert "in use" in capsys.readouterr().out
+        return 0
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "prefix", str(old))
+        patch.setattr(cli, "cmd_monitor", while_running)
+        assert cli.main(["monitor"]) == 0
+    tools.prune(alias, apply=True)
+    assert not old.exists()
+    assert outside.is_dir()
+    assert (root / "venv").resolve() == active
+    assert (root / "previous-venv").resolve() == previous
+    tools.rollback(root)
+    assert (root / "venv").resolve() == previous
+    assert version(previous) == "type-as-you-speak 1.0.0"
+
+
+@pytest.fixture
+def generations(tmp_path):
+    root = tmp_path / "source install"
+    for name in ("active", "previous", "retired"):
+        directory = root / "environments" / f"source-{name}"
+        directory.mkdir(parents=True)
+        (directory / ".tays-source-v1").write_text(directory.name)
+    (root / "venv").symlink_to(root / "environments/source-active")
+    (root / "previous-venv").symlink_to(root / "environments/source-previous")
+    return root, root / "environments/source-retired"
+
+
+@pytest.mark.parametrize(
+    "kind", ["legacy", "unmarked", "mismatch", "linked", "marker-link"]
+)
+def test_prune_ignores_unmanaged_directories(generations, kind):
+    root, old = generations
+    marker = old / ".tays-source-v1"
+    if kind == "legacy":
+        old = old.rename(old.with_name("legacy-old"))
+        (old / marker.name).write_text(old.name)
+    elif kind == "unmarked":
+        marker.unlink()
+    elif kind == "mismatch":
+        marker.write_text("source-other")
+    elif kind == "linked":
+        old.symlink_to(old.rename(root / "elsewhere"))
+    else:
+        marker.symlink_to(marker.rename(root / "elsewhere"))
+    installer().prune(root, apply=True)
+    assert old.is_dir()
+
+
+@pytest.mark.parametrize(
+    "kind", ["pending", "missing", "external", "dangling", "indirect"]
+)
+def test_prune_rejects_ambiguous_activation(generations, kind):
+    root, old = generations
+    previous = root / "previous-venv"
+    if kind == "pending":
+        (root / ".previous-venv.pending").symlink_to(old)
+    else:
+        previous.unlink()
+        if kind == "external":
+            previous.symlink_to(root.parent)
+        elif kind == "dangling":
+            previous.symlink_to(old.parent / "missing")
+        elif kind == "indirect":
+            previous.symlink_to(root / "venv")
+    with pytest.raises(ValueError):
+        installer().prune(root, apply=True)
+    assert old.is_dir()
+    assert (root / ".previous-venv.pending").is_symlink() == (kind == "pending")
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_prune_skips_bind_mounts(generations, nested):
+    root, old = generations
+    tools = installer()
+    tools.MOUNTINFO = root / "mountinfo"
+    target = old / "lib" if nested else old
+    escaped = str(target).replace(" ", r"\040")
+    tools.MOUNTINFO.write_text(f"36 35 98:0 /data {escaped} rw - ext4 /dev/root rw\n")
+    tools.prune(root, apply=True)
+    assert old.is_dir()
+
+
+def test_missing_mount_table_prevents_pruning(generations):
+    root, old = generations
+    tools = installer()
+    tools.MOUNTINFO = root / "missing"
+    with pytest.raises(FileNotFoundError):
+        tools.prune(root, apply=True)
+    assert old.is_dir()
+
+
+def test_child_cannot_start_during_or_after_pruning(generations, monkeypatch, capsys):
+    import fcntl
+    from type_as_you_speak import cli
+
+    root, old = generations
+    (root / ".install.lock").touch()
+    monkeypatch.setattr(sys, "prefix", str(old))
+    monkeypatch.setattr(
+        cli, "cmd_monitor", lambda _: pytest.fail("ran from retired environment")
+    )
+    marker = old / ".tays-source-v1"
+    with marker.open("rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        assert cli.main(["monitor"]) == 1
+    marker.unlink()
+    assert cli.main(["monitor"]) == 1
+    assert capsys.readouterr().err.count("Cannot lock") == 2

@@ -7,6 +7,7 @@ The commands orchestrate the shared base layer (system) and the status
 reporting (status), and read those names through the owning module so tests
 can patch the owner (``cli.system.<name>`` / ``cli.status.<name>``).
 """
+from contextlib import nullcontext
 import json
 import os
 import signal
@@ -19,6 +20,30 @@ if os.name == "posix":
     import fcntl
 
 from . import status, system
+
+
+def source_environment_lock():
+    """Hold the source installer's marker for the lifetime of this command, including detached children that run the CLI again."""
+    if os.name != "posix":
+        return nullcontext()
+    environment = Path(sys.prefix).resolve()
+    if environment.parent.name != "environments" or not environment.name.startswith("source-"):
+        return nullcontext()
+    marker = environment / ".tays-source-v1"
+    if not marker.is_file() or marker.is_symlink():
+        # A detached child may arrive after cleanup has removed the marker.
+        if (environment.parent.parent / ".install.lock").is_file():
+            raise OSError("Missing source environment marker")
+        return nullcontext()
+    lock = marker.open("rb")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        if not os.path.samefile(lock.fileno(), marker):
+            raise OSError("Source environment changed during startup")
+    except BaseException:
+        lock.close()
+        raise
+    return lock
 
 
 # ---- single-instance lock -------------------------------------------------------
