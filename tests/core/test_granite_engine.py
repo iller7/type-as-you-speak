@@ -209,6 +209,30 @@ def test_missing_transformers_gives_install_hint(monkeypatch):
         granite_asr.build_granite_model()
 
 
+def test_missing_deps_reports_without_importing(monkeypatch):
+    """The settings window calls this on every engine switch (the
+    Install-tools button, issue #274 step 5): it must never raise, never
+    import the heavy packages (find_spec only), and only ever name the
+    extra's own deps."""
+    import importlib.util
+
+    seen = []
+
+    def fake_find_spec(name, package=None):
+        seen.append(name)
+        return None if name == "torch" else object()
+
+    monkeypatch.setattr(importlib.util, "find_spec", fake_find_spec)
+    assert granite_asr.missing_deps() == ["torch"]
+    assert seen == ["torch", "transformers"]
+
+    def raising_find_spec(name, package=None):
+        raise ValueError("no finder")
+
+    monkeypatch.setattr(importlib.util, "find_spec", raising_find_spec)
+    assert granite_asr.missing_deps() == ["torch", "transformers"]
+
+
 # ---- device ladder + strict-offline cache check ---------------------------------
 
 

@@ -21,6 +21,7 @@ targets by identity, as before.
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -31,7 +32,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox,
     QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
     QHeaderView, QKeySequenceEdit, QLabel, QLineEdit, QMainWindow, QMessageBox,
-    QPushButton, QPlainTextEdit, QRadioButton, QSpinBox, QSlider,
+    QProgressBar, QPushButton, QPlainTextEdit, QRadioButton, QSpinBox, QSlider,
     QTableWidgetItem, QTableWidget, QTabWidget, QToolButton, QTextBrowser,
     QVBoxLayout, QWidget,
 )
@@ -43,7 +44,7 @@ from . import cli
 from . import privacy
 from .config import load_config, user_config_path
 from . import gui_data, gui_system
-from .gui_download import ModelDownload, OUTCOMES
+from .gui_download import ModelDownload, ToolInstall, install_tools_command, OUTCOMES
 
 
 # The idle state's words (issue #224): the shared bar opens on them on load
@@ -354,6 +355,7 @@ class SettingsWindow(QMainWindow):
         self._titles: dict[QWidget, str] = {}
 
         self._download: ModelDownload | None = None
+        self._install: ToolInstall | None = None
         self._repair_model: str | None = None
         self._dl_name = ""
         # issue #241: the dictation key recorder is desktop chrome, persisted
@@ -774,6 +776,74 @@ class SettingsWindow(QMainWindow):
             )
         self._update_download_btn()
 
+    # ---- install tools: the [granite] extra, one click (issue #274 step 5) ----
+    def _granite_tools_missing(self) -> list[str]:
+        """The lazy import keeps the core install (and the CPU-only store
+        builds) free of any torch-touching import at window construction."""
+        from . import granite_asr
+        return granite_asr.missing_deps()
+
+    def _update_install_btn(self) -> None:
+        """The install row's state: hidden under whisper; under granite
+        the button greys out "Tools installed ✓" when the extra is
+        present, runs the pip child on click, and shows the
+        indeterminate bar while it runs. A failure keeps its exact manual
+        command on screen until the next run."""
+        granite = self._engine_value() == "granite"
+        self.install_label.setVisible(granite)
+        self.install_btn.setVisible(granite)
+        running = self._install is not None and self._install.running
+        self.install_progress.setVisible(granite and running)
+        self.install_status.setVisible(
+            granite and bool(self.install_status.text()))
+        if not granite:
+            return
+        if running:
+            self.install_btn.setEnabled(False)
+            self.install_btn.setText(self.tr("Installing…"))
+        elif self._granite_tools_missing():
+            self.install_btn.setEnabled(True)
+            self.install_btn.setText(self.tr("Install tools"))
+        else:
+            self.install_btn.setEnabled(False)
+            self.install_btn.setText(self.tr("Tools installed ✓"))
+
+    def _install_clicked(self) -> None:
+        """One-click pip install of the [granite] extra: the child runs
+        under the privacy environment like the model download does; the
+        button greys out while it runs (no cancel in v1)."""
+        if self._install is not None and self._install.running:
+            return
+        self.install_status.setText("")
+        job = ToolInstall(self)
+        self._install = job
+        job.finished.connect(self._install_finished)
+        job.start()
+        self._update_install_btn()
+
+    def _install_finished(self, outcome: str, exit_code: int) -> None:
+        job = self._install
+        self._install = None
+        if job is not None:
+            job.deleteLater()
+        if outcome == "installed":
+            self.install_status.setText("")
+            self._say(self.tr(
+                "Install tools finished - the [granite] extra is ready."))
+        else:
+            # the exact command that ran, quoted for a shell — a machine
+            # whose pip refuses it (externally managed) can run it where
+            # installing into the environment is allowed
+            quoted = " ".join(
+                shlex.quote(part) for part in install_tools_command()[0])
+            self.install_status.setText(self.tr(
+                "Install failed ({o}, exit {c}). Run it manually: {q}").format(
+                o=outcome, c=exit_code, q=quoted))
+            self._say(self.tr(
+                "Install tools failed - the manual command is shown on the "
+                "Model & device page."))
+        self._update_install_btn()
+
     def _log_download(self, outcome: str, exit_code: int) -> None:
         import datetime
         import stat
@@ -814,6 +884,8 @@ class SettingsWindow(QMainWindow):
         self._timer.stop()
         if self._download is not None:
             self._download.shutdown()
+        if self._install is not None:
+            self._install.shutdown()
         super().closeEvent(event)
 
     # ---- session control -----------------------------------------------------
@@ -909,6 +981,35 @@ class SettingsWindow(QMainWindow):
         self._fields["language"] = self.lang_combo
         self._whisper_only.append(self.lang_combo)
         f.addRow(self.tr("Language:"), self.lang_combo)
+
+        # install row (issue #274 step 5): granite-only — the [granite]
+        # extra is the one dependency whisper never needs. The button
+        # greys out "Tools installed ✓" once the extra is present; while
+        # the pip child runs, the progress bar is indeterminate — pip
+        # reports no percentages, and the bar must not fake any. Hidden
+        # entirely under whisper (_update_install_btn).
+        self.install_label = QLabel(self.tr("Tools:"))
+        self.install_btn = QPushButton(self.tr("Install tools"))
+        self.install_btn.setToolTip(self.tr(
+            "Install the [granite] extra (torch + transformers) into this "
+            "environment - a one-time, larger download. Whisper needs "
+            "none of it."))
+        self.install_btn.clicked.connect(self._install_clicked)
+        self.install_progress = QProgressBar()
+        self.install_progress.setRange(0, 0)   # indeterminate: busy, no percentages
+        self.install_progress.setTextVisible(False)
+        self.install_progress.setVisible(False)
+        self.install_status = QLabel("")
+        self.install_status.setWordWrap(True)
+        # the manual command must be copyable when an install fails
+        self.install_status.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.install_status.setVisible(False)
+        iw = QHBoxLayout()
+        iw.addWidget(self.install_btn)
+        iw.addWidget(self.install_progress, 1)
+        f.addRow(self.install_label, iw)
+        f.addRow("", self.install_status)
 
         # model: a notched slider, smallest → largest
         self.model_slider = QSlider(Qt.Orientation.Horizontal)
@@ -1287,6 +1388,7 @@ class SettingsWindow(QMainWindow):
             w.setEnabled(whisper)
         self._refresh_model_label()
         self._update_download_btn()
+        self._update_install_btn()
 
     def _selected_download(self) -> tuple[str, str]:
         """(engine, model name) for the Download button right now."""

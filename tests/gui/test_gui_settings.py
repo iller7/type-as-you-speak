@@ -510,8 +510,11 @@ def test_engine_surfaces_explain_their_own_words(standalone):
     the wire pass must not lend the row label the first radio's tip."""
     from type_as_you_speak import gui_data
 
-    tips = (gui_data.TIPS["engine"], gui_data.TIPS["engine_whisper"],
-            gui_data.TIPS["engine_granite"])
+    tips = (
+        gui_data.TIPS["engine"],
+        gui_data.TIPS["engine_whisper"],
+        gui_data.TIPS["engine_granite"],
+    )
     assert len(set(tips)) == 3, "the three surfaces must differ"
     generic = [w for w, t in standalone._tips.items() if t == tips[0]]
     assert len(generic) == 1, "the generic engine tip belongs to one surface"
@@ -551,6 +554,77 @@ def test_engine_switch_swaps_the_picker_and_greys_whisper_knobs(standalone):
     ):
         assert standalone._fields[key].isEnabled(), key
     assert standalone.hw_area.isEnabled()
+
+
+def test_install_row_is_granite_only_and_tracks_the_extra(standalone, monkeypatch):
+    """Issue #274 step 5: the tools row exists only under granite; its
+    button greys out "Tools installed ✓" once the extra is present."""
+    from type_as_you_speak import granite_asr
+
+    monkeypatch.setattr(granite_asr, "missing_deps", lambda: ["torch", "transformers"])
+    # whisper (the fixture default): the row is hidden entirely
+    assert standalone.install_btn.isHidden()
+    assert standalone.install_label.isHidden()
+    # granite + missing extra: a live button, nothing running
+    standalone._eng_btns["granite"].setChecked(True)
+    assert not standalone.install_btn.isHidden()
+    assert standalone.install_btn.isEnabled()
+    assert standalone.install_btn.text() == "Install tools"
+    assert standalone.install_progress.isHidden()
+    # extra present: greyed out, with the ✓ state
+    monkeypatch.setattr(granite_asr, "missing_deps", lambda: [])
+    standalone._apply_engine_state()
+    assert not standalone.install_btn.isEnabled()
+    assert standalone.install_btn.text() == "Tools installed ✓"
+    # …and under whisper the row hides again
+    standalone._eng_btns["whisper"].setChecked(True)
+    assert standalone.install_btn.isHidden()
+
+
+def test_install_click_runs_the_child_and_a_failure_shows_the_manual_command(
+    standalone, monkeypatch
+):
+    from type_as_you_speak import granite_asr, gui_settings as gs
+
+    monkeypatch.setattr(granite_asr, "missing_deps", lambda: ["torch"])
+    started = []
+
+    class FakeTool:
+        running = False
+
+        def __init__(self, parent=None):
+            self.finished = type("Sig", (), {"connect": lambda self, fn: None})()
+
+        def start(self):
+            started.append(True)
+            self.running = True
+
+        def deleteLater(self):
+            pass
+
+        def shutdown(self):
+            pass
+
+    monkeypatch.setattr(gs, "ToolInstall", FakeTool)
+    standalone._eng_btns["granite"].setChecked(True)
+    standalone._install_clicked()
+    assert started == [True]
+    # running: the button greys out "Installing…", the bar is busy
+    assert not standalone.install_btn.isEnabled()
+    assert standalone.install_btn.text() == "Installing…"
+    assert standalone.install_progress.isHidden() is False
+    # failure: the exact manual command stays on screen, button live for retry
+    standalone._install_finished("install-failed", 1)
+    assert "pip install" in standalone.install_status.text()
+    assert "type-as-you-speak[granite]" in standalone.install_status.text()
+    assert standalone.install_status.isHidden() is False
+    assert standalone.install_btn.isEnabled()
+    assert standalone.install_btn.text() == "Install tools"
+    # success clears the message and the job
+    standalone._install_clicked()
+    standalone._install_finished("installed", 0)
+    assert standalone.install_status.isHidden()
+    assert standalone._install is None
 
 
 def test_reload_reflects_a_granite_config(standalone):

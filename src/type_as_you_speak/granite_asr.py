@@ -73,6 +73,23 @@ def _packages():
     return torch, AutoModelForCTC, AutoProcessor
 
 
+def missing_deps() -> list[str]:
+    """The [granite] extra's packages that are NOT importable from this
+    interpreter — find_spec only, no import and no side effects, so the
+    settings window can call it on every engine switch without ever
+    loading torch (issue #274 step 5: the Install-tools button)."""
+    import importlib.util
+    missing = []
+    for name in ("torch", "transformers"):
+        try:
+            found = importlib.util.find_spec(name) is not None
+        except (ImportError, ValueError):
+            found = False
+        if not found:
+            missing.append(name)
+    return missing
+
+
 def repo_for(name) -> str:
     """A granite model name -> Hugging Face repo id (the short size names map
     to the official repos, case-insensitively; anything else — e.g. a full
