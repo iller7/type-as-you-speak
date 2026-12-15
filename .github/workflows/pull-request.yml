@@ -68,6 +68,24 @@ jobs:
           done
           [ "$missing" -eq 0 ]
 
+          # Release Please renders single-word issue footers (even "Refs") as closes.
+          # Keep partial references in prose before any intentional closing footers.
+          if ! awk '
+            { sub(/\r$/, ""); line = tolower($0) }
+            !linked && /^## Linked issue$/ { linked = 1; next }
+            !linked || !NF { next }
+            !closing && line ~ /^part of #[1-9][0-9]*$/ { found = 1; next }
+            line ~ /^(close[sd]?|fix(es|ed)?|resolve[sd]?) #[1-9][0-9]*$/ {
+              closing = found = 1
+              next
+            }
+            { invalid = 1 }
+            END { exit (!found || invalid) }
+          ' <<<"$BODY"; then
+            echo "::error title=Linked issue::Use Part of #123 for partial work, then Closes #456 for completed issues. End with one link per line and no trailing spaces."
+            exit 1
+          fi
+
   branch:
     runs-on: ubuntu-24.04
     timeout-minutes: 2

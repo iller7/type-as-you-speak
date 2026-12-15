@@ -14,8 +14,8 @@ Describe changes to user configuration, models, packages or permissions, and how
 
 Confirm diagnostics contain no dictated text, audio, hotwords, secrets or personal file contents. Use synthetic fixtures for tests.
 
+<!-- Use one line per issue. List partial work first with "Part of #NUMBER". Finish with "Closes #NUMBER" only for completed issues. Record verification evidence and remaining gaps in each issue. -->
+
 ## Linked issue
 
-Refs #<!-- issue number; use Closes only when all acceptance criteria are met -->
-
-Link the GitHub issue, record verification evidence and remaining follow-ups there. Distinguish implementation, CI verification, desktop QA and release publication. When merging is authorised, squash-merge after the required checks pass; no self-approval or protection bypass.
+Part of #

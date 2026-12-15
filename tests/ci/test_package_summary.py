@@ -9,6 +9,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -122,6 +124,10 @@ def test_render_shows_both_entries_for_an_os_when_it_reported_them():
     assert "| Debian 13 | package |" in md
 
 
+@pytest.mark.skipif(
+    (ROOT / "PKG-INFO").is_file() and not (ROOT / ".github/workflows").is_dir(),
+    reason="Source distributions intentionally omit GitHub workflow metadata",
+)
 def test_the_os_list_matches_the_workflow_matrix():
     """The consolidated table covers exactly the distros the workflow builds."""
     import yaml

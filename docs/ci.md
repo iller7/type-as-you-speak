@@ -26,7 +26,7 @@ The files under [`.github/workflows/`](https://github.com/iller7/type-as-you-spe
 | `publish.yml` | `v*` tag pushes; manual dispatch on that same tag | Verify source identity, run full checks/packages, assemble assets, attest, publish, verify public downloads |
 | `pages.yml` | Relevant master paths; manual dispatch on master; successful same-repository publish completion | Build fresh trusted master and deploy GitHub Pages |
 | `labels.yml` | `pull_request_target` opened, synchronised, reopened or edited; manual dispatch with a PR number | Label metadata from branch type and changed paths; never check out or execute PR code |
-| `pull-request.yml` | `pull_request` opened, synchronised, reopened or edited | Validate the Conventional Commit title (standard semantic-pull-request action), the PR template sections and the branch name (bot and release-please PRs are exempt from the latter two); read-only, never checks out or executes PR code |
+| `pull-request.yml` | `pull_request` opened, synchronised, reopened or edited | Validate the Conventional Commit title. For human-authored contributions, also check the template, issue references and branch name. Runs read-only without checking out PR code. |
 
 Reusable workflows have no independent push or schedule trigger. Manual CI defaults to full validation. The optional `granite_only` input runs the [Granite CPU probe](testing.md#granite-cpu-probe) alone in a separate concurrency group. Manual publication is a separate operation: selecting master while entering a release tag fails the publisher's source/provenance checks. See [Releases](releases.md).
 

@@ -20,7 +20,9 @@ Use Conventional Commit PR titles. The repository uses squash merges, so the sto
 
 On master pushes, `release-please.yml` updates one release PR as releasable work accumulates. Its Python release strategy derives the version and changelog from Conventional Commits. [`release-please-config.json`](https://github.com/iller7/type-as-you-speak/blob/master/release-please-config.json) also updates the Fedora spec, AUR template, AppStream metadata and editable-project version in `uv.lock`; the Python strategy updates project/package version files. Do not manually invent release notes, version numbers or tags as part of a normal feature change.
 
-Keep the release PR open until ready. Merging it is the release decision; release-please then creates a draft and forces creation of its stable tag so the tag event can trigger publishing. The `Signed-off-by` line configured for automated release commits is DCO attribution, not a cryptographic commit signature.
+The latest AppStream entry links to the generated notes for its exact GitHub release tag. Keep the version and date marker on the release and the version marker on its details URL. `scripts/check-release.py` rejects a stale link or a static description on the moving entry. Historical descriptions stay with their original versions.
+
+Keep the release PR open while working through the issue backlog. Wait for the maintainer to request a batch release. Merging it is the release decision; release-please then creates a draft and forces creation of its stable tag so the tag event can trigger publishing. The `Signed-off-by` line configured for automated release commits is DCO attribution, not a cryptographic commit signature.
 
 ## Qualification, publication and public verification
 
