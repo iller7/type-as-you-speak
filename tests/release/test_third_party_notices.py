@@ -267,3 +267,10 @@ def test_vendored_kind_is_rejected_under_schema_version_1(tmp_path):
     path.write_text('[[package]]\nname = "host-library"\nversion = "2.0.0"\n')
     with pytest.raises(SystemExit, match="2"):
         checker().main(["--notices", str(notices), "--lock", str(path)])
+
+
+def test_native_notice_check_rejects_pyav_even_at_a_reviewed_version(notices, tmp_path):
+    installed(tmp_path)
+    installed(tmp_path, name="av", version="19.0.2")
+    with pytest.raises(SystemExit, match="2"):
+        checker().main(["--notices", str(notices), "--installed", str(tmp_path)])
