@@ -167,6 +167,28 @@ def test_max_pending_guard_forces_progress_under_churn(monkeypatch, tmp_path):
     assert s.typed and s.typed[0] == "alpha beta"
 
 
+def test_whole_commit_drops_the_committed_region(monkeypatch, tmp_path):
+    # the walk's triple sentence (2026-12-15): the max-pending guard
+    # force-commits the whole reading, and a wall-time retention window
+    # kept the committed region too — the next round re-transcribed it,
+    # and a drifted re-transcription (a hallucinated tail makes the
+    # reading LONGER than the committed text) slips past both echo guards
+    # and is typed whole. The region is on screen, so the advance must
+    # drop it: the second round sees only audio spoken after the commit.
+    s = blob_session(
+        monkeypatch,
+        tmp_path,
+        ["alpha beta gamma delta", "epsilon"],
+        max_pending_s=0.5,
+    )
+    assert s.run(speech(4)) == 0
+    assert s.typed[0] == "alpha beta gamma delta"
+    # round 1's audio was the 1.0s first chunk; round 2 must get the
+    # post-commit tail (≈1.0s of new speech), not the whole buffer again
+    assert s.calls[1]["audio_s"] <= 1.1
+    assert all("alpha" not in t for t in s.typed[1:])
+
+
 def test_hallucination_only_reading_is_never_typed(monkeypatch, tmp_path):
     s = blob_session(monkeypatch, tmp_path, ["Thanks for watching!"])
     assert s.run(speech(2)) == 3
