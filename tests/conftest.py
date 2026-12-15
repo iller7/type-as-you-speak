@@ -1,6 +1,40 @@
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def hermetic_config_and_state(monkeypatch, tmp_path):
+    """Every test starts from an empty config/state world.
+
+    The machine's real config.toml must never leak into a test that runs
+    the real session loop: a maintainer who saves a non-default engine
+    (walk feedback, 2026-12-15 — engine = "granite" in the live config)
+    would otherwise break a dozen otherwise-hermetic tests on their own
+    machine, and the session loops were also writing live state into the
+    real state dir. DICTATE_* env overrides leak the same way. Tests that
+    need a config write it themselves under these tmp dirs; tests that
+    need an override set it with their own monkeypatch, which runs after
+    this fixture."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    from type_as_you_speak import config, engine, runtime
+
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    # runtime snapshots its config-derived constants at IMPORT time
+    # (CFG, ENGINE, CHUNK_S, …), and engine.py additionally from-imports
+    # every one of them — so env swaps cannot reach a loaded module.
+    # Reload runtime against the empty world, then re-sync every name
+    # engine copied, so the whole session stack sees defaults. Tests
+    # that set their own values via monkeypatch run after this fixture
+    # and still win.
+    import importlib
+
+    importlib.reload(runtime)
+    for name in vars(runtime):
+        if name in vars(engine):
+            monkeypatch.setattr(engine, name, getattr(runtime, name))
+
+
 def pytest_addoption(parser):
     parser.addoption(
         "--recognition-model",
