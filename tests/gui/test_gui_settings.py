@@ -571,14 +571,22 @@ def test_install_row_is_granite_only_and_tracks_the_extra(standalone, monkeypatc
     assert standalone.install_btn.isEnabled()
     assert standalone.install_btn.text() == "Install tools"
     assert standalone.install_progress.isHidden()
+    # the status row keeps its reserved space even when blank (static
+    # height: phase lines must not resize the window mid-install)
+    assert standalone.install_status.isHidden() is False
+    assert (
+        standalone.install_status.minimumHeight()
+        == standalone.install_status.maximumHeight()
+    )
     # extra present: greyed out, with the ✓ state
     monkeypatch.setattr(granite_asr, "missing_deps", lambda: [])
     standalone._apply_engine_state()
     assert not standalone.install_btn.isEnabled()
     assert standalone.install_btn.text() == "Tools installed ✓"
-    # …and under whisper the row hides again
+    # …and under whisper the row hides again, reserved space included
     standalone._eng_btns["whisper"].setChecked(True)
     assert standalone.install_btn.isHidden()
+    assert standalone.install_status.isHidden()
     # the button explains WHY the extra is required through the help
     # stream — and per #230 the panel is its only surface (no native
     # tooltip doubling it)
@@ -635,13 +643,15 @@ def test_install_click_runs_the_child_and_a_failure_shows_the_manual_command(
     assert standalone.install_btn.isEnabled()
     assert standalone.install_btn.text() == "Install tools"
     # success clears the message and the job; a phase arriving after the
-    # child finished is stale and must not resurrect the line
+    # child finished is stale and must not resurrect the line. The row
+    # keeps its reserved space under granite — blank, but there.
     standalone._install_clicked()
     standalone._install_finished("installed", 0)
-    assert standalone.install_status.isHidden()
+    assert standalone.install_status.text() == ""
+    assert not standalone.install_status.isHidden()
     assert standalone._install is None
     standalone._install_phase("Collecting torch")
-    assert standalone.install_status.isHidden()
+    assert standalone.install_status.text() == ""
 
 
 def test_reload_reflects_a_granite_config(standalone):

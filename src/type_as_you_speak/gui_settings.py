@@ -801,8 +801,10 @@ class SettingsWindow(QMainWindow):
         self.install_btn.setVisible(granite)
         running = self._install is not None and self._install.running
         self.install_progress.setVisible(granite and running)
-        self.install_status.setVisible(
-            granite and bool(self.install_status.text()))
+        # reserved space, not conditional space: the row is there for as
+        # long as granite is selected (the static height above keeps it
+        # from resizing when phase lines arrive)
+        self.install_status.setVisible(granite)
         if not granite:
             return
         if running:
@@ -1023,7 +1025,13 @@ class SettingsWindow(QMainWindow):
         # the manual command must be copyable when an install fails
         self.install_status.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.install_status.setVisible(False)
+        # a STATIC height, reserved for two lines: phase lines arrive one
+        # after another while the install runs, and a row that grows with
+        # each of them resizes the window every time (walk feedback). The
+        # space is kept for the whole time granite is selected — blank
+        # when idle — so nothing moves mid-install.
+        _fm = self.install_status.fontMetrics()
+        self.install_status.setFixedHeight(2 * _fm.height() + 4)
         iw = QHBoxLayout()
         iw.addWidget(self.install_btn)
         iw.addWidget(self.install_progress, 1)
