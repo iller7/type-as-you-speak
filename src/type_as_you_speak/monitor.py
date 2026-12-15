@@ -156,6 +156,9 @@ class MonitorWindow(QMainWindow):
         root = QVBoxLayout(central)
         root.addWidget(self._status)
         self._status.sessionFeedback.connect(self.statusBar().showMessage)
+        # A refused start guides too: the warning in the bar and the jump
+        # to the Download button arrive together (#288 first-load walk).
+        self._status.startRefused.connect(self._first_run_guidance)
         # The embedded settings window is never visible: its status-line
         # messages (saved/reloaded, download results) travel via `feedback`
         # to this window's status bar instead. Hover help goes elsewhere:
@@ -499,7 +502,15 @@ class MonitorWindow(QMainWindow):
             self._apply_help_width()
         if not self._first_shown:
             self._first_shown = True
-            self._first_run_guidance()
+            # The window is still mapping when showEvent fires — a flash
+            # during the first paint is invisible (the #288 walk saw
+            # exactly that). Guide once it has landed; the tab switch
+            # then reads as a deliberate move, not a flicker.
+            self._guidance_timer = QTimer(self)
+            self._guidance_timer.setSingleShot(True)
+            self._guidance_timer.setInterval(450)
+            self._guidance_timer.timeout.connect(self._first_run_guidance)
+            self._guidance_timer.start()
 
     def _first_run_guidance(self) -> None:
         """The first open with nothing to dictate points at the one thing
@@ -507,31 +518,42 @@ class MonitorWindow(QMainWindow):
         of relying on a status-bar line nobody reads (#288 fresh-install
         walk: the cue was "very difficult to notice"). Switches to the
         Model tab when it isn't already open, then flashes Download once.
-        A cached model means dictation can start: no guidance."""
+        Also fires on a refused start, so the warning and the way to fix
+        it arrive together. A cached model means dictation can start: no
+        guidance."""
         try:
             _engine, name = self._settings._selected_download()
             cached = bool(name) and self._settings._model_cached(name)
-        except Exception:
+        except Exception as e:
+            print(f"monitor: first-run guidance check failed "
+                  f"({type(e).__name__})")
             return
         if cached:
             return
+        print("monitor: first-run guidance — nothing cached, "
+              "pointing at the Download button")
         if self.tabs.currentIndex() != _MODEL_TAB_INDEX:
             self.tabs.setCurrentIndex(_MODEL_TAB_INDEX)
         self._flash_download_button()
 
     def _flash_download_button(self) -> None:
-        """One opacity pulse on the Download button. An effect animation,
-        not a stylesheet blink: a hand-picked highlight would fight the
-        user's palette, and this stays theme-agnostic. Self-removing."""
+        """One flash on the Download button — two quick dips, one event,
+        impossible to miss. An effect animation, not a stylesheet blink:
+        a hand-picked highlight would fight the user's palette, and this
+        stays theme-agnostic. Self-removing."""
         btn = self._settings.dl_btn
         if btn is None:
             return
+        if btn.graphicsEffect() is not None:
+            return  # a flash is already playing — one at a time
         fx = QGraphicsOpacityEffect(btn)
         btn.setGraphicsEffect(fx)
         anim = QPropertyAnimation(fx, b"opacity", btn)
-        anim.setDuration(900)
+        anim.setDuration(1200)
         anim.setKeyValueAt(0.0, 1.0)
-        anim.setKeyValueAt(0.45, 0.15)
+        anim.setKeyValueAt(0.22, 0.15)
+        anim.setKeyValueAt(0.48, 1.0)
+        anim.setKeyValueAt(0.72, 0.15)
         anim.setKeyValueAt(1.0, 1.0)
 
         def done():

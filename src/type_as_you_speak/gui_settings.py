@@ -68,6 +68,9 @@ class StatusPanel(QWidget):
     plain QWidget has no status bar of its own."""
 
     sessionFeedback = Signal(str)
+    # A toggle that was refused (no model, tools missing): the host window
+    # can point at what to do first, not only say why (#288 first-load walk).
+    startRefused = Signal()
 
     def __init__(self, owner, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -125,12 +128,18 @@ class StatusPanel(QWidget):
         except Exception as e:
             QMessageBox.warning(self, self.tr("Session"),
                                 self.tr("toggle failed: {e!r}").format(e=e))
+        # The bar speaks the app's name, not the CLI's (#288 walk): a
+        # toggle line arrives as "type-as-you-speak: ..." and the status
+        # bar re-labels it "Dictation: ...".
+        if line.startswith("type-as-you-speak: "):
+            line = "Dictation: " + line[len("type-as-you-speak: "):]
         st = self._update_status()
         # A refused start (no model or tools downloaded yet) carries its
         # warning — the bar must say why nothing started, not fall back to
         # the idle words (#288 first-load walk).
         if refused and line:
             self.sessionFeedback.emit(line)
+            self.startRefused.emit()
         # A session that just ended leaves the bar on the idle state's own
         # words - the ones the bar opens on - not the CLI's stop line: that
         # line is terminal copy, and mirroring it put two names for one state

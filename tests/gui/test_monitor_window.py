@@ -777,9 +777,13 @@ def test_a_refused_start_shows_why_in_the_bar(make_monitor, monkeypatch):
 def test_a_first_open_with_nothing_cached_points_at_download(make_monitor):
     """#288 fresh-install walk: the first open with no model to dictate
     must not rely on a status-bar line nobody reads — it switches to the
-    Model tab and flashes the Download button once."""
+    Model tab and flashes the Download button once. The guidance waits
+    for the window to land (a flash during the first paint is invisible);
+    tests fire it without waiting out the timer."""
     mon = make_monitor()
     mon.show()
+    assert mon._guidance_timer.isActive()
+    mon._first_run_guidance()
     assert mon.tabs.currentIndex() == 1  # Model & device
     assert mon._settings.dl_btn.graphicsEffect() is not None
 
@@ -791,6 +795,7 @@ def test_a_first_open_with_a_cached_model_stays_put(make_monitor, monkeypatch):
     monkeypatch.setattr(gui_system, "_model_available", lambda name: True)
     mon = make_monitor()
     mon.show()
+    mon._first_run_guidance()
     assert mon.tabs.currentIndex() == 0  # Live — untouched
     assert mon._settings.dl_btn.graphicsEffect() is None
 
@@ -802,7 +807,38 @@ def test_the_guidance_flashes_even_when_the_model_tab_is_already_open(
     # tab simply doesn't move.
     mon = make_monitor(initial_tab=1)
     mon.show()
+    mon._first_run_guidance()
     assert mon.tabs.currentIndex() == 1
+    assert mon._settings.dl_btn.graphicsEffect() is not None
+
+
+def test_a_refused_start_relabels_the_bar_and_guides(make_monitor, monkeypatch):
+    """#288 walk: the bar speaks "Dictation:", never the CLI's
+    "type-as-you-speak:" — and a refusal points at the Download button,
+    so the warning and the fix arrive together."""
+    import subprocess
+
+    mon = make_monitor()
+    mon.show()
+    mon._guidance_timer.stop()  # the open-time guidance stays out of this test
+
+    def fake_tays(*args):
+        if args[:2] == ("status", "--json"):
+            return subprocess.CompletedProcess([], 0, json.dumps({"running": False}))
+        return subprocess.CompletedProcess(
+            [],
+            2,
+            "type-as-you-speak: Model is not cached. Use the GUI "
+            "Download button or `tays download` before strict "
+            "offline dictation.\n",
+        )
+
+    monkeypatch.setattr(mon._settings, "_tays", fake_tays)
+    mon._status._session_clicked()
+    message = mon.statusBar().currentMessage()
+    assert message.startswith("Dictation: ")
+    assert "not cached" in message
+    assert mon.tabs.currentIndex() == 1  # the refusal guided the window too
     assert mon._settings.dl_btn.graphicsEffect() is not None
 
 
