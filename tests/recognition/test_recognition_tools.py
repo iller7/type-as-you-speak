@@ -164,3 +164,29 @@ def test_explicit_hardware_validation_reports_loaded_backend(device, compute):
         "device": device,
         "compute_type": compute,
     }
+
+
+def test_pinned_granite_model_is_complete_and_streamed(tmp_path, monkeypatch):
+    import hashlib
+    import re
+
+    spec = importlib.util.spec_from_file_location("recognition", SCRIPT)
+    tools = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tools)
+    model = tools.manifest()["granite"]
+    assert re.fullmatch("[a-f0-9]{40}", model["revision"])
+    assert set(model["files"]) == {
+        "config.json",
+        "generation_config.json",
+        "model.safetensors",
+        "processor_config.json",
+        "tokenizer.json",
+        "tokenizer_config.json",
+    }
+    assert all(re.fullmatch("[a-f0-9]{64}", value) for value in model["files"].values())
+    name = "model.safetensors"
+    (tmp_path / name).write_bytes(b"weights")
+    monkeypatch.setattr(Path, "read_bytes", lambda _: pytest.fail("unbounded read"))
+    tools.verify_files(tmp_path, {name: hashlib.sha256(b"weights").hexdigest()})
+    with pytest.raises(ValueError, match="checksum"):
+        tools.verify_files(tmp_path, {name: model["files"][name]})

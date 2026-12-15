@@ -76,7 +76,14 @@ def recognition_model(pytestconfig):
 
 
 def _build_recognizer(
-    recognition_model, monkeypatch, tmp_path, pytestconfig, knobs=None, streaming=False
+    recognition_model,
+    monkeypatch,
+    tmp_path,
+    pytestconfig,
+    knobs=None,
+    streaming=False,
+    *,
+    engine_name="whisper",
 ):
     """Real-model harness; streaming replay schedules rounds by audio time rather than decoder speed."""
     from type_as_you_speak import engine
@@ -94,13 +101,15 @@ def _build_recognizer(
     monkeypatch.setattr(engine.subprocess, "run", blocked)
     monkeypatch.setattr(engine.subprocess, "Popen", blocked)
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    monkeypatch.setattr(engine.models, "build_model", lambda: recognition_model)
-    original = recognition_model.transcribe
-    monkeypatch.setattr(
-        recognition_model,
-        "transcribe",
-        lambda audio, **kw: original(audio, beam_size=5, temperature=0, **kw),
-    )
+    provider = engine.engines.get(engine_name)
+    monkeypatch.setattr(provider, "build", lambda: recognition_model)
+    if engine_name == "whisper":
+        original = recognition_model.transcribe
+        monkeypatch.setattr(
+            recognition_model,
+            "transcribe",
+            lambda audio, **kw: original(audio, beam_size=5, temperature=0, **kw),
+        )
 
     def no_fallback(*args, **kwargs):
         pytest.fail("Explicit hardware recognition must not load a fallback model")
@@ -123,7 +132,11 @@ def _build_recognizer(
         NO_REPEAT_NGRAM_SIZE=2,
         CONDITION_ON_PREVIOUS_TEXT=False,
         _stop={"flag": False},
-        RUNTIME={"model": "tiny.en", "device": device},
+        ENGINE=engine_name,
+        RUNTIME={
+            "model": "tiny.en" if engine_name == "whisper" else "granite-speech-470m",
+            "device": device,
+        },
     )
     if knobs:
         settings.update(knobs)
@@ -171,7 +184,10 @@ def _build_recognizer(
         start = time.perf_counter()
         status = engine.run_session(reader, engine.session.time.time())
         elapsed = time.perf_counter() - start
-        support().verified_backend(recognition_model, device)
+        if engine_name == "whisper":
+            support().verified_backend(recognition_model, device)
+        else:
+            assert recognition_model.model.device.type == "cpu"
         assert engine.runtime.RUNTIME["device"] == device, (
             "Session changed the requested device"
         )

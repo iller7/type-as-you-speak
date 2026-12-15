@@ -154,7 +154,7 @@ def trace_command(command, log, environment):
     return log.read_text()
 
 
-def check(model):
+def check(model, engine="whisper"):
     environment = dict(os.environ)
     environment.update(
         ORT_DISABLE_TELEMETRY="0",
@@ -168,6 +168,9 @@ def check(model):
     with tempfile.TemporaryDirectory(prefix="tays-network-") as directory:
         work = Path(directory)
         environment["HF_HOME"] = str(work / "hub")
+        environment["HF_HUB_CACHE"] = str(work / "hub" / "hub")
+        environment["XDG_CONFIG_HOME"] = str(work / "config")
+        environment["XDG_STATE_HOME"] = str(work / "state")
         control = trace_command(
             [sys.executable, str(__file__), "--control"], work / "control", environment
         )
@@ -176,7 +179,15 @@ def check(model):
                 "network tracer positive control did not observe thread/child sockets"
             )
         trace = trace_command(
-            [sys.executable, str(__file__), "--probe", "--model", str(model)],
+            [
+                sys.executable,
+                str(__file__),
+                "--probe",
+                "--model",
+                str(model),
+                "--engine",
+                engine,
+            ],
             work / "probe",
             environment,
         )
@@ -210,7 +221,7 @@ def control():
     )
 
 
-def probe(model):
+def probe(model, engine="whisper"):
     from type_as_you_speak import offline
     from type_as_you_speak.privacy import disable_inference_telemetry
 
@@ -221,6 +232,7 @@ def probe(model):
 
     send_telemetry("type-as-you-speak/privacy-regression")
     results = ProbeResults()
+    suite = "granite.py" if engine == "granite" else "test_recognition.py"
     # Keep pytest's user lookup/cache IO outside the inference network contract.
     with tempfile.TemporaryDirectory(prefix="tays-probe-") as directory:
         status = pytest.main(
@@ -232,7 +244,7 @@ def probe(model):
                 str(Path(directory) / "pytest"),
                 "-m",
                 "recognition",
-                str(ROOT / "tests/recognition/test_recognition.py"),
+                str(ROOT / "tests/recognition" / suite),
                 "--recognition-model",
                 str(model),
             ],
@@ -248,6 +260,7 @@ def probe(model):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path)
+    parser.add_argument("--engine", choices=("whisper", "granite"), default="whisper")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--control", action="store_true", help=argparse.SUPPRESS)
     mode.add_argument("--probe", action="store_true", help=argparse.SUPPRESS)
@@ -258,11 +271,11 @@ def main():
     if not args.model:
         parser.error("--model must point to the explicitly prepared public test model")
     if args.probe:
-        return probe(args.model.resolve())
+        return probe(args.model.resolve(), args.engine)
     if sys.platform != "linux":
         parser.error("native-network tracing currently requires Linux and strace")
     try:
-        check(args.model.resolve())
+        check(args.model.resolve(), args.engine)
     except (OSError, RuntimeError) as error:
         print(str(error), file=sys.stderr)
         return 1

@@ -183,18 +183,16 @@ def build_granite_model():
             model.eval()
             return GraniteModel(torch, processor, model)
         except Exception as error:
-            if offline and type(error).__name__ in (
-                    "LocalEntryNotFoundError", "EntryNotFoundError",
-                    "RepositoryNotFoundError"):
-                # The pre-fetch twin of this error is `tays download`
-                # (engine-aware since #274 step 5): with engine=granite it
-                # fetches the configured granite model and validates it.
+            # Transformers can wrap the Hub cache miss in an OSError.
+            if offline and any(
+                type(cause).__name__ in (
+                    "LocalEntryNotFoundError", "EntryNotFoundError", "RepositoryNotFoundError"
+                )
+                for cause in (error, error.__cause__)
+            ):
                 raise GraniteNotCachedError(
-                    "Granite model is not cached. Pre-fetch it with:\n"
-                    "  tays download\n"
-                    "(fetches the configured granite model into the Hugging "
-                    "Face cache and validates it for offline dictation; "
-                    "the [granite] extra is only needed to actually run it)."
+                    "Granite model is not cached. Run `tays download --engine granite` "
+                    "before starting strict offline dictation."
                 ) from error
             raise
 

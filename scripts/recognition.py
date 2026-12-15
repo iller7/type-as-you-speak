@@ -20,7 +20,9 @@ def verify_files(directory, hashes):
         path = Path(directory) / name
         if not path.is_file():
             raise ValueError(f"missing recognition asset: {name}")
-        if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+        with path.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        if digest != expected:
             raise ValueError(f"recognition asset checksum differs: {name}")
 
 
