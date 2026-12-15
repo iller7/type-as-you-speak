@@ -1,7 +1,7 @@
 ---
 lang: en
 title: Licensing
-nav_order: 8
+nav_order: 10
 ---
 
 # Licensing and commercial options

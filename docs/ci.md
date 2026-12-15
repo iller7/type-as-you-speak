@@ -2,7 +2,7 @@
 lang: en
 title: CI
 parent: Developing
-nav_order: 4
+nav_order: 5
 ---
 
 # How CI works
@@ -29,9 +29,11 @@ The files under [`.github/workflows/`](https://github.com/iller7/type-as-you-spe
 | `labels.yml` | `pull_request_target` opened, synchronised, reopened or edited; manual dispatch with a PR number | Label metadata from branch type and changed paths; never check out or execute PR code |
 | `pull-request.yml` | `pull_request` opened, synchronised, reopened or edited | Validate the Conventional Commit title. For human-authored contributions, also check the template, issue references and branch name. Runs read-only without checking out PR code. |
 
-Reusable workflows have no independent push or schedule trigger. Manual CI defaults to full validation. The optional `granite_only` input runs the [Granite CPU probe](testing.md#granite-cpu-probe) alone in a separate concurrency group. Manual publication is a separate operation: selecting master while entering a release tag fails the publisher's source/provenance checks. See [Releases](releases.md).
+Reusable workflows have no independent push or schedule trigger. Manual CI defaults to full validation. The optional `granite_only` input runs the [Granite CPU probe](test-evidence.md#granite-cpu-probe) alone in a separate concurrency group. Manual publication is a separate operation: selecting master while entering a release tag fails the publisher's source/provenance checks. See [Releases](releases.md).
 
-`labels.yml` depends on an explicit repository policy: since 2 December 2026, [GitHub blocks `pull_request_target` by default in public repositories](https://github.blog/changelog/2026-12-02-github-actions-will-block-pull-request-target-by-default-in-affected-public-repo/), and labeling pull requests from forks needs that event (a `pull_request` token is read-only). An active Actions policy permits `pull_request_target` and `workflow_dispatch` for `.github/workflows/labels.yml` (Settings → Actions → Policies). The workflow stays metadata-only and never checks out or executes pull request code. If label runs start failing with `startup_failure` and no logs, check that the policy still exists.
+`labels.yml` depends on an explicit repository policy: since 2 December 2026, [GitHub blocks `pull_request_target` by default in public repositories](https://github.blog/changelog/2026-12-02-github-actions-will-block-pull-request-target-by-default-in-affected-public-repo/), and labeling pull requests from forks needs that event (a `pull_request` token is read-only).
+
+An active Actions policy permits `pull_request_target` and `workflow_dispatch` for `.github/workflows/labels.yml` (Settings → Actions → Policies). The workflow stays metadata-only and never checks out or executes pull request code. If label runs start failing with `startup_failure` and no logs, check that the policy still exists.
 
 ## Change selection and merge gates
 

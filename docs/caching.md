@@ -2,7 +2,7 @@
 lang: en
 title: Caching
 parent: Developing
-nav_order: 7
+nav_order: 8
 ---
 
 # CI caching
@@ -25,7 +25,9 @@ The Python release-assembly job disables the uv cache. Native uv environments, m
 
 ## Native toolchain boundary
 
-The five DEB/RPM profiles share trusted master toolchains under `tays-toolchain-v1-<distro>`. The `toolchain` target contains system packages and build tools, including a small `/tools` environment for uv. Application environments, source, tests, audits, model files, installed qualification systems and package outputs remain beyond that target. Docker exports only the toolchain with `mode=max` and a ten-minute timeout — the full chain, so restores never miss an unchanged middle layer; build-record artifact uploads remain disabled.
+The five DEB/RPM profiles share trusted master toolchains under `tays-toolchain-v1-<distro>`. The `toolchain` target contains system packages and build tools, including a small `/tools` environment for uv.
+
+Application environments, source, tests, audits, model files, installed qualification systems and package outputs remain beyond that target. Docker exports only the toolchain with `mode=max` and a ten-minute timeout — the full chain, so restores never miss an unchanged middle layer; build-record artifact uploads remain disabled.
 
 {% include diagrams/toolchain-cache.html %}
 
@@ -38,11 +40,15 @@ The five DEB/RPM profiles share trusted master toolchains under `tays-toolchain-
 | Manual cache refresh on master | Same forced toolchain-only rebuild as the master-push workflow | No application qualification; dispatch full CI separately if needed |
 | Manual full CI on master | Restore/build and export toolchains; does not force a rebuild merely because it is manual | Full application/package qualification |
 
-Only `push`, `schedule` and `workflow_dispatch` events on `refs/heads/master` can export. PRs and tags are readers. A scope name does not bypass GitHub's branch access rules; keeping the writer on master lets sibling PRs restore the default-branch cache instead of creating isolated PR exports. The package builds run as plain `docker buildx build` steps, and buildx silently drops a `type=gha` cache import unless the cache-service token and URL are in its environment; GitHub injects those runtime variables only into actions that declare them, so each build job first exposes them with a pinned [`crazy-max/ghaction-github-runtime`](https://github.com/crazy-max/ghaction-github-runtime) step.
+Only `push`, `schedule` and `workflow_dispatch` events on `refs/heads/master` can export. PRs and tags are readers. A scope name does not bypass GitHub's branch access rules; keeping the writer on master lets sibling PRs restore the default-branch cache instead of creating isolated PR exports.
+
+The package builds run as plain `docker buildx build` steps, and buildx silently drops a `type=gha` cache import unless the cache-service token and URL are in its environment; GitHub injects those runtime variables only into actions that declare them, so each build job first exposes them with a pinned [`crazy-max/ghaction-github-runtime`](https://github.com/crazy-max/ghaction-github-runtime) step.
 
 ## Refresh and invalidation
 
-[`toolchain-cache.yml`](https://github.com/iller7/type-as-you-speak/blob/master/.github/workflows/toolchain-cache.yml) runs after master changes to itself, `packages.yml`, `packaging/containers/deb-profiles.json`, either DEB/RPM Dockerfile or the Fedora RPM spec. These cover the current toolchain definitions, pinned base images, distro arguments and RPM build requirements. Its `toolchain_only: true` skips application work, while `refresh_toolchain: true` sets `no-cache-filters: toolchain` to refresh signed system dependencies. The Monday full CI run also forces that refresh. Keep the trigger paths aligned with any new toolchain `COPY` inputs; policy tests check the current boundary.
+[`toolchain-cache.yml`](https://github.com/iller7/type-as-you-speak/blob/master/.github/workflows/toolchain-cache.yml) runs after master changes to itself, `packages.yml`, `packaging/containers/deb-profiles.json`, either DEB/RPM Dockerfile or the Fedora RPM spec. These cover the current toolchain definitions, pinned base images, distro arguments and RPM build requirements.
+
+Its `toolchain_only: true` skips application work, while `refresh_toolchain: true` sets `no-cache-filters: toolchain` to refresh signed system dependencies. The Monday full CI run also forces that refresh. Keep the trigger paths aligned with any new toolchain `COPY` inputs; policy tests check the current boundary.
 
 Changing the source or `uv.lock` rebuilds/resolves the application against its current inputs without requiring a toolchain refresh. A cache miss, changed layer input or eviction rebuilds the needed tools. Source copying occurs after `FROM toolchain AS build`, so fresh hosted builders cannot restore old application test/audit/install results from the remote cache. A cache refresh passing is evidence for toolchain preparation, not application qualification or a release.
 
