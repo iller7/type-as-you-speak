@@ -230,7 +230,7 @@ TIPS = {
     "install_tools": ("Granite Speech runs on torch + transformers + "
                       "torchaudio - the [granite] extra. The core install "
                       "leaves it out so whisper users never carry it. This "
-                      "button installs the wheels your Device choice "
+                      "button uses uv for distro packages and installs the wheels your Device choice "
                       "needs - CPU: ≈1.3 GB CPU-only; GPU: ≈5.5 GB "
                       "GPU-capable (Auto takes the CPU chain when no "
                       "NVIDIA card is present). Switch Device to GPU "

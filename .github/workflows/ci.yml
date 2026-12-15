@@ -108,23 +108,25 @@ jobs:
           echo "TAYS_TEST_MODEL_DIR=$RUNNER_TEMP/granite-model" >> "$GITHUB_ENV"
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libseccomp2 strace
-          uv sync --locked --no-editable
-          uv export --locked --extra granite --no-emit-project --no-hashes --no-annotate > "$RUNNER_TEMP/constraints.txt"
-          version="$(.venv/bin/python -c 'from type_as_you_speak import __version__; print(__version__)')"
-          uv pip install --no-config --python .venv/bin/python --only-binary :all: --torch-backend cpu \
-            -c "$RUNNER_TEMP/constraints.txt" "type-as-you-speak[granite]==$version"
+          uv sync --python "$(command -v python)" --locked --no-editable --extra gui
           uv pip check --python .venv/bin/python
+          uv export --locked --extra granite --no-emit-project --no-hashes --no-annotate > "$RUNNER_TEMP/constraints.txt"
+          # Match the native launchers: distro-style interpreter plus the app's private dependencies.
+          echo "PYTHONPATH=$(.venv/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')" >> "$GITHUB_ENV"
+          echo "XDG_DATA_HOME=$RUNNER_TEMP/native-data" >> "$GITHUB_ENV"
+      - name: Install Granite with the native Settings command
+        run: python -S scripts/check-granite-tools.py --install-with-constraints "$RUNNER_TEMP/constraints.txt"
       - name: Prepare the hash-verified public model
         run: .venv/bin/python scripts/prepare-test-model.py --engine granite
       - name: Check offline Granite recognition under strace
-        run: .venv/bin/python scripts/check-inference-network.py --engine granite --model "$TAYS_TEST_MODEL_DIR"
+        run: python -S scripts/check-inference-network.py --engine granite --model "$TAYS_TEST_MODEL_DIR"
       - name: Report outcome and temporary disk use
         if: always()
         env:
           RESULT: ${{ job.status }}
         run: |
           echo "Granite probe result: $RESULT. No model or cache is uploaded." | tee -a "$GITHUB_STEP_SUMMARY"
-          for path in .venv "$TAYS_TEST_MODEL_DIR" "$(uv cache dir)"; do
+          for path in .venv "$XDG_DATA_HOME" "$TAYS_TEST_MODEL_DIR" "$(uv cache dir)"; do
             if [ -d "$path" ]; then
               echo "- $(basename "$path"): $(du -sh "$path" | cut -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
             fi

@@ -675,3 +675,66 @@ def test_main_reports_missing_extra_and_exits_2(monkeypatch, capsys):
     )
     assert engine.main() == 2
     assert "pip install type-as-you-speak[granite]" in capsys.readouterr().err
+
+
+def test_native_tools_are_discovered_without_importing_or_changing_whisper(
+    monkeypatch, tmp_path
+):
+    import importlib
+    import importlib.metadata
+    import sys
+    from type_as_you_speak import granite_asr
+
+    monkeypatch.setattr(sys, "prefix", sys.base_prefix)
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    target = granite_asr.native_tools_dir()
+    before = sys.path.copy()
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: None)
+    assert granite_asr.missing_deps() == ["torch", "transformers", "torchaudio"]
+    target.mkdir(parents=True)
+    for name in ("torch", "torchaudio", "transformers"):
+        (target / f"{name}.py").write_text(
+            "raise AssertionError('unexpected import')\n"
+        )
+    metadata = target / "torch-2.15.0+cpu.dist-info"
+    metadata.mkdir()
+    (metadata / "METADATA").write_text("Name: torch\nVersion: 2.15.0+cpu\n")
+
+    monkeypatch.setattr(importlib.metadata, "version", lambda name: "2.15.0")
+    importlib.invalidate_caches()
+    assert not granite_asr.missing_deps()
+    assert granite_asr.cpu_torch_build()
+    assert sys.path == before
+    assert "pip install" not in granite_asr.tools_hint()
+
+    monkeypatch.setattr(sys, "prefix", "/example/venv")
+    assert granite_asr.native_tools_dir() is None
+    assert granite_asr.missing_deps() == ["torch", "transformers", "torchaudio"]
+
+
+def test_native_worker_finds_private_tools_without_running_site_hooks(
+    monkeypatch, tmp_path
+):
+    import sys
+    from type_as_you_speak import granite_asr
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_DATA_HOME", "relative")
+    monkeypatch.setattr(sys, "prefix", sys.base_prefix)
+    ambient = tmp_path / "site-packages"
+    ambient.mkdir()
+    (ambient / "torch.py").write_text("raise AssertionError('ambient torch')\n")
+    monkeypatch.setattr(sys, "path", [str(tmp_path / "pydeps"), str(ambient)])
+    monkeypatch.setattr(sys, "modules", sys.modules.copy())
+    target = granite_asr.native_tools_dir()
+    assert target.is_relative_to(tmp_path / ".local" / "share")
+    target.mkdir(parents=True)
+    (target / "unsafe.pth").write_text("import sys; sys.path.clear()\n")
+    for name in ("torch", "torchaudio", "transformers"):
+        (target / f"{name}.py").write_text("AutoModelForCTC = AutoProcessor = None\n")
+        sys.modules.pop(name, None)
+    torch, _, _ = granite_asr._packages()
+    granite_asr._packages()
+    assert sys.path == [str(tmp_path / "pydeps"), str(target), str(ambient)]
+    assert sys.path.count(str(target)) == 1
+    assert Path(torch.__file__).parent == target

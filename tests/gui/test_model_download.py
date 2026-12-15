@@ -534,15 +534,52 @@ def test_install_in_unseeded_source_environment(monkeypatch, device, force):
     assert env["HF_HUB_DISABLE_TELEMETRY"] == "1"
 
 
-def test_no_uv_fallback_for_system_python(monkeypatch):
+@pytest.mark.parametrize("has_pip", [False, True])
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_native_granite_install_is_private_and_matches_the_extra(
+    monkeypatch, tmp_path, has_pip, device
+):
+    import sys
+    import tomllib
+    from pathlib import Path
     from importlib import util
     from type_as_you_speak import gui_download
 
-    monkeypatch.setattr(util, "find_spec", lambda name: None)
-    monkeypatch.setattr(gui_download.sys, "prefix", gui_download.sys.base_prefix)
-    command, _ = gui_download.install_tools_command("cpu")
-    assert command[:3] == [gui_download.sys.executable, "-m", "pip"]
-    assert "--break-system-packages" not in command
+    root = tmp_path / "user data"
+    monkeypatch.setenv("XDG_DATA_HOME", str(root))
+    monkeypatch.setattr(sys, "prefix", sys.base_prefix)
+    monkeypatch.setattr(util, "find_spec", lambda name: object() if has_pip else None)
+    command, env = gui_download.install_tools_command(device)
+    assert command[:3] == ["uv", "pip", "install"]
+    assert command[command.index("--python") + 1] == sys.executable
+    target = Path(command[command.index("--target") + 1])
+    assert (
+        target == root / "type-as-you-speak" / "granite" / sys.implementation.cache_tag
+    )
+    assert not root.exists()
+    assert "--system" not in command and "--break-system-packages" not in command
+    assert "--only-binary" in command
+    assert gui_download._GRANITE_SPEC not in command
+    project = Path(__file__).parents[2] / "pyproject.toml"
+    extra = tomllib.loads(project.read_text(encoding="utf-8"))["project"][
+        "optional-dependencies"
+    ]["granite"]
+    assert all(spec in command for spec in extra)
+    assert ("--torch-backend" in command) == (device == "cpu")
+    assert env["HF_HUB_DISABLE_TELEMETRY"] == "1"
+
+
+def test_switching_native_tools_reinstalls_both_torch_wheels(monkeypatch, tmp_path):
+    import sys
+    from type_as_you_speak import gui_download
+
+    monkeypatch.setattr(sys, "prefix", sys.base_prefix)
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    command, _ = gui_download.install_tools_command("cuda", force_torch=True)
+    assert "--target" in command and "--torch-backend" not in command
+    assert {
+        command[i + 1] for i, arg in enumerate(command) if arg == "--reinstall-package"
+    } == {"torch", "torchaudio"}
 
 
 def test_cancel_after_changing_model_restores_download_controls(settings, monkeypatch):

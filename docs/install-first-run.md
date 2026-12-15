@@ -28,7 +28,7 @@ Before your first strict-offline session, select the engine and model in Setting
 | Result | What to do |
 | --- | --- |
 | Validated | The model loaded locally on CPU. Start dictation to check your chosen device. |
-| Granite files downloaded, file check only | Choose **Install tools**, then **Download / verify**. In a terminal, install the [Granite extra](configuration.md#granite-speech) and repeat the download command with the same engine and model. |
+| Granite files downloaded, file check only | Choose **Install tools**, then **Download / verify**. See [Granite installation by package type](configuration.md#granite-speech) if uv is missing. |
 | Granite tools could not load | Repair the optional dependencies in the environment running the app, then retry verification. Downloading the weights again will not repair a broken runtime. |
 
 The GUI offers **Cancel download** while a transfer or validation is running; closing settings also stops its child. Normal retries let the Hub resume compatible partial files after cancellation or interruption; force repair can restart the full transfer. GUI downloads time out after one hour, and failures leave dictation offline. A cached label means the local snapshot passed basic file and metadata checks. The app loads the model before opening the microphone. Cached models remain available for **Download / verify**.

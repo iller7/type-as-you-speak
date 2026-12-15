@@ -47,7 +47,12 @@ engine = "granite"
 granite_model = "470m"   # the only release; a full owner/repo id also works
 ```
 
-Choose **Install tools** in Settings. [Source installations](install-source.md#optional-granite-tools) use uv when pip is absent. In a pip-managed virtual environment, you can also run `python -m pip install "type-as-you-speak[granite]"`. It includes torch, transformers and torchaudio. If installation fails, Settings shows the command you can copy.
+Choose **Install tools** in Settings, then **Download / verify** to check that the model loads. Whisper needs none of these optional packages.
+
+- **DEB, RPM and system Python installs** need `uv` on the desktop PATH. Install it with your distribution’s package manager if available. The button installs binary wheels for torch, transformers and torchaudio under `$XDG_DATA_HOME/type-as-you-speak/granite/<python-tag>`. The default is `~/.local/share/type-as-you-speak/granite/` followed by a directory such as `cpython-314`. No administrator privileges or system pip changes are needed for the tools.
+- **[Source installs](install-source.md#optional-granite-tools) and virtual environments** install the matching extra into the app environment using its pip or, if absent, uv.
+
+After a distro Python upgrade, choose **Install tools** again for the new Python version. If an interrupted native install leaves tools that fail verification, close the app, move the affected Python tag directory aside and retry. Keep the separate model cache. Avoid `sudo pip` and `--break-system-packages`.
 
 | Device choice | What Settings installs |
 | --- | --- |

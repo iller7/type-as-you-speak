@@ -231,9 +231,12 @@ def _takes_cpu_index(device: str) -> bool:
 
 def install_tools_command(device: str = "auto", *,
                           force_torch: bool = False) -> tuple[list[str], dict]:
-    """Target the running environment. Locked source installs have uv but no pip module."""
+    """Use a private target with distro Python and the app's own environment in a venv."""
+    from .granite_asr import native_tools_dir
+
     privacy.configure_environment()
-    use_uv = sys.prefix != sys.base_prefix and importlib.util.find_spec("pip") is None
+    target = native_tools_dir()
+    use_uv = target is not None or importlib.util.find_spec("pip") is None
     if use_uv:
         command = [
             "uv", "pip", "install", "--no-config", "--python", sys.executable,
@@ -241,7 +244,17 @@ def install_tools_command(device: str = "auto", *,
         ]
     else:
         command = [sys.executable, "-m", "pip", "install"]
-    if force_torch:
+    if target is not None:
+        # A fresh --target cannot resolve the installed app's extra. Tests check these against pyproject.
+        command += [
+            "--target", str(target), "transformers[torch]>=5.27,<6",
+            "torch>=2.15,<3", "torchaudio>=2.11.1,<3",
+        ]
+        if force_torch:
+            command += ["--reinstall-package", "torch", "--reinstall-package", "torchaudio"]
+        elif _takes_cpu_index(device):
+            command += ["--torch-backend", "cpu"]
+    elif force_torch:
         # A plain install would leave the already-satisfied CPU build in place.
         command += ["--reinstall-package", "torch"] if use_uv else ["--force-reinstall"]
         command.append("torch>=2.15,<3")

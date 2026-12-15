@@ -19,6 +19,7 @@ with the [gui] extra: it degrades with an install hint instead of failing
 to import).
 """
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -67,9 +68,33 @@ class GraniteToolsMissing(engines.ModelSetupError):
     """A direct optional dependency is absent, so prefetch can only check files."""
 
 
+def native_tools_dir() -> Path | None:
+    """Distro launchers use system Python. Keep optional wheels separate for each Python ABI."""
+    if sys.prefix != sys.base_prefix:
+        return None
+    root = Path(os.environ.get("XDG_DATA_HOME") or "")
+    if not root.is_absolute():
+        root = Path.home() / ".local" / "share"
+    return root / "type-as-you-speak" / "granite" / sys.implementation.cache_tag
+
+
+def tools_hint() -> str:
+    if native_tools_dir() is not None:
+        return "Install uv, then choose Install tools in Settings."
+    return "Choose Install tools in Settings or run pip install type-as-you-speak[granite] in a pip virtual environment."
+
+
 def _packages():
     """(torch, AutoModelForCTC, AutoProcessor), or a clear install hint if
     the [granite] extra is missing — never a bare ImportError."""
+    # Only the Granite worker needs these imports. Keep bundled packages first and never run .pth files.
+    target = native_tools_dir()
+    if target and target.is_dir() and str(target) not in sys.path:
+        if missing_deps():
+            raise GraniteToolsMissing("Incomplete Granite tools. Retry Install tools in Settings.")
+        index = next((i for i, entry in enumerate(sys.path)
+                      if Path(entry).name in {"site-packages", "dist-packages"}), len(sys.path))
+        sys.path.insert(index, str(target))
     try:
         import torch
         import torchaudio  # noqa: F401 — the granite feature extractor
@@ -81,9 +106,8 @@ def _packages():
         }
         failure = GraniteToolsMissing if missing else engines.ModelSetupError
         raise failure(
-            "engine=granite needs the optional [granite] extra: "
-            "`pip install type-as-you-speak[granite]` (installs torch + "
-            "transformers + torchaudio). Whisper is unaffected — "
+            "engine=granite needs the optional [granite] extra. "
+            f"{tools_hint()} Whisper is unaffected — "
             'set engine = "whisper" to keep the default.') from error
     return torch, AutoModelForCTC, AutoProcessor
 
@@ -96,8 +120,13 @@ def missing_deps() -> list[str]:
     torchaudio counts: transformers' granite feature extractor requires
     it, so "installed ✓" must mean the engine can actually run."""
     import importlib.util
+    from importlib.machinery import PathFinder
+    target = native_tools_dir()
+    names = ("torch", "transformers", "torchaudio")
+    if target and target.is_dir():
+        return [name for name in names if PathFinder.find_spec(name, [str(target)]) is None]
     missing = []
-    for name in ("torch", "transformers", "torchaudio"):
+    for name in names:
         try:
             found = importlib.util.find_spec(name) is not None
         except (ImportError, ValueError):
@@ -116,6 +145,10 @@ def cpu_torch_build() -> bool:
     direction (a missed GPU would strand the machine until a reinstall,
     while a false GPU only costs disk)."""
     import importlib.metadata
+    target = native_tools_dir()
+    if target and target.is_dir():
+        dist = next(importlib.metadata.distributions(path=[str(target)], name="torch"), None)
+        return bool(dist and dist.version.endswith("+cpu"))
     try:
         return importlib.metadata.version("torch").endswith("+cpu")
     except importlib.metadata.PackageNotFoundError:
