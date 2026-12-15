@@ -1,6 +1,6 @@
 # Public recognition fixtures
 
-The recognition suite covers five reviewed recordings plus derived cases, all from the LibriSpeech test-clean corpus, three speakers (6930, 121, 260), plus silence. Each entry in `manifest.json` (`recordings`) carries its reference transcript, the enforced WER/CER limits, duration, speaker ID, retrieval endpoint and hashes.
+The recognition suite uses three LibriSpeech test-clean recordings from three speakers (6930, 121, 260), one composite clip and generated silence. Each entry in `manifest.json` (`recordings`) carries its reference transcript, the enforced WER/CER limits, duration, speaker ID, retrieval endpoint and hashes.
 
 | Recording | Speaker | Length | Covers |
 | --- | --- | --- | --- |

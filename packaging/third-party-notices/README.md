@@ -1,11 +1,23 @@
 # Supplemental dependency notices
 
-The locked CTranslate2, PySide6-Essentials and Shiboken6 wheels omit standalone upstream licence files, and the `av` (PyAV) wheel bundles FFmpeg's x264 and x265 video codecs without their upstream licence files. These unmodified files come from the exact upstream release commits recorded in `manifest.json`, with SHA256 hashes and original source paths. Upstream formatting is preserved verbatim. See [`pyav/README.pyav.txt`](pyav/README.pyav.txt) for the codec notices, which apply to the source-install path.
+The [manifest](manifest.json) records upstream notice sources, immutable commits, hashes and the dependency versions reviewed for these notices. The project retains upstream texts verbatim. The app licence and third-party permissions are separate.
 
-DEBs install this directory under `/usr/share/doc/type-as-you-speak/third-party`; RPMs use `/usr/share/licenses/type-as-you-speak/third-party`. Existing notices inside Python distributions remain in the dependency bundle. The PySide source's licence directory includes its published alternatives; copying those texts does not provide a commercial Qt licence or change the app's AGPL-3.0-only policy.
+| Component | Evidence |
+| --- | --- |
+| CTranslate2 and Qt for Python | The locked wheels omit standalone upstream licence files. The Qt texts include alternative terms. Their presence grants no commercial licence. |
+| PyAV | [Codec notes](pyav/README.pyav.txt) identify the upstream build recipes, FFmpeg texts and x264 and x265 libraries inside the Linux wheels. |
+| Silero VAD | [faster-whisper 1.2.1](https://github.com/SYSTRAN/faster-whisper/blob/65882eee9f5cdbeeb2d877f1131d48cf241b327d/faster_whisper/assets/silero_vad_v6.onnx) includes an [adaptation of Silero v6.0](https://github.com/SYSTRAN/faster-whisper/pull/1373). The manifest pins the [Silero Team’s licence](silero-vad/LICENSE.txt) from upstream and the model hash from faster-whisper. |
 
-`scripts/check-third-party-notices.py` checks these bytes against the manifest and requires the reviewed dependency versions in `uv.lock` or the installed native bundle. Dependency upgrades must review the corresponding upstream release, update notice files where necessary and record the new immutable commit and hashes. The checker never downloads files or imports dependency code.
+## Installed locations
 
-This is supplemental notice preservation, not a complete native-component inventory or redistribution clearance. The `av` bundle's x264/x265 GPL-2.0 codec notices are preserved above for the source-install path; the wider FFmpeg closure (for example gnutls, gmp and Intel VPL), other embedded libraries, required copyright attributions, corresponding source and contributor/commercial permissions remain in [#10](https://github.com/iller7/type-as-you-speak/issues/10). The dependency SBOM, vulnerability audit and real package qualification remain separate checks.
+- DEB packages use `/usr/share/doc/type-as-you-speak/third-party`.
+- The binary RPM uses `/usr/share/licenses/type-as-you-speak/third-party`.
+- Python installations retain this directory under `type_as_you_speak-*.dist-info/licenses/packaging/third-party-notices` even when the installer removes its temporary checkout. The app wheel carries the notices separately from dependency binaries.
 
-The Qt for Python 6.12.1 review uses upstream commit `64a6b68ee0c82fe10e73235113f6362593c33a9a`. All nine preserved Qt notice files match that commit byte for byte and are unchanged from the reviewed 6.12.0 texts. The version gate still requires the exact installed PySide6-Essentials/Shiboken6 pair. Optional source CUDA dependencies retain their vendor terms; the wider rights audit remains in #10.
+## Reviewing an upgrade
+
+1. Inspect the selected wheels for every supported Python version. Compare the bundled libraries, models and notices with the previous release. Verify any changed texts against the upstream commit and record their SHA-256 digests.
+2. Update the manifest. Schema 3 allows multiple reviewed host versions for a vendored component, such as the two PyAV versions selected by Python minor. Components sharing a host must agree on the complete version set. An optional `asset` records a file relative to the installed dependency directory and its SHA-256 digest.
+3. Run `make check` and `make build`. The offline checker compares the complete lockfile version set. Native builds check the selected installed version and asset bytes without importing dependencies. The wheel and source archive checks require matching notices and metadata.
+
+[Issue #10](https://github.com/iller7/type-as-you-speak/issues/10) tracks the remaining component, corresponding-source and commercial rights review. An inventory or successful check cannot establish redistribution clearance.

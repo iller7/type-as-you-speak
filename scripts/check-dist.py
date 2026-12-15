@@ -20,20 +20,31 @@ def check_identity(metadata, project, label):
         raise ValueError(f"{label} identity differs from the project name/version")
 
 
-def check_source_notices(source: tarfile.TarFile, prefix: str, root: Path) -> None:
+def licence_paths(root: Path) -> set[str]:
     directory = root / "packaging/third-party-notices"
     if not (directory / "manifest.json").is_file():
         raise ValueError("Supplemental notice manifest is missing")
-    paths = [
-        root / "scripts/check-third-party-notices.py",
-        *sorted(directory.rglob("*")),
-    ]
-    for path in paths:
+    files = {"LICENSE", "NOTICE", "COMMERCIAL.md"}
+    for path in directory.rglob("*"):
         if path.is_symlink():
             raise ValueError("Supplemental notice sources must not be symlinks")
-        if path.is_dir():
-            continue
-        relative = path.relative_to(root).as_posix()
+        if path.is_file():
+            files.add(path.relative_to(root).as_posix())
+    return files
+
+
+def check_licences(metadata, project, files):
+    if metadata.get("License-Expression") != project["license"]:
+        raise ValueError("Package licence expression differs from pyproject.toml")
+    if set(metadata.get_all("License-File", [])) != files:
+        raise ValueError("Package licence notice declarations differ from the source")
+
+
+def check_source_notices(source, prefix, root, files):
+    for relative in files | {"scripts/check-third-party-notices.py"}:
+        path = root / relative
+        if path.is_symlink():
+            raise ValueError("Notice sources must not be symlinks")
         try:
             member = source.getmember(f"{prefix}/{relative}")
             if (
@@ -53,14 +64,13 @@ def check_distributions(directory: Path) -> None:
         raise ValueError("Expected one wheel and one source archive in dist/")
     root = Path(__file__).resolve().parents[1]
     project = tomllib.loads((root / "pyproject.toml").read_text())["project"]
-    licence_files = {"LICENSE", "NOTICE", "COMMERCIAL.md"}
+    licence_files = licence_paths(root)
     with zipfile.ZipFile(wheels[0]) as wheel:
         metadata_path = next(
             n for n in wheel.namelist() if n.endswith(".dist-info/METADATA")
         )
         metadata = BytesParser().parsebytes(wheel.read(metadata_path))
-        if metadata.get("License-Expression") != project["license"]:
-            raise ValueError("Wheel licence expression differs from pyproject.toml")
+        check_licences(metadata, project, licence_files)
         prefix = metadata_path.rsplit("/", 1)[0] + "/licenses/"
         for name in licence_files:
             path = prefix + name
@@ -92,7 +102,6 @@ def check_distributions(directory: Path) -> None:
         "packaging/build-ydotool.sh",
         "packaging/containers/debian.Dockerfile",
     }
-    required.update(licence_files)
     with tarfile.open(sources[0]) as source:
         names = {name.split("/", 1)[1] for name in source.getnames() if "/" in name}
         prefix = f"type_as_you_speak-{project['version']}"
@@ -114,7 +123,10 @@ def check_distributions(directory: Path) -> None:
             project,
             "Source project",
         )
-        check_source_notices(source, prefix, root)
+        check_licences(metadata, project, licence_files)
+        if source_project.get("license") != project["license"]:
+            raise ValueError("Source project licence differs from the checkout")
+        check_source_notices(source, prefix, root, licence_files)
     if missing := required - names:
         raise ValueError(f"Source archive is missing: {', '.join(sorted(missing))}")
 

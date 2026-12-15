@@ -1,45 +1,22 @@
-# PyAV native codecs (x264, x265)
+# PyAV and bundled codecs
 
-The `av` (PyAV) wheel bundles a prebuilt FFmpeg. That FFmpeg build statically
-links the x264 and x265 video codecs, and the `av` wheel does not ship their
-upstream licence files. This directory preserves the verbatim upstream
-`COPYING` file of each of those two codecs.
+The v0.10.0 Debian 12 package uses PyAV 18.1.1. Debian 13, Ubuntu 24.04 and 26.04, and Fedora 45 use 19.0.2. All five binary packages contain libavcodec, libx264 and libx265 shared libraries under /opt/type-as-you-speak/pydeps/av.libs. Installing a system ffmpeg or ffmpeg-free package does not replace those files. The Fedora source RPM also contains the PyAV wheel in its build inputs.
 
-## Why this matters only for the source-install path
+The source installer obtains dependencies separately. The Arch recipe resolves Python dependencies through the distribution. Inspect the actual dependency builds before redistributing either installation.
 
-- The `install.sh` / `uv` venv distribution ships the `av` wheel, so these
-  bundled codecs are part of what a source install conveys, and their licence
-  and copyright notices must travel with that binary.
-- The Debian/Ubuntu, Fedora and Arch packages instead depend on the
-  distribution's own `ffmpeg` and carry the distribution's notices. They do
-  not ship this PyAV bundle, so they are unaffected by this directory.
+# Upstream build inputs
 
-## Present in the bundle, but not exercised by the app
+PyAV 18.1.1 selects pyav-ffmpeg 8.1.3-1. PyAV 19.0.2 selects 9.0.2-1. These are the pinned vendor manifests and corresponding build recipes for the audited Linux wheels.
 
-type-as-you-speak is a speech-to-text dictation app. It captures microphone
-audio and decodes speech; it does not encode H.264/H.265 video. The x264 and
-x265 encoders are therefore present inside the bundled FFmpeg binary but are
-not called by the application. These notices still apply to conveying the
-bundled binaries, which is why the codecs' copyright notices and licence terms
-are preserved here regardless of whether the app exercises them.
+- https://github.com/PyAV-Org/PyAV/blob/d12635cad7465c12c16f6b9755800c6c6cc32ae6/scripts/ffmpeg-latest.json
+- https://github.com/PyAV-Org/pyav-ffmpeg/blob/11aa2e28d0f07657da5f7256ba59e1e9214f9009/scripts/pkg.py
+- https://github.com/PyAV-Org/PyAV/blob/a4ad0133b13eb84067dc6e8105eb1fc8f8b93c4f/scripts/ffmpeg-latest.json
+- https://github.com/PyAV-Org/pyav-ffmpeg/blob/bac889417e26be29615cb6a3f38318151fed55cd/scripts/pkg.py
 
-## Licence
+Both recipes pin x264 b35605ace3ddf7c1a5d67a2eb553f034aef41d55 and x265 4.3. We verified the four source archives against the SHA-256 values in the recipes. The two codec COPYING files match those sources. FFmpeg 8.1.3 and 9.0.2 carry identical LICENSE.md and COPYING texts. The manifest references the byte-identical GPLv2, GPLv3 and LGPLv3 copies under qt-for-python to avoid duplicating them.
 
-Both codecs are licensed under the GNU GPL version 2 (GPL-2.0). Each `COPYING`
-file below is the canonical GPL-2.0 text as published by that project. The
-x265 file additionally states that a commercial proprietary licence is
-available from the x265 project. The app's first-party source is
-AGPL-3.0-only, which is compatible with and dominates GPL-2.0, so the GPL
-terms are satisfied by the app's own licence and corresponding-source
-obligations; these files preserve the codecs' own copyright notices.
+# Redistribution review
 
-## Provenance
+Review patches/ffmpeg.patch and patches/x265.patch in each build tree alongside the original sources. The vendor FFmpeg patch moves libx264 and libx265 from the GPL list to the version 3 list in configure. The embedded libavcodec licence string alone cannot resolve the terms for the combination. See FFmpeg-LICENSE.txt and https://ffmpeg.org/legal.html.
 
-Each file's exact upstream repository, immutable commit and SHA256 are
-recorded in `../manifest.json` and verified offline by
-`scripts/check-third-party-notices.py`. The files are unmodified upstream text;
-upstream formatting is preserved verbatim.
-
-This is supplemental notice preservation, not a complete native-component
-inventory or redistribution clearance. The broader review remains tracked in
-issue [#10](https://github.com/iller7/type-as-you-speak/issues/10).
+These records identify upstream inputs. Verifying the exact distributed binaries against their build sources, supplying corresponding source and assessing licence compatibility remain open under https://github.com/iller7/type-as-you-speak/issues/10.

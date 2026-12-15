@@ -22,16 +22,16 @@ GitHub Releases is the current publication source. The publisher assembles verif
 
 The maintainer approved GitHub Releases, PyPI, AUR, Copr and Flathub as destinations in #16. Approval does not skip channel ownership, registry rules or installed-artifact qualification. The Flathub research in #25 also records its human-authorship/submission policy; this guide does not supply a submission manifest or automate one.
 
-Use the [native environment matrix](testing.md#native-package-environment-matrix) to select the exact distro/Python combination. The [packaging guide](https://github.com/iller7/type-as-you-speak/blob/master/packaging/README.md) owns build commands, wheelhouse construction, private input-helper sources/licences, Fedora's native provider and upgrade qualification. Debian/Ubuntu packages include compatible private ydotool tools; installation does not enable services or grant input-device access. Model weights are separate downloads.
+Use the [native environment matrix](testing.md#native-package-environment-matrix) to select the exact distro/Python combination. The [packaging guide](https://github.com/iller7/type-as-you-speak/blob/master/packaging/README.md) owns build commands, wheelhouse construction, private input-helper sources/licences, Fedora's native provider and upgrade qualification. Debian/Ubuntu packages include compatible private ydotool tools; installation does not enable services or grant input-device access. Whisper and Granite weights are separate downloads. The [licensing guide](licensing.md) distinguishes them from the bundled voice activity detector.
 
 ## Evidence shipped with the artifacts
 
 | Evidence | What it checks | Limit |
 | --- | --- | --- |
-| `SHA256SUMS` | SHA-256 digests of Python/native/SBOM release assets | A checksum alone does not identify the publisher |
+| `SHA256SUMS` | SHA-256 digests of the installer, Python and native packages, and dependency reports | A checksum alone does not identify the publisher |
 | GitHub build-provenance attestation | Artifact digest bound to the hosted workflow, repository and source commit | This is provenance, not proof that the application is bug-free or a claimed SLSA level |
 | Immutable-release signature and asset verification | Signed release identity and membership of downloaded bytes | Does not establish native desktop compatibility |
-| Six distro-named CycloneDX `*-dependencies.cdx.json` sidecars | Exact audited third-party Python distributions; Fedora 45 includes its native ONNX Python closure | Not a complete OS/native-library/model inventory or licence-compliance certification |
+| One CycloneDX `*-dependencies.cdx.json` per native distro build | Exact audited third-party Python distributions; Fedora 45 includes its native ONNX Python closure | Not a complete OS/native-library/model inventory or licence-compliance certification |
 
 The native builds audit installed dependency versions and generate SBOMs from the same inventory. DEBs also include their audit/SBOM material in the package. The publisher checksums and attests sidecars with binaries. GitHub's automatically generated source archives are distinct from the built Python sdist: use the intended artifact and its own verified digest when preparing a downstream recipe.
 

@@ -50,6 +50,23 @@ def test_current_built_python_artifacts_are_valid(distributions):
     checker().check_distributions(distributions)
 
 
+@pytest.mark.parametrize("changed", [False, True], ids=["missing", "changed"])
+def test_wheel_must_retain_supplemental_notices(distributions, changed):
+    archive = next(distributions.glob("*.whl"))
+    with zipfile.ZipFile(archive) as wheel:
+        contents = {name: wheel.read(name) for name in wheel.namelist()}
+    target = next(name for name in contents if name.endswith("/silero-vad/LICENSE.txt"))
+    if changed:
+        contents[target] = b"Changed attribution"
+    else:
+        del contents[target]
+    with zipfile.ZipFile(archive, "w") as wheel:
+        for name, data in contents.items():
+            wheel.writestr(name, data)
+    with pytest.raises(ValueError, match="notice"):
+        checker().check_distributions(distributions)
+
+
 def test_source_archive_preserves_all_supplemental_notices(distributions):
     with tarfile.open(next(distributions.glob("*.tar.gz"))) as source:
         for path in (ROOT / "packaging/third-party-notices").rglob("*"):
@@ -62,6 +79,7 @@ def test_source_archive_preserves_all_supplemental_notices(distributions):
 @pytest.mark.parametrize(
     "target",
     [
+        "NOTICE",
         "packaging/third-party-notices/manifest.json",
         "packaging/third-party-notices/ctranslate2/LICENSE.txt",
         "packaging/third-party-notices/qt-for-python/LGPL-3.0-only.txt",
@@ -109,7 +127,8 @@ def test_wheel_header_mismatch_is_rejected_despite_expected_filename(
 
 
 @pytest.mark.parametrize("target", ["PKG-INFO", "pyproject.toml"])
-def test_source_header_or_project_mismatch_is_rejected(distributions, target):
+@pytest.mark.parametrize("field", ["identity", "licence"])
+def test_source_header_or_project_mismatch_is_rejected(distributions, target, field):
     archive = next(distributions.glob("*.tar.gz"))
     with tarfile.open(archive) as source:
         members = [
@@ -119,10 +138,13 @@ def test_source_header_or_project_mismatch_is_rejected(distributions, target):
     with tarfile.open(archive, "w:gz") as source:
         for member, content in members:
             if member.name == f"type_as_you_speak-{VERSION}/{target}":
-                content = content.replace(VERSION.encode(), b"0.0.1", 1)
+                if field == "identity":
+                    content = content.replace(VERSION.encode(), b"0.0.1", 1)
+                else:
+                    content = content.replace(b"AGPL-3.0-only", b"Invalid", 1)
                 member.size = len(content)
             source.addfile(member, io.BytesIO(content) if content is not None else None)
-    with pytest.raises(ValueError, match="identity"):
+    with pytest.raises(ValueError, match=field):
         checker().check_distributions(distributions)
 
 
