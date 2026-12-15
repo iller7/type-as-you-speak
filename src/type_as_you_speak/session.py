@@ -560,6 +560,17 @@ def run_session(reader, t0, prepared=None):
                 if last_char not in ".!?'\"" and stable[0].isupper():
                     stable = stable[0].lower() + stable[1:]
         stable = text.clean_hallucinations(stable)
+        if force_commit and stable:
+            # The guard fires while the utterance is still flowing (a real
+            # pause takes the commit_lag==0 path, where a sentence-ender is
+            # genuine), so one at the reading's end is the model punctuating
+            # truncated audio — typing it would split the sentence at an
+            # arbitrary timing boundary (the walk's "were. Lined"). Drop it;
+            # the continuation fix lowercases the chunk that follows. Cost:
+            # a sentence finished exactly inside the force window loses its
+            # final period — cosmetic, rarer than the artifact.
+            while stable and stable[-1] in ".!?":
+                stable = stable[:-1]
         if stable and already_on_screen(stable):
             stable = ""        # pure echo of on-screen text — advance, don't retype
         if stable and not commit(stable):

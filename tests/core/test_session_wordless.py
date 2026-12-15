@@ -189,6 +189,26 @@ def test_whole_commit_drops_the_committed_region(monkeypatch, tmp_path):
     assert all("alpha" not in t for t in s.typed[1:])
 
 
+def test_force_commit_drops_truncation_punctuation(monkeypatch, tmp_path):
+    # the walk's "were. Lined" (2026-12-15): the max-pending guard fires
+    # while the utterance is still flowing (a real pause takes the
+    # commit_lag==0 path, where a sentence-ender is genuine), so one at
+    # the reading's end is the model punctuating truncated audio — typing
+    # it would split the sentence at an arbitrary timing boundary. The
+    # force-commit drops it and the continuation lands lowercase. The
+    # script ends mid-utterance, like the walk: the final period belongs
+    # to the pause/final commits, which keep it.
+    s = blob_session(
+        monkeypatch,
+        tmp_path,
+        ["they were.", "lined up to greet him"],
+        max_pending_s=0.5,
+    )
+    silence = [np.zeros(16000, dtype=np.float32) for _ in range(5)]
+    assert s.run(speech(2) + silence) == 0
+    assert s.typed == ["they were", " lined up to greet him"]
+
+
 def test_hallucination_only_reading_is_never_typed(monkeypatch, tmp_path):
     s = blob_session(monkeypatch, tmp_path, ["Thanks for watching!"])
     assert s.run(speech(2)) == 3
