@@ -279,7 +279,9 @@ TIPS = {
     "device_rocm": ("Support for AMD graphics cards. Not available on this "
                     "machine - the installed build is for NVIDIA (CUDA) cards. "
                     "For an AMD GPU you'd need CTranslate2's ROCm build."),
-    "language": ("The language you'll be speaking. Setting it makes recognition "
+    "language": ("The language you'll be speaking. Whisper only: Granite Speech "
+                 "and Parakeet detect the language themselves, so there is "
+                 "nothing to select here. Setting it makes recognition "
                  "more accurate and a bit faster. If it's not English, avoid the "
                  ".en models - they understand English only (the list will mark "
                  "them, and can switch to the matching all-language model)."),
