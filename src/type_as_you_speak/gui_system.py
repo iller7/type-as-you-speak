@@ -52,6 +52,12 @@ def _granite_available(name: str) -> bool:
     return granite_asr.cached_granite(name) is not None
 
 
+def _parakeet_available(name: str) -> bool:
+    """The parakeet twin (#288): same lazy-import contract as granite's."""
+    from . import parakeet_asr
+    return parakeet_asr.cached_parakeet(name) is not None
+
+
 def _nvidia_gpu() -> str | None:
     try:
         out = subprocess.run(

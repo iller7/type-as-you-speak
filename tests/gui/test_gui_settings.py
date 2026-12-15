@@ -31,6 +31,7 @@ def gui_env(monkeypatch, tmp_path):
     monkeypatch.setattr(gui.gui_system, "_gpu_count", lambda: 0)
     monkeypatch.setattr(gui.gui_system, "_model_available", lambda name: False)
     monkeypatch.setattr(gui.gui_system, "_granite_available", lambda name: False)
+    monkeypatch.setattr(gui.gui_system, "_parakeet_available", lambda name: False)
     monkeypatch.setattr(
         gui.SettingsWindow,
         "_tays",
@@ -506,27 +507,31 @@ def test_engine_defaults_to_whisper_and_shows_its_model_picker(standalone):
     assert standalone._engine_value() == "whisper"
     assert not standalone.model_slider.isHidden()
     assert standalone.granite_size_label.isHidden()
+    assert standalone.parakeet_size_label.isHidden()
     assert standalone.lang_combo.isEnabled()
 
 
 def test_engine_surfaces_explain_their_own_words(standalone):
-    """Issue #274 step 5: three hover surfaces, three jobs — the row label
-    explains what an engine is, each radio explains its own engine and the
-    trade-off from that side. No surface may carry another's paragraph, and
-    the wire pass must not lend the row label the first radio's tip."""
+    """Issue #274 step 5, #288: four hover surfaces, four jobs — the row
+    label explains what an engine is, each radio explains its own engine
+    and the trade-off from that side. No surface may carry another's
+    paragraph, and the wire pass must not lend the row label the first
+    radio's tip."""
     from type_as_you_speak import gui_data
 
     tips = (
         gui_data.TIPS["engine"],
         gui_data.TIPS["engine_whisper"],
         gui_data.TIPS["engine_granite"],
+        gui_data.TIPS["engine_parakeet"],
     )
-    assert len(set(tips)) == 3, "the three surfaces must differ"
+    assert len(set(tips)) == 4, "the four surfaces must differ"
     generic = [w for w, t in standalone._tips.items() if t == tips[0]]
     assert len(generic) == 1, "the generic engine tip belongs to one surface"
     assert standalone._titles[generic[0]] == "Engine"
     assert standalone._tips[standalone._eng_btns["whisper"]] == tips[1]
     assert standalone._tips[standalone._eng_btns["granite"]] == tips[2]
+    assert standalone._tips[standalone._eng_btns["parakeet"]] == tips[3]
 
 
 def test_engine_switch_swaps_the_picker_and_greys_whisper_knobs(standalone):
@@ -562,9 +567,38 @@ def test_engine_switch_swaps_the_picker_and_greys_whisper_knobs(standalone):
     assert standalone.hw_area.isEnabled()
 
 
-def test_install_row_is_granite_only_and_tracks_the_extra(standalone, monkeypatch):
-    """Issue #274 step 5: the tools row exists only under granite; its
-    button greys out "Tools installed ✓" once the extra is present."""
+def test_engine_switch_to_parakeet_swaps_the_picker_and_greys_whisper_knobs(
+    standalone,
+):
+    """The #288 twin of the granite switch: the model row shows the
+    parakeet size text, the slider hides, and the whisper-only knobs
+    grey out exactly as under granite (parakeet detects the language
+    itself and has no hotword injection or decode-stability settings)."""
+    standalone._eng_btns["parakeet"].setChecked(True)
+    assert standalone.parakeet_size_label.isHidden() is False
+    assert standalone.granite_size_label.isHidden()
+    assert standalone.model_slider.isHidden()
+    for key in (
+        "language",
+        "cpu_threads",
+        "no_repeat_ngram_size",
+        "condition_on_previous_text",
+    ):
+        assert not standalone._fields[key].isEnabled(), key
+    assert not standalone.hw_area.isEnabled()
+    # engine-independent controls stay live
+    assert standalone._fields["strict_offline"].isEnabled()
+    # …and switching back restores everything
+    standalone._eng_btns["whisper"].setChecked(True)
+    assert not standalone.model_slider.isHidden()
+    assert standalone.parakeet_size_label.isHidden()
+    assert standalone.hw_area.isEnabled()
+
+
+def test_install_row_tracks_the_extra_under_the_torch_engines(standalone, monkeypatch):
+    """Issue #274 step 5, #288: the tools row exists under granite and
+    parakeet — one shared tools directory, one row; its button greys out
+    "Tools installed ✓" once the extra is present."""
     from PySide6.QtWidgets import QSizePolicy
 
     from type_as_you_speak import granite_asr
@@ -578,6 +612,11 @@ def test_install_row_is_granite_only_and_tracks_the_extra(standalone, monkeypatc
     assert not standalone.install_btn.isHidden()
     assert standalone.install_btn.isEnabled()
     assert standalone.install_btn.text() == "Install tools"
+    # parakeet shares the row — the tools directory serves both engines
+    standalone._eng_btns["parakeet"].setChecked(True)
+    assert not standalone.install_btn.isHidden()
+    assert standalone.install_btn.text() == "Install tools"
+    standalone._eng_btns["granite"].setChecked(True)
     assert standalone.install_progress.isHidden()
     # no reserved space when idle — the click opens the output area, and
     # its height is fixed so phase lines never resize the window. The
@@ -794,6 +833,38 @@ def test_granite_size_is_text_and_saves_the_supported_size(standalone):
     )
 
 
+def test_reload_reflects_a_parakeet_config(standalone):
+    """The #288 twin of the granite reload: the radio follows the file,
+    the size row swaps, the whisper knobs grey, and the default size is
+    the configured one."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('engine = "parakeet"\n', encoding="utf-8")
+    standalone.reload()
+    assert standalone._engine_value() == "parakeet"
+    assert standalone.parakeet_size_label.isHidden() is False
+    assert not standalone.lang_combo.isEnabled()
+    assert standalone._parakeet_selected() == "0.6b-v3"  # the config default
+
+
+def test_parakeet_size_is_text_and_saves_the_supported_size(standalone):
+    """The granite size row's twin (#288): text, not a control; an unknown
+    config value changes nothing on screen; save writes the size name back."""
+    from type_as_you_speak import gui_data
+
+    assert standalone.parakeet_size_label.text() == ", ".join(
+        gui_data._parakeet_sizes()
+    )
+    standalone._set_widget("parakeet_model", standalone.parakeet_size_label, "999x")
+    assert standalone._parakeet_selected() == list(gui_data._parakeet_sizes())[0]
+    assert (
+        standalone._value_for("parakeet_model", standalone.parakeet_size_label)
+        == "0.6b-v3"
+    )
+
+
 def test_download_dispatches_the_engine_and_the_selected_model(standalone, monkeypatch):
     from type_as_you_speak import gui_settings as gs
 
@@ -816,6 +887,9 @@ def test_download_dispatches_the_engine_and_the_selected_model(standalone, monke
     standalone._eng_btns["granite"].setChecked(True)
     standalone._download_clicked()
     assert started == [("granite", "470m", False)]
+    standalone._eng_btns["parakeet"].setChecked(True)
+    standalone._download_clicked()
+    assert started[-1] == ("parakeet", "0.6b-v3", False)
     standalone._eng_btns["whisper"].setChecked(True)
     standalone._download_clicked()
     assert started[-1] == ("whisper", standalone._selected_model(), False)
@@ -905,6 +979,22 @@ def test_model_label_reflects_granite_availability(standalone, monkeypatch):
     assert "946 MB" in label  # the size is part of the journey
     assert "cached locally" in label
     monkeypatch.setattr(gui.gui_system, "_granite_available", lambda name: False)
+    standalone._refresh_model_label()
+    assert "not downloaded" in standalone.model_label.text()
+
+
+def test_model_label_reflects_parakeet_availability(standalone, monkeypatch):
+    """The granite label's twin (#288): the engine's size label plus the
+    download size, flipping with the cache state."""
+    from type_as_you_speak import gui
+
+    monkeypatch.setattr(gui.gui_system, "_parakeet_available", lambda name: True)
+    standalone._eng_btns["parakeet"].setChecked(True)
+    label = standalone.model_label.text()
+    assert "parakeet-tdt-0.6b-v3" in label
+    assert "2.5 GB" in label  # the size is part of the journey
+    assert "cached locally" in label
+    monkeypatch.setattr(gui.gui_system, "_parakeet_available", lambda name: False)
     standalone._refresh_model_label()
     assert "not downloaded" in standalone.model_label.text()
 

@@ -65,9 +65,10 @@ def _model_size(name: str) -> str:
     return ""
 
 
-# ---- granite (issue #274 step 5): the engine module owns the truth; these
-# helpers read it lazily so the window builds the engine rows without the
-# extra's heavy deps ever loading (granite_asr imports numpy only).
+# ---- granite + parakeet (issue #274 step 5, #288): the engine modules own
+# the truth; these helpers read it lazily so the window builds the engine
+# rows without the extra's heavy deps ever loading (both engine modules
+# import numpy only).
 def _granite_sizes() -> dict:
     from . import granite_asr
     return dict(granite_asr.GRANITE_SIZES)
@@ -77,6 +78,18 @@ def _granite_size(name: str) -> str:
     """Approximate download size for a granite model name ("" when unknown)."""
     from . import granite_asr
     info = granite_asr.GRANITE_INFO.get(str(name).strip().lower())
+    return info[0] if info else ""
+
+
+def _parakeet_sizes() -> dict:
+    from . import parakeet_asr
+    return dict(parakeet_asr.PARAKEET_MODELS)
+
+
+def _parakeet_size(name: str) -> str:
+    """Approximate download size for a parakeet model name ("" when unknown)."""
+    from . import parakeet_asr
+    info = parakeet_asr.PARAKEET_INFO.get(str(name).strip().lower())
     return info[0] if info else ""
 
 # Language picker entries: (code stored in config, native name, flag).
@@ -217,8 +230,8 @@ TIPS = {
                        "large-v3) run efficiently on CPU, you choose the "
                        "spoken language, and hotwords plus decode-stability "
                        "knobs tune recognition to your vocabulary. For the "
-                       "highest accuracy, Granite Speech is the dedicated "
-                       "option."),
+                       "highest accuracy, Granite Speech and Parakeet are "
+                       "the dedicated options."),
     "engine_granite": ("Granite Speech - the accuracy pick: a dedicated "
                        "speech-recognition engine that makes far fewer "
                        "errors than the compact whisper model on our "
@@ -227,9 +240,19 @@ TIPS = {
                        "languages. Runs on the torch/transformers/"
                        "torchaudio chain - the [granite] extra the Install "
                        "tools button installs for you."),
-    "install_tools": ("Granite Speech runs on torch + transformers + "
-                      "torchaudio - the [granite] extra. The core install "
-                      "leaves it out so whisper users never carry it. This "
+    "engine_parakeet": ("Parakeet TDT - the multilingual accuracy pick: a "
+                        "dedicated speech-recognition engine that matches "
+                        "Granite Speech's measured accuracy on our fixtures "
+                        "and covers 25 European languages instead of seven. "
+                        "Built-in language detection, native punctuation. "
+                        "Runs on the same torch/transformers/torchaudio "
+                        "chain - the [parakeet] extra the Install tools "
+                        "button installs for you. Model weights: CC-BY-4.0 "
+                        "(attribution required)."),
+    "install_tools": ("Granite Speech and Parakeet run on torch + "
+                      "transformers + torchaudio - one shared chain, the "
+                      "[granite]/[parakeet] extra. The core install leaves "
+                      "it out so whisper users never carry it. This "
                       "button uses uv for distro packages and installs the wheels your Device choice "
                       "needs - CPU: ≈1.3 GB CPU-only; GPU: ≈5.5 GB "
                       "GPU-capable (Auto takes the CPU chain when no "
@@ -239,12 +262,16 @@ TIPS = {
     "granite_model": ("The model to download and run. The engine runs the "
                       "470m CTC release; IBM's other granite-speech models "
                       "use architectures this engine does not load."),
+    "parakeet_model": ("The model to download and run. The engine runs the "
+                       "0.6b-v3 TDT release - 25 European languages, "
+                       "CC-BY-4.0 weights; a full owner/repo Hub id also "
+                       "works for advanced use."),
     "model_name": ("How big (and accurate) the speech-recognition model is. "
                    "Slide right for better accuracy - bigger models are slower "
                    "and use more memory. When your language isn't English, the "
                    "notch automatically means the multilingual model of that "
-                   "size, so you're covered. Granite Speech has a single "
-                   "supported size (470m), shown as text."),
+                   "size, so you're covered. Granite Speech and Parakeet "
+                   "each have a single supported size, shown as text."),
     "device": ("Where the thinking happens. Auto picks the best option: your "
                "graphics card (GPU) if it can hold the model, otherwise the main "
                "processor (CPU). The GPU is faster; the CPU is calmer on the "

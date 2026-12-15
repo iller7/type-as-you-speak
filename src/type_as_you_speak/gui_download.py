@@ -183,6 +183,8 @@ class ModelDownload(QObject):
 
 
 # Resolve the extra against the running release, including in an unseeded source venv.
+# The venv path installs the [granite] extra: [parakeet] is the identical
+# package set (#288), so one spec serves both torch-chain engines.
 _GRANITE_SPEC = f"type-as-you-speak[granite]=={__version__}"
 
 # Which wheels the install takes (measured 2026-12-15): the default PyPI
@@ -220,8 +222,8 @@ def _takes_cpu_index(device: str) -> bool:
     """True when the install takes PyTorch's CPU index. The device
     choice decides where it can: 'cpu' always takes the CPU wheels,
     'cuda' always the GPU-capable ones — explicit intent wins. 'auto'
-    and 'rocm' (granite has no ROCm torch path) fall back to PCI
-    detection."""
+    and 'rocm' (the torch-chain engines have no ROCm torch path) fall
+    back to PCI detection."""
     if device == "cpu":
         return True
     if device == "cuda":
@@ -232,7 +234,7 @@ def _takes_cpu_index(device: str) -> bool:
 def install_tools_command(device: str = "auto", *,
                           force_torch: bool = False) -> tuple[list[str], dict]:
     """Use a private target with distro Python and the app's own environment in a venv."""
-    from .granite_asr import native_tools_dir
+    from .model_cache import native_tools_dir
 
     privacy.configure_environment()
     target = native_tools_dir()

@@ -348,7 +348,8 @@ class SettingsWindow(QMainWindow):
         # key -> widget; populated by the builders below.
         self._fields: dict[str, QWidget] = {}
         # widgets that only apply to the whisper decode (issue #274 step 5):
-        # the engine switch greys them out while granite is selected.
+        # the engine switch greys them out while a torch-chain engine is
+        # selected (granite, parakeet).
         self._whisper_only: list[QWidget] = []
         # widget -> context-help text (Help panel on hover/focus)
         self._tips: dict[QWidget, str] = {}
@@ -361,6 +362,7 @@ class SettingsWindow(QMainWindow):
         self._repair_model: tuple[str, str] | None = None
         self._download_target: tuple[str, str] | None = None
         self._granite_repo: str | None = None
+        self._parakeet_repo: str | None = None
         # issue #241: the dictation key recorder is desktop chrome, persisted
         # in monitor.conf (never the engine's config.toml). _dictation_saved
         # tracks the persisted value so a save only acts when the combo
@@ -663,6 +665,23 @@ class SettingsWindow(QMainWindow):
         names = list(gui_data._granite_sizes())
         return names[0] if names else ""
 
+    def _parakeet_selected(self) -> str:
+        """The parakeet twin of _granite_selected (#288)."""
+        if self._parakeet_repo:
+            return self._parakeet_repo
+        names = list(gui_data._parakeet_sizes())
+        return names[0] if names else ""
+
+    def _torch_engine_selected(self) -> str | None:
+        """The selected model name under a torch-chain engine (granite or
+        parakeet, #288), else None — whisper picks from the slider."""
+        engine = self._engine_value()
+        if engine == "granite":
+            return self._granite_selected()
+        if engine == "parakeet":
+            return self._parakeet_selected()
+        return None
+
     def _refresh_model_label(self) -> None:
         """The line under the model picker: the model for the current
         selection (engine-aware, issue #274 step 5) plus its download
@@ -670,14 +689,22 @@ class SettingsWindow(QMainWindow):
         if self._download is not None and self._download.running:
             self.model_label.setText(self.tr("Downloading and validating model…"))
             return
-        if self._engine_value() == "granite":
-            name = self._granite_selected()
-            from . import granite_asr
-            base = granite_asr.model_label({"granite_model": name})
-            size = gui_data._granite_size(name)
+        engine = self._engine_value()
+        if engine in ("granite", "parakeet"):
+            name = self._torch_engine_selected()
+            if engine == "granite":
+                from . import granite_asr
+                base = granite_asr.model_label({"granite_model": name})
+                size = gui_data._granite_size(name)
+                cached = gui_system._granite_available(name)
+            else:
+                from . import parakeet_asr
+                base = parakeet_asr.model_label({"parakeet_model": name})
+                size = gui_data._parakeet_size(name)
+                cached = gui_system._parakeet_available(name)
             if size:
                 base += f"  ({size})"
-            if gui_system._granite_available(name):
+            if cached:
                 self.model_label.setText(base + " - " + self.tr("cached locally ✓"))
             else:
                 self.model_label.setText(
@@ -776,7 +803,7 @@ class SettingsWindow(QMainWindow):
             self.model_status.setText("")
             self._refresh_model_label()
             self._say(
-                self.tr("Granite files downloaded. Select Install tools, then Download / verify to check the model.")
+                self.tr("Model files downloaded. Select Install tools, then Download / verify to check the model.")
                 if outcome == "prefetched"
                 else self.tr("Model downloaded and validated for offline use.")
             )
@@ -802,7 +829,7 @@ class SettingsWindow(QMainWindow):
                     "Model unavailable or access denied. Check the repository and Hub authentication."
                 ),
                 "tools-failed": self.tr(
-                    "Granite tools could not load. Repair the [granite] extra, then verify the model again."
+                    "Engine tools could not load. Repair the [granite]/[parakeet] extra, then verify the model again."
                 ),
                 "validation-failed": self.tr(
                     "Model validation failed. Check memory and model compatibility; repair the cache if files are corrupt."
@@ -820,10 +847,12 @@ class SettingsWindow(QMainWindow):
         self._update_model_status()
         self._update_download_btn()
 
-    # ---- install tools: the [granite] extra, one click (issue #274 step 5) ----
-    def _granite_tools_missing(self) -> list[str]:
+    # ---- install tools: the shared torch chain, one click (#274 step 5, #288) ----
+    def _tools_missing(self) -> list[str]:
         """The lazy import keeps the core install (and the CPU-only store
-        builds) free of any torch-touching import at window construction."""
+        builds) free of any torch-touching import at window construction.
+        Both torch-chain engines share one tools directory, so the check is
+        engine-blind (missing_deps is identical for granite and parakeet)."""
         from . import granite_asr
         return granite_asr.missing_deps()
 
@@ -841,27 +870,28 @@ class SettingsWindow(QMainWindow):
                 and granite_asr.cpu_torch_build())
 
     def _update_install_btn(self) -> None:
-        """The install row's state: hidden under whisper; under granite
-        the button greys out "Tools installed ✓" when the extra is
-        present AND its wheels fit the Device choice, runs the pip child
+        """The install row's state: hidden under whisper; under the
+        torch-chain engines (granite, parakeet — one shared tools
+        directory) the button greys out "Tools installed ✓" when the extra
+        is present AND its wheels fit the Device choice, runs the pip child
         on click, and shows the indeterminate bar while it runs. A CPU-only
         torch under GPU-CUDA re-activates it (the switch case). A failure
         keeps its exact manual command on screen until the next run."""
-        granite = self._engine_value() == "granite"
-        self.install_label.setVisible(granite)
-        self.install_btn.setVisible(granite)
+        tools = self._engine_value() in ("granite", "parakeet")
+        self.install_label.setVisible(tools)
+        self.install_btn.setVisible(tools)
         running = self._install is not None and self._install.running
-        self.install_progress.setVisible(granite and running)
+        self.install_progress.setVisible(tools and running)
         # the output area appears for the install (running) or stays for
         # a failure's manual command — never blank reserved space
         self.install_status.setVisible(
-            granite and (running or bool(self.install_status.text())))
-        if not granite:
+            tools and (running or bool(self.install_status.text())))
+        if not tools:
             return
         if running:
             self.install_btn.setEnabled(False)
             self.install_btn.setText(self.tr("Installing…"))
-        elif self._granite_tools_missing() or self._gpu_tools_gap():
+        elif self._tools_missing() or self._gpu_tools_gap():
             self.install_btn.setEnabled(True)
             self.install_btn.setText(self.tr("Install tools"))
         else:
@@ -869,7 +899,7 @@ class SettingsWindow(QMainWindow):
             self.install_btn.setText(self.tr("Tools installed ✓"))
 
     def _install_clicked(self) -> None:
-        """One-click installation of Granite tools: the child runs
+        """One-click installation of the engine tools: the child runs
         under the privacy environment like the model download does; the
         button greys out while it runs (no cancel in v1)."""
         if self._install is not None and self._install.running:
@@ -904,7 +934,7 @@ class SettingsWindow(QMainWindow):
             job.deleteLater()
         if outcome == "installed":
             importlib.invalidate_caches()
-            if self._granite_tools_missing() or self._gpu_tools_gap():
+            if self._tools_missing() or self._gpu_tools_gap():
                 self.install_status.setText(self.tr(
                     "Required tools are still missing for this device. Retry Install tools."))
             else:
@@ -1031,7 +1061,9 @@ class SettingsWindow(QMainWindow):
         for name, text, tip_key in (("whisper", self.tr("Whisper"),
                                      "engine_whisper"),
                                     ("granite", self.tr("Granite Speech"),
-                                     "engine_granite")):
+                                     "engine_granite"),
+                                    ("parakeet", self.tr("Parakeet"),
+                                     "engine_parakeet")):
             rb = QRadioButton(text)
             self._register(rb, gui_data.TIPS[tip_key])
             self._eng_group.addButton(rb)
@@ -1047,8 +1079,8 @@ class SettingsWindow(QMainWindow):
         # own hover tip now — issue #274 step 5.)
 
         # language: it decides which model family the slider means
-        # (.en vs multilingual). Whisper-only: granite detects the language
-        # itself, so the row greys out under granite.
+        # (.en vs multilingual). Whisper-only: the torch-chain engines
+        # detect the language themselves, so the row greys out under them.
         self.lang_combo = QComboBox()
         self.lang_combo.setEditable(True)
         self._register(self.lang_combo, gui_data.TIPS["language"])
@@ -1060,12 +1092,13 @@ class SettingsWindow(QMainWindow):
         self._whisper_only.append(self.lang_combo)
         f.addRow(self.tr("Language:"), self.lang_combo)
 
-        # install row (issue #274 step 5): granite-only — the [granite]
-        # extra is the one dependency whisper never needs. The button
-        # greys out "Tools installed ✓" once the extra is present; while
-        # the pip child runs, the progress bar is indeterminate — pip
-        # reports no percentages, and the bar must not fake any. Hidden
-        # entirely under whisper (_update_install_btn).
+        # install row (issue #274 step 5, #288): shown under the
+        # torch-chain engines — the torch/transformers/torchaudio chain
+        # (one shared tools directory) is the dependency whisper never
+        # needs. The button greys out "Tools installed ✓" once the extra
+        # is present; while the pip child runs, the progress bar is
+        # indeterminate — pip reports no percentages, and the bar must
+        # not fake any. Hidden entirely under whisper (_update_install_btn).
         self.install_label = QLabel(self.tr("Tools:"))
         self.install_btn = QPushButton(self.tr("Install tools"))
         # the help stream, not a native tooltip: hovering the button must
@@ -1142,6 +1175,17 @@ class SettingsWindow(QMainWindow):
         self.granite_size_label.setVisible(False)
         self._fields["granite_model"] = self.granite_size_label
 
+        # parakeet (#288): the same text-not-control stance — the engine
+        # runs one supported size (the 0.6b-v3 TDT release; CC-BY-4.0
+        # weights). Hidden unless parakeet is selected.
+        self.parakeet_size_label = QLabel(", ".join(gui_data._parakeet_sizes()))
+        self.parakeet_size_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.parakeet_size_label.setWordWrap(True)
+        self._register(self.parakeet_size_label, gui_data.TIPS["parakeet_model"],
+                       title=self.tr("Model size"))
+        self.parakeet_size_label.setVisible(False)
+        self._fields["parakeet_model"] = self.parakeet_size_label
+
         self.dl_btn = QPushButton(self.tr("Download"))
         self.dl_btn.setToolTip(self.tr(
             "Download the model at the current notch (stored in the Hugging "
@@ -1153,6 +1197,7 @@ class SettingsWindow(QMainWindow):
         mh = QHBoxLayout()
         mh.addWidget(self.model_slider, 1)
         mh.addWidget(self.granite_size_label, 1)
+        mh.addWidget(self.parakeet_size_label, 1)
         mh.addWidget(self.dl_btn)
         f.addRow(self.tr("Model size:"), mh)
         f.addRow("", self.model_label)
@@ -1305,8 +1350,8 @@ class SettingsWindow(QMainWindow):
         self._register(w, gui_data.TIPS["condition_on_previous_text"])
         self._fields["condition_on_previous_text"] = w
         f.addRow(w)
-        # Both knobs configure faster-whisper's decode; the granite CTC
-        # decode has no equivalents (issue #274 step 5).
+        # Both knobs configure faster-whisper's decode; the granite/
+        # parakeet decodes have no equivalents (issue #274 step 5).
         self._whisper_only.extend((self._fields["no_repeat_ngram_size"], w))
         return g
 
@@ -1361,9 +1406,9 @@ class SettingsWindow(QMainWindow):
             "hotwords_file", self.tr("Choose a hotwords file"),
             row_title=self.tr("Hotwords file"))
         f.addRow(self.tr("Hotwords file:"), hw_row)
-        # Granite doesn't feed hotwords into the decode (no prompt API), so
-        # the whole row — editor and file pickers — greys under granite
-        # (issue #274 step 5).
+        # Neither granite nor parakeet feeds hotwords into the decode (no
+        # prompt API), so the whole row — editor and file pickers — greys
+        # under them (issue #274 step 5, #288).
         self._whisper_only.append(self.hw_area)
         for i in range(hw_row.count()):
             row_widget = hw_row.itemAt(i).widget()
@@ -1400,6 +1445,8 @@ class SettingsWindow(QMainWindow):
     def _value_for(self, key: str, widget: QWidget):
         if key == "granite_model":
             return self._granite_selected()
+        if key == "parakeet_model":
+            return self._parakeet_selected()
         if isinstance(widget, QSlider):
             return self._selected_model()
         if key == "language":
@@ -1417,6 +1464,11 @@ class SettingsWindow(QMainWindow):
             name = str(value).strip()
             self._granite_repo = name if "/" in name else None
             widget.setText(self._granite_selected())
+            return
+        if key == "parakeet_model":
+            name = str(value).strip()
+            self._parakeet_repo = name if "/" in name else None
+            widget.setText(self._parakeet_selected())
             return
         if isinstance(widget, QSlider):
             rank = gui_data._rank_of(str(value))
@@ -1470,9 +1522,11 @@ class SettingsWindow(QMainWindow):
         """Show/hide and grey according to the selected engine: the model
         row swaps picker, and whisper-only knobs disable. Idempotent — the
         radios and reload() both call it."""
-        whisper = self._engine_value() == "whisper"
+        engine = self._engine_value()
+        whisper = engine == "whisper"
         self.model_slider.setVisible(whisper)
-        self.granite_size_label.setVisible(not whisper)
+        self.granite_size_label.setVisible(engine == "granite")
+        self.parakeet_size_label.setVisible(engine == "parakeet")
         for w in self._whisper_only:
             w.setEnabled(whisper)
         self._refresh_model_label()
@@ -1482,14 +1536,18 @@ class SettingsWindow(QMainWindow):
     def _selected_download(self) -> tuple[str, str]:
         """(engine, model name) for the Download button right now."""
         engine = self._engine_value()
-        if engine == "granite":
-            return engine, self._granite_selected()
+        name = self._torch_engine_selected()
+        if name is not None:
+            return engine, name
         return engine, self._selected_model()
 
     def _model_cached(self, name: str) -> bool:
         """The engine-aware availability check behind the label and button."""
-        if self._engine_value() == "granite":
+        engine = self._engine_value()
+        if engine == "granite":
             return gui_system._granite_available(name)
+        if engine == "parakeet":
+            return gui_system._parakeet_available(name)
         return gui_system._model_available(name)
 
     def reload(self) -> None:
