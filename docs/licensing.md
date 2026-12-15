@@ -19,7 +19,8 @@ For different permissions, see [commercial licensing enquiries](https://github.c
 | --- | --- |
 | Application and applet | AGPL-3.0-only unless explicitly stated. AppStream descriptive metadata is CC0-1.0. |
 | Microphone and typing helpers | DEBs ship a private ydotool build with its upstream AGPL licence, source and provenance in `/usr/share/doc/type-as-you-speak/ydotool/`. |
-| Native dependencies | DEBs and the binary RPM include Python wheels with native libraries. PyAV brings its own FFmpeg, x264 and x265 shared libraries alongside the system FFmpeg tools. |
+| DEB and RPM builds | The [native build](https://github.com/iller7/type-as-you-speak/blob/master/packaging/README.md#native-audio-dependencies) uses the distribution’s FFmpeg and omits PyAV, x264 and x265 from the private dependencies. Published v0.10.0 packages still contain those libraries. |
+| Python installations | Installing unmodified faster-whisper can pull in a separate PyAV wheel containing FFmpeg, x264 and x265. The application wheel carries notices only for those libraries. |
 | Voice activity detection | faster-whisper includes an adapted [Silero VAD](https://github.com/snakers4/silero-vad/blob/fba061dc5559f696e62171e9a0741782b0fdc23c/LICENSE) model under the Silero Team’s MIT terms. |
 | Recognition models | Whisper and Granite weights download separately. The [tested Whisper tiny.en revision](https://huggingface.co/Systran/faster-whisper-tiny.en/tree/0d3d19a32d3338f10357c0889762bd8d64bbdeba) declares MIT and [Granite Speech 470M](https://huggingface.co/ibm-granite/granite-speech-5.0-470m-turboctc/tree/b8e0718e5b6d70b2e079add8a07c7689c95b89f1) declares Apache-2.0. Check the specific revision for other models. |
 | Optional tools | Granite installs PyTorch, torchaudio and Transformers separately. These packages, their dependencies and optional NVIDIA libraries retain their own terms. |
@@ -29,7 +30,7 @@ For different permissions, see [commercial licensing enquiries](https://github.c
 
 Start with the [package notices and source references](https://github.com/iller7/type-as-you-speak/tree/master/packaging/third-party-notices) and the [release inventory](distribution.md). Check the actual files you intend to distribute, including libraries inside wheels. A Python dependency list alone misses these files.
 
-The project’s AGPL terms do not settle compatibility with the bundled codecs. Review the [FFmpeg build and source requirements](https://ffmpeg.org/legal.html), [Qt obligations](https://www.qt.io/development/open-source-lgpl-obligations), notices and corresponding source for the exact binaries. [Issue #10](https://github.com/iller7/type-as-you-speak/issues/10) tracks outstanding work.
+Review the [FFmpeg build and source requirements](https://ffmpeg.org/legal.html), [Qt obligations](https://www.qt.io/development/open-source-lgpl-obligations), notices and corresponding source for the exact binaries. [Issue #10](https://github.com/iller7/type-as-you-speak/issues/10) tracks outstanding work.
 
 ## Contributions and commercial rights
 

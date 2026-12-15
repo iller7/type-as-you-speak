@@ -43,6 +43,14 @@ CI uses digest-pinned images. Artifacts include the distro and architecture in t
 
 `scripts/prepare-wheelhouse.sh` exports hashed GUI/runtime requirements from `uv.lock`, downloads only compatible wheels and adds the locally built application wheel. `build-deb.sh` installs offline and audits the installed third-party versions before packaging. The JSON advisory report is included under `/usr/share/doc/type-as-you-speak/`. Model weights are downloaded separately on first use and are not part of the dependency audit. The deb is compressed with zstd level 3 (`dpkg-deb -Zzstd -z3`) — the same codec, level and speed-for-size trade as the RPM payload below. Every target dpkg reads zstd (1.21.18+). Pinning type and level avoids the per-distro `dpkg-deb` defaults, which are expensive on a release-sized tree: current Ubuntu dpkg defaults to zstd level 19 (the man page documents 19 for zstd, 9 for gzip, 6 for xz), measured at ~19s locally and ~65–85s in CI, versus seconds at level 3 — the level-3 deb is ~26% larger (147MB → 186MB on a 0.8.0-sized tree).
 
+## Native audio dependencies
+
+DEBs and RPMs use the existing system `ffmpeg` or Fedora `ffmpeg-free` package. Their offline wheelhouse, including the copy in the source RPM, excludes PyAV and its codec libraries. Live dictation passes NumPy samples directly to faster-whisper. The separate file helper accepts streamable local audio such as WAV. Formats requiring seeking may fail.
+
+Upstream faster-whisper 1.2.1 imports PyAV even for array input. After pip verifies the locked hashes, `scripts/native-whisper.py` checks the reviewed wheel digest and replaces the decoder with `type_as_you_speak.file_audio.decode_audio`. It updates dependency metadata, retains the upstream licence, array helper and Silero asset, then repacks with build tag `1tays` and pins the new hash for offline installation. Never publish this private wheel separately.
+
+On upgrades, first check whether upstream can run without PyAV. If the adaptation is still necessary, review the new audio module, dependencies, licence and assets before updating the script’s version, hash and timestamp. Run the installed audio and notice checks on every native target. Python installs and the experimental Flatpak build still use upstream wheels.
+
 ## Fedora
 
 ```sh
@@ -69,7 +77,7 @@ Generate dependencies on Linux x86-64 with Python 3.13 (the Freedesktop 25.08 ru
 
 ```sh
 uv sync --locked --python 3.13 --extra gui
-bash scripts/prepare-wheelhouse.sh dist/flatpak-wheelhouse
+bash scripts/prepare-wheelhouse.sh --flatpak dist/flatpak-wheelhouse
 uv run --locked python scripts/prepare-flatpak.py dist/flatpak-wheelhouse
 flatpak-builder --user --force-clean _build/flatpak dist/flatpak/io.github.iller7.TypeAsYouSpeak.json
 ```

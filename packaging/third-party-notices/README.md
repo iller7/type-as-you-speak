@@ -5,7 +5,7 @@ The [manifest](manifest.json) records upstream notice sources, immutable commits
 | Component | Evidence |
 | --- | --- |
 | CTranslate2 and Qt for Python | The locked wheels omit standalone upstream licence files. The Qt texts include alternative terms. Their presence grants no commercial licence. |
-| PyAV | [Codec notes](pyav/README.pyav.txt) identify the upstream build recipes, FFmpeg texts and x264 and x265 libraries inside the Linux wheels. |
+| PyAV | [Codec notes](pyav/README.pyav.txt) identify the upstream build recipes, FFmpeg texts and x264 and x265 libraries inside upstream Linux PyAV wheels. We retain these notices for Python installs. Native DEB and RPM checks reject installed PyAV. |
 | Silero VAD | [faster-whisper 1.2.1](https://github.com/SYSTRAN/faster-whisper/blob/65882eee9f5cdbeeb2d877f1131d48cf241b327d/faster_whisper/assets/silero_vad_v6.onnx) includes an [adaptation of Silero v6.0](https://github.com/SYSTRAN/faster-whisper/pull/1373). The manifest pins the [Silero Team’s licence](silero-vad/LICENSE.txt) from upstream and the model hash from faster-whisper. |
 
 ## Installed locations

@@ -130,6 +130,12 @@ def main(argv=None) -> int:
             if args.lock
             else installed_versions(args.installed)
         )
+        if args.installed:
+            # DEB/RPM builds use the distro FFmpeg executable. The upstream
+            # PyAV notices still apply to the unmodified Python lock profile.
+            if "av" in actual:
+                raise ValueError("Native packages must not bundle PyAV")
+            expected.pop("av", None)
         for name, reviewed in expected.items():
             # The lock covers all Python versions. Each native bundle selects one.
             present = actual.get(name, set())
