@@ -190,20 +190,20 @@ _GRANITE_SPEC = "type-as-you-speak[granite]"
 # 4.1 GB + triton 1.0 GB), while PyTorch's CPU index carries the same
 # version ranges without any of it (≈1.3 GB, zero GPU packages — pip
 # dry-run and real install verified; uv's --torch-backend auto does the
-# same detection natively). The button picks per machine: NVIDIA's PCI
-# vendor id read straight from sysfs — no lspci or nvidia-smi dependency,
-# and driver-less (a machine whose driver is broken still enumerates, and
-# the CUDA wheel is the right pick there too). Every uncertain case keeps
-# the GPU-capable command: a missed GPU would strand the machine on CPU
-# wheels until a reinstall, while a false GPU only costs disk.
+# same detection natively).
 _CPU_INDEX_ARGS = ("--extra-index-url", "https://download.pytorch.org/whl/cpu")
 _PCI_DEVICES = "/sys/bus/pci/devices"
 _NVIDIA_VENDOR = "0x10de"
 
 
-def _cpu_torch_variant() -> bool:
-    """True when PCI enumeration ran and found no NVIDIA device — the
-    install should take PyTorch's CPU index."""
+def _nvidia_card_absent() -> bool:
+    """True when PCI enumeration ran and found no NVIDIA device. The scan
+    is plain sysfs file reads — no lspci/nvidia-smi dependency, and
+    driver-less (a machine whose driver is broken still enumerates, and
+    the CUDA wheel is the right pick there too). Uncertain cases (no
+    sysfs, read errors) read False: the GPU-capable command is the safe
+    default — a missed GPU would strand the machine on CPU wheels until
+    a reinstall, while a false GPU only costs disk."""
     if not os.path.isdir(_PCI_DEVICES):
         return False
     try:
@@ -216,11 +216,37 @@ def _cpu_torch_variant() -> bool:
     return True
 
 
-def install_tools_command() -> tuple[list[str], dict]:
+def _takes_cpu_index(device: str) -> bool:
+    """True when the install takes PyTorch's CPU index. The device
+    choice decides where it can: 'cpu' always takes the CPU wheels,
+    'cuda' always the GPU-capable ones — explicit intent wins. 'auto'
+    and 'rocm' (granite has no ROCm torch path) fall back to PCI
+    detection."""
+    if device == "cpu":
+        return True
+    if device == "cuda":
+        return False
+    return _nvidia_card_absent()
+
+
+def install_tools_command(device: str = "auto", *,
+                          force_torch: bool = False) -> tuple[list[str], dict]:
+    """The pip command the Install-tools button runs. `device` is the
+    window's Device radio value — passed, never re-read from config (the
+    window's unsaved state stays in the window). `force_torch` is the
+    later-switch case: the extra is present but torch is the CPU build
+    while the Device choice demands a GPU — reinstall torch from the
+    default index; a plain install would leave the +cpu build in place
+    (it already satisfies the spec, verified 2026-12-15). The torch
+    range mirrors the [granite] extra in pyproject.toml."""
     privacy.configure_environment()
-    command = [sys.executable, "-m", "pip", "install", _GRANITE_SPEC]
-    if _cpu_torch_variant():
-        command += list(_CPU_INDEX_ARGS)
+    if force_torch:
+        command = [sys.executable, "-m", "pip", "install",
+                   "--force-reinstall", "torch>=2.15,<3"]
+    else:
+        command = [sys.executable, "-m", "pip", "install", _GRANITE_SPEC]
+        if _takes_cpu_index(device):
+            command += list(_CPU_INDEX_ARGS)
     return command, privacy.python_environment()
 
 
@@ -257,6 +283,7 @@ class ToolInstall(QObject):
 
     def __init__(self, parent=None, *, timeout_ms: int = 3600000):
         super().__init__(parent)
+        self.command: list[str] = []
         self.process = QProcess(self)
         # stdout is piped (phase lines); stderr stays null — pip's
         # warnings are not a progress surface
@@ -281,10 +308,12 @@ class ToolInstall(QObject):
         for phase in phases:
             self.phase.emit(phase)
 
-    def start(self) -> None:
+    def start(self, device: str = "auto", *, force_torch: bool = False) -> None:
         if self.running:
             return
-        command, environment = install_tools_command()
+        command, environment = install_tools_command(
+            device, force_torch=force_torch)
+        self.command = command
         qt_environment = QProcessEnvironment()
         for key, value in environment.items():
             qt_environment.insert(key, value)

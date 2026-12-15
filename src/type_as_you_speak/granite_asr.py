@@ -99,6 +99,21 @@ def missing_deps() -> list[str]:
     return missing
 
 
+def cpu_torch_build() -> bool:
+    """True when the installed torch is the CPU-only build — the +cpu
+    local label in its dist-info metadata ("2.15.0+cpu" vs "2.15.0",
+    verified 2026-12-15), read without importing torch — the same
+    no-import discipline as missing_deps(). Absent or unreadable
+    metadata reads False: the GPU-capable assumption is the safe
+    direction (a missed GPU would strand the machine until a reinstall,
+    while a false GPU only costs disk)."""
+    import importlib.metadata
+    try:
+        return importlib.metadata.version("torch").endswith("+cpu")
+    except importlib.metadata.PackageNotFoundError:
+        return False
+
+
 def repo_for(name) -> str:
     """A granite model name -> Hugging Face repo id (the short size names map
     to the official repos, case-insensitively; anything else — e.g. a full

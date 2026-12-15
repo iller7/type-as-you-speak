@@ -618,11 +618,13 @@ def test_install_click_runs_the_child_and_a_failure_shows_the_manual_command(
         running = False
 
         def __init__(self, parent=None):
+            self.command = []
             self.finished = type("Sig", (), {"connect": lambda self, fn: None})()
             self.phase = type("Sig", (), {"connect": lambda self, fn: None})()
 
-        def start(self):
-            started.append(True)
+        def start(self, device="auto", *, force_torch=False):
+            started.append((device, force_torch))
+            self.command = ["pip", "install", "type-as-you-speak[granite]"]
             self.running = True
 
         def deleteLater(self):
@@ -634,7 +636,7 @@ def test_install_click_runs_the_child_and_a_failure_shows_the_manual_command(
     monkeypatch.setattr(gs, "ToolInstall", FakeTool)
     standalone._eng_btns["granite"].setChecked(True)
     standalone._install_clicked()
-    assert started == [True]
+    assert started == [("auto", False)]
     # running: the button greys out "Installing…", the bar is busy
     assert not standalone.install_btn.isEnabled()
     assert standalone.install_btn.text() == "Installing…"
@@ -675,6 +677,81 @@ def test_install_click_runs_the_child_and_a_failure_shows_the_manual_command(
     standalone._install_phase("Collecting torch")
     assert standalone.install_status.text() == ""
     assert standalone.install_status.isHidden()
+
+
+def test_install_button_offers_the_gpu_switch_when_torch_is_cpu_only(
+    standalone, monkeypatch
+):
+    """The later-switch case (issue #274 step 5): the extra is present
+    but torch is the +cpu build while the Device choice demands a GPU —
+    the button must not claim ✓. Auto never flags: the runtime ladder
+    falls back to CPU honestly. The toggled wiring refreshes the button
+    on every device change — no explicit state call needed."""
+    from type_as_you_speak import granite_asr
+
+    monkeypatch.setattr(granite_asr, "missing_deps", lambda: [])
+    monkeypatch.setattr(granite_asr, "cpu_torch_build", lambda: True)
+    standalone._eng_btns["granite"].setChecked(True)
+    # Auto + CPU torch: ready — no nagging
+    standalone._dev_btns["auto"].setChecked(True)
+    assert not standalone.install_btn.isEnabled()
+    assert standalone.install_btn.text() == "Tools installed ✓"
+    # GPU-CUDA + CPU torch: a gap — the button offers the switch (the
+    # radio is enabled here as a machine with a GPU would leave it)
+    standalone._dev_btns["cuda"].setEnabled(True)
+    standalone._dev_btns["cuda"].setChecked(True)
+    assert standalone.install_btn.isEnabled()
+    assert standalone.install_btn.text() == "Install tools"
+    # CPU device: ready — a CPU build is exactly right
+    standalone._dev_btns["cpu"].setChecked(True)
+    assert not standalone.install_btn.isEnabled()
+    assert standalone.install_btn.text() == "Tools installed ✓"
+    # a GPU-capable torch closes the gap again
+    monkeypatch.setattr(granite_asr, "cpu_torch_build", lambda: False)
+    standalone._dev_btns["cuda"].setChecked(True)
+    assert standalone.install_btn.text() == "Tools installed ✓"
+
+
+def test_install_click_passes_the_device_choice_and_the_switch_flag(
+    standalone, monkeypatch
+):
+    """The window passes its device radio value — never re-read from
+    config — and the switch flag when the gap is live."""
+    from type_as_you_speak import granite_asr, gui_settings as gs
+
+    monkeypatch.setattr(granite_asr, "missing_deps", lambda: [])
+    monkeypatch.setattr(granite_asr, "cpu_torch_build", lambda: True)
+    started = []
+
+    class FakeTool:
+        running = False
+
+        def __init__(self, parent=None):
+            self.command = []
+            self.finished = type("Sig", (), {"connect": lambda self, fn: None})()
+            self.phase = type("Sig", (), {"connect": lambda self, fn: None})()
+
+        def start(self, device="auto", *, force_torch=False):
+            started.append((device, force_torch))
+            self.running = True
+
+        def deleteLater(self):
+            pass
+
+        def shutdown(self):
+            pass
+
+    monkeypatch.setattr(gs, "ToolInstall", FakeTool)
+    standalone._eng_btns["granite"].setChecked(True)
+    standalone._dev_btns["cpu"].setChecked(True)
+    standalone._install_clicked()
+    assert started == [("cpu", False)]
+    standalone._install_finished("installed", 0)  # clears the job
+    # CPU torch + GPU-CUDA device: the click must carry the switch flag
+    standalone._dev_btns["cuda"].setEnabled(True)
+    standalone._dev_btns["cuda"].setChecked(True)
+    standalone._install_clicked()
+    assert started == [("cpu", False), ("cuda", True)]
 
 
 def test_reload_reflects_a_granite_config(standalone):

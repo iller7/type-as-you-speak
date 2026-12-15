@@ -241,6 +241,25 @@ def test_missing_deps_reports_without_importing(monkeypatch):
     assert granite_asr.missing_deps() == ["torch", "transformers", "torchaudio"]
 
 
+def test_cpu_torch_build_reads_the_metadata_label(monkeypatch):
+    """The +cpu local label is the build signal — dist-info metadata
+    only, never an import (the no-torch discipline of missing_deps).
+    Absent or unreadable metadata reads False: the GPU-capable
+    assumption is the safe direction."""
+    import importlib.metadata
+
+    monkeypatch.setattr(importlib.metadata, "version", lambda name: "2.15.0+cpu")
+    assert granite_asr.cpu_torch_build() is True
+    monkeypatch.setattr(importlib.metadata, "version", lambda name: "2.15.0")
+    assert granite_asr.cpu_torch_build() is False
+
+    def missing(name):
+        raise importlib.metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(importlib.metadata, "version", missing)
+    assert granite_asr.cpu_torch_build() is False
+
+
 # ---- device ladder + strict-offline cache check ---------------------------------
 
 

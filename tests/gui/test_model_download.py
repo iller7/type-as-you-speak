@@ -343,9 +343,10 @@ def test_drain_splits_r_overwritten_bars_and_buffers_the_tail():
     assert len(buf) == 4096
 
 
-# ---- the install command's wheel variant (issue #274 step 5): PCI sysfs
-# detection picks PyTorch's CPU index on machines without an NVIDIA card.
-# Hermetic: the devices root is a fake tree, never the machine's real one.
+# ---- the install command (issue #274 step 5): the device choice maps to
+# the wheels, PCI sysfs detection picks for Auto/ROCm, and a later switch
+# to GPU force-reinstalls torch. Hermetic: the devices root is a fake
+# tree, never the machine's real one.
 
 
 def _fake_pci(tmp_path, *vendors):
@@ -406,3 +407,52 @@ def test_install_command_keeps_the_gpu_default_when_enumeration_fails(
     monkeypatch.setattr(gui_download, "_PCI_DEVICES", str(tmp_path / "pci"))
     command, _ = gui_download.install_tools_command()
     assert "--extra-index-url" not in command
+
+
+def test_install_command_cpu_device_takes_the_cpu_index(monkeypatch, tmp_path):
+    """Device=cpu is explicit intent: the CPU wheels win even with an
+    NVIDIA card present."""
+    from type_as_you_speak import gui_download
+
+    monkeypatch.setattr(
+        gui_download, "_PCI_DEVICES", str(_fake_pci(tmp_path, "0x10de"))
+    )
+    command, _ = gui_download.install_tools_command("cpu")
+    assert command[-2:] == ["--extra-index-url", "https://download.pytorch.org/whl/cpu"]
+
+
+def test_install_command_cuda_device_keeps_the_gpu_index(monkeypatch, tmp_path):
+    """Device=cuda is explicit intent: the GPU-capable wheels win even
+    with no NVIDIA card visible."""
+    from type_as_you_speak import gui_download
+
+    monkeypatch.setattr(
+        gui_download, "_PCI_DEVICES", str(_fake_pci(tmp_path, "0x1002"))
+    )
+    command, _ = gui_download.install_tools_command("cuda")
+    assert "--extra-index-url" not in command
+
+
+def test_install_command_rocm_device_falls_back_to_detection(monkeypatch, tmp_path):
+    """Granite has no ROCm torch path: a ROCm choice falls back to PCI
+    detection — no NVIDIA card means the CPU chain."""
+    from type_as_you_speak import gui_download
+
+    monkeypatch.setattr(
+        gui_download, "_PCI_DEVICES", str(_fake_pci(tmp_path, "0x1002"))
+    )
+    command, _ = gui_download.install_tools_command("rocm")
+    assert command[-2:] == ["--extra-index-url", "https://download.pytorch.org/whl/cpu"]
+
+
+def test_install_command_force_torch_switches_from_the_default_index():
+    """The later-switch case: the extra is present but torch is the CPU
+    build while the Device choice demands a GPU — reinstall torch from
+    the default index (a plain install would leave +cpu in place: it
+    already satisfies the spec). The range mirrors the extra in
+    pyproject.toml."""
+    from type_as_you_speak import gui_download
+
+    command, _ = gui_download.install_tools_command("cuda", force_torch=True)
+    assert command[-2:] == ["--force-reinstall", "torch>=2.15,<3"]
+    assert gui_download._GRANITE_SPEC not in command

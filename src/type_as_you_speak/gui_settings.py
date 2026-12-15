@@ -45,7 +45,7 @@ from . import cli
 from . import privacy
 from .config import load_config, user_config_path
 from . import gui_data, gui_system
-from .gui_download import ModelDownload, ToolInstall, install_tools_command, OUTCOMES
+from .gui_download import ModelDownload, ToolInstall, OUTCOMES
 
 
 # The idle state's words (issue #224): the shared bar opens on them on load
@@ -819,12 +819,26 @@ class SettingsWindow(QMainWindow):
         from . import granite_asr
         return granite_asr.missing_deps()
 
+    def _gpu_tools_gap(self) -> bool:
+        """True when the extra is present but torch is the CPU build while
+        the Device choice explicitly demands a GPU — the button must offer
+        the switch, not claim ✓ (a plain reinstall would leave the +cpu
+        build in place: it already satisfies the extra, verified
+        2026-12-15). 'auto' never flags: the runtime ladder falls back to
+        CPU honestly, so nagging it would be wrong."""
+        if self._device_value() != "cuda":
+            return False
+        from . import granite_asr
+        return (not granite_asr.missing_deps()
+                and granite_asr.cpu_torch_build())
+
     def _update_install_btn(self) -> None:
         """The install row's state: hidden under whisper; under granite
         the button greys out "Tools installed ✓" when the extra is
-        present, runs the pip child on click, and shows the
-        indeterminate bar while it runs. A failure keeps its exact manual
-        command on screen until the next run."""
+        present AND its wheels fit the Device choice, runs the pip child
+        on click, and shows the indeterminate bar while it runs. A CPU-only
+        torch under GPU-CUDA re-activates it (the switch case). A failure
+        keeps its exact manual command on screen until the next run."""
         granite = self._engine_value() == "granite"
         self.install_label.setVisible(granite)
         self.install_btn.setVisible(granite)
@@ -839,7 +853,7 @@ class SettingsWindow(QMainWindow):
         if running:
             self.install_btn.setEnabled(False)
             self.install_btn.setText(self.tr("Installing…"))
-        elif self._granite_tools_missing():
+        elif self._granite_tools_missing() or self._gpu_tools_gap():
             self.install_btn.setEnabled(True)
             self.install_btn.setText(self.tr("Install tools"))
         else:
@@ -858,7 +872,7 @@ class SettingsWindow(QMainWindow):
         self._install = job
         job.finished.connect(self._install_finished)
         job.phase.connect(self._install_phase)
-        job.start()
+        job.start(self._device_value(), force_torch=self._gpu_tools_gap())
         self._update_install_btn()
 
     def _install_phase(self, text: str) -> None:
@@ -875,6 +889,9 @@ class SettingsWindow(QMainWindow):
     def _install_finished(self, outcome: str, exit_code: int) -> None:
         job = self._install
         self._install = None
+        # the command that actually ran — a switch install's failure text
+        # must quote that, not a fresh install's
+        command = list(job.command) if job is not None else []
         if job is not None:
             job.deleteLater()
         if outcome == "installed":
@@ -885,8 +902,7 @@ class SettingsWindow(QMainWindow):
             # the exact command that ran, quoted for a shell — a machine
             # whose pip refuses it (externally managed) can run it where
             # installing into the environment is allowed
-            quoted = " ".join(
-                shlex.quote(part) for part in install_tools_command()[0])
+            quoted = " ".join(shlex.quote(part) for part in command)
             self.install_status.setText(self.tr(
                 "Install failed ({o}, exit {c}). Run it manually: {q}").format(
                 o=outcome, c=exit_code, q=quoted))
@@ -1192,6 +1208,11 @@ class SettingsWindow(QMainWindow):
                   and self._dev_btns[dev_cfg].isEnabled() else "auto")
         self._dev_btns[target].setChecked(True)
         f.addRow(self.tr("Device:"), dev_row)
+        # the device choice decides which torch wheels the install takes
+        # and whether a CPU build counts as ready — the button state
+        # follows every change (issue #274 step 5)
+        for rb in self._dev_btns.values():
+            rb.toggled.connect(lambda _checked: self._update_install_btn())
 
         f.addRow(self.tr("CPU threads:"), self._spin("cpu_threads"))
         self._whisper_only.extend((self.lang_combo, self._fields["cpu_threads"]))

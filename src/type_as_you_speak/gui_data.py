@@ -229,11 +229,13 @@ TIPS = {
                        "tools button installs for you."),
     "install_tools": ("Granite Speech runs on torch + transformers + "
                       "torchaudio - the [granite] extra. The core install "
-                      "leaves it out so whisper users never carry it; this "
-                      "button installs it once - ≈5.5 GB where an NVIDIA "
-                      "card is present, otherwise ≈1.3 GB automatically "
-                      "via PyTorch's CPU index - after which the model "
-                      "downloads like any other. Whisper needs none of it."),
+                      "leaves it out so whisper users never carry it. This "
+                      "button installs the wheels your Device choice "
+                      "needs - CPU: ≈1.3 GB CPU-only; GPU: ≈5.5 GB "
+                      "GPU-capable (Auto takes the CPU chain when no "
+                      "NVIDIA card is present). Switch Device to GPU "
+                      "after a CPU install? Press again - it brings the "
+                      "GPU torch in. Whisper needs none of it."),
     "granite_model": ("The model to download and run. The engine runs the "
                       "470m CTC release; IBM's other granite-speech models "
                       "use architectures this engine does not load."),
