@@ -18,6 +18,7 @@ The window reads the data tables (gui_data) and the system probing
 The shared modules it calls into directly (privacy, cli, config) are patch
 targets by identity, as before.
 """
+import importlib
 import json
 import os
 import re
@@ -868,7 +869,7 @@ class SettingsWindow(QMainWindow):
             self.install_btn.setText(self.tr("Tools installed ✓"))
 
     def _install_clicked(self) -> None:
-        """One-click pip install of the [granite] extra: the child runs
+        """One-click installation of Granite tools: the child runs
         under the privacy environment like the model download does; the
         button greys out while it runs (no cancel in v1)."""
         if self._install is not None and self._install.running:
@@ -902,13 +903,17 @@ class SettingsWindow(QMainWindow):
         if job is not None:
             job.deleteLater()
         if outcome == "installed":
-            self.install_status.setText("")
-            self._say(self.tr(
-                "Install tools finished - the [granite] extra is ready."))
+            importlib.invalidate_caches()
+            if self._granite_tools_missing() or self._gpu_tools_gap():
+                self.install_status.setText(self.tr(
+                    "Required tools are still missing for this device. Retry Install tools."))
+            else:
+                self.install_status.setText("")
+                self._say(self.tr("Tools installed. Select Download / verify to check the model."))
+        elif outcome == "launch-failed" and command[:1] == ["uv"]:
+            self.install_status.setText(self.tr(
+                "Install uv or add it to your desktop PATH, then retry Install tools."))
         else:
-            # the exact command that ran, quoted for a shell — a machine
-            # whose pip refuses it (externally managed) can run it where
-            # installing into the environment is allowed
             quoted = " ".join(shlex.quote(part) for part in command)
             self.install_status.setText(self.tr(
                 "Install failed ({o}, exit {c}). Run it manually: {q}").format(

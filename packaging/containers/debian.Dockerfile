@@ -56,6 +56,7 @@ COPY --from=build /work/dist/*.deb /packages/
 COPY --from=build /work/dist/*.cdx.json /packages/
 COPY --from=build /work/scripts/check-input-helper.py /tmp/check-input-helper.py
 COPY --from=build /work/scripts/check-autostart.py /tmp/check-autostart.py
+COPY --from=build /work/scripts/check-granite-tools.py /tmp/check-granite-tools.py
 COPY --from=build /work/scripts/check-third-party-notices.py /tmp/check-third-party-notices.py
 # Minimal images strip documentation; retain this package's tree for installed-notice verification.
 # File-level checks come first — the autostart entry is present, the installed
@@ -75,6 +76,7 @@ RUN --mount=type=cache,id=tays-apt-${BASE_IMAGE}-${TARGETARCH}-archives,target=/
     PY="$(sed -n '1s/^#!//p' /usr/bin/tays)" && "$PY" -c 'import sys; sys.path.insert(0,"/opt/type-as-you-speak/pydeps"); import numpy, onnxruntime, faster_whisper; from PySide6.QtWidgets import QApplication; app=QApplication([])' && \
     PATH="/opt/type-as-you-speak/bin:$PATH" PYTHONPATH=/opt/type-as-you-speak/pydeps "$PY" /tmp/check-input-helper.py && \
     PYTHONPATH=/opt/type-as-you-speak/pydeps "$PY" /tmp/check-autostart.py && \
+    PYTHONPATH=/opt/type-as-you-speak/pydeps "$PY" /tmp/check-granite-tools.py && \
     "$PY" /tmp/check-third-party-notices.py --installed /opt/type-as-you-speak/pydeps \
       --notices /usr/share/doc/type-as-you-speak/third-party
 FROM scratch AS artifacts

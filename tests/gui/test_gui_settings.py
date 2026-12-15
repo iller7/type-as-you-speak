@@ -673,6 +673,12 @@ def test_install_click_runs_the_child_and_a_failure_shows_the_manual_command(
     assert standalone.install_status.isHidden() is False
     assert standalone.install_btn.isEnabled()
     assert standalone.install_btn.text() == "Install tools"
+    standalone._install_clicked()
+    standalone._install_finished("installed", 0)
+    assert "still missing" in standalone.install_status.text()
+    assert standalone.install_btn.isEnabled()
+
+    monkeypatch.setattr(granite_asr, "missing_deps", lambda: [])
     # success closes the area again (no wasted space in an idle window)
     # and clears the job; a phase arriving after the child finished is
     # stale and must not reopen it
@@ -984,3 +990,17 @@ def test_language_switch_tracks_the_multilingual_model(standalone, monkeypatch, 
     assert "tiny.en is English-only" in standalone.statusBar().currentMessage()
     assert ("cached locally" in standalone.model_label.text()) == cached
     assert ("verify" in standalone.dl_btn.text()) == cached
+
+
+def test_missing_uv_explains_the_prerequisite(standalone, monkeypatch):
+    from types import SimpleNamespace
+    from type_as_you_speak import granite_asr
+
+    monkeypatch.setattr(granite_asr, "missing_deps", lambda: ["torch"])
+    standalone._set_engine("granite")
+    standalone._install = SimpleNamespace(
+        command=["uv", "pip", "install"], deleteLater=lambda: None
+    )
+    standalone._install_finished("launch-failed", -1)
+    assert "Install uv" in standalone.install_status.text()
+    assert standalone.install_btn.isEnabled()

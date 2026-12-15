@@ -276,7 +276,7 @@ def _print_models_granite(cfg) -> int:
     print('    per run:     tays start --engine granite')
     print('    permanently: engine = "granite"  +  granite_model = "<size>"')
     print('                 in   ~/.config/type-as-you-speak/config.toml')
-    print('  (Granite needs the [granite] extra:  pip install "type-as-you-speak[granite]")')
+    print(f"  Granite needs the [granite] extra. {granite_asr.tools_hint()}")
     return 0
 
 
