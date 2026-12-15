@@ -208,42 +208,34 @@ def _lang_code(text: str) -> str:
 # detail (if any) comes after the first sentence. Also shown in the window's
 # Help panel as you hover or Tab to the field (context-sensitive help).
 TIPS = {
-    "engine": ("An engine is the speech-recognition component that listens "
-               "while you dictate: it turns microphone audio into text. The "
-               "picker chooses which engine listens for every session; the "
-               "rest of this tab configures it."),
+    "engine": ("The speech-recognition component that listens while you "
+               "dictate: it turns microphone audio into text. The picker "
+               "chooses which engine listens; the rest of this tab "
+               "configures it."),
     "engine_whisper": ("Whisper - the default engine, and the one that "
-                       "needs nothing extra. Compact models from tiny to "
-                       "large-v3 run efficiently on CPU (CTranslate2), so "
-                       "dictation stays light on battery and memory, and "
-                       "you pick the spoken language yourself. Hotwords and "
-                       "decode-stability knobs tune recognition to your "
-                       "vocabulary and your hardware. For the highest "
-                       "accuracy, Granite Speech is the dedicated option."),
-    "engine_granite": ("Granite Speech - the accuracy pick: a "
-                       "speech-recognition-dedicated engine that made "
-                       "roughly a quarter of the word errors of the compact "
-                       "whisper model on our measured fixtures. Language "
-                       "detection is built in (no setting to choose), "
-                       "punctuation and capitalisation arrive native, and "
-                       "it speaks seven languages (English, French, German, "
-                       "Spanish, Portuguese, Italian, Japanese). It runs on "
-                       "the torch/transformers chain - the one-time "
-                       "[granite] extra the Install tools button installs "
-                       "for you. Both engines work offline once their model "
-                       "is downloaded."),
-    "install_tools": ("Install the [granite] extra: Granite Speech runs on "
-                      "torch + transformers, and the core install leaves "
-                      "that multi-GB chain out so whisper users never "
-                      "carry it. This button installs it once into this "
-                      "environment - a one-time, larger download - after "
-                      "which the model downloads like any other and "
-                      "dictation stays offline. Whisper needs none of it."),
-    "granite_model": ("The Granite Speech model to download and run. The "
-                      "engine runs the 470m CTC release - IBM's other "
-                      "granite-speech models use different architectures "
-                      "(autoregressive or custom-code) that this engine "
-                      "does not load."),
+                       "needs nothing extra. Compact models (tiny to "
+                       "large-v3) run efficiently on CPU, you choose the "
+                       "spoken language, and hotwords plus decode-stability "
+                       "knobs tune recognition to your vocabulary. For the "
+                       "highest accuracy, Granite Speech is the dedicated "
+                       "option."),
+    "engine_granite": ("Granite Speech - the accuracy pick: a dedicated "
+                       "speech-recognition engine that makes far fewer "
+                       "errors than the compact whisper model on our "
+                       "measured fixtures. Built-in language detection, "
+                       "native punctuation and capitalisation, seven "
+                       "languages. Runs on the torch/transformers chain - "
+                       "the [granite] extra the Install tools button "
+                       "installs for you."),
+    "install_tools": ("Granite Speech runs on torch + transformers - the "
+                      "[granite] extra. The core install leaves it out so "
+                      "whisper users never carry the multi-GB chain; this "
+                      "button installs it once (a one-time, larger "
+                      "download), after which the model downloads like any "
+                      "other. Whisper needs none of it."),
+    "granite_model": ("The model to download and run. The engine runs the "
+                      "470m CTC release; IBM's other granite-speech models "
+                      "use architectures this engine does not load."),
     "model_name": ("How big (and accurate) the speech-recognition model is. "
                    "Slide right for better accuracy - bigger models are slower "
                    "and use more memory. When your language isn't English, the "
