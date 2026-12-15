@@ -4,6 +4,7 @@
 
 import errno
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -23,7 +24,7 @@ TOOLS_FAILED = 6
 CLI_STATUS = {PREFETCHED: 0, TOOLS_FAILED: 4}
 VALIDATED_MESSAGE = "Model downloaded and validated for offline use."
 DOWNLOAD_ERRORS = {
-    TOOLS_FAILED: "Granite tools could not load. Repair the [granite] extra in this environment and retry verification.",
+    TOOLS_FAILED: "Engine tools could not load. Repair the [granite]/[parakeet] extra in this environment and retry verification.",
     1: "Model download failed. Check connectivity, free disk space and the model name.",
     2: "Not enough disk space for the model. Free space in the model cache and retry.",
     3: "Model is unavailable or access was denied. Check the repository and Hub authentication.",
@@ -68,6 +69,26 @@ def cache_root() -> Path:
     from huggingface_hub import constants
 
     return Path(constants.HF_HUB_CACHE)
+
+
+def native_tools_dir() -> Path | None:
+    """Per-ABI directory for the optional torch/transformers chain the granite
+    and parakeet engines share (#288). Distro launchers use system Python, so
+    the wheels stay separate for each Python ABI; virtual environments install
+    the extra into their own site-packages and get None. Machines that
+    installed the chain under the legacy granite/ name keep using it — the
+    rename saves them a multi-GB re-download; a fresh install lands in
+    tools/."""
+    if sys.prefix != sys.base_prefix:
+        return None
+    root = Path(os.environ.get("XDG_DATA_HOME") or "")
+    if not root.is_absolute():
+        root = Path.home() / ".local" / "share"
+    base = root / "type-as-you-speak"
+    legacy = base / "granite" / sys.implementation.cache_tag
+    if not legacy.exists():
+        return base / "tools" / sys.implementation.cache_tag
+    return legacy
 
 
 def model_repository(name: str) -> tuple[str, bool]:

@@ -94,12 +94,15 @@ def _read_level() -> dict | None:
 
 def _model_label(cfg: dict, engine: str) -> str:
     """The `model` field of the status contract, engine-aware: whisper reports
-    the model_name; granite reports its size label (the repo id is an
-    implementation detail). A running session's live.json always wins (below),
-    so this is the pre-launch / stopped-state value."""
+    the model_name; granite and parakeet report their size labels (the repo id
+    is an implementation detail). A running session's live.json always wins
+    (below), so this is the pre-launch / stopped-state value."""
     if engine == "granite":
         from . import granite_asr
         return granite_asr.model_label(cfg)
+    if engine == "parakeet":
+        from . import parakeet_asr
+        return parakeet_asr.model_label(cfg)
     return str(cfg["model_name"])
 
 

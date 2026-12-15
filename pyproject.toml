@@ -51,6 +51,19 @@ granite = [
   "torchaudio>=2.11.1,<3",
 ]
 
+# The Parakeet TDT engine (config `engine = "parakeet"`). The SAME chain as
+# [granite] — released transformers 5.27.1 carries AutoModelForTDT
+# (gate-verified 2026-12-14, #274; the model card's "source-only" warning is
+# stale) — so the floors are identical and one install serves both engines.
+# torchaudio is carried even though parakeet's own feature extractor needs
+# only numpy: the shared tools directory serves granite too. Model weights
+# are CC-BY-4.0 — attribution required (docs/licensing.md).
+parakeet = [
+  "transformers[torch]>=5.27,<6",
+  "torch>=2.15,<3",
+  "torchaudio>=2.11.1,<3",
+]
+
 # Explicit source-install GPU profile; uv.lock fixes the actual versions and hashes.
 # CTranslate2's current Linux wheels require CUDA 12 and cuDNN 9. Hardware QA is separate.
 cuda = [

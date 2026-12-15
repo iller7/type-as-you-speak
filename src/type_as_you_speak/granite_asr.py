@@ -28,7 +28,7 @@ import numpy as np
 from . import engines, runtime
 from .model_cache import (
     PREFETCHED, VALIDATED_MESSAGE, ModelValidationError, cache_root, has_json_object,
-    ModelToolsError, report_download_error,
+    ModelToolsError, native_tools_dir, report_download_error,
 )
 
 
@@ -68,14 +68,9 @@ class GraniteToolsMissing(engines.ModelSetupError):
     """A direct optional dependency is absent, so prefetch can only check files."""
 
 
-def native_tools_dir() -> Path | None:
-    """Distro launchers use system Python. Keep optional wheels separate for each Python ABI."""
-    if sys.prefix != sys.base_prefix:
-        return None
-    root = Path(os.environ.get("XDG_DATA_HOME") or "")
-    if not root.is_absolute():
-        root = Path.home() / ".local" / "share"
-    return root / "type-as-you-speak" / "granite" / sys.implementation.cache_tag
+# native_tools_dir moved to model_cache (#288: the per-ABI tools directory is
+# shared by granite and parakeet); the import above re-exports it so existing
+# callers keep working.
 
 
 def tools_hint() -> str:
