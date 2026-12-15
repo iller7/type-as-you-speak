@@ -100,6 +100,24 @@ def tools_hint() -> str:
     return "Choose Install tools in Settings or run pip install type-as-you-speak[parakeet] in a pip virtual environment."
 
 
+def tools_missing_message() -> str:
+    """The parakeet twin of granite's: the one install hint for a missing or
+    incomplete chain, shared by _packages and the start preflight."""
+    target = native_tools_dir()
+    if target and target.is_dir():
+        return "Incomplete Parakeet tools. Retry Install tools in Settings."
+    return ("engine=parakeet needs the optional [parakeet] extra. "
+            f"{tools_hint()} Whisper is unaffected — "
+            'set engine = "whisper" to keep the default.')
+
+
+def not_cached_message() -> str:
+    """The one cache-miss hint, shared by the load path and the start
+    preflight (lifecycle)."""
+    return ("Parakeet model is not cached. Run `tays download --engine parakeet` "
+            "before starting strict offline dictation.")
+
+
 def _packages():
     """(torch, AutoModelForTDT, AutoProcessor), or a clear install hint if
     the [parakeet] extra is missing — never a bare ImportError.
@@ -112,7 +130,7 @@ def _packages():
     target = native_tools_dir()
     if target and target.is_dir() and str(target) not in sys.path:
         if missing_deps():
-            raise ParakeetToolsMissing("Incomplete Parakeet tools. Retry Install tools in Settings.")
+            raise ParakeetToolsMissing(tools_missing_message())
         index = next((i for i, entry in enumerate(sys.path)
                       if Path(entry).name in {"site-packages", "dist-packages"}), len(sys.path))
         sys.path.insert(index, str(target))
@@ -125,10 +143,7 @@ def _packages():
             "torch", "torchaudio", "transformers"
         }
         failure = ParakeetToolsMissing if missing else engines.ModelSetupError
-        raise failure(
-            "engine=parakeet needs the optional [parakeet] extra. "
-            f"{tools_hint()} Whisper is unaffected — "
-            'set engine = "whisper" to keep the default.') from error
+        raise failure(tools_missing_message()) from error
     return torch, AutoModelForTDT, AutoProcessor
 
 
@@ -239,10 +254,7 @@ def build_parakeet_model():
                 )
                 for cause in (error, error.__cause__)
             ):
-                raise ParakeetNotCachedError(
-                    "Parakeet model is not cached. Run `tays download --engine parakeet` "
-                    "before starting strict offline dictation."
-                ) from error
+                raise ParakeetNotCachedError(not_cached_message()) from error
             raise
 
     if device == "cpu":

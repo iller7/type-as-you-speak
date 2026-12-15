@@ -119,6 +119,53 @@ def stop_tray() -> bool:
 
 
 # ---- commands -------------------------------------------------------------------
+def _start_blocked_hint(engine: str, model: str | None) -> str:
+    """Why the selected engine cannot start right now, or "" when it can.
+
+    First-load walk (#288): pressing Start with nothing downloaded ducked
+    the output, died inside the detached child and restored the volume —
+    with no word in the UI. The check runs before the duck and before the
+    spawn, so a refusal carries its own instruction: the CLI prints it,
+    the Monitor's status bar shows it, the tray gets a notification.
+    `model` is the whisper --model override (the torch-chain engines read
+    their model from the config). Mirrors what the engines would do
+    anyway — a model the session could still reach (any rung of whisper's
+    GPU ladder, or the on-start download of a non-strict session) is not
+    a refusal.
+    """
+    cfg = system._config.load_config()
+    if engine == "granite":
+        from . import granite_asr
+        if granite_asr.missing_deps():
+            return granite_asr.tools_missing_message()
+        if cfg.get("strict_offline", True) and not granite_asr.cached_granite(
+                cfg.get("granite_model", "470m")):
+            return granite_asr.not_cached_message()
+        return ""
+    if engine == "parakeet":
+        from . import parakeet_asr
+        if parakeet_asr.missing_deps():
+            return parakeet_asr.tools_missing_message()
+        if cfg.get("strict_offline", True) and not parakeet_asr.cached_parakeet(
+                cfg.get("parakeet_model", "0.6b-v3")):
+            return parakeet_asr.not_cached_message()
+        return ""
+    # whisper (and anything unknown — the engines fail on their own later)
+    if not cfg.get("strict_offline", True):
+        return ""
+    from . import model_cache
+    name = model or cfg.get("model_name", "small.en")
+    if cfg.get("device", "auto") == "cpu":
+        ladder = [name]
+    else:
+        ladder = [name] + [n for n in ("medium.en", "small.en", "base.en")
+                           if n != name]
+    if not any(model_cache.cached_model_path(c) for c in ladder):
+        from . import models
+        return models.NOT_CACHED_HINT
+    return ""
+
+
 def cmd_start(_args) -> int:
     strict_offline = system._config.load_config()["strict_offline"]
     if strict_offline:
@@ -154,6 +201,17 @@ def cmd_start(_args) -> int:
             # Per-run engine override — the same import-time rule applies
             # (DICTATE_ENGINE -> engine, see config._ENV_MAP).
             os.environ["DICTATE_ENGINE"] = _args.engine
+        # Refuse a start the engine cannot run (#288 first-load walk) BEFORE
+        # the duck and the START line: a refused start must not touch the
+        # volume, and the reason belongs in the log/terminal, not a dead
+        # child's silence. The overrides above are in the env, so this read
+        # sees them.
+        cfg = system._config.load_config()
+        engine = cfg.get("engine", "whisper")
+        hint = _start_blocked_hint(engine, cfg.get("model_name"))
+        if hint:
+            print(f"type-as-you-speak: {hint}", file=sys.stderr)
+            return 2
         system._bounded_log(system._logfile())   # cap the previous sessions' log before appending
         system._log_line(f"START (foreground) pid={os.getpid()}")
         system._duck_restore_stale()   # a hard-killed session may have left output ducked
@@ -226,6 +284,19 @@ def cmd_toggle(_args) -> int:
     running, _pid = system._is_running()
     if running:
         return cmd_stop(_args)
+
+    # Refuse a start the engine cannot run before anything is touched
+    # (#288 first-load walk): no duck, no detached child, no "Preparing
+    # dictation…" — the reason goes to stdout (the Monitor's status bar
+    # shows it) and to a notification (the tray discards toggle's output).
+    cfg = system._config.load_config()
+    engine = getattr(_args, "engine", None) or cfg.get("engine", "whisper")
+    hint = _start_blocked_hint(engine, getattr(_args, "model", None))
+    if hint:
+        if not getattr(_args, "json", False):
+            system._notify("Dictation not started", hint)
+        print(f"type-as-you-speak: {hint}")
+        return 2
 
     # Start a detached session so this keypress command returns immediately.
     env = system._privacy.python_environment()

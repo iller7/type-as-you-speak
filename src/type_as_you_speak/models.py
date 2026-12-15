@@ -11,6 +11,11 @@ from . import privacy as _privacy
 from . import runtime
 from .engines import ModelSetupError
 
+# The one cache-miss hint, shared by the load path below and the start
+# preflight in lifecycle (#288 first-load walk).
+NOT_CACHED_HINT = ("Model is not cached. Use the GUI Download button or "
+                   "`tays download` before strict offline dictation.")
+
 
 def _preload_nvidia():
     try:
@@ -40,9 +45,7 @@ def _load_model(name, **options):
             name, local_files_only=runtime.CFG.get("strict_offline", True), **options
         )
     except LocalEntryNotFoundError as error:
-        raise ModelSetupError(
-            "Model is not cached. Use the GUI Download button or `tays download` before strict offline dictation."
-        ) from error
+        raise ModelSetupError(NOT_CACHED_HINT) from error
 
 
 def build_model():

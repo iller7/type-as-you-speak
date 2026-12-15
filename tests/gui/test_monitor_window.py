@@ -749,6 +749,31 @@ def test_a_started_session_keeps_the_cli_feedback_line(make_monitor, monkeypatch
     assert mon.statusBar().currentMessage() == "session launched"
 
 
+def test_a_refused_start_shows_why_in_the_bar(make_monitor, monkeypatch):
+    """#288 first-load walk: Start with nothing downloaded used to fall back
+    to the idle words, swallowing the CLI's warning — the duck, the death
+    and the restore all happened with no word in the UI. A non-zero exit
+    with a reason must put that reason on the bar."""
+    import subprocess
+
+    mon = make_monitor()
+
+    def fake_tays(*args):
+        if args[:2] == ("status", "--json"):
+            return subprocess.CompletedProcess([], 0, json.dumps({"running": False}))
+        return subprocess.CompletedProcess(
+            [],
+            2,
+            "type-as-you-speak: Model is not cached. Use the GUI "
+            "Download button or `tays download` before strict "
+            "offline dictation.\n",
+        )
+
+    monkeypatch.setattr(mon._settings, "_tays", fake_tays)
+    mon._status._session_clicked()
+    assert "not cached" in mon.statusBar().currentMessage()
+
+
 # ---- Help panel (issue #230 — replaces the cropped status-bar line of #223) ---
 
 

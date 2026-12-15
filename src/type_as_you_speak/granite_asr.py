@@ -80,6 +80,26 @@ def tools_hint() -> str:
     return "Choose Install tools in Settings or run pip install type-as-you-speak[granite] in a pip virtual environment."
 
 
+def tools_missing_message() -> str:
+    """The one install hint for a missing or incomplete [granite] chain —
+    shared by the _packages raise paths and the start preflight in
+    lifecycle, so a refused start says exactly what the session would have
+    said (#288 first-load walk)."""
+    target = native_tools_dir()
+    if target and target.is_dir():
+        return "Incomplete Granite tools. Retry Install tools in Settings."
+    return ("engine=granite needs the optional [granite] extra. "
+            f"{tools_hint()} Whisper is unaffected — "
+            'set engine = "whisper" to keep the default.')
+
+
+def not_cached_message() -> str:
+    """The one cache-miss hint, shared by the load path and the start
+    preflight (lifecycle)."""
+    return ("Granite model is not cached. Run `tays download --engine granite` "
+            "before starting strict offline dictation.")
+
+
 def _packages():
     """(torch, AutoModelForCTC, AutoProcessor), or a clear install hint if
     the [granite] extra is missing — never a bare ImportError."""
@@ -87,7 +107,7 @@ def _packages():
     target = native_tools_dir()
     if target and target.is_dir() and str(target) not in sys.path:
         if missing_deps():
-            raise GraniteToolsMissing("Incomplete Granite tools. Retry Install tools in Settings.")
+            raise GraniteToolsMissing(tools_missing_message())
         index = next((i for i, entry in enumerate(sys.path)
                       if Path(entry).name in {"site-packages", "dist-packages"}), len(sys.path))
         sys.path.insert(index, str(target))
@@ -101,10 +121,7 @@ def _packages():
             "torch", "torchaudio", "transformers"
         }
         failure = GraniteToolsMissing if missing else engines.ModelSetupError
-        raise failure(
-            "engine=granite needs the optional [granite] extra. "
-            f"{tools_hint()} Whisper is unaffected — "
-            'set engine = "whisper" to keep the default.') from error
+        raise failure(tools_missing_message()) from error
     return torch, AutoModelForCTC, AutoProcessor
 
 
@@ -219,10 +236,7 @@ def build_granite_model():
                 )
                 for cause in (error, error.__cause__)
             ):
-                raise GraniteNotCachedError(
-                    "Granite model is not cached. Run `tays download --engine granite` "
-                    "before starting strict offline dictation."
-                ) from error
+                raise GraniteNotCachedError(not_cached_message()) from error
             raise
 
     if device == "cpu":

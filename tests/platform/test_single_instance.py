@@ -625,6 +625,9 @@ def _toggle_launch_env(monkeypatch, state, child):
     monkeypatch.setattr(cli.system, "_log_line", lambda message: None)
     monkeypatch.setattr(cli.system, "_notify", lambda *args: None)
     monkeypatch.setattr(cli.lifecycle.time, "sleep", lambda _: None)
+    # The launch mechanics are what these tests pin; the start preflight
+    # has its own section below (#288 first-load walk).
+    monkeypatch.setattr(cli.lifecycle, "_start_blocked_hint", lambda engine, model: "")
     launched = []
 
     def popen(cmd, **kw):
@@ -725,6 +728,159 @@ def test_toggle_reports_a_failed_launch(isolated_start, monkeypatch, capsys):
     monkeypatch.setattr(cli.subprocess, "Popen", fail_popen)
     assert cli.cmd_toggle(SimpleNamespace()) == 1
     assert "failed to launch session" in capsys.readouterr().err
+
+
+# ---- start preflight: refuse before the duck and the spawn (#288 walk) ---------
+
+
+def _preflight_env(monkeypatch, state, cfg, cached=()):
+    """The toggle/start world with the preflight's inputs controlled: `cfg`
+    is what load_config returns, `cached` the model names the cache holds.
+    Returns (notifications, launched) for the assertions."""
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: state)
+    monkeypatch.setattr(cli.system._config, "load_config", lambda: cfg)
+    monkeypatch.setattr(cli.system, "_is_running", lambda: (False, None))
+    monkeypatch.setattr(
+        cli.system,
+        "_privacy",
+        SimpleNamespace(python_environment=lambda: {"PATH": "/synthetic"}),
+    )
+    monkeypatch.setattr(cli.system, "_bounded_log", lambda path: None)
+    monkeypatch.setattr(cli.system, "_log_line", lambda message: None)
+    notes = []
+    monkeypatch.setattr(cli.system, "_notify", lambda *args: notes.append(args))
+    monkeypatch.setattr(cli.lifecycle.time, "sleep", lambda _: None)
+    from type_as_you_speak import model_cache
+
+    monkeypatch.setattr(
+        model_cache,
+        "cached_model_path",
+        lambda name: Path(f"/synthetic/{name}") if name in cached else None,
+    )
+    launched = []
+
+    def popen(cmd, **kw):
+        launched.append((cmd, kw))
+        return SimpleNamespace(pid=4242, poll=lambda: None)
+
+    monkeypatch.setattr(cli.subprocess, "Popen", popen)
+    return notes, launched
+
+
+def test_toggle_refuses_a_start_with_nothing_cached(
+    isolated_start, monkeypatch, capsys
+):
+    # #288 first-load walk: Start with no model downloaded ducked the audio,
+    # died inside the detached child and restored the volume — with no word
+    # in the UI. The refusal must carry its instruction instead, and must
+    # not touch the audio or spawn anything.
+    notes, launched = _preflight_env(
+        monkeypatch,
+        isolated_start,
+        {"strict_offline": True, "engine": "whisper", "device": "cuda"},
+    )
+    assert cli.cmd_toggle(SimpleNamespace(model=None, engine=None, json=False)) == 2
+    assert "not cached" in capsys.readouterr().out
+    assert launched == [], "a refused start must not spawn a session"
+    assert notes and "not cached" in notes[0][1], (
+        "the tray discards toggle's output — the notification carries it"
+    )
+
+
+def test_toggle_allows_a_start_when_a_ladder_model_is_cached(
+    isolated_start, monkeypatch, capsys
+):
+    # The session falls back down the GPU ladder, so a cached smaller model
+    # is not a refusal — only a cache with no rung in it is.
+    notes, launched = _preflight_env(
+        monkeypatch,
+        isolated_start,
+        {"strict_offline": True, "engine": "whisper", "device": "cuda"},
+        cached=("base.en",),
+    )
+    assert cli.cmd_toggle(SimpleNamespace(model=None, engine=None, json=False)) == 0
+    assert len(launched) == 1
+
+
+def test_toggle_preflight_honours_the_model_override(
+    isolated_start, monkeypatch, capsys
+):
+    # `tays toggle --model tiny.en` checks the override, not the saved name.
+    notes, launched = _preflight_env(
+        monkeypatch,
+        isolated_start,
+        {
+            "strict_offline": True,
+            "engine": "whisper",
+            "device": "cpu",
+            "model_name": "medium.en",
+        },
+        cached=("tiny.en",),
+    )
+    assert (
+        cli.cmd_toggle(SimpleNamespace(model="tiny.en", engine=None, json=False)) == 0
+    )
+    assert len(launched) == 1
+
+
+def test_toggle_does_not_refuse_an_uncached_model_when_not_strict(
+    isolated_start, monkeypatch, capsys
+):
+    # strict_offline off: the session downloads what it needs on start, so
+    # an empty cache is not a refusal.
+    notes, launched = _preflight_env(
+        monkeypatch,
+        isolated_start,
+        {"strict_offline": False, "engine": "whisper", "device": "cuda"},
+    )
+    assert cli.cmd_toggle(SimpleNamespace(model=None, engine=None, json=False)) == 0
+    assert len(launched) == 1
+
+
+@pytest.mark.parametrize(
+    ("engine", "module_name", "fragment"),
+    [
+        ("granite", "granite_asr", "[granite] extra"),
+        ("parakeet", "parakeet_asr", "[parakeet] extra"),
+    ],
+)
+def test_toggle_refuses_a_torch_engine_without_its_tools(
+    isolated_start, monkeypatch, capsys, engine, module_name, fragment
+):
+    # The torch-chain tools never install themselves mid-session, so a
+    # missing extra is a refusal whatever the offline mode says.
+    import importlib
+
+    mod = importlib.import_module(f"type_as_you_speak.{module_name}")
+    _preflight_env(
+        monkeypatch,
+        isolated_start,
+        {"strict_offline": False, "engine": engine},
+    )
+    monkeypatch.setattr(mod, "native_tools_dir", lambda: None)
+    monkeypatch.setattr(
+        mod, "missing_deps", lambda: ["torch", "transformers", "torchaudio"]
+    )
+    assert cli.cmd_toggle(SimpleNamespace(model=None, engine=None, json=False)) == 2
+    assert fragment in capsys.readouterr().out
+
+
+def test_cmd_start_refuses_before_the_duck(isolated_start, monkeypatch, capsys):
+    # The direct CLI path checks too — and the check sits before the duck
+    # and the START line: a refused start must not touch the volume.
+    from type_as_you_speak import offline
+
+    _preflight_env(
+        monkeypatch,
+        isolated_start,
+        {"strict_offline": True, "engine": "whisper", "device": "cpu"},
+    )
+    monkeypatch.setattr(offline, "enforce", lambda: None)
+    ducked = []
+    monkeypatch.setattr(cli.system, "_duck_on", ducked.append)
+    assert cli.cmd_start(SimpleNamespace(model=None, engine=None)) == 2
+    assert ducked == [], "a refused start must not duck the output"
+    assert "not cached" in capsys.readouterr().err
 
 
 def test_cmd_start_reports_already_running_as_json(isolated_start, monkeypatch, capsys):

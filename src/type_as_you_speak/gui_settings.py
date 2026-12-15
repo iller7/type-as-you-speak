@@ -115,21 +115,28 @@ class StatusPanel(QWidget):
 
     def _session_clicked(self) -> None:
         line = ""
+        refused = False
         try:
             p = self._owner._tays("toggle")
             detail = (p.stdout or p.stderr).strip().splitlines()
             if detail:
                 line = detail[-1]
+            refused = p.returncode != 0
         except Exception as e:
             QMessageBox.warning(self, self.tr("Session"),
                                 self.tr("toggle failed: {e!r}").format(e=e))
         st = self._update_status()
+        # A refused start (no model or tools downloaded yet) carries its
+        # warning — the bar must say why nothing started, not fall back to
+        # the idle words (#288 first-load walk).
+        if refused and line:
+            self.sessionFeedback.emit(line)
         # A session that just ended leaves the bar on the idle state's own
         # words - the ones the bar opens on - not the CLI's stop line: that
         # line is terminal copy, and mirroring it put two names for one state
         # side by side (#224). A session that just started keeps the CLI's
         # feedback line.
-        if st is not None and not st.get("running"):
+        elif st is not None and not st.get("running"):
             self.sessionFeedback.emit(IDLE_STATUS)
         elif line:
             self.sessionFeedback.emit(line)
