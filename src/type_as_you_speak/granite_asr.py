@@ -35,6 +35,14 @@ GRANITE_SIZES = {
     "470m": "ibm-granite/granite-speech-5.0-470m-turboctc",
 }
 
+# Display extras per size (download size + short note) for `tays models`
+# and the settings window. A size missing here still lists with a generic
+# note, so a new granite release needs no code change.
+GRANITE_INFO = {
+    "470m": ("946 MB", "granite-speech-5.0 TurboCTC - native punctuation; "
+                       "needs the [granite] extra (torch)"),
+}
+
 
 @dataclass
 class GraniteModel:

@@ -8,9 +8,14 @@ from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, Signa
 
 from . import privacy
 
+# The engine-aware download child (issue #274 step 5): the engine name and
+# the model cross via argv — the child re-reads config.toml from disk at
+# import, so it never sees unsaved window state. Exit codes are the shared
+# contract (engines.download -> the per-engine twins).
 _DOWNLOAD_CODE = (
-    "import sys; from type_as_you_speak.model_cache import download_command; "
-    "raise SystemExit(download_command(sys.argv[1], force=sys.argv[2]=='1'))"
+    "import sys; from type_as_you_speak import engines; "
+    "raise SystemExit(engines.download(sys.argv[1], sys.argv[2], "
+    "force=sys.argv[3]=='1'))"
 )
 OUTCOMES = {
     0: "ready",
@@ -21,12 +26,14 @@ OUTCOMES = {
 }
 
 
-def download_process_command(model: str, force: bool = False) -> tuple[list[str], dict]:
+def download_process_command(engine: str, model: str,
+                             force: bool = False) -> tuple[list[str], dict]:
     privacy.configure_environment()
     return [
         sys.executable,
         "-c",
         _DOWNLOAD_CODE,
+        engine,
         model,
         "1" if force else "0",
     ], privacy.python_environment()
@@ -50,10 +57,10 @@ class ModelDownload(QObject):
         self.running = False
         self._stop_reason = None
 
-    def start(self, model: str, *, force: bool = False) -> None:
+    def start(self, engine: str, model: str, *, force: bool = False) -> None:
         if self.running:
             return
-        command, environment = download_process_command(model, force)
+        command, environment = download_process_command(engine, model, force)
         qt_environment = QProcessEnvironment()
         for key, value in environment.items():
             qt_environment.insert(key, value)

@@ -64,6 +64,21 @@ def _model_size(name: str) -> str:
                 return "≈" + size
     return ""
 
+
+# ---- granite (issue #274 step 5): the engine module owns the truth; these
+# helpers read it lazily so the window builds the engine rows without the
+# extra's heavy deps ever loading (granite_asr imports numpy only).
+def _granite_sizes() -> dict:
+    from . import granite_asr
+    return dict(granite_asr.GRANITE_SIZES)
+
+
+def _granite_size(name: str) -> str:
+    """Approximate download size for a granite model name ("" when unknown)."""
+    from . import granite_asr
+    info = granite_asr.GRANITE_INFO.get(str(name).strip().lower())
+    return info[0] if info else ""
+
 # Language picker entries: (code stored in config, native name, flag).
 # All 99 languages the Whisper models support: "auto" first, then English,
 # then the remaining 98 in alphabetical order by code. The code is what the
@@ -193,6 +208,14 @@ def _lang_code(text: str) -> str:
 # detail (if any) comes after the first sentence. Also shown in the window's
 # Help panel as you hover or Tab to the field (context-sensitive help).
 TIPS = {
+    "engine": ("Which speech-recognition engine does the listening. Whisper "
+               "is the default and needs nothing extra. Granite Speech is "
+               "more accurate on our fixtures and adds punctuation, but "
+               "needs the [granite] extra (a larger one-time download). "
+               "Both work offline once their model is downloaded."),
+    "granite_model": ("Which Granite Speech model to download and run. "
+                      "470m is the only official size so far - the "
+                      "smallest, fastest and most accurate release."),
     "model_name": ("How big (and accurate) the speech-recognition model is. "
                    "Slide right for better accuracy - bigger models are slower "
                    "and use more memory. When your language isn't English, the "

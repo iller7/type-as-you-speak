@@ -176,7 +176,7 @@ def test_gui_download_child_uses_app_privacy_policy(monkeypatch, tmp_path):
         "    assert kwargs['token'] is False\n"
         f"    return {str(model)!r}\n"
     )
-    command, env = gui_download.download_process_command("tiny.en")
+    command, env = gui_download.download_process_command("whisper", "tiny.en")
     result = subprocess.run(
         [command[0], "-S", *command[1:]],
         env=env,

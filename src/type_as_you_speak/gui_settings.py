@@ -139,7 +139,7 @@ _CLI_COMMANDS = (
     ("tays status", "show session state and the model in use"),
     ("tays setup", "check requirements and write sample config"),
     ("tays download", "download a model for offline dictation"),
-    ("tays models", "list the available Whisper models and sizes"),
+    ("tays models", "list the available models and sizes per engine"),
     ("tays gui", "open the Monitor window on the Settings tab"),
     ("tays monitor", "open the main window (Monitor + Settings tabs)"),
     ("tays tray", "show the system tray icon"),
@@ -343,6 +343,9 @@ class SettingsWindow(QMainWindow):
         # ---- pages (built once; the hosts compose them) ------------------------
         # key -> widget; populated by the builders below.
         self._fields: dict[str, QWidget] = {}
+        # widgets that only apply to the whisper decode (issue #274 step 5):
+        # the engine switch greys them out while granite is selected.
+        self._whisper_only: list[QWidget] = []
         # widget -> context-help text (Help panel on hover/focus)
         self._tips: dict[QWidget, str] = {}
         # widget -> explicit heading for the panel (when the form label or
@@ -640,10 +643,24 @@ class SettingsWindow(QMainWindow):
         return gui_data._lang_code(self.lang_combo.currentText())
 
     def _refresh_model_label(self) -> None:
-        """The line under the slider: the model name for the current notch
-        (language-aware) plus its download state."""
+        """The line under the model picker: the model for the current
+        selection (engine-aware, issue #274 step 5) plus its download
+        state."""
         if self._download is not None and self._download.running:
             self.model_label.setText(self.tr("Downloading and validating model…"))
+            return
+        if self._engine_value() == "granite":
+            name = str(self.granite_combo.currentText()).strip()
+            from . import granite_asr
+            base = granite_asr.model_label({"granite_model": name})
+            size = gui_data._granite_size(name)
+            if size:
+                base += f"  ({size})"
+            if gui_system._granite_available(name):
+                self.model_label.setText(base + " - " + self.tr("cached locally ✓"))
+            else:
+                self.model_label.setText(
+                    base + " - " + self.tr("not downloaded (press Download)"))
             return
         if self.model_custom is not None:
             self.model_label.setText(self.tr(
@@ -677,13 +694,13 @@ class SettingsWindow(QMainWindow):
         self._update_download_btn()
 
     def _update_download_btn(self) -> None:
-        name = self._selected_model()
+        _engine, name = self._selected_download()
         self.dl_btn.setEnabled(True)
         if self._download is not None and self._download.running:
             self.dl_btn.setText(self.tr("Cancel download"))
         elif self._repair_model == name and not Path(name).is_dir():
             self.dl_btn.setText(self.tr("Repair download"))
-        elif gui_system._model_available(name):
+        elif self._model_cached(name):
             self.dl_btn.setText(self.tr("Download / verify"))
         else:
             self.dl_btn.setText(self.tr("Download"))
@@ -693,7 +710,7 @@ class SettingsWindow(QMainWindow):
             self._download.cancel()
             self.dl_btn.setEnabled(False)
             return
-        name = self._selected_model()
+        engine, name = self._selected_download()
         if not name:
             return
         force = self._repair_model == name and not Path(name).is_dir()
@@ -703,7 +720,9 @@ class SettingsWindow(QMainWindow):
         job.finished.connect(self._download_finished)
         self.model_label.setText(self.tr("Downloading and validating model…"))
         self.dl_btn.setText(self.tr("Cancel download"))
-        job.start(name, force=force)
+        # engine + model cross into the download child via argv — it only
+        # ever sees saved config on disk, never unsaved window state.
+        job.start(engine, name, force=force)
 
     def _download_finished(self, outcome: str, exit_code: int) -> None:
         job = self._download
@@ -839,8 +858,37 @@ class SettingsWindow(QMainWindow):
         g = QGroupBox(self.tr("Model && device"))
         f = QFormLayout(g)
 
-        # language first: it decides which model family the slider means
-        # (.en vs multilingual)
+        # engine first: it decides which model picker the row below means
+        # (issue #274 step 5). The radios are the whole engine surface —
+        # only registered engines can be picked, so an unknown engine can
+        # never be chosen into existence.
+        self._eng_btns: dict[str, QRadioButton] = {}
+        self._eng_group = QButtonGroup(self)
+        eng_row = QHBoxLayout()
+        for name, text in (("whisper", self.tr("Whisper")),
+                           ("granite", self.tr("Granite Speech"))):
+            rb = QRadioButton(text)
+            self._register(rb, gui_data.TIPS["engine"])
+            self._eng_group.addButton(rb)
+            self._eng_btns[name] = rb
+            eng_row.addWidget(rb)
+        self._set_engine(str(load_config().get("engine", "whisper")))
+        f.addRow(self.tr("Engine:"), eng_row)
+        # The reason row (issue #274 step 5): shown while granite is
+        # selected — what the engine handles itself, and the extra it needs.
+        self.engine_note = QLabel(self.tr(
+            "Granite Speech: language detection and punctuation are built "
+            "in; hotwords, CPU threads and the decode-stability knobs "
+            "belong to Whisper. Running it needs the [granite] extra "
+            '(pip install "type-as-you-speak[granite]") - a one-time, '
+            "larger download."))
+        self.engine_note.setWordWrap(True)
+        self.engine_note.setVisible(False)
+        f.addRow(self.engine_note)
+
+        # language: it decides which model family the slider means
+        # (.en vs multilingual). Whisper-only: granite detects the language
+        # itself, so the row greys out under granite.
         self.lang_combo = QComboBox()
         self.lang_combo.setEditable(True)
         self._register(self.lang_combo, gui_data.TIPS["language"])
@@ -850,6 +898,7 @@ class SettingsWindow(QMainWindow):
         self.lang_combo.currentTextChanged.connect(
             lambda _t: (self._update_download_btn(), self._model_lang_sync()))
         self._fields["language"] = self.lang_combo
+        self._whisper_only.append(self.lang_combo)
         f.addRow(self.tr("Language:"), self.lang_combo)
 
         offline = QCheckBox(self.tr("Strict offline dictation"))
@@ -877,6 +926,17 @@ class SettingsWindow(QMainWindow):
                        title=self.tr("Model size"))
         self._fields["model_name"] = self.model_slider
 
+        # granite: the size picker shares the model row (issue #274 step 5)
+        # — one entry per official size; the engine module owns the list.
+        # Hidden while whisper is selected (the default): the engine switch
+        # swaps which picker the row shows.
+        self.granite_combo = QComboBox()
+        for name in gui_data._granite_sizes():
+            self.granite_combo.addItem(name)
+        self._register(self.granite_combo, gui_data.TIPS["granite_model"])
+        self._fields["granite_model"] = self.granite_combo
+        self.granite_combo.setVisible(False)
+
         self.dl_btn = QPushButton(self.tr("Download"))
         self.dl_btn.setToolTip(self.tr(
             "Download the model at the current notch (stored in the Hugging "
@@ -886,6 +946,7 @@ class SettingsWindow(QMainWindow):
         self.model_label.setWordWrap(True)
         mh = QHBoxLayout()
         mh.addWidget(self.model_slider, 1)
+        mh.addWidget(self.granite_combo, 1)
         mh.addWidget(self.dl_btn)
         f.addRow(self.tr("Model size:"), mh)
         f.addRow("", self.model_label)
@@ -941,6 +1002,13 @@ class SettingsWindow(QMainWindow):
         f.addRow(self.tr("Device:"), dev_row)
 
         f.addRow(self.tr("CPU threads:"), self._spin("cpu_threads"))
+        self._whisper_only.extend((self.lang_combo, self._fields["cpu_threads"]))
+
+        # The switch wiring comes last: _apply_engine_state also touches
+        # fields built on the other pages, and reload() (run from __init__
+        # after every builder) applies the initial state.
+        for rb in self._eng_btns.values():
+            rb.toggled.connect(lambda _checked: self._apply_engine_state())
 
         self._refresh_model_label()
         self._update_download_btn()
@@ -998,6 +1066,9 @@ class SettingsWindow(QMainWindow):
         self._register(w, gui_data.TIPS["condition_on_previous_text"])
         self._fields["condition_on_previous_text"] = w
         f.addRow(w)
+        # Both knobs configure faster-whisper's decode; the granite CTC
+        # decode has no equivalents (issue #274 step 5).
+        self._whisper_only.extend((self._fields["no_repeat_ngram_size"], w))
         return g
 
     # ---- corrections: one editor per list + one optional file ----------------
@@ -1070,9 +1141,18 @@ class SettingsWindow(QMainWindow):
         self.hw_area = self._listarea(self.tr("One word or phrase per line…"))
         self._register(self.hw_area, gui_data.TIPS["hotwords"])
         f.addRow(self.tr("Hotwords\nwords it should hear right:"), self.hw_area)
-        f.addRow(self.tr("Hotwords file:"), self._file_row(
+        hw_row = self._file_row(
             "hotwords_file", self.tr("Choose a hotwords file"),
-            row_title=self.tr("Hotwords file")))
+            row_title=self.tr("Hotwords file"))
+        f.addRow(self.tr("Hotwords file:"), hw_row)
+        # Granite doesn't feed hotwords into the decode (no prompt API), so
+        # the whole row — editor and file pickers — greys under granite
+        # (issue #274 step 5).
+        self._whisper_only.append(self.hw_area)
+        for i in range(hw_row.count()):
+            row_widget = hw_row.itemAt(i).widget()
+            if row_widget is not None:
+                self._whisper_only.append(row_widget)
 
         self.tails_area = self._listarea(self.tr("One phrase per line…"))
         self._register(self.tails_area, gui_data.TIPS["hallucination_tails"])
@@ -1128,6 +1208,13 @@ class SettingsWindow(QMainWindow):
             if key == "model_name":
                 widget.setEditText(str(value))
                 return
+            if key == "granite_model":
+                # not editable: the entries ARE the official sizes, so an
+                # unknown config value lands on the first entry rather than
+                # becoming free text (advanced repo ids live in config.toml)
+                idx = widget.findText(str(value))
+                widget.setCurrentIndex(idx if idx >= 0 else 0)
+                return
             if key == "language":
                 disp = gui_data._lang_display(str(value))
                 widget.setEditText(disp or str(value))
@@ -1161,6 +1248,46 @@ class SettingsWindow(QMainWindow):
         else:
             self._dev_btns["auto"].setChecked(True)
 
+    # ---- engine state (issue #274 step 5) ------------------------------------
+    def _engine_value(self) -> str:
+        for key, btn in self._eng_btns.items():
+            if btn.isChecked():
+                return key
+        return "whisper"
+
+    def _set_engine(self, value: str) -> None:
+        """Select the engine radio; an unknown value falls back to whisper
+        (the same fallback load_config() applies, so the radios can never
+        show an engine the session wouldn't run)."""
+        btn = self._eng_btns.get(str(value).strip().lower())
+        (btn if btn is not None else self._eng_btns["whisper"]).setChecked(True)
+
+    def _apply_engine_state(self) -> None:
+        """Show/hide and grey according to the selected engine: the model
+        row swaps picker, the reason row appears, and whisper-only knobs
+        disable. Idempotent — the radios and reload() both call it."""
+        whisper = self._engine_value() == "whisper"
+        self.model_slider.setVisible(whisper)
+        self.granite_combo.setVisible(not whisper)
+        self.engine_note.setVisible(not whisper)
+        for w in self._whisper_only:
+            w.setEnabled(whisper)
+        self._refresh_model_label()
+        self._update_download_btn()
+
+    def _selected_download(self) -> tuple[str, str]:
+        """(engine, model name) for the Download button right now."""
+        engine = self._engine_value()
+        if engine == "granite":
+            return engine, str(self.granite_combo.currentText()).strip()
+        return engine, self._selected_model()
+
+    def _model_cached(self, name: str) -> bool:
+        """The engine-aware availability check behind the label and button."""
+        if self._engine_value() == "granite":
+            return gui_system._granite_available(name)
+        return gui_system._model_available(name)
+
     def reload(self) -> None:
         """Refresh every widget from the current config (file + defaults)."""
         cfg = load_config()
@@ -1174,6 +1301,8 @@ class SettingsWindow(QMainWindow):
                     value = self._default_file_for(key)
                 self._set_widget(key, widget, value)
         self._set_device(str(cfg.get("device", "auto")))
+        self._set_engine(str(cfg.get("engine", "whisper")))
+        self._apply_engine_state()
         self._load_areas()
         self._refresh_model_label()
         self._load_dictation_key()
@@ -1241,6 +1370,7 @@ class SettingsWindow(QMainWindow):
                     continue
                 doc[key] = self._value_for(key, widget)
             doc["device"] = self._device_value()
+            doc["engine"] = self._engine_value()
             doc["hotwords"] = "" if hw_target else ",".join(hw_lines)
             doc["hallucination_tails"] = [] if tl_target else list(tl_lines)
             path.parent.mkdir(parents=True, exist_ok=True)

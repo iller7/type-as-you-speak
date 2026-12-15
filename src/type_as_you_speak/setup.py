@@ -243,15 +243,7 @@ _MODELS = [
 ]
 
 
-# Display extras for the granite sizes — the name -> repo mapping itself
-# lives in granite_asr.GRANITE_SIZES (the engine module owns it); this table
-# only adds size + note for `tays models`, the twin of _MODELS above. A size
-# missing here still lists (with a generic note), so a new granite release
-# needs no code change.
-_GRANITE_INFO = {
-    "470m": ("946 MB", "granite-speech-5.0 TurboCTC - native punctuation; "
-                       "needs the [granite] extra (torch)"),
-}
+
 
 
 def _print_models_whisper(cfg) -> int:
@@ -276,8 +268,8 @@ def _print_models_granite(cfg) -> int:
     print(f"  {'SIZE':8} {'MODEL':<48} notes")
     print("  " + "-" * 76)
     for name, repo in granite_asr.GRANITE_SIZES.items():
-        size, note = _GRANITE_INFO.get(name.lower(),
-                                       ("-", "see the model card on huggingface.co"))
+        size, note = granite_asr.GRANITE_INFO.get(
+            name.lower(), ("-", "see the model card on huggingface.co"))
         mark = "   * (current)" if name.lower() == cur else ""
         print(f"  {name:8} {repo:<48} {note}{mark}")
     print("\n  Change it:")
