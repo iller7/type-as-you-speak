@@ -9,7 +9,12 @@ description = "Privacy-first real-time dictation for focused desktop apps, with 
 readme = "README.md"
 requires-python = ">=3.11,<3.16"
 license = "AGPL-3.0-only"
-license-files = ["LICENSE", "NOTICE", "COMMERCIAL.md"]
+license-files = [
+  "LICENSE", "NOTICE", "COMMERCIAL.md",
+  "packaging/third-party-notices/README.md",
+  "packaging/third-party-notices/manifest.json",
+  "packaging/third-party-notices/*/*.txt",
+]
 authors = [{ name = "Faizal Sahebdin", email = "2151114+iller7@users.noreply.github.com" }]
 keywords = ["dictation", "speech-to-text", "whisper", "wayland", "x11", "linux", "asr"]
 classifiers = [

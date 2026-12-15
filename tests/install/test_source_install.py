@@ -231,6 +231,10 @@ def test_real_locked_app_installs_outside_checkout(tmp_path):
         text=True,
     ).strip()
     assert Path(imported).is_relative_to(environment)
+    licence = Path("packaging/third-party-notices/silero-vad/LICENSE.txt")
+    site = Path(imported).parent.parent
+    installed = next(site.glob(f"type_as_you_speak-*.dist-info/licenses/{licence}"))
+    assert installed.read_bytes() == (ROOT / licence).read_bytes()
     broken = tmp_path / "changed-checkout"
     broken.mkdir()
     for name in (
@@ -242,6 +246,8 @@ def test_real_locked_app_installs_outside_checkout(tmp_path):
         "COMMERCIAL.md",
     ):
         shutil.copy2(ROOT / name, broken / name)
+    notices = Path("packaging/third-party-notices")
+    shutil.copytree(ROOT / notices, broken / notices)
     shutil.copytree(
         ROOT / "src",
         broken / "src",

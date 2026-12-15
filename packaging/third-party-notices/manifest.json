@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "components": [
     {
       "kind": "native",
@@ -81,12 +81,55 @@
     {
       "kind": "vendored",
       "packages": {
-        "av": "19.0.2"
+        "av": [
+          "18.1.1",
+          "19.0.2"
+        ]
+      },
+      "source": {
+        "repository": "https://github.com/FFmpeg/FFmpeg",
+        "commit": "946fcce07b6dcd0331c8cc609192aeff5e1924f8",
+        "tag": "n9.0.2"
+      },
+      "files": [
+        {
+          "path": "pyav/FFmpeg-LICENSE.txt",
+          "source_path": "LICENSE.md",
+          "sha256": "2e1d16c72fd74e12063776371da757322f8b77589386532f4fd8634bde7de1af"
+        },
+        {
+          "path": "pyav/FFmpeg-LGPL-2.1.txt",
+          "source_path": "COPYING.LGPLv2.1",
+          "sha256": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30"
+        },
+        {
+          "path": "qt-for-python/GPL-2.0-only.txt",
+          "source_path": "COPYING.GPLv2",
+          "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"
+        },
+        {
+          "path": "qt-for-python/GPL-3.0-only.txt",
+          "source_path": "COPYING.GPLv3",
+          "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+        },
+        {
+          "path": "qt-for-python/LGPL-3.0-only.txt",
+          "source_path": "COPYING.LGPLv3",
+          "sha256": "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768"
+        }
+      ]
+    },
+    {
+      "kind": "vendored",
+      "packages": {
+        "av": [
+          "18.1.1",
+          "19.0.2"
+        ]
       },
       "source": {
         "repository": "https://code.videolan.org/videolan/x264",
-        "commit": "5dc0aae2f900064d1f58579929a2285ab289a436",
-        "tag": "master"
+        "commit": "b35605ace3ddf7c1a5d67a2eb553f034aef41d55"
       },
       "files": [
         {
@@ -99,12 +142,15 @@
     {
       "kind": "vendored",
       "packages": {
-        "av": "19.0.2"
+        "av": [
+          "18.1.1",
+          "19.0.2"
+        ]
       },
       "source": {
-        "repository": "https://github.com/videolan/x265",
-        "commit": "7e8df9eee905f26415ad72971b5085e7ca3de923",
-        "tag": "master"
+        "repository": "https://github.com/Multicorewareinc/x265",
+        "commit": "e9b88125dc21393b3fd8d68e98083bdfb89778a8",
+        "tag": "4.3"
       },
       "files": [
         {
@@ -113,6 +159,28 @@
           "sha256": "d8afb1bcc7a2cfc603683b168d6987ef0a48e59e0da3693bf55c5d33b67e2b49"
         }
       ]
+    },
+    {
+      "kind": "vendored",
+      "packages": {
+        "faster-whisper": "1.2.1"
+      },
+      "source": {
+        "repository": "https://github.com/snakers4/silero-vad",
+        "commit": "fba061dc5559f696e62171e9a0741782b0fdc23c",
+        "tag": "v6.0"
+      },
+      "files": [
+        {
+          "path": "silero-vad/LICENSE.txt",
+          "source_path": "LICENSE",
+          "sha256": "2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b"
+        }
+      ],
+      "asset": {
+        "path": "faster_whisper/assets/silero_vad_v6.onnx",
+        "sha256": "4cbf549b8326f60f80f2536d9eefeb450a9abe83365a098031c89719f1be17d2"
+      }
     }
   ]
 }

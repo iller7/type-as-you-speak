@@ -58,6 +58,26 @@ def installed(root, name="example_library", version="1.2.3", directory=None):
     )
 
 
+def test_project_manifest_covers_bundled_notices_and_silero_model():
+    directory = checker().DEFAULT_NOTICES
+    components = json.loads((directory / "manifest.json").read_text())["components"]
+    paths = {entry["path"] for c in components for entry in c["files"]}
+    assert paths == {
+        path.relative_to(directory).as_posix()
+        for path in directory.glob("*/*.txt")
+        if path.name != "README.pyav.txt"
+    }
+    assert {name for c in components for name in c["packages"]} == {
+        "ctranslate2",
+        "pyside6-essentials",
+        "shiboken6",
+        "av",
+        "faster-whisper",
+    }
+    silero = next(c for c in components if "faster-whisper" in c["packages"])
+    assert silero["asset"]["path"] == "faster_whisper/assets/silero_vad_v6.onnx"
+
+
 def test_locked_versions_and_exact_notice_bytes_are_verified(notices, tmp_path):
     assert (
         checker().main(["--notices", str(notices), "--lock", str(lock(tmp_path))]) == 0
@@ -176,22 +196,58 @@ def vendored_v2(tmp_path):
     return root
 
 
-def test_vendored_host_present_passes_even_at_a_newer_version(tmp_path):
-    # The reviewed host version (2.0.0) need not match the locked version: the
-    # GPL codec notice is stable, so a newer host still satisfies the check.
+def test_vendored_tag_is_independent_but_host_version_must_match(tmp_path):
     notices = vendored_v2(tmp_path)
-    path = tmp_path / "uv.lock"
-    path.write_text('[[package]]\nname = "host-library"\nversion = "2.1.0"\n')
-    assert checker().main(["--notices", str(notices), "--lock", str(path)]) == 0
+    check = checker().main
+    args = ["--notices", str(notices), "--lock"]
+    assert check(args + [str(lock(tmp_path, "2.0.0", "host-library"))]) == 0
+    with pytest.raises(SystemExit, match="2"):
+        check(args + [str(lock(tmp_path, "2.1.0", "host-library"))])
 
 
-def test_vendored_tag_is_not_coupled_to_the_host_version(tmp_path):
-    # tag "master" with host version "2.1.0" passed above; a native component
-    # would have rejected tag != v{version}. This documents the difference.
+def test_split_host_versions_require_exact_lock_and_one_installed_version(tmp_path):
     notices = vendored_v2(tmp_path)
-    path = tmp_path / "uv.lock"
-    path.write_text('[[package]]\nname = "host-library"\nversion = "2.1.0"\n')
-    assert checker().main(["--notices", str(notices), "--lock", str(path)]) == 0
+    path = notices / "manifest.json"
+    manifest = json.loads(path.read_text())
+    manifest["schema_version"] = 3
+    manifest["components"][0]["packages"]["host-library"] = ["1.9.0", "2.0.0"]
+    path.write_text(json.dumps(manifest))
+    args = ["--notices", str(notices)]
+    check = checker().main
+    locked = lock(tmp_path, "1.9.0", "host-library")
+    with pytest.raises(SystemExit, match="2"):
+        check(args + ["--lock", str(locked)])
+    with locked.open("a") as stream:
+        stream.write('[[package]]\nname = "host-library"\nversion = "2.0.0"\n')
+    assert check(args + ["--lock", str(locked)]) == 0
+    for version in ("1.9.0", "2.0.0", "2.1.0"):
+        target = tmp_path / version
+        installed(target, "host-library", version)
+        if version == "2.1.0":
+            with pytest.raises(SystemExit, match="2"):
+                check(args + ["--installed", str(target)])
+        else:
+            assert check(args + ["--installed", str(target)]) == 0
+
+
+def test_changed_bundled_model_requires_review_even_with_same_host_version(tmp_path):
+    notices = vendored_v2(tmp_path)
+    path = notices / "manifest.json"
+    manifest = json.loads(path.read_text())
+    manifest["schema_version"] = 3
+    manifest["components"][0]["asset"] = {
+        "path": "model.onnx",
+        "sha256": hashlib.sha256(b"fixture").hexdigest(),
+    }
+    path.write_text(json.dumps(manifest))
+    installed(tmp_path, "host-library", "2.0.0")
+    args = ["--notices", str(notices), "--installed", str(tmp_path)]
+    model = tmp_path / "model.onnx"
+    model.write_bytes(b"fixture")
+    assert checker().main(args) == 0
+    model.write_bytes(b"changed")
+    with pytest.raises(SystemExit, match="2"):
+        checker().main(args)
 
 
 def test_vendored_host_absent_requires_review(tmp_path):

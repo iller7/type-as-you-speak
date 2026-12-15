@@ -20,6 +20,8 @@ def test_source_build_excludes_private_notes(tmp_path):
         "COMMERCIAL.md",
     ):
         shutil.copyfile(root / name, source / name)
+    notices = Path("packaging/third-party-notices")
+    shutil.copytree(root / notices, source / notices)
     for name in ("src", "docs"):
         shutil.copytree(
             root / name,

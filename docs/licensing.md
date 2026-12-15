@@ -13,20 +13,24 @@ AGPL permits commercial activity. It requires corresponding source and the appli
 
 For different permissions, see [commercial licensing enquiries](https://github.com/iller7/type-as-you-speak/blob/master/COMMERCIAL.md). An alternative agreement can cover only rights the copyright holder controls. No commercial contract, contributor rights grant, paid edition or cloud service is created by publishing that page.
 
-## Licensing scope
+## What an installation contains
 
-| Material                                         | Terms and limits                                                                               |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| Current first-party app, applet and project code | AGPL-3.0-only unless a file explicitly states otherwise                                        |
-| AppStream descriptive metadata                   | Its existing CC0-1.0 metadata declaration is unchanged                                         |
-| Bundled ydotool                                  | Upstream AGPL terms, notices and source archive; not relicensed as proprietary by this project |
-| Python/native dependencies, including Qt         | Their own notices and licences; review the actual wheel/native package contents                |
-| Model weights and audio fixtures                 | Per-model/per-fixture terms and provenance; never assume the app licence covers them           |
+| Material | Where it comes from |
+| --- | --- |
+| Application and applet | AGPL-3.0-only unless explicitly stated. AppStream descriptive metadata is CC0-1.0. |
+| Microphone and typing helpers | DEBs ship a private ydotool build with its upstream AGPL licence, source and provenance in `/usr/share/doc/type-as-you-speak/ydotool/`. |
+| Native dependencies | DEBs and the binary RPM include Python wheels with native libraries. PyAV brings its own FFmpeg, x264 and x265 shared libraries alongside the system FFmpeg tools. |
+| Voice activity detection | faster-whisper includes an adapted [Silero VAD](https://github.com/snakers4/silero-vad/blob/fba061dc5559f696e62171e9a0741782b0fdc23c/LICENSE) model under the Silero Team’s MIT terms. |
+| Recognition models | Whisper and Granite weights download separately. The [tested Whisper tiny.en revision](https://huggingface.co/Systran/faster-whisper-tiny.en/tree/0d3d19a32d3338f10357c0889762bd8d64bbdeba) declares MIT and [Granite Speech 470M](https://huggingface.co/ibm-granite/granite-speech-5.0-470m-turboctc/tree/b8e0718e5b6d70b2e079add8a07c7689c95b89f1) declares Apache-2.0. Check the specific revision for other models. |
+| Optional tools | Granite installs PyTorch, torchaudio and Transformers separately. These packages, their dependencies and optional NVIDIA libraries retain their own terms. |
+| Test recordings | The source archive includes [LibriSpeech recordings and a derived clip](https://github.com/iller7/type-as-you-speak/tree/master/tests/fixtures/audio) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The fixture guide credits the authors and documents changes. |
+
+## Before redistributing
+
+Start with the [package notices and source references](https://github.com/iller7/type-as-you-speak/tree/master/packaging/third-party-notices) and the [release inventory](distribution.md). Check the actual files you intend to distribute, including libraries inside wheels. A Python dependency list alone misses these files.
+
+The project’s AGPL terms do not settle compatibility with the bundled codecs. Review the [FFmpeg build and source requirements](https://ffmpeg.org/legal.html), [Qt obligations](https://www.qt.io/development/open-source-lgpl-obligations), notices and corresponding source for the exact binaries. [Issue #10](https://github.com/iller7/type-as-you-speak/issues/10) tracks outstanding work.
 
 ## Contributions and commercial rights
 
-Contributions to the public core are received under its public licence. This does not itself give the maintainer permission to sell proprietary exceptions to someone else's contribution. Before accepting outside code into an alternatively licensed edition, establish the necessary written permissions or exclude that code. Contributor agreement and third-party/model/package compliance work remain tracked in [the licensing review](https://github.com/iller7/type-as-you-speak/issues/10).
-
-The public licence decision is approved; the broader component audit remains open. Keep an accurate inventory and source/notices with distributed binaries. This guide describes project policy and does not replace the licence text or a negotiated commercial agreement.
-
-Native DEB/RPM packages preserve supplemental upstream licence texts for the locked CTranslate2 and Qt for Python distributions, alongside notices already present in dependency metadata. The source-install (`install.sh`) path ships the `av` (PyAV) wheel and additionally preserves the GPL-2.0 licence of the x264 and x265 video codecs that wheel bundles inside its FFmpeg build, even though the app is audio-only and does not call them. Their manifest records exact versions, immutable release commits and file hashes; offline lock/installed-package checks reject missing, changed or stale supplemental files. See [packaging notices](https://github.com/iller7/type-as-you-speak/tree/master/packaging/third-party-notices) for locations and upgrade review. This does not complete the native-library, copyright-attribution or corresponding-source audit in #10, or establish readiness for Copr/Flathub or alternative commercial licensing.
+The project accepts contributions under the public licence. Before including outside code under different terms, obtain the necessary written permissions from the rights holders or exclude that code. A commit signature or contributor credit alone does not establish those permissions.

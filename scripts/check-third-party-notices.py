@@ -23,14 +23,22 @@ def relative_path(value: str) -> PurePosixPath:
     return path
 
 
-def notice_versions(directory: Path) -> tuple[dict[str, str], dict[str, str]]:
+def verify_file(directory: Path, entry: dict) -> None:
+    path = directory / relative_path(entry["path"])
+    if not path.resolve().is_relative_to(directory.resolve()):
+        raise ValueError(f"Notice or asset path escapes directory: {entry['path']}")
+    if hashlib.sha256(path.read_bytes()).hexdigest() != entry["sha256"]:
+        raise ValueError(f"Notice or asset checksum differs: {entry['path']}")
+
+
+def notice_versions(directory: Path, installed: Path | None) -> dict[str, set[str]]:
     directory = directory.resolve()
     manifest = json.loads((directory / "manifest.json").read_text())
     schema = manifest["schema_version"]
-    if schema not in (1, 2) or not manifest["components"]:
+    if schema not in (1, 2, 3) or not manifest["components"]:
         raise ValueError("Unsupported or empty notice manifest")
     expected = {}
-    kinds = {}
+    vendored = set()
     for component in manifest["components"]:
         kind = component.get("kind", "native")
         if kind not in ("native", "vendored"):
@@ -44,23 +52,41 @@ def notice_versions(directory: Path) -> tuple[dict[str, str], dict[str, str]]:
         if not component["source"]["repository"].startswith("https://"):
             raise ValueError("Notice source needs its upstream HTTPS repository")
         for entry in component["files"]:
-            path = directory / relative_path(entry["path"])
             relative_path(entry["source_path"])
-            if not path.resolve().is_relative_to(directory):
-                raise ValueError(f"Notice path escapes directory: {entry['path']}")
-            if hashlib.sha256(path.read_bytes()).hexdigest() != entry["sha256"]:
-                raise ValueError(f"Notice checksum differs: {entry['path']}")
+            verify_file(directory, entry)
+        if "asset" in component:
+            if kind != "vendored" or schema != 3:
+                raise ValueError("Bundled assets require a vendored schema 3 component")
+            asset = component["asset"]
+            relative_path(asset["path"])
+            if not re.fullmatch(r"[0-9a-f]{64}", asset["sha256"]):
+                raise ValueError("Expected a bundled asset SHA-256")
+            if installed:
+                verify_file(installed, asset)
         for name, version in component["packages"].items():
+            key = canonical(name)
+            versions = [version] if isinstance(version, str) else version
+            if (
+                not isinstance(versions, list)
+                or not versions
+                or not all(isinstance(v, str) and v for v in versions)
+                or (isinstance(version, list) and (kind != "vendored" or schema != 3))
+            ):
+                raise ValueError(f"Invalid notice versions for {key}")
             if kind == "native" and component["source"]["tag"] != f"v{version}":
                 raise ValueError(f"Notice release tag differs from {name} {version}")
-            key = canonical(name)
-            if kind == "native" and key in expected:
-                raise ValueError(f"Duplicate notice package: {key}")
-            if key in expected and expected[key] != version:
-                raise ValueError(f"Conflicting notice version for {key}")
-            expected[key] = version
-            kinds[key] = kind
-    return expected, kinds
+            if key in expected:
+                # Multiple components may share a wheel, e.g. x264 and x265 in PyAV.
+                if (
+                    kind != "vendored"
+                    or key not in vendored
+                    or expected[key] != set(versions)
+                ):
+                    raise ValueError(f"Duplicate or conflicting notice package: {key}")
+            expected[key] = set(versions)
+            if kind == "vendored":
+                vendored.add(key)
+    return expected
 
 
 def installed_versions(directory: Path) -> dict[str, set[str]]:
@@ -98,23 +124,23 @@ def main(argv=None) -> int:
     )
     args = parser.parse_args(argv)
     try:
-        expected, kinds = notice_versions(args.notices)
+        expected = notice_versions(args.notices, args.installed)
         actual = (
             locked_versions(args.lock)
             if args.lock
             else installed_versions(args.installed)
         )
-        for name, version in expected.items():
-            present = actual.get(name)
-            if kinds[name] == "vendored":
-                if not present:
-                    raise ValueError(
-                        f"Vendored host {name} is no longer present; review the "
-                        f"FFmpeg closure it bundles and these codec notices"
-                    )
-            elif present != {version}:
+        for name, reviewed in expected.items():
+            # The lock covers all Python versions. Each native bundle selects one.
+            present = actual.get(name, set())
+            if (
+                not present
+                or not present <= reviewed
+                or (args.lock and present != reviewed)
+            ):
                 raise ValueError(
-                    f"Review upstream notices for missing or changed {name} (expected {version})"
+                    f"Review upstream notices for missing or changed {name} "
+                    f"(reviewed {sorted(reviewed)}, found {sorted(present)})"
                 )
     except (OSError, ValueError, KeyError, TypeError) as exc:
         parser.error(str(exc))

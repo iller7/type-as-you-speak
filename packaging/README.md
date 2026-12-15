@@ -104,7 +104,7 @@ The default strict-offline process guard requires `libseccomp2` in DEB builds/ru
 
 ## Dependency SBOMs
 
-Native packages retain the [supplemental upstream notices](third-party-notices/README.md) for locked CTranslate2 and Qt for Python: DEBs use `/usr/share/doc/type-as-you-speak/third-party`, RPMs `/usr/share/licenses/type-as-you-speak/third-party`. The offline checker validates hashes and exact versions against the lock and actual installed bundle. An upgrade requires reviewing the pinned upstream notices; it cannot silently inherit the previous version's review. This supplements existing dependency notices without claiming the wider source/native licensing audit is complete.
+See the [supplemental notices](third-party-notices/README.md) for installed paths, bundled components and the offline checks required when changing a dependency.
 
 Minimal Debian/Ubuntu verification images explicitly retain this package's documentation tree during installation so the shipped notices can be checked. Other documentation filters remain active; this policy belongs to the disposable verification image.
 
