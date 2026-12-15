@@ -190,3 +190,34 @@ def test_pinned_granite_model_is_complete_and_streamed(tmp_path, monkeypatch):
     tools.verify_files(tmp_path, {name: hashlib.sha256(b"weights").hexdigest()})
     with pytest.raises(ValueError, match="checksum"):
         tools.verify_files(tmp_path, {name: model["files"][name]})
+
+
+@pytest.mark.parametrize(
+    "engine,foreign", [("granite", "model.bin"), ("whisper", "model.safetensors")]
+)
+def test_prepare_rejects_mixed_models_before_overwriting_anything(
+    tmp_path, monkeypatch, engine, foreign
+):
+    import sys
+    import huggingface_hub
+
+    monkeypatch.syspath_prepend(str(SCRIPT.parent))
+    path = SCRIPT.with_name("prepare-test-model.py")
+    spec = importlib.util.spec_from_file_location("prepare", path)
+    prepare = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(prepare)
+    (tmp_path / foreign).touch()
+    config = tmp_path / "config.json"
+    config.write_bytes(b"original")
+    monkeypatch.setattr(
+        sys, "argv", [str(path), "--output", str(tmp_path), "--engine", engine]
+    )
+    monkeypatch.setattr(
+        huggingface_hub,
+        "hf_hub_download",
+        lambda *a, **kw: pytest.fail("unexpected download"),
+    )
+    with pytest.raises(SystemExit) as exc:
+        prepare.main()
+    assert exc.value.code == 2
+    assert config.read_bytes() == b"original"

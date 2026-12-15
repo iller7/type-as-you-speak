@@ -283,8 +283,11 @@ def test_granite_traces_only_the_explicit_probe_and_rejects_activity(
 ):
     module = checker()
     calls = []
+    monkeypatch.setenv("PYTEST_ADDOPTS", "-o python_functions=test_missing*")
+    monkeypatch.setenv("PYTEST_PLUGINS", "unrelated")
 
     def traced(command, log, environment):
+        assert not {"PYTEST_ADDOPTS", "PYTEST_PLUGINS"}.intersection(environment)
         calls.append(command)
         assert environment["HF_HUB_OFFLINE"] == "0"
         if "--control" in command:

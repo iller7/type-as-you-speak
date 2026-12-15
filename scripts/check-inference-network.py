@@ -156,6 +156,9 @@ def trace_command(command, log, environment):
 
 def check(model, engine="whisper"):
     environment = dict(os.environ)
+    # A collection override can hide cases without registering them as deselected.
+    environment.pop("PYTEST_ADDOPTS", None)
+    environment.pop("PYTEST_PLUGINS", None)
     environment.update(
         ORT_DISABLE_TELEMETRY="0",
         HF_HUB_DISABLE_TELEMETRY="0",

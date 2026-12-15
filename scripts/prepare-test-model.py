@@ -24,6 +24,15 @@ def main():
     from huggingface_hub import hf_hub_download
 
     model = manifest()["granite" if args.engine == "granite" else "model"]
+    if args.output.is_dir():
+        allowed = set(model["files"]) | {".cache"}
+        if any(
+            entry.name not in allowed or entry.is_symlink()
+            for entry in args.output.iterdir()
+        ):
+            parser.error(
+                "Use a separate directory for each test model. Unrelated files or symlinks found."
+            )
     for name, checksum in model["files"].items():
         try:
             verify_files(args.output, {name: checksum})
