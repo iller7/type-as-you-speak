@@ -100,8 +100,12 @@ def fake_transformers(monkeypatch, record, load_error=None):
             return self._data[key]
 
     class _Processor:
-        def __call__(self, audio_list, sampling_rate, device):
-            record["processor_call"] = (audio_list, sampling_rate, device)
+        # No device parameter on purpose: the engine must NOT pass device=
+        # (the real feature extractor would split the stft window/waveform
+        # across devices and crash on GPU — #288 pre-walk probe). A device
+        # kwarg fails this fake with a TypeError at the call site.
+        def __call__(self, audio_list, sampling_rate):
+            record["processor_call"] = (audio_list, sampling_rate)
             return _Inputs()
 
         def decode(self, sequences, durations=None, skip_special_tokens=True):

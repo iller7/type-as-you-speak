@@ -315,8 +315,13 @@ def transcribe_words(model, audio, prompt=None):
     them. Returns [] when the runtime yields no durations (an empty answer
     the round loop holds, never a crash).
     """
+    # No device= on the processor call: the feature extractor would build
+    # its stft window on the GPU while the waveform tensor stays on CPU,
+    # and torch.stft rejects the mismatch (live-verified 2026-12-15, #288
+    # pre-walk probe — CPU machines were unaffected). Extraction runs on
+    # CPU — one 16 kHz buffer — and inputs.to() moves everything after.
     inputs = model.processor([np.asarray(audio, dtype=np.float32)],
-                             sampling_rate=runtime.SR, device=model.model.device)
+                             sampling_rate=runtime.SR)
     inputs.to(model.model.device, dtype=model.model.dtype)
     with model.torch.no_grad():
         output = model.model.generate(**inputs, return_dict_in_generate=True)
