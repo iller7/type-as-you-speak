@@ -29,7 +29,7 @@ has_toc: false
 <figcaption>Illustrated dictation flow</figcaption>
 </figure>
 </section>
-<div class="platform-strip"><span>Linux packages</span><strong>Debian</strong><strong>Ubuntu</strong><strong>Fedora</strong><a href="{{ '/install.html' | relative_url }}#published-packages">Choose your distribution →</a></div>
+<div class="platform-strip"><span>Linux packages</span><a class="distro" href="{{ '/install-deb.html' | relative_url }}">Debian</a><a class="distro" href="{{ '/install-deb.html' | relative_url }}">Ubuntu</a><a class="distro" href="{{ '/install-fedora.html' | relative_url }}">Fedora</a><a href="{{ '/install.html' | relative_url }}#published-packages">Choose your distribution →</a></div>
 <section class="feature-section" aria-labelledby="features-title">
 <div class="section-heading"><p class="eyebrow">A SHORTCUT, THEN YOUR WORDS</p><h2 id="features-title">Keep writing in the app you use.</h2></div>
 <div class="feature-grid">

@@ -30,7 +30,7 @@ translated_from: index.md
 <figcaption>Flux de dictation illustré</figcaption>
 </figure>
 </section>
-<div class="platform-strip"><span>Paquets Linux</span><strong>Debian</strong><strong>Ubuntu</strong><strong>Fedora</strong><a href="{{ '/install.html' | relative_url }}#published-packages">Choisissez votre distribution →</a></div>
+<div class="platform-strip"><span>Paquets Linux</span><a class="distro" href="{{ '/install-deb.html' | relative_url }}">Debian</a><a class="distro" href="{{ '/install-deb.html' | relative_url }}">Ubuntu</a><a class="distro" href="{{ '/install-fedora.html' | relative_url }}">Fedora</a><a href="{{ '/install.html' | relative_url }}#published-packages">Choisissez votre distribution →</a></div>
 <section class="feature-section" aria-labelledby="features-title">
 <div class="section-heading"><p class="eyebrow">UN RACCOURCI, PUIS VOS MOTS</p><h2 id="features-title">Continuez à écrire dans l'application que vous utilisez.</h2></div>
 <div class="feature-grid">

@@ -741,12 +741,19 @@ html:not(.search-active)
 .platform-strip > span {
   color: var(--muted);
 }
-.platform-strip strong {
+/* The distro names are links to their guides, not inert badges; the
+   trailing link stays the right-aligned call to action. */
+.platform-strip .distro {
   font-weight: 650;
   color: var(--ink);
   letter-spacing: -0.02em;
+  text-decoration: none;
 }
-.platform-strip > a {
+.platform-strip .distro:hover,
+.platform-strip .distro:focus-visible {
+  text-decoration: underline;
+}
+.platform-strip > a:last-child {
   margin-left: auto;
 }
 .feature-section {
@@ -886,7 +893,7 @@ div pre.highlight {
   .platform-strip {
     gap: 20px;
   }
-  .platform-strip > a {
+  .platform-strip > a:last-child {
     margin-left: 0;
   }
   .start-panel {
