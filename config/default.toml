@@ -26,7 +26,7 @@ engine = "whisper"
 model_name = "small.en"
 
 # Granite Speech model (engine = "granite" only): "470m" is the only release
-# (~905 MB); a full owner/repo Hub id also works for advanced use.
+# (~946 MB); a full owner/repo Hub id also works for advanced use.
 granite_model = "470m"
 
 # Language code for Whisper.

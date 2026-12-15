@@ -17,8 +17,9 @@ tays stop      # stop the running session (commits pending text, restores volume
 tays toggle    # one-key: stop if running, else start — bind THIS to your Dictation key
 tays status    # show state + the model/device in use + recent log
 tays setup     # check requirements, enable the daemon, write a sample config
+tays download  # fetch a model for offline dictation (your configured engine's model)
 tays keybind   # print copy-paste steps to bind a Dictation key for your desktop
-tays models    # list the Whisper models, their sizes, and your current choice
+tays models    # list the models and sizes for your engine, and your current choice
 tays gui       # alias: opens the Monitor window on the Settings tab (optional extra)
 tays tray      # system tray icon — the default always-present surface, every desktop (optional extra)
 ```
@@ -59,8 +60,9 @@ It shows a live start/stop panel (driven by `tays status --json`; the bar names 
 
 Details:
 
-- **Language** is first (a dropdown with flags and native names — 🇬🇧 English, 🇫🇷 Français, … — editable for the long tail): it decides what the model slider means.
-- **Model size** is a **notched slider**, smallest → largest (tiny → base → small → medium → large-v3-turbo → large-v3). With English (or Auto-detect) the notches mean the English-only `.en` models (fastest and most accurate for English); with any other language they automatically mean the multilingual model of the same size. The line under the slider shows the current model as _downloaded_ / _not downloaded_, and the **Download** button fetches the model at the current notch (download before starting dictation; strict offline sessions cannot fetch missing models). A model set directly in the config that isn't on the slider is shown as-is, with a note.
+- **Engine** is a radio choice — **Whisper** (the default; needs nothing extra) or **Granite Speech** (an optional extra: language detection and punctuation are built in, and it needs `pip install "type-as-you-speak[granite]"` before it can run). Selecting granite swaps the model slider for a granite size picker, shows a note explaining what the engine handles itself, and greys out the whisper-only knobs (language, CPU threads, decode stability, hotwords). `tays models --engine <name>` lists each engine's models from the terminal.
+- **Language** is first (a dropdown with flags and native names — 🇬🇧 English, 🇫🇷 Français, … — editable for the long tail): it decides what the model slider means. Whisper-only: granite detects the language itself.
+- **Model size** is a **notched slider**, smallest → largest (tiny → base → small → medium → large-v3-turbo → large-v3). With English (or Auto-detect) the notches mean the English-only `.en` models (fastest and most accurate for English); with any other language they automatically mean the multilingual model of the same size. The line under the slider shows the current model as _downloaded_ / _not downloaded_, and the **Download** button fetches the model at the current notch (download before starting dictation; strict offline sessions cannot fetch missing models). A model set directly in the config that isn't on the slider is shown as-is, with a note. Under granite, the same row shows the granite size picker and the Download button fetches the granite model (~946 MB) instead.
 - **Device** is a radio choice (Auto / GPU-CUDA / GPU-ROCm(AMD) / CPU) — each vendor option is enabled only when the _installed CTranslate2 build_ can actually use that GPU (hardware presence alone isn't enough: an AMD iGPU with the CUDA build stays greyed out, with the reason in the tooltip). AMD ROCm needs CTranslate2's ROCm wheel (the standard pip install is CUDA/CPU only).
 - **Background audio** — "Reduce background volume to (% - 0 = mute)" (that quiet-down is the so-called _ducking_) plus the fade time.
 - **Hover any field or its label** (or **Tab** to the field) and the **Help** panel explains what it does in plain English — the panel is the help surface, so hover shows no duplicate tooltip. The **Help** button — on the shared status line, right of **Start** — opens and shuts the panel: it appears beside the tabs (below the status line, above the action row), resizable by dragging its edge, word-wrapped (long tips are never cropped), and it keeps updating while shut, so opening it always shows what the cursor is on. A **✕** in the panel's corner shuts it too; **F1** toggles it from the keyboard as well — F1 is never part of dictated text, so the dictation can't re-trigger it. Its open/shut state and width are remembered.
