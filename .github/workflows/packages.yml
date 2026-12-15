@@ -92,16 +92,8 @@ jobs:
             --cache-from "type=gha,scope=tays-toolchain-v1-${DISTRO}"
             --cache-to "type=gha,mode=max,scope=tays-toolchain-v1-${DISTRO},timeout=10m")
           if [ -n "$NO_CACHE_FILTER" ]; then args+=(--no-cache-filter "$NO_CACHE_FILTER"); fi
-          start=$(date +%s)
-          rc=0
-          docker buildx build -f packaging/containers/debian.Dockerfile \
-            --build-arg "BASE_IMAGE=${BASE_IMAGE}" "${args[@]}" . > build.log 2>&1 || rc=$?
-          cat build.log
-          python3 scripts/docker-build-report.py --log build.log --os "$OS_NAME" \
-            --entry toolchain --dockerfile packaging/containers/debian.Dockerfile \
-            --status "$([ "$rc" -eq 0 ] && echo completed || echo failed)" \
-            --duration "$(( $(date +%s) - start ))"
-          exit "$rc"
+          bash scripts/build-with-report.sh "$OS_NAME" toolchain packaging/containers/debian.Dockerfile \
+            --build-arg "BASE_IMAGE=${BASE_IMAGE}" "${args[@]}"
       - name: Build, audit and install native package
         if: ${{ !inputs.toolchain_only }}
         env:
@@ -109,20 +101,11 @@ jobs:
           DISTRO: ${{ matrix.distro }}
           OS_NAME: ${{ steps.profile.outputs.os }}
         run: |
-          start=$(date +%s)
-          rc=0
-          docker buildx build -f packaging/containers/debian.Dockerfile \
+          bash scripts/build-with-report.sh "$OS_NAME" package packaging/containers/debian.Dockerfile \
             --build-context "previous=${RUNNER_TEMP}/previous-package" \
             --build-arg "BASE_IMAGE=${BASE_IMAGE}" --build-arg "REQUIRE_UPGRADE=1" \
             --cache-from "type=gha,scope=tays-toolchain-v1-${DISTRO}" \
-            --output "type=local,dest=dist/packages/${DISTRO}" \
-            . > build.log 2>&1 || rc=$?
-          cat build.log
-          python3 scripts/docker-build-report.py --log build.log --os "$OS_NAME" \
-            --entry package --dockerfile packaging/containers/debian.Dockerfile \
-            --status "$([ "$rc" -eq 0 ] && echo completed || echo failed)" \
-            --duration "$(( $(date +%s) - start ))"
-          exit "$rc"
+            --output "type=local,dest=dist/packages/${DISTRO}"
       - name: Upload the build report
         if: always() && !inputs.toolchain_only
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -213,17 +196,9 @@ jobs:
             --cache-from "type=gha,scope=tays-toolchain-v1-${DISTRO}"
             --cache-to "type=gha,mode=max,scope=tays-toolchain-v1-${DISTRO},timeout=10m")
           if [ -n "$NO_CACHE_FILTER" ]; then args+=(--no-cache-filter "$NO_CACHE_FILTER"); fi
-          start=$(date +%s)
-          rc=0
-          docker buildx build -f packaging/containers/fedora.Dockerfile \
+          bash scripts/build-with-report.sh "$OS_NAME" toolchain packaging/containers/fedora.Dockerfile \
             --build-arg "BASE_IMAGE=${BASE_IMAGE}" --build-arg "EXPECTED_FEDORA=${FEDORA_VERSION}" \
-            "${args[@]}" . > build.log 2>&1 || rc=$?
-          cat build.log
-          python3 scripts/docker-build-report.py --log build.log --os "$OS_NAME" \
-            --entry toolchain --dockerfile packaging/containers/fedora.Dockerfile \
-            --status "$([ "$rc" -eq 0 ] && echo completed || echo failed)" \
-            --duration "$(( $(date +%s) - start ))"
-          exit "$rc"
+            "${args[@]}"
       - name: Build, audit and install native RPM
         if: ${{ !inputs.toolchain_only }}
         env:
@@ -232,21 +207,12 @@ jobs:
           DISTRO: ${{ matrix.distro }}
           OS_NAME: ${{ matrix.os }}
         run: |
-          start=$(date +%s)
-          rc=0
-          docker buildx build -f packaging/containers/fedora.Dockerfile \
+          bash scripts/build-with-report.sh "$OS_NAME" package packaging/containers/fedora.Dockerfile \
             --build-context "previous=${RUNNER_TEMP}/previous-package" \
             --build-arg "BASE_IMAGE=${BASE_IMAGE}" \
             --build-arg "EXPECTED_FEDORA=${FEDORA_VERSION}" --build-arg "REQUIRE_UPGRADE=1" \
             --cache-from "type=gha,scope=tays-toolchain-v1-${DISTRO}" \
-            --output "type=local,dest=dist/packages/${DISTRO}" \
-            . > build.log 2>&1 || rc=$?
-          cat build.log
-          python3 scripts/docker-build-report.py --log build.log --os "$OS_NAME" \
-            --entry package --dockerfile packaging/containers/fedora.Dockerfile \
-            --status "$([ "$rc" -eq 0 ] && echo completed || echo failed)" \
-            --duration "$(( $(date +%s) - start ))"
-          exit "$rc"
+            --output "type=local,dest=dist/packages/${DISTRO}"
       - name: Upload the build report
         if: always() && !inputs.toolchain_only
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -277,16 +243,7 @@ jobs:
           persist-credentials: false
       - name: Build Arch package from this checkout
         run: |
-          start=$(date +%s)
-          rc=0
-          docker buildx build -f packaging/containers/arch.Dockerfile \
-            . > build.log 2>&1 || rc=$?
-          cat build.log
-          python3 scripts/docker-build-report.py --log build.log --os "Arch Linux" \
-            --entry package --dockerfile packaging/containers/arch.Dockerfile \
-            --status "$([ "$rc" -eq 0 ] && echo completed || echo failed)" \
-            --duration "$(( $(date +%s) - start ))"
-          exit "$rc"
+          bash scripts/build-with-report.sh "Arch Linux" package packaging/containers/arch.Dockerfile
       - name: Upload the build report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
