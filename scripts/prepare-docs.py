@@ -18,24 +18,25 @@ def prepare(output: Path, release: dict) -> None:
     for directory in (includes, data, assets):
         directory.mkdir(parents=True, exist_ok=True)
     sys.path.insert(0, str(ROOT / "src"))
-    from type_as_you_speak.cli import build_parser
+    from type_as_you_speak.cli import (
+        build_parser,
+        format_command_help,
+        iter_subcommands,
+    )
 
     cli = build_parser()
     command_help = []
-    # argparse exposes registered commands through its subparser action.
-    for action in cli._actions:
-        if isinstance(action, argparse._SubParsersAction):
-            for name, command in action.choices.items():
-                command_help.extend(
-                    [
-                        f"### tays {name}",
-                        "",
-                        "```text",
-                        command.format_help().rstrip(),
-                        "```",
-                        "",
-                    ]
-                )
+    for name, _summary, command in iter_subcommands():
+        command_help.extend(
+            [
+                f"### tays {name}",
+                "",
+                "```text",
+                format_command_help(command),
+                "```",
+                "",
+            ]
+        )
     help_text = cli.format_help()
     defaults = tomllib.loads((ROOT / "config/default.toml").read_text())
     lines = [

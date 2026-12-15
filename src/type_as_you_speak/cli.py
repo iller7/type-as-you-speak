@@ -298,6 +298,42 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def iter_subcommands():
+    """(name, summary, parser) triples in registration order, straight from
+    ``build_parser()``: the About table, the generated reference and the
+    per-command help all read this one surface, so no hand-written copy of a
+    command's text can drift from it (issue #285)."""
+    parser = build_parser()
+    for action in parser._actions:
+        # argparse exposes registered commands through its subparser action;
+        # the per-command summaries live on its choice pseudo-actions.
+        if isinstance(action, argparse._SubParsersAction):
+            summaries = {c.dest: c.help for c in action._choices_actions}
+            for name, command in action.choices.items():
+                yield name, summaries.get(name, ""), command
+
+
+def format_command_help(command: argparse.ArgumentParser) -> str:
+    """The command's help as plain text: the same words a terminal sees
+    with colour off, for the consumers that are not a TTY — the About
+    table's reference and the generated reference page. Terminal `--help`
+    keeps its colour; only these consumers opt out.
+
+    The switch is the parser's own ``color`` attribute: ``_get_formatter``
+    feeds it into the formatter after construction, so a formatter-side
+    override would be clobbered. Pre-3.14 argparse never colourises at
+    all, so there is nothing to switch off there.
+    """
+    if not hasattr(command, "color"):
+        return command.format_help().rstrip()
+    original = command.color
+    command.color = False
+    try:
+        return command.format_help().rstrip()
+    finally:
+        command.color = original
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if not getattr(args, "func", None):

@@ -151,31 +151,19 @@ class StatusPanel(QWidget):
             self.sessionFeedback.emit(line)
 
 
-# The `tays` commands the About table lists, as (command, what it does):
-# curated one-liners kept under the table's width budget - the CLI's own
-# --help stays the full reference. Data, not chrome: no tr(), the same
-# convention as the gui_data.TIPS tables.
-_CLI_COMMANDS = (
-    ("tays start", "run a live session in the foreground"),
-    ("tays stop", "stop the running session"),
-    ("tays toggle", "stop if running, else start (bind to a key)"),
-    ("tays status", "show session state and the model in use"),
-    ("tays setup", "check requirements and write sample config"),
-    ("tays download", "download a model for offline dictation"),
-    ("tays models", "list the available models and sizes per engine"),
-    ("tays gui", "open the main window on the settings pages"),
-    ("tays monitor", "open the main window (Live + settings pages)"),
-    ("tays tray", "show the system tray icon"),
-    ("tays keybind", "print the steps to bind a Dictation key"),
-)
-
-
 class AboutView(QWidget):
     """The About content (name, version, license, links) as a standalone widget,
     so the standalone settings window (where it is a sub-tab) and the combined
     main window (where it is a top-level tab) show the exact same thing."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    # The inspected command's reference, for the host's help surface: the
+    # monitor feeds its Help panel with it (one help surface per host, issue
+    # #230). The standalone window carries no panel and shows the in-page
+    # box instead, so nothing is lost in either host.
+    reference = Signal(str, str)
+
+    def __init__(self, parent: QWidget | None = None,
+                 detail_box: bool = True) -> None:
         super().__init__(parent)
         v = QVBoxLayout(self)
         # The header is the window title's string, version included: the
@@ -199,7 +187,21 @@ class AboutView(QWidget):
             "Dictation also runs from a terminal as the `tays` command:"))
         intro.setWordWrap(True)
         v.addWidget(intro)
+        self._commands = list(cli.iter_subcommands())
         v.addWidget(self._command_table())
+        # The in-page reference box is the standalone window's help surface:
+        # that host carries no Help panel. The monitor's About tab omits the
+        # box and feeds the panel through `reference` — one help surface per
+        # host (issue #230), and the #285 walk found the reference in the
+        # wrong place when the panel was the expected surface.
+        self._command_detail: QLabel | None = None
+        if detail_box:
+            self._command_detail = QLabel(
+                self.tr("Hover or select a command for its full reference."))
+            self._command_detail.setWordWrap(True)
+            self._command_detail.setTextInteractionFlags(
+                Qt.TextInteractionFlag.TextSelectableByMouse)
+            v.addWidget(self._command_detail)
         v.addWidget(QLabel(self.tr("License: AGPL-3.0-only")))
         v.addStretch(1)
 
@@ -216,25 +218,33 @@ class AboutView(QWidget):
                           "https://github.com/sponsors/iller7"))
 
     def _command_table(self) -> QTableWidget:
-        """The `tays` commands as a read-only table: one row per command,
-        the command in bold, the description column taking the slack. No
-        selection or editing - it documents, it does not interact."""
-        table = QTableWidget(len(_CLI_COMMANDS), 2)
+        """The `tays` commands as a table: one row per command, the command
+        in bold, the summary column taking the slack. Rows and summaries come
+        from the parser (issue #285) — the same surface `tays --help` and the
+        generated reference print — and selecting a row shows that command's
+        verbatim full help below, so no copy here can drift from the CLI."""
+        table = QTableWidget(len(self._commands), 2)
         table.setHorizontalHeaderLabels([self.tr("Command"),
                                          self.tr("What it does")])
         table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         table.verticalHeader().setVisible(False)
         head = table.horizontalHeader()
         head.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         head.setStretchLastSection(True)
-        for row, (cmd, what) in enumerate(_CLI_COMMANDS):
-            item = QTableWidgetItem(cmd)
+        for row, (name, summary, _command) in enumerate(self._commands):
+            item = QTableWidgetItem(f"tays {name}")
             f = item.font()
             f.setBold(True)
             item.setFont(f)
             table.setItem(row, 0, item)
-            table.setItem(row, 1, QTableWidgetItem(what))
+            table.setItem(row, 1, QTableWidgetItem(summary))
+        table.itemSelectionChanged.connect(self._show_selected_command)
+        # Hover previews the reference like every other row in this window
+        # (the cursor reveals help, issue #285 walk): selection pins, the
+        # cursor browses.
+        table.cellEntered.connect(
+            lambda row, _col: self._show_command(row))
         # The table shows every row at its natural height: it sits on a page
         # that scrolls as a whole, and a second scrollbar nested inside the
         # page's would be noise. The metrics come from the style, not a
@@ -244,6 +254,23 @@ class AboutView(QWidget):
         table.setMinimumHeight(table.horizontalHeader().height() + rows
                                + 2 * table.frameWidth())
         return table
+
+    def _show_selected_command(self) -> None:
+        self._show_command(self.sender().currentRow())
+
+    def _show_command(self, row: int) -> None:
+        """The command's full reference, verbatim from the parser: the same
+        text `tays <command> --help` and the man page print. Fed by the
+        cursor (cellEntered) and by selection, so hovering browses the
+        reference while a click pins the row; the in-page box takes it where
+        the host has no panel, the `reference` signal where it has one."""
+        if row < 0:
+            return
+        name, _summary, command = self._commands[row]
+        text = cli.format_command_help(command)
+        if self._command_detail is not None:
+            self._command_detail.setText(text)
+        self.reference.emit(f"tays {name}", text)
 
 
 class HelpPanel(QWidget):
