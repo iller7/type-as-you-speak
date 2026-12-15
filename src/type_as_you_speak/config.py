@@ -22,7 +22,7 @@ except ImportError:      # also allow running the file directly
 DEFAULTS = {
     "strict_offline": True,
     # model / device
-    "engine": "whisper",             # recognition engine: whisper | granite (parakeet lands with step 4 of #274)
+    "engine": "whisper",             # recognition engine: whisper | granite (parakeet paused — #274 decision 4)
     "model_name": "small.en",       # whisper: good everyday balance (tiny/base/small.en, medium.en, large-v3, …)
     "granite_model": "470m",        # granite: the 470M TurboCTC (the only release); a full owner/repo id works too
     "language": "en",
