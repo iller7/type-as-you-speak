@@ -42,7 +42,7 @@ Continue with [First run and models](install-first-run.md) to check desktop tool
 
 ## Other installation routes
 
-[Install from source](install-source.md) covers the one-step `curl … | bash` route, `install.sh`, pipx/pip, system prerequisites, updates and rollback. For package updates or removal, use the [Debian/Ubuntu](install-deb.md#update-or-remove) or [Fedora](install-fedora.md#update-or-remove) guide. Contributors should use [contributor setup](contributor-setup.md).
+[Install from source](install-source.md) covers the one-step `curl … | bash` route, `install.sh`, pipx/pip, system prerequisites, updates and rollback. For package updates or removal, use the [Debian/Ubuntu](install-deb.md#update-or-remove) or [Fedora](install-fedora.md#update-or-remove) guide. Arch users can build an unofficial package with the [Arch guide](install-arch.md). Contributors should use [contributor setup](contributor-setup.md).
 
 ## Planned package-manager channels
 
@@ -51,7 +51,7 @@ These channels are **not yet published**. Use the published packages above today
 | Channel | Status | Tracking |
 | --- | --- | --- |
 | PyPI | Planned — publication and ownership setup pending | [#15](https://github.com/iller7/type-as-you-speak/issues/15) / [#16](https://github.com/iller7/type-as-you-speak/issues/16) |
-| Arch / AUR | Planned — recipe exists; not submitted | [#15](https://github.com/iller7/type-as-you-speak/issues/15) |
+| Arch / AUR | Planned — [unofficial build guide](install-arch.md); not submitted | [#15](https://github.com/iller7/type-as-you-speak/issues/15) |
 | Fedora / Copr | Planned — repository promotion pending | [#16](https://github.com/iller7/type-as-you-speak/issues/16) |
 | Flatpak / Flathub | Experimental — not published | [#25](https://github.com/iller7/type-as-you-speak/issues/25) |
 

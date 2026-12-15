@@ -1,7 +1,7 @@
 ---
 lang: en
 title: Accessibility
-nav_order: 9
+nav_order: 7
 ---
 
 # Accessibility

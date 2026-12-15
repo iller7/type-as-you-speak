@@ -1,7 +1,7 @@
 ---
 lang: en
 title: "Privacy and security"
-nav_order: 4
+nav_order: 6
 ---
 
 # Privacy and network access
