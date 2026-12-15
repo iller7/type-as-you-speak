@@ -321,7 +321,11 @@ def format_command_help(command: argparse.ArgumentParser) -> str:
 
     The switch is the parser's own ``color`` attribute: ``_get_formatter``
     feeds it into the formatter after construction, so a formatter-side
-    override would be clobbered."""
+    override would be clobbered. Pre-3.14 argparse never colourises at
+    all, so there is nothing to switch off there.
+    """
+    if not hasattr(command, "color"):
+        return command.format_help().rstrip()
     original = command.color
     command.color = False
     try:

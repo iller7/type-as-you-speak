@@ -20,6 +20,10 @@ def test_command_help_is_plain_even_on_a_terminal(monkeypatch):
     and a window launched from a terminal inherits that TTY — the #285 walk
     pasted raw escapes out of the help surface. The non-TTY consumers (the
     About reference, the generated page) render with colour off."""
+    import sys
+
+    if sys.version_info < (3, 14):
+        pytest.skip("argparse colourises help only from 3.14")
     parser = cli.build_parser()
     action = [
         a for a in parser._actions if a.__class__.__name__.endswith("SubParsersAction")
