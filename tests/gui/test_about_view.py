@@ -71,3 +71,19 @@ def test_hovering_a_command_previews_its_reference(about_env):
     for row, (_name, _summary, command) in enumerate(cli.iter_subcommands()):
         table.cellEntered.emit(row, 0)
         assert about._command_detail.text() == command.format_help().rstrip()
+
+
+def test_the_host_without_a_box_emits_the_reference(about_env):
+    """One help surface per host (#230): the monitor's About tab omits the
+    in-page box and emits the reference for its Help panel; the standalone
+    window — which carries no panel — keeps the box (the tests above)."""
+    from type_as_you_speak import cli, gui_settings
+
+    about = gui_settings.AboutView(detail_box=False)
+    assert about._command_detail is None
+    seen = []
+    about.reference.connect(lambda title, tip: seen.append((title, tip)))
+    table = _table(about)
+    name, _summary, command = next(iter(cli.iter_subcommands()))
+    table.cellEntered.emit(0, 0)
+    assert seen == [(f"tays {name}", command.format_help().rstrip())]

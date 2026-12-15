@@ -1052,3 +1052,20 @@ def test_expiry_never_unlinks_while_a_session_owns_the_guard(make_monitor, monke
     mon._tick_text()
     assert mon.transcript.toPlainText() == ""
     assert mon._transcript_file.exists()
+
+
+def test_the_about_tab_feeds_the_help_panel(make_monitor):
+    """The #285 walk, twice over: hovering a command row must show the
+    reference in the Help area — the surface every other row in the window
+    feeds — not in an in-page box, so the monitor's About tab omits the box
+    and emits through the panel."""
+    from PySide6.QtWidgets import QTableWidget
+
+    from type_as_you_speak import cli
+
+    win = make_monitor(5)  # the About tab
+    table = win._about.findChildren(QTableWidget)[0]
+    name, _summary, command = list(cli.iter_subcommands())[2]
+    table.cellEntered.emit(2, 0)
+    assert win._help._heading.text() == f"tays {name}"
+    assert win._help._body.toPlainText() == command.format_help().rstrip()

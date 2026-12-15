@@ -186,7 +186,7 @@ class MonitorWindow(QMainWindow):
         self.tabs.addTab(self._scrollable(self._settings.page("system")), self.tr("System"))                    # 2
         self.tabs.addTab(self._scrollable(self._settings.page("corrections")), self.tr("Corrections"))         # 3
         self.tabs.addTab(self._scrollable(self._settings.page("typing_stability")), self.tr("Typing/Stability"))  # 4
-        self._about = gui_settings.AboutView(self)
+        self._about = gui_settings.AboutView(self, detail_box=False)
         self.tabs.addTab(self._scrollable(self._about), self.tr("About"))                                    # 5
 
         # The settings action row (Save / Revert / Open config + hint) lives
@@ -229,6 +229,10 @@ class MonitorWindow(QMainWindow):
         self._help_f1 = QShortcut(QKeySequence(Qt.Key_F1), self)
         self._help_f1.activated.connect(self._help_f1_toggled)
         self._settings.help_tip.connect(self._help.show_tip)
+        # The About tab's command reference joins the same stream: the panel
+        # is this host's help surface (issue #230), and AboutView omits its
+        # in-page box when the monitor hosts it (issue #285 walk).
+        self._about.reference.connect(self._help.show_tip)
         self._restore_help_state()
 
         self.resize(620, 480)

@@ -137,7 +137,14 @@ class AboutView(QWidget):
     so the standalone settings window (where it is a sub-tab) and the combined
     main window (where it is a top-level tab) show the exact same thing."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    # The inspected command's reference, for the host's help surface: the
+    # monitor feeds its Help panel with it (one help surface per host, issue
+    # #230). The standalone window carries no panel and shows the in-page
+    # box instead, so nothing is lost in either host.
+    reference = Signal(str, str)
+
+    def __init__(self, parent: QWidget | None = None,
+                 detail_box: bool = True) -> None:
         super().__init__(parent)
         v = QVBoxLayout(self)
         # The header is the window title's string, version included: the
@@ -163,16 +170,19 @@ class AboutView(QWidget):
         v.addWidget(intro)
         self._commands = list(cli.iter_subcommands())
         v.addWidget(self._command_table())
-        # The inspected command's full reference lands here, under the table:
-        # in-page content, not a tooltip or a second help surface (issue
-        # #230), so both hosts — the standalone tab and the monitor's — get
-        # it without the monitor-only Help panel.
-        self._command_detail = QLabel(
-            self.tr("Hover or select a command for its full reference."))
-        self._command_detail.setWordWrap(True)
-        self._command_detail.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse)
-        v.addWidget(self._command_detail)
+        # The in-page reference box is the standalone window's help surface:
+        # that host carries no Help panel. The monitor's About tab omits the
+        # box and feeds the panel through `reference` — one help surface per
+        # host (issue #230), and the #285 walk found the reference in the
+        # wrong place when the panel was the expected surface.
+        self._command_detail: QLabel | None = None
+        if detail_box:
+            self._command_detail = QLabel(
+                self.tr("Hover or select a command for its full reference."))
+            self._command_detail.setWordWrap(True)
+            self._command_detail.setTextInteractionFlags(
+                Qt.TextInteractionFlag.TextSelectableByMouse)
+            v.addWidget(self._command_detail)
         v.addWidget(QLabel(self.tr("License: AGPL-3.0-only")))
         v.addStretch(1)
 
@@ -233,11 +243,15 @@ class AboutView(QWidget):
         """The command's full reference, verbatim from the parser: the same
         text `tays <command> --help` and the man page print. Fed by the
         cursor (cellEntered) and by selection, so hovering browses the
-        reference while a click pins the row."""
+        reference while a click pins the row; the in-page box takes it where
+        the host has no panel, the `reference` signal where it has one."""
         if row < 0:
             return
-        _name, _summary, command = self._commands[row]
-        self._command_detail.setText(command.format_help().rstrip())
+        name, _summary, command = self._commands[row]
+        text = command.format_help().rstrip()
+        if self._command_detail is not None:
+            self._command_detail.setText(text)
+        self.reference.emit(f"tays {name}", text)
 
 
 class HelpPanel(QWidget):
