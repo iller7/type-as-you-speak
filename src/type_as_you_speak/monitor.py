@@ -7,11 +7,11 @@ Layout (one window, no duplication):
   ┌──────────────────────────────────────────────────────────────────┐
   │ [shared bar]  ● Listening — small.en on RTX 5090   [Start][Help] │ <- the
   ├──────────────────────────────────────────────────────────────────┤   settings'
-  │  Monitor  Model  Audio  Corrections  Typing  About    │  Help    │   status line
+  │  Live  Model  System  Corrections  Typing  About      │  Help    │   status line
   │  ┌────────────────────────────────────────────────┐   │  panel   │   + Start/Stop,
   │  │ (tab content)                                   │   │  (split  │   + Help toggle,
   │  │  Monitor    : waveform + transcript + Copy + Pin │   │   right, │   shared by
-  │  │  Model / Audio / Corrections / Typing: one page  │   │   drag)  │   every tab —
+  │  │  Model / System / Corrections / Typing: one page │   │   drag)  │   every tab —
   │  │  each (Save row below the strip); About: version │   │          │   any future
   │  └────────────────────────────────────────────────┘   │          │   tab inherits
   │  [Save] [Revert] [Open config file]  (settings tabs only)        │
@@ -129,7 +129,7 @@ class MonitorWindow(QMainWindow):
         self._wave_fresh = 0.0
 
         # One embedded settings window, reused three ways (no duplication):
-        #   * its four PAGES (Model & device / Audio & desktop /
+        #   * its four PAGES (Model & device / System /
         #     Corrections / Typing/Stability) are this window's top-level
         #     tabs — one navigation level, no tabs within tabs (issue #222);
         #   * its action row (Save / Revert / Open config + hint) sits below
@@ -168,14 +168,14 @@ class MonitorWindow(QMainWindow):
         self._middle = QSplitter(Qt.Orientation.Horizontal)
         root.addWidget(self._middle, 1)
 
-        # The Monitor tab's views stream their help through this window's
+        # The Live tab's views stream their help through this window's
         # own event filter (`_help_register`); the map must exist before
         # the first tab is built.
         self._help_targets: dict[QWidget, tuple[str, str]] = {}
 
         self.tabs = QTabWidget()
         self._middle.addWidget(self.tabs)
-        self.tabs.addTab(self._build_monitor_tab(), self.tr("Monitor"))               # 0
+        self.tabs.addTab(self._build_monitor_tab(), self.tr("Live"))                  # 0
         # The settings-family pages are scroll-wrapped (issue #224): the
         # default height fits them at their natural size — no scrollbar shows —
         # and a user who shrinks the window scrolls a page instead of it being
@@ -183,7 +183,7 @@ class MonitorWindow(QMainWindow):
         # ``_scrollable``). About joins the wrap: its command table is the
         # tallest content of the lot and must not prop the window up either.
         self.tabs.addTab(self._scrollable(self._settings.page("model")), self.tr("Model && device"))           # 1
-        self.tabs.addTab(self._scrollable(self._settings.page("audio_desktop")), self.tr("Audio && desktop"))  # 2
+        self.tabs.addTab(self._scrollable(self._settings.page("system")), self.tr("System"))                    # 2
         self.tabs.addTab(self._scrollable(self._settings.page("corrections")), self.tr("Corrections"))         # 3
         self.tabs.addTab(self._scrollable(self._settings.page("typing_stability")), self.tr("Typing/Stability"))  # 4
         self._about = gui_settings.AboutView(self)
@@ -191,7 +191,7 @@ class MonitorWindow(QMainWindow):
 
         # The settings action row (Save / Revert / Open config + hint) lives
         # below the strip and shows only on the settings-family tabs — the
-        # Monitor tab has its own Copy/Pin row and About needs none. One
+        # Live tab has its own Copy/Pin row and About needs none. One
         # implementation: the settings window's own action row.
         self._settings_actions = self._settings.actions_widget
         root.addWidget(self._settings_actions)
@@ -203,7 +203,7 @@ class MonitorWindow(QMainWindow):
         # of #223): the Help button sits at the end of the shared bar (right
         # of Start/Stop) and toggles the panel split in beside the tab
         # strip. The settings page streams its context help here (hover OR
-        # keyboard focus), as do the Monitor tab's waveform and transcript;
+        # keyboard focus), as do the Live tab's waveform and transcript;
         # the panel keeps updating while shut, so opening it always shows
         # what the cursor is on. Open/shut state and width persist per user
         # in QSettings — the engine's config.toml stays free of window
@@ -387,11 +387,11 @@ class MonitorWindow(QMainWindow):
 
     def _tab_changed(self, index: int) -> None:
         """The action row belongs to the settings pages: show it on the
-        settings-family tabs only (the Monitor tab has Copy/Pin of its own,
+        settings-family tabs only (the Live tab has Copy/Pin of its own,
         About needs no actions)."""
         self._settings_actions.setVisible(index in self._SETTINGS_TABS)
 
-    # ---- context help for the Monitor tab's own views --------------------------
+    # ---- context help for the Live tab's own views ----------------------------
     def _help_register(self, w: QWidget, tip: str, title: str) -> None:
         """Wire one Monitor-tab view into the same context-help stream the
         settings fields use — hover OR keyboard focus. (The settings fields
@@ -505,7 +505,7 @@ class MonitorWindow(QMainWindow):
                     # settings page (Model & device), "advanced" the renamed
                     # Typing/Stability page.
                     index = {"monitor": 0, "settings": 1, "model": 1,
-                             "audio_desktop": 2, "corrections": 3,
+                             "system": 2, "corrections": 3,
                              "typing_stability": 4, "advanced": 4,
                              "about": 5}.get(tab, 0)
                     self.tabs.setCurrentIndex(index)

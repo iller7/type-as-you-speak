@@ -108,7 +108,7 @@ def test_every_field_carries_a_help_tip(standalone):
 def test_standalone_tabs_the_pages_in_one_flat_strip(standalone):
     assert [standalone.tabs.tabText(i) for i in range(standalone.tabs.count())] == [
         "Model && device",
-        "Audio && desktop",
+        "System",
         "Corrections",
         "Typing/Stability",
         "About",
@@ -118,7 +118,7 @@ def test_standalone_tabs_the_pages_in_one_flat_strip(standalone):
 def test_standalone_tabs_are_the_same_widgets_page_returns(standalone):
     for index, key in (
         (0, "model"),
-        (1, "audio_desktop"),
+        (1, "system"),
         (2, "corrections"),
         (3, "typing_stability"),
     ):
@@ -152,7 +152,7 @@ def test_embedded_window_builds_no_tab_widget_of_its_own(embedded):
 def test_embedded_pages_and_actions_are_available_for_composition(embedded):
     from PySide6.QtWidgets import QPushButton
 
-    for key in ("model", "audio_desktop", "corrections", "typing_stability"):
+    for key in ("model", "system", "corrections", "typing_stability"):
         assert embedded.page(key) is not None
     row = embedded.actions_widget
     texts = [b.text() for b in row.findChildren(QPushButton)]

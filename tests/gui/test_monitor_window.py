@@ -483,9 +483,9 @@ def test_window_has_one_flat_tab_strip(make_monitor):
     mon = make_monitor()
     assert mon.tabs.count() == 6
     assert [mon.tabs.tabText(i) for i in range(6)] == [
-        "Monitor",
+        "Live",
         "Model && device",
-        "Audio && desktop",
+        "System",
         "Corrections",
         "Typing/Stability",
         "About",
@@ -502,7 +502,7 @@ def test_settings_tabs_wrap_the_shared_settings_pages(make_monitor):
     mon = make_monitor()
     for index, key in (
         (1, "model"),
-        (2, "audio_desktop"),
+        (2, "system"),
         (3, "corrections"),
         (4, "typing_stability"),
     ):

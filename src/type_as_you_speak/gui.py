@@ -11,7 +11,7 @@ A single window to pick the model and every other option instead of editing conf
 
   * session panel — live status (polled from ``tays status --json``, showing the EXACT runtime device, e.g. "medium.en on NVIDIA GeForce RTX 5090 (CUDA)") and a start/stop button (drives ``tays toggle`` as a subprocess, so the engine always runs in its own process, exactly like the CLI);
   * Model & device tab — the engine radios, the model picker (downloaded marks + Download button), Auto / GPU-CUDA / GPU-ROCm / CPU radios gated on what the installed CTranslate2 build can actually use;
-  * Audio & desktop tab — Background audio ducking, and Desktop (the system tray icon + the dictation key recorder);
+  * System tab — Background audio ducking, and Desktop (the system tray icon + the dictation key recorder);
   * Corrections tab — hotwords (inline + file, with the file's contents shown in an editable area below), hallucination tails (inline + file, same treatment);
   * Typing/Stability tab — Typing & pacing, Decode stability.
 

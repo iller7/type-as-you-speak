@@ -123,7 +123,7 @@ def cmd_gui(args) -> int:
 
 def cmd_monitor(_args) -> int:
     """Open the main window: one flat tab strip — Monitor (waveform +
-    transcript), the settings pages (Model & device, Audio & desktop,
+    transcript), the settings pages (Model & device, System,
     Corrections, Typing/Stability) and About. Passive — the engine types
     into the focused window; this just shows and controls it.
 

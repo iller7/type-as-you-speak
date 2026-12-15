@@ -4,7 +4,7 @@
 
 One implementation of every settings page, two hosts that compose it (issue
 #222 — no window shows tabs within tabs): the standalone window tabs the
-pages itself (Model & device / Audio & desktop / Corrections /
+pages itself (Model & device / System / Corrections /
 Typing/Stability / About), while the combined monitor window lifts the SAME
 page widgets to its own top-level tabs and places the shared action row
 below its strip. An embedded ``SettingsWindow``
@@ -141,8 +141,8 @@ _CLI_COMMANDS = (
     ("tays setup", "check requirements and write sample config"),
     ("tays download", "download a model for offline dictation"),
     ("tays models", "list the available models and sizes per engine"),
-    ("tays gui", "open the Monitor window on the settings pages"),
-    ("tays monitor", "open the main window (Monitor + settings pages)"),
+    ("tays gui", "open the main window on the settings pages"),
+    ("tays monitor", "open the main window (Live + settings pages)"),
     ("tays tray", "show the system tray icon"),
     ("tays keybind", "print the steps to bind a Dictation key"),
 )
@@ -393,7 +393,7 @@ class SettingsWindow(QMainWindow):
         # own top-level tabs — one navigation level, no tabs within tabs.
         self._pages: dict[str, QWidget] = {
             "model": model_page,
-            "audio_desktop": audio_page,
+            "system": audio_page,
             "corrections": corrections,
             "typing_stability": typing_page,
         }
@@ -420,12 +420,12 @@ class SettingsWindow(QMainWindow):
 
         if not embedded:
             # Standalone: status panel above, tab strip, then the action row.
-            # && in a label is Qt's escaped ampersand (issue #225): the tabs
-            # display as "Model & device" / "Audio & desktop".
+            # && in a label is Qt's escaped ampersand (issue #225): the tab
+            # displays as "Model & device".
             tabs = QTabWidget()
             self.tabs = tabs
             tabs.addTab(self._pages["model"], self.tr("Model && device"))
-            tabs.addTab(self._pages["audio_desktop"], self.tr("Audio && desktop"))
+            tabs.addTab(self._pages["system"], self.tr("System"))
             tabs.addTab(self._pages["corrections"], self.tr("Corrections"))
             tabs.addTab(self._pages["typing_stability"], self.tr("Typing/Stability"))
             # About is a sub-tab only in the standalone window. In the combined
@@ -457,7 +457,7 @@ class SettingsWindow(QMainWindow):
 
     # ---- composition (the hosts build the window around these) ----------------
     def page(self, key: str) -> QWidget:
-        """One settings page — ``model``, ``audio_desktop``, ``corrections``
+        """One settings page — ``model``, ``system``, ``corrections``
         or ``typing_stability``.
         The standalone window tabs them (plus About) itself; the combined
         monitor window lifts them to its own top-level tabs instead, so no
