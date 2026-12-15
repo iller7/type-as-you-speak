@@ -168,7 +168,7 @@ class AboutView(QWidget):
         # #230), so both hosts — the standalone tab and the monitor's — get
         # it without the monitor-only Help panel.
         self._command_detail = QLabel(
-            self.tr("Select a command for its full reference."))
+            self.tr("Hover or select a command for its full reference."))
         self._command_detail.setWordWrap(True)
         self._command_detail.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -211,6 +211,11 @@ class AboutView(QWidget):
             table.setItem(row, 0, item)
             table.setItem(row, 1, QTableWidgetItem(summary))
         table.itemSelectionChanged.connect(self._show_selected_command)
+        # Hover previews the reference like every other row in this window
+        # (the cursor reveals help, issue #285 walk): selection pins, the
+        # cursor browses.
+        table.cellEntered.connect(
+            lambda row, _col: self._show_command(row))
         # The table shows every row at its natural height: it sits on a page
         # that scrolls as a whole, and a second scrollbar nested inside the
         # page's would be noise. The metrics come from the style, not a
@@ -222,9 +227,13 @@ class AboutView(QWidget):
         return table
 
     def _show_selected_command(self) -> None:
-        """The selected command's full reference, verbatim from the parser:
-        the same text `tays <command> --help` and the man page print."""
-        row = self.sender().currentRow()
+        self._show_command(self.sender().currentRow())
+
+    def _show_command(self, row: int) -> None:
+        """The command's full reference, verbatim from the parser: the same
+        text `tays <command> --help` and the man page print. Fed by the
+        cursor (cellEntered) and by selection, so hovering browses the
+        reference while a click pins the row."""
         if row < 0:
             return
         _name, _summary, command = self._commands[row]

@@ -56,4 +56,18 @@ def test_the_detail_starts_as_a_hint(about_env):
     from type_as_you_speak import gui_settings
 
     about = gui_settings.AboutView()
-    assert "Select a command" in about._command_detail.text()
+    assert "Hover or select a command" in about._command_detail.text()
+
+
+def test_hovering_a_command_previews_its_reference(about_env):
+    """The walk's complaint: hovering the rows did nothing while every other
+    row in the window reveals help under the cursor. cellEntered is the
+    table's hover signal; the detail must follow the cursor like selection
+    does (the #285 walk, on top of the issue's own acceptance)."""
+    from type_as_you_speak import cli, gui_settings
+
+    about = gui_settings.AboutView()
+    table = _table(about)
+    for row, (_name, _summary, command) in enumerate(cli.iter_subcommands()):
+        table.cellEntered.emit(row, 0)
+        assert about._command_detail.text() == command.format_help().rstrip()
