@@ -341,3 +341,68 @@ def test_drain_splits_r_overwritten_bars_and_buffers_the_tail():
     # the cap: a stream with no terminator is kept to the last 4 KB
     phases, buf = _drain([b"x" * 70000], "", download_phase)
     assert len(buf) == 4096
+
+
+# ---- the install command's wheel variant (issue #274 step 5): PCI sysfs
+# detection picks PyTorch's CPU index on machines without an NVIDIA card.
+# Hermetic: the devices root is a fake tree, never the machine's real one.
+
+
+def _fake_pci(tmp_path, *vendors):
+    """A stand-in /sys/bus/pci/devices: one directory per device, each
+    holding its vendor id."""
+    root = tmp_path / "pci"
+    for i, vendor in enumerate(vendors):
+        dev = root / f"{i:04x}:{i:04x}.0"
+        dev.mkdir(parents=True)
+        (dev / "vendor").write_text(vendor + "\n", encoding="ascii")
+    return root
+
+
+def test_install_command_takes_the_cpu_index_without_an_nvidia_card(
+    monkeypatch, tmp_path
+):
+    from type_as_you_speak import gui_download
+
+    monkeypatch.setattr(
+        gui_download, "_PCI_DEVICES", str(_fake_pci(tmp_path, "0x1002", "0x8086"))
+    )
+    command, _ = gui_download.install_tools_command()
+    assert command[-2:] == ["--extra-index-url", "https://download.pytorch.org/whl/cpu"]
+
+
+def test_install_command_keeps_the_gpu_default_with_an_nvidia_card(
+    monkeypatch, tmp_path
+):
+    from type_as_you_speak import gui_download
+
+    monkeypatch.setattr(
+        gui_download, "_PCI_DEVICES", str(_fake_pci(tmp_path, "0x1002", "0x10de"))
+    )
+    command, _ = gui_download.install_tools_command()
+    assert "--extra-index-url" not in command
+
+
+def test_install_command_keeps_the_gpu_default_without_sysfs(monkeypatch):
+    """No sysfs at all (non-Linux): the default wheel is the right pick."""
+    from type_as_you_speak import gui_download
+
+    monkeypatch.setattr(gui_download, "_PCI_DEVICES", "/nonexistent/pci")
+    command, _ = gui_download.install_tools_command()
+    assert "--extra-index-url" not in command
+
+
+def test_install_command_keeps_the_gpu_default_when_enumeration_fails(
+    monkeypatch, tmp_path
+):
+    """Uncertain detection keeps the GPU-capable command: a vendor path
+    that cannot be read (here: a directory) must never strand a GPU
+    machine on CPU wheels."""
+    from type_as_you_speak import gui_download
+
+    root = tmp_path / "pci" / "0000:01:00.0"
+    root.mkdir(parents=True)
+    (root / "vendor").mkdir()  # open() on a directory raises OSError
+    monkeypatch.setattr(gui_download, "_PCI_DEVICES", str(tmp_path / "pci"))
+    command, _ = gui_download.install_tools_command()
+    assert "--extra-index-url" not in command

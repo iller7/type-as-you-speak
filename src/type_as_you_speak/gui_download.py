@@ -4,6 +4,8 @@
 Their output is piped and drained non-blocking — the phase lines are the
 honest progress signal (walk feedback, issue #274 step 5)."""
 
+import glob
+import os
 import re
 import sys
 
@@ -183,11 +185,43 @@ class ModelDownload(QObject):
 # from an install of the package.
 _GRANITE_SPEC = "type-as-you-speak[granite]"
 
+# Which wheels the install takes (measured 2026-12-15): the default PyPI
+# torch wheel carries the CUDA chain (≈5.5 GB into the venv — nvidia libs
+# 4.1 GB + triton 1.0 GB), while PyTorch's CPU index carries the same
+# version ranges without any of it (≈1.3 GB, zero GPU packages — pip
+# dry-run and real install verified; uv's --torch-backend auto does the
+# same detection natively). The button picks per machine: NVIDIA's PCI
+# vendor id read straight from sysfs — no lspci or nvidia-smi dependency,
+# and driver-less (a machine whose driver is broken still enumerates, and
+# the CUDA wheel is the right pick there too). Every uncertain case keeps
+# the GPU-capable command: a missed GPU would strand the machine on CPU
+# wheels until a reinstall, while a false GPU only costs disk.
+_CPU_INDEX_ARGS = ("--extra-index-url", "https://download.pytorch.org/whl/cpu")
+_PCI_DEVICES = "/sys/bus/pci/devices"
+_NVIDIA_VENDOR = "0x10de"
+
+
+def _cpu_torch_variant() -> bool:
+    """True when PCI enumeration ran and found no NVIDIA device — the
+    install should take PyTorch's CPU index."""
+    if not os.path.isdir(_PCI_DEVICES):
+        return False
+    try:
+        for path in glob.glob(os.path.join(_PCI_DEVICES, "*", "vendor")):
+            with open(path, encoding="ascii") as handle:
+                if handle.read().strip() == _NVIDIA_VENDOR:
+                    return False
+    except OSError:
+        return False
+    return True
+
 
 def install_tools_command() -> tuple[list[str], dict]:
     privacy.configure_environment()
-    return [sys.executable, "-m", "pip", "install", _GRANITE_SPEC], \
-        privacy.python_environment()
+    command = [sys.executable, "-m", "pip", "install", _GRANITE_SPEC]
+    if _cpu_torch_variant():
+        command += list(_CPU_INDEX_ARGS)
+    return command, privacy.python_environment()
 
 
 # pip's phase lines (verified 2026-12-15 against piped, non-TTY stdout):
