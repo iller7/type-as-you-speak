@@ -9,7 +9,6 @@ is the single source of truth for the values that used to be scattered across
 the top of ``engine.py``.
 """
 import os
-import re
 import sys
 import tempfile
 from pathlib import Path
@@ -215,56 +214,22 @@ def _detect_gpu_name() -> str | None:
     return None
 
 
-def load_tail_lines(inline_list, path):
-    """Combine the inline `hallucination_tails` list with an optional file
-    (one tail phrase per line; '#' comments and blank lines ignored).
-    Entries are deduped case-insensitively (first occurrence wins). A
-    missing/unreadable file warns and falls back to the inline list —
-    never crashes a session. Same shape as load_hotwords for the tails."""
-    entries = [str(t).strip() for t in (inline_list or []) if str(t).strip()]
+def _load_corrections(inline, path, label):
+    text = ""
     if path:
-        p = os.path.expanduser(str(path))
         try:
-            with open(p, encoding="utf-8") as f:
-                for line in f:
-                    e = line.split("#", 1)[0].strip()
-                    if e:
-                        entries.append(e)
-        except OSError as e:
-            _log(f"hallucination-tails file unreadable ({type(e).__name__}) — inline list only")
-    seen, out = set(), []
-    for e in entries:
-        k = e.casefold()
-        if k not in seen:
-            seen.add(k)
-            out.append(e)
-    return out
+            text = _cfgmod.read_corrections(Path(path).expanduser())
+        except (OSError, UnicodeError, RuntimeError) as exc:
+            _log(f"{label} file unreadable ({type(exc).__name__}) — inline list only")
+    return _cfgmod.correction_entries(inline, text)
+
+
+def load_tail_lines(inline_list, path):
+    return _load_corrections(inline_list or [], path, "hallucination-tails")
 
 
 def load_hotwords(inline, path):
-    """Combine the inline `hotwords` string with an optional hotwords file
-    (one word or phrase per line; '#' comments and blank lines ignored).
-    Entries are deduped case-insensitively (first occurrence wins) and
-    returned as one comma-separated string. A missing/unreadable file warns
-    and falls back to the inline list — never crashes a session."""
-    entries = [e.strip() for e in re.split(r"[,;]", inline or "") if e.strip()]
-    if path:
-        p = os.path.expanduser(str(path))
-        try:
-            with open(p, encoding="utf-8") as f:
-                for line in f:
-                    e = line.split("#", 1)[0].strip()
-                    if e:
-                        entries.append(e)
-        except OSError as e:
-            _log(f"hotwords file unreadable ({type(e).__name__}) — inline list only")
-    seen, out = set(), []
-    for e in entries:
-        k = e.casefold()
-        if k not in seen:
-            seen.add(k)
-            out.append(e)
-    return ", ".join(out)
+    return ", ".join(_load_corrections(inline or "", path, "hotwords"))
 
 
 MODEL_NAME = CFG["model_name"]                  # any faster-whisper model

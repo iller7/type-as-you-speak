@@ -241,6 +241,46 @@ def test_unreadable_phrase_files_do_not_log_private_paths(
     assert str(secret_path) not in output
 
 
+@pytest.mark.parametrize("kind", ["invalid-utf8", "fifo"])
+def test_runtime_starts_with_invalid_corrections_without_logging_content(
+    tmp_path, kind
+):
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('hallucination_tails = ["beta"]', encoding="utf-8")
+    invalid = tmp_path / "synthetic-list.txt"
+    if kind == "fifo":
+        if not hasattr(os, "mkfifo"):
+            pytest.skip("POSIX FIFO regression")
+        os.mkfifo(invalid)
+    else:
+        invalid.write_bytes(b"private-sentinel\n\xff\n")
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from type_as_you_speak import runtime as r\n"
+            "assert r.HOTWORDS == 'alpha'\n"
+            "assert r.WHISPER_HALLUCINATION_TAILS == ['beta']",
+        ],
+        env={
+            **os.environ,
+            "DICTATE_HOTWORDS_FILE": str(invalid),
+            "DICTATE_TAILS_FILE": str(invalid),
+            "DICTATE_HOTWORDS": "alpha",
+        },
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stderr.count("unreadable") == 2
+    assert str(invalid) not in result.stderr
+    assert "private-sentinel" not in result.stderr
+
+
 def test_gpu_load_failure_does_not_log_exception_payload(monkeypatch, capsys):
     monkeypatch.setattr(engine.runtime, "CFG", {**engine.runtime.CFG, "device": "cuda"})
     monkeypatch.setattr(engine.runtime, "_detect_gpu_name", lambda: None)

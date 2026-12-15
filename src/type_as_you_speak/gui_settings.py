@@ -43,7 +43,7 @@ import tomlkit
 from . import __version__
 from . import cli
 from . import privacy
-from .config import load_config, user_config_path
+from .config import correction_entries, load_config, read_corrections, user_config_path
 from . import gui_data, gui_system
 from .gui_download import ModelDownload, ToolInstall, OUTCOMES
 
@@ -702,8 +702,7 @@ class SettingsWindow(QMainWindow):
         and refresh the label/button."""
         lang = self._selected_lang()
         en, ml = gui_data.MODEL_RANKS[self.model_slider.value()]
-        if lang not in ("auto", "en", "") and en != ml:
-            self.model_custom = None
+        if self.model_custom is None and lang not in ("auto", "en", "") and en != ml:
             native = next((n for c, n, _f in gui_data.LANGUAGES if c == lang), lang)
             state = self.tr("downloaded") if gui_system._model_available(ml) \
                 else self.tr("not downloaded yet - press Download")
@@ -1051,8 +1050,7 @@ class SettingsWindow(QMainWindow):
         self.lang_combo.addItems(
             ["🌐 Auto-detect" if c == "auto" else f"{flag} {native} ({c})"
              for c, native, flag in gui_data.LANGUAGES])
-        self.lang_combo.currentTextChanged.connect(
-            lambda _t: (self._update_download_btn(), self._model_lang_sync()))
+        self.lang_combo.currentTextChanged.connect(self._model_lang_sync)
         self._fields["language"] = self.lang_combo
         self._whisper_only.append(self.lang_combo)
         f.addRow(self.tr("Language:"), self.lang_combo)
@@ -1336,39 +1334,16 @@ class SettingsWindow(QMainWindow):
         hf.addWidget(editor)
         return hf
 
-    def _effective_list(self, list_key: str, file_key: str) -> list[str]:
-        """The list that's actually in effect: the inline settings value plus
-        the file, deduped (first occurrence wins) — the same combination the
-        engine uses, so the editor shows exactly what's active."""
-        cfg = load_config()
-        inline = cfg.get(list_key, "")
-        if isinstance(inline, str):
-            entries = [e.strip() for e in re.split(r"[,;]", inline) if e.strip()]
-        else:
-            entries = [str(e).strip() for e in inline if str(e).strip()]
-        p = str(cfg.get(file_key, "")).strip()
-        if not p:
-            # No entry in the config yet: if the natural home file exists,
-            # that's clearly the intended list — show it (Save wires it up).
-            cand = self._default_file_for(file_key)
-            if Path(cand).expanduser().is_file():
-                p = cand
-        if p:
-            try:
-                text = Path(p).expanduser().read_text(encoding="utf-8")
-                for line in text.splitlines():
-                    e = line.split("#", 1)[0].strip()
-                    if e:
-                        entries.append(e)
-            except OSError:
-                pass  # missing file: inline value only
-        seen, out = set(), []
-        for e in entries:
-            k = e.casefold()
-            if k not in seen:
-                seen.add(k)
-                out.append(e)
-        return out
+    def _effective_list(self, inline: str | list[str], file_key: str) -> str:
+        # Reload has already resolved the default location in the path field.
+        try:
+            target = Path(self._fields[file_key].text().strip()).expanduser()
+            text = read_corrections(target, missing_ok=True)
+        except (OSError, UnicodeError, RuntimeError):
+            self._corrections_error = self.tr(
+                "Could not read corrections. Check the file path, permissions and UTF-8 encoding, then click Revert.")
+            text = ""
+        return "\n".join(correction_entries(inline, text))
 
     def _corrections_group(self) -> QGroupBox:
         g = QGroupBox(self.tr("Corrections"))
@@ -1398,19 +1373,23 @@ class SettingsWindow(QMainWindow):
             row_title=self.tr("Tails file")))
         return g
 
-    def _load_areas(self) -> None:
-        self.hw_area.setPlainText(
-            "\n".join(self._effective_list("hotwords", "hotwords_file")))
-        self.tails_area.setPlainText(
-            "\n".join(self._effective_list("hallucination_tails",
-                                           "hallucination_tails_file")))
+    @staticmethod
+    def _corrections_body(target: Path, lines: list[str]) -> str:
+        """Keep the existing header and refuse to overwrite an unreadable file."""
+        header = []
+        for line in read_corrections(target, missing_ok=True).splitlines():
+            if line.strip() and not line.strip().startswith("#"):
+                break
+            header.append(line)
+        return "".join(line + "\n" for line in header + lines)
 
     def _browse_file(self, key: str, title: str) -> None:
         start = str(self._fields[key].text()).strip() or str(Path.home())
-        p = QFileDialog.getOpenFileName(self, title, start,
-                                        self.tr("Text files (*.txt);;All files (*)"))
-        if p:
-            self._fields[key].setText(p[0])
+        path, _ = QFileDialog.getOpenFileName(
+            self.window(), title, start, self.tr("Text files (*.txt);;All files (*)")
+        )
+        if path:
+            self._fields[key].setText(path)
 
     # ---- values <-> widgets ----------------------------------------------------
     def _value_for(self, key: str, widget: QWidget):
@@ -1418,15 +1397,10 @@ class SettingsWindow(QMainWindow):
             return self._granite_selected()
         if isinstance(widget, QSlider):
             return self._selected_model()
-        if isinstance(widget, QComboBox):
-            text = widget.currentText().strip()
-            if key == "language":
-                return gui_data._lang_code(text)
-            return text
+        if key == "language":
+            return self._selected_lang()
         if isinstance(widget, QCheckBox):
             return widget.isChecked()
-        if isinstance(widget, QPlainTextEdit):
-            return [line.strip() for line in widget.toPlainText().splitlines() if line.strip()]
         if isinstance(widget, QDoubleSpinBox):
             return round(widget.value(), 2)
         if isinstance(widget, QSpinBox):
@@ -1447,22 +1421,11 @@ class SettingsWindow(QMainWindow):
             self.model_custom = None if rank is not None else str(value)
             self._refresh_model_label()
             return
-        if isinstance(widget, QComboBox):
-            if key == "model_name":
-                widget.setEditText(str(value))
-                return
-            if key == "language":
-                disp = gui_data._lang_display(str(value))
-                widget.setEditText(disp or str(value))
-                return
-            widget.setEditText(str(value))
+        if key == "language":
+            widget.setEditText(gui_data._lang_display(str(value)) or str(value))
             return
         if isinstance(widget, QCheckBox):
             widget.setChecked(bool(value))
-            return
-        if isinstance(widget, QPlainTextEdit):
-            widget.setPlainText("\n".join(value) if isinstance(value, list)
-                                else str(value))
             return
         if isinstance(widget, QDoubleSpinBox):
             widget.setValue(float(value))
@@ -1539,51 +1502,37 @@ class SettingsWindow(QMainWindow):
         self._set_device(str(cfg.get("device", "auto")))
         self._set_engine(str(cfg.get("engine", "whisper")))
         self._apply_engine_state()
-        self._load_areas()
+        self._corrections_error = ""
+        self.hw_area.setPlainText(self._effective_list(cfg["hotwords"], "hotwords_file"))
+        self.tails_area.setPlainText(self._effective_list(
+            cfg["hallucination_tails"], "hallucination_tails_file"))
         self._refresh_model_label()
         self._load_dictation_key()
-        self._say(self.tr("Settings reloaded from config."))
+        self._say(self._corrections_error or self.tr("Settings reloaded from config."))
 
     # ---- save / revert / open ---------------------------------------------------
     def save(self) -> None:
         path = user_config_path()
 
-        # Resolve the correction lists first: the editor's content goes to the
-        # file when a path is set (and the inline copy is cleared, so the list
-        # lives in exactly one place), otherwise it stays in the settings.
-        lists = []
-        for file_key, area in (("hotwords_file", self.hw_area),
-                               ("hallucination_tails_file", self.tails_area)):
-            p = str(self._fields[file_key].text()).strip()
-            lines = [e.strip() for line in area.toPlainText().splitlines()
-                     for e in re.split(r"[,;]", line) if e.strip()]
-            lists.append((Path(p).expanduser() if p else None, lines))
-        (hw_target, hw_lines), (tl_target, tl_lines) = lists
+        if self._corrections_error:
+            QMessageBox.critical(self.window(), self.tr("Save failed"), self._corrections_error)
+            return
 
-        # Write the list files first, before the config points at them: if a
-        # file cannot be written, the save is aborted and the config is left
-        # untouched, so it never references a file that does not exist and the
-        # inline copy is not cleared out from under the user.
         try:
-            for target, lines in ((hw_target, hw_lines), (tl_target, tl_lines)):
-                if target is None:
-                    continue
+            lists = []
+            for file_key, area in (("hotwords_file", self.hw_area),
+                                   ("hallucination_tails_file", self.tails_area)):
+                p = self._fields[file_key].text().strip()
+                lines = [e.strip() for line in area.toPlainText().splitlines()
+                         for e in re.split(r"[,;]", line) if e.strip()]
+                lists.append((Path(p).expanduser() if p else None, lines))
+            (hw_target, hw_lines), (tl_target, tl_lines) = lists
+
+            # Read both headers before writing either file.
+            files = [(target, self._corrections_body(target, lines))
+                     for target, lines in lists if target is not None]
+            for target, body in files:
                 target.parent.mkdir(parents=True, exist_ok=True)
-                body = "\n".join(lines) + ("\n" if lines else "")
-                if target.is_file():
-                    # Keep the file's header comments (what the file is for,
-                    # how to read it) — a GUI Save must not strip them.
-                    try:
-                        header = []
-                        for line in target.read_text(encoding="utf-8").splitlines():
-                            if line.strip().startswith("#") or not line.strip():
-                                header.append(line)
-                            else:
-                                break
-                        if header:
-                            body = "\n".join(header) + "\n" + body
-                    except OSError:
-                        pass
                 target.write_text(body, encoding="utf-8")
         except Exception as e:
             # self.window(): the top-level window (this one standalone; the
@@ -1757,10 +1706,14 @@ class SettingsWindow(QMainWindow):
         self._open_file(str(user_config_path()))
 
     def _open_file(self, path: str) -> None:
-        if not path or not Path(path).is_file():
-            QMessageBox.information(self.window(), self.tr("Open"), self.tr("No such file."))
-            return
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).expanduser())))
+        try:
+            target = Path(path.strip()).expanduser()
+            if target.is_file():
+                QDesktopServices.openUrl(QUrl.fromLocalFile(str(target)))
+                return
+        except (OSError, RuntimeError):
+            pass
+        QMessageBox.information(self.window(), self.tr("Open"), self.tr("No such file."))
 
 
 def main() -> int:

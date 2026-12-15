@@ -119,13 +119,13 @@ markers = ["recognition: real pinned-model CPU/GPU inference; explicit model pre
 # (system 49->90%, typing 78->100%, gui_system 29->88%, 85.7%) -> 85
 # (offline 66->96%, text 83->99%, 87.1%) -> 90
 # (audio 64->97%, session 88->96%, lifecycle 79->94%, runtime 82->94%,
-# __main__ 0->100%, 92.1%).
+# __main__ 0->100%, 92.1%) -> 91 (gui_settings 91->97%, ~93%).
 [tool.coverage.run]
 branch = true
 omit = ["tests/*", "scripts/*"]
 
 [tool.coverage.report]
-fail_under = 90
+fail_under = 91
 exclude_lines = [
   "pragma: no cover",
   "if TYPE_CHECKING:",
