@@ -37,7 +37,7 @@ engine = "granite"
 granite_model = "470m"   # the only release; a full owner/repo id also works
 ```
 
-Install the optional runtime with **Install tools** in Settings or run `pip install "type-as-you-speak[granite]"` in the app environment. It includes torch, transformers and torchaudio. If installation fails, Settings shows the command you can copy.
+Choose **Install tools** in Settings. [Source installations](install-source.md#optional-granite-tools) use uv when pip is absent. In a pip-managed virtual environment, you can also run `python -m pip install "type-as-you-speak[granite]"`. It includes torch, transformers and torchaudio. If installation fails, Settings shows the command you can copy.
 
 | Device choice | What Settings installs |
 | --- | --- |
@@ -45,7 +45,7 @@ Install the optional runtime with **Install tools** in Settings or run `pip inst
 | GPU-CUDA | GPU-capable torch, about 5.5 GB with dependencies. Press **Install tools** again after changing from a CPU-only build. |
 | Auto | CPU wheels when the PCI scan confirms there is no NVIDIA card. Otherwise it uses the GPU-capable build. |
 
-The supported model is Granite Speech 470m TurboCTC, about 946 MB. You can [download it before installing the tools](install-first-run.md#download-a-model). Strict-offline sessions need a cached model. The adapter disables Hub kernels with `USE_HUB_KERNELS` to avoid resolving them online at load time.
+The supported model is Granite Speech 470m TurboCTC, about 946 MB. If you specify a compatible Hub repository as `granite_model = "owner/repo"`, Settings preserves that ID when saving and uses it for downloads. You can [download it before installing the tools](install-first-run.md#download-a-model). Strict-offline sessions need a cached model. The adapter disables Hub kernels with `USE_HUB_KERNELS` to avoid resolving them online at load time.
 
 Granite detects English, French, German, Spanish, Portuguese, Italian and Japanese and supplies punctuation and capitalisation. The Whisper `language` and `prompt_tail_words` settings have no effect on Granite.
 

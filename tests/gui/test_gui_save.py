@@ -204,3 +204,18 @@ def test_save_writes_the_selected_engine(settings):
     settings.reload()
     assert settings._engine_value() == "granite"  # the file wins over the widget
     assert not settings.lang_combo.isEnabled()
+
+
+def test_granite_repository_survives_unrelated_save(settings):
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('engine = "granite"\ngranite_model = "example/ctc"\n')
+    settings.reload()
+    assert settings.granite_size_label.text() == "example/ctc"
+    assert settings._selected_download() == ("granite", "example/ctc")
+    settings._eng_btns["whisper"].setChecked(True)
+    settings.save()
+    assert _cfg()["engine"] == "whisper"
+    assert _cfg()["granite_model"] == "example/ctc"

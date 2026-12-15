@@ -507,3 +507,39 @@ def test_broken_runtime_retry_does_not_refetch_weights(settings, monkeypatch):
     )
     settings._download_clicked()
     assert run_download(settings._download) == ("ready", 0)
+
+
+@pytest.mark.parametrize(
+    "device,force", [("cpu", False), ("cuda", False), ("cuda", True)]
+)
+def test_install_in_unseeded_source_environment(monkeypatch, device, force):
+    from importlib import util
+    from type_as_you_speak import __version__, gui_download
+
+    monkeypatch.setattr(util, "find_spec", lambda name: None)
+    monkeypatch.setattr(gui_download.sys, "prefix", "/test/venv")
+    monkeypatch.setattr(gui_download.sys, "executable", "/test/venv/bin/python")
+    command, env = gui_download.install_tools_command(device, force_torch=force)
+    assert command[:3] == ["uv", "pip", "install"]
+    assert command[command.index("--python") + 1] == "/test/venv/bin/python"
+    assert "--system" not in command
+    assert ("--torch-backend" in command) == (device == "cpu")
+    if device == "cpu":
+        assert command[command.index("--torch-backend") + 1] == "cpu"
+    if force:
+        assert "--reinstall-package" in command
+        assert "torch" in command
+    else:
+        assert f"type-as-you-speak[granite]=={__version__}" in command
+    assert env["HF_HUB_DISABLE_TELEMETRY"] == "1"
+
+
+def test_no_uv_fallback_for_system_python(monkeypatch):
+    from importlib import util
+    from type_as_you_speak import gui_download
+
+    monkeypatch.setattr(util, "find_spec", lambda name: None)
+    monkeypatch.setattr(gui_download.sys, "prefix", gui_download.sys.base_prefix)
+    command, _ = gui_download.install_tools_command("cpu")
+    assert command[:3] == [gui_download.sys.executable, "-m", "pip"]
+    assert "--break-system-packages" not in command

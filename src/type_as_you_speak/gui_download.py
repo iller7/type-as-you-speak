@@ -5,13 +5,14 @@ Their output is piped and drained non-blocking — the phase lines are the
 honest progress signal (walk feedback, issue #274 step 5)."""
 
 import glob
+import importlib.util
 import os
 import re
 import sys
 
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, Signal
 
-from . import privacy
+from . import __version__, privacy
 from .model_cache import DOWNLOAD_ERRORS, PREFETCHED, TOOLS_FAILED, VALIDATED_MESSAGE
 
 # The engine-aware download child (issue #274 step 5): the engine name and
@@ -181,15 +182,8 @@ class ModelDownload(QObject):
             self.process.waitForFinished(1000)
 
 
-# The one-click install of the [granite] extra (issue #274 step 5): pip
-# into the interpreter running the window — never sudo, never
-# --break-system-packages. A machine whose pip refuses it (externally
-# managed) surfaces the failure, and the window shows this exact command
-# for the user to run where it is allowed. Verified 2026-12-15: pip
-# installs the extra's dependencies even when the base package is already
-# satisfied, so the one-liner works from a GUI that is itself running
-# from an install of the package.
-_GRANITE_SPEC = "type-as-you-speak[granite]"
+# Resolve the extra against the running release, including in an unseeded source venv.
+_GRANITE_SPEC = f"type-as-you-speak[granite]=={__version__}"
 
 # Which wheels the install takes (measured 2026-12-15): the default PyPI
 # torch wheel carries the CUDA chain (≈5.5 GB into the venv — nvidia libs
@@ -237,22 +231,24 @@ def _takes_cpu_index(device: str) -> bool:
 
 def install_tools_command(device: str = "auto", *,
                           force_torch: bool = False) -> tuple[list[str], dict]:
-    """The pip command the Install-tools button runs. `device` is the
-    window's Device radio value — passed, never re-read from config (the
-    window's unsaved state stays in the window). `force_torch` is the
-    later-switch case: the extra is present but torch is the CPU build
-    while the Device choice demands a GPU — reinstall torch from the
-    default index; a plain install would leave the +cpu build in place
-    (it already satisfies the spec, verified 2026-12-15). The torch
-    range mirrors the [granite] extra in pyproject.toml."""
+    """Target the running environment. Locked source installs have uv but no pip module."""
     privacy.configure_environment()
-    if force_torch:
-        command = [sys.executable, "-m", "pip", "install",
-                   "--force-reinstall", "torch>=2.15,<3"]
+    use_uv = sys.prefix != sys.base_prefix and importlib.util.find_spec("pip") is None
+    if use_uv:
+        command = [
+            "uv", "pip", "install", "--no-config", "--python", sys.executable,
+            "--only-binary", ":all:",
+        ]
     else:
-        command = [sys.executable, "-m", "pip", "install", _GRANITE_SPEC]
+        command = [sys.executable, "-m", "pip", "install"]
+    if force_torch:
+        # A plain install would leave the already-satisfied CPU build in place.
+        command += ["--reinstall-package", "torch"] if use_uv else ["--force-reinstall"]
+        command.append("torch>=2.15,<3")
+    else:
+        command.append(_GRANITE_SPEC)
         if _takes_cpu_index(device):
-            command += list(_CPU_INDEX_ARGS)
+            command += ["--torch-backend", "cpu"] if use_uv else list(_CPU_INDEX_ARGS)
     return command, privacy.python_environment()
 
 

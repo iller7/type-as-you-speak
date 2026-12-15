@@ -357,8 +357,9 @@ class SettingsWindow(QMainWindow):
 
         self._download: ModelDownload | None = None
         self._install: ToolInstall | None = None
-        self._repair_model: str | None = None
-        self._dl_name = ""
+        self._repair_model: tuple[str, str] | None = None
+        self._download_target: tuple[str, str] | None = None
+        self._granite_repo: str | None = None
         # issue #241: the dictation key recorder is desktop chrome, persisted
         # in monitor.conf (never the engine's config.toml). _dictation_saved
         # tracks the persisted value so a save only acts when the combo
@@ -655,9 +656,9 @@ class SettingsWindow(QMainWindow):
         return gui_data._lang_code(self.lang_combo.currentText())
 
     def _granite_selected(self) -> str:
-        """The granite size the engine runs — the first supported size.
-        The picker is text today (one size); the config's landing rule for
-        unknown values stays "the first entry"."""
+        """Keep explicit Hub repository IDs separate from the built-in size list."""
+        if self._granite_repo:
+            return self._granite_repo
         names = list(gui_data._granite_sizes())
         return names[0] if names else ""
 
@@ -713,11 +714,11 @@ class SettingsWindow(QMainWindow):
         self._update_download_btn()
 
     def _update_download_btn(self) -> None:
-        _engine, name = self._selected_download()
+        engine, name = self._selected_download()
         self.dl_btn.setEnabled(True)
         if self._download is not None and self._download.running:
             self.dl_btn.setText(self.tr("Cancel download"))
-        elif self._repair_model == name and not Path(name).is_dir():
+        elif self._repair_model == (engine, name) and not Path(name).is_dir():
             self.dl_btn.setText(self.tr("Repair download"))
         elif self._model_cached(name):
             self.dl_btn.setText(self.tr("Download / verify"))
@@ -732,8 +733,8 @@ class SettingsWindow(QMainWindow):
         engine, name = self._selected_download()
         if not name:
             return
-        force = self._repair_model == name and not Path(name).is_dir()
-        self._dl_name = name
+        force = self._repair_model == (engine, name) and not Path(name).is_dir()
+        self._download_target = (engine, name)
         job = ModelDownload(self)
         self._download = job
         job.finished.connect(self._download_finished)
@@ -781,7 +782,7 @@ class SettingsWindow(QMainWindow):
             )
         else:
             if outcome == "validation-failed":
-                self._repair_model = self._dl_name
+                self._repair_model = self._download_target
             elif outcome == "tools-failed":
                 self._repair_model = None
             if outcome == "cancelled":
@@ -1127,6 +1128,7 @@ class SettingsWindow(QMainWindow):
         # size would bring a control back. Hidden while whisper is
         # selected (the default): the engine switch swaps the row's field.
         self.granite_size_label = QLabel(", ".join(gui_data._granite_sizes()))
+        self.granite_size_label.setTextFormat(Qt.TextFormat.PlainText)
         self.granite_size_label.setWordWrap(True)
         # hovering the size text explains what the engine runs and why
         # there is no control; the explicit title, like the picker's used
@@ -1143,6 +1145,7 @@ class SettingsWindow(QMainWindow):
             "Face cache). Download before starting strict offline dictation."))
         self.dl_btn.clicked.connect(self._download_clicked)
         self.model_label = QLabel("")
+        self.model_label.setTextFormat(Qt.TextFormat.PlainText)
         self.model_label.setWordWrap(True)
         mh = QHBoxLayout()
         mh.addWidget(self.model_slider, 1)
@@ -1412,7 +1415,6 @@ class SettingsWindow(QMainWindow):
     # ---- values <-> widgets ----------------------------------------------------
     def _value_for(self, key: str, widget: QWidget):
         if key == "granite_model":
-            # the text picker: save writes the size the engine runs
             return self._granite_selected()
         if isinstance(widget, QSlider):
             return self._selected_model()
@@ -1433,9 +1435,9 @@ class SettingsWindow(QMainWindow):
 
     def _set_widget(self, key: str, widget: QWidget, value) -> None:
         if key == "granite_model":
-            # the text picker shows the single supported size; an unknown
-            # config value (advanced repo ids live in config.toml) changes
-            # nothing on screen and saves back as the supported size
+            name = str(value).strip()
+            self._granite_repo = name if "/" in name else None
+            widget.setText(self._granite_selected())
             return
         if isinstance(widget, QSlider):
             rank = gui_data._rank_of(str(value))
