@@ -1,0 +1,8 @@
+{%- comment -%}
+  Project override of just-the-docs 0.12.0's search placeholder: the search
+  box is labelled in the language being read (issue #182). The theme
+  includes this inside components/search_header.html.
+{%- endcomment -%}
+{%- assign nav_locale = page.lang | default: 'en' -%}
+{%- assign ui = site.data.i18n.strings[nav_locale] | default: site.data.i18n.strings.en -%}
+{{ ui.search | default: 'Search' }} {{ site.title }}

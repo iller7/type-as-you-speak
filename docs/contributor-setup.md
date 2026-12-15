@@ -1,4 +1,5 @@
 ---
+lang: en
 title: Contributor setup
 parent: Developing
 nav_order: 1

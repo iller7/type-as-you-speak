@@ -1,0 +1,132 @@
+"""Locale integrity and staleness checks for the documentation site (#182).
+
+English is the source language (docs/*.md); each translation lives in
+docs/<locale>/ and declares, in its front matter, the English page it was
+translated from. This script enforces the contract that keeps translations
+honest:
+
+- every locale page declares its own ``lang`` and a ``translated_from``
+  source that exists;
+- every English page declares ``lang: en``;
+- a translation whose English source was committed after the translation
+  itself was last committed is stale. Stale is a warning by default — an
+  English fix must never be blocked by translations — and ``--strict``
+  turns it into an error for release checks.
+
+Usage: python3 scripts/check-translations.py [--root PATH] [--strict]
+"""
+
+import argparse
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+
+def front_matter(path: Path) -> dict[str, str]:
+    """The page's YAML front matter, parsed as flat key: value pairs."""
+    text = path.read_text()
+    if not text.startswith("---\n"):
+        return {}
+    block = text.split("---\n", 2)[1]
+    values = {}
+    for line in block.splitlines():
+        match = re.match(r"^([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$", line)
+        if match:
+            values[match.group(1)] = match.group(2).strip().strip("\"'")
+    return values
+
+
+def locale_codes(docs: Path) -> list[str]:
+    """The registered locales, in registry order, from _data/i18n.yml."""
+    registry = (docs / "_data" / "i18n.yml").read_text()
+    return re.findall(r"^\s+-\s+code:\s*(\S+)\s*$", registry, re.M)
+
+
+def last_commit_seconds(root: Path, relative: str) -> int | None:
+    """When the path was last committed — None when it has no commit yet,
+    because a brand-new file cannot be judged stale."""
+    result = subprocess.run(
+        ["git", "log", "-1", "--format=%ct", "--", relative],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    value = result.stdout.strip()
+    return int(value) if value else None
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Check the docs site locales.")
+    parser.add_argument(
+        "--root",
+        default=None,
+        help="repository root (default: the checkout containing this script)",
+    )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="treat stale translations as errors",
+    )
+    args = parser.parse_args()
+    root = (
+        Path(args.root).resolve() if args.root else Path(__file__).resolve().parents[1]
+    )
+    docs = root / "docs"
+    locales = [code for code in locale_codes(docs) if code != "en"]
+
+    errors: list[str] = []
+    stale: list[str] = []
+    coverage = {"en": 0}
+
+    for page in sorted(docs.glob("*.md")):
+        if front_matter(page).get("lang") != "en":
+            errors.append(
+                f"{page.relative_to(root)}: English pages must declare lang: en"
+            )
+        coverage["en"] += 1
+
+    for code in locales:
+        directory = docs / code
+        if not directory.is_dir():
+            continue
+        translated = 0
+        for page in sorted(directory.glob("*.md")):
+            relative = page.relative_to(root).as_posix()
+            meta = front_matter(page)
+            if meta.get("lang") != code:
+                errors.append(f"{relative}: must declare lang: {code}")
+                continue
+            source_name = meta.get("translated_from")
+            if not source_name:
+                errors.append(f"{relative}: missing translated_from")
+                continue
+            source = docs / source_name
+            if not source.is_file():
+                errors.append(
+                    f"{relative}: translated_from {source_name} does not exist"
+                )
+                continue
+            translated += 1
+            source_ct = last_commit_seconds(root, source.relative_to(root).as_posix())
+            page_ct = last_commit_seconds(root, relative)
+            if source_ct is not None and page_ct is not None and source_ct > page_ct:
+                stale.append(
+                    f"{relative}: English source {source_name} changed after it was translated"
+                )
+        coverage[code] = translated
+
+    summary = ", ".join(f"{code}: {count}" for code, count in sorted(coverage.items()))
+    print(f"translated pages per locale — {summary} (of {coverage['en']} English)")
+    for message in stale:
+        print(f"STALE {message}")
+    for message in errors:
+        print(f"ERROR {message}", file=sys.stderr)
+    if errors or (args.strict and stale):
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

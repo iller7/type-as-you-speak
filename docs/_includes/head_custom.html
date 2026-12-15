@@ -10,3 +10,64 @@
 />
 <link rel="stylesheet" href="{{ '/assets/site.css' | relative_url }}" />
 <script src="{{ '/assets/site.js' | relative_url }}" defer></script>
+{%- comment -%}
+  Locale metadata (issue #182): hreflang alternates for every locale that
+  has a page at this path, x-default to the English one, and the cross-
+  locale URL map the stored language preference rewrites navigation links
+  with (assets/site.js). The map covers every page in every locale — null
+  where no counterpart exists — keyed by page URL without the baseurl, the
+  shape nav links have once the baseurl is stripped.
+{%- endcomment -%}
+{%- assign nav_locale = page.lang | default: 'en' -%}
+{%- assign ui = site.data.i18n.strings[nav_locale] | default: site.data.i18n.strings.en -%}
+{%- if nav_locale == 'en' -%}
+  {%- assign bare_url = page.url -%}
+{%- else -%}
+  {%- comment -%} "/fr/usage.html" -> "fr/usage.html" -> "/usage.html" {%- endcomment -%}
+  {%- assign bare_url = page.url | remove_first: '/' | remove_first: nav_locale -%}
+{%- endif -%}
+{%- for locale in site.data.i18n.locales -%}
+  {%- if locale.code == 'en' -%}
+    {%- assign variant = bare_url -%}
+  {%- else -%}
+    {%- assign variant = '/' | append: locale.code | append: bare_url -%}
+  {%- endif -%}
+  {%- assign variant_exists = site.html_pages | where: "url", variant | size -%}
+  {%- if variant_exists > 0 -%}
+<link rel="alternate" hreflang="{{ locale.code }}" href="{{ variant | absolute_url }}" />
+  {%- endif -%}
+{%- endfor -%}
+{%- assign en_variant_exists = site.html_pages | where: "url", bare_url | size -%}
+{%- if en_variant_exists > 0 -%}
+<link rel="alternate" hreflang="x-default" href="{{ bare_url | absolute_url }}" />
+{%- endif -%}
+{%- capture i18n_map -%}
+{"base":"{{ site.baseurl }}","current":"{{ nav_locale }}","strings":{"use_dark":"{{ ui.use_dark_theme | default: 'Use dark theme' }}","use_light":"{{ ui.use_light_theme | default: 'Use light theme' }}","change_colour":"{{ ui.change_colour_theme | default: 'Change colour theme' }}","back_to_top":"{{ ui.back_to_top | default: 'Back to top' }}"},"pages":{
+{%- assign row_first = true -%}
+{%- for source in site.html_pages -%}
+  {%- assign src_locale = source.lang | default: 'en' -%}
+  {%- if src_locale == 'en' -%}
+    {%- assign bare = source.url -%}
+  {%- else -%}
+    {%- assign bare = source.url | remove_first: '/' | remove_first: src_locale -%}
+  {%- endif -%}
+  {%- unless row_first -%},{%- endunless -%}
+  {%- assign row_first = false -%}
+  "{{ source.url }}":{
+    {%- assign cell_first = true -%}
+    {%- for locale in site.data.i18n.locales -%}
+      {%- if locale.code == 'en' -%}
+        {%- assign target = bare -%}
+      {%- else -%}
+        {%- assign target = '/' | append: locale.code | append: bare -%}
+      {%- endif -%}
+      {%- assign target_exists = site.html_pages | where: "url", target | size -%}
+      {%- unless cell_first -%},{%- endunless -%}
+      {%- assign cell_first = false -%}
+      "{{ locale.code }}":{% if target_exists > 0 %}"{{ target }}"{% else %}null{% endif %}
+    {%- endfor -%}
+  }
+{%- endfor -%}
+}}
+{%- endcapture -%}
+<script type="application/json" id="tays-i18n-map">{{ i18n_map }}</script>

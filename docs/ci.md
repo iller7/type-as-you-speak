@@ -1,4 +1,5 @@
 ---
+lang: en
 title: CI
 parent: Developing
 nav_order: 4
@@ -20,7 +21,7 @@ The files under [`.github/workflows/`](https://github.com/iller7/type-as-you-spe
 | `checks.yml` | Reusable `workflow_call` from CI or publish | Quality checks, optional full Ubuntu/Python 3.11–3.14 matrix, recognition/network checks, installed wheel, inner aggregate gate |
 | `packages.yml` | Reusable calls from full CI, publish or toolchain refresh | PRs schedule only Ubuntu 26.04, Fedora 45 and Arch. Scheduled, manual and release builds qualify all four DEB profiles. Master cache refreshes prepare toolchains only. |
 | `toolchain-cache.yml` | Relevant master toolchain/workflow/spec changes; manual dispatch on master | Force-rebuild and export five shared master toolchains without application builds or package uploads |
-| `docs-build.yml` | Reusable `workflow_call` from CI or Pages | Generate references, build the locked Jekyll site, check rendered links, optionally upload a Pages artifact |
+| `docs-build.yml` | Reusable `workflow_call` from CI or Pages | Generate references, build the locked Jekyll site, check rendered links and locale integrity, optionally upload a Pages artifact |
 | `codeql.yml` | PRs targeting master; master pushes; manual dispatch; Monday 05:15 UTC | Separate Python and Actions analysis |
 | `release-please.yml` | Master pushes; manual dispatch | Update the release PR or create its tag/draft after the authorised release merge |
 | `publish.yml` | `v*` tag pushes; manual dispatch on that same tag | Verify source identity, run full checks/packages, assemble assets, attest, publish, verify public downloads |

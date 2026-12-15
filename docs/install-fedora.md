@@ -1,4 +1,5 @@
 ---
+lang: en
 title: "Fedora"
 parent: Installation
 nav_order: 2

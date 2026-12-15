@@ -1,4 +1,5 @@
 ---
+lang: en
 title: Licensing
 nav_order: 10
 ---

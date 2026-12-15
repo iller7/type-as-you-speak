@@ -1,4 +1,5 @@
 ---
+lang: en
 title: Accessibility
 nav_order: 9
 ---

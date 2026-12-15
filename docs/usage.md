@@ -1,4 +1,5 @@
 ---
+lang: en
 title: "Using dictation"
 nav_order: 2
 ---

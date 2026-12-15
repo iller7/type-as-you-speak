@@ -26,6 +26,7 @@ docs:
 	python3 scripts/prepare-docs.py
 	cd docs && bundle install && bundle exec jekyll build --strict_front_matter
 	python3 scripts/check-site.py docs/_site
+	python3 scripts/check-translations.py
 
 docs-serve:
 	python3 scripts/prepare-docs.py

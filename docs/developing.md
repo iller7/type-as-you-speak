@@ -1,4 +1,5 @@
 ---
+lang: en
 title: Developing
 nav_order: 11
 has_toc: false
@@ -27,3 +28,11 @@ The guides describe the current checkout. For an installed version, use its rele
 Update the matching developer guide in each pull request that changes setup, architecture, tests, CI, packaging or releases. After merging, check that the guide still describes the resulting source and that any applicable Pages deployment succeeds. Keep a short explanation of consequential decisions with a link to the issue; prefer the latest decision over superseded issue text.
 
 Dependency upgrades that change the locked CTranslate2, Qt for Python, PyAV or faster-whisper distributions must review their upstream notice record and refresh the [supplemental notices](https://github.com/iller7/type-as-you-speak/tree/master/packaging/third-party-notices) manifest (immutable release commit and SHA256). An upgrade cannot silently inherit the previous version's review; the offline checker enforces this inside `make check`.
+
+## Translating the docs site
+
+The site is multilingual (issue #182): English (`docs/*.md`) is the source language, and each translation lives in `docs/<locale>/`. The locales and their display names are registered in `docs/_data/i18n.yml`, which also carries the shared UI strings (navigation labels, the language selector, the theme toggle's accessible names). A translated page declares its `lang` and the English page it came from (`translated_from: <file>`). Translate the prose, not the product: commands, identifiers, configuration keys, and the English UI labels the app actually shows stay verbatim — the application itself is not localised yet (that is issue #30), so a French page naming a button says **Save**, as the button says.
+
+`make docs` runs `scripts/check-translations.py`, and CI runs it on every docs change. It fails on integrity errors — a missing or wrong `lang`, a missing `translated_from`, a source that no longer exists — and warns when an English page was committed after its translation: that warning is how an English change identifies the stale translation, and updating the translation is part of the same follow-up. `--strict` turns the warning into an error for release checks. A page with no translation is not an error: the language selector falls back to the locale's index, and in-page links to untranslated pages stay English — explicit, never silently labelled as translated. The generated command reference keeps its English content with a visible banner on locale variants: it is generated from the CLI, and a parallel translated summary would drift silently.
+
+Review: a translation lands as its own pull request, reviewed for technical accuracy against the English source by a maintainer who knows the subject — the reviewer checks that no command, key or version number was "translated" and that the prose keeps the source's meaning. Ownership is per page: whoever translates a page owns keeping it current, and the stale warning above is the trigger.

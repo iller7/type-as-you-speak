@@ -1,4 +1,5 @@
 ---
+lang: en
 title: Command and defaults reference
 nav_order: 6
 ---

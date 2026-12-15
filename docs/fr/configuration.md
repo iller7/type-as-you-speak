@@ -1,0 +1,97 @@
+---
+lang: fr
+title: "Configuration"
+nav_order: 3
+translated_from: configuration.md
+---
+
+# Configuration
+
+Choisissez le modèle, l'appareil et les préférences de confidentialité dans la fenêtre de paramètres ou le fichier de configuration. Les modifications s'appliquent à la session suivante.
+
+{% include page-outline.md %}
+
+## Modifier les paramètres
+
+Toutes les clés sont optionnelles. Utilisez la fenêtre de paramètres ou téléchargez l'exemple depuis la [référence générée](../reference.md#configuration-defaults). Si vous travaillez depuis un dépôt source, copiez son exemple :
+
+```bash
+mkdir -p ~/.config/type-as-you-speak
+cp config/default.toml ~/.config/type-as-you-speak/config.toml
+```
+
+Utilisez la fenêtre de paramètres pour les options de modèle, d'appareil, de langue et de confidentialité. Définissez `strict_offline = true` pour exiger la dictation locale et télécharger les modèles séparément. Pour la terminologie et les noms propres, utilisez `hotwords` ou un fichier de hotwords (moteur whisper uniquement — les autres moteurs n'ont pas d'API de prompt dans laquelle les injecter).
+
+Changer la langue Whisper sélectionne le modèle multilingue correspondant pour une position standard du curseur. Un modèle personnalisé reste sélectionné jusqu'à ce que vous bougiez le curseur.
+
+Dans **Corrections**, utilisez des fichiers texte UTF-8 avec une entrée par ligne. Les Paramètres combinent les entrées inline avec les entrées du fichier, ignorent les commentaires commençant par `#` et gardent la première orthographe de chaque entrée. Annuler **Browse** laisse le chemin actuel en place. **Open in editor** accepte les chemins commençant par `~/`.
+
+Si les Paramètres ne peuvent pas charger un fichier de corrections, ils bloquent **Save** pour protéger les entrées d'origine. Vérifiez le chemin, les permissions et l'encodage, puis cliquez sur **Revert** pour recharger tous les paramètres. Revert annule les modifications non enregistrées. La dictation peut quand même utiliser les entrées inline quand un fichier est illisible.
+
+Choisissez des fichiers différents pour les hotwords, les tails et la configuration. Les Paramètres vérifient les trois avant d'écrire. Si une écriture échoue, ils essaient de restaurer les octets d'origine et de supprimer les nouveaux fichiers. Quand la boîte de dialogue dit **No changes saved**, corrigez le problème et réessayez. Vos modifications restent dans la fenêtre.
+
+Si les Paramètres vous demandent de vérifier un fichier, vérifiez-le avant d'enregistrer à nouveau. La boîte de dialogue liste toutes les copies de récupération nécessaires. Ces fichiers cachés `.bak` se trouvent à côté de `config.toml` et peuvent contenir des entrées privées. Restaurez le fichier affecté depuis sa copie si nécessaire, vérifiez-le, puis supprimez la copie.
+
+![Fenêtre de paramètres montrant les contrôles de modèle, langue, appareil et hors ligne strict](../assets/settings-window.png)
+
+Fenêtre de paramètres réelle avec la configuration par défaut, rendue sur un affichage de test hors ligne Linux. L'intégration bureau et le fonctionnement GPU n'ont pas été testés.
+
+La [référence générée](../reference.md#configuration-defaults) liste chaque option et sa valeur par défaut livrée. Téléchargez l'exemple complet depuis là plutôt que de maintenir une seconde copie des valeurs par défaut dans ce guide.
+
+## Moteur
+
+`engine` sélectionne le moteur de reconnaissance : `"whisper"` (par défaut), `"granite"` (Granite Speech d'IBM) ou `"parakeet"` (Parakeet TDT de NVIDIA — extras optionnels, voir ci-dessous). Une valeur inconnue retombe sur `whisper`, et `DICTATE_ENGINE` la remplace pour une exécution. Le modèle de chaque moteur est un réglage séparé : `model_name` pour whisper, `granite_model` pour granite, `parakeet_model` pour parakeet (tout dans la référence).
+
+### Granite Speech
+
+```toml
+engine = "granite"
+granite_model = "470m"   # la seule version publiée ; un identifiant complet propriétaire/dépôt fonctionne aussi
+```
+
+Choisissez **Install system tools** dans les Paramètres, puis **Download / verify** pour vérifier que le modèle se charge. Whisper n'a besoin d'aucun de ces paquets optionnels.
+
+- **Installations DEB, RPM et Python système** nécessitent `uv` dans le PATH du bureau. Installez-le avec le gestionnaire de paquets de votre distribution s'il est disponible. Le bouton installe des roues binaires pour torch, transformers et torchaudio sous `$XDG_DATA_HOME/type-as-you-speak/tools/<python-tag>`. L'emplacement par défaut est `~/.local/share/type-as-you-speak/tools/` suivi d'un répertoire comme `cpython-314`. Un répertoire d'outils sert Granite et Parakeet de la même façon — les installations antérieures au renommage continuent d'utiliser l'ancien répertoire `granite/`, donc pas de nouveau téléchargement. Aucun privilège d'administrateur ni modification du pip système n'est nécessaire pour les outils.
+- **[Installations depuis les sources](../install-source.md#optional-engine-tools) et environnements virtuels** installent l'extra correspondant dans l'environnement de l'application avec son pip ou, à défaut, uv.
+
+Après une mise à niveau du Python de la distribution, choisissez à nouveau **Install system tools** pour la nouvelle version de Python. Si une installation native interrompue laisse des outils qui échouent à la vérification, fermez l'application, mettez de côté le répertoire du tag Python affecté et réessayez. Gardez le cache de modèle séparé. Évitez `sudo pip` et `--break-system-packages`.
+
+| Choix d'appareil | Ce que les Paramètres installent |
+| --- | --- |
+| CPU | Roues CPU depuis l'index CPU de PyTorch, environ 1,3 Go dans l'environnement mesuré |
+| GPU-CUDA | torch avec support GPU, environ 5,5 Go avec dépendances. Cliquez à nouveau sur **Install system tools** après être passé d'une build CPU uniquement. |
+| Auto | Roues CPU quand le scan PCI confirme qu'aucune carte NVIDIA n'est présente. Sinon il utilise la build avec support GPU. |
+
+Le modèle supporté est Granite Speech 470m TurboCTC, environ 946 Mo. Si vous spécifiez un dépôt Hub compatible comme `granite_model = "owner/repo"`, les Paramètres conservent cet identifiant à l'enregistrement et l'utilisent pour les téléchargements. Vous pouvez [le télécharger avant d'installer les outils](../install-first-run.md#download-a-model). Les sessions strictement hors ligne nécessitent un modèle en cache. L'adaptateur désactive les noyaux Hub avec `USE_HUB_KERNELS` pour éviter de les résoudre en ligne au chargement.
+
+Granite détecte l'anglais, le français, l'allemand, l'espagnol, le portugais, l'italien et le japonais et fournit la ponctuation et les majuscules. Les réglages Whisper `language` et `prompt_tail_words` n'ont aucun effet sur Granite.
+
+### Parakeet
+
+```toml
+engine = "parakeet"
+parakeet_model = "0.6b-v3"   # la seule version publiée ; un identifiant complet propriétaire/dépôt fonctionne aussi
+```
+
+L'installation est identique à celle de Granite — même bouton **Install system tools**, même répertoire d'outils partagé, même flux **Download / verify** (les deux extras portent les mêmes paquets). Le modèle supporté est Parakeet TDT 0.6B v3, environ 2,5 Go ; les fichiers `.nemo` et `.gguf` du dépôt appartiennent à d'autres runtime et ne sont pas téléchargés. Les poids sont sous [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/) — attribution requise, voir le [guide de licence](../licensing.md). Les sessions strictement hors ligne nécessitent un modèle en cache, et l'adaptateur désactive les noyaux Hub avec `USE_HUB_KERNELS` comme celui de Granite.
+
+Parakeet détecte 25 langues européennes (y compris l'anglais) et fournit une ponctuation native. Il transcrit des horodatages par mot, donc la dictation valide mot à mot comme celle de Whisper. Les réglages Whisper `language`, `hotwords` et `prompt_tail_words` n'ont aucun effet sur lui.
+
+## Remplacements par exécution
+
+Remplacez les paramètres sans éditer le fichier :
+
+```bash
+DICTATE_DEVICE=cpu DICTATE_MODEL=small.en tays start
+DICTATE_CPU_THREADS=4 tays start
+```
+
+Priorité : **variable d'environnement > fichier de config > valeur par défaut intégrée**.
+
+## GPU vs CPU
+
+- **`device = "auto"`** (par défaut) : essaie le GPU avec le plus gros modèle qu'il peut contenir, puis retombe sur le CPU. Bon choix par défaut si d'autres applications (ex. un LLM) réservent une partie de la VRAM.
+- **`device = "cuda"`** : force le GPU et échoue clairement si aucun n'est utilisable — pas de repli silencieux sur un CPU lent.
+- **`device = "cpu"`** : toujours le CPU (int8). Fonctionne sur n'importe quelle machine, juste plus lentement.
+
+Choisissez un `model_name` plus petit (ex. `small.en`) pour réduire le coût GPU/CPU par tour et augmenter le taux de transcription, au prix d'une légère perte de précision. Si la précision souffre — par exemple un premier mot ou un mot en bordure de phrase ressort toujours mauvais — un modèle plus grand est la solution habituelle sur un GPU ; voir le [guide de dépannage](../troubleshooting.md#typing-and-recognition).

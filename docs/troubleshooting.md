@@ -1,4 +1,5 @@
 ---
+lang: en
 title: "Troubleshooting"
 nav_order: 5
 ---
