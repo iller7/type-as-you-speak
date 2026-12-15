@@ -499,7 +499,7 @@ def test_unchanged_empty_shortcut_does_not_replace_save_feedback(
 def test_engine_defaults_to_whisper_and_shows_its_model_picker(standalone):
     assert standalone._engine_value() == "whisper"
     assert not standalone.model_slider.isHidden()
-    assert standalone.granite_combo.isHidden()
+    assert standalone.granite_slider.isHidden()
     assert standalone.lang_combo.isEnabled()
 
 
@@ -526,7 +526,7 @@ def test_engine_surfaces_explain_their_own_words(standalone):
 def test_engine_switch_swaps_the_picker_and_greys_whisper_knobs(standalone):
     standalone._eng_btns["granite"].setChecked(True)
     # the model row shows the granite picker…
-    assert standalone.granite_combo.isHidden() is False
+    assert standalone.granite_slider.isHidden() is False
     assert standalone.model_slider.isHidden()
     # …and whisper-only knobs grey out (granite handles language itself and
     # has no hotword injection or decode-stability settings)
@@ -545,7 +545,7 @@ def test_engine_switch_swaps_the_picker_and_greys_whisper_knobs(standalone):
     # …and switching back restores everything
     standalone._eng_btns["whisper"].setChecked(True)
     assert not standalone.model_slider.isHidden()
-    assert standalone.granite_combo.isHidden()
+    assert standalone.granite_slider.isHidden()
     for key in (
         "language",
         "cpu_threads",
@@ -635,9 +635,23 @@ def test_reload_reflects_a_granite_config(standalone):
     path.write_text('engine = "granite"\n', encoding="utf-8")
     standalone.reload()
     assert standalone._engine_value() == "granite"
-    assert standalone.granite_combo.isHidden() is False
+    assert standalone.granite_slider.isHidden() is False
     assert not standalone.lang_combo.isEnabled()
-    assert standalone.granite_combo.currentText() == "470m"  # the config default
+    assert standalone._granite_selected() == "470m"  # the config default
+
+
+def test_granite_slider_maps_config_values_to_notches(standalone):
+    """The slider's notches are the official sizes; an unknown config value
+    lands on the first notch (the combo's old landing rule)."""
+    from type_as_you_speak import gui_data
+
+    standalone._set_widget("granite_model", standalone.granite_slider, "999x")
+    assert standalone.granite_slider.value() == 0
+    assert standalone._granite_selected() == list(gui_data._granite_sizes())[0]
+    standalone._set_widget("granite_model", standalone.granite_slider, "470m")
+    assert standalone._granite_selected() == "470m"
+    # and save writes the notch back as the size name
+    assert standalone._value_for("granite_model", standalone.granite_slider) == "470m"
 
 
 def test_download_dispatches_the_engine_and_the_selected_model(standalone, monkeypatch):

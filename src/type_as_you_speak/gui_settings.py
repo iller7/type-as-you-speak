@@ -653,6 +653,15 @@ class SettingsWindow(QMainWindow):
     def _selected_lang(self) -> str:
         return gui_data._lang_code(self.lang_combo.currentText())
 
+    def _granite_selected(self) -> str:
+        """The granite size at the current notch — the first entry when the
+        slider cannot hold the configured value (the combo's old landing
+        rule for unknown config values)."""
+        names = list(gui_data._granite_sizes())
+        if not names:
+            return ""
+        return names[min(self.granite_slider.value(), len(names) - 1)]
+
     def _refresh_model_label(self) -> None:
         """The line under the model picker: the model for the current
         selection (engine-aware, issue #274 step 5) plus its download
@@ -661,7 +670,7 @@ class SettingsWindow(QMainWindow):
             self.model_label.setText(self.tr("Downloading and validating model…"))
             return
         if self._engine_value() == "granite":
-            name = str(self.granite_combo.currentText()).strip()
+            name = self._granite_selected()
             from . import granite_asr
             base = granite_asr.model_label({"granite_model": name})
             size = gui_data._granite_size(name)
@@ -1026,20 +1035,26 @@ class SettingsWindow(QMainWindow):
                        title=self.tr("Model size"))
         self._fields["model_name"] = self.model_slider
 
-        # granite: the size picker shares the model row (issue #274 step 5)
-        # — one entry per official size; the engine module owns the list.
-        # Hidden while whisper is selected (the default): the engine switch
-        # swaps which picker the row shows.
-        self.granite_combo = QComboBox()
-        for name in gui_data._granite_sizes():
-            self.granite_combo.addItem(name)
-        # the explicit title, like the slider's: the combo sits in the row's
-        # sub-layout, so the Help heading can't resolve through a form row
-        # label (and the page has no group box to borrow a title from)
-        self._register(self.granite_combo, gui_data.TIPS["granite_model"],
+        # granite: a single-notch slider shares the model row (issue #274
+        # step 5) — 470m is the only official size today; the slider keeps
+        # the picker consistent with whisper's and leaves room for the
+        # next release without a code change (the engine module owns the
+        # list). Hidden while whisper is selected (the default): the
+        # engine switch swaps which picker the row shows.
+        self.granite_slider = QSlider(Qt.Orientation.Horizontal)
+        self.granite_slider.setRange(0, max(len(gui_data._granite_sizes()) - 1, 0))
+        self.granite_slider.setPageStep(1)
+        self.granite_slider.setSingleStep(1)
+        self.granite_slider.setTickPosition(QSlider.TickPosition.TicksBelow)
+        self.granite_slider.valueChanged.connect(
+            lambda _v: (self._refresh_model_label(), self._update_download_btn()))
+        # the explicit title, like the whisper slider's: the slider shares
+        # its form row, so the Help heading can't resolve through a form
+        # row label (and the page has no group box to borrow a title from)
+        self._register(self.granite_slider, gui_data.TIPS["granite_model"],
                        title=self.tr("Model size"))
-        self._fields["granite_model"] = self.granite_combo
-        self.granite_combo.setVisible(False)
+        self._fields["granite_model"] = self.granite_slider
+        self.granite_slider.setVisible(False)
 
         self.dl_btn = QPushButton(self.tr("Download"))
         self.dl_btn.setToolTip(self.tr(
@@ -1050,7 +1065,7 @@ class SettingsWindow(QMainWindow):
         self.model_label.setWordWrap(True)
         mh = QHBoxLayout()
         mh.addWidget(self.model_slider, 1)
-        mh.addWidget(self.granite_combo, 1)
+        mh.addWidget(self.granite_slider, 1)
         mh.addWidget(self.dl_btn)
         f.addRow(self.tr("Model size:"), mh)
         f.addRow("", self.model_label)
@@ -1294,6 +1309,8 @@ class SettingsWindow(QMainWindow):
     # ---- values <-> widgets ----------------------------------------------------
     def _value_for(self, key: str, widget: QWidget):
         if isinstance(widget, QSlider):
+            if key == "granite_model":
+                return self._granite_selected()
             return self._selected_model()
         if isinstance(widget, QComboBox):
             text = widget.currentText().strip()
@@ -1312,6 +1329,14 @@ class SettingsWindow(QMainWindow):
 
     def _set_widget(self, key: str, widget: QWidget, value) -> None:
         if isinstance(widget, QSlider):
+            if key == "granite_model":
+                # not editable: the notches ARE the official sizes, so an
+                # unknown config value lands on the first notch rather than
+                # nowhere (advanced repo ids live in config.toml)
+                names = list(gui_data._granite_sizes())
+                text = str(value).strip()
+                widget.setValue(names.index(text) if text in names else 0)
+                return
             rank = gui_data._rank_of(str(value))
             widget.setValue(rank if rank is not None else len(gui_data.MODEL_RANKS) // 2)
             # set AFTER setValue: the valueChanged handler clears model_custom,
@@ -1322,13 +1347,6 @@ class SettingsWindow(QMainWindow):
         if isinstance(widget, QComboBox):
             if key == "model_name":
                 widget.setEditText(str(value))
-                return
-            if key == "granite_model":
-                # not editable: the entries ARE the official sizes, so an
-                # unknown config value lands on the first entry rather than
-                # becoming free text (advanced repo ids live in config.toml)
-                idx = widget.findText(str(value))
-                widget.setCurrentIndex(idx if idx >= 0 else 0)
                 return
             if key == "language":
                 disp = gui_data._lang_display(str(value))
@@ -1383,7 +1401,7 @@ class SettingsWindow(QMainWindow):
         radios and reload() both call it."""
         whisper = self._engine_value() == "whisper"
         self.model_slider.setVisible(whisper)
-        self.granite_combo.setVisible(not whisper)
+        self.granite_slider.setVisible(not whisper)
         for w in self._whisper_only:
             w.setEnabled(whisper)
         self._refresh_model_label()
@@ -1394,7 +1412,7 @@ class SettingsWindow(QMainWindow):
         """(engine, model name) for the Download button right now."""
         engine = self._engine_value()
         if engine == "granite":
-            return engine, str(self.granite_combo.currentText()).strip()
+            return engine, self._granite_selected()
         return engine, self._selected_model()
 
     def _model_cached(self, name: str) -> bool:
