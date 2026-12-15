@@ -2,7 +2,7 @@
 lang: en
 title: Distribution
 parent: Developing
-nav_order: 6
+nav_order: 7
 ---
 
 # Distribution and provenance
@@ -23,7 +23,9 @@ GitHub Releases is the current publication source. The publisher assembles verif
 
 The maintainer approved GitHub Releases, PyPI, AUR, Copr and Flathub as destinations in #16. Approval does not skip channel ownership, registry rules or installed-artifact qualification. The Flathub research in #25 also records its human-authorship/submission policy; this guide does not supply a submission manifest or automate one.
 
-Use the [native environment matrix](testing.md#native-package-environment-matrix) to select the exact distro/Python combination. The [packaging guide](https://github.com/iller7/type-as-you-speak/blob/master/packaging/README.md) owns build commands, wheelhouse construction, private input-helper sources/licences, Fedora's native provider and upgrade qualification. Debian/Ubuntu packages include compatible private ydotool tools; installation does not enable services or grant input-device access. Whisper, Granite and Parakeet weights are separate downloads. The [licensing guide](licensing.md) distinguishes them from the bundled voice activity detector.
+Use the [native environment matrix](testing.md#native-package-environment-matrix) to select the exact distro/Python combination. The [packaging guide](https://github.com/iller7/type-as-you-speak/blob/master/packaging/README.md) owns build commands, wheelhouse construction, private input-helper sources/licences, Fedora's native provider and upgrade qualification.
+
+Debian/Ubuntu packages include compatible private ydotool tools; installation does not enable services or grant input-device access. Whisper, Granite and Parakeet weights are separate downloads. The [licensing guide](licensing.md) distinguishes them from the bundled voice activity detector.
 
 ## Evidence shipped with the artifacts
 

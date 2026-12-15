@@ -2,7 +2,7 @@
 lang: en
 title: Releases
 parent: Developing
-nav_order: 5
+nav_order: 6
 ---
 
 # Release flow
@@ -17,7 +17,9 @@ The maintainer decides when to release by merging the generated release PR. CI q
 
 ## From feature PR to release candidate
 
-Use Conventional Commit PR titles. The repository uses squash merges, so the stored squash title/body becomes release-please's input. Review the actual merge message, preserve natural paragraph wrapping and retain co-author trailers. [#74](https://github.com/iller7/type-as-you-speak/issues/74) records the linear-history decision; its historical auto-merge wording has since been superseded. Auto-merge is disabled: a human authorises each merge, with no self-approval or protection bypass.
+Use Conventional Commit PR titles. The repository uses squash merges, so the stored squash title/body becomes release-please's input. Review the actual merge message, preserve natural paragraph wrapping and retain co-author trailers.
+
+[#74](https://github.com/iller7/type-as-you-speak/issues/74) records the linear-history decision; its historical auto-merge wording has since been superseded. Auto-merge is disabled: a human authorises each merge, with no self-approval or protection bypass.
 
 On master pushes, `release-please.yml` updates one release PR as releasable work accumulates. Its Python release strategy derives the version and changelog from Conventional Commits. [`release-please-config.json`](https://github.com/iller7/type-as-you-speak/blob/master/release-please-config.json) also updates the Fedora spec, AUR template, AppStream metadata and editable-project version in `uv.lock`; the Python strategy updates project/package version files. Do not manually invent release notes, version numbers or tags as part of a normal feature change.
 
@@ -45,7 +47,9 @@ The publisher runs in the tag-restricted `release` environment. Only its publica
 
 ## Release automation credentials
 
-`release-please` uses the repository-scoped GitHub App when `RELEASE_PLEASE_APP_CLIENT_ID` is configured. Its temporary installation token requests Contents and Pull requests write only for this repository, and the action revokes it after use. This allows generated PR and tag events to trigger downstream workflows. The workflow retains a legacy `RELEASE_PLEASE_TOKEN` fallback only when the App is unconfigured; a configured App that fails authentication stops the job. The owner removed the old PAT during the verified migration in #134.
+`release-please` uses the repository-scoped GitHub App when `RELEASE_PLEASE_APP_CLIENT_ID` is configured. Its temporary installation token requests Contents and Pull requests write only for this repository, and the action revokes it after use. This allows generated PR and tag events to trigger downstream workflows.
+
+The workflow retains a legacy `RELEASE_PLEASE_TOKEN` fallback only when the App is unconfigured; a configured App that fails authentication stops the job. The owner removed the old PAT during the verified migration in #134.
 
 For a new installation, the owner registers a private GitHub App, installs it only on `iller7/type-as-you-speak`, grants repository Contents and Pull requests read/write, and disables webhooks. No OAuth flow, user permissions or subscriptions are needed. Configure `release-automation` for master only, without reviewers or a wait timer, and `release` for `v*` tags. These environment policies do not add another human release approval.
 

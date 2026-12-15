@@ -7,7 +7,9 @@ nav_order: 2
 
 # How it works
 
-The Python app uses Silero VAD and PySide6. Whisper runs through faster-whisper and CTranslate2. The optional Granite Speech and Parakeet adapters load torch and transformers on demand, sharing one tools directory. Native installations keep [optional wheels](configuration.md#granite-speech) separate by Python version. Only the engine workers add that directory to their import path, ahead of ambient site packages. Settings checks package metadata without importing torch. The decisions in [#21](https://github.com/iller7/type-as-you-speak/issues/21) and [#22](https://github.com/iller7/type-as-you-speak/issues/22) retain that stack; no Rust rewrite, Electron shell or Tauri port is currently planned. Desktop integration is Linux-specific. Keep capture, input, permissions and platform paths explicit when implementing the ports tracked in [#106](https://github.com/iller7/type-as-you-speak/issues/106).
+The Python app uses Silero VAD and PySide6. Whisper runs through faster-whisper and CTranslate2. The optional Granite Speech and Parakeet adapters load torch and transformers on demand, sharing one tools directory. Native installations keep [optional wheels](configuration.md#granite-speech) separate by Python version. Only the engine workers add that directory to their import path, ahead of ambient site packages. Settings checks package metadata without importing torch.
+
+The decisions in [#21](https://github.com/iller7/type-as-you-speak/issues/21) and [#22](https://github.com/iller7/type-as-you-speak/issues/22) retain that stack; no Rust rewrite, Electron shell or Tauri port is currently planned. Desktop integration is Linux-specific. Keep capture, input, permissions and platform paths explicit when implementing the ports tracked in [#106](https://github.com/iller7/type-as-you-speak/issues/106).
 
 {% include page-outline.md %}
 
@@ -17,7 +19,9 @@ The installable package is `src/type_as_you_speak`, using the `src` layout decla
 
 {% include diagrams/source-boundaries.html %}
 
-`cli.py` parses commands and dispatches to the owner modules below. `lifecycle.cmd_start` fixes the offline policy, prepares the environment, acquires the session lock and applies audio ducking before importing `engine`. `engine.main` installs signal handling and passes an audio reader to `session.run_session`. Both modes load the selected model and voice activity detector before opening the reader. A preparation failure exits with code 2. Only application-authored setup hints and exception types belong in startup diagnostics. The session coordinates capture, recognition, stable words and output; it does not own the settings window.
+`cli.py` parses commands and dispatches to the owner modules below. `lifecycle.cmd_start` fixes the offline policy, prepares the environment, acquires the session lock and applies audio ducking before importing `engine`. `engine.main` installs signal handling and passes an audio reader to `session.run_session`. Both modes load the selected model and voice activity detector before opening the reader. A preparation failure exits with code 2.
+
+Only application-authored setup hints and exception types belong in startup diagnostics. The session coordinates capture, recognition, stable words and output; it does not own the settings window.
 
 `tays toggle` launches a detached `python -m type_as_you_speak start` process when idle, or requests a stop when a session already exists. `tays monitor` (`tays gui` is an alias that opens it on the Settings tab) owns the Qt event loop in a separate process from dictation. Its controls use CLI commands and status JSON, rather than calling the live engine across threads. Model downloads use a Qt-owned `QProcess` with explicit cancellation and completion states; they remain outside the restricted dictation process. The Plasma applet uses the same command/status boundary.
 
@@ -94,4 +98,6 @@ Strict offline dictation applies an irreversible process-local Linux network res
 
 [#20](https://github.com/iller7/type-as-you-speak/issues/20) keeps these responsibility boundaries. Move or split code when a concrete ownership problem requires it; a new wrapper directory or framework is not needed to navigate the existing application. Start with [contributor setup](contributor-setup.md), then choose checks from [Testing and platforms](testing.md).
 
-Tray login entries select the installation launcher rather than assuming the interpreter can import private native-package modules. Monitor consumes the last committed transcript independently of live process metadata: Stop removes live PID/level state, a new session clears the previous capture state under the session lock, and transcript readers enforce a one-hour display lifetime with deletion on access. See [privacy](privacy.md) for disk-retention limits.
+Tray login entries select the installation launcher rather than assuming the interpreter can import private native-package modules.
+
+Monitor consumes the last committed transcript independently of live process metadata: Stop removes live PID/level state, a new session clears the previous capture state under the session lock, and transcript readers enforce a one-hour display lifetime with deletion on access. See [privacy](privacy.md) for disk-retention limits.

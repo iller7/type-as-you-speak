@@ -24,7 +24,9 @@ Use this route if you want a source installation and can manage its system prere
 | **Clipboard** (`wl-copy` on Wayland, `xclip` on X11) | clipboard fallback if typing fails              | `apt install wl-clipboard` / `apt install xclip` |
 | **libnotify** (`notify-send`)                        | desktop notifications                           | usually present                                  |
 
-Run `tays setup` to check the input client and daemon separately. The client must advertise `--file`, `--escape`, `--key-delay` and `--key-hold`. Dictation passes speech through stdin with literal backslashes. The daemon check connects to `YDOTOOL_SOCKET` or the session’s default socket without sending keystrokes. A reachable socket does not prove that typing works in your desktop session.
+Run `tays setup` to check the input client and daemon separately. The client must advertise `--file`, `--escape`, `--key-delay` and `--key-hold`. Dictation passes speech through stdin with literal backslashes.
+
+The daemon check connects to `YDOTOOL_SOCKET` or the session’s default socket without sending keystrokes. A reachable socket does not prove that typing works in your desktop session.
 
 [Debian 12’s client](https://packages.debian.org/bookworm/ydotool) is too old. Debian 13 offers [ydotool in trixie-backports](https://packages.debian.org/trixie-backports/ydotool). The [Debian and Ubuntu app packages](install-deb.md) include private input tools. On other distributions, check the available client and daemon before enabling a user service.
 
@@ -34,7 +36,7 @@ Run `tays setup` to check the input client and daemon separately. The client mus
 curl -fsSL https://github.com/iller7/type-as-you-speak/releases/latest/download/install.sh | bash
 ```
 
-No checkout needed. The installer script is attached to every release — checksummed in `SHA256SUMS` and attested like the other assets — and when it runs without the repository beside it, it resolves the latest release through GitHub's own redirect, fetches that release's source tarball from github.com, and installs from there: the same locked source environment, the same flags (`--cpu`, `--cuda`, `--no-daemon`, `--applet`). Updating is re-running the same command. The command takes effect from the first release carrying the installer asset; releases are cut in batches, so until then use the checkout route below.
+No checkout needed. The installer script is attached to every release — checksummed in `SHA256SUMS` and attested like the other assets. When it runs without the repository beside it, it resolves the latest release through GitHub's own redirect, fetches that release's source tarball from github.com, and installs from there: the same locked source environment, the same flags (`--cpu`, `--cuda`, `--no-daemon`, `--applet`). Updating is re-running the same command. The command takes effect from the first release carrying the installer asset; releases are cut in batches, so until then use the checkout route below.
 
 ## Install with the source installer
 
@@ -48,9 +50,15 @@ Install uv 0.9 or later first — for example `pipx install uv`, or use your dis
 
 Normal installation uses `uv.lock` and installs a snapshot of the application with its GUI into a new private environment. Build, dependency consistency and CLI checks must pass before the active environment changes. Editing or pulling the checkout then leaves the installed snapshot unchanged. Contributors who want editable code should use `make setup`; see [CONTRIBUTING.md](https://github.com/iller7/type-as-you-speak/blob/master/CONTRIBUTING.md).
 
-The default profile detects an NVIDIA driver and selects the locked CUDA 12/cuDNN 9 runtime libraries on Linux x86-64; other machines use CPU dependencies. Choose `./install.sh --cpu` to skip these large downloads or `./install.sh --cuda` to request them explicitly. The launcher supplies their library paths before starting Python, as [faster-whisper requires](https://github.com/SYSTRAN/faster-whisper#gpu). Compatible drivers and actual GPU inference still need verification in [#8](https://github.com/iller7/type-as-you-speak/issues/8); installing runtime wheels is not hardware certification. No models are downloaded automatically.
+The default profile detects an NVIDIA driver and selects the locked CUDA 12/cuDNN 9 runtime libraries on Linux x86-64; other machines use CPU dependencies. Choose `./install.sh --cpu` to skip these large downloads or `./install.sh --cuda` to request them explicitly.
 
-Use `--no-daemon` to leave daemon setup to you and `--applet` to install the optional KDE widget. The tray icon's autostart entry (the always-present surface on GNOME, XFCE and the like) is installed by default, unless your config already sets `tray_visible = false`. Alongside it, a desktop menu entry that opens the Monitor window is installed — starting dictation stays the tray icon's job — so the application can always be started from the desktop, even with the tray icon turned off; the pipx/pip route does the same via `tays setup`. Configuration already present is preserved; new sample configuration is private. The [published package routes](install.md#published-packages) have their own verified build and lifecycle paths. Fedora 45 source installation with Python 3.15 remains outside this profile; use its native RPM.
+The launcher supplies their library paths before starting Python, as [faster-whisper requires](https://github.com/SYSTRAN/faster-whisper#gpu). Compatible drivers and actual GPU inference still need verification in [#8](https://github.com/iller7/type-as-you-speak/issues/8); installing runtime wheels is not hardware certification. No models are downloaded automatically.
+
+Use `--no-daemon` to leave daemon setup to you and `--applet` to install the optional KDE widget.
+
+The tray icon's autostart entry (the always-present surface on GNOME, XFCE and the like) is installed by default, unless your config already sets `tray_visible = false`. Alongside it, a desktop menu entry that opens the Monitor window is installed — starting dictation stays the tray icon's job — so the application can always be started from the desktop, even with the tray icon turned off; the pipx/pip route does the same via `tays setup`.
+
+Configuration already present is preserved; new sample configuration is private. The [published package routes](install.md#published-packages) have their own verified build and lifecycle paths. Fedora 45 source installation with Python 3.15 remains outside this profile; use its native RPM.
 
 ### Optional engine tools
 
@@ -84,7 +92,9 @@ git pull
 ./install.sh --cpu  # or retain your original auto/CUDA profile
 ```
 
-A dependency download, lock mismatch, build or CLI validation failure leaves the active environment in place. Once a successful update has retained a predecessor, `./install.sh --rollback` restores it without uv or network access. Stop dictation first. Configuration and model caches are not versioned or rolled back; review migration guidance before running an older app. A retained legacy editable environment still depends on its original checkout, so it cannot restore historical source code.
+A dependency download, lock mismatch, build or CLI validation failure leaves the active environment in place. Once a successful update has retained a predecessor, `./install.sh --rollback` restores it without uv or network access. Stop dictation first.
+
+Configuration and model caches are not versioned or rolled back; review migration guidance before running an older app. A retained legacy editable environment still depends on its original checkout, so it cannot restore historical source code.
 
 If the installer stops abruptly during activation, run the same command again from the checkout. The installer checks the pending switch under its installation lock before starting another update or rollback. If you were rolling back, retry \`./install.sh --rollback\` to finish the interrupted switch. Once rollback completes, running it again deliberately swaps the two versions. A standalone copy of \`install.sh\` needs the network to fetch the checkout first.
 

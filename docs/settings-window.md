@@ -1,0 +1,51 @@
+---
+lang: en
+title: "Settings window"
+nav_order: 3
+---
+
+# Settings window
+
+The settings pages live in the Monitor window — one window, one navigation level. Open them with either:
+
+```sh
+tays monitor    # the window, on the Live tab
+tays gui        # alias: the same window, opened on the settings pages
+```
+
+If a window is already open, either command brings it forward and switches to the requested tab.
+
+Published packages and the default source installer include the settings UI. For a pipx/pip installation, include the GUI extra as shown in [Install from source](install-source.md#alternative-pipx-or-pip).
+
+{% include page-outline.md %}
+
+## The tabs
+
+Above the settings sit a live start/stop panel and a shared status bar. The bar names the model and the exact runtime device — e.g. "● Listening - small.en on NVIDIA GeForce RTX 5090 (CUDA)" — and adds a tail only on a genuine disagreement with the saved config: the privacy tail when the running policy differs ("privacy setting changed; stop and restart to apply"), or "(configured: … - applies to the next session)" when the configured device is not what the session runs on. "auto" always resolves to the running device, so it never counts as drift.
+
+Every config option sits on one flat tab strip — no tabs within tabs:
+
+- **Model & device** — the engine radios, the Tools row (one-click install of the shared torch chain), the model size + **Download** button, and the device radios.
+- **System** — Background audio ducking, and **Desktop** (the system tray icon + the dictation key; unlike the engine settings it applies the moment you Save).
+- **Corrections** — Hotwords and Hallucination tails. Each list has **one editor** (the words/phrases that are actually in effect — inline and file combined, one per line) and **one file entry** (where the list is kept; it comes pre-filled with the natural home next to your settings, and saving creates the file if it doesn't exist yet). Save writes the list to exactly one place — the file when a path is set (the inline copy is cleared so the list isn't in two places), or the settings when no path.
+- **Typing/Stability** — Typing & pacing, Decode stability.
+- **About** — the product name, the app version, a table of every `tays` command and what it does — hover or select a row to read the command's full reference, parameters included — its license (AGPL-3.0-only), and links that open in your browser: the repository, the issue tracker, and the sponsors/donation page. No config, no network of its own.
+
+## What each setting does
+
+- **Engine** selects Whisper (default), [Granite Speech](configuration.md#granite-speech) or [Parakeet](configuration.md#parakeet). The two dedicated engines show their supported size as text and disable Whisper-only controls. Use **Install system tools** to add their optional dependencies — one shared chain serves both. The progress area shows recognised package names and sizes. If installation fails, you can copy the command to retry.
+- **Language** controls Whisper’s model choices. English and Auto-detect use English-only variants where available. Other languages use multilingual variants. Granite and Parakeet detect the language themselves.
+- **Model size** selects a Whisper model from tiny through large-v3. Settings shows custom names separately. Use `tays models --engine <name>` for the terminal list.
+- **Download** uses the selection on screen, even before saving. Progress counts files, so one large weight file may take most of the time. See [model download results](install-first-run.md#download-a-model) for verification and repair.
+- **Device** is a radio choice (Auto / GPU-CUDA / GPU-ROCm(AMD) / CPU) — each vendor option is enabled only when the _installed CTranslate2 build_ can actually use that GPU (hardware presence alone isn't enough: an AMD iGPU with the CUDA build stays greyed out, with the reason in the tooltip). AMD ROCm needs CTranslate2's ROCm wheel (the standard pip install is CUDA/CPU only).
+- **Background audio** — "Reduce background volume to (% - 0 = mute)" (that quiet-down is the so-called _ducking_) plus the fade time.
+
+## The Help panel
+
+Hover any field or its label (or **Tab** to the field) and the **Help** panel explains what it does in plain English — the panel is the help surface, so hover shows no duplicate tooltip. The **Help** button — on the shared status line, right of **Start** — opens and shuts the panel: it appears beside the tabs (below the status line, above the action row), resizable by dragging its edge, word-wrapped (long tips are never cropped), and it keeps updating while shut, so opening it always shows what the cursor is on. A **✕** in the panel's corner shuts it too; **F1** toggles it from the keyboard as well — F1 is never part of dictated text, so the dictation can't re-trigger it. Its open/shut state and width are remembered.
+
+## Saving
+
+**Save** writes your `config.toml` preserving its comments, and writes the hotwords / tails files when their contents were edited; **Revert** reloads; **Open config file** opens it in your editor. Changes apply to the next session.
+
+The config file itself — paths, engines and per-run overrides — is documented in [Configuration](configuration.md).
