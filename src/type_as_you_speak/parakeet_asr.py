@@ -34,7 +34,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import engines, runtime
+from . import engines, runtime, system
 from .model_cache import (
     PREFETCHED, VALIDATED_MESSAGE, ModelValidationError, cache_root,
     download_progress, has_json_object,
@@ -269,6 +269,9 @@ def build_parakeet_model():
     except Exception as error:
         if isinstance(error, ParakeetNotCachedError):
             raise   # a missing cache is not a GPU problem — never mask it
+        # Terminal type-only (the #293 sanitisation), private log whole —
+        # granite's twin comment explains the split.
+        system._log_line(f"parakeet GPU failure: {engines.error_detail(error)}")
         if device == "cuda":
             raise engines.ModelSetupError(
                 "device=cuda was requested but the Parakeet TDT model could "

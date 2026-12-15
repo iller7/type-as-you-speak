@@ -39,7 +39,7 @@ except ImportError:      # also allow running the file directly
     import privacy as _privacy
     import offline as _offline
 
-from . import runtime, text, models, audio, typing, session, engines
+from . import runtime, text, models, audio, typing, session, engines, system
 from .runtime import (
     CFG, RUNTIME, _stop, _log,
     _live_state_file, _write_live_state, _clear_live_state, _detect_gpu_name,
@@ -129,6 +129,9 @@ def main():
         runtime._log(str(error))
         return 2
     except Exception as error:
+        # Terminal type-only (the #293 sanitisation test); the private log
+        # keeps the whole reason (#288 GPU walk).
+        system._log_line(f"model preparation failure: {engines.error_detail(error)}")
         runtime._log(
             f"Model preparation failed ({type(error).__name__}). "
             "Check the engine tools and run `tays download` to verify the model."

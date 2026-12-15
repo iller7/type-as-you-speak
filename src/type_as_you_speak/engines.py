@@ -39,6 +39,16 @@ class ModelSetupError(RuntimeError):
     """An application-authored setup hint safe to show in session diagnostics."""
 
 
+def error_detail(error: BaseException) -> str:
+    """``Type: message`` for the private diagnostic log — the #288 GPU
+    walk left two transient failures in live.log as a bare
+    "(RuntimeError)" with no way to tell an OOM from a driver problem.
+    The log (0600, the file the next walk reads) takes the whole string;
+    user-facing surfaces stay type-only per the #293 sanitisation —
+    backend payloads never reach a shared surface."""
+    return f"{type(error).__name__}: {error}".strip()
+
+
 @dataclass
 class EngineProvider:
     name: str

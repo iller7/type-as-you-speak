@@ -8,8 +8,8 @@ import os
 import site
 
 from . import privacy as _privacy
-from . import runtime
-from .engines import ModelSetupError
+from . import runtime, system
+from .engines import ModelSetupError, error_detail
 
 # The one cache-miss hint, shared by the load path below and the start
 # preflight in lifecycle (#288 first-load walk).
@@ -103,7 +103,10 @@ def build_model():
             # "unavailable" and masked by the device-failure error below.
             raise
         except Exception as e:
+            # Terminal type-only (the #293 sanitisation); the private log
+            # keeps the whole reason for the root-cause (#288 GPU walk).
             runtime._log(f"{gpu_label} {cand} unavailable ({type(e).__name__})")
+            system._log_line(f"{gpu_label} model failure: {error_detail(e)}")
 
     # No GPU model loaded.
     if device == "cuda":

@@ -70,6 +70,22 @@ def test_auto_device_falls_back_to_requested_model_on_cpu(model_factory):
     assert engine.runtime.RUNTIME == {"model": "large-v3", "device": "cpu"}
 
 
+def test_the_gpu_ladder_log_carries_the_cause_message(model_factory, monkeypatch):
+    """#288 GPU walk: a rung's terminal line carried only the exception
+    type (the #293 sanitisation keeps it that way); the private log now
+    carries the whole reason for the root-cause."""
+    from type_as_you_speak import system
+
+    model_factory.install(fail=lambda name, device: device == "cuda")
+    term = []
+    monkeypatch.setattr(engine.runtime, "_log", term.append)
+    lines = []
+    monkeypatch.setattr(system, "_log_line", lines.append)
+    engine.build_model()
+    assert any("unavailable (RuntimeError)" in line for line in term)
+    assert any("RuntimeError: unavailable" in line for line in lines)
+
+
 @pytest.mark.parametrize("device", ["cuda", "rocm"])
 def test_forced_gpu_failure_does_not_silently_choose_cpu(model_factory, device):
     engine.runtime.CFG["device"] = device
