@@ -1131,3 +1131,18 @@ def test_download_phase_passes_heartbeats():
     # lookalikes from arbitrary child output still never pass
     assert download_phase("Downloaded 1.23 GB") == ""
     assert download_phase("Downloaded secret payload — 01:02 elapsed") == ""
+
+
+def test_every_install_button_mention_uses_the_renamed_label():
+    """The #288 rename ("Install tools" -> "Install system tools") searched
+    whole strings; the Granite tip was split mid-phrase across two source
+    lines ("the Install " / "tools button installs for you."), so it was
+    missed — the window then showed "Install tools button" in the tip
+    beside an "Install system tools" button (the walk's screenshot caught
+    it). The guard reads the rendered strings, not the source."""
+    from type_as_you_speak import gui_data
+
+    for key, tip in gui_data.TIPS.items():
+        assert "Install tools button" not in tip, key
+        if "button installs for you" in tip:
+            assert "Install system tools button installs for you" in tip, key

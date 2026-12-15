@@ -239,7 +239,7 @@ TIPS = {
                        "native punctuation and capitalisation, seven "
                        "languages. Runs on the torch/transformers/"
                        "torchaudio chain - the [granite] extra the Install "
-                       "tools button installs for you."),
+                       "system tools button installs for you."),
     "engine_parakeet": ("Parakeet TDT - the multilingual accuracy pick: a "
                         "dedicated speech-recognition engine that matches "
                         "Granite Speech's measured accuracy on our fixtures "
