@@ -1,0 +1,23 @@
+<figure class="flow-diagram" aria-labelledby="source-boundaries-caption">
+  <figcaption id="source-boundaries-caption">Frontières des paquets et des processus Python</figcaption>
+  <div class="flow-boundary">
+    <strong>Points d'entrée → cli.main</strong>
+    <p><code>tays</code> et <code>python -m type_as_you_speak</code> partagent l'analyseur de commandes.</p>
+  </div>
+  <div class="flow-branches">
+    <div class="flow-boundary">
+      <strong>Processus de dictation</strong>
+      <ol class="flow-steps" role="list">
+        <li><strong>lifecycle.py</strong><span>Garde hors ligne, verrou de session et atténuation audio.</span></li>
+        <li><strong>engine.py → session.py</strong><span>Prépare les modèles, capture l'audio, reconnaît et valide les mots stables.</span></li>
+        <li><strong>typing.py / system.py</strong><span>Aides de saisie bureau et nettoyage ; status.py expose l'état d'exécution.</span></li>
+      </ol>
+    </div>
+    <div class="flow-boundary">
+      <strong>Processus Paramètres et processus enfants</strong>
+      <p><code>gui.py</code> possède Qt. Les modules GUI spécialisés éditent la configuration et pilotent les commandes CLI / le JSON d'état.</p>
+      <p><code>gui_download.py</code> possède un enfant de téléchargement qui appelle <code>model_cache.py</code>. Les téléchargements explicites alimentent le cache de modèles local en dehors de la dictation.</p>
+    </div>
+  </div>
+  <p class="flow-note"><code>config.py</code> charge les préférences de chaque processus ; les fichiers de configuration, les verrous, le JSON d'état et le cache de modèles sont des contrats partagés, pas de la mémoire Python partagée. Le start/toggle de la CLI et l'applet Plasma peuvent piloter la dictation sans la fenêtre de paramètres.</p>
+</figure>

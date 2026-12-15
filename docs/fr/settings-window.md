@@ -1,0 +1,52 @@
+---
+lang: fr
+title: "Fenêtre de paramètres"
+nav_order: 3
+translated_from: settings-window.md
+---
+
+# Fenêtre de paramètres
+
+Les pages de paramètres vivent dans la fenêtre Monitor — une seule fenêtre, un seul niveau de navigation. Ouvrez-les avec l'une ou l'autre :
+
+```sh
+tays monitor    # la fenêtre, sur l'onglet Live
+tays gui        # alias : la même fenêtre, ouverte sur les pages de paramètres
+```
+
+Si une fenêtre est déjà ouverte, l'une ou l'autre commande la met au premier plan et bascule vers l'onglet demandé.
+
+Les paquets publiés et l'installateur de sources par défaut incluent l'interface de paramètres. Pour une installation pipx/pip, incluez l'extra GUI comme indiqué dans [Installer depuis les sources](install-source.md).
+
+{% include page-outline.md %}
+
+## Les onglets
+
+Au-dessus des paramètres se trouvent un panneau start/stop en direct et une barre d'état partagée. La barre nomme le modèle et l'appareil d'exécution exact — par ex. "● Listening - small.en on NVIDIA GeForce RTX 5090 (CUDA)" — et n'ajoute une queue que sur un véritable désaccord avec la configuration enregistrée : la queue de confidentialité quand la politique active diffère ("privacy setting changed; stop and restart to apply"), ou "(configured: … - applies to the next session)" quand l'appareil configuré n'est pas celui sur lequel la session tourne. "auto" se résout toujours à l'appareil en cours d'exécution, donc cela ne compte jamais comme une dérive.
+
+Toutes les options de configuration se trouvent dans une seule bande d'onglets plate — pas d'onglets dans les onglets :
+
+- **Model & device** — les boutons radio du moteur, la ligne Tools (installation en un clic de la chaîne torch partagée), la taille du modèle + le bouton **Download**, et les boutons radio de l'appareil.
+- **System** — l'atténuation de l'audio d'arrière-plan, et **Desktop** (l'icône de la barre système + la touche de dictée ; contrairement aux réglages du moteur, elle s'applique dès que vous cliquez sur **Save**).
+- **Corrections** — Hotwords et Hallucination tails. Chaque liste a **un éditeur** (les mots/phrases qui sont réellement en vigueur — entrées inline et du fichier combinées, une par ligne) et **une entrée de fichier** (où la liste est conservée ; elle est pré-remplie avec l'emplacement naturel à côté de vos paramètres, et enregistrer crée le fichier s'il n'existe pas encore). Save écrit la liste dans exactement un seul endroit — le fichier quand un chemin est défini (la copie inline est vidée pour que la liste ne soit pas en deux endroits), ou les paramètres quand aucun chemin n'est défini.
+- **Typing/Stability** — Typing & pacing, Decode stability.
+- **About** — le nom du produit, la version de l'application, un tableau de chaque commande `tays` et ce qu'elle fait — survolez ou sélectionnez une ligne pour lire la référence complète de la commande, paramètres compris — sa licence (AGPL-3.0-only), et des liens qui s'ouvrent dans votre navigateur : le dépôt, le suivi d'issues et la page des sponsors/dons. Pas de configuration, pas de réseau propre.
+
+## Ce que fait chaque réglage
+
+- **Engine** sélectionne Whisper (par défaut), [Granite Speech](configuration.md) ou [Parakeet](configuration.md). Les deux moteurs dédiés affichent leur taille supportée en texte et désactivent les contrôles réservés à Whisper. Utilisez **Install system tools** pour ajouter leurs dépendances optionnelles — une chaîne partagée sert les deux. La zone de progression affiche les noms de paquets reconnus et leur taille. Si l'installation échoue, vous pouvez copier la commande pour réessayer.
+- **Language** contrôle les choix de modèle de Whisper. English et Auto-detect utilisent les variantes anglaises uniquement quand elles existent. Les autres langues utilisent les variantes multilingues. Granite et Parakeet détectent la langue eux-mêmes.
+- **Model size** sélectionne un modèle Whisper de tiny à large-v3. Les paramètres affichent les noms personnalisés séparément. Utilisez `tays models --engine <name>` pour la liste dans le terminal.
+- **Download** utilise la sélection à l'écran, même avant d'enregistrer. La progression compte les fichiers, donc un gros fichier de poids peut prendre la plus grande partie du temps. Voir [les résultats de téléchargement du modèle](install-first-run.md) pour la vérification et la réparation.
+- **Device** est un choix de bouton radio (Auto / GPU-CUDA / GPU-ROCm(AMD) / CPU) — chaque option de fournisseur n'est activée que quand la _build de CTranslate2 installée_ peut réellement utiliser ce GPU (la présence du matériel ne suffit pas : une iGPU AMD avec la build CUDA reste grisée, avec la raison dans l'info-bulle). AMD ROCm nécessite la roue ROCm de CTranslate2 (l'installation pip standard est CUDA/CPU uniquement).
+- **Background audio** — "Reduce background volume to (% - 0 = mute)" (cette réduction est ce que l'on appelle le _ducking_) plus le temps de fondu.
+
+## Le panneau Help
+
+Survolez n'importe quel champ ou son étiquette (ou allez au champ avec **Tab**) et le panneau **Help** explique ce qu'il fait dans un anglais clair — le panneau est la surface d'aide, le survol n'affiche donc aucune info-bulle en double. Le bouton **Help** — sur la ligne d'état partagée, à droite de **Start** — ouvre et ferme le panneau : il apparaît à côté des onglets (sous la ligne d'état, au-dessus de la ligne d'actions), redimensionnable en faisant glisser son bord, avec retour à la ligne (les conseils longs ne sont jamais tronqués), et il continue de se mettre à jour quand il est fermé, donc l'ouvrir affiche toujours ce sur quoi se trouve le curseur. Un **✕** dans le coin du panneau la ferme aussi ; **F1** la bascule également depuis le clavier — F1 ne fait jamais partie du texte dicté, donc la dictation ne peut pas la redéclencher. Son état ouvert/fermé et sa largeur sont mémorisés.
+
+## Enregistrement
+
+**Save** écrit votre `config.toml` en préservant ses commentaires, et écrit les fichiers de hotwords / tails quand leur contenu a été modifié ; **Revert** recharge ; **Open config file** l'ouvre dans votre éditeur. Les modifications s'appliquent à la session suivante.
+
+Le fichier de configuration lui-même — chemins, moteurs et remplacements par exécution — est documenté dans [Configuration](configuration.md).

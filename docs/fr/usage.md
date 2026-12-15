@@ -7,7 +7,7 @@ translated_from: usage.md
 
 # Utilisation
 
-Téléchargez d'abord votre modèle choisi avec `tays download`, `tays setup --download-model` ou le bouton Download de l'interface graphique. La dictation strictement hors ligne est activée par défaut ; voir les [contrôles de confidentialité](../privacy.md).
+Téléchargez d'abord votre modèle choisi avec `tays download`, `tays setup --download-model` ou le bouton Download de l'interface graphique. La dictation strictement hors ligne est activée par défaut ; voir les [contrôles de confidentialité](privacy.md).
 
 {% include page-outline.md %}
 
@@ -44,4 +44,4 @@ Pas de fenêtre de paramètres sous la main ? `tays keybind` affiche les étapes
 
 ## Où vivent le reste
 
-Les pages de paramètres ont leur propre guide — en anglais pour l'instant : [Settings window (en anglais)](../settings-window.md) — les onglets, le panneau Help et ce que **Save** écrit. La fenêtre Monitor, l'applet de panneau KDE, l'icône de la barre système et le tableau de compatibilité par bureau vivent dans [Desktop integration (en anglais)](../desktop-integration.md).
+Les pages de paramètres ont leur propre guide : [Fenêtre de paramètres](settings-window.md) — les onglets, le panneau Help et ce que **Save** écrit. La fenêtre Monitor, l'applet de panneau KDE, l'icône de la barre système et le tableau de compatibilité par bureau vivent dans [Intégration bureau](desktop-integration.md).

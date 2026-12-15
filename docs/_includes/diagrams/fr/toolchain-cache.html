@@ -1,0 +1,9 @@
+<figure class="flow-diagram" aria-labelledby="toolchain-cache-caption">
+  <figcaption id="toolchain-cache-caption">Toolchains partagées : master de confiance écrit, les PR et les releases lisent</figcaption>
+  <ol class="flow-steps" role="list">
+    <li><strong>Rafraîchissement de master de confiance</strong><span>Les entrées de toolchain fusionnées pertinentes, la CI hebdomadaire ou un rafraîchissement manuel reconstruisent les six toolchains DEB/RPM.</span></li>
+    <li><strong>Cache partagé</strong><span>N'exporter que les couches système/outils de build avec mode=min ; les environnements applicatifs et les résultats de vérification restent hors du cache.</span></li>
+    <li><strong>Build de PR ou de release</strong><span>Restaurer les couches master correspondantes ; construire la source courante et exécuter des tests, audits et vérifications d'installation/mise à jour frais. Pas d'export de cache Docker.</span></li>
+  </ol>
+  <p class="flow-note">Un cache manquant reconstruit les outils requis. Un rafraîchissement limité aux toolchains ne qualifie pas l'application ; Arch reste hors de ce cache.</p>
+</figure>

@@ -1,0 +1,104 @@
+---
+lang: fr
+title: "Architecture"
+parent: Développement
+nav_order: 2
+translated_from: architecture.md
+---
+
+# Comment ça marche
+
+L'application Python utilise Silero VAD et PySide6. Whisper passe par faster-whisper et CTranslate2. Les adaptateurs optionnels Granite Speech et Parakeet chargent torch et transformers à la demande, en partageant un seul répertoire d'outils. Les installations natives gardent les [roues optionnelles](configuration.md) séparées par version de Python. Seuls les workers de moteur ajoutent ce répertoire à leur chemin d'import, devant les site packages ambiants. Les Paramètres vérifient les métadonnées des paquets sans importer torch.
+
+Les décisions des [#21](https://github.com/iller7/type-as-you-speak/issues/21) et [#22](https://github.com/iller7/type-as-you-speak/issues/22) conservent cette pile ; aucune réécriture en Rust, aucune coque Electron et aucun portage Tauri n'est actuellement prévu. L'intégration bureau est spécifique à Linux. Gardez la capture, la saisie, les permissions et les chemins de plateforme explicites quand vous implémentez les portages suivis dans [#106](https://github.com/iller7/type-as-you-speak/issues/106).
+
+{% include page-outline.md %}
+
+## Points d'entrée Python et processus
+
+Le paquet installable est `src/type_as_you_speak`, utilisant la disposition `src` déclarée dans `pyproject.toml`. La commande `tays` installée appelle `cli.main` ; `python -m type_as_you_speak` atteint le même analyseur via `__main__.py`. Exécutez via l'environnement éditable (`uv run tays …`) pour que les imports se résolvent vers ce checkout. Les fichiers dans `scripts/` soutiennent le développement, l'installation et les releases ; ils ne constituent pas un second paquet d'application.
+
+{% include diagrams/fr/source-boundaries.html %}
+
+`cli.py` analyse les commandes et les distribue aux modules propriétaires ci-dessous. `lifecycle.cmd_start` fixe la politique hors ligne, prépare l'environnement, acquiert le verrou de session et applique l'atténuation audio avant d'importer `engine`. `engine.main` installe la gestion des signaux et passe un lecteur audio à `session.run_session`. Les deux modes chargent le modèle sélectionné et le détecteur d'activité vocale avant d'ouvrir le lecteur. Un échec de préparation sort avec le code 2.
+
+Seuls les conseils de mise en place écrits par l'application et les types d'exception ont leur place dans les diagnostics de démarrage. La session coordonne la capture, la reconnaissance, les mots stables et la sortie ; elle ne possède pas la fenêtre de paramètres.
+
+`tays toggle` lance un processus détaché `python -m type_as_you_speak start` quand il est au repos, ou demande un arrêt quand une session existe déjà. `tays monitor` (`tays gui` est un alias qui l'ouvre sur l'onglet Settings) possède la boucle d'événements Qt dans un processus séparé de la dictation. Ses contrôles utilisent les commandes CLI et le JSON d'état, plutôt que d'appeler le moteur en direct à travers les threads. Les téléchargements de modèles utilisent un `QProcess` possédé par Qt avec des états d'annulation et d'achèvement explicites ; ils restent hors du processus de dictation restreint. L'applet Plasma utilise la même frontière commande/état.
+
+## Lire et modifier le code source
+
+Commencez par la commande dans `cli.build_parser`, suivez son handler, puis lisez le module ciblé et ses tests. `cli.py` et `engine.py` réexportent délibérément des noms anciens pour rester compatible avec les appelants et les tests existants ; trouver un nom là ne fait pas de la façade sa propriétaire d'implémentation.
+
+| Si le changement affecte… | Commencez par… | Vérifiez avec… |
+| --- | --- | --- |
+| Un réglage, une valeur par défaut ou un remplacement | `config.py`, `config/default.toml`, puis son consommateur | `tests/core/test_config.py` ; tests GUI de sauvegarde/données quand exposé dans les paramètres |
+| Le début de la parole, la latence ou le moment où les mots deviennent finaux | `audio.py`, `session.py`, `text.py` | Tests core audio/session/préparation, puis qualification de reconnaissance explicite |
+| La sélection d'appareil ou la disponibilité d'un modèle | `engines.py`, `models.py`, `granite_asr.py`, `parakeet_asr.py`, `model_cache.py`, `runtime.py` | Tests core modèle/cache ; matériel réel pour le comportement GPU |
+| Démarrage/arrêt, état ou nettoyage | `lifecycle.py`, `status.py`, `system.py` | Tests plateforme d'instance unique, de démon et de rétention des journaux |
+| Les interactions des Paramètres ou les téléchargements | `gui.py`, `gui_settings.py`, `gui_data.py`, `gui_system.py`, `gui_download.py` | `tests/gui/` ; QA bureau réel pour le focus et l'accessibilité |
+| Les helpers de saisie ou la confidentialité | `typing.py`, `system.py`, `privacy.py`, `offline.py` | Tests core de saisie et de confidentialité ; intégration Linux pour l'application des restrictions et la saisie |
+
+Gardez les transformations pures de configuration/texte indépendantes de Qt et de l'accès aux appareils. Placez le traitement des sous-processus bureau, des permissions et de l'environnement derrière les frontières system/input existantes. Les imports d'inférence et la capture micro doivent rester après l'application hors ligne ; déplacer des imports peut changer cette garantie même si la commande publique est inchangée. Voir [Tests et plateformes](testing.md) pour choisir les vérifications et consigner les limites matérielles.
+
+## Pipeline de dictation
+
+{% include diagrams/fr/architecture.html %}
+
+1. **Capture** — le micro est lu par blocs d'environ 0,3 s (16 kHz mono) tandis qu'un thread de vidange continue de remplir un tampon, afin de ne perdre aucun début de parole.
+2. **Écoute** — chaque bloc est noté par Silero VAD (parole contre silence).
+3. **Transcription** — le moteur sélectionné décode la parole en attente environ toutes les 0,9 secondes. Whisper utilise les mots validés pour le contexte. L'adaptateur de Parakeet renvoie des mots horodatés depuis son décodage TDT. Granite renvoie une lecture sans horodatages de mots.
+4. **Valider le texte stable** — Whisper utilise les horodatages de mots et `commit_lag_s` ; les mots de l'adaptateur Parakeet se valident par la même porte au niveau du mot. Granite (sans mots) attend que la lecture précédente persiste comme préfixe d'une nouvelle lecture. Une pause ou la limite d'audio en attente peut stabiliser la lecture courante. `commit_lag_s` est borné par un plancher par moteur (Whisper et Parakeet 2,5 s, Granite 0,5 s) afin qu'un retard configuré court ne puisse jamais valider des mots avant que les lectures se stabilisent ; le champ numérique des paramètres n'offre aucune valeur en dessous du plancher du moteur sélectionné.
+5. **Nettoyage** — les mots séparés par un trait d'union sont recollés, la majuscule initiale après une pause en milieu de phrase est mise en minuscule, et les hallucinations de fin de parole de Whisper sont retirées avant que quoi que ce soit ne soit tapé.
+6. **Saisie** — les frappes partent vers la fenêtre active via ydotool (repli presse-papiers si cela échoue). La sortie d'arrière-plan est atténuée pendant que la session est active ; mettre duck_volume_pct à zéro utilise la coupure du son.
+
+Avant le décodage, la session rejette le silence et vérifie la durée minimale de la région détectée, puis conserve jusqu'à 400 ms d'audio déjà capturé de chaque côté, suivant la [convention de padding VAD de faster-whisper](https://github.com/SYSTRAN/faster-whisper/blob/v1.2.1/faster_whisper/vad.py). Un contexte borné évite les changements de reconnaissance dus à des découpes serrées sans ajouter de délai de capture ni d'audio synthétique. L'éligibilité de durée est vérifiée avant le padding, et la recherche de début de parole et les gardes de silence restent actives.
+
+La reconnaissance utilise un GPU compatible quand il est disponible, sinon le CPU. Mesurez la latence et la contention sur le matériel cible ; les vérifications en conteneur n'établissent pas les performances temps réel.
+
+## Trouver le module responsable
+
+Le code de l'application vit sous [`src/type_as_you_speak/`](https://github.com/iller7/type-as-you-speak/tree/master/src/type_as_you_speak). `cli.py` et `engine.py` conservent des réexportations de compatibilité, mais leurs modules ciblés possèdent la plupart des comportements :
+
+| Frontière | Modules | Contrat important |
+| --- | --- | --- |
+| Commandes et cycle de vie du processus | `cli.py`, `lifecycle.py`, `system.py`, `status.py`, `keybind.py` | Une instance de session/paramètres, JSON d'état stable, environnement enfant sûr, journaux bornés et restauration audio |
+| Capture | `audio.py` | La vidange continue et le pré-roll borné préservent le début de parole ; l'EOF préserve le dernier bloc court |
+| Reconnaissance et décisions de validation | `session.py`, `models.py`, `text.py`, `runtime.py` | Chargement VAD/modèle, audio en attente, stabilité des mots et validations en append-only ; l'appareil et l'état réellement résolus sont observables |
+| Sortie bureau | `typing.py` et les helpers Linux dans `system.py` | Envoyer le texte dicté via stdin, conserver le repli presse-papiers et restaurer l'état audio précédent à la sortie/en cas d'échec |
+| Configuration | `config.py`, `config/default.toml` | L'environnement remplace le TOML utilisateur, puis les valeurs par défaut. Les paramètres d'exécution se chargent pour la session. |
+| Persistance des paramètres | `settings_store.py` | Save vérifie les destinations en double et fait des instantanés des originaux modifiés avant d'écrire les corrections, puis le TOML. Les écritures sur place conservent les permissions et les liens existants. Les nouveaux fichiers et les copies de récupération sont réservés au propriétaire. |
+| Installation/cache du modèle | `setup.py`, `model_cache.py`, `granite_asr.py`, `parakeet_asr.py`, `gui_download.py` | Erreurs de téléchargement partagées, vérifications de fichiers locaux et validation du chargement CPU. Les workers Qt rapportent séparément les échecs de préchargement et d'outils. La CLI les mappe vers les codes de sortie 0 et 4 respectivement. |
+| Interface des paramètres | `gui.py`, `gui_settings.py`, `gui_data.py`, `gui_system.py` | Garder le travail bloquant hors de la boucle d'événements Qt ; utiliser les contrats CLI/état et les helpers de paramètres purs testables |
+| Confidentialité | `privacy.py`, `offline.py`, `engine.py` | Désactivations de télémétrie avant les imports d'inférence ; garde réseau du processus Linux avant l'exécution du modèle/des helpers |
+
+Les Paramètres peuvent annuler les échecs d'écriture ordinaires entre répertoires. Des modifications concurrentes, un crash ou une coupure d'alimentation peuvent encore laisser des changements partiels. Au démarrage suivant après une interruption, cherchez les copies de récupération privées dans le [répertoire de configuration](configuration.md).
+
+Le chemin de validation normal du moteur exige qu'un mot survive au re-décodage ainsi que respecter le retard configuré. Les vidages forcés finaux/à la limite d'attente maximale ont des règles de progression séparées. Inspectez `session.py` et ses tests avant de modifier le timing du streaming ; le résumé du pipeline à lui seul ne décrit pas toutes les portes de validation. [#120](https://github.com/iller7/type-as-you-speak/issues/120) consigne la régression de churn et [#124](https://github.com/iller7/type-as-you-speak/issues/124) les correctifs de préservation du début de parole.
+
+## Frontières du cycle de vie et de la confidentialité
+
+`tays start` tient un verrou de session et exécute le moteur au premier plan. `toggle` démarre une session détachée ou arrête la session existante. Le JSON d'état permet à l'interface des paramètres et à l'applet Plasma de signaler la préparation, la disponibilité et l'appareil actif réel. Traitez le verrouillage et le nettoyage comme des contrats de cycle de vie : les tests couvrent l'état périmé, les démarrages répétés et la passation arrêt/démarrage ([#115](https://github.com/iller7/type-as-you-speak/issues/115), [#136](https://github.com/iller7/type-as-you-speak/issues/136)).
+
+La dictation strictement hors ligne applique une restriction réseau Linux irréversible et locale au processus avant l'inférence et les helpers. Les téléchargements de modèles s'exécutent séparément et restent explicites. La télémétrie reste désactivée même quand le mode strict est désactivé. Gardez la parole hors des arguments de commande et des diagnostics ; [#135](https://github.com/iller7/type-as-you-speak/issues/135) consigne le changement d'input-helper via stdin. Le [guide de confidentialité](privacy.md) possède le modèle de sécurité et ses limites.
+
+## Disposition du dépôt
+
+| Répertoire | Contenu |
+| --- | --- |
+| `src/` | Paquet Python et point d'entrée CLI `tays` |
+| `tests/` | Régressions core, GUI, plateforme, confidentialité, reconnaissance, installation, release, politique CI et site |
+| `config/` | Valeurs par défaut livrées et hotwords d'exemple ; pas la configuration privée de l'utilisateur |
+| `data/` | Icônes d'exécution, entrée bureau et identité AppStream partagées avec l'empaquetage |
+| `applet/` | Intégration QML KDE Plasma first-party installée séparément, utilisant le JSON d'état |
+| `packaging/` | Définitions DEB/RPM/Arch/Flatpak, qualification en conteneur et build privé de l'input-helper |
+| `packaging/third-party-notices/` | Textes de licence amont supplémentaires et manifeste (versions exactes, commits de release immuables, SHA256) préservés dans les paquets natifs |
+| `scripts/` | Outils d'installation, d'audit de dépendances, de reconnaissance, de vérification de release, de vérification hors ligne des notices tierces et de documentation |
+| `.github/` | Workflows CI/release/Pages, mises à jour de dépendances, libellés et modèles de contribution |
+| `docs/` | Sources du site utilisateur et développeur ; la sortie générée reste ignorée |
+
+[#20](https://github.com/iller7/type-as-you-speak/issues/20) maintient ces frontières de responsabilité. Déplacez ou divisez le code quand un problème de propriété concret l'exige ; aucun nouveau répertoire d'emballage ni framework n'est nécessaire pour naviguer dans l'application existante. Commencez par [Configuration des contributeurs](contributor-setup.md), puis choisissez les vérifications dans [Tests et plateformes](testing.md).
+
+Les entrées de connexion de la barre système sélectionnent le lanceur d'installation plutôt que de présumer que l'interpréteur peut importer des modules privés des paquets natifs.
+
+Monitor consomme la dernière transcription validée indépendamment des métadonnées du processus en direct : Stop retire l'état PID/niveau en direct, une nouvelle session efface l'état de capture précédent sous le verrou de session, et les lecteurs de transcription appliquent une durée d'affichage d'une heure avec suppression à l'accès. Voir [Confidentialité et sécurité](privacy.md) pour les limites de rétention sur disque.

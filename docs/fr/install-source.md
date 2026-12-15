@@ -1,0 +1,121 @@
+---
+lang: fr
+title: "Installer depuis les sources"
+parent: Installation
+nav_order: 4
+translated_from: install-source.md
+---
+
+# Installer depuis les sources
+
+Utilisez cette voie si vous voulez une installation depuis les sources et pouvez gérer ses prérequis système. Pour un paquet de distribution publié, revenez à [Installation](install.md). Ces instructions suivent le checkout courant ; le comportement de la release installée peut différer.
+
+{% include page-outline.md %}
+
+## Prérequis
+
+| Quoi                                                | Pourquoi                                           | Installer                                               |
+| --------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------- |
+| **Wayland ou X11** (KDE, GNOME, Niri, Hyprland, …)  | les frappes sont injectées dans la fenêtre au focus | votre compositeur / gestionnaire de fenêtres — les deux fonctionnent |
+| **GPU NVIDIA** _(optionnel, recommandé)_            | transcription rapide, faible empreinte CPU         | votre pilote — sinon elle tourne sur CPU (plus lent)    |
+| **Python**                                          | le moteur                                          | Un interprèteur Python 3.11–3.14 existant               |
+| **ffmpeg**                                          | capture du micro                                   | `apt install ffmpeg` / `dnf install ffmpeg-free`        |
+| **PulseAudio/PipeWire** (`pactl`)                   | mettre la sortie en muette pendant que le micro est actif | généralement présent avec tout environnement de bureau |
+| **ydotool compatible** + son démon                  | taper dans la fenêtre au focus                     | Voir la vérification de compatibilité ci-dessous        |
+| **Presse-papiers** (`wl-copy` sur Wayland, `xclip` sur X11) | repli presse-papiers si la frappe échoue   | `apt install wl-clipboard` / `apt install xclip`        |
+| **libnotify** (`notify-send`)                       | notifications bureau                               | généralement présent                                    |
+
+Exécutez `tays setup` pour vérifier le client de saisie et le démon séparément. Le client doit annoncer `--file`, `--escape`, `--key-delay` et `--key-hold`. La dictation fait passer la parole par stdin avec des barres obliques littérales.
+
+La vérification du démon se connecte à `YDOTOOL_SOCKET` ou au socket par défaut de la session sans envoyer de frappes. Un socket accessible ne prouve pas que la frappe fonctionne dans votre session bureau.
+
+[Le client de Debian 12](https://packages.debian.org/bookworm/ydotool) est trop ancien. Debian 13 propose [ydotool dans trixie-backports](https://packages.debian.org/trixie-backports/ydotool). [Les paquets Debian et Ubuntu](install-deb.md) incluent des outils de saisie privés. Sur les autres distributions, vérifiez le client et le démon disponibles avant d'activer un service utilisateur.
+
+## Installation en une étape
+
+```bash
+curl -fsSL https://github.com/iller7/type-as-you-speak/releases/latest/download/install.sh | bash
+```
+
+Aucun checkout nécessaire. Le script d'installation est attaché à chaque release — sommé dans `SHA256SUMS` et attesté comme les autres artefacts. Quand il s'exécute sans le dépôt à côté, il résout la dernière release via la redirection propre à GitHub, récupère l'archive source de cette release depuis github.com, et installe depuis là : le même environnement de sources verrouillé, les mêmes drapeaux (`--cpu`, `--cuda`, `--no-daemon`, `--applet`). La mise à jour consiste à relancer la même commande. La commande prend effet à partir de la première release portant l'artefact d'installeur ; les releases sont découpées par lots, donc jusque-là utilisez la voie du checkout ci-dessous.
+
+## Installer avec l'installeur source
+
+```bash
+git clone https://github.com/iller7/type-as-you-speak.git
+cd type-as-you-speak
+./install.sh
+```
+
+Installez d'abord uv 0.9 ou plus — par exemple `pipx install uv`, ou utilisez l'uv de votre distribution. L'installeur utilise votre Python 3.11–3.14 existant et ne remplace jamais le Python système ni ne télécharge un autre interprèteur. Il signale les prérequis système sans sudo. Arrêtez la dictation avant d'installer ou de mettre à jour.
+
+L'installation ordinaire utilise `uv.lock` et installe un instantané de l'application avec son GUI dans un nouvel environnement privé. La construction, la cohérence des dépendances et les vérifications CLI doivent réussir avant que l'environnement actif ne change. Éditer ou faire pull le checkout laisse alors l'instantané installé inchangé. Les contributeurs qui veulent du code éditable doivent utiliser `make setup` ; voir [CONTRIBUTING.md](https://github.com/iller7/type-as-you-speak/blob/master/CONTRIBUTING.md).
+
+Le profil par défaut détecte un pilote NVIDIA et sélectionne les bibliothèques d'exécution CUDA 12/cuDNN 9 verrouillées sur Linux x86-64 ; les autres machines utilisent les dépendances CPU. Choisissez `./install.sh --cpu` pour ignorer ces gros téléchargements ou `./install.sh --cuda` pour les demander explicitement.
+
+Le lanceur fournit leurs chemins de bibliothèques avant de démarrer Python, comme [faster-whisper l'exige](https://github.com/SYSTRAN/faster-whisper#gpu). Les pilotes compatibles et l'inférence GPU réelle nécessitent encore une vérification dans [#8](https://github.com/iller7/type-as-you-speak/issues/8) ; installer les roues d'exécution n'est pas une certification matérielle. Aucun modèle n'est téléchargé automatiquement.
+
+Utilisez `--no-daemon` pour laisser la configuration du démon à vos soins et `--applet` pour installer le widget KDE optionnel.
+
+L'entrée d'au démarrage de l'icône de la barre système (la surface toujours présente sur GNOME, XFCE et semblables) est installée par défaut, sauf si votre configuration définit déjà `tray_visible = false`. Aux côtés de celle-ci, une entrée de menu bureau qui ouvre la fenêtre Monitor est installée — démarrer la dictation reste le travail de l'icône de la barre système — ainsi l'application peut toujours être démarrée depuis le bureau, même avec l'icône de la barre système désactivée ; la voie pipx/pip fait de même via `tays setup`.
+
+La configuration déjà présente est préservée ; la nouvelle configuration d'exemple est privée. [Les voies de paquets publiés](install.md) ont leurs propres chemins de build vérifié et de cycle de vie. L'installation depuis les sources Fedora 45 avec Python 3.15 reste hors de ce profil ; utilisez son RPM natif.
+
+### Outils optionnels du moteur
+
+L'installeur source crée un environnement privé sans pip. **Install system tools** utilise `uv pip install` avec l'interprèteur et la version exacts de l'application. Si le bureau ne trouve pas `uv`, rendez-le disponible sur votre PATH et exécutez depuis un terminal la commande affichée dans les Paramètres. Évitez `sudo` et le Python système.
+
+Les outils optionnels (Granite et Parakeet partagent une même chaîne) sont installés à la demande, en dehors de la synchronisation verrouillée initiale. Une mise à niveau depuis les sources crée un environnement frais, vérifiez donc à nouveau **Install system tools** après la mise à niveau. Le [cache de modèles](install-first-run.md) est séparé.
+
+## Alternative : pipx ou pip
+
+```bash
+pipx install "type-as-you-speak[gui] @ git+https://github.com/iller7/type-as-you-speak.git"
+# ou, dans votre propre venv :
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install "type-as-you-speak[gui] @ git+https://github.com/iller7/type-as-you-speak.git"
+```
+
+Ces exemples incluent l'extra de l'interface de paramètres. La voie venv exige d'activer cet environnement dans chaque nouveau terminal pour utiliser `tays`. Vous avez encore besoin des prérequis système ci-dessus (surtout **ydotool + son démon**) — `pip` ne peut pas les mettre en place, et la vérification de l'installation/mise à jour depuis les sources reste dans [#18](https://github.com/iller7/type-as-you-speak/issues/18).
+
+## Premier lancement
+
+Poursuivez avec [Premier lancement et modèles](install-first-run.md) pour la configuration, les permissions de saisie et le téléchargement explicite du modèle.
+
+## Mise à jour et retour en arrière
+
+Pour une installation source ordinaire, arrêtez la dictation et mettez à jour le checkout et l'instantané installé ensemble :
+
+```bash
+cd type-as-you-speak
+git pull
+./install.sh --cpu  # ou conservez votre profil auto/CUDA d'origine
+```
+
+Un téléchargement de dépendance, une divergence de lock, une erreur de build ou de validation CLI laisse l'environnement actif en place. Dès qu'une mise à jour réussie a conservé un prédécesseur, `./install.sh --rollback` le restaure sans uv ni accès réseau. Arrêtez d'abord la dictation.
+
+Les configurations et les caches de modèles ne sont pas versionnés ni restaurés ; examinez les conseils de migration avant d'exécuter une application plus ancienne. Un environnement éditable hérité conservé dépend toujours de son checkout d'origine, il ne peut donc pas restaurer du code source historique.
+
+Si l'installeur s'arrête brutalement pendant l'activation, relancez la même commande depuis le checkout. L'installeur vérifie la bascule en attente sous son verrou d'installation avant de commencer une autre mise à jour ou un autre retour en arrière. Si vous faisiez un retour en arrière, relancez `./install.sh --rollback` pour terminer la bascule interrompue. Une fois le retour en arrière terminé, le relancer délibérément échange les deux versions. Une copie autonome de `install.sh` a besoin du réseau pour récupérer d'abord le checkout.
+
+Gardez `.previous-venv.pending` et les répertoires d'environnement intacts pendant la récupération. L'installeur accepte un `TAYS_HOME` symbolique mais attend le répertoire `environments` et ses cibles gérées à l'intérieur de cette racine. Si la récupération signale un état manquant ou ambigu, préservez le répertoire pour inspection. La récupération couvre l'interruption de processus. Elle ne peut pas garantir la récupération après une coupure d'alimentation ou des dégâts système de fichiers.
+
+Pour les contributeurs, `make setup` crée l'environnement de développement éditable. Après avoir pullé des changements, relancez-le pour synchroniser le lock.
+
+## Supprimer les anciens environnements source
+
+Les environnements source vivent sous `${TAYS_HOME:-~/.local/share/type-as-you-speak}/environments`. Arrêtez la dictation, fermez le monitor et quittez la barre système. Depuis le checkout, utilisez le même `TAYS_HOME` que l'installation d'origine. Le nettoyage fonctionne hors ligne sans uv.
+
+```bash
+./install.sh --prune          # prévisualisation seulement
+./install.sh --prune --apply  # revérifier et supprimer définitivement les environnements admissibles
+```
+
+L'installeur conserve les environnements actif et de retour en arrière et exige que les deux liens soient valides. Terminez d'abord toute mise à jour ou tout retour en arrière interrompu. Le nettoyage ignore les sessions d'application en cours, les répertoires montés, les installations héritées et les instantanés créés avant que l'installeur ne commence à les marquer. Il laisse la configuration et le cache de modèles standard intacts.
+
+Gardez vos fichiers personnels hors des répertoires d'environnement. Le nettoyage supprime le répertoire admissible entier, y compris les fichiers que vous avez ajoutés. Fermez d'abord tout shell ou autre outil utilisant ces environnements, car seules les commandes de l'application tiennent le verrou de nettoyage.
+
+## Construire des paquets de distribution
+
+Utilisez les cibles conteneur du [guide de paquetage](https://github.com/iller7/type-as-you-speak/blob/master/packaging/README.md) pour construire le checkout courant pour une distribution correspondante. Elles fournissent les outils de build et évitent de mélanger les ABI Python. Publier dans un canal de gestionnaire de paquets est séparé de la construction de sa recette.
