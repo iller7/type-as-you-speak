@@ -208,11 +208,29 @@ def _lang_code(text: str) -> str:
 # detail (if any) comes after the first sentence. Also shown in the window's
 # Help panel as you hover or Tab to the field (context-sensitive help).
 TIPS = {
-    "engine": ("Which speech-recognition engine does the listening. Whisper "
-               "is the default and needs nothing extra. Granite Speech is "
-               "more accurate on our fixtures and adds punctuation, but "
-               "needs the [granite] extra (a larger one-time download). "
-               "Both work offline once their model is downloaded."),
+    "engine": ("An engine is the speech-recognition component that listens "
+               "while you dictate: it turns microphone audio into text. The "
+               "picker chooses which engine listens for every session; the "
+               "rest of this tab configures it."),
+    "engine_whisper": ("Whisper - the default engine; needs nothing extra. "
+                       "Compact models from tiny to large-v3 that run "
+                       "efficiently on CPU (CTranslate2), a manual language "
+                       "choice, hotwords and decode-stability knobs. The "
+                       "trade-off for that compactness: on our measured "
+                       "fixtures it made roughly four times the word errors "
+                       "Granite Speech made."),
+    "engine_granite": ("Granite Speech - a speech-recognition-dedicated "
+                       "engine. Detects the language itself (the Language "
+                       "row is whisper-only), adds punctuation and "
+                       "capitalisation, and speaks seven languages "
+                       "(English, French, German, Spanish, Portuguese, "
+                       "Italian, Japanese). On our measured fixtures it "
+                       "made roughly a quarter of the word errors whisper "
+                       "small.en made - it is the larger, ASR-dedicated "
+                       "model (946 MB of weights) on the torch/transformers "
+                       "chain, so the accuracy costs a one-time larger "
+                       "install (the [granite] extra). Both engines work "
+                       "offline once their model is downloaded."),
     "granite_model": ("Which Granite Speech model to download and run. "
                       "470m is the only official size so far - the "
                       "smallest, fastest and most accurate release."),

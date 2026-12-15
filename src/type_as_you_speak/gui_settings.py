@@ -872,15 +872,25 @@ class SettingsWindow(QMainWindow):
         self._eng_btns: dict[str, QRadioButton] = {}
         self._eng_group = QButtonGroup(self)
         eng_row = QHBoxLayout()
-        for name, text in (("whisper", self.tr("Whisper")),
-                           ("granite", self.tr("Granite Speech"))):
+        # each radio explains its own engine and the trade-off from that
+        # side (issue #274 step 5); the row label carries the generic
+        # "what an engine is" instead - registered explicitly below, so
+        # the wire pass skips it rather than lending it the first radio's
+        # tip (labels already in _tips are left alone)
+        for name, text, tip_key in (("whisper", self.tr("Whisper"),
+                                     "engine_whisper"),
+                                    ("granite", self.tr("Granite Speech"),
+                                     "engine_granite")):
             rb = QRadioButton(text)
-            self._register(rb, gui_data.TIPS["engine"])
+            self._register(rb, gui_data.TIPS[tip_key])
             self._eng_group.addButton(rb)
             self._eng_btns[name] = rb
             eng_row.addWidget(rb)
         self._set_engine(str(load_config().get("engine", "whisper")))
-        f.addRow(self.tr("Engine:"), eng_row)
+        eng_label = QLabel(self.tr("Engine:"))
+        self._register(eng_label, gui_data.TIPS["engine"],
+                       title=self.tr("Engine"))
+        f.addRow(eng_label, eng_row)
         # The reason row (issue #274 step 5): shown while granite is
         # selected — what the engine handles itself, and the extra it needs.
         self.engine_note = QLabel(self.tr(

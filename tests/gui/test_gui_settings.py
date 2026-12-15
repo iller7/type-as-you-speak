@@ -504,6 +504,23 @@ def test_engine_defaults_to_whisper_and_shows_its_model_picker(standalone):
     assert standalone.lang_combo.isEnabled()
 
 
+def test_engine_surfaces_explain_their_own_words(standalone):
+    """Issue #274 step 5: three hover surfaces, three jobs — the row label
+    explains what an engine is, each radio explains its own engine and the
+    trade-off from that side. No surface may carry another's paragraph, and
+    the wire pass must not lend the row label the first radio's tip."""
+    from type_as_you_speak import gui_data
+
+    tips = (gui_data.TIPS["engine"], gui_data.TIPS["engine_whisper"],
+            gui_data.TIPS["engine_granite"])
+    assert len(set(tips)) == 3, "the three surfaces must differ"
+    generic = [w for w, t in standalone._tips.items() if t == tips[0]]
+    assert len(generic) == 1, "the generic engine tip belongs to one surface"
+    assert standalone._titles[generic[0]] == "Engine"
+    assert standalone._tips[standalone._eng_btns["whisper"]] == tips[1]
+    assert standalone._tips[standalone._eng_btns["granite"]] == tips[2]
+
+
 def test_engine_switch_swaps_the_picker_and_greys_whisper_knobs(standalone):
     standalone._eng_btns["granite"].setChecked(True)
     # the model row shows the granite picker, the reason row appears…
