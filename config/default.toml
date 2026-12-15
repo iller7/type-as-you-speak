@@ -13,10 +13,12 @@ strict_offline = true
 #     DICTATE_DEVICE=cpu  DICTATE_MODEL=small.en  tays start
 
 # ---- model & where it runs ----------------------------------------------------
-# Recognition engine: "whisper" (default) or "granite" (IBM Granite Speech —
-# needs the [granite] extra: pip install "type-as-you-speak[granite]"; without
-# it the session fails with an install hint, never a silent switch).
-# Unknown values fall back to whisper.
+# Recognition engine: "whisper" (default), "granite" (IBM Granite Speech —
+# needs the [granite] extra: pip install "type-as-you-speak[granite]") or
+# "parakeet" (NVIDIA Parakeet TDT — needs the [parakeet] extra: pip install
+# "type-as-you-speak[parakeet]"; the two extras share one torch chain).
+# Without the extra the session fails with an install hint, never a silent
+# switch. Unknown values fall back to whisper.
 engine = "whisper"
 
 # Any faster-whisper model (run `tays models` to see sizes):
@@ -28,6 +30,11 @@ model_name = "small.en"
 # Granite Speech model (engine = "granite" only): "470m" is the only release
 # (~946 MB); a full owner/repo Hub id also works for advanced use.
 granite_model = "470m"
+
+# Parakeet TDT model (engine = "parakeet" only): "0.6b-v3" is the only
+# release (~2.5 GB, 25 European languages, CC-BY-4.0 — attribution required);
+# a full owner/repo Hub id also works for advanced use.
+parakeet_model = "0.6b-v3"
 
 # Language code for Whisper.
 language = "en"

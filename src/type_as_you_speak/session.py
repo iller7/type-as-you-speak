@@ -84,6 +84,57 @@ def _log_onset_head(log, first, n, rms, floor, thr, j, start, capped, sr):
     log(f"head-trim: {pre_desc}; lead-in rms[{lo}..{hi - 1}]: {trace}")
 
 
+def _gated_words(all_words, limit, prev_reading_words, commit_lag, force_commit):
+    """The #120 commit gate, shared by the word rounds (the whisper path and
+    the adapter engines' word round, #288): a word may be COMMITTED (locked
+    in + its audio consumed) only once it has survived a re-decode — it
+    appears in the previous round's reading too — AND has crossed the commit
+    lag. A model's reading of the same audio can flip a boundary word between
+    rounds ("Newcastle match" -> "Newcastle mesh"), so a word seen in only
+    one round simply waits one round — a word and its contradictory revision
+    can never both be committed. The survival check is case-insensitive: a
+    word that differs only in case is the same word. After a commit drops
+    its audio, the next segment starts mid-sentence and engines capitalise
+    their first word — a case-only flip would otherwise stall the prefix
+    scan for a round at every boundary (#288 walk, live-verified
+    2026-12-15). The committed text keeps the current reading's casing; the
+    continuation fixes re-case mid-sentence heads. commit_lag==0
+    (pause/final) or force_commit (max-pending guard / final round) bypasses
+    the gate and takes the current best reading whole. Returns the stable
+    prefix; the caller keeps the new baseline (`[w.word for w in all_words]`)."""
+    if commit_lag == 0.0 or force_commit:
+        return all_words                # settle on the current best reading
+    if prev_reading_words is None:
+        return []                       # first reading: display/hold, confirm next round
+    # Contiguous confirmed prefix: scan from the first word while each word
+    # survived the re-decode (it was in the previous reading too,
+    # case-insensitively). A single revised word in the middle stops the
+    # scan — commits are always a prefix, because the audio is consumed up
+    # to the last committed word.
+    past_lag = [w for w in all_words if w.end <= limit]
+    prev = {p.strip().casefold() for p in prev_reading_words}
+    i = 0
+    while i < len(past_lag) and past_lag[i].word.strip().casefold() in prev:
+        i += 1
+    return past_lag[:i]
+
+
+def _word_parts(stable_words):
+    """Join committed words into a list of text parts, shared by the word
+    rounds: a word starting with "-" attaches to the previous one ("open" +
+    "-source" -> "open-source"). The caller joins and normalises."""
+    parts = []
+    for w in stable_words:
+        p = w.word.strip()
+        if not p:
+            continue
+        if p.startswith("-") and parts:
+            parts[-1] += p          # "open" + "-source" -> "open-source"
+        else:
+            parts.append(p)
+    return parts
+
+
 def run_session(reader, t0, prepared=None):
     runtime.RUNTIME["state"] = "preparing"
     runtime.RUNTIME["engine"] = runtime.ENGINE   # status/GUI/applet report which engine this session runs
@@ -327,44 +378,15 @@ def run_session(reader, t0, prepared=None):
         # with more context). This also works for one long unbroken phrase,
         # where segment-end filtering could never finalise anything.
         limit = dur - commit_lag
-        # Commit gate (#120): a word may be COMMITTED (locked in + its audio
-        # consumed) only once it has survived a re-decode — it appears in the
-        # previous round's reading too — AND has crossed the commit lag.
-        # Whisper's reading of the same audio can flip a boundary word between
-        # rounds ("Newcastle match" -> "Newcastle mesh"), so a word seen in
-        # only one round simply waits one round — a word and its
-        # contradictory revision can never both be committed.
-        # force_commit (max-pending guard / final round) bypasses the gate
-        # and takes the current best reading whole.
+        # Commit gate (#120) + word join: shared with the adapter engines'
+        # word round (see _gated_words/_word_parts).
         all_words = text.guard_trailing(words, segment, vad)
         if not all_words:
             return                    # hallucination-only round — re-try next
-        if commit_lag == 0.0 or force_commit:
-            stable_words = all_words  # settle on the current best reading
-        elif prev_reading[0] is None:
-            stable_words = []         # first reading: display/hold, confirm next round
-        else:
-            # Contiguous confirmed prefix: scan from the first word while
-            # each word survived the re-decode (it was in the previous
-            # reading too). A single revised word in the middle stops the
-            # scan — commits are always a prefix, because the audio is
-            # consumed up to the last committed word.
-            past_lag = [w for w in all_words if w.end <= limit]
-            prev = {p.strip() for p in prev_reading[0]}
-            i = 0
-            while i < len(past_lag) and past_lag[i].word.strip() in prev:
-                i += 1
-            stable_words = past_lag[:i]
+        stable_words = _gated_words(all_words, limit, prev_reading[0],
+                                    commit_lag, force_commit)
         prev_reading[0] = [w.word for w in all_words]
-        parts = []
-        for w in stable_words:
-            p = w.word.strip()
-            if not p:
-                continue
-            if p.startswith("-") and parts:
-                parts[-1] += p          # "open" + "-source" -> "open-source"
-            else:
-                parts.append(p)
+        parts = _word_parts(stable_words)
         # Degenerate-decode tripwire: the GPU is looping the same word (this
         # happens under VRAM/compute contention). The loop itself is stripped
         # by clean_hallucinations below; this switches the *session* to the CPU
@@ -448,6 +470,95 @@ def run_session(reader, t0, prepared=None):
             # Continuation fixes: whisper treats every transcription as the
             # start of a new sentence, so it capitalises the first word and
             # sometimes prepends a stray period. Both are wrong mid-sentence.
+            head = stable_text[:1]
+            if head in ".!?":
+                stable_text = text.norm(stable_text.lstrip(".!?"))
+                if not stable_text:
+                    return
+            last_char = committed.rstrip()[-1]
+            if last_char not in ".!?'\"" and head.isupper():
+                stable_text = stable_text[0].lower() + stable_text[1:]
+        if not commit(stable_text):
+            return
+        # Drop the covered audio; keep the rest (a little overlap so the
+        # boundary word can't be lost) for the next round.
+        drop = start + int(min(dur, covered) * runtime.SR) + 80
+        keep = audio[drop:] if drop < len(audio) else np.zeros(0, dtype=np.float32)
+        if keep.size >= 1600:
+            pending, pending_dur = [keep], keep.size / runtime.SR
+        else:
+            pending, pending_dur = [], 0.0
+
+    def do_round_words(commit_lag, now, force_commit=False):
+        """Word-timestamp round for adapter engines (#288): the provider's
+        adapter yields word-timestamped words; the #120 gate, word timing,
+        continuation fixes and retention are the whisper path's, shared
+        through _gated_words/_word_parts. The differences are each engine's
+        capability: no decode priming (the engines with adapters document no
+        prompt API — the committed tail is not sent), no hotword-leak guard
+        (only engines that inject hotwords can re-emit them), and no whisper
+        CPU-fallback ladder (a mid-session failure logs and retries next
+        round, as in the blob path)."""
+        nonlocal pending, pending_dur, last_round_at, committed, typed_any, prev_reading
+        if not pending:
+            return
+        audio = np.concatenate(pending)
+        b = silence_bounds(audio)
+        if b is None:
+            # Same first-round hold as the whisper path: the buffer may be a
+            # word in progress under the 0.5s guard (#124).
+            if last_speech is not None and now - last_speech < 1.0:
+                return
+            pending, pending_dur = [], 0.0
+            return
+        start, end = b
+        if (end - start) / runtime.SR < runtime.MIN_PENDING_S:
+            return
+        # Decoder context padding, same as the other rounds.
+        pad = int(0.4 * runtime.SR)
+        start, end = max(0, start - pad), min(len(audio), end + pad)
+        segment = audio[start:end]
+        dur = (end - start) / runtime.SR
+        runtime._log(f"round[{runtime.ENGINE}]: lag={commit_lag:.1f}s region={start/runtime.SR:.2f}-{end/runtime.SR:.2f}s "
+              f"dur={dur:.2f}s")
+        try:
+            words = provider.transcribe_words(model, segment, None)
+        except Exception as e:
+            runtime._log(f"transcribe error: {type(e).__name__}")
+            last_round_at = now
+            return
+        last_round_at = now
+        if not words:
+            runtime._log("no word timestamps — skipping round")
+            return
+        runtime._log(f"reading: {len(words)} words")
+        # The #120 gate, shared with the whisper path.
+        limit = dur - commit_lag
+        all_words = text.guard_trailing(words, segment, vad)
+        if not all_words:
+            return                    # hallucination-only round — re-try next
+        stable_words = _gated_words(all_words, limit, prev_reading[0],
+                                    commit_lag, force_commit)
+        prev_reading[0] = [w.word for w in all_words]
+        stable_text = text.norm(" ".join(_word_parts(stable_words)))
+        covered = stable_words[-1].end if stable_words else 0.0
+        # Strip end-of-speech hallucinations before typing (the same stock
+        # closing-line cleaner the whisper path uses).
+        stable_text = text.clean_hallucinations(stable_text)
+        if not stable_text and stable_words:
+            # The "finalised" words stripped away. With no priming there is
+            # no re-echo case: a hallucination over the region — drop the
+            # covered audio so it is not re-transcribed every round.
+            drop = start + int(min(dur, covered) * runtime.SR) + 80
+            keep = audio[drop:] if drop < len(audio) else np.zeros(0, dtype=np.float32)
+            pending, pending_dur = ([keep], keep.size / runtime.SR) if keep.size >= 1600 \
+                else ([], 0.0)
+            runtime._log("hallucination-only region dropped (nothing typed)")
+            return
+        if committed and stable_text:
+            # Continuation fixes, the whisper path's stance: the model
+            # capitalises the first word and may prepend a stray period —
+            # both are wrong mid-sentence.
             head = stable_text[:1]
             if head in ".!?":
                 stable_text = text.norm(stable_text.lstrip(".!?"))
@@ -600,7 +711,12 @@ def run_session(reader, t0, prepared=None):
         blob_advance_at[0] = now
 
     # The loop below calls do_round(...) either way; only the engine differs.
-    do_round = do_round_whisper if provider.has_word_timestamps else do_round_blob
+    if provider.transcribe_words is not None:
+        do_round = do_round_words        # adapter engines with word timestamps (#288)
+    elif provider.has_word_timestamps:
+        do_round = do_round_whisper      # whisper's faster-whisper path
+    else:
+        do_round = do_round_blob         # wordless engines
 
     while not runtime._stop["flag"]:
         elapsed = time.time() - session_start

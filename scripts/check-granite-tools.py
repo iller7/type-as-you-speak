@@ -14,7 +14,7 @@ def check(root: Path, constraints: Path | None) -> None:
     os.environ["XDG_DATA_HOME"] = str(root)
     from type_as_you_speak import granite_asr, gui_download
 
-    target = root / "type-as-you-speak" / "granite" / sys.implementation.cache_tag
+    target = root / "type-as-you-speak" / "tools" / sys.implementation.cache_tag
     command, env = gui_download.install_tools_command("cpu")
     if (
         sys.prefix != sys.base_prefix

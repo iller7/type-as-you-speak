@@ -6,7 +6,7 @@ nav_order: 2
 
 # How it works
 
-The Python app uses Silero VAD and PySide6. Whisper runs through faster-whisper and CTranslate2. The optional Granite Speech adapter loads torch and transformers on demand. Native installations keep [optional wheels](configuration.md#granite-speech) separate by Python version. Only the Granite worker adds that directory to its import path, ahead of ambient site packages. Settings checks package metadata without importing torch. The decisions in [#21](https://github.com/iller7/type-as-you-speak/issues/21) and [#22](https://github.com/iller7/type-as-you-speak/issues/22) retain that stack; no Rust rewrite, Electron shell or Tauri port is currently planned. Desktop integration is Linux-specific. Keep capture, input, permissions and platform paths explicit when implementing the ports tracked in [#106](https://github.com/iller7/type-as-you-speak/issues/106).
+The Python app uses Silero VAD and PySide6. Whisper runs through faster-whisper and CTranslate2. The optional Granite Speech and Parakeet adapters load torch and transformers on demand, sharing one tools directory. Native installations keep [optional wheels](configuration.md#granite-speech) separate by Python version. Only the engine workers add that directory to their import path, ahead of ambient site packages. Settings checks package metadata without importing torch. The decisions in [#21](https://github.com/iller7/type-as-you-speak/issues/21) and [#22](https://github.com/iller7/type-as-you-speak/issues/22) retain that stack; no Rust rewrite, Electron shell or Tauri port is currently planned. Desktop integration is Linux-specific. Keep capture, input, permissions and platform paths explicit when implementing the ports tracked in [#106](https://github.com/iller7/type-as-you-speak/issues/106).
 
 {% include page-outline.md %}
 
@@ -28,7 +28,7 @@ Start at the command in `cli.build_parser`, follow its handler, then read the fo
 | --- | --- | --- |
 | A setting, default or override | `config.py`, `config/default.toml`, then its consumer | `tests/core/test_config.py`; GUI save/data tests when exposed in settings |
 | Speech onset, latency or when words become final | `audio.py`, `session.py`, `text.py` | Core audio/session/readiness tests, then explicit recognition qualification |
-| Device selection or model availability | `engines.py`, `models.py`, `granite_asr.py`, `model_cache.py`, `runtime.py` | Core model/cache tests; real hardware for GPU behaviour |
+| Device selection or model availability | `engines.py`, `models.py`, `granite_asr.py`, `parakeet_asr.py`, `model_cache.py`, `runtime.py` | Core model/cache tests; real hardware for GPU behaviour |
 | Start/stop, status or cleanup | `lifecycle.py`, `status.py`, `system.py` | Platform single-instance, daemon and log-retention tests |
 | Settings interactions or downloads | `gui.py`, `gui_settings.py`, `gui_data.py`, `gui_system.py`, `gui_download.py` | `tests/gui/`; real desktop QA for focus and accessibility |
 | Input helpers or privacy | `typing.py`, `system.py`, `privacy.py`, `offline.py` | Core input and privacy tests; Linux integration for enforcement/input |
@@ -41,8 +41,8 @@ Keep pure configuration/text transformations independent of Qt and device access
 
 1. **Capture** — the mic is read as ~0.3 s chunks (16 kHz mono) while a drainer thread keeps filling a buffer, so no early speech is lost.
 2. **Listen** — each chunk is scored by Silero VAD (speech vs silence).
-3. **Transcribe** — the selected engine decodes pending speech about every 0.9 seconds. Whisper uses committed words for context. Granite returns one reading without word timestamps.
-4. **Commit stable text** — Whisper uses word timestamps and `commit_lag_s`. Granite waits for the previous reading to persist as a prefix of a new reading. A pause or the pending-audio limit can settle the current reading.
+3. **Transcribe** — the selected engine decodes pending speech about every 0.9 seconds. Whisper uses committed words for context. Parakeet's adapter returns word-timestamped words from its TDT decode. Granite returns one reading without word timestamps.
+4. **Commit stable text** — Whisper uses word timestamps and `commit_lag_s`; Parakeet's adapter words commit through the same word-level gate. Granite (wordless) waits for the previous reading to persist as a prefix of a new reading. A pause or the pending-audio limit can settle the current reading.
 5. **Polish** — hyphenated words are re-joined, the leading capital after a mid-sentence pause is lower-cased, and Whisper's end-of-speech hallucinations are stripped before anything is typed.
 6. **Type** — keystrokes go to the focused window via ydotool (clipboard fallback if that fails). Background output is ducked while the session is active; setting duck_volume_pct to zero uses muting.
 
@@ -62,7 +62,7 @@ Application code lives under [`src/type_as_you_speak/`](https://github.com/iller
 | Desktop output | `typing.py` and Linux helpers in `system.py` | Send dictated text over stdin, retain clipboard fallback and restore the previous audio state on exit/failure |
 | Configuration | `config.py`, `config/default.toml` | Environment overrides user TOML, then defaults. Runtime settings load for the session. |
 | Settings persistence | `settings_store.py` | Save checks for duplicate destinations and snapshots changed originals before writing corrections, then TOML. In-place writes preserve existing permissions and links. New files and recovery copies are owner-only. |
-| Model setup/cache | `setup.py`, `model_cache.py`, `granite_asr.py`, `gui_download.py` | Shared download errors, local file checks and CPU load validation. Qt workers report prefetch and tool failures separately. The CLI maps these to exit codes 0 and 4 respectively. |
+| Model setup/cache | `setup.py`, `model_cache.py`, `granite_asr.py`, `parakeet_asr.py`, `gui_download.py` | Shared download errors, local file checks and CPU load validation. Qt workers report prefetch and tool failures separately. The CLI maps these to exit codes 0 and 4 respectively. |
 | Settings UI | `gui.py`, `gui_settings.py`, `gui_data.py`, `gui_system.py` | Keep blocking work off the Qt event loop; use the CLI/state contracts and testable pure settings helpers |
 | Privacy | `privacy.py`, `offline.py`, `engine.py` | Telemetry opt-outs before inference imports; Linux process network guard before model/helper execution |
 

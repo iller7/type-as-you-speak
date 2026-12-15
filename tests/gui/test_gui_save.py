@@ -18,6 +18,7 @@ def settings(monkeypatch, tmp_path, destroy_window):
     monkeypatch.setattr(gui.gui_system, "_gpu_count", lambda: 0)
     monkeypatch.setattr(gui.gui_system, "_model_available", lambda name: False)
     monkeypatch.setattr(gui.gui_system, "_granite_available", lambda name: False)
+    monkeypatch.setattr(gui.gui_system, "_parakeet_available", lambda name: False)
     monkeypatch.setattr(
         gui.SettingsWindow,
         "_tays",
@@ -236,6 +237,21 @@ def test_save_writes_the_selected_engine(settings):
     assert not settings.lang_combo.isEnabled()
 
 
+def test_save_writes_the_parakeet_engine(settings):
+    """The #288 twin: picking parakeet and saving writes engine +
+    parakeet_model, and a reload brings the whole parakeet state back."""
+    settings._eng_btns["parakeet"].setChecked(True)
+    settings.save()
+    cfg = _cfg()
+    assert cfg["engine"] == "parakeet"
+    assert cfg["parakeet_model"] == "0.6b-v3"
+
+    settings._eng_btns["whisper"].setChecked(True)
+    settings.reload()
+    assert settings._engine_value() == "parakeet"  # the file wins over the widget
+    assert not settings.lang_combo.isEnabled()
+
+
 def test_granite_repository_survives_unrelated_save(settings):
     from type_as_you_speak import config
 
@@ -249,6 +265,23 @@ def test_granite_repository_survives_unrelated_save(settings):
     settings.save()
     assert _cfg()["engine"] == "whisper"
     assert _cfg()["granite_model"] == "example/ctc"
+
+
+def test_parakeet_repository_survives_unrelated_save(settings):
+    """The granite repository twin (#288): a full owner/repo id in the
+    config shows on the size row and survives an unrelated save."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('engine = "parakeet"\nparakeet_model = "example/tdt"\n')
+    settings.reload()
+    assert settings.parakeet_size_label.text() == "example/tdt"
+    assert settings._selected_download() == ("parakeet", "example/tdt")
+    settings._eng_btns["whisper"].setChecked(True)
+    settings.save()
+    assert _cfg()["engine"] == "whisper"
+    assert _cfg()["parakeet_model"] == "example/tdt"
 
 
 def test_browse_cancel_preserves_the_corrections_target(

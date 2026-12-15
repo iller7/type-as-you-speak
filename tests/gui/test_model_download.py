@@ -553,9 +553,7 @@ def test_native_granite_install_is_private_and_matches_the_extra(
     assert command[:3] == ["uv", "pip", "install"]
     assert command[command.index("--python") + 1] == sys.executable
     target = Path(command[command.index("--target") + 1])
-    assert (
-        target == root / "type-as-you-speak" / "granite" / sys.implementation.cache_tag
-    )
+    assert target == root / "type-as-you-speak" / "tools" / sys.implementation.cache_tag
     assert not root.exists()
     assert "--system" not in command and "--break-system-packages" not in command
     assert "--only-binary" in command

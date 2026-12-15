@@ -3,9 +3,9 @@
 """The engine registry — the seam between config and the recognition engines.
 
 Whisper registers here first; Granite Speech registered with its engine
-PR (#279); Parakeet's engine PR is paused (#274 decision 4 — room is left
-here for it), and Qwen3-ASR has room when it is re-verified (#205 stays
-parked). A provider declares:
+PR (#279); Parakeet registered with its engine PR (#288, the #274
+three-engine plan's step 4 resumed), and Qwen3-ASR has room when it is
+re-verified (#205 stays parked). A provider declares:
 
   name                 the config value that selects it (`engine = "…"`)
   has_word_timestamps  True  → the word-level commit gate (#120)
@@ -16,6 +16,12 @@ parked). A provider declares:
   warmup(model)        one throwaway decode before capture opens
   transcribe(model, audio, prompt)
                        blob engines only: one text reading per call
+  transcribe_words(model, audio, prompt)
+                       adapter engines with word timestamps (#288): one
+                       word-timestamped list per call (.word/.start/.end —
+                       the shape the word gate consumes). Whisper has no
+                       such field: it decodes through faster-whisper's own
+                       segment API inside do_round_whisper.
   label()              user-facing engine name
   download(model, force)
                        fetch weights so strict-offline dictation works
@@ -49,6 +55,11 @@ class EngineProvider:
     # transcribes hotwords faithfully: naming them is genuine dictation, so
     # the guard must not fire there.
     injects_hotwords: bool = False
+    # Adapter engines with word timestamps (#288): the session's word round
+    # commits from the list this returns. Whisper leaves it None (it decodes
+    # through faster-whisper's own segment API); blob engines leave it None
+    # (no timestamps to adapt).
+    transcribe_words: Optional[Callable[[object, object, Optional[str]], list]] = None
 
 
 _PROVIDERS: dict = {}
@@ -57,7 +68,7 @@ _PROVIDERS: dict = {}
 # `engine = "granite"` never silently falls back to whisper), but the engine
 # module — and its heavy optional dependencies — load only when the engine is
 # actually requested. A missing extra degrades at build() to an install hint.
-_LAZY_MODULES = {"granite": "granite_asr"}
+_LAZY_MODULES = {"granite": "granite_asr", "parakeet": "parakeet_asr"}
 
 
 def register(provider: EngineProvider) -> None:

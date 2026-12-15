@@ -414,6 +414,91 @@ def test_setup_reports_a_missing_granite_cache(monkeypatch, tmp_path, capsys):
     assert "`tays download`" in out
 
 
+# ---- the parakeet twin of the engine-aware surface (#288) ---------------------
+
+
+def _parakeet_config(extra=None):
+    cfg = {
+        "model_name": "small.en",
+        "parakeet_model": "0.6b-v3",
+        "engine": "parakeet",
+    }
+    cfg.update(extra or {})
+    return SimpleNamespace(load_config=lambda: cfg)
+
+
+def test_cmd_download_dispatches_to_the_configured_parakeet_engine(monkeypatch):
+    """engine = parakeet routes to the parakeet twin, never the whisper path."""
+    from type_as_you_speak import parakeet_asr
+
+    calls = []
+    monkeypatch.setattr(
+        parakeet_asr,
+        "download_parakeet",
+        lambda name, force=False: calls.append((name, force)) or 0,
+    )
+    monkeypatch.setattr(setup.system, "_config", _parakeet_config())
+    rc = setup.cmd_download(SimpleNamespace(model=None, engine=None, force=False))
+    assert rc == 0
+    assert calls == [("0.6b-v3", False)]  # the configured parakeet_model
+
+
+def test_models_lists_the_parakeet_sizes(monkeypatch, capsys):
+    monkeypatch.setattr(setup.system, "_config", _parakeet_config())
+    rc = setup.cmd_models(SimpleNamespace(engine=None))
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "0.6b-v3" in out
+    assert "nvidia/parakeet-tdt-0.6b-v3" in out
+    assert "(current)" in out
+    assert "[parakeet] extra" in out
+    # CC-BY-4.0 attribution travels with the model wherever it is named.
+    assert "CC-BY-4.0" in out
+    # The other-engine pointer keeps the switch discoverable.
+    assert "whisper" in out
+
+
+def test_setup_reports_the_parakeet_cache_status(monkeypatch, tmp_path, capsys):
+    """The setup check reports the CONFIGURED engine's cache, not whisper's."""
+    from type_as_you_speak import parakeet_asr
+
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    monkeypatch.setattr(
+        setup.system,
+        "_config",
+        SimpleNamespace(
+            load_config=_parakeet_config().load_config,
+            user_config_path=lambda: tmp_path / "config.toml",
+            DEFAULTS={"model_name": "small.en"},
+        ),
+    )
+    monkeypatch.setattr(parakeet_asr, "cached_parakeet", lambda name: tmp_path / "snap")
+    setup.cmd_setup(SimpleNamespace(download_model=False))
+    out = capsys.readouterr().out
+    assert "Parakeet model 'parakeet-tdt-0.6b-v3' is cached" in out
+    assert "Whisper model" not in out
+
+
+def test_setup_reports_a_missing_parakeet_cache(monkeypatch, tmp_path, capsys):
+    from type_as_you_speak import parakeet_asr
+
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    monkeypatch.setattr(
+        setup.system,
+        "_config",
+        SimpleNamespace(
+            load_config=_parakeet_config().load_config,
+            user_config_path=lambda: tmp_path / "config.toml",
+            DEFAULTS={"model_name": "small.en"},
+        ),
+    )
+    monkeypatch.setattr(parakeet_asr, "cached_parakeet", lambda name: None)
+    setup.cmd_setup(SimpleNamespace(download_model=False))
+    out = capsys.readouterr().out
+    assert "Parakeet model 'parakeet-tdt-0.6b-v3' not cached yet" in out
+    assert "`tays download`" in out
+
+
 def test_sample_config_text_serializes_the_defaults(monkeypatch):
     monkeypatch.setattr(
         setup.system,
