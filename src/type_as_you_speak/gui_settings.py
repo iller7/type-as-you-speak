@@ -42,7 +42,7 @@ import tomlkit
 
 from . import __version__
 from . import cli
-from . import privacy
+from . import privacy, settings_store
 from .config import correction_entries, load_config, read_corrections, user_config_path
 from . import gui_data, gui_system
 from .gui_download import ModelDownload, ToolInstall, OUTCOMES
@@ -1519,31 +1519,18 @@ class SettingsWindow(QMainWindow):
             return
 
         try:
-            lists = []
-            for file_key, area in (("hotwords_file", self.hw_area),
-                                   ("hallucination_tails_file", self.tails_area)):
-                p = self._fields[file_key].text().strip()
+            files = []
+            inline = {}
+            for name, key, area in (("hotwords", "hotwords_file", self.hw_area),
+                                    ("tails", "hallucination_tails_file", self.tails_area)):
+                p = self._fields[key].text().strip()
                 lines = [e.strip() for line in area.toPlainText().splitlines()
                          for e in re.split(r"[,;]", line) if e.strip()]
-                lists.append((Path(p).expanduser() if p else None, lines))
-            (hw_target, hw_lines), (tl_target, tl_lines) = lists
+                if p:
+                    target = Path(p).expanduser()
+                    files.append((name, target, self._corrections_body(target, lines)))
+                inline[name] = [] if p else lines
 
-            # Read both headers before writing either file.
-            files = [(target, self._corrections_body(target, lines))
-                     for target, lines in lists if target is not None]
-            for target, body in files:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(body, encoding="utf-8")
-        except Exception as e:
-            # self.window(): the top-level window (this one standalone; the
-            # monitor when embedded — an embedded window is never visible,
-            # so it must not parent a dialog).
-            QMessageBox.critical(self.window(), self.tr("Save failed"),
-                                 self.tr("Could not write the corrections file: "
-                                         "{e}").format(e=e))
-            return
-
-        try:
             if path.is_file():
                 doc = tomlkit.parse(path.read_text(encoding="utf-8"))
             else:
@@ -1556,14 +1543,25 @@ class SettingsWindow(QMainWindow):
                 doc[key] = self._value_for(key, widget)
             doc["device"] = self._device_value()
             doc["engine"] = self._engine_value()
-            doc["hotwords"] = "" if hw_target else ",".join(hw_lines)
-            doc["hallucination_tails"] = [] if tl_target else list(tl_lines)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(tomlkit.dumps(doc), encoding="utf-8")
-        except Exception as e:
+            doc["hotwords"] = ",".join(inline["hotwords"])
+            doc["hallucination_tails"] = inline["tails"]
+            files.append(("config", path, tomlkit.dumps(doc)))
+            warnings = settings_store.save_settings(files, path.parent)
+        except settings_store.SaveError as exc:
+            if exc.recovery:
+                message = self.tr("Could not restore all files. Check these before retrying:")
+                message += "\n" + "\n".join(exc.recovery)
+            else:
+                message = self.tr("No changes saved.")
             QMessageBox.critical(self.window(), self.tr("Save failed"),
-                                 self.tr("Could not write {p}:").format(p=path) + f"\n{e}")
+                                 "\n".join([message, str(exc), *exc.warnings]))
             return
+        except Exception as exc:
+            QMessageBox.critical(self.window(), self.tr("Save failed"),
+                                 self.tr("Could not prepare settings.") + f"\n{exc}")
+            return
+        if warnings:
+            QMessageBox.warning(self.window(), self.tr("Settings saved"), "\n".join(warnings))
         self._say(
             self.tr("Saved to {p} - applies to the next session.").format(p=str(path)))
         self._apply_tray_visible()

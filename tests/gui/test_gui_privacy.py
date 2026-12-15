@@ -147,25 +147,15 @@ def test_environment_override_is_visible_and_does_not_overwrite_saved_policy(
         destroy_window(overridden)
 
 
-def test_settings_use_utf8_even_with_a_windows_style_default_encoding(
-    settings, monkeypatch
-):
-    from pathlib import Path
+def test_settings_save_non_ascii_values_as_utf8(settings):
     from type_as_you_speak import config
 
-    original_write = Path.write_text
-    target = config.user_config_path()
-
-    def platform_default(path, data, encoding=None, **kwargs):
-        if path == target and encoding is None:
-            encoding = "cp1252"
-        return original_write(path, data, encoding=encoding, **kwargs)
-
-    monkeypatch.setattr(Path, "write_text", platform_default)
-    settings._fields["strict_offline"].setChecked(False)
+    settings.lang_combo.setEditText("fr")
+    settings.hw_area.setPlainText("café")
+    settings._fields["hotwords_file"].clear()
     settings.save()
-    target.read_bytes().decode("utf-8")
-    assert config.load_config()["strict_offline"] is False
+    assert "café" in config.user_config_path().read_text(encoding="utf-8")
+    assert config.load_config()["hotwords"] == "café"
 
 
 @pytest.mark.parametrize(

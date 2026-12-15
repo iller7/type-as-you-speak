@@ -26,6 +26,10 @@ In **Corrections**, use UTF-8 text files with one entry per line. Settings combi
 
 If Settings cannot load a corrections file, it blocks **Save** to protect the original entries. Check the path, permissions and encoding, then click **Revert** to reload all settings. Revert discards unsaved edits. Dictation can still use the inline entries when a file is unreadable.
 
+Choose different files for hotwords, tails and the configuration. Settings checks all three before writing. If a write fails, it tries to restore the original bytes and remove new files. When the dialog says **No changes saved**, fix the problem and retry. Your edits stay in the window.
+
+If Settings asks you to verify a file, check it before saving again. The dialog lists any recovery copies you need. These hidden `.bak` files sit beside `config.toml` and can contain private entries. Restore the affected file from its copy if necessary, verify it, then remove the copy.
+
 ![Settings window showing model, language, device and strict offline controls](assets/settings-window.png)
 
 Actual settings window with the default configuration, rendered on a Linux offscreen test display. Desktop integration and GPU operation were not exercised.

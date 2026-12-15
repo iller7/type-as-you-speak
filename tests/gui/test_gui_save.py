@@ -124,33 +124,63 @@ def test_switch_file_inline_file_roundtrips_without_dangling_reference(
 # ---- B. failure paths --------------------------------------------------------
 
 
-def test_unwritable_config_path_leaves_no_partial_config(settings, monkeypatch):
-    from pathlib import Path
+def _fail_sync(monkeypatch, *paths):
+    """Inject one late write failure per destination, after bytes have changed."""
+    import os
+
+    sync = os.fsync
+    pending = list(paths)
+
+    def fail(fd):
+        if (
+            pending
+            and pending[0].exists()
+            and os.path.samestat(pending[0].stat(), os.fstat(fd))
+        ):
+            pending.pop(0)
+            raise OSError("Simulated write failure")
+        sync(fd)
+
+    monkeypatch.setattr(os, "fsync", fail)
+    return pending
+
+
+@pytest.mark.parametrize(
+    "failed", ["hotwords.txt", "hallucination-tails.txt", "config.toml"]
+)
+@pytest.mark.parametrize("existing", [True, False])
+def test_late_write_error_restores_originals_or_removes_new_files(
+    settings, monkeypatch, failed, existing
+):
     from type_as_you_speak import config
 
-    cfg_path = config.user_config_path()
-    settings._fields["strict_offline"].setChecked(True)
-    settings.save()
-    before = cfg_path.read_bytes()
-    assert cfg_path.is_file()
-
-    original = Path.write_text
-
-    def deny(path, data, encoding=None, **kwargs):
-        if Path(path) == cfg_path:
-            raise PermissionError(13, "Permission denied", str(path))
-        return original(path, data, encoding=encoding, **kwargs)
-
-    monkeypatch.setattr(Path, "write_text", deny)
+    path = config.user_config_path()
+    root = path.parent
+    root.mkdir(parents=True, exist_ok=True)
+    original = {}
+    if existing:
+        original = {
+            root / "hotwords.txt": b"# header\r\nalpha\r\n",
+            root / "hallucination-tails.txt": b"beta\n",
+            path: b"strict_offline = true\n",
+        }
+        for target, content in original.items():
+            target.write_bytes(content)
+    settings.hw_area.setPlainText("longer synthetic entry")
+    settings.tails_area.setPlainText("x")
     settings._fields["strict_offline"].setChecked(False)
+    pending = _fail_sync(monkeypatch, root / failed)
     settings.save()
+    assert not pending
+    assert {p: p.read_bytes() for p in root.iterdir()} == original
+    assert not settings._launched
+    assert settings._dialogs[-1][1] == "Save failed"
+    assert "No changes saved" in settings._dialogs[-1][-1]
 
-    after = cfg_path.read_bytes()
-    assert after == before, "config changed despite the write failing"
-    import tomllib
-
-    tomllib.loads(after.decode("utf-8"))  # still valid TOML
-    assert any("Save failed" in str(a) for a in settings._dialogs)
+    settings.save()
+    assert _cfg()["strict_offline"] is False
+    assert settings._launched == [1]
+    assert not list(root.glob("*.bak"))
 
 
 def test_failed_list_file_write_leaves_no_dangling_reference(settings, tmp_path):
@@ -365,3 +395,200 @@ def test_directory_as_a_corrections_target_is_rejected(settings, tmp_path):
     settings._fields["hotwords_file"].setText(str(tmp_path))
     settings.save()
     assert settings._dialogs[-1][1] == "Save failed"
+
+
+def test_rollback_failure_preserves_only_the_required_private_backup(
+    settings, monkeypatch
+):
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    first = path.parent / "hotwords.txt"
+    second = path.parent / "hallucination-tails.txt"
+    first.write_bytes(b"alpha\n")
+    second.write_bytes(b"beta\n")
+    settings.hw_area.setPlainText("changed")
+    settings.tails_area.setPlainText("changed")
+    pending = _fail_sync(monkeypatch, second, second)
+    settings.save()
+    assert not pending
+    assert first.read_bytes() == b"alpha\n"
+    assert not path.exists()
+    (backup,) = path.parent.glob("*.bak")
+    assert backup.read_bytes() == b"beta\n"
+    assert backup.stat().st_mode & 0o777 == 0o600
+    dialog = settings._dialogs[-1][-1]
+    assert "Could not restore" in dialog
+    assert str(backup) in dialog
+    assert "beta" not in dialog
+    assert not settings._launched
+
+
+def test_save_preserves_links_modes_and_creates_private_files(settings, tmp_path):
+    from type_as_you_speak import config
+
+    target = tmp_path / "target.txt"
+    target.write_bytes(b"old\n")
+    target.chmod(0o640)
+    alias = tmp_path / "other.txt"
+    alias.hardlink_to(target)
+    link = tmp_path / "linked.txt"
+    link.symlink_to(target.name)
+    settings._fields["hotwords_file"].setText(str(link))
+    settings.hw_area.setPlainText("alpha")
+    settings.save()
+    assert link.is_symlink()
+    assert target.samefile(alias)
+    assert alias.read_bytes() == b"alpha\n"
+    assert target.stat().st_mode & 0o777 == 0o640
+    path = config.user_config_path()
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert (path.parent / "hallucination-tails.txt").stat().st_mode & 0o777 == 0o600
+    assert not list(path.parent.glob("*.bak"))
+
+
+def test_invalid_config_leaves_corrections_alone(settings):
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"broken = [\n")
+    settings.hw_area.setPlainText("alpha")
+    settings.save()
+    assert list(path.parent.iterdir()) == [path]
+    assert path.read_bytes() == b"broken = [\n"
+    assert settings._dialogs[-1][1] == "Save failed"
+    assert not settings._launched
+
+
+def test_same_destination_through_links_rejected_before_save(settings, tmp_path):
+    first = tmp_path / "first.txt"
+    second = tmp_path / "second.txt"
+    first.write_bytes(b"original\n")
+    second.hardlink_to(first)
+    settings._fields["hotwords_file"].setText(str(first))
+    settings._fields["hallucination_tails_file"].setText(str(second))
+    settings.hw_area.setPlainText("alpha")
+    settings.tails_area.setPlainText("beta")
+    settings.save()
+    assert first.read_bytes() == b"original\n"
+    assert settings._dialogs[-1][1] == "Save failed"
+    assert not settings._launched
+
+
+def test_missing_parent_cannot_redirect_save_to_an_unread_file(settings, tmp_path):
+    target = tmp_path / "existing.txt"
+    target.write_bytes(b"# header\noriginal\n")
+    settings._fields["hotwords_file"].setText(
+        str(tmp_path / "missing" / ".." / target.name)
+    )
+    settings.hw_area.setPlainText("changed")
+    settings.save()
+    assert target.read_bytes() == b"# header\noriginal\n"
+    assert settings._dialogs[-1][1] == "Save failed"
+
+
+@pytest.mark.parametrize("fail_save", [False, True])
+def test_leftover_backups_are_reported_even_after_rollback(
+    settings, monkeypatch, fail_save
+):
+    from pathlib import Path
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    original = path.parent / "hotwords.txt"
+    original.write_bytes(b"alpha\n")
+    settings.hw_area.setPlainText("changed")
+    if fail_save:
+        _fail_sync(monkeypatch, original)
+    unlink = Path.unlink
+
+    def deny_backup_cleanup(file, **kwargs):
+        if file.suffix == ".bak":
+            raise PermissionError("Simulated cleanup failure")
+        unlink(file, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", deny_backup_cleanup)
+    settings.save()
+    (backup,) = path.parent.glob("*.bak")
+    assert str(backup) in settings._dialogs[-1][-1]
+    assert settings._dialogs[-1][1] == (
+        "Save failed" if fail_save else "Settings saved"
+    )
+    assert original.read_bytes() == (b"alpha\n" if fail_save else b"changed\n")
+
+
+def test_delayed_close_failure_keeps_a_private_recovery_copy(settings, monkeypatch):
+    from type_as_you_speak import config
+    import os
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"strict_offline = true\n")
+    settings._fields["strict_offline"].setChecked(False)
+    fdopen = os.fdopen
+
+    def delayed_error(fd, *args, **kwargs):
+        stream = fdopen(fd, *args, **kwargs)
+        if os.path.samestat(path.stat(), os.fstat(fd)):
+            close = stream.close
+
+            def fail():
+                close()
+                raise OSError("Simulated close failure")
+
+            stream.close = fail
+        return stream
+
+    monkeypatch.setattr(os, "fdopen", delayed_error)
+    settings.save()
+    (backup,) = path.parent.glob("*.bak")
+    assert backup.read_bytes() == b"strict_offline = true\n"
+    assert str(backup) in settings._dialogs[-1][-1]
+    assert "verify" in settings._dialogs[-1][-1].lower()
+
+
+def test_backup_failure_before_first_write_leaves_originals_untouched(
+    settings, monkeypatch
+):
+    import os
+    from type_as_you_speak import config
+
+    root = config.user_config_path().parent
+    root.mkdir(parents=True, exist_ok=True)
+    original = root / "hotwords.txt"
+    original.write_bytes(b"alpha\n")
+    settings.hw_area.setPlainText("beta")
+
+    def no_space(fd):
+        raise OSError("No space left")
+
+    monkeypatch.setattr(os, "fsync", no_space)
+    settings.save()
+    assert list(root.iterdir()) == [original]
+    assert original.read_bytes() == b"alpha\n"
+    assert "No changes saved" in settings._dialogs[-1][-1]
+    assert not settings._launched
+
+
+def test_recovery_never_unlinks_a_replaced_new_file(settings, monkeypatch):
+    import os
+    from type_as_you_speak import config
+
+    root = config.user_config_path().parent
+    first = root / "hotwords.txt"
+    replacement = root / "other.txt"
+
+    def replace_during_save(fd):
+        replacement.write_bytes(b"independent\n")
+        replacement.replace(first)
+        raise OSError("Simulated write failure")
+
+    monkeypatch.setattr(os, "fsync", replace_during_save)
+    settings.save()
+    assert list(root.iterdir()) == [first]
+    assert first.read_bytes() == b"independent\n"
+    assert str(first) in settings._dialogs[-1][-1]
+    assert not settings._launched
