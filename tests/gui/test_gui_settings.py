@@ -559,6 +559,8 @@ def test_engine_switch_swaps_the_picker_and_greys_whisper_knobs(standalone):
 def test_install_row_is_granite_only_and_tracks_the_extra(standalone, monkeypatch):
     """Issue #274 step 5: the tools row exists only under granite; its
     button greys out "Tools installed ✓" once the extra is present."""
+    from PySide6.QtWidgets import QSizePolicy
+
     from type_as_you_speak import granite_asr
 
     monkeypatch.setattr(granite_asr, "missing_deps", lambda: ["torch", "transformers"])
@@ -572,11 +574,18 @@ def test_install_row_is_granite_only_and_tracks_the_extra(standalone, monkeypatc
     assert standalone.install_btn.text() == "Install tools"
     assert standalone.install_progress.isHidden()
     # no reserved space when idle — the click opens the output area, and
-    # its height is fixed so phase lines never resize the window
+    # its height is fixed so phase lines never resize the window. The
+    # width policy is Ignored: a long unbreakable token (a wheel
+    # filename) must not widen the row enough to trip a scroll area's
+    # horizontal scrollbar — that reflow is the flicker this pins down.
     assert standalone.install_status.isHidden()
     assert (
         standalone.install_status.minimumHeight()
         == standalone.install_status.maximumHeight()
+    )
+    assert (
+        standalone.install_status.sizePolicy().horizontalPolicy()
+        == QSizePolicy.Policy.Ignored
     )
     # extra present: greyed out, with the ✓ state
     monkeypatch.setattr(granite_asr, "missing_deps", lambda: [])

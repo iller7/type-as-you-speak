@@ -32,7 +32,8 @@ from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox,
     QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
     QHeaderView, QKeySequenceEdit, QLabel, QLineEdit, QMainWindow, QMessageBox,
-    QProgressBar, QPushButton, QPlainTextEdit, QRadioButton, QSpinBox, QSlider,
+    QProgressBar, QPushButton, QPlainTextEdit, QRadioButton, QSizePolicy,
+    QSpinBox, QSlider,
     QTableWidgetItem, QTableWidget, QTabWidget, QToolButton, QTextBrowser,
     QVBoxLayout, QWidget,
 )
@@ -1036,6 +1037,14 @@ class SettingsWindow(QMainWindow):
         # area, the output flows into it, success closes it again.
         _fm = self.install_status.fontMetrics()
         self.install_status.setFixedHeight(3 * _fm.height() + 4)
+        # and never drive WIDTH: a wheel filename is one unbreakable
+        # token, and a label whose hint grows with it widens the row —
+        # enough to trip a scroll area's horizontal scrollbar (walk
+        # feedback), whose appearance reflows the viewport and flickers
+        # the window. Ignored horizontally: the label takes the space
+        # the row gives it and clips what overflows.
+        self.install_status.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self._install_lines: list[str] = []
         iw = QHBoxLayout()
         iw.addWidget(self.install_btn)
