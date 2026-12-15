@@ -11,6 +11,10 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
+pytestmark = pytest.mark.skipif(
+    (ROOT / "PKG-INFO").is_file() and not (ROOT / ".github/workflows").is_dir(),
+    reason="Source distributions intentionally omit GitHub workflow metadata",
+)
 
 
 @pytest.fixture
