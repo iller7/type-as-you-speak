@@ -500,7 +500,6 @@ def test_engine_defaults_to_whisper_and_shows_its_model_picker(standalone):
     assert standalone._engine_value() == "whisper"
     assert not standalone.model_slider.isHidden()
     assert standalone.granite_combo.isHidden()
-    assert standalone.engine_note.isHidden()
     assert standalone.lang_combo.isEnabled()
 
 
@@ -523,10 +522,9 @@ def test_engine_surfaces_explain_their_own_words(standalone):
 
 def test_engine_switch_swaps_the_picker_and_greys_whisper_knobs(standalone):
     standalone._eng_btns["granite"].setChecked(True)
-    # the model row shows the granite picker, the reason row appears…
+    # the model row shows the granite picker…
     assert standalone.granite_combo.isHidden() is False
     assert standalone.model_slider.isHidden()
-    assert standalone.engine_note.isHidden() is False
     # …and whisper-only knobs grey out (granite handles language itself and
     # has no hotword injection or decode-stability settings)
     for key in (
@@ -545,7 +543,6 @@ def test_engine_switch_swaps_the_picker_and_greys_whisper_knobs(standalone):
     standalone._eng_btns["whisper"].setChecked(True)
     assert not standalone.model_slider.isHidden()
     assert standalone.granite_combo.isHidden()
-    assert standalone.engine_note.isHidden()
     for key in (
         "language",
         "cpu_threads",

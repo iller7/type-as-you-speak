@@ -891,17 +891,9 @@ class SettingsWindow(QMainWindow):
         self._register(eng_label, gui_data.TIPS["engine"],
                        title=self.tr("Engine"))
         f.addRow(eng_label, eng_row)
-        # The reason row (issue #274 step 5): shown while granite is
-        # selected — what the engine handles itself, and the extra it needs.
-        self.engine_note = QLabel(self.tr(
-            "Granite Speech: language detection and punctuation are built "
-            "in; hotwords, CPU threads and the decode-stability knobs "
-            "belong to Whisper. Running it needs the [granite] extra "
-            '(pip install "type-as-you-speak[granite]") - a one-time, '
-            "larger download."))
-        self.engine_note.setWordWrap(True)
-        self.engine_note.setVisible(False)
-        f.addRow(self.engine_note)
+        # (The reason row that used to live here is gone: what granite
+        # handles itself, and the extra it needs, is the granite radio's
+        # own hover tip now — issue #274 step 5.)
 
         # language: it decides which model family the slider means
         # (.en vs multilingual). Whisper-only: granite detects the language
@@ -1286,12 +1278,11 @@ class SettingsWindow(QMainWindow):
 
     def _apply_engine_state(self) -> None:
         """Show/hide and grey according to the selected engine: the model
-        row swaps picker, the reason row appears, and whisper-only knobs
-        disable. Idempotent — the radios and reload() both call it."""
+        row swaps picker, and whisper-only knobs disable. Idempotent — the
+        radios and reload() both call it."""
         whisper = self._engine_value() == "whisper"
         self.model_slider.setVisible(whisper)
         self.granite_combo.setVisible(not whisper)
-        self.engine_note.setVisible(not whisper)
         for w in self._whisper_only:
             w.setEnabled(whisper)
         self._refresh_model_label()
