@@ -99,24 +99,23 @@ jobs:
       - name: Report test host
         run: python -c "import platform; print(platform.platform()); print(platform.machine()); print(platform.python_version())"
       - run: uv sync --locked --extra gui
-      # Every cell measures coverage and uploads its JSON report for
-      # diagnostics; the consolidated summary renders the canonical cell
-      # only. The no-regress floor (pytest fail_under) is applied on the
-      # canonical cell only - the latest Python on the ship OS, the same cell
-      # that carries the recognition checks - so the gate has exactly one
-      # source of truth.
+      # Retain per-version diagnostics, but only Python 3.14 enforces the floor and renders the summary.
       - name: Run tests with coverage (canonical cell, gated at the floor)
         if: matrix.python == '3.14'
         run: uv run --locked pytest --cov=type_as_you_speak --cov-report=term --cov-report=json --cov-report=html
       - name: Run tests with coverage (informational cell)
         if: matrix.python != '3.14'
         run: uv run --locked pytest --cov=type_as_you_speak --cov-report=json --cov-fail-under=0
+      - name: Render the coverage summary
+        if: always() && matrix.python == '3.14' && hashFiles('coverage.json') != ''
+        run: python scripts/coverage-summary.py coverage.json
       - name: Upload this cell's coverage report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-Python-${{ matrix.python }}
           path: coverage.json
+          retention-days: 7
           if-no-files-found: ignore
       - name: Upload the HTML coverage report
         if: always() && matrix.python == '3.14'
@@ -124,6 +123,7 @@ jobs:
         with:
           name: coverage-report
           path: htmlcov/
+          retention-days: 7
           if-no-files-found: ignore
       - name: Prepare pinned public recognition model
         if: matrix.python == '3.14'
@@ -151,50 +151,9 @@ jobs:
           "$GITHUB_WORKSPACE/.venv/$( [ "$RUNNER_OS" = Windows ] && echo Scripts || echo bin )/python" -m type_as_you_speak --version
           "$GITHUB_WORKSPACE/.venv/$( [ "$RUNNER_OS" = Windows ] && echo Scripts || echo bin )/python" -c 'import numpy, onnxruntime, faster_whisper; from PySide6 import QtWidgets'
 
-  # One coverage summary for the whole run instead of one report per cell:
-  # every cell uploads its JSON report as an artifact for diagnostics, and
-  # this job renders the canonical cell's report as the single summary - the
-  # app has no version-conditional code, so per-version columns repeated the
-  # same numbers. Informational only - the gate is pytest's fail_under on the
-  # canonical cell, which already ran in the tests matrix above.
-  coverage-summary:
-    name: coverage summary
-    if: always() && inputs.full_tests
-    needs: [tests]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.source_sha || github.sha }}
-          persist-credentials: false
-      - name: Download every cell's coverage report
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: coverage-Python-*
-          merge-multiple: false
-      - name: Render the canonical cell's coverage summary
-        run: |
-          canonical=""
-          for report in coverage-Python-*/coverage.json; do
-            [ -f "$report" ] || continue
-            case "$report" in
-              coverage-Python-3.14/*) canonical="$report" ;;
-            esac
-          done
-          if [ -z "$canonical" ]; then
-            {
-              echo "## Coverage"
-              echo
-              echo "The canonical cell (Python 3.14) did not upload a coverage report - the test matrix did not complete."
-            } >> "${GITHUB_STEP_SUMMARY}"
-            exit 0
-          fi
-          python3 scripts/coverage-summary.py "$canonical"
-
   passed:
     if: always()
-    needs: [quality, tests, coverage-summary]
+    needs: [quality, tests]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -207,10 +166,8 @@ jobs:
           FULL: ${{ inputs.full_tests }}
           QUALITY: ${{ needs.quality.result }}
           TESTS: ${{ needs.tests.result }}
-          COVERAGE_SUMMARY: ${{ needs.coverage-summary.result }}
         run: >-
           python3 scripts/ci-policy.py gate
           --full "$FULL"
           --required "$QUALITY"
           --conditional "$TESTS"
-          --conditional "$COVERAGE_SUMMARY"

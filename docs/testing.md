@@ -44,7 +44,7 @@ CPU-hosted tests do not certify NVIDIA, AMD/ROCm or Apple acceleration. The ARM6
 | Change or event                                                                   | Validation                                                                                                                                        |
 | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Pull request containing only recognized static documentation                      | Quality/security lint, CI policy regressions and wheel/source metadata checks; site build/link checks when site inputs change; no platform matrix, recognition downloads or native package builds |
-| Other pull requests, including runtime, dependency, packaging or workflow changes | Full quality, platform/recognition and native-package validation; PRs qualify the newest DEB profile (Ubuntu 26.04), Fedora 45 and Arch — the full DEB matrix runs on master, schedule and releases |
+| Other pull requests, including runtime, dependency, packaging or workflow changes | Full quality, platform/recognition and native-package validation; PRs qualify Ubuntu 26.04, Fedora 45 and Arch. Scheduled, manual and release builds run the full DEB matrix |
 | Manual/scheduled CI | Full application/package validation and documentation build |
 | Release tag publisher | Full application/package qualification and release verification; Pages has a separate publication trigger |
 | Master pushes | No duplicate application/package CI; relevant toolchain changes refresh shared caches without application qualification; CodeQL, release-please and Pages retain separate triggers |
@@ -71,7 +71,9 @@ uv sync --locked --extra gui
 uv run --locked pytest
 ```
 
-`make test` and the hosted tests job run the suite with branch coverage and a no-regress floor (`pytest --cov=type_as_you_speak`; `fail_under` in `pyproject.toml`). The floor is a ratchet, not a target: raise it whenever the measured total climbs (as tests are added) and never lower it just to make a run pass. It sits a little below the current total so legitimate environment variance (skipped native-tool and recognition tests) cannot flip the gate.
+`make test` and the hosted Python 3.14 job enforce the branch coverage floor in `pyproject.toml`. Keep the floor at or below reproducible results across supported development environments and raise it as coverage improves. Python 3.11–3.13 run the suite with informational coverage.
+
+The Python 3.14 job renders the coverage table directly from its own JSON report. GitHub keeps every Python version’s JSON and the 3.14 HTML report for seven days. To inspect the same summary locally, run `uv run --locked pytest --cov=type_as_you_speak --cov-report=json` followed by `uv run --locked python scripts/coverage-summary.py coverage.json`.
 
 Use `make check` for the complete local code/workflow checks. On Windows without Make or the POSIX linters, run the pytest command directly; the hosted quality job supplies those tools. No local cloud LLM account is required.
 

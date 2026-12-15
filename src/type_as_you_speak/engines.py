@@ -29,6 +29,10 @@ from dataclasses import dataclass
 from typing import Callable, Optional
 
 
+class ModelSetupError(RuntimeError):
+    """An application-authored setup hint safe to show in session diagnostics."""
+
+
 @dataclass
 class EngineProvider:
     name: str

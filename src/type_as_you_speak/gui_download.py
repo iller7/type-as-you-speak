@@ -5,13 +5,15 @@ Their output is piped and drained non-blocking — the phase lines are the
 honest progress signal (walk feedback, issue #274 step 5)."""
 
 import glob
+import importlib.util
 import os
 import re
 import sys
 
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, Signal
 
-from . import privacy
+from . import __version__, privacy
+from .model_cache import DOWNLOAD_ERRORS, PREFETCHED, TOOLS_FAILED, VALIDATED_MESSAGE
 
 # The engine-aware download child (issue #274 step 5): the engine name and
 # the model cross via argv — the child re-reads config.toml from disk at
@@ -24,6 +26,8 @@ _DOWNLOAD_CODE = (
 )
 OUTCOMES = {
     0: "ready",
+    PREFETCHED: "prefetched",
+    TOOLS_FAILED: "tools-failed",
     1: "download-failed",
     2: "disk-full",
     3: "unavailable",
@@ -72,21 +76,23 @@ def _drain(chunks: list[bytes], buf: str, parser):
 # keeps its bar indeterminate and shows these as text; hub 2.4.0's code
 # carries a byte-level bar for the XET path, but the probe never saw it.
 _BAR_SEGMENT = re.compile(
-    r"^(?P<desc>.+?):\s*(?P<pct>\d+)%.*?\|\s*(?P<i>\d+)/(?P<n>\d+)")
+    r"^(?P<desc>Fetching [0-9]+ files?):\s*(?P<pct>[0-9]{1,3})%.*?\|\s*(?P<i>[0-9]+)/(?P<n>[0-9]+)"
+)
+_DIAGNOSTIC = re.compile(
+    r"Cause: [A-Za-z_][A-Za-z0-9_]*|Missing dependency: (?:torch|torchaudio|transformers) \(ImportError\)"
+)
 
 
 def download_phase(segment: str) -> str:
-    """One piped segment as a phase line: a hub bar normalises to
-    "<desc> — i/n (pct%)"; anything else (the generic failure texts, the
-    success line, the no-extra note) passes through stripped."""
+    """Show file counts and application diagnostics without echoing arbitrary child output."""
     text = segment.strip()
-    if not text:
-        return ""
     match = _BAR_SEGMENT.match(text)
     if match:
         return (f"{match['desc']} — {match['i']}/{match['n']} "
                 f"({match['pct']}%)")
-    return text
+    if text == VALIDATED_MESSAGE or text in DOWNLOAD_ERRORS.values() or _DIAGNOSTIC.fullmatch(text):
+        return text
+    return ""
 
 
 class ModelDownload(QObject):
@@ -110,17 +116,18 @@ class ModelDownload(QObject):
         self.timer.timeout.connect(self._timeout)
         self.running = False
         self._stop_reason = None
-        self._buf = ""
+        self._stdout = self._stderr = ""
 
     def _read_output(self):
-        """Drain both streams — non-blocking, never a blocking read."""
-        chunks = [
-            bytes(self.process.readAllStandardOutput()),
-            bytes(self.process.readAllStandardError()),
-        ]
-        phases, self._buf = _drain(chunks, self._buf, download_phase)
+        """Keep partial lines on their originating channel."""
+        self._stdout = self._read_channel(self.process.readAllStandardOutput(), self._stdout)
+        self._stderr = self._read_channel(self.process.readAllStandardError(), self._stderr)
+
+    def _read_channel(self, chunk, tail):
+        phases, tail = _drain([bytes(chunk)], tail, download_phase)
         for phase in phases:
             self.phase.emit(phase)
+        return tail
 
     def start(self, engine: str, model: str, *, force: bool = False) -> None:
         if self.running:
@@ -132,7 +139,7 @@ class ModelDownload(QObject):
         self.process.setProcessEnvironment(qt_environment)
         self.running = True
         self._stop_reason = None
-        self._buf = ""
+        self._stdout = self._stderr = ""
         self.timer.start()
         self.process.start(command[0], command[1:])
 
@@ -175,15 +182,8 @@ class ModelDownload(QObject):
             self.process.waitForFinished(1000)
 
 
-# The one-click install of the [granite] extra (issue #274 step 5): pip
-# into the interpreter running the window — never sudo, never
-# --break-system-packages. A machine whose pip refuses it (externally
-# managed) surfaces the failure, and the window shows this exact command
-# for the user to run where it is allowed. Verified 2026-12-15: pip
-# installs the extra's dependencies even when the base package is already
-# satisfied, so the one-liner works from a GUI that is itself running
-# from an install of the package.
-_GRANITE_SPEC = "type-as-you-speak[granite]"
+# Resolve the extra against the running release, including in an unseeded source venv.
+_GRANITE_SPEC = f"type-as-you-speak[granite]=={__version__}"
 
 # Which wheels the install takes (measured 2026-12-15): the default PyPI
 # torch wheel carries the CUDA chain (≈5.5 GB into the venv — nvidia libs
@@ -231,22 +231,24 @@ def _takes_cpu_index(device: str) -> bool:
 
 def install_tools_command(device: str = "auto", *,
                           force_torch: bool = False) -> tuple[list[str], dict]:
-    """The pip command the Install-tools button runs. `device` is the
-    window's Device radio value — passed, never re-read from config (the
-    window's unsaved state stays in the window). `force_torch` is the
-    later-switch case: the extra is present but torch is the CPU build
-    while the Device choice demands a GPU — reinstall torch from the
-    default index; a plain install would leave the +cpu build in place
-    (it already satisfies the spec, verified 2026-12-15). The torch
-    range mirrors the [granite] extra in pyproject.toml."""
+    """Target the running environment. Locked source installs have uv but no pip module."""
     privacy.configure_environment()
-    if force_torch:
-        command = [sys.executable, "-m", "pip", "install",
-                   "--force-reinstall", "torch>=2.15,<3"]
+    use_uv = sys.prefix != sys.base_prefix and importlib.util.find_spec("pip") is None
+    if use_uv:
+        command = [
+            "uv", "pip", "install", "--no-config", "--python", sys.executable,
+            "--only-binary", ":all:",
+        ]
     else:
-        command = [sys.executable, "-m", "pip", "install", _GRANITE_SPEC]
+        command = [sys.executable, "-m", "pip", "install"]
+    if force_torch:
+        # A plain install would leave the already-satisfied CPU build in place.
+        command += ["--reinstall-package", "torch"] if use_uv else ["--force-reinstall"]
+        command.append("torch>=2.15,<3")
+    else:
+        command.append(_GRANITE_SPEC)
         if _takes_cpu_index(device):
-            command += list(_CPU_INDEX_ARGS)
+            command += ["--torch-backend", "cpu"] if use_uv else list(_CPU_INDEX_ARGS)
     return command, privacy.python_environment()
 
 
@@ -255,7 +257,10 @@ def install_tools_command(device: str = "auto", *,
 # percentage in them — pip's % bar is TTY-rendered terminal control — so
 # the window shows these as the status line and keeps the bar
 # indeterminate rather than faking progress.
-_PHASE_PREFIXES = ("Collecting ", "Downloading ", "Using cached ")
+_PIP_PROGRESS = re.compile(
+    r"Collecting [A-Za-z0-9_.-]+(?:\[[A-Za-z0-9_,.-]+\])?"
+    r"|(?:Downloading|Using cached) [A-Za-z0-9_.+-]+\.(?:whl|tar\.gz|zip)(?: \([0-9.]+ [kMGT]?B\))?"
+)
 
 
 def phase_of_line(line: str) -> str:
@@ -267,7 +272,7 @@ def phase_of_line(line: str) -> str:
         return "Installing collected packages…"
     if ".whl.metadata" in text:
         return ""   # cache bookkeeping, not a phase
-    if text.startswith(_PHASE_PREFIXES):
+    if _PIP_PROGRESS.fullmatch(text):
         return text
     return ""
 

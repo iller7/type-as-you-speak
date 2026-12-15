@@ -291,9 +291,7 @@ def test_download_child_lines_reach_the_phase_signal(application, monkeypatch):
 
 
 def test_download_phase_normalises_hub_bars_and_passes_text_through():
-    """The probe's exact segment shapes (hub 2.4.0, piped non-TTY,
-    2026-12-15): a bar normalises to "<desc> — i/n (pct%)"; anything
-    else passes through stripped; blanks vanish."""
+    """Only known messages and numeric file counts reach the progress label."""
     from type_as_you_speak.gui_download import download_phase
 
     assert (
@@ -306,10 +304,9 @@ def test_download_phase_normalises_hub_bars_and_passes_text_through():
         )
         == "Fetching 14 files — 14/14 (100%)"
     )
-    assert (
-        download_phase("  Model validation failed. Check memory.  ")
-        == "Model validation failed. Check memory."
-    )
+    assert download_phase("PRIVATE: 50%|    | 1/2") == ""
+    assert download_phase("WARNING: PRIVATE") == ""
+    assert download_phase("Missing dependency: torchaudio (ImportError)")
     assert download_phase("   ") == ""
     assert download_phase("") == ""
 
@@ -456,3 +453,93 @@ def test_install_command_force_torch_switches_from_the_default_index():
     command, _ = gui_download.install_tools_command("cuda", force_torch=True)
     assert command[-2:] == ["--force-reinstall", "torch>=2.15,<3"]
     assert gui_download._GRANITE_SPEC not in command
+
+
+def test_prefetch_tells_users_how_to_validate(settings, monkeypatch):
+    from type_as_you_speak import gui_download
+
+    monkeypatch.setattr(gui_download, "_DOWNLOAD_CODE", "raise SystemExit(5)")
+    messages = []
+    monkeypatch.setattr(settings, "_say", messages.append)
+    settings._eng_btns["granite"].setChecked(True)
+    settings._download_clicked()
+    assert run_download(settings._download) == ("prefetched", 5)
+    assert "Install tools" in messages[-1]
+    assert "Download / verify" in messages[-1]
+    assert "validated" not in messages[-1]
+
+
+def test_progress_is_plain_text_and_filters_unknown_output(settings, monkeypatch):
+    from PySide6.QtCore import Qt
+    from type_as_you_speak import gui_download
+
+    for label in (settings.model_status, settings.install_status):
+        assert label.textFormat() == Qt.TextFormat.PlainText
+    for line in (
+        "Collecting https://PRIVATE",
+        "Downloading /PRIVATE",
+        "Using cached <b>PRIVATE</b>",
+    ):
+        assert gui_download.phase_of_line(line) == ""
+    monkeypatch.setattr(
+        gui_download,
+        "_DOWNLOAD_CODE",
+        "import sys,time; print('PRIVATE', end='', flush=True); time.sleep(0.1); "
+        "print('Fetching 2 files: 50%|   | 1/2', file=sys.stderr, flush=True); "
+        "print('TAIL')",
+    )
+    phases = []
+    assert run_download(gui_download.ModelDownload(), phases=phases) == ("ready", 0)
+    assert phases == ["Fetching 2 files — 1/2 (50%)"]
+
+
+def test_broken_runtime_retry_does_not_refetch_weights(settings, monkeypatch):
+    from type_as_you_speak import gui_download
+
+    settings._eng_btns["granite"].setChecked(True)
+    monkeypatch.setattr(gui_download, "_DOWNLOAD_CODE", "raise SystemExit(6)")
+    settings._download_clicked()
+    assert run_download(settings._download) == ("tools-failed", 6)
+    assert "tools" in settings.model_label.text().lower()
+    assert "Repair" not in settings.dl_btn.text()
+    monkeypatch.setattr(
+        gui_download, "_DOWNLOAD_CODE", "import sys; assert sys.argv[3] == '0'"
+    )
+    settings._download_clicked()
+    assert run_download(settings._download) == ("ready", 0)
+
+
+@pytest.mark.parametrize(
+    "device,force", [("cpu", False), ("cuda", False), ("cuda", True)]
+)
+def test_install_in_unseeded_source_environment(monkeypatch, device, force):
+    from importlib import util
+    from type_as_you_speak import __version__, gui_download
+
+    monkeypatch.setattr(util, "find_spec", lambda name: None)
+    monkeypatch.setattr(gui_download.sys, "prefix", "/test/venv")
+    monkeypatch.setattr(gui_download.sys, "executable", "/test/venv/bin/python")
+    command, env = gui_download.install_tools_command(device, force_torch=force)
+    assert command[:3] == ["uv", "pip", "install"]
+    assert command[command.index("--python") + 1] == "/test/venv/bin/python"
+    assert "--system" not in command
+    assert ("--torch-backend" in command) == (device == "cpu")
+    if device == "cpu":
+        assert command[command.index("--torch-backend") + 1] == "cpu"
+    if force:
+        assert "--reinstall-package" in command
+        assert "torch" in command
+    else:
+        assert f"type-as-you-speak[granite]=={__version__}" in command
+    assert env["HF_HUB_DISABLE_TELEMETRY"] == "1"
+
+
+def test_no_uv_fallback_for_system_python(monkeypatch):
+    from importlib import util
+    from type_as_you_speak import gui_download
+
+    monkeypatch.setattr(util, "find_spec", lambda name: None)
+    monkeypatch.setattr(gui_download.sys, "prefix", gui_download.sys.base_prefix)
+    command, _ = gui_download.install_tools_command("cpu")
+    assert command[:3] == [gui_download.sys.executable, "-m", "pip"]
+    assert "--break-system-packages" not in command

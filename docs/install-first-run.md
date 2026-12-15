@@ -23,11 +23,17 @@ Strict offline dictation is enabled by default. Source installations need `libse
 
 ## Download a model
 
-Download your selected model before the first strict-offline session with `tays download` or the GUI Download button — both are engine-aware: they fetch the model of your configured engine (whisper by default; see [Engine](configuration.md#engine) for granite). Both paths validate the model on CPU using local files before reporting success. You can also use `tays setup --download-model` to combine setup with the explicit download. The Hub owns resumable transfers and its cache, honoring `HF_HUB_CACHE`, `HF_HOME` and `XDG_CACHE_HOME`; model size depends on your selection.
+Before your first strict-offline session, select the engine and model in Settings and press **Download**. In a terminal, use `tays download` for the saved configuration or `tays setup --download-model` to include setup. The Hub resumes compatible transfers and respects `HF_HUB_CACHE`, `HF_HOME` and `XDG_CACHE_HOME`.
 
-The GUI offers **Cancel download** while a transfer or validation is running; closing settings also stops its child. Normal retries let the Hub resume compatible partial files after cancellation or interruption; force repair can restart the full transfer. GUI downloads time out after one hour, and failures leave dictation offline. A **cached locally** label checks the selected snapshot’s required files and JSON, not every byte of the weights; actual model loading still validates before microphone capture. Cached models remain available for **Download / verify**.
+| Result | What to do |
+| --- | --- |
+| Validated | The model loaded locally on CPU. Start dictation to check your chosen device. |
+| Granite files downloaded, file check only | Choose **Install tools**, then **Download / verify**. In a terminal, install the [Granite extra](configuration.md#granite-speech) and repeat the download command with the same engine and model. |
+| Granite tools could not load | Repair the optional dependencies in the environment running the app, then retry verification. Downloading the weights again will not repair a broken runtime. |
 
-If files are incomplete or you suspect cache corruption, use **Repair download** or `tays download tiny.en --force` (replace `tiny.en` with your model). Repair deliberately downloads fresh Hub files and can transfer the full model again. Local model directories are validated without network access and are never overwritten by repair; replace invalid local files from a trusted source. Free cache disk space and retry after a disk-full error. No cache files are automatically pruned. A snapshot’s commit directory identifies its upstream revision; review the upstream model card and its separate weight licence, as described in [licensing scope](licensing.md).
+The GUI offers **Cancel download** while a transfer or validation is running; closing settings also stops its child. Normal retries let the Hub resume compatible partial files after cancellation or interruption; force repair can restart the full transfer. GUI downloads time out after one hour, and failures leave dictation offline. A cached label means the local snapshot passed basic file and metadata checks. The app loads the model before opening the microphone. Cached models remain available for **Download / verify**.
+
+If files are incomplete or you suspect cache corruption, use **Repair download** or `tays download --engine whisper tiny.en --force` (replace `tiny.en` with your model). Repair deliberately downloads fresh Hub files and can transfer the full model again. Local model directories are validated without network access and are never overwritten by repair; replace invalid local files from a trusted source. Free cache disk space and retry after a disk-full error. No cache files are automatically pruned. A snapshot’s commit directory identifies its upstream revision; review the upstream model card and its separate weight licence, as described in [licensing scope](licensing.md).
 
 ## Start dictation
 

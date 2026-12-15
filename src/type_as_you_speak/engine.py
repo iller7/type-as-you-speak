@@ -125,13 +125,19 @@ def main():
     try:
         models._preload_nvidia()
         prepared = (engines.get(runtime.ENGINE).build(), models.get_vad())
-    except RuntimeError as error:
+    except engines.ModelSetupError as error:
         runtime._log(str(error))
+        return 2
+    except Exception as error:
+        runtime._log(
+            f"Model preparation failed ({type(error).__name__}). "
+            "Check the engine tools and run `tays download` to verify the model."
+        )
         return 2
     if runtime._stop["flag"]:
         return 3
     reader = audio.AudioReader()
-    runtime._log(f"audio source: {os.environ.get('DICTATE_WAV', 'mic')}")
+    runtime._log("audio source: file" if os.environ.get("DICTATE_WAV") else "audio source: mic")
     exit_code = 3
     try:
         exit_code = session.run_session(reader, t0, prepared=prepared)

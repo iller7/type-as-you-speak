@@ -133,6 +133,11 @@ def test_the_os_list_matches_the_workflow_matrix():
     )["jobs"]
 
     def os_names(job):
+        if job == "deb":
+            profiles = json.loads(
+                (ROOT / "packaging/containers/deb-profiles.json").read_text()
+            )
+            return {entry["os"] for entry in profiles.values()}
         matrix = jobs[job].get("strategy", {}).get("matrix", {})
         return {entry["os"] for entry in matrix.get("include", [])} if matrix else set()
 

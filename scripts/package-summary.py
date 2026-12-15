@@ -11,10 +11,7 @@ that was due to build:
     python3 scripts/package-summary.py \\
         --family "deb=success" --family "rpm=failure" --family "arch=success"
 
-With ``--pr-scope`` the DEB profiles a pull request does not build are
-marked "skipped (PR scope)" instead of showing the family result — PRs
-qualify the newest DEB profile only (see ``PR_SCOPE_BUILT`` below and the
-deb job's step conditions in ``packages.yml``).
+With ``--pr-scope`` the table marks DEB profiles outside the pull request matrix as skipped.
 
 With ``$GITHUB_STEP_SUMMARY`` set the table is appended to the job summary,
 otherwise it is printed to stdout.
@@ -25,21 +22,21 @@ import json
 import os
 from pathlib import Path
 
+DEB_PROFILES = json.loads(
+    (
+        Path(__file__).resolve().parents[1] / "packaging/containers/deb-profiles.json"
+    ).read_text()
+)
 FAMILY_OS = {
-    "deb": (
-        ("Ubuntu 24.04", "ubuntu24.04", "packaging/containers/debian.Dockerfile"),
-        ("Ubuntu 26.04", "ubuntu26.04", "packaging/containers/debian.Dockerfile"),
-        ("Debian 12", "debian12", "packaging/containers/debian.Dockerfile"),
-        ("Debian 13", "debian13", "packaging/containers/debian.Dockerfile"),
+    "deb": tuple(
+        (profile["os"], distro, "packaging/containers/debian.Dockerfile")
+        for distro, profile in DEB_PROFILES.items()
     ),
     "rpm": (("Fedora 45", "fedora45", "packaging/containers/fedora.Dockerfile"),),
     "arch": (("Arch Linux", "arch", "packaging/containers/arch.Dockerfile"),),
 }
 
-# The DEB profiles pull requests build. packages.yml gates the deb job's
-# work steps on exactly this set for pull_request events (pinned by
-# tests/ci/test_toolchain_cache.py); the summary marks the other DEB
-# profiles as skipped under --pr-scope.
+# The workflow policy tests check this against the actual PR matrix.
 PR_SCOPE_BUILT = {"ubuntu26.04"}
 
 

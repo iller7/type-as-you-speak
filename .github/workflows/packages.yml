@@ -32,44 +32,39 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - distro: ubuntu24.04
-            os: Ubuntu 24.04
-            image: ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
-          - distro: ubuntu26.04
-            os: Ubuntu 26.04
-            image: ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
-          - distro: debian12
-            os: Debian 12
-            image: debian:12-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
-          - distro: debian13
-            os: Debian 13
-            image: debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+        # Select before allocating runners. Only PRs use a reduced matrix.
+        distro: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu26.04"]' || '["ubuntu24.04","ubuntu26.04","debian12","debian13"]') }}
     steps:
-      # PRs qualify the newest DEB profile only; master, schedule, dispatch and
-      # release tags build all four. The job-level condition cannot see the
-      # matrix context, so the subset lives on the steps that do the work; the
-      # profiles run in parallel, so the wall-clock saving is small — the
-      # queue pressure is not.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: ${{ github.event_name != 'pull_request' || matrix.distro == 'ubuntu26.04' }}
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Require the requested release source to match this workflow commit
-        if: ${{ github.event_name != 'pull_request' || matrix.distro == 'ubuntu26.04' }}
         env:
           REQUESTED_SHA: ${{ inputs.source_sha }}
         run: test -z "$REQUESTED_SHA" || test "$REQUESTED_SHA" = "$GITHUB_SHA"
+      - name: Resolve the pinned DEB image
+        id: profile
+        env:
+          DISTRO: ${{ matrix.distro }}
+        shell: python
+        run: |
+          import json, os
+          from pathlib import Path
+
+          profiles = json.loads(Path("packaging/containers/deb-profiles.json").read_text())
+          profile = profiles[os.environ["DISTRO"]]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print("image=" + profile["image"], file=output)
+              print("os=" + profile["os"], file=output)
       - name: Prepare a verified predecessor for upgrade checks
-        if: ${{ !inputs.toolchain_only && (github.event_name != 'pull_request' || matrix.distro == 'ubuntu26.04') }}
+        if: ${{ !inputs.toolchain_only }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           DISTRO: ${{ matrix.distro }}
         run: python3 scripts/prepare-upgrade-package.py --distro "$DISTRO" --output-dir "$RUNNER_TEMP/previous-package" --repo "$GH_REPO"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        if: ${{ github.event_name != 'pull_request' || matrix.distro == 'ubuntu26.04' }}
       # Inline buildx needs the GitHub runtime cache credentials (token and
       # URL) in its environment for the gha cache driver; GitHub only injects
       # them into actions that declare them, so expose them for the builds.
@@ -88,9 +83,9 @@ jobs:
           (github.event_name == 'push' || github.event_name == 'schedule' ||
            github.event_name == 'workflow_dispatch')
         env:
-          BASE_IMAGE: ${{ matrix.image }}
+          BASE_IMAGE: ${{ steps.profile.outputs.image }}
           DISTRO: ${{ matrix.distro }}
-          OS_NAME: ${{ matrix.os }}
+          OS_NAME: ${{ steps.profile.outputs.os }}
           NO_CACHE_FILTER: ${{ inputs.refresh_toolchain && 'toolchain' || '' }}
         run: |
           args=(--target toolchain --output type=cacheonly
@@ -108,11 +103,11 @@ jobs:
             --duration "$(( $(date +%s) - start ))"
           exit "$rc"
       - name: Build, audit and install native package
-        if: ${{ !inputs.toolchain_only && (github.event_name != 'pull_request' || matrix.distro == 'ubuntu26.04') }}
+        if: ${{ !inputs.toolchain_only }}
         env:
-          BASE_IMAGE: ${{ matrix.image }}
+          BASE_IMAGE: ${{ steps.profile.outputs.image }}
           DISTRO: ${{ matrix.distro }}
-          OS_NAME: ${{ matrix.os }}
+          OS_NAME: ${{ steps.profile.outputs.os }}
         run: |
           start=$(date +%s)
           rc=0
@@ -129,11 +124,12 @@ jobs:
             --duration "$(( $(date +%s) - start ))"
           exit "$rc"
       - name: Upload the build report
-        if: always() && !inputs.toolchain_only && (github.event_name != 'pull_request' || matrix.distro == 'ubuntu26.04')
+        if: always() && !inputs.toolchain_only
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: build-report-${{ matrix.distro }}
           path: build-report.json
+          retention-days: 1
           if-no-files-found: ignore
       - if: ${{ !inputs.toolchain_only && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -257,6 +253,7 @@ jobs:
         with:
           name: build-report-${{ matrix.distro }}
           path: build-report.json
+          retention-days: 1
           if-no-files-found: ignore
       - if: ${{ !inputs.toolchain_only && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -296,6 +293,7 @@ jobs:
         with:
           name: build-report-arch
           path: build-report.json
+          retention-days: 1
           if-no-files-found: ignore
 
   # One report at the end instead of one per distro: the per-distro jobs stay

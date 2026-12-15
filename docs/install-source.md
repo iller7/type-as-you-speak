@@ -49,6 +49,12 @@ The default profile detects an NVIDIA driver and selects the locked CUDA 12/cuDN
 
 Use `--no-daemon` to leave daemon setup to you and `--applet` to install the optional KDE widget. The tray icon's autostart entry (the always-present surface on GNOME, XFCE and the like) is installed by default, unless your config already sets `tray_visible = false`. Alongside it, a desktop menu entry that opens the Monitor window is installed — starting dictation stays the tray icon's job — so the application can always be started from the desktop, even with the tray icon turned off; the pipx/pip route does the same via `tays setup`. Configuration already present is preserved; new sample configuration is private. The [published package routes](install.md#published-packages) have their own verified build and lifecycle paths. Fedora 45 source installation with Python 3.15 remains outside this profile; use its native RPM.
 
+### Optional Granite tools
+
+The source installer creates a private environment without pip. **Install tools** uses `uv pip install` with the app’s exact interpreter and version. If the desktop cannot find `uv`, make it available on your PATH and run the command shown in Settings from a terminal. Avoid `sudo` and system Python.
+
+The optional tools are installed on demand, outside the initial locked sync. A source upgrade creates a fresh environment, so check **Install tools** again after upgrading. The [model cache](install-first-run.md#download-a-model) is separate.
+
 ## Alternative: pipx or pip
 
 ```bash

@@ -6,7 +6,7 @@ nav_order: 2
 
 # How it works
 
-The current implementation uses Python, faster-whisper/CTranslate2, Silero VAD and a PySide6 settings window. The decisions in [#21](https://github.com/iller7/type-as-you-speak/issues/21) and [#22](https://github.com/iller7/type-as-you-speak/issues/22) retain that stack; no Rust rewrite, Electron shell or Tauri port is currently planned. Desktop integration is Linux-specific. Keep capture, input, permissions and platform paths explicit when implementing the ports tracked in [#106](https://github.com/iller7/type-as-you-speak/issues/106).
+The Python app uses Silero VAD and PySide6. Whisper runs through faster-whisper and CTranslate2. The optional Granite Speech adapter loads torch and transformers on demand. The decisions in [#21](https://github.com/iller7/type-as-you-speak/issues/21) and [#22](https://github.com/iller7/type-as-you-speak/issues/22) retain that stack; no Rust rewrite, Electron shell or Tauri port is currently planned. Desktop integration is Linux-specific. Keep capture, input, permissions and platform paths explicit when implementing the ports tracked in [#106](https://github.com/iller7/type-as-you-speak/issues/106).
 
 {% include page-outline.md %}
 
@@ -16,7 +16,7 @@ The installable package is `src/type_as_you_speak`, using the `src` layout decla
 
 {% include diagrams/source-boundaries.html %}
 
-`cli.py` parses commands and dispatches to the owner modules below. `lifecycle.cmd_start` fixes the offline policy, prepares the environment, acquires the session lock and applies audio ducking before importing `engine`. `engine.main` installs signal handling and passes an audio reader to `session.run_session`. In strict offline mode it prepares the models before opening the reader; with strict mode disabled, the session loads them after the reader opens. The session coordinates capture, recognition, stable words and output; it does not own the settings window.
+`cli.py` parses commands and dispatches to the owner modules below. `lifecycle.cmd_start` fixes the offline policy, prepares the environment, acquires the session lock and applies audio ducking before importing `engine`. `engine.main` installs signal handling and passes an audio reader to `session.run_session`. Both modes load the selected model and voice activity detector before opening the reader. A preparation failure exits with code 2. Only application-authored setup hints and exception types belong in startup diagnostics. The session coordinates capture, recognition, stable words and output; it does not own the settings window.
 
 `tays toggle` launches a detached `python -m type_as_you_speak start` process when idle, or requests a stop when a session already exists. `tays monitor` (`tays gui` is an alias that opens it on the Settings tab) owns the Qt event loop in a separate process from dictation. Its controls use CLI commands and status JSON, rather than calling the live engine across threads. Model downloads use a Qt-owned `QProcess` with explicit cancellation and completion states; they remain outside the restricted dictation process. The Plasma applet uses the same command/status boundary.
 
@@ -28,7 +28,7 @@ Start at the command in `cli.build_parser`, follow its handler, then read the fo
 | --- | --- | --- |
 | A setting, default or override | `config.py`, `config/default.toml`, then its consumer | `tests/core/test_config.py`; GUI save/data tests when exposed in settings |
 | Speech onset, latency or when words become final | `audio.py`, `session.py`, `text.py` | Core audio/session/readiness tests, then explicit recognition qualification |
-| Device selection or model availability | `models.py`, `model_cache.py`, `runtime.py` | Core model/cache tests; real hardware for GPU behaviour |
+| Device selection or model availability | `engines.py`, `models.py`, `granite_asr.py`, `model_cache.py`, `runtime.py` | Core model/cache tests; real hardware for GPU behaviour |
 | Start/stop, status or cleanup | `lifecycle.py`, `status.py`, `system.py` | Platform single-instance, daemon and log-retention tests |
 | Settings interactions or downloads | `gui.py`, `gui_settings.py`, `gui_data.py`, `gui_system.py`, `gui_download.py` | `tests/gui/`; real desktop QA for focus and accessibility |
 | Input helpers or privacy | `typing.py`, `system.py`, `privacy.py`, `offline.py` | Core input and privacy tests; Linux integration for enforcement/input |
@@ -41,8 +41,8 @@ Keep pure configuration/text transformations independent of Qt and device access
 
 1. **Capture** — the mic is read as ~0.3 s chunks (16 kHz mono) while a drainer thread keeps filling a buffer, so no early speech is lost.
 2. **Listen** — each chunk is scored by Silero VAD (speech vs silence).
-3. **Transcribe** — the audio you've heard but _not yet committed_ is re-transcribed about every 0.9 s, always primed with the last words you already said, so Whisper continues your sentence instead of restarting it.
-4. **Commit at word granularity** — only words that ended more than `commit_lag_s` ago are typed. That's what makes words finalise with full sentence context and then never change — exactly the macOS feel.
+3. **Transcribe** — the selected engine decodes pending speech about every 0.9 seconds. Whisper uses committed words for context. Granite returns one reading without word timestamps.
+4. **Commit stable text** — Whisper uses word timestamps and `commit_lag_s`. Granite waits for the previous reading to persist as a prefix of a new reading. A pause or the pending-audio limit can settle the current reading.
 5. **Polish** — hyphenated words are re-joined, the leading capital after a mid-sentence pause is lower-cased, and Whisper's end-of-speech hallucinations are stripped before anything is typed.
 6. **Type** — keystrokes go to the focused window via ydotool (clipboard fallback if that fails). Background output is ducked while the session is active; setting duck_volume_pct to zero uses muting.
 
@@ -61,7 +61,7 @@ Application code lives under [`src/type_as_you_speak/`](https://github.com/iller
 | Recognition and commit decisions | `session.py`, `models.py`, `text.py`, `runtime.py` | VAD/model loading, pending audio, word stability and append-only commits; actual resolved device/state is observable |
 | Desktop output | `typing.py` and Linux helpers in `system.py` | Send dictated text over stdin, retain clipboard fallback and restore the previous audio state on exit/failure |
 | Configuration | `config.py`, `config/default.toml` | Environment overrides user TOML, then defaults; runtime settings load for the session |
-| Model setup/cache | `setup.py`, `model_cache.py`, `gui_download.py` | Explicit downloads/repair and local validation; cancellable Qt-owned download children |
+| Model setup/cache | `setup.py`, `model_cache.py`, `granite_asr.py`, `gui_download.py` | Shared download errors, local file checks and CPU load validation. Qt workers report prefetch and tool failures separately. The CLI maps these to exit codes 0 and 4 respectively. |
 | Settings UI | `gui.py`, `gui_settings.py`, `gui_data.py`, `gui_system.py` | Keep blocking work off the Qt event loop; use the CLI/state contracts and testable pure settings helpers |
 | Privacy | `privacy.py`, `offline.py`, `engine.py` | Telemetry opt-outs before inference imports; Linux process network guard before model/helper execution |
 

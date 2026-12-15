@@ -18,9 +18,7 @@ install — and the CPU-only store builds — never touch them (like `tays gui`
 with the [gui] extra: it degrades with an install hint instead of failing
 to import).
 """
-import errno
 import os
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,7 +26,8 @@ import numpy as np
 
 from . import engines, runtime
 from .model_cache import (
-    DOWNLOAD_ERRORS, ModelValidationError, cache_root, failure_cause_line,
+    PREFETCHED, VALIDATED_MESSAGE, ModelValidationError, cache_root, has_json_object,
+    ModelToolsError, report_download_error,
 )
 
 
@@ -59,9 +58,13 @@ class GraniteModel:
     model: object
 
 
-class GraniteNotCachedError(RuntimeError):
+class GraniteNotCachedError(engines.ModelSetupError):
     """strict-offline build found no cached weights — kept distinct from the
     device-failure error so the cuda ladder never masks it."""
+
+
+class GraniteToolsMissing(engines.ModelSetupError):
+    """A direct optional dependency is absent, so prefetch can only check files."""
 
 
 def _packages():
@@ -73,7 +76,11 @@ def _packages():
         # requires it; checking it HERE keeps the hint the one error path
         from transformers import AutoModelForCTC, AutoProcessor
     except ImportError as error:
-        raise RuntimeError(
+        missing = isinstance(error, ModuleNotFoundError) and error.name in {
+            "torch", "torchaudio", "transformers"
+        }
+        failure = GraniteToolsMissing if missing else engines.ModelSetupError
+        raise failure(
             "engine=granite needs the optional [granite] extra: "
             "`pip install type-as-you-speak[granite]` (installs torch + "
             "transformers + torchaudio). Whisper is unaffected — "
@@ -192,7 +199,7 @@ def build_granite_model():
             raise
 
     if device == "cpu":
-        runtime._log(f"granite model: {repo} on cpu (float32) [device=cpu]")
+        runtime._log(f"granite model: {label} on cpu (float32) [device=cpu]")
         runtime.RUNTIME.update(model=label, device="cpu")
         return _load("cpu", torch.float32)
 
@@ -204,18 +211,18 @@ def build_granite_model():
         if isinstance(error, GraniteNotCachedError):
             raise   # a missing cache is not a GPU problem — never mask it
         if device == "cuda":
-            raise RuntimeError(
+            raise engines.ModelSetupError(
                 "device=cuda was requested but the Granite Speech model could "
                 f"not load on the GPU ({type(error).__name__}). Check the "
                 "NVIDIA driver and that CUDA torch is installed in the "
                 "[granite] extra's environment."
             ) from error
         runtime._log(f"granite: GPU unavailable ({type(error).__name__}) — cpu")
-        runtime._log(f"granite model: {repo} on cpu (float32)")
+        runtime._log(f"granite model: {label} on cpu (float32)")
         runtime.RUNTIME.update(model=label, device="cpu")
         return _load("cpu", torch.float32)
 
-    runtime._log(f"granite model: {repo} on cuda (bfloat16)")
+    runtime._log(f"granite model: {label} on cuda (bfloat16)")
     runtime.RUNTIME.update(model=label, device="cuda")
     return bundle
 
@@ -243,14 +250,10 @@ def warmup_granite(model):
 
 # ---- cache + explicit download (the granite twins of model_cache) -------------
 def _has_granite_files(directory: Path) -> bool:
-    """Cheap offline-readiness check: a non-empty config.json plus at least
-    one non-empty weight file (the repo ships model.safetensors). The real
-    load happens at first use, or during `tays download` when the [granite]
-    extra is installed."""
+    """Check snapshot metadata and weight presence without importing the runtime."""
+    if not has_json_object(directory / "config.json"):
+        return False
     try:
-        cfg = directory / "config.json"
-        if not cfg.is_file() or cfg.stat().st_size == 0:
-            return False
         return any(
             f.suffix == ".safetensors" and f.is_file() and f.stat().st_size > 0
             for f in directory.glob("*.safetensors"))
@@ -276,40 +279,28 @@ def cached_granite(name) -> Path | None:
         return None
 
 
-def _validate_granite_load(directory: Path) -> None:
-    """A full model load to catch corrupt weights — the twin of the
-    faster-whisper validation load. Needs the [granite] extra; without it a
-    download is still a useful pre-fetch, so the file check stands alone
-    (and is said, so it isn't mistaken for a full validation)."""
+def _validate_granite_load(directory: Path) -> bool:
+    """Return False only when missing optional tools prevent a full local load."""
     _no_hub_kernels()
     try:
-        _torch, AutoModelForCTC, AutoProcessor = _packages()
-    except RuntimeError:
-        print("(no [granite] extra in this environment — file check only. "
-              "A full load-validation runs after `pip install "
-              "type-as-you-speak[granite]`. Dictation with engine=granite "
-              "needs the extra either way.)")
-        return
-
-    import torch
-
+        torch, AutoModelForCTC, AutoProcessor = _packages()
+    except GraniteToolsMissing:
+        return False
+    except Exception as error:
+        raise ModelToolsError from error
     try:
-        device_map = "cuda:0" if torch.cuda.is_available() else "cpu"
-        dtype = torch.bfloat16 if device_map != "cpu" else torch.float32
         AutoProcessor.from_pretrained(str(directory), local_files_only=True)
         model = AutoModelForCTC.from_pretrained(
-            str(directory), device_map=device_map, dtype=dtype,
+            str(directory), device_map="cpu", dtype=torch.float32,
             local_files_only=True)
         model.eval()
-        del model
+        return True
     except Exception as error:
         raise ModelValidationError from error
 
 
 def download_granite(name, *, force: bool = False) -> int:
-    """Download a Granite Speech model into the Hugging Face cache and
-    validate it — the twin of model_cache.download_command with the SAME
-    exit codes (0 ok, 1 failed, 2 disk full, 3 unavailable, 4 validation)."""
+    """Download and check the snapshot, distinguishing prefetch from a full load."""
     try:
         from huggingface_hub import snapshot_download
 
@@ -321,21 +312,12 @@ def download_granite(name, *, force: bool = False) -> int:
         ))
         if not _has_granite_files(directory):
             raise ModelValidationError
-        _validate_granite_load(directory)
+        if not _validate_granite_load(directory):
+            print("Granite model downloaded (file check only). Install the [granite] extra and repeat tays download with the same engine and model to verify it.")
+            return PREFETCHED
     except Exception as error:
-        code = 1
-        if isinstance(error, ModelValidationError):
-            code = 4
-        elif isinstance(error, OSError) and error.errno in (
-                errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC)):
-            code = 2
-        elif getattr(getattr(error, "response", None), "status_code", None) in (
-                401, 403, 404):
-            code = 3
-        print(DOWNLOAD_ERRORS[code], file=sys.stderr)
-        print(failure_cause_line(error), file=sys.stderr)
-        return code
-    print("Model downloaded and validated for offline use.")
+        return report_download_error(error)
+    print(VALIDATED_MESSAGE)
     return 0
 
 

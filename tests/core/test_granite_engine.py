@@ -441,9 +441,10 @@ def test_download_success_validates(monkeypatch, tmp_path, capsys):
     _granite_files(tmp_path)
     record = {}
     fake_transformers(monkeypatch, record)
-    fake_torch(monkeypatch, cuda_available=False)
+    fake_torch(monkeypatch, cuda_available=True)
     assert granite_asr.download_granite("470m") == 0
     assert "validated" in capsys.readouterr().out
+    assert record["model"][1]["device_map"] == "cpu"
     # The validation load reads the snapshot dir, strictly offline.
     assert record["processor"][0] == str(tmp_path)
     assert record["model"][1]["local_files_only"] is True
@@ -502,10 +503,38 @@ def test_download_without_extra_is_file_check_only(monkeypatch, tmp_path, capsys
     fake_hub(monkeypatch, tmp_path)
     _granite_files(tmp_path)
     monkeypatch.setitem(sys.modules, "torch", None)  # no [granite] extra
-    assert granite_asr.download_granite("470m") == 0
+    assert granite_asr.download_granite("470m") == 5
     out = capsys.readouterr().out
-    assert "file check only" in out  # said, so it isn't a full validation
-    assert "validated" in out
+    assert "file check only" in out
+    assert "validated" not in out
+    assert "tays download" in out
+
+
+@pytest.mark.parametrize("data", [b"{", b"[]", b"null", b"\xff"])
+def test_corrupt_config_is_never_ready(monkeypatch, tmp_path, data):
+    fake_hub(monkeypatch, tmp_path)
+    _granite_files(tmp_path)
+    (tmp_path / "config.json").write_bytes(data)
+    monkeypatch.setitem(sys.modules, "torch", None)
+    assert granite_asr.cached_granite("470m") is None
+    assert granite_asr.download_granite("470m") == 4
+
+
+def test_broken_runtime_cannot_claim_a_successful_prefetch(
+    monkeypatch, tmp_path, capsys
+):
+    fake_hub(monkeypatch, tmp_path)
+    _granite_files(tmp_path)
+
+    def broken():
+        raise RuntimeError("PRIVATE")
+
+    monkeypatch.setattr(granite_asr, "_packages", broken)
+    assert granite_asr.download_granite("470m") == 6
+    output = capsys.readouterr()
+    assert "[granite]" in output.err
+    assert "PRIVATE" not in output.err + output.out
+    assert "validated" not in output.out
 
 
 # ---- registry seam ---------------------------------------------------------------
@@ -564,7 +593,7 @@ def test_registry_download_slot_uses_the_configured_model(monkeypatch, tmp_path)
     _granite_files(tmp_path)
     monkeypatch.setitem(sys.modules, "torch", None)  # file-check-only path
     monkeypatch.setattr(granite_asr.runtime, "CFG", {"granite_model": "470m"})
-    assert engines.get("granite").download() == 0
+    assert engines.get("granite").download() == 5
 
 
 def test_registry_download_slot_prefers_the_explicit_model(monkeypatch):
