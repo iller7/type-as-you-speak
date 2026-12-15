@@ -298,6 +298,21 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def iter_subcommands():
+    """(name, summary, parser) triples in registration order, straight from
+    ``build_parser()``: the About table, the generated reference and the
+    per-command help all read this one surface, so no hand-written copy of a
+    command's text can drift from it (issue #285)."""
+    parser = build_parser()
+    for action in parser._actions:
+        # argparse exposes registered commands through its subparser action;
+        # the per-command summaries live on its choice pseudo-actions.
+        if isinstance(action, argparse._SubParsersAction):
+            summaries = {c.dest: c.help for c in action._choices_actions}
+            for name, command in action.choices.items():
+                yield name, summaries.get(name, ""), command
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if not getattr(args, "func", None):

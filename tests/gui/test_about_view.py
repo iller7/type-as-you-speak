@@ -1,0 +1,59 @@
+"""The About page's command reference (issue #285): every listed command can
+be inspected for its explanation and its parameters, and the text is the
+parser's own — the same surface `tays --help` and the generated reference
+print — so the GUI can never drift from the CLI. Hermetic and offscreen, the
+pattern of tests/gui/test_gui_settings.py."""
+
+import pytest
+
+
+@pytest.fixture
+def about_env(monkeypatch, tmp_path):
+    """An offscreen QApplication. AboutView builds labels and a table only —
+    no engine probes, no subprocesses — so nothing else needs patching."""
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    from PySide6.QtWidgets import QApplication
+
+    return QApplication.instance() or QApplication([])
+
+
+def _table(about):
+    from PySide6.QtWidgets import QTableWidget
+
+    tables = about.findChildren(QTableWidget)
+    assert len(tables) == 1
+    return tables[0]
+
+
+def test_rows_and_summaries_come_from_the_parser(about_env):
+    from type_as_you_speak import cli, gui_settings
+
+    about = gui_settings.AboutView()
+    commands = list(cli.iter_subcommands())
+    table = _table(about)
+    assert table.rowCount() == len(commands)
+    for row, (name, summary, _command) in enumerate(commands):
+        assert table.item(row, 0).text() == f"tays {name}"
+        assert table.item(row, 1).text() == summary
+
+
+def test_selecting_a_command_shows_its_full_reference(about_env):
+    from type_as_you_speak import cli, gui_settings
+
+    about = gui_settings.AboutView()
+    table = _table(about)
+    for row, (_name, _summary, command) in enumerate(cli.iter_subcommands()):
+        # what a click leaves behind: current row + selection, which is what
+        # the table's itemSelectionChanged listens to (selectRow on an
+        # unrealized offscreen table fires nothing)
+        table.setCurrentCell(row, 0)
+        assert about._command_detail.text() == command.format_help().rstrip()
+
+
+def test_the_detail_starts_as_a_hint(about_env):
+    from type_as_you_speak import gui_settings
+
+    about = gui_settings.AboutView()
+    assert "Select a command" in about._command_detail.text()

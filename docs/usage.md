@@ -57,7 +57,7 @@ It shows a live start/stop panel (driven by `tays status --json`; the bar names 
 - **System** — Background audio ducking, and **Desktop** (the system tray icon + the dictation key — see below; unlike the engine settings it applies the moment you Save)
 - **Corrections** — Hotwords and Hallucination tails. Each list has **one editor** (the words/phrases that are actually in effect — inline and file combined, one per line) and **one file entry** (where the list is kept; it comes pre-filled with the natural home next to your settings, and saving creates the file if it doesn't exist yet). Save writes the list to exactly one place — the file when a path is set (the inline copy is cleared so the list isn't in two places), or the settings when no path.
 - **Typing/Stability** — Typing & pacing, Decode stability
-- **About** — the product name, the app version, a table of every `tays` command and what it does, its license (AGPL-3.0-only), and links that open in your browser: the repository, the issue tracker, and the sponsors/donation page. No config, no network of its own.
+- **About** — the product name, the app version, a table of every `tays` command and what it does — select a row to read the command's full reference, parameters included — its license (AGPL-3.0-only), and links that open in your browser: the repository, the issue tracker, and the sponsors/donation page. No config, no network of its own.
 
 Details:
 
