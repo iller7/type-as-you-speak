@@ -270,3 +270,43 @@ def test_custom_repository_preserves_explicit_hub_configuration(
     assert module.download_command("owner/custom-model") == 0
     assert options[0][0] == "owner/custom-model"
     assert options[0][1]["token"] is None
+
+
+def test_heartbeat_line_formats_bytes_and_elapsed():
+    module = cache_module()
+
+    assert module.heartbeat_line(0, 0) == "Downloaded 0 KB — 00:00 elapsed"
+    assert module.heartbeat_line(950_000, 5) == "Downloaded 950 KB — 00:05 elapsed"
+    assert module.heartbeat_line(1_500_000, 65) == "Downloaded 1.5 MB — 01:05 elapsed"
+    assert (
+        module.heartbeat_line(2_390_000_000, 602)
+        == "Downloaded 2.39 GB — 10:02 elapsed"
+    )
+
+
+def test_download_progress_reports_cache_growth(tmp_path, monkeypatch, capsys):
+    """The hub's piped output goes silent between file completions (probe
+    2026-12-15), so the download child measures cache growth itself."""
+    module = cache_module()
+    import re
+    import time
+
+    monkeypatch.setattr(module, "cache_root", lambda: tmp_path)
+
+    def fake_download():
+        (tmp_path / "model.bin").write_bytes(b"x" * 2_000_000)
+        time.sleep(0.15)  # let a few heartbeats land
+
+    with module.download_progress(interval=0.02):
+        fake_download()
+    heartbeats = [
+        ln
+        for ln in capsys.readouterr().out.splitlines()
+        if ln.startswith("Downloaded ")
+    ]
+    assert heartbeats, "a growing download must emit heartbeats"
+    assert any("2.0 MB" in ln for ln in heartbeats)
+    pattern = re.compile(
+        r"^Downloaded [0-9.]+ (?:KB|MB|GB) — [0-9]{1,3}:[0-9]{2} elapsed$"
+    )
+    assert all(pattern.match(ln) for ln in heartbeats)

@@ -1094,3 +1094,18 @@ def test_missing_uv_explains_the_prerequisite(standalone, monkeypatch):
     standalone._install_finished("launch-failed", -1)
     assert "Install uv" in standalone.install_status.text()
     assert standalone.install_btn.isEnabled()
+
+
+def test_download_phase_passes_heartbeats():
+    from type_as_you_speak.gui_download import download_phase
+
+    # the download child's cache-growth heartbeat is a phase line
+    line = "Downloaded 1.23 GB — 01:02 elapsed"
+    assert download_phase(line) == line
+    assert (
+        download_phase("Downloaded 950 KB — 00:03 elapsed")
+        == "Downloaded 950 KB — 00:03 elapsed"
+    )
+    # lookalikes from arbitrary child output still never pass
+    assert download_phase("Downloaded 1.23 GB") == ""
+    assert download_phase("Downloaded secret payload — 01:02 elapsed") == ""

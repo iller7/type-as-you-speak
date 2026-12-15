@@ -36,7 +36,8 @@ import numpy as np
 
 from . import engines, runtime
 from .model_cache import (
-    PREFETCHED, VALIDATED_MESSAGE, ModelValidationError, cache_root, has_json_object,
+    PREFETCHED, VALIDATED_MESSAGE, ModelValidationError, cache_root,
+    download_progress, has_json_object,
     ModelToolsError, native_tools_dir, report_download_error,
 )
 
@@ -400,13 +401,14 @@ def download_parakeet(name, *, force: bool = False) -> int:
     try:
         from huggingface_hub import snapshot_download
 
-        directory = Path(snapshot_download(
-            repo_for(name),
-            cache_dir=str(cache_root()),
-            force_download=force,
-            allow_patterns=PARAKEET_FILES,
-            token=False,
-        ))
+        with download_progress():
+            directory = Path(snapshot_download(
+                repo_for(name),
+                cache_dir=str(cache_root()),
+                force_download=force,
+                allow_patterns=PARAKEET_FILES,
+                token=False,
+            ))
         if not _has_parakeet_files(directory):
             raise ModelValidationError
         if not _validate_parakeet_load(directory):

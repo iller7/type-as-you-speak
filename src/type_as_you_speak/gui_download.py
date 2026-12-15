@@ -75,8 +75,15 @@ def _drain(chunks: list[bytes], buf: str, parser):
 # FILES, not bytes (the 946 MB model is one tick of 14), so the window
 # keeps its bar indeterminate and shows these as text; hub 2.4.0's code
 # carries a byte-level bar for the XET path, but the probe never saw it.
+# Re-probed 2026-12-15 on a 2.4 GB download: the count bar ticks only on
+# file COMPLETION (0/6, 1/6, then silence for minutes), which is why the
+# download child also prints its own cache-growth heartbeat
+# (model_cache.download_progress) — shown below.
 _BAR_SEGMENT = re.compile(
     r"^(?P<desc>Fetching [0-9]+ files?):\s*(?P<pct>[0-9]{1,3})%.*?\|\s*(?P<i>[0-9]+)/(?P<n>[0-9]+)"
+)
+_HEARTBEAT = re.compile(
+    r"^Downloaded [0-9.]+ (?:KB|MB|GB) — [0-9]{1,3}:[0-9]{2} elapsed$"
 )
 _DIAGNOSTIC = re.compile(
     r"Cause: [A-Za-z_][A-Za-z0-9_]*|Missing dependency: (?:torch|torchaudio|transformers) \(ImportError\)"
@@ -84,12 +91,15 @@ _DIAGNOSTIC = re.compile(
 
 
 def download_phase(segment: str) -> str:
-    """Show file counts and application diagnostics without echoing arbitrary child output."""
+    """Show file counts, download heartbeats and application diagnostics
+    without echoing arbitrary child output."""
     text = segment.strip()
     match = _BAR_SEGMENT.match(text)
     if match:
         return (f"{match['desc']} — {match['i']}/{match['n']} "
                 f"({match['pct']}%)")
+    if _HEARTBEAT.match(text):
+        return text
     if text == VALIDATED_MESSAGE or text in DOWNLOAD_ERRORS.values() or _DIAGNOSTIC.fullmatch(text):
         return text
     return ""
