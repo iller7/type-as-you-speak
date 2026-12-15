@@ -499,17 +499,35 @@ def test_unchanged_empty_shortcut_does_not_replace_save_feedback(
 def test_engine_defaults_to_whisper_and_shows_its_model_picker(standalone):
     assert standalone._engine_value() == "whisper"
     assert not standalone.model_slider.isHidden()
-    assert standalone.granite_combo.isHidden()
-    assert standalone.engine_note.isHidden()
+    assert standalone.granite_size_label.isHidden()
     assert standalone.lang_combo.isEnabled()
+
+
+def test_engine_surfaces_explain_their_own_words(standalone):
+    """Issue #274 step 5: three hover surfaces, three jobs — the row label
+    explains what an engine is, each radio explains its own engine and the
+    trade-off from that side. No surface may carry another's paragraph, and
+    the wire pass must not lend the row label the first radio's tip."""
+    from type_as_you_speak import gui_data
+
+    tips = (
+        gui_data.TIPS["engine"],
+        gui_data.TIPS["engine_whisper"],
+        gui_data.TIPS["engine_granite"],
+    )
+    assert len(set(tips)) == 3, "the three surfaces must differ"
+    generic = [w for w, t in standalone._tips.items() if t == tips[0]]
+    assert len(generic) == 1, "the generic engine tip belongs to one surface"
+    assert standalone._titles[generic[0]] == "Engine"
+    assert standalone._tips[standalone._eng_btns["whisper"]] == tips[1]
+    assert standalone._tips[standalone._eng_btns["granite"]] == tips[2]
 
 
 def test_engine_switch_swaps_the_picker_and_greys_whisper_knobs(standalone):
     standalone._eng_btns["granite"].setChecked(True)
-    # the model row shows the granite picker, the reason row appears…
-    assert standalone.granite_combo.isHidden() is False
+    # the model row shows the granite picker…
+    assert standalone.granite_size_label.isHidden() is False
     assert standalone.model_slider.isHidden()
-    assert standalone.engine_note.isHidden() is False
     # …and whisper-only knobs grey out (granite handles language itself and
     # has no hotword injection or decode-stability settings)
     for key in (
@@ -527,8 +545,7 @@ def test_engine_switch_swaps_the_picker_and_greys_whisper_knobs(standalone):
     # …and switching back restores everything
     standalone._eng_btns["whisper"].setChecked(True)
     assert not standalone.model_slider.isHidden()
-    assert standalone.granite_combo.isHidden()
-    assert standalone.engine_note.isHidden()
+    assert standalone.granite_size_label.isHidden()
     for key in (
         "language",
         "cpu_threads",
@@ -539,6 +556,204 @@ def test_engine_switch_swaps_the_picker_and_greys_whisper_knobs(standalone):
     assert standalone.hw_area.isEnabled()
 
 
+def test_install_row_is_granite_only_and_tracks_the_extra(standalone, monkeypatch):
+    """Issue #274 step 5: the tools row exists only under granite; its
+    button greys out "Tools installed ✓" once the extra is present."""
+    from PySide6.QtWidgets import QSizePolicy
+
+    from type_as_you_speak import granite_asr
+
+    monkeypatch.setattr(granite_asr, "missing_deps", lambda: ["torch", "transformers"])
+    # whisper (the fixture default): the row is hidden entirely
+    assert standalone.install_btn.isHidden()
+    assert standalone.install_label.isHidden()
+    # granite + missing extra: a live button, nothing running
+    standalone._eng_btns["granite"].setChecked(True)
+    assert not standalone.install_btn.isHidden()
+    assert standalone.install_btn.isEnabled()
+    assert standalone.install_btn.text() == "Install tools"
+    assert standalone.install_progress.isHidden()
+    # no reserved space when idle — the click opens the output area, and
+    # its height is fixed so phase lines never resize the window. The
+    # width policy is Ignored: a long unbreakable token (a wheel
+    # filename) must not widen the row enough to trip a scroll area's
+    # horizontal scrollbar — that reflow is the flicker this pins down.
+    assert standalone.install_status.isHidden()
+    assert (
+        standalone.install_status.minimumHeight()
+        == standalone.install_status.maximumHeight()
+    )
+    assert (
+        standalone.install_status.sizePolicy().horizontalPolicy()
+        == QSizePolicy.Policy.Ignored
+    )
+    # extra present: greyed out, with the ✓ state
+    monkeypatch.setattr(granite_asr, "missing_deps", lambda: [])
+    standalone._apply_engine_state()
+    assert not standalone.install_btn.isEnabled()
+    assert standalone.install_btn.text() == "Tools installed ✓"
+    # …and under whisper the row hides again, reserved space included
+    standalone._eng_btns["whisper"].setChecked(True)
+    assert standalone.install_btn.isHidden()
+    assert standalone.install_status.isHidden()
+    # the button explains WHY the extra is required through the help
+    # stream — and per #230 the panel is its only surface (no native
+    # tooltip doubling it)
+    from type_as_you_speak import gui_data
+
+    assert standalone._tips[standalone.install_btn] == gui_data.TIPS["install_tools"]
+    assert standalone._titles[standalone.install_btn] == "Install tools"
+    assert not standalone.install_btn.toolTip()
+
+
+def test_install_click_runs_the_child_and_a_failure_shows_the_manual_command(
+    standalone, monkeypatch
+):
+    from type_as_you_speak import granite_asr, gui_settings as gs
+
+    monkeypatch.setattr(granite_asr, "missing_deps", lambda: ["torch"])
+    started = []
+
+    class FakeTool:
+        running = False
+
+        def __init__(self, parent=None):
+            self.command = []
+            self.finished = type("Sig", (), {"connect": lambda self, fn: None})()
+            self.phase = type("Sig", (), {"connect": lambda self, fn: None})()
+
+        def start(self, device="auto", *, force_torch=False):
+            started.append((device, force_torch))
+            self.command = ["pip", "install", "type-as-you-speak[granite]"]
+            self.running = True
+
+        def deleteLater(self):
+            pass
+
+        def shutdown(self):
+            pass
+
+    monkeypatch.setattr(gs, "ToolInstall", FakeTool)
+    standalone._eng_btns["granite"].setChecked(True)
+    standalone._install_clicked()
+    assert started == [("auto", False)]
+    # running: the button greys out "Installing…", the bar is busy
+    assert not standalone.install_btn.isEnabled()
+    assert standalone.install_btn.text() == "Installing…"
+    assert standalone.install_progress.isHidden() is False
+    # the click opened the output area…
+    assert standalone.install_status.isHidden() is False
+    # …and pip's phase lines flow into it as a rolling tail — real names
+    # and sizes, no fake percentage
+    standalone._install_phase("Collecting torch")
+    assert standalone.install_status.text() == "Collecting torch"
+    standalone._install_phase("Downloading torch-2.15.0-py3-none-any.whl (88.8 MB)")
+    standalone._install_phase("Installing collected packages…")
+    assert standalone.install_status.text() == "\n".join(
+        (
+            "Collecting torch",
+            "Downloading torch-2.15.0-py3-none-any.whl (88.8 MB)",
+            "Installing collected packages…",
+        )
+    )
+    standalone._install_phase("Collecting transformers")
+    assert not standalone.install_status.text().startswith("Collecting torch")
+    assert len(standalone.install_status.text().splitlines()) == 3
+    # failure: the exact manual command stays on screen, button live for retry
+    standalone._install_finished("install-failed", 1)
+    assert "pip install" in standalone.install_status.text()
+    assert "type-as-you-speak[granite]" in standalone.install_status.text()
+    assert standalone.install_status.isHidden() is False
+    assert standalone.install_btn.isEnabled()
+    assert standalone.install_btn.text() == "Install tools"
+    # success closes the area again (no wasted space in an idle window)
+    # and clears the job; a phase arriving after the child finished is
+    # stale and must not reopen it
+    standalone._install_clicked()
+    standalone._install_finished("installed", 0)
+    assert standalone.install_status.text() == ""
+    assert standalone.install_status.isHidden()
+    assert standalone._install is None
+    standalone._install_phase("Collecting torch")
+    assert standalone.install_status.text() == ""
+    assert standalone.install_status.isHidden()
+
+
+def test_install_button_offers_the_gpu_switch_when_torch_is_cpu_only(
+    standalone, monkeypatch
+):
+    """The later-switch case (issue #274 step 5): the extra is present
+    but torch is the +cpu build while the Device choice demands a GPU —
+    the button must not claim ✓. Auto never flags: the runtime ladder
+    falls back to CPU honestly. The toggled wiring refreshes the button
+    on every device change — no explicit state call needed."""
+    from type_as_you_speak import granite_asr
+
+    monkeypatch.setattr(granite_asr, "missing_deps", lambda: [])
+    monkeypatch.setattr(granite_asr, "cpu_torch_build", lambda: True)
+    standalone._eng_btns["granite"].setChecked(True)
+    # Auto + CPU torch: ready — no nagging
+    standalone._dev_btns["auto"].setChecked(True)
+    assert not standalone.install_btn.isEnabled()
+    assert standalone.install_btn.text() == "Tools installed ✓"
+    # GPU-CUDA + CPU torch: a gap — the button offers the switch (the
+    # radio is enabled here as a machine with a GPU would leave it)
+    standalone._dev_btns["cuda"].setEnabled(True)
+    standalone._dev_btns["cuda"].setChecked(True)
+    assert standalone.install_btn.isEnabled()
+    assert standalone.install_btn.text() == "Install tools"
+    # CPU device: ready — a CPU build is exactly right
+    standalone._dev_btns["cpu"].setChecked(True)
+    assert not standalone.install_btn.isEnabled()
+    assert standalone.install_btn.text() == "Tools installed ✓"
+    # a GPU-capable torch closes the gap again
+    monkeypatch.setattr(granite_asr, "cpu_torch_build", lambda: False)
+    standalone._dev_btns["cuda"].setChecked(True)
+    assert standalone.install_btn.text() == "Tools installed ✓"
+
+
+def test_install_click_passes_the_device_choice_and_the_switch_flag(
+    standalone, monkeypatch
+):
+    """The window passes its device radio value — never re-read from
+    config — and the switch flag when the gap is live."""
+    from type_as_you_speak import granite_asr, gui_settings as gs
+
+    monkeypatch.setattr(granite_asr, "missing_deps", lambda: [])
+    monkeypatch.setattr(granite_asr, "cpu_torch_build", lambda: True)
+    started = []
+
+    class FakeTool:
+        running = False
+
+        def __init__(self, parent=None):
+            self.command = []
+            self.finished = type("Sig", (), {"connect": lambda self, fn: None})()
+            self.phase = type("Sig", (), {"connect": lambda self, fn: None})()
+
+        def start(self, device="auto", *, force_torch=False):
+            started.append((device, force_torch))
+            self.running = True
+
+        def deleteLater(self):
+            pass
+
+        def shutdown(self):
+            pass
+
+    monkeypatch.setattr(gs, "ToolInstall", FakeTool)
+    standalone._eng_btns["granite"].setChecked(True)
+    standalone._dev_btns["cpu"].setChecked(True)
+    standalone._install_clicked()
+    assert started == [("cpu", False)]
+    standalone._install_finished("installed", 0)  # clears the job
+    # CPU torch + GPU-CUDA device: the click must carry the switch flag
+    standalone._dev_btns["cuda"].setEnabled(True)
+    standalone._dev_btns["cuda"].setChecked(True)
+    standalone._install_clicked()
+    assert started == [("cpu", False), ("cuda", True)]
+
+
 def test_reload_reflects_a_granite_config(standalone):
     from type_as_you_speak import config
 
@@ -547,9 +762,23 @@ def test_reload_reflects_a_granite_config(standalone):
     path.write_text('engine = "granite"\n', encoding="utf-8")
     standalone.reload()
     assert standalone._engine_value() == "granite"
-    assert standalone.granite_combo.isHidden() is False
+    assert standalone.granite_size_label.isHidden() is False
     assert not standalone.lang_combo.isEnabled()
-    assert standalone.granite_combo.currentText() == "470m"  # the config default
+    assert standalone._granite_selected() == "470m"  # the config default
+
+
+def test_granite_size_is_text_and_saves_the_supported_size(standalone):
+    """One supported size: the row shows it as text (a single-notch slider
+    controls nothing), an unknown config value changes nothing on screen,
+    and save writes the size name back."""
+    from type_as_you_speak import gui_data
+
+    assert standalone.granite_size_label.text() == ", ".join(gui_data._granite_sizes())
+    standalone._set_widget("granite_model", standalone.granite_size_label, "999x")
+    assert standalone._granite_selected() == list(gui_data._granite_sizes())[0]
+    assert (
+        standalone._value_for("granite_model", standalone.granite_size_label) == "470m"
+    )
 
 
 def test_download_dispatches_the_engine_and_the_selected_model(standalone, monkeypatch):
@@ -562,6 +791,7 @@ def test_download_dispatches_the_engine_and_the_selected_model(standalone, monke
 
         def __init__(self, parent=None):
             self.finished = type("Sig", (), {"connect": lambda self, fn: None})()
+            self.phase = type("Sig", (), {"connect": lambda self, fn: None})()
 
         def start(self, engine, model, *, force=False):
             started.append((engine, model, force))
@@ -576,6 +806,80 @@ def test_download_dispatches_the_engine_and_the_selected_model(standalone, monke
     standalone._eng_btns["whisper"].setChecked(True)
     standalone._download_clicked()
     assert started[-1] == ("whisper", standalone._selected_model(), False)
+
+
+def test_download_output_area_lifecycle(standalone, monkeypatch):
+    """Issue #274 step 5 walk feedback: the model download gets the
+    install row's output-area lifecycle — the click opens a fixed
+    three-line area, the hub's piped lines flow into it as a rolling
+    tail, success and cancel close it, failure keeps it (the failure
+    texts stay copyable there). No space is reserved when idle."""
+    from PySide6.QtWidgets import QSizePolicy
+
+    from type_as_you_speak import gui_settings as gs
+
+    class FakeJob:
+        running = False
+
+        def __init__(self, parent=None):
+            self.finished = type("Sig", (), {"connect": lambda self, fn: None})()
+            self.phase = type("Sig", (), {"connect": lambda self, fn: None})()
+
+        def start(self, engine, model, *, force=False):
+            self.running = True
+
+        def deleteLater(self):
+            pass
+
+        def shutdown(self):
+            pass
+
+    monkeypatch.setattr(gs, "ModelDownload", FakeJob)
+    # idle: no reserved space
+    assert standalone.model_status.isHidden()
+    # the click opens the fixed area — height fixed (phase lines must
+    # not resize the window) and width Ignored (a long token must not
+    # trip a horizontal scrollbar): the install area's anti-flicker rules
+    standalone._download_clicked()
+    assert not standalone.model_status.isHidden()
+    assert (
+        standalone.model_status.minimumHeight()
+        == standalone.model_status.maximumHeight()
+    )
+    assert (
+        standalone.model_status.sizePolicy().horizontalPolicy()
+        == QSizePolicy.Policy.Ignored
+    )
+    # the hub's lines flow in as a rolling three-line tail
+    standalone._download_phase("Fetching 14 files — 6/14 (43%)")
+    assert standalone.model_status.text() == "Fetching 14 files — 6/14 (43%)"
+    standalone._download_phase("Fetching 14 files — 7/14 (50%)")
+    standalone._download_phase(
+        "Model validation failed. Check memory, model compatibility and cache integrity."
+    )
+    standalone._download_phase("Fetching 14 files — 8/14 (57%)")
+    lines = standalone.model_status.text().splitlines()
+    assert len(lines) == 3
+    assert lines[0] == "Fetching 14 files — 7/14 (50%)"  # oldest rolled out
+    # success closes the area again — an idle window wastes no space
+    standalone._download_finished("ready", 0)
+    assert standalone.model_status.isHidden()
+    assert standalone.model_status.text() == ""
+    # failure keeps the area — the texts stay there, copyable
+    standalone._download_clicked()
+    standalone._download_phase("Model validation failed. Check memory.")
+    standalone._download_finished("validation-failed", 4)
+    assert not standalone.model_status.isHidden()
+    assert "validation failed" in standalone.model_status.text()
+    # cancel closes it — the label carries the cancellation message
+    standalone._download_clicked()
+    standalone._download_finished("cancelled", -1)
+    assert standalone.model_status.isHidden()
+    assert standalone.model_status.text() == ""
+    # a phase arriving after the child finished is stale
+    standalone._download_phase("Fetching 14 files — 14/14 (100%)")
+    assert standalone.model_status.isHidden()
+    assert standalone.model_status.text() == ""
 
 
 def test_model_label_reflects_granite_availability(standalone, monkeypatch):

@@ -476,11 +476,13 @@ def run_session(reader, t0, prepared=None):
         commit_lag==0 (pause/final) or force_commit takes the current best
         reading whole — progress over purity, as in whisper.
 
-        Audio bookkeeping (no timestamps to cover by): a commit drops
-        everything but the recent tail — the uncommitted growth was spoken
-        since the last advance, so the retention window (at least since
-        then) covers it, plus re-transcribe context. Holds drop nothing,
-        and the max-pending guard force-commits, as in whisper.
+        Audio bookkeeping (no timestamps to cover by): a whole-reading
+        commit drops everything up to the region's end — the rest is the
+        only audio whose text is not on screen. A gated commit keeps the
+        recent tail on a wall-time window — the uncommitted growth was
+        spoken since the last advance, so the window (at least since then)
+        covers it, plus re-transcribe context. Holds drop nothing, and the
+        max-pending guard force-commits, as in whisper.
         """
         nonlocal pending, pending_dur, last_round_at, committed, typed_any
         if not pending:
@@ -558,17 +560,38 @@ def run_session(reader, t0, prepared=None):
                 if last_char not in ".!?'\"" and stable[0].isupper():
                     stable = stable[0].lower() + stable[1:]
         stable = text.clean_hallucinations(stable)
+        if force_commit and stable:
+            # The guard fires while the utterance is still flowing (a real
+            # pause takes the commit_lag==0 path, where a sentence-ender is
+            # genuine), so one at the reading's end is the model punctuating
+            # truncated audio — typing it would split the sentence at an
+            # arbitrary timing boundary (the walk's "were. Lined"). Drop it;
+            # the continuation fix lowercases the chunk that follows. Cost:
+            # a sentence finished exactly inside the force window loses its
+            # final period — cosmetic, rarer than the artifact.
+            while stable and stable[-1] in ".!?":
+                stable = stable[:-1]
         if stable and already_on_screen(stable):
             stable = ""        # pure echo of on-screen text — advance, don't retype
         if stable and not commit(stable):
             return                # typing failed — keep the audio, retry
-        # Advance the buffer: keep the recent tail (uncommitted growth —
-        # always spoken since the last advance, so the window covers it —
-        # plus re-transcribe context); drop the rest (its text is on
-        # screen). Advances whether or not new words were typed, so a pure
+        # Advance the buffer. A whole-reading commit (pause/final or the
+        # max-pending guard) put the whole region on screen: keep only the
+        # audio spoken after the region. A wall-time window would keep the
+        # committed span too — the next round re-transcribes it, and a
+        # re-transcription that drifted (a hallucinated tail makes the
+        # reading LONGER than the committed text) slips past both echo
+        # guards and gets typed whole: the walk's triple sentence,
+        # 2026-12-15. A gated commit covers only the survived prefix; the
+        # fresh growth is uncommitted and its audio position is unknown, so
+        # the wall-time window (recent tail + re-transcribe context) stands
+        # there. Advances whether or not new words were typed, so a pure
         # echo can't loop on the same audio.
-        keep_s = max(runtime.COMMIT_LAG_S, now - (blob_advance_at[0] or now))
-        keep_from = max(start, len(audio) - int(keep_s * runtime.SR))
+        if commit_lag == 0.0 or force_commit:
+            keep_from = min(len(audio), end)
+        else:
+            keep_s = max(runtime.COMMIT_LAG_S, now - (blob_advance_at[0] or now))
+            keep_from = max(start, len(audio) - int(keep_s * runtime.SR))
         keep = audio[keep_from:] if keep_from < len(audio) else np.zeros(0, dtype=np.float32)
         if keep.size >= 1600:
             pending, pending_dur = [keep], keep.size / runtime.SR

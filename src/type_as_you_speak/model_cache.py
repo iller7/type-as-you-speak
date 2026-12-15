@@ -5,6 +5,7 @@
 import errno
 import json
 from pathlib import Path
+import re
 import sys
 
 from . import privacy
@@ -26,6 +27,30 @@ DOWNLOAD_ERRORS = {
 
 class ModelValidationError(Exception):
     """Files were downloaded but cannot establish a usable offline model."""
+
+
+# The exception's CLASS NAME is always safe to surface. When a backend
+# error names a missing library in transformers' own static phrasing
+# ("requires the X library"), exactly that one word is echoed — the rest
+# of any message may carry paths or tokens, and failure output must never
+# echo payloads (the privacy contract the DOWNLOAD_ERRORS texts serve).
+_MISSING_LIB = re.compile(r"requires the ([\w][\w.-]*) library")
+
+
+def failure_cause_line(error: BaseException) -> str:
+    """One line naming a download failure's cause — never its message:
+    the exception's class name, plus the library name when a backend
+    ImportError names one ("Missing dependency: torchaudio"). A
+    ModelValidationError carries the real cause in __cause__."""
+    cause = error
+    if isinstance(error, ModelValidationError) and error.__cause__ is not None:
+        cause = error.__cause__
+    if isinstance(cause, ImportError):
+        match = _MISSING_LIB.search(str(cause))
+        if match:
+            return (f"Missing dependency: {match.group(1)} "
+                    f"({type(cause).__name__})")
+    return f"Cause: {type(cause).__name__}"
 
 
 def cache_root() -> Path:
@@ -144,6 +169,7 @@ def download_command(name: str, *, force: bool = False) -> int:
         ):
             code = 3
         print(DOWNLOAD_ERRORS[code], file=sys.stderr)
+        print(failure_cause_line(error), file=sys.stderr)
         return code
     print("Model downloaded and validated for offline use.")
     return 0

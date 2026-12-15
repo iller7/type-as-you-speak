@@ -19,6 +19,7 @@ with the [gui] extra: it degrades with an install hint instead of failing
 to import).
 """
 import errno
+import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,11 +27,16 @@ from pathlib import Path
 import numpy as np
 
 from . import engines, runtime
-from .model_cache import DOWNLOAD_ERRORS, ModelValidationError, cache_root
+from .model_cache import (
+    DOWNLOAD_ERRORS, ModelValidationError, cache_root, failure_cause_line,
+)
 
 
-# Official Granite Speech sizes (2026-12-14: the 470M TurboCTC is the only
-# release; the dict keeps room for the next one without a code change).
+# Sizes the AutoModelForCTC adapter runs (2026-12-15, checked against the
+# Hub: the CTC family - the 470M TurboCTC - is the only release it loads;
+# IBM's other granite-speech models are different architectures, the
+# autoregressive 2b/4.x line and the custom_code 4.1/3.x families). The
+# dict keeps room for the next CTC release without a code change.
 GRANITE_SIZES = {
     "470m": "ibm-granite/granite-speech-5.0-470m-turboctc",
 }
@@ -63,14 +69,50 @@ def _packages():
     the [granite] extra is missing — never a bare ImportError."""
     try:
         import torch
+        import torchaudio  # noqa: F401 — the granite feature extractor
+        # requires it; checking it HERE keeps the hint the one error path
         from transformers import AutoModelForCTC, AutoProcessor
     except ImportError as error:
         raise RuntimeError(
             "engine=granite needs the optional [granite] extra: "
             "`pip install type-as-you-speak[granite]` (installs torch + "
-            "transformers). Whisper is unaffected — "
+            "transformers + torchaudio). Whisper is unaffected — "
             'set engine = "whisper" to keep the default.') from error
     return torch, AutoModelForCTC, AutoProcessor
+
+
+def missing_deps() -> list[str]:
+    """The [granite] extra's packages that are NOT importable from this
+    interpreter — find_spec only, no import and no side effects, so the
+    settings window can call it on every engine switch without ever
+    loading torch (issue #274 step 5: the Install-tools button).
+    torchaudio counts: transformers' granite feature extractor requires
+    it, so "installed ✓" must mean the engine can actually run."""
+    import importlib.util
+    missing = []
+    for name in ("torch", "transformers", "torchaudio"):
+        try:
+            found = importlib.util.find_spec(name) is not None
+        except (ImportError, ValueError):
+            found = False
+        if not found:
+            missing.append(name)
+    return missing
+
+
+def cpu_torch_build() -> bool:
+    """True when the installed torch is the CPU-only build — the +cpu
+    local label in its dist-info metadata ("2.15.0+cpu" vs "2.15.0",
+    verified 2026-12-15), read without importing torch — the same
+    no-import discipline as missing_deps(). Absent or unreadable
+    metadata reads False: the GPU-capable assumption is the safe
+    direction (a missed GPU would strand the machine until a reinstall,
+    while a false GPU only costs disk)."""
+    import importlib.metadata
+    try:
+        return importlib.metadata.version("torch").endswith("+cpu")
+    except importlib.metadata.PackageNotFoundError:
+        return False
 
 
 def repo_for(name) -> str:
@@ -94,6 +136,17 @@ def model_label(cfg=None) -> str:
     return f"granite-speech-{name}" if name in GRANITE_SIZES else "granite-speech"
 
 
+def _no_hub_kernels() -> None:
+    """transformers' hub-kernels integration resolves fused kernels from
+    the Hub at load time (local_files_only does not cover the trust
+    check) — a network call that strict-offline sessions seccomp-block,
+    surfacing as a ValueError the device ladder misread as a GPU failure
+    (root-caused 2026-12-15, walk). The fused path is an optimization;
+    granite runs eager. Force the official opt-out regardless of the
+    parent environment — the same stance as the telemetry opt-outs."""
+    os.environ["USE_HUB_KERNELS"] = "NO"
+
+
 def build_granite_model():
     """Load Granite Speech from config (device ladder + offline cache check).
 
@@ -106,6 +159,7 @@ def build_granite_model():
     a missing model is a clear error, not a download (same contract as
     models._load_model).
     """
+    _no_hub_kernels()
     torch, AutoModelForCTC, AutoProcessor = _packages()  # hint beats import errors
 
     repo = repo_id()
@@ -152,8 +206,9 @@ def build_granite_model():
         if device == "cuda":
             raise RuntimeError(
                 "device=cuda was requested but the Granite Speech model could "
-                "not load on the GPU. Check the NVIDIA driver and that CUDA "
-                "torch is installed in the [granite] extra's environment."
+                f"not load on the GPU ({type(error).__name__}). Check the "
+                "NVIDIA driver and that CUDA torch is installed in the "
+                "[granite] extra's environment."
             ) from error
         runtime._log(f"granite: GPU unavailable ({type(error).__name__}) — cpu")
         runtime._log(f"granite model: {repo} on cpu (float32)")
@@ -226,6 +281,7 @@ def _validate_granite_load(directory: Path) -> None:
     faster-whisper validation load. Needs the [granite] extra; without it a
     download is still a useful pre-fetch, so the file check stands alone
     (and is said, so it isn't mistaken for a full validation)."""
+    _no_hub_kernels()
     try:
         _torch, AutoModelForCTC, AutoProcessor = _packages()
     except RuntimeError:
@@ -277,6 +333,7 @@ def download_granite(name, *, force: bool = False) -> int:
                 401, 403, 404):
             code = 3
         print(DOWNLOAD_ERRORS[code], file=sys.stderr)
+        print(failure_cause_line(error), file=sys.stderr)
         return code
     print("Model downloaded and validated for offline use.")
     return 0

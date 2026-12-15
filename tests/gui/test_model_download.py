@@ -15,7 +15,7 @@ def application(monkeypatch, tmp_path):
     return app
 
 
-def run_download(job, model="tiny.en", cancel=False, engine="whisper"):
+def run_download(job, model="tiny.en", cancel=False, engine="whisper", phases=None):
     from PySide6.QtCore import QEventLoop, QTimer
 
     loop = QEventLoop()
@@ -29,6 +29,8 @@ def run_download(job, model="tiny.en", cancel=False, engine="whisper"):
         loop.quit()
 
     job.finished.connect(finished)
+    if phases is not None:
+        job.phase.connect(phases.append)
     deadline.start(5000)
     job.start(engine, model)
     if cancel:
@@ -232,3 +234,225 @@ def test_download_child_dispatches_through_the_engine_registry(
     assert run_download(job, engine="granite", model="470m") == ("download-failed", 7)
     job2 = gui_download.ModelDownload()
     assert run_download(job2) == ("unavailable", 3)
+
+
+def test_phase_of_line_picks_pips_phase_lines():
+    """pip's non-TTY stdout is stable plain lines (verified 2026-12-15
+    against a piped install): Collecting / Downloading / Using cached
+    carry the package and its size; the install phase collapses to one
+    phrase (its package list runs to hundreds of names); metadata and
+    satisfied lines are noise."""
+    from type_as_you_speak.gui_download import phase_of_line
+
+    assert phase_of_line("Collecting torch") == "Collecting torch"
+    assert (
+        phase_of_line("  Downloading torch-2.15.0-py3-none-any.whl (88.8 MB)")
+        == "Downloading torch-2.15.0-py3-none-any.whl (88.8 MB)"
+    )
+    assert (
+        phase_of_line("  Using cached shellingham-1.5.4-py2.py3-none-any.whl (9.8 kB)")
+        == "Using cached shellingham-1.5.4-py2.py3-none-any.whl (9.8 kB)"
+    )
+    assert (
+        phase_of_line("Installing collected packages: torch, transformers")
+        == "Installing collected packages…"
+    )
+    assert (
+        phase_of_line("  Using cached torch-2.15.0-py3-none-any.whl.metadata (63 kB)")
+        == ""
+    )
+    assert phase_of_line("Requirement already satisfied: numpy in /x") == ""
+    assert phase_of_line("") == ""
+
+
+def test_download_child_lines_reach_the_phase_signal(application, monkeypatch):
+    """The hub's piped lines — a \\r-overwritten file-count bar on stderr
+    and the success line on stdout — surface as phase lines (the window's
+    output area feeds on them). They stay in the pipe: the window's own
+    streams never see them (the never-escape contract above)."""
+    from type_as_you_speak import gui_download
+
+    monkeypatch.setattr(
+        gui_download,
+        "_DOWNLOAD_CODE",
+        "import sys;"
+        "sys.stderr.write('Fetching 2 files:  50%|     | 1/2 "
+        "[00:00<?, ?it/s]\\r');"
+        "sys.stdout.write('Model downloaded and validated "
+        "for offline use.\\n')",
+    )
+    phases = []
+    job = gui_download.ModelDownload()
+    assert run_download(job, phases=phases) == ("ready", 0)
+    # both streams drain; the order between them is not guaranteed
+    assert len(phases) == 2
+    assert "Fetching 2 files — 1/2 (50%)" in phases
+    assert "Model downloaded and validated for offline use." in phases
+
+
+def test_download_phase_normalises_hub_bars_and_passes_text_through():
+    """The probe's exact segment shapes (hub 2.4.0, piped non-TTY,
+    2026-12-15): a bar normalises to "<desc> — i/n (pct%)"; anything
+    else passes through stripped; blanks vanish."""
+    from type_as_you_speak.gui_download import download_phase
+
+    assert (
+        download_phase("Fetching 14 files:   0%|          | 0/14 [00:00<?, ?it/s]")
+        == "Fetching 14 files — 0/14 (0%)"
+    )
+    assert (
+        download_phase(
+            "Fetching 14 files: 100%|██████████| 14/14 [00:00<00:00, 9165.02it/s]"
+        )
+        == "Fetching 14 files — 14/14 (100%)"
+    )
+    assert (
+        download_phase("  Model validation failed. Check memory.  ")
+        == "Model validation failed. Check memory."
+    )
+    assert download_phase("   ") == ""
+    assert download_phase("") == ""
+
+
+def test_drain_splits_r_overwritten_bars_and_buffers_the_tail():
+    """The shared drain: \\r-terminated bar segments are separate phase
+    updates, an incomplete tail stays buffered until its terminator
+    lands, and a stream that never terminates cannot grow the buffer
+    without bound."""
+    from type_as_you_speak.gui_download import _drain, download_phase
+
+    bar = (
+        "Fetching 2 files:  50%|     | 1/2 [00:00<?, ?it/s]\r"
+        "Fetching 2 files: 100%|██████████| 2/2 "
+        "[00:00<00:00, 9000.0it/s]\n"
+    ).encode()
+    phases, buf = _drain([bar], "", download_phase)
+    assert phases == [
+        "Fetching 2 files — 1/2 (50%)",
+        "Fetching 2 files — 2/2 (100%)",
+    ]
+    assert buf == ""
+    # an incomplete segment stays buffered until its terminator lands
+    phases, buf = _drain([b"Fetching 2 files:  50%|  | 1/2 [00:0"], "", download_phase)
+    assert phases == []
+    phases, buf = _drain([b"0<?, ?it/s]\r"], buf, download_phase)
+    assert phases == ["Fetching 2 files — 1/2 (50%)"]
+    assert buf == ""
+    # the cap: a stream with no terminator is kept to the last 4 KB
+    phases, buf = _drain([b"x" * 70000], "", download_phase)
+    assert len(buf) == 4096
+
+
+# ---- the install command (issue #274 step 5): the device choice maps to
+# the wheels, PCI sysfs detection picks for Auto/ROCm, and a later switch
+# to GPU force-reinstalls torch. Hermetic: the devices root is a fake
+# tree, never the machine's real one.
+
+
+def _fake_pci(tmp_path, *vendors):
+    """A stand-in /sys/bus/pci/devices: one directory per device, each
+    holding its vendor id."""
+    root = tmp_path / "pci"
+    for i, vendor in enumerate(vendors):
+        dev = root / f"{i:04x}:{i:04x}.0"
+        dev.mkdir(parents=True)
+        (dev / "vendor").write_text(vendor + "\n", encoding="ascii")
+    return root
+
+
+def test_install_command_takes_the_cpu_index_without_an_nvidia_card(
+    monkeypatch, tmp_path
+):
+    from type_as_you_speak import gui_download
+
+    monkeypatch.setattr(
+        gui_download, "_PCI_DEVICES", str(_fake_pci(tmp_path, "0x1002", "0x8086"))
+    )
+    command, _ = gui_download.install_tools_command()
+    assert command[-2:] == ["--extra-index-url", "https://download.pytorch.org/whl/cpu"]
+
+
+def test_install_command_keeps_the_gpu_default_with_an_nvidia_card(
+    monkeypatch, tmp_path
+):
+    from type_as_you_speak import gui_download
+
+    monkeypatch.setattr(
+        gui_download, "_PCI_DEVICES", str(_fake_pci(tmp_path, "0x1002", "0x10de"))
+    )
+    command, _ = gui_download.install_tools_command()
+    assert "--extra-index-url" not in command
+
+
+def test_install_command_keeps_the_gpu_default_without_sysfs(monkeypatch):
+    """No sysfs at all (non-Linux): the default wheel is the right pick."""
+    from type_as_you_speak import gui_download
+
+    monkeypatch.setattr(gui_download, "_PCI_DEVICES", "/nonexistent/pci")
+    command, _ = gui_download.install_tools_command()
+    assert "--extra-index-url" not in command
+
+
+def test_install_command_keeps_the_gpu_default_when_enumeration_fails(
+    monkeypatch, tmp_path
+):
+    """Uncertain detection keeps the GPU-capable command: a vendor path
+    that cannot be read (here: a directory) must never strand a GPU
+    machine on CPU wheels."""
+    from type_as_you_speak import gui_download
+
+    root = tmp_path / "pci" / "0000:01:00.0"
+    root.mkdir(parents=True)
+    (root / "vendor").mkdir()  # open() on a directory raises OSError
+    monkeypatch.setattr(gui_download, "_PCI_DEVICES", str(tmp_path / "pci"))
+    command, _ = gui_download.install_tools_command()
+    assert "--extra-index-url" not in command
+
+
+def test_install_command_cpu_device_takes_the_cpu_index(monkeypatch, tmp_path):
+    """Device=cpu is explicit intent: the CPU wheels win even with an
+    NVIDIA card present."""
+    from type_as_you_speak import gui_download
+
+    monkeypatch.setattr(
+        gui_download, "_PCI_DEVICES", str(_fake_pci(tmp_path, "0x10de"))
+    )
+    command, _ = gui_download.install_tools_command("cpu")
+    assert command[-2:] == ["--extra-index-url", "https://download.pytorch.org/whl/cpu"]
+
+
+def test_install_command_cuda_device_keeps_the_gpu_index(monkeypatch, tmp_path):
+    """Device=cuda is explicit intent: the GPU-capable wheels win even
+    with no NVIDIA card visible."""
+    from type_as_you_speak import gui_download
+
+    monkeypatch.setattr(
+        gui_download, "_PCI_DEVICES", str(_fake_pci(tmp_path, "0x1002"))
+    )
+    command, _ = gui_download.install_tools_command("cuda")
+    assert "--extra-index-url" not in command
+
+
+def test_install_command_rocm_device_falls_back_to_detection(monkeypatch, tmp_path):
+    """Granite has no ROCm torch path: a ROCm choice falls back to PCI
+    detection — no NVIDIA card means the CPU chain."""
+    from type_as_you_speak import gui_download
+
+    monkeypatch.setattr(
+        gui_download, "_PCI_DEVICES", str(_fake_pci(tmp_path, "0x1002"))
+    )
+    command, _ = gui_download.install_tools_command("rocm")
+    assert command[-2:] == ["--extra-index-url", "https://download.pytorch.org/whl/cpu"]
+
+
+def test_install_command_force_torch_switches_from_the_default_index():
+    """The later-switch case: the extra is present but torch is the CPU
+    build while the Device choice demands a GPU — reinstall torch from
+    the default index (a plain install would leave +cpu in place: it
+    already satisfies the spec). The range mirrors the extra in
+    pyproject.toml."""
+    from type_as_you_speak import gui_download
+
+    command, _ = gui_download.install_tools_command("cuda", force_torch=True)
+    assert command[-2:] == ["--force-reinstall", "torch>=2.15,<3"]
+    assert gui_download._GRANITE_SPEC not in command

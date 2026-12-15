@@ -21,6 +21,7 @@ targets by identity, as before.
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -31,7 +32,8 @@ from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox,
     QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
     QHeaderView, QKeySequenceEdit, QLabel, QLineEdit, QMainWindow, QMessageBox,
-    QPushButton, QPlainTextEdit, QRadioButton, QSpinBox, QSlider,
+    QProgressBar, QPushButton, QPlainTextEdit, QRadioButton, QSizePolicy,
+    QSpinBox, QSlider,
     QTableWidgetItem, QTableWidget, QTabWidget, QToolButton, QTextBrowser,
     QVBoxLayout, QWidget,
 )
@@ -43,7 +45,7 @@ from . import cli
 from . import privacy
 from .config import load_config, user_config_path
 from . import gui_data, gui_system
-from .gui_download import ModelDownload, OUTCOMES
+from .gui_download import ModelDownload, ToolInstall, OUTCOMES
 
 
 # The idle state's words (issue #224): the shared bar opens on them on load
@@ -354,6 +356,7 @@ class SettingsWindow(QMainWindow):
         self._titles: dict[QWidget, str] = {}
 
         self._download: ModelDownload | None = None
+        self._install: ToolInstall | None = None
         self._repair_model: str | None = None
         self._dl_name = ""
         # issue #241: the dictation key recorder is desktop chrome, persisted
@@ -651,6 +654,13 @@ class SettingsWindow(QMainWindow):
     def _selected_lang(self) -> str:
         return gui_data._lang_code(self.lang_combo.currentText())
 
+    def _granite_selected(self) -> str:
+        """The granite size the engine runs — the first supported size.
+        The picker is text today (one size); the config's landing rule for
+        unknown values stays "the first entry"."""
+        names = list(gui_data._granite_sizes())
+        return names[0] if names else ""
+
     def _refresh_model_label(self) -> None:
         """The line under the model picker: the model for the current
         selection (engine-aware, issue #274 step 5) plus its download
@@ -659,7 +669,7 @@ class SettingsWindow(QMainWindow):
             self.model_label.setText(self.tr("Downloading and validating model…"))
             return
         if self._engine_value() == "granite":
-            name = str(self.granite_combo.currentText()).strip()
+            name = self._granite_selected()
             from . import granite_asr
             base = granite_asr.model_label({"granite_model": name})
             size = gui_data._granite_size(name)
@@ -727,11 +737,31 @@ class SettingsWindow(QMainWindow):
         job = ModelDownload(self)
         self._download = job
         job.finished.connect(self._download_finished)
+        job.phase.connect(self._download_phase)
+        self.model_status.setText("")
+        self._model_lines = []
         self.model_label.setText(self.tr("Downloading and validating model…"))
         self.dl_btn.setText(self.tr("Cancel download"))
         # engine + model cross into the download child via argv — it only
         # ever sees saved config on disk, never unsaved window state.
         job.start(engine, name, force=force)
+        self._update_model_status()   # after start: running is set
+
+    def _download_phase(self, text: str) -> None:
+        """The hub's piped output as a rolling three-line tail — the
+        install area's lifecycle. A phase arriving after the child
+        finished is stale."""
+        if self._download is None:
+            return
+        self._model_lines.append(text)
+        del self._model_lines[:-3]
+        self.model_status.setText("\n".join(self._model_lines))
+
+    def _update_model_status(self) -> None:
+        """The output area exists only while a download runs or failure
+        text asks it to stay — no reserved space when idle."""
+        running = self._download is not None and self._download.running
+        self.model_status.setVisible(running or bool(self.model_status.text()))
 
     def _download_finished(self, outcome: str, exit_code: int) -> None:
         job = self._download
@@ -741,6 +771,8 @@ class SettingsWindow(QMainWindow):
             job.deleteLater()
         if outcome == "ready":
             self._repair_model = None
+            self._model_lines = []
+            self.model_status.setText("")
             self._refresh_model_label()
             self._say(
                 self.tr("Model downloaded and validated for offline use.")
@@ -748,6 +780,11 @@ class SettingsWindow(QMainWindow):
         else:
             if outcome == "validation-failed":
                 self._repair_model = self._dl_name
+            if outcome == "cancelled":
+                # the label carries the cancellation message; the area
+                # closes — there is nothing left to act on in its tail
+                self._model_lines = []
+                self.model_status.setText("")
             messages = {
                 "cancelled": self.tr(
                     "Download cancelled. Cached partial files were kept."
@@ -772,7 +809,107 @@ class SettingsWindow(QMainWindow):
                     ),
                 )
             )
+        self._update_model_status()
         self._update_download_btn()
+
+    # ---- install tools: the [granite] extra, one click (issue #274 step 5) ----
+    def _granite_tools_missing(self) -> list[str]:
+        """The lazy import keeps the core install (and the CPU-only store
+        builds) free of any torch-touching import at window construction."""
+        from . import granite_asr
+        return granite_asr.missing_deps()
+
+    def _gpu_tools_gap(self) -> bool:
+        """True when the extra is present but torch is the CPU build while
+        the Device choice explicitly demands a GPU — the button must offer
+        the switch, not claim ✓ (a plain reinstall would leave the +cpu
+        build in place: it already satisfies the extra, verified
+        2026-12-15). 'auto' never flags: the runtime ladder falls back to
+        CPU honestly, so nagging it would be wrong."""
+        if self._device_value() != "cuda":
+            return False
+        from . import granite_asr
+        return (not granite_asr.missing_deps()
+                and granite_asr.cpu_torch_build())
+
+    def _update_install_btn(self) -> None:
+        """The install row's state: hidden under whisper; under granite
+        the button greys out "Tools installed ✓" when the extra is
+        present AND its wheels fit the Device choice, runs the pip child
+        on click, and shows the indeterminate bar while it runs. A CPU-only
+        torch under GPU-CUDA re-activates it (the switch case). A failure
+        keeps its exact manual command on screen until the next run."""
+        granite = self._engine_value() == "granite"
+        self.install_label.setVisible(granite)
+        self.install_btn.setVisible(granite)
+        running = self._install is not None and self._install.running
+        self.install_progress.setVisible(granite and running)
+        # the output area appears for the install (running) or stays for
+        # a failure's manual command — never blank reserved space
+        self.install_status.setVisible(
+            granite and (running or bool(self.install_status.text())))
+        if not granite:
+            return
+        if running:
+            self.install_btn.setEnabled(False)
+            self.install_btn.setText(self.tr("Installing…"))
+        elif self._granite_tools_missing() or self._gpu_tools_gap():
+            self.install_btn.setEnabled(True)
+            self.install_btn.setText(self.tr("Install tools"))
+        else:
+            self.install_btn.setEnabled(False)
+            self.install_btn.setText(self.tr("Tools installed ✓"))
+
+    def _install_clicked(self) -> None:
+        """One-click pip install of the [granite] extra: the child runs
+        under the privacy environment like the model download does; the
+        button greys out while it runs (no cancel in v1)."""
+        if self._install is not None and self._install.running:
+            return
+        self.install_status.setText("")
+        self._install_lines = []
+        job = ToolInstall(self)
+        self._install = job
+        job.finished.connect(self._install_finished)
+        job.phase.connect(self._install_phase)
+        job.start(self._device_value(), force_torch=self._gpu_tools_gap())
+        self._update_install_btn()
+
+    def _install_phase(self, text: str) -> None:
+        """pip's output, piped from the child into the three-line area: a
+        rolling tail of phase lines (real package names and sizes — pip
+        emits no percentage, so the bar stays indeterminate and nothing
+        is faked). A phase arriving after the child finished is stale."""
+        if self._install is None:
+            return
+        self._install_lines.append(text)
+        del self._install_lines[:-3]
+        self.install_status.setText("\n".join(self._install_lines))
+
+    def _install_finished(self, outcome: str, exit_code: int) -> None:
+        job = self._install
+        self._install = None
+        # the command that actually ran — a switch install's failure text
+        # must quote that, not a fresh install's
+        command = list(job.command) if job is not None else []
+        if job is not None:
+            job.deleteLater()
+        if outcome == "installed":
+            self.install_status.setText("")
+            self._say(self.tr(
+                "Install tools finished - the [granite] extra is ready."))
+        else:
+            # the exact command that ran, quoted for a shell — a machine
+            # whose pip refuses it (externally managed) can run it where
+            # installing into the environment is allowed
+            quoted = " ".join(shlex.quote(part) for part in command)
+            self.install_status.setText(self.tr(
+                "Install failed ({o}, exit {c}). Run it manually: {q}").format(
+                o=outcome, c=exit_code, q=quoted))
+            self._say(self.tr(
+                "Install tools failed - the manual command is shown on the "
+                "Model & device page."))
+        self._update_install_btn()
 
     def _log_download(self, outcome: str, exit_code: int) -> None:
         import datetime
@@ -814,6 +951,8 @@ class SettingsWindow(QMainWindow):
         self._timer.stop()
         if self._download is not None:
             self._download.shutdown()
+        if self._install is not None:
+            self._install.shutdown()
         super().closeEvent(event)
 
     # ---- session control -----------------------------------------------------
@@ -872,26 +1011,28 @@ class SettingsWindow(QMainWindow):
         self._eng_btns: dict[str, QRadioButton] = {}
         self._eng_group = QButtonGroup(self)
         eng_row = QHBoxLayout()
-        for name, text in (("whisper", self.tr("Whisper")),
-                           ("granite", self.tr("Granite Speech"))):
+        # each radio explains its own engine and the trade-off from that
+        # side (issue #274 step 5); the row label carries the generic
+        # "what an engine is" instead - registered explicitly below, so
+        # the wire pass skips it rather than lending it the first radio's
+        # tip (labels already in _tips are left alone)
+        for name, text, tip_key in (("whisper", self.tr("Whisper"),
+                                     "engine_whisper"),
+                                    ("granite", self.tr("Granite Speech"),
+                                     "engine_granite")):
             rb = QRadioButton(text)
-            self._register(rb, gui_data.TIPS["engine"])
+            self._register(rb, gui_data.TIPS[tip_key])
             self._eng_group.addButton(rb)
             self._eng_btns[name] = rb
             eng_row.addWidget(rb)
         self._set_engine(str(load_config().get("engine", "whisper")))
-        f.addRow(self.tr("Engine:"), eng_row)
-        # The reason row (issue #274 step 5): shown while granite is
-        # selected — what the engine handles itself, and the extra it needs.
-        self.engine_note = QLabel(self.tr(
-            "Granite Speech: language detection and punctuation are built "
-            "in; hotwords, CPU threads and the decode-stability knobs "
-            "belong to Whisper. Running it needs the [granite] extra "
-            '(pip install "type-as-you-speak[granite]") - a one-time, '
-            "larger download."))
-        self.engine_note.setWordWrap(True)
-        self.engine_note.setVisible(False)
-        f.addRow(self.engine_note)
+        eng_label = QLabel(self.tr("Engine:"))
+        self._register(eng_label, gui_data.TIPS["engine"],
+                       title=self.tr("Engine"))
+        f.addRow(eng_label, eng_row)
+        # (The reason row that used to live here is gone: what granite
+        # handles itself, and the extra it needs, is the granite radio's
+        # own hover tip now — issue #274 step 5.)
 
         # language: it decides which model family the slider means
         # (.en vs multilingual). Whisper-only: granite detects the language
@@ -908,6 +1049,53 @@ class SettingsWindow(QMainWindow):
         self._whisper_only.append(self.lang_combo)
         f.addRow(self.tr("Language:"), self.lang_combo)
 
+        # install row (issue #274 step 5): granite-only — the [granite]
+        # extra is the one dependency whisper never needs. The button
+        # greys out "Tools installed ✓" once the extra is present; while
+        # the pip child runs, the progress bar is indeterminate — pip
+        # reports no percentages, and the bar must not fake any. Hidden
+        # entirely under whisper (_update_install_btn).
+        self.install_label = QLabel(self.tr("Tools:"))
+        self.install_btn = QPushButton(self.tr("Install tools"))
+        # the help stream, not a native tooltip: hovering the button must
+        # explain WHY the extra is required (walk feedback, issue #274
+        # step 5) — and per issue #230 a registered widget's panel is its
+        # only help surface, so no setToolTip here
+        self._register(self.install_btn, gui_data.TIPS["install_tools"],
+                       title=self.tr("Install tools"))
+        self.install_btn.clicked.connect(self._install_clicked)
+        self.install_progress = QProgressBar()
+        self.install_progress.setRange(0, 0)   # indeterminate: busy, no percentages
+        self.install_progress.setTextVisible(False)
+        self.install_progress.setVisible(False)
+        self.install_status = QLabel("")
+        self.install_status.setWordWrap(True)
+        # the manual command must be copyable when an install fails
+        self.install_status.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse)
+        # a FIXED height of three lines, shown only while an install runs
+        # (or a failure asks it to stay): phase lines arrive one after
+        # another, and a row that grows with each of them resizes the
+        # window every time (walk feedback). No space is reserved when
+        # idle — an idle window wastes nothing — the click opens the
+        # area, the output flows into it, success closes it again.
+        _fm = self.install_status.fontMetrics()
+        self.install_status.setFixedHeight(3 * _fm.height() + 4)
+        # and never drive WIDTH: a wheel filename is one unbreakable
+        # token, and a label whose hint grows with it widens the row —
+        # enough to trip a scroll area's horizontal scrollbar (walk
+        # feedback), whose appearance reflows the viewport and flickers
+        # the window. Ignored horizontally: the label takes the space
+        # the row gives it and clips what overflows.
+        self.install_status.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self._install_lines: list[str] = []
+        iw = QHBoxLayout()
+        iw.addWidget(self.install_btn)
+        iw.addWidget(self.install_progress, 1)
+        f.addRow(self.install_label, iw)
+        f.addRow("", self.install_status)
+
         # model: a notched slider, smallest → largest
         self.model_slider = QSlider(Qt.Orientation.Horizontal)
         self.model_slider.setRange(0, len(gui_data.MODEL_RANKS) - 1)
@@ -923,20 +1111,23 @@ class SettingsWindow(QMainWindow):
                        title=self.tr("Model size"))
         self._fields["model_name"] = self.model_slider
 
-        # granite: the size picker shares the model row (issue #274 step 5)
-        # — one entry per official size; the engine module owns the list.
-        # Hidden while whisper is selected (the default): the engine switch
-        # swaps which picker the row shows.
-        self.granite_combo = QComboBox()
-        for name in gui_data._granite_sizes():
-            self.granite_combo.addItem(name)
-        # the explicit title, like the slider's: the combo sits in the row's
-        # sub-layout, so the Help heading can't resolve through a form row
-        # label (and the page has no group box to borrow a title from)
-        self._register(self.granite_combo, gui_data.TIPS["granite_model"],
+        # granite: text, not a control (walk feedback, issue #274 step 5) -
+        # the engine runs one supported size (the 470m CTC release; IBM's
+        # other granite-speech models are different architectures the
+        # adapter does not run), and a slider with a single notch controls
+        # nothing. The engine module owns the list; a second supported
+        # size would bring a control back. Hidden while whisper is
+        # selected (the default): the engine switch swaps the row's field.
+        self.granite_size_label = QLabel(", ".join(gui_data._granite_sizes()))
+        self.granite_size_label.setWordWrap(True)
+        # hovering the size text explains what the engine runs and why
+        # there is no control; the explicit title, like the picker's used
+        # to carry: the label sits in the row's sub-layout, so the heading
+        # can't resolve through a form row label
+        self._register(self.granite_size_label, gui_data.TIPS["granite_model"],
                        title=self.tr("Model size"))
-        self._fields["granite_model"] = self.granite_combo
-        self.granite_combo.setVisible(False)
+        self.granite_size_label.setVisible(False)
+        self._fields["granite_model"] = self.granite_size_label
 
         self.dl_btn = QPushButton(self.tr("Download"))
         self.dl_btn.setToolTip(self.tr(
@@ -947,10 +1138,26 @@ class SettingsWindow(QMainWindow):
         self.model_label.setWordWrap(True)
         mh = QHBoxLayout()
         mh.addWidget(self.model_slider, 1)
-        mh.addWidget(self.granite_combo, 1)
+        mh.addWidget(self.granite_size_label, 1)
         mh.addWidget(self.dl_btn)
         f.addRow(self.tr("Model size:"), mh)
         f.addRow("", self.model_label)
+        # the download's output area: the same lifecycle as the install
+        # row's — fixed three lines, Ignored width, no idle waste. The
+        # hub's file-count bar and the failure texts flow into it while a
+        # download runs; success and cancel close it, failure keeps it.
+        self.model_status = QLabel("")
+        self.model_status.setWordWrap(True)
+        # the failure texts must stay copyable, like the install area's
+        self.model_status.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse)
+        _fm = self.model_status.fontMetrics()
+        self.model_status.setFixedHeight(3 * _fm.height() + 4)
+        self.model_status.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.model_status.setVisible(False)
+        self._model_lines: list[str] = []
+        f.addRow("", self.model_status)
 
         # device: radio buttons. A vendor option is enabled ONLY when the
         # installed CTranslate2 build can actually use that GPU — hardware
@@ -1001,6 +1208,11 @@ class SettingsWindow(QMainWindow):
                   and self._dev_btns[dev_cfg].isEnabled() else "auto")
         self._dev_btns[target].setChecked(True)
         f.addRow(self.tr("Device:"), dev_row)
+        # the device choice decides which torch wheels the install takes
+        # and whether a CPU build counts as ready — the button state
+        # follows every change (issue #274 step 5)
+        for rb in self._dev_btns.values():
+            rb.toggled.connect(lambda _checked: self._update_install_btn())
 
         f.addRow(self.tr("CPU threads:"), self._spin("cpu_threads"))
         self._whisper_only.extend((self.lang_combo, self._fields["cpu_threads"]))
@@ -1190,6 +1402,9 @@ class SettingsWindow(QMainWindow):
 
     # ---- values <-> widgets ----------------------------------------------------
     def _value_for(self, key: str, widget: QWidget):
+        if key == "granite_model":
+            # the text picker: save writes the size the engine runs
+            return self._granite_selected()
         if isinstance(widget, QSlider):
             return self._selected_model()
         if isinstance(widget, QComboBox):
@@ -1208,6 +1423,11 @@ class SettingsWindow(QMainWindow):
         return widget.text().strip()
 
     def _set_widget(self, key: str, widget: QWidget, value) -> None:
+        if key == "granite_model":
+            # the text picker shows the single supported size; an unknown
+            # config value (advanced repo ids live in config.toml) changes
+            # nothing on screen and saves back as the supported size
+            return
         if isinstance(widget, QSlider):
             rank = gui_data._rank_of(str(value))
             widget.setValue(rank if rank is not None else len(gui_data.MODEL_RANKS) // 2)
@@ -1219,13 +1439,6 @@ class SettingsWindow(QMainWindow):
         if isinstance(widget, QComboBox):
             if key == "model_name":
                 widget.setEditText(str(value))
-                return
-            if key == "granite_model":
-                # not editable: the entries ARE the official sizes, so an
-                # unknown config value lands on the first entry rather than
-                # becoming free text (advanced repo ids live in config.toml)
-                idx = widget.findText(str(value))
-                widget.setCurrentIndex(idx if idx >= 0 else 0)
                 return
             if key == "language":
                 disp = gui_data._lang_display(str(value))
@@ -1276,22 +1489,22 @@ class SettingsWindow(QMainWindow):
 
     def _apply_engine_state(self) -> None:
         """Show/hide and grey according to the selected engine: the model
-        row swaps picker, the reason row appears, and whisper-only knobs
-        disable. Idempotent — the radios and reload() both call it."""
+        row swaps picker, and whisper-only knobs disable. Idempotent — the
+        radios and reload() both call it."""
         whisper = self._engine_value() == "whisper"
         self.model_slider.setVisible(whisper)
-        self.granite_combo.setVisible(not whisper)
-        self.engine_note.setVisible(not whisper)
+        self.granite_size_label.setVisible(not whisper)
         for w in self._whisper_only:
             w.setEnabled(whisper)
         self._refresh_model_label()
         self._update_download_btn()
+        self._update_install_btn()
 
     def _selected_download(self) -> tuple[str, str]:
         """(engine, model name) for the Download button right now."""
         engine = self._engine_value()
         if engine == "granite":
-            return engine, str(self.granite_combo.currentText()).strip()
+            return engine, self._granite_selected()
         return engine, self._selected_model()
 
     def _model_cached(self, name: str) -> bool:

@@ -1,7 +1,12 @@
 # SPDX-FileCopyrightText: 2026 Faizal Sahebdin
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Qt-owned download child: no raw output, blocking reads or detached workers."""
+"""Qt-owned download children: no blocking reads or detached workers.
+Their output is piped and drained non-blocking — the phase lines are the
+honest progress signal (walk feedback, issue #274 step 5)."""
 
+import glob
+import os
+import re
 import sys
 
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, Signal
@@ -39,14 +44,63 @@ def download_process_command(engine: str, model: str,
     ], privacy.python_environment()
 
 
+def _drain(chunks: list[bytes], buf: str, parser):
+    """Decode drained bytes, split on complete segments and parse each.
+    Segments end on \\n OR \\r: the hub's bars overwrite one line with \\r,
+    so a bar segment is a phase update, not noise. The incomplete tail
+    stays buffered; the buffer is capped so a stream that never ends
+    cannot grow without bound. Returns (phases, new buffer)."""
+    text = buf
+    for chunk in chunks:
+        text += chunk.decode("utf-8", "replace")
+    if len(text) > 65536:      # pathological: no terminator for KBs
+        text = text[-4096:]
+    segments = re.split(r"[\r\n]", text)
+    buf = segments.pop()         # the incomplete tail stays buffered
+    phases = []
+    for segment in segments:
+        phase = parser(segment)
+        if phase:
+            phases.append(phase)
+    return phases, buf
+
+
+# The hub's file-count bar is the only percentage verifiable in piped,
+# non-TTY output (probe 2026-12-15, hub 2.4.0): "Fetching 14 files:
+# 43%|…| 6/14 [00:12<00:16, …]" — one line overwritten with \r. It counts
+# FILES, not bytes (the 946 MB model is one tick of 14), so the window
+# keeps its bar indeterminate and shows these as text; hub 2.4.0's code
+# carries a byte-level bar for the XET path, but the probe never saw it.
+_BAR_SEGMENT = re.compile(
+    r"^(?P<desc>.+?):\s*(?P<pct>\d+)%.*?\|\s*(?P<i>\d+)/(?P<n>\d+)")
+
+
+def download_phase(segment: str) -> str:
+    """One piped segment as a phase line: a hub bar normalises to
+    "<desc> — i/n (pct%)"; anything else (the generic failure texts, the
+    success line, the no-extra note) passes through stripped."""
+    text = segment.strip()
+    if not text:
+        return ""
+    match = _BAR_SEGMENT.match(text)
+    if match:
+        return (f"{match['desc']} — {match['i']}/{match['n']} "
+                f"({match['pct']}%)")
+    return text
+
+
 class ModelDownload(QObject):
+    """The download child behind the model row: stdout AND stderr piped
+    (the hub's progress bar lives on stderr), drained non-blocking on
+    readyRead. Cancel stays: killing the child is a supported outcome."""
     finished = Signal(str, int)
+    phase = Signal(str)
 
     def __init__(self, parent=None, *, timeout_ms: int = 3600000):
         super().__init__(parent)
         self.process = QProcess(self)
-        self.process.setStandardOutputFile(QProcess.nullDevice())
-        self.process.setStandardErrorFile(QProcess.nullDevice())
+        self.process.readyReadStandardOutput.connect(self._read_output)
+        self.process.readyReadStandardError.connect(self._read_output)
         self.process.finished.connect(self._finished)
         self.process.errorOccurred.connect(self._error)
         self.process.started.connect(self._started)
@@ -56,6 +110,17 @@ class ModelDownload(QObject):
         self.timer.timeout.connect(self._timeout)
         self.running = False
         self._stop_reason = None
+        self._buf = ""
+
+    def _read_output(self):
+        """Drain both streams — non-blocking, never a blocking read."""
+        chunks = [
+            bytes(self.process.readAllStandardOutput()),
+            bytes(self.process.readAllStandardError()),
+        ]
+        phases, self._buf = _drain(chunks, self._buf, download_phase)
+        for phase in phases:
+            self.phase.emit(phase)
 
     def start(self, engine: str, model: str, *, force: bool = False) -> None:
         if self.running:
@@ -67,6 +132,7 @@ class ModelDownload(QObject):
         self.process.setProcessEnvironment(qt_environment)
         self.running = True
         self._stop_reason = None
+        self._buf = ""
         self.timer.start()
         self.process.start(command[0], command[1:])
 
@@ -106,4 +172,182 @@ class ModelDownload(QObject):
     def shutdown(self):
         self.cancel()
         if self.process.state() != QProcess.ProcessState.NotRunning:
+            self.process.waitForFinished(1000)
+
+
+# The one-click install of the [granite] extra (issue #274 step 5): pip
+# into the interpreter running the window — never sudo, never
+# --break-system-packages. A machine whose pip refuses it (externally
+# managed) surfaces the failure, and the window shows this exact command
+# for the user to run where it is allowed. Verified 2026-12-15: pip
+# installs the extra's dependencies even when the base package is already
+# satisfied, so the one-liner works from a GUI that is itself running
+# from an install of the package.
+_GRANITE_SPEC = "type-as-you-speak[granite]"
+
+# Which wheels the install takes (measured 2026-12-15): the default PyPI
+# torch wheel carries the CUDA chain (≈5.5 GB into the venv — nvidia libs
+# 4.1 GB + triton 1.0 GB), while PyTorch's CPU index carries the same
+# version ranges without any of it (≈1.3 GB, zero GPU packages — pip
+# dry-run and real install verified; uv's --torch-backend auto does the
+# same detection natively).
+_CPU_INDEX_ARGS = ("--extra-index-url", "https://download.pytorch.org/whl/cpu")
+_PCI_DEVICES = "/sys/bus/pci/devices"
+_NVIDIA_VENDOR = "0x10de"
+
+
+def _nvidia_card_absent() -> bool:
+    """True when PCI enumeration ran and found no NVIDIA device. The scan
+    is plain sysfs file reads — no lspci/nvidia-smi dependency, and
+    driver-less (a machine whose driver is broken still enumerates, and
+    the CUDA wheel is the right pick there too). Uncertain cases (no
+    sysfs, read errors) read False: the GPU-capable command is the safe
+    default — a missed GPU would strand the machine on CPU wheels until
+    a reinstall, while a false GPU only costs disk."""
+    if not os.path.isdir(_PCI_DEVICES):
+        return False
+    try:
+        for path in glob.glob(os.path.join(_PCI_DEVICES, "*", "vendor")):
+            with open(path, encoding="ascii") as handle:
+                if handle.read().strip() == _NVIDIA_VENDOR:
+                    return False
+    except OSError:
+        return False
+    return True
+
+
+def _takes_cpu_index(device: str) -> bool:
+    """True when the install takes PyTorch's CPU index. The device
+    choice decides where it can: 'cpu' always takes the CPU wheels,
+    'cuda' always the GPU-capable ones — explicit intent wins. 'auto'
+    and 'rocm' (granite has no ROCm torch path) fall back to PCI
+    detection."""
+    if device == "cpu":
+        return True
+    if device == "cuda":
+        return False
+    return _nvidia_card_absent()
+
+
+def install_tools_command(device: str = "auto", *,
+                          force_torch: bool = False) -> tuple[list[str], dict]:
+    """The pip command the Install-tools button runs. `device` is the
+    window's Device radio value — passed, never re-read from config (the
+    window's unsaved state stays in the window). `force_torch` is the
+    later-switch case: the extra is present but torch is the CPU build
+    while the Device choice demands a GPU — reinstall torch from the
+    default index; a plain install would leave the +cpu build in place
+    (it already satisfies the spec, verified 2026-12-15). The torch
+    range mirrors the [granite] extra in pyproject.toml."""
+    privacy.configure_environment()
+    if force_torch:
+        command = [sys.executable, "-m", "pip", "install",
+                   "--force-reinstall", "torch>=2.15,<3"]
+    else:
+        command = [sys.executable, "-m", "pip", "install", _GRANITE_SPEC]
+        if _takes_cpu_index(device):
+            command += list(_CPU_INDEX_ARGS)
+    return command, privacy.python_environment()
+
+
+# pip's phase lines (verified 2026-12-15 against piped, non-TTY stdout):
+# stable plain lines naming the package and its size. There is no
+# percentage in them — pip's % bar is TTY-rendered terminal control — so
+# the window shows these as the status line and keeps the bar
+# indeterminate rather than faking progress.
+_PHASE_PREFIXES = ("Collecting ", "Downloading ", "Using cached ")
+
+
+def phase_of_line(line: str) -> str:
+    """The progress phase a pip stdout line names ("" when it names
+    none). The install phase collapses to one phrase: its package list
+    runs to hundreds of names."""
+    text = line.strip()
+    if text.startswith("Installing collected packages"):
+        return "Installing collected packages…"
+    if ".whl.metadata" in text:
+        return ""   # cache bookkeeping, not a phase
+    if text.startswith(_PHASE_PREFIXES):
+        return text
+    return ""
+
+
+class ToolInstall(QObject):
+    """The pip child behind the settings window's Install-tools button:
+    the same Qt-owned pattern as ModelDownload — piped stdout drained
+    non-blocking on readyRead, because pip's phase lines are the honest
+    progress signal (no cancel in v1: the button greys out while the
+    child runs, and shutdown() — window close — kills it)."""
+    finished = Signal(str, int)
+    phase = Signal(str)
+
+    def __init__(self, parent=None, *, timeout_ms: int = 3600000):
+        super().__init__(parent)
+        self.command: list[str] = []
+        self.process = QProcess(self)
+        # stdout is piped (phase lines); stderr stays null — pip's
+        # warnings are not a progress surface
+        self.process.setStandardErrorFile(QProcess.nullDevice())
+        self.process.readyReadStandardOutput.connect(self._read_output)
+        self.process.finished.connect(self._finished)
+        self.process.errorOccurred.connect(self._error)
+        self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.setInterval(timeout_ms)
+        self.timer.timeout.connect(self._timeout)
+        self.running = False
+        self._stop_reason = None
+        self._buf = ""
+
+    def _read_output(self):
+        """Drain whatever pip has written — non-blocking, never a
+        blocking read — and surface its phase lines as they complete."""
+        phases, self._buf = _drain(
+            [bytes(self.process.readAllStandardOutput())],
+            self._buf, phase_of_line)
+        for phase in phases:
+            self.phase.emit(phase)
+
+    def start(self, device: str = "auto", *, force_torch: bool = False) -> None:
+        if self.running:
+            return
+        command, environment = install_tools_command(
+            device, force_torch=force_torch)
+        self.command = command
+        qt_environment = QProcessEnvironment()
+        for key, value in environment.items():
+            qt_environment.insert(key, value)
+        self.process.setProcessEnvironment(qt_environment)
+        self.running = True
+        self._stop_reason = None
+        self.timer.start()
+        self.process.start(command[0], command[1:])
+
+    def _finish(self, outcome, code):
+        if not self.running:
+            return
+        self.running = False
+        self.timer.stop()
+        self.finished.emit(outcome, code)
+
+    def _finished(self, code, status):
+        outcome = self._stop_reason or (
+            "crashed"
+            if status == QProcess.ExitStatus.CrashExit
+            else "installed" if code == 0 else "install-failed"
+        )
+        self._finish(outcome, code)
+
+    def _error(self, error):
+        if error == QProcess.ProcessError.FailedToStart:
+            self._finish(self._stop_reason or "launch-failed", -1)
+
+    def _timeout(self):
+        self._stop_reason = "timed-out"
+        self.process.kill()
+
+    def shutdown(self):
+        self._stop_reason = self._stop_reason or "shut-down"
+        if self.process.state() != QProcess.ProcessState.NotRunning:
+            self.process.kill()
             self.process.waitForFinished(1000)

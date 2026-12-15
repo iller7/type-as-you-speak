@@ -28,6 +28,14 @@ def _clear_env(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
 
 
+@pytest.fixture(autouse=True)
+def fake_torchaudio(monkeypatch):
+    """The engine's package contract imports torchaudio (transformers'
+    granite feature extractor requires it); the heavy packages are faked
+    per-test via sys.modules, so this one gets a standing stub."""
+    monkeypatch.setitem(sys.modules, "torchaudio", types.ModuleType("torchaudio"))
+
+
 # ---- fakes --------------------------------------------------------------------
 
 
@@ -209,6 +217,49 @@ def test_missing_transformers_gives_install_hint(monkeypatch):
         granite_asr.build_granite_model()
 
 
+def test_missing_deps_reports_without_importing(monkeypatch):
+    """The settings window calls this on every engine switch (the
+    Install-tools button, issue #274 step 5): it must never raise, never
+    import the heavy packages (find_spec only), and only ever name the
+    extra's own deps."""
+    import importlib.util
+
+    seen = []
+
+    def fake_find_spec(name, package=None):
+        seen.append(name)
+        return None if name == "torch" else object()
+
+    monkeypatch.setattr(importlib.util, "find_spec", fake_find_spec)
+    assert granite_asr.missing_deps() == ["torch"]
+    assert seen == ["torch", "transformers", "torchaudio"]
+
+    def raising_find_spec(name, package=None):
+        raise ValueError("no finder")
+
+    monkeypatch.setattr(importlib.util, "find_spec", raising_find_spec)
+    assert granite_asr.missing_deps() == ["torch", "transformers", "torchaudio"]
+
+
+def test_cpu_torch_build_reads_the_metadata_label(monkeypatch):
+    """The +cpu local label is the build signal — dist-info metadata
+    only, never an import (the no-torch discipline of missing_deps).
+    Absent or unreadable metadata reads False: the GPU-capable
+    assumption is the safe direction."""
+    import importlib.metadata
+
+    monkeypatch.setattr(importlib.metadata, "version", lambda name: "2.15.0+cpu")
+    assert granite_asr.cpu_torch_build() is True
+    monkeypatch.setattr(importlib.metadata, "version", lambda name: "2.15.0")
+    assert granite_asr.cpu_torch_build() is False
+
+    def missing(name):
+        raise importlib.metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(importlib.metadata, "version", missing)
+    assert granite_asr.cpu_torch_build() is False
+
+
 # ---- device ladder + strict-offline cache check ---------------------------------
 
 
@@ -262,8 +313,41 @@ def test_build_forced_cuda_fails_clearly(monkeypatch):
     record = {}
     fake_transformers(monkeypatch, record)
     _cfg(monkeypatch, device="cuda")
-    with pytest.raises(RuntimeError, match="device=cuda was requested"):
+    with pytest.raises(RuntimeError) as excinfo:
         granite_asr.build_granite_model()
+    # The cause's type names itself in the message: the walk's ValueError
+    # (hub-kernels' trust check, blocked by strict-offline seccomp) was
+    # misread as a GPU problem — the cause stays visible (2026-12-15).
+    assert "(RuntimeError)" in str(excinfo.value)
+
+
+def test_granite_load_forces_hub_kernels_off(monkeypatch):
+    """The hub-kernels integration resolves fused kernels from the Hub at
+    load time (local_files_only does not cover the trust check) — a
+    network call strict-offline sessions seccomp-block, surfacing as the
+    ValueError the ladder misread (root-caused 2026-12-15). Both load
+    paths force the official opt-out regardless of the parent
+    environment; granite runs eager."""
+    import os
+
+    monkeypatch.setenv("USE_HUB_KERNELS", "YES")
+    fake_torch(monkeypatch, cuda_available=True)
+    fake_transformers(monkeypatch, {})
+    _cfg(monkeypatch)
+    granite_asr.build_granite_model()
+    assert os.environ["USE_HUB_KERNELS"] == "NO"
+
+
+def test_validation_load_forces_hub_kernels_off(monkeypatch, tmp_path):
+    import os
+
+    monkeypatch.setenv("USE_HUB_KERNELS", "YES")
+    fake_hub(monkeypatch, tmp_path)
+    _granite_files(tmp_path)
+    fake_transformers(monkeypatch, {})
+    fake_torch(monkeypatch, cuda_available=False)
+    assert granite_asr.download_granite("470m") == 0
+    assert os.environ["USE_HUB_KERNELS"] == "NO"
 
 
 def test_build_strict_offline_not_cached(monkeypatch):
@@ -391,6 +475,27 @@ def test_download_files_missing_is_validation(monkeypatch, tmp_path, capsys):
     fake_hub(monkeypatch, tmp_path)  # snapshot dir has no model files
     assert granite_asr.download_granite("470m") == 4
     assert "validation" in capsys.readouterr().err.lower()
+
+
+def test_download_validation_failure_names_its_cause(monkeypatch, tmp_path, capsys):
+    """The walk's failure shape (2026-12-15): the load dies on a missing
+    backend library — the cause line names the library, never the message
+    (the privacy contract: failure output never echoes payloads)."""
+    fake_hub(monkeypatch, tmp_path)
+    _granite_files(tmp_path)
+    fake_transformers(
+        monkeypatch,
+        {},
+        load_error=ImportError(
+            "PRIVATE_PATH GraniteSpeech5FeatureExtractor requires the "
+            "torchaudio library but it was not found in your environment"
+        ),
+    )
+    fake_torch(monkeypatch, cuda_available=False)
+    assert granite_asr.download_granite("470m") == 4
+    err = capsys.readouterr().err
+    assert "Missing dependency: torchaudio" in err
+    assert "PRIVATE" not in err
 
 
 def test_download_without_extra_is_file_check_only(monkeypatch, tmp_path, capsys):
