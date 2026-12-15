@@ -92,22 +92,29 @@ def _gated_words(all_words, limit, prev_reading_words, commit_lag, force_commit)
     lag. A model's reading of the same audio can flip a boundary word between
     rounds ("Newcastle match" -> "Newcastle mesh"), so a word seen in only
     one round simply waits one round — a word and its contradictory revision
-    can never both be committed. commit_lag==0 (pause/final) or force_commit
-    (max-pending guard / final round) bypasses the gate and takes the current
-    best reading whole. Returns the stable prefix; the caller keeps the new
-    baseline (`[w.word for w in all_words]`)."""
+    can never both be committed. The survival check is case-insensitive: a
+    word that differs only in case is the same word. After a commit drops
+    its audio, the next segment starts mid-sentence and engines capitalise
+    their first word — a case-only flip would otherwise stall the prefix
+    scan for a round at every boundary (#288 walk, live-verified
+    2026-12-15). The committed text keeps the current reading's casing; the
+    continuation fixes re-case mid-sentence heads. commit_lag==0
+    (pause/final) or force_commit (max-pending guard / final round) bypasses
+    the gate and takes the current best reading whole. Returns the stable
+    prefix; the caller keeps the new baseline (`[w.word for w in all_words]`)."""
     if commit_lag == 0.0 or force_commit:
         return all_words                # settle on the current best reading
     if prev_reading_words is None:
         return []                       # first reading: display/hold, confirm next round
     # Contiguous confirmed prefix: scan from the first word while each word
-    # survived the re-decode (it was in the previous reading too). A single
-    # revised word in the middle stops the scan — commits are always a
-    # prefix, because the audio is consumed up to the last committed word.
+    # survived the re-decode (it was in the previous reading too,
+    # case-insensitively). A single revised word in the middle stops the
+    # scan — commits are always a prefix, because the audio is consumed up
+    # to the last committed word.
     past_lag = [w for w in all_words if w.end <= limit]
-    prev = {p.strip() for p in prev_reading_words}
+    prev = {p.strip().casefold() for p in prev_reading_words}
     i = 0
-    while i < len(past_lag) and past_lag[i].word.strip() in prev:
+    while i < len(past_lag) and past_lag[i].word.strip().casefold() in prev:
         i += 1
     return past_lag[:i]
 

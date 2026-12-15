@@ -176,6 +176,29 @@ def test_a_flipped_word_never_commits(monkeypatch, tmp_path):
     assert "match" not in "".join(s.typed)
 
 
+def test_gated_words_case_flip_is_the_same_word():
+    """#288 walk: after a commit drops its audio, the next segment starts
+    mid-sentence and engines capitalise their first word — "can" in the
+    previous reading vs "Can" now is the same word and must not stall the
+    prefix scan for a round (every commit boundary cost one, live-verified
+    2026-12-15). A genuine revision still stops the scan."""
+    s = engine.session
+
+    def wd(word, start, end):
+        return SimpleNamespace(word=word, start=start, end=end)
+
+    prev = ["um", "can", "you"]
+    words = [wd("Can", 0.0, 0.4), wd("you", 0.4, 0.8), wd("hear", 0.8, 1.2)]
+    stable = s._gated_words(words, 1.0, prev, 0.1, False)
+    assert [x.word for x in stable] == ["Can", "you"]  # "hear" ends past the limit
+    assert stable[0].word == "Can"  # the current reading's casing is kept
+
+    # A genuine revision ("can" -> "mesh") still stops the scan at "um".
+    words = [wd("um", 0.0, 0.3), wd("mesh", 0.3, 0.6)]
+    stable = s._gated_words(words, 1.0, prev, 0.1, False)
+    assert [x.word for x in stable] == ["um"]
+
+
 def test_no_prompt_is_ever_sent(monkeypatch, tmp_path):
     # The adapter engines document no prompt API: the committed tail is
     # never primed into the decode (unlike whisper's initial_prompt).
