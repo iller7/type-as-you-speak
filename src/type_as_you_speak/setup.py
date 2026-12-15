@@ -90,10 +90,8 @@ def cmd_setup(_args) -> int:
                   f"(use `tays download` or the GUI Download button)")
     else:
         model = cfg["model_name"]
-        hub = Path(os.environ.get("HF_HOME",
-                                  os.path.expanduser("~/.cache/huggingface"))) / "hub"
-        mdir = hub / f"models--Systran--faster-whisper-{model}"
-        if mdir.exists():
+        from .model_cache import cached_model_path
+        if cached_model_path(model) is not None:
             print(f"  [ok  ] Whisper model '{model}' is cached")
         else:
             print(f"  [--  ] Whisper model '{model}' not cached yet "
@@ -230,7 +228,9 @@ def cmd_download(_args) -> int:
         # to their own import-time defaults for in-process callers).
         model = (cfg.get("granite_model", "470m") if engine == "granite"
                  else cfg["model_name"])
-    return engines.download(engine, model, force=getattr(_args, "force", False))
+    from .model_cache import CLI_STATUS
+    result = engines.download(engine, model, force=getattr(_args, "force", False))
+    return CLI_STATUS.get(result, result)
 
 
 _MODELS = [

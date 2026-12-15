@@ -431,3 +431,35 @@ def test_sample_config_text_serializes_the_defaults(monkeypatch):
     assert "strict_offline = false" in text
     assert "hallucination_tails = [" in text
     assert "'blah'" in text and "'noise'" in text
+
+
+@pytest.mark.parametrize("status,expected", [(5, 0), (6, 4)])
+def test_internal_download_outcomes_preserve_cli_contract(
+    monkeypatch, status, expected
+):
+    from type_as_you_speak import engines
+
+    monkeypatch.setattr(setup.system, "_config", _granite_config())
+    monkeypatch.setattr(engines, "download", lambda *args, **kwargs: status)
+    assert setup.cmd_download(SimpleNamespace(model=None)) == expected
+
+
+@pytest.mark.parametrize("available", [False, True])
+def test_whisper_setup_uses_offline_snapshot_check(
+    monkeypatch, tmp_path, capsys, available
+):
+    from type_as_you_speak import model_cache
+
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    calls = []
+
+    def cached(name):
+        calls.append(name)
+        return tmp_path if available else None
+
+    monkeypatch.setattr(model_cache, "cached_model_path", cached)
+    setup.cmd_setup(SimpleNamespace(download_model=False))
+    assert calls == ["small.en"]
+    assert (
+        "Whisper model 'small.en' is cached" in capsys.readouterr().out
+    ) == available

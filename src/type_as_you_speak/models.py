@@ -9,6 +9,7 @@ import site
 
 from . import privacy as _privacy
 from . import runtime
+from .engines import ModelSetupError
 
 
 def _preload_nvidia():
@@ -39,7 +40,7 @@ def _load_model(name, **options):
             name, local_files_only=runtime.CFG.get("strict_offline", True), **options
         )
     except LocalEntryNotFoundError as error:
-        raise RuntimeError(
+        raise ModelSetupError(
             "Model is not cached. Use the GUI Download button or `tays download` before strict offline dictation."
         ) from error
 
@@ -103,13 +104,13 @@ def build_model():
 
     # No GPU model loaded.
     if device == "cuda":
-        raise RuntimeError(
+        raise ModelSetupError(
             "device=cuda was requested but no CUDA model could load. Check the "
             "NVIDIA driver, and that faster-whisper is built with CUDA support "
             "(on a fresh install: `pip install -U faster-whisper`)."
         )
     if device == "rocm":
-        raise RuntimeError(
+        raise ModelSetupError(
             "device=rocm was requested but no GPU model could load. AMD ROCm "
             "support needs CTranslate2's ROCm wheel — the standard pip wheel "
             "is CUDA/CPU only. See https://github.com/OpenNMT/CTranslate2/releases "

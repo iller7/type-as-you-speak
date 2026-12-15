@@ -855,3 +855,25 @@ def test_onset_head_logs_the_trim_decision():
     lines2 = []
     engine.session._onset_head(speech_only[0], speech_only[1], log=lines2.append)
     assert "pre none" in lines2[1]
+
+
+@pytest.mark.parametrize("failure", [RuntimeError, ValueError, OSError])
+def test_startup_sanitises_backend_failures_before_capture(
+    monkeypatch, capsys, failure
+):
+    monkeypatch.setattr(engine.runtime, "CFG", {"strict_offline": False})
+    monkeypatch.setattr(engine.runtime, "RUNTIME", {})
+    monkeypatch.setattr(engine.signal, "signal", lambda *args: None)
+    monkeypatch.setattr(engine.models, "_preload_nvidia", lambda: None)
+
+    def broken():
+        raise failure("PRIVATE")
+
+    monkeypatch.setattr(engine.models, "build_model", broken)
+    monkeypatch.setattr(
+        engine.audio, "AudioReader", lambda: pytest.fail("capture opened")
+    )
+    assert engine.main() == 2
+    error = capsys.readouterr().err
+    assert "PRIVATE" not in error
+    assert failure.__name__ in error

@@ -17,12 +17,22 @@ MODEL_FILES = [
     "tokenizer.json",
     "vocabulary.*",
 ]
+# Workers distinguish partial success and tool failures. Keep the public CLI exit codes stable.
+PREFETCHED = 5
+TOOLS_FAILED = 6
+CLI_STATUS = {PREFETCHED: 0, TOOLS_FAILED: 4}
+VALIDATED_MESSAGE = "Model downloaded and validated for offline use."
 DOWNLOAD_ERRORS = {
+    TOOLS_FAILED: "Granite tools could not load. Repair the [granite] extra in this environment and retry verification.",
     1: "Model download failed. Check connectivity, free disk space and the model name.",
     2: "Not enough disk space for the model. Free space in the model cache and retry.",
     3: "Model is unavailable or access was denied. Check the repository and Hub authentication.",
     4: "Model validation failed. Check memory, model compatibility and cache integrity. Repair Hub files with `tays download --force`, or replace invalid local files from a trusted source.",
 }
+
+
+class ModelToolsError(Exception):
+    """Installed tools failed to initialise before weights could be checked."""
 
 
 class ModelValidationError(Exception):
@@ -71,6 +81,18 @@ def model_repository(name: str) -> tuple[str, bool]:
     raise ValueError("Unknown model")
 
 
+def has_json_object(file: Path) -> bool:
+    """Reject missing, oversized and malformed metadata before attempting a load."""
+    try:
+        return (
+            file.is_file()
+            and file.stat().st_size <= 64 * 1024 * 1024
+            and isinstance(json.loads(file.read_text(encoding="utf-8")), dict)
+        )
+    except (OSError, ValueError, RecursionError):
+        return False
+
+
 def _has_model_files(directory: Path) -> bool:
     """Cheap presence/JSON check; loading still validates weights before use."""
     try:
@@ -87,9 +109,7 @@ def _has_model_files(directory: Path) -> bool:
             file = directory / name
             if name == "preprocessor_config.json" and not file.exists():
                 continue
-            if file.stat().st_size > 64 * 1024 * 1024:
-                return False
-            if not isinstance(json.loads(file.read_text(encoding="utf-8")), dict):
+            if not has_json_object(file):
                 return False
         return True
     except (OSError, ValueError, UnicodeError, RecursionError):
@@ -150,26 +170,33 @@ def _download_and_validate(name: str, force: bool) -> None:
         raise ModelValidationError from error
 
 
+def report_download_error(error: Exception) -> int:
+    """Return the shared download exit code without logging exception payloads."""
+    code = 1
+    if isinstance(error, ModelToolsError):
+        code = TOOLS_FAILED
+    elif isinstance(error, ModelValidationError):
+        code = 4
+    elif isinstance(error, OSError) and error.errno in (
+        errno.ENOSPC,
+        getattr(errno, "EDQUOT", errno.ENOSPC),
+    ):
+        code = 2
+    elif getattr(getattr(error, "response", None), "status_code", None) in (
+        401,
+        403,
+        404,
+    ):
+        code = 3
+    print(DOWNLOAD_ERRORS[code], file=sys.stderr)
+    print(failure_cause_line(error), file=sys.stderr)
+    return code
+
+
 def download_command(name: str, *, force: bool = False) -> int:
     try:
         _download_and_validate(name, force)
     except Exception as error:
-        code = 1
-        if isinstance(error, ModelValidationError):
-            code = 4
-        elif isinstance(error, OSError) and error.errno in (
-            errno.ENOSPC,
-            getattr(errno, "EDQUOT", errno.ENOSPC),
-        ):
-            code = 2
-        elif getattr(getattr(error, "response", None), "status_code", None) in (
-            401,
-            403,
-            404,
-        ):
-            code = 3
-        print(DOWNLOAD_ERRORS[code], file=sys.stderr)
-        print(failure_cause_line(error), file=sys.stderr)
-        return code
-    print("Model downloaded and validated for offline use.")
+        return report_download_error(error)
+    print(VALIDATED_MESSAGE)
     return 0

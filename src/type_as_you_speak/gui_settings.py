@@ -769,17 +769,21 @@ class SettingsWindow(QMainWindow):
         self._log_download(outcome, exit_code)
         if job is not None:
             job.deleteLater()
-        if outcome == "ready":
+        if outcome in ("ready", "prefetched"):
             self._repair_model = None
             self._model_lines = []
             self.model_status.setText("")
             self._refresh_model_label()
             self._say(
-                self.tr("Model downloaded and validated for offline use.")
+                self.tr("Granite files downloaded. Select Install tools, then Download / verify to check the model.")
+                if outcome == "prefetched"
+                else self.tr("Model downloaded and validated for offline use.")
             )
         else:
             if outcome == "validation-failed":
                 self._repair_model = self._dl_name
+            elif outcome == "tools-failed":
+                self._repair_model = None
             if outcome == "cancelled":
                 # the label carries the cancellation message; the area
                 # closes — there is nothing left to act on in its tail
@@ -795,6 +799,9 @@ class SettingsWindow(QMainWindow):
                 ),
                 "unavailable": self.tr(
                     "Model unavailable or access denied. Check the repository and Hub authentication."
+                ),
+                "tools-failed": self.tr(
+                    "Granite tools could not load. Repair the [granite] extra, then verify the model again."
                 ),
                 "validation-failed": self.tr(
                     "Model validation failed. Check memory and model compatibility; repair the cache if files are corrupt."
@@ -1069,6 +1076,7 @@ class SettingsWindow(QMainWindow):
         self.install_progress.setTextVisible(False)
         self.install_progress.setVisible(False)
         self.install_status = QLabel("")
+        self.install_status.setTextFormat(Qt.TextFormat.PlainText)
         self.install_status.setWordWrap(True)
         # the manual command must be copyable when an install fails
         self.install_status.setTextInteractionFlags(
@@ -1147,6 +1155,7 @@ class SettingsWindow(QMainWindow):
         # hub's file-count bar and the failure texts flow into it while a
         # download runs; success and cancel close it, failure keeps it.
         self.model_status = QLabel("")
+        self.model_status.setTextFormat(Qt.TextFormat.PlainText)
         self.model_status.setWordWrap(True)
         # the failure texts must stay copyable, like the install area's
         self.model_status.setTextInteractionFlags(
