@@ -119,7 +119,7 @@ def main():
     t0 = time.time()
     # Both paths prepare here (strict-offline and not): the model must load —
     # and any failure must surface as a logged exit 2 — before capture opens.
-    # A missing [granite] extra or uncached weights then reach the user
+    # A missing engine extra ([granite]/[parakeet]) or uncached weights then reach the user
     # identically: foreground stderr, background via the session log + the
     # launcher's "session failed to start" line.
     try:

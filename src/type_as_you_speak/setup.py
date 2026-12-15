@@ -4,7 +4,8 @@
 sample-config drop), `download` (cached model for strict-offline dictation),
 and `models` (the model/size tables the GUI also lists). All three are
 engine-aware: they act on the configured engine (or `--engine`), so
-whisper and granite share one command surface (issue #274 step 5).
+whisper, granite and parakeet share one command surface (issue #274 step 5,
+#288).
 
 The shared config / privacy aliases are read through the base layer
 (system), so a patch on ``cli.system._config`` / ``cli.system._privacy``
@@ -93,6 +94,15 @@ def cmd_setup(_args) -> int:
             print(f"  [ok  ] Granite model '{label}' is cached")
         else:
             print(f"  [--  ] Granite model '{label}' not cached yet "
+                  f"(use `tays download` or the GUI Download button)")
+    elif engine == "parakeet":
+        from . import parakeet_asr
+        label = parakeet_asr.model_label(cfg)
+        cached = parakeet_asr.cached_parakeet(cfg.get("parakeet_model", "0.6b-v3"))
+        if cached is not None:
+            print(f"  [ok  ] Parakeet model '{label}' is cached")
+        else:
+            print(f"  [--  ] Parakeet model '{label}' not cached yet "
                   f"(use `tays download` or the GUI Download button)")
     else:
         model = cfg["model_name"]
@@ -200,8 +210,12 @@ def cmd_download(_args) -> int:
         # The per-engine default lives in a per-engine key; resolve it from
         # the freshly loaded config here (the provider closures fall back
         # to their own import-time defaults for in-process callers).
-        model = (cfg.get("granite_model", "470m") if engine == "granite"
-                 else cfg["model_name"])
+        if engine == "granite":
+            model = cfg.get("granite_model", "470m")
+        elif engine == "parakeet":
+            model = cfg.get("parakeet_model", "0.6b-v3")
+        else:
+            model = cfg["model_name"]
     from .model_cache import CLI_STATUS
     result = engines.download(engine, model, force=getattr(_args, "force", False))
     return CLI_STATUS.get(result, result)
@@ -254,6 +268,25 @@ def _print_models_granite(cfg) -> int:
     return 0
 
 
+def _print_models_parakeet(cfg) -> int:
+    from . import parakeet_asr
+    cur = str(cfg.get("parakeet_model", "0.6b-v3")).strip().lower()
+    print(f"Engine: parakeet - current model: {cur}\n")
+    print(f"  {'SIZE':8} {'MODEL':<48} notes")
+    print("  " + "-" * 76)
+    for name, repo in parakeet_asr.PARAKEET_MODELS.items():
+        size, note = parakeet_asr.PARAKEET_INFO.get(
+            name.lower(), ("-", "see the model card on huggingface.co"))
+        mark = "   * (current)" if name.lower() == cur else ""
+        print(f"  {name:8} {repo:<48} {note}{mark}")
+    print("\n  Change it:")
+    print('    per run:     tays start --engine parakeet')
+    print('    permanently: engine = "parakeet"  +  parakeet_model = "<size>"')
+    print('                 in   ~/.config/type-as-you-speak/config.toml')
+    print(f"  Parakeet needs the [parakeet] extra. {parakeet_asr.tools_hint()}")
+    return 0
+
+
 def cmd_models(_args) -> int:
     """List the models for an engine — the configured one, or `--engine`.
     A pointer to the other engines keeps the switch discoverable."""
@@ -266,6 +299,8 @@ def cmd_models(_args) -> int:
         return 2
     if engine == "granite":
         rc = _print_models_granite(cfg)
+    elif engine == "parakeet":
+        rc = _print_models_parakeet(cfg)
     else:
         rc = _print_models_whisper(cfg)
     others = [n for n in engines.names() if n != engine]
