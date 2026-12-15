@@ -16,7 +16,7 @@ tays start     # run a live session in the foreground (ducks output; Ctrl-C stop
 tays stop      # stop the running session (commits pending text, restores volume)
 tays toggle    # one-key: stop if running, else start — bind THIS to your Dictation key
 tays status    # show state + the model/device in use + recent log
-tays setup     # check requirements, enable the daemon, write a sample config
+tays setup     # check requirements and the daemon socket, write a sample config
 tays download  # fetch a model for offline dictation (your configured engine's model)
 tays keybind   # print copy-paste steps to bind a Dictation key for your desktop
 tays models    # list the models and sizes for your engine, and your current choice

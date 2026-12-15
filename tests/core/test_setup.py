@@ -14,7 +14,7 @@ from type_as_you_speak import setup
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def _env(monkeypatch, tmp_path, session, present, daemon_running=True, in_input=True):
+def _env(monkeypatch, tmp_path, session, present, daemon_running=True, compatible=True):
     monkeypatch.setattr(setup, "_session", lambda: session)
     monkeypatch.setattr(
         setup.shutil,
@@ -27,15 +27,8 @@ def _env(monkeypatch, tmp_path, session, present, daemon_running=True, in_input=
         lambda name: "/lib/libseccomp.so" if name == "seccomp" else None,
     )
 
-    def _run(cmd, **kw):
-        if cmd and cmd[0] == "pgrep":
-            return SimpleNamespace(returncode=0 if daemon_running else 1, stdout="")
-        if cmd and cmd[0] == "id":
-            group = "input" if in_input else "users"
-            return SimpleNamespace(returncode=0, stdout=f"alice {group}")
-        return SimpleNamespace(returncode=0, stdout="")
-
-    monkeypatch.setattr(setup.subprocess, "run", _run)
+    monkeypatch.setattr(setup.input_tools, "client_supported", lambda: compatible)
+    monkeypatch.setattr(setup.input_tools, "daemon_reachable", lambda: daemon_running)
     monkeypatch.setattr(
         setup.system,
         "_config",
@@ -119,15 +112,22 @@ def test_setup_flags_missing_tools(monkeypatch, tmp_path, capsys):
 def test_setup_reports_when_the_daemon_is_not_running(monkeypatch, tmp_path, capsys):
     _env(monkeypatch, tmp_path, "wayland", _satisfied_tools(), daemon_running=False)
     setup.cmd_setup(SimpleNamespace(download_model=False))
-    assert "is not running" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "[MISS] ydotool daemon socket" in out
+    assert "/dev/uinput" in out
+    assert "input' group" not in out
 
 
-def test_setup_reports_when_not_in_the_input_group(monkeypatch, tmp_path, capsys):
-    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools(), in_input=False)
+def test_setup_reports_an_older_client_even_with_a_live_daemon(
+    monkeypatch, tmp_path, capsys
+):
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools(), compatible=False)
     setup.cmd_setup(SimpleNamespace(download_model=False))
     out = capsys.readouterr().out
-    assert "uinput" in out  # only printed on the not-in-group path
-    assert "in the 'input' group" not in out
+    assert "[MISS] ydotool client" in out
+    assert "--escape" in out and "--file" in out
+    assert "[ok  ] ydotool daemon socket" in out
+    assert "apt install ydotool" not in out
 
 
 def test_setup_keeps_an_existing_config_and_hotwords(monkeypatch, tmp_path, capsys):

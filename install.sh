@@ -224,12 +224,6 @@ for exe in ffmpeg pactl; do
   esac; fi
 done
 
-YDOTOOL_MISSING=0
-if have ydotool; then ok "ydotool"; else
-  YDOTOOL_MISSING=1
-  fail "ydotool missing — keystroke injection needs it."
-  echo "         install:  apt install ydotool   |   dnf install ydotool"
-fi
 if have "$CLIP_EXE"; then ok "$CLIP_EXE (clipboard fallback)"
 else warn "$CLIP_EXE missing — clipboard fallback won't work (apt install $CLIP_PKG)"; fi
 if have notify-send; then ok "notify-send (notifications)"
@@ -264,47 +258,70 @@ else
   esac
 fi
 
-# ---- 4. ydotool daemon (systemd user service) ---------------------------------
-# ydotool injects keystrokes through a user-scoped daemon. This is the
-# documented way it works, and it is a *user* service (not a system daemon).
-if [ "$ENABLE_DAEMON" -eq 1 ]; then
-  say "Ensuring the ydotool daemon is running (needed to inject keystrokes)"
-  if pgrep -x ydotoold >/dev/null 2>&1; then
-    ok "ydotoold is already running"
-  elif [ "$YDOTOOL_MISSING" -eq 1 ]; then
-    warn "skipped — install ydotool first (see above), then start its daemon."
-  elif systemctl --user cat ydotoold >/dev/null 2>&1; then
-    systemctl --user enable --now ydotoold >/dev/null 2>&1 || true
-    if pgrep -x ydotoold >/dev/null 2>&1; then
-      ok "ydotoold is running"
-    else
-      warn "ydotoold enabled but not running — run: systemctl --user start ydotoold"
-    fi
-  else
-    # no daemon and no unit: create + start a standard user unit
-    UNIT_DIR="$HOME/.config/systemd/user"
-    mkdir -p "$UNIT_DIR"
-    YDD="$(command -v ydotoold || echo /usr/bin/ydotoold)"
-    cat > "$UNIT_DIR/ydotoold.service" <<EOF
+# ---- 4. Check the input client and the current session's daemon ----------------
+check_input() {
+  "$VENV/bin/python" -I -m type_as_you_speak.input_tools "$1"
+}
+
+enable_input_service() {
+  local unit unit_dir ydd state
+  for unit in ydotoold.service ydotool.service; do
+    state="$(systemctl --user show --property=LoadState --value "$unit")" || return 1
+    case "$state" in
+      loaded) systemctl --user enable --now "$unit"; return $? ;;
+      not-found) continue ;;
+      *) return 1 ;;
+    esac
+  done
+
+  # Generate a fallback only when the user manager confirms both units are absent.
+  unit_dir="$HOME/.config/systemd/user"
+  ydd="$(command -v ydotoold)" || return 1
+  [[ "$ydd" =~ ^/[-.a-zA-Z0-9_+/]+$ ]] || return 1
+  mkdir -p "$unit_dir" || return 1
+  [ ! -L "$unit_dir/ydotoold.service" ] || return 1
+  (set -C; cat > "$unit_dir/ydotoold.service" <<EOF
 [Unit]
 Description=ydotool daemon (virtual input device)
 After=graphical.target
 
 [Service]
-ExecStart=${YDD}
+ExecStart=${ydd}
 Restart=on-failure
 
 [Install]
 WantedBy=graphical.target
 EOF
-    systemctl --user daemon-reload
-    systemctl --user enable --now ydotoold >/dev/null 2>&1 || true
-    if pgrep -x ydotoold >/dev/null 2>&1; then
-      ok "created + started ydotoold user service"
+  ) || return 1
+  systemctl --user daemon-reload && systemctl --user enable --now ydotoold.service
+}
+
+wait_for_input_socket() {
+  local attempt
+  for ((attempt=0; attempt<5; attempt++)); do
+    if check_input socket; then return 0; fi
+    sleep 0.2
+  done
+  check_input socket
+}
+
+if ! have ydotool; then
+  warn "ydotool missing — see docs/install-source.md for compatible input tools."
+elif ! check_input client; then
+  warn "Could not verify ydotool type support for --file, --escape, --key-delay and --key-hold. Check docs/install-source.md."
+else
+  ok "ydotool client supports the required typing options"
+  if [ "$ENABLE_DAEMON" -eq 1 ]; then
+    if check_input socket; then
+      ok "ydotool daemon socket is reachable"
+    elif [ -n "${YDOTOOL_SOCKET:-}" ]; then
+      warn "Configured YDOTOOL_SOCKET is unreachable. Check your custom daemon."
+    elif ! have systemctl; then
+      warn "Start ydotoold in your desktop session and run tays setup."
+    elif enable_input_service >/dev/null 2>&1 && wait_for_input_socket; then
+      ok "ydotool daemon socket is reachable"
     else
-      warn "could not start ydotoold — check the distro service and /dev/uinput permissions:"
-      echo "         Prefer the distro ydotool service and a narrowly scoped udev rule; see SECURITY.md."
-      echo "         systemctl --user enable --now ydotoold"
+      warn "Could not verify the daemon socket. Check the user service and /dev/uinput permissions, then run tays setup."
     fi
   fi
 fi
@@ -402,7 +419,7 @@ echo
 echo "    tays download     # download the selected model before strict offline dictation"
 echo "    tays start        # run a live session (mutes output; Ctrl-C to stop)"
 echo "    tays status       # is it running, on which model?"
-echo "    tays setup        # re-check requirements + enable the daemon"
+echo "    tays setup        # re-check requirements and the daemon socket"
 echo
 echo "  Bind your Dictation key to run:   tays toggle"
 echo "    OpenLogi: KeyDictation action -> run command: tays toggle"
