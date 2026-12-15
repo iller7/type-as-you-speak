@@ -13,12 +13,11 @@ reaches every command here.
 import argparse
 import os
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
 from . import __version__
-from . import system
+from . import input_tools, system
 
 
 def _session() -> str:
@@ -49,10 +48,17 @@ def cmd_setup(_args) -> int:
     for name, exe, hint in (
         ("ffmpeg", "ffmpeg", "apt install ffmpeg / dnf install ffmpeg"),
         ("PulseAudio (pactl)", "pactl", "pipewire-pulse or pulseaudio"),
-        ("ydotool (key typing)", "ydotool", "apt install ydotool / dnf install ydotool"),
     ):
         path = shutil.which(exe)
         checks.append((name, bool(path), hint if not path else ""))
+    installed = bool(shutil.which("ydotool"))
+    supported = installed and input_tools.client_supported()
+    hint = ("need ydotool type with --file, --escape, --key-delay and --key-hold"
+            if installed else "install a compatible ydotool client and daemon for your distro")
+    checks.append(("ydotool client", supported, "" if supported else hint))
+    reachable = input_tools.daemon_reachable()
+    checks.append(("ydotool daemon socket", reachable, "" if reachable else
+                   "check YDOTOOL_SOCKET, your user service and /dev/uinput permissions (see SECURITY.md)"))
     # The clipboard-fallback tool depends on the desktop session.
     if sess == "wayland":
         clip_name, clip_exe, clip_hint = ("wl-copy (clipboard fallback)", "wl-copy",
@@ -96,38 +102,6 @@ def cmd_setup(_args) -> int:
         else:
             print(f"  [--  ] Whisper model '{model}' not cached yet "
                   f"(use `tays download` or the GUI Download button)")
-
-    # ydotool daemon — required for key injection. It may be a systemd *user*
-    # service or started by your compositor/login; all we need is that it's
-    # RUNNING (and that we're in the 'input' group).
-    print()
-    daemon_running = False
-    try:
-        p = subprocess.run(["pgrep", "-x", "ydotoold"],
-                           capture_output=True, text=True, timeout=5)
-        daemon_running = (p.returncode == 0)
-    except Exception:
-        daemon_running = False
-    in_input = False
-    try:
-        in_input = "input" in subprocess.run(
-            ["id", "-nG"], capture_output=True, text=True,
-            timeout=5).stdout.split()
-    except Exception:
-        in_input = False
-
-    if daemon_running:
-        print("  [ok  ] ydotool daemon (ydotoold) is running")
-    else:
-        print("  [MISS] ydotool daemon (ydotoold) is not running")
-        print("         start it however your setup does (a systemd user service,")
-        print("         a compositor autostart, …), or enable one:")
-        print("           systemctl --user enable --now ydotoold")
-    if not in_input:
-        print("         check /dev/uinput permissions and the distro ydotool service.")
-        print("         Prefer a narrowly scoped udev rule; see SECURITY.md before granting input access.")
-    else:
-        print("  [ok  ] user is in the 'input' group")
 
     # Drop a sample config file if the user doesn't have one yet
     ucfg = system._config.user_config_path()

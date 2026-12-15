@@ -19,11 +19,13 @@ Use this route if you want a source installation and can manage its system prere
 | **Python**                                 | the engine                                      | An existing Python 3.11–3.14 interpreter                                        |
 | **ffmpeg**                                           | mic capture                                     | `apt install ffmpeg` / `dnf install ffmpeg-free`      |
 | **PulseAudio/PipeWire** (`pactl`)                    | mute output while the mic is live               | usually present with any DE                      |
-| **Compatible ydotool** + its daemon                  | type into the focused window                    | `apt install ydotool` / `dnf install ydotool`    |
+| **Compatible ydotool** + its daemon                  | type into the focused window                    | See the compatibility check below               |
 | **Clipboard** (`wl-copy` on Wayland, `xclip` on X11) | clipboard fallback if typing fails              | `apt install wl-clipboard` / `apt install xclip` |
 | **libnotify** (`notify-send`)                        | desktop notifications                           | usually present                                  |
 
-For source installs, `ydotool type` must support `--file=-` and `--escape=0`: speech is sent through stdin with literal backslashes. An unsupported or failed client falls back to the clipboard without retrying speech in process arguments. For source installs, verify the client/daemon version and current distro availability. Debian 12 supplies an older ydotool, while Debian 13 may require backports or a reviewed source build. The new Debian/Ubuntu packages include private compatible tools. Source-installer validation is tracked under [#18](https://github.com/iller7/type-as-you-speak/issues/18).
+Run `tays setup` to check the input client and daemon separately. The client must advertise `--file`, `--escape`, `--key-delay` and `--key-hold`. Dictation passes speech through stdin with literal backslashes. The daemon check connects to `YDOTOOL_SOCKET` or the session’s default socket without sending keystrokes. A reachable socket does not prove that typing works in your desktop session.
+
+[Debian 12’s client](https://packages.debian.org/bookworm/ydotool) is too old. Debian 13 offers [ydotool in trixie-backports](https://packages.debian.org/trixie-backports/ydotool). The [Debian and Ubuntu app packages](install-deb.md) include private input tools. On other distributions, check the available client and daemon before enabling a user service.
 
 ## One-step install
 

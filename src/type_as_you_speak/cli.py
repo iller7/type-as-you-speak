@@ -10,8 +10,7 @@ Commands
           This is the command to bind to your Dictation key.
   status  Show whether a session is running, on which model/device, and the
           tail of the session log.
-  setup   Check system requirements (GUI session, ydotool, deps), enable the
-          ydotool daemon, and drop a sample config file for you to edit.
+  setup   Check system requirements (GUI session, ydotool, deps) and write a sample config file for you to edit.
 
 The session is always managed via a PID file in the XDG state dir
 (~/.local/state/type-as-you-speak/live.pid), so start/stop/status are

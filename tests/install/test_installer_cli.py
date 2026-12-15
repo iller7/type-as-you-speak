@@ -261,3 +261,89 @@ def test_bootstrap_stops_when_the_latest_release_cannot_be_resolved(tmp_path):
     assert result.returncode != 0
     assert "Could not resolve the latest release tag" in result.stdout
     assert not (tmp_path / "installation").exists()
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected"),
+    [
+        ("legacy", "Could not verify ydotool type"),
+        ("custom", "Configured YDOTOOL_SOCKET is unreachable"),
+        ("ready", "daemon socket is reachable"),
+        ("ydotool", "daemon socket is reachable"),
+        ("ydotoold", "daemon socket is reachable"),
+        ("inactive", "Could not verify the daemon socket"),
+        ("offline", "Could not verify the daemon socket"),
+        ("fallback", "daemon socket is reachable"),
+    ],
+)
+def test_installer_checks_session_before_enabling_a_service(tmp_path, mode, expected):
+    commands = _fake_installer_environment(tmp_path)
+    python = commands / "python3.14"
+    python.write_text(
+        python.read_text().replace(
+            'elif [ "$1" = -I ]; then',
+            """elif [ "$3" = type_as_you_speak.input_tools ]; then
+  if [ "$4" = client ]; then
+    [ "$MODE" != legacy ]
+  else
+    if [ "$MODE" = fallback ] && [ -f "$HOME/started" ] && [ ! -f "$HOME/delay" ]; then
+      touch "$HOME/delay"
+      exit 1
+    fi
+    [ "$MODE" = ready ] || [ -f "$HOME/started" ]
+  fi
+elif [ "$1" = -I ]; then""",
+        )
+    )
+    systemctl = commands / "systemctl"
+    systemctl.write_text("""#!/bin/sh
+echo "$@" >> "$HOME/services"
+case "$*" in
+  "--user show --property=LoadState --value "*)
+    [ "$MODE" != offline ] || exit 1
+    if [ "$5" = "$MODE.service" ] || [ "$MODE" = inactive ]; then
+      echo loaded
+    else
+      echo not-found
+    fi ;;
+  "--user daemon-reload") exit 0 ;;
+  "--user enable --now $MODE.service") touch "$HOME/started" ;;
+  "--user enable --now ydotoold.service")
+    if [ "$MODE" = fallback ]; then touch "$HOME/started"; fi ;;
+  *) exit 1 ;;
+esac
+""")
+    daemon = commands / "ydotoold"
+    daemon.write_text("#!/bin/sh\nexit 1\n")
+    daemon.chmod(0o755)
+    systemctl.chmod(0o755)
+    env = {
+        **os.environ,
+        "HOME": str(tmp_path),
+        "TAYS_HOME": str(tmp_path / "installation"),
+        "PATH": f"{commands}:{os.environ['PATH']}",
+        "MODE": mode,
+        "WAYLAND_DISPLAY": "synthetic",
+    }
+    env.pop("YDOTOOL_SOCKET", None)
+    if mode == "custom":
+        env["YDOTOOL_SOCKET"] = "synthetic"
+    result = subprocess.run(
+        ["bash", str(ROOT / "install.sh"), "--cpu"],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert expected in result.stdout
+    assert (tmp_path / "services").exists() == (
+        mode not in {"legacy", "custom", "ready"}
+    )
+    unit = tmp_path / ".config/systemd/user/ydotoold.service"
+    if mode == "fallback":
+        assert f"ExecStart={daemon}" in unit.read_text()
+        assert "WantedBy=graphical.target" in unit.read_text()
+        assert (tmp_path / "delay").exists()
+    else:
+        assert not unit.exists()

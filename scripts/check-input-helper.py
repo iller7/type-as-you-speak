@@ -11,7 +11,7 @@ import struct
 import tempfile
 import threading
 
-from type_as_you_speak import runtime, system
+from type_as_you_speak import input_tools, runtime, system
 from type_as_you_speak.typing import make_type
 
 
@@ -43,6 +43,8 @@ def main():
         runtime.TYPE_MS = 0
         with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as server:
             server.bind(os.environ["YDOTOOL_SOCKET"])
+            if not input_tools.client_supported() or not input_tools.daemon_reachable():
+                raise RuntimeError("Setup did not recognise the installed input helper")
             server.settimeout(0.1)
 
             def receive():
