@@ -241,7 +241,18 @@ CHUNK_S = float(CFG["chunk_s"])                 # audio chunk size (loop pacing)
 VAD_THRESHOLD = float(CFG["vad_threshold"])     # mean Silero prob that is speech
 PREROLL_S = float(CFG["preroll_s"])             # pre-speech audio retained (onset margin)
 TRANSCRIBE_EVERY_S = float(CFG["transcribe_every_s"])  # re-transcribe cadence
-COMMIT_LAG_S = float(CFG["commit_lag_s"])       # words finalise with sentence context
+# Per-engine commit-lag floors live in config (the settings window needs the
+# same numbers to constrain its spin); runtime applies them here.
+COMMIT_LAG_FLOORS_S = _cfgmod.COMMIT_LAG_FLOORS_S
+
+
+def commit_lag_for(configured: float, engine: str) -> float:
+    """The configured lag clamped to the engine's floor (unknown engines
+    take Whisper's — it is the default engine)."""
+    return max(configured, COMMIT_LAG_FLOORS_S.get(engine, 2.5))
+
+
+COMMIT_LAG_S = commit_lag_for(float(CFG["commit_lag_s"]), ENGINE)  # words finalise with sentence context
 SILENCE_COMMIT_S = float(CFG["silence_commit_s"])
 SILENCE_TIMEOUT_S = float(CFG["silence_timeout_s"])  # 0 = off (stay open until the key)
 MIN_PENDING_S = float(CFG["min_pending_s"])

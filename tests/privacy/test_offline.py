@@ -365,6 +365,9 @@ def test_successful_start_enforces_policy_before_session_helpers(monkeypatch):
     monkeypatch.setattr(
         cli.lifecycle, "_acquire_lock", lambda filename, pid=None: cli._NullLock()
     )
+    # Order-of-operations only — the start preflight has its own tests
+    # (test_single_instance.py, #288 first-load walk).
+    monkeypatch.setattr(cli.lifecycle, "_start_blocked_hint", lambda engine, model: "")
     monkeypatch.setattr(cli.system, "_remove_pid", lambda expected_pid=None: True)
     monkeypatch.setattr(cli.system, "_log_line", lambda *args: None)
     monkeypatch.setattr(cli.system, "_duck_restore_stale", lambda: None)

@@ -44,7 +44,10 @@ import tomlkit
 from . import __version__
 from . import cli
 from . import privacy, settings_store
-from .config import correction_entries, load_config, read_corrections, user_config_path
+from .config import (
+    COMMIT_LAG_FLOORS_S, correction_entries, load_config, read_corrections,
+    user_config_path,
+)
 from . import gui_data, gui_system
 from .gui_download import ModelDownload, ToolInstall, OUTCOMES
 
@@ -65,6 +68,9 @@ class StatusPanel(QWidget):
     plain QWidget has no status bar of its own."""
 
     sessionFeedback = Signal(str)
+    # A toggle that was refused (no model, tools missing): the host window
+    # can point at what to do first, not only say why (#288 first-load walk).
+    startRefused = Signal()
 
     def __init__(self, owner, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -112,21 +118,34 @@ class StatusPanel(QWidget):
 
     def _session_clicked(self) -> None:
         line = ""
+        refused = False
         try:
             p = self._owner._tays("toggle")
             detail = (p.stdout or p.stderr).strip().splitlines()
             if detail:
                 line = detail[-1]
+            refused = p.returncode != 0
         except Exception as e:
             QMessageBox.warning(self, self.tr("Session"),
                                 self.tr("toggle failed: {e!r}").format(e=e))
+        # The bar speaks the app's name, not the CLI's (#288 walk): a
+        # toggle line arrives as "type-as-you-speak: ..." and the status
+        # bar re-labels it "Dictation: ...".
+        if line.startswith("type-as-you-speak: "):
+            line = "Dictation: " + line[len("type-as-you-speak: "):]
         st = self._update_status()
+        # A refused start (no model or tools downloaded yet) carries its
+        # warning — the bar must say why nothing started, not fall back to
+        # the idle words (#288 first-load walk).
+        if refused and line:
+            self.sessionFeedback.emit(line)
+            self.startRefused.emit()
         # A session that just ended leaves the bar on the idle state's own
         # words - the ones the bar opens on - not the CLI's stop line: that
         # line is terminal copy, and mirroring it put two names for one state
         # side by side (#224). A session that just started keeps the CLI's
         # feedback line.
-        if st is not None and not st.get("running"):
+        elif st is not None and not st.get("running"):
             self.sessionFeedback.emit(IDLE_STATUS)
         elif line:
             self.sessionFeedback.emit(line)
@@ -803,7 +822,7 @@ class SettingsWindow(QMainWindow):
             self.model_status.setText("")
             self._refresh_model_label()
             self._say(
-                self.tr("Model files downloaded. Select Install tools, then Download / verify to check the model.")
+                self.tr("Model files downloaded. Select Install system tools, then Download / verify to check the model.")
                 if outcome == "prefetched"
                 else self.tr("Model downloaded and validated for offline use.")
             )
@@ -893,7 +912,7 @@ class SettingsWindow(QMainWindow):
             self.install_btn.setText(self.tr("Installing…"))
         elif self._tools_missing() or self._gpu_tools_gap():
             self.install_btn.setEnabled(True)
-            self.install_btn.setText(self.tr("Install tools"))
+            self.install_btn.setText(self.tr("Install system tools"))
         else:
             self.install_btn.setEnabled(False)
             self.install_btn.setText(self.tr("Tools installed ✓"))
@@ -936,20 +955,20 @@ class SettingsWindow(QMainWindow):
             importlib.invalidate_caches()
             if self._tools_missing() or self._gpu_tools_gap():
                 self.install_status.setText(self.tr(
-                    "Required tools are still missing for this device. Retry Install tools."))
+                    "Required tools are still missing for this device. Retry Install system tools."))
             else:
                 self.install_status.setText("")
                 self._say(self.tr("Tools installed. Select Download / verify to check the model."))
         elif outcome == "launch-failed" and command[:1] == ["uv"]:
             self.install_status.setText(self.tr(
-                "Install uv or add it to your desktop PATH, then retry Install tools."))
+                "Install uv or add it to your desktop PATH, then retry Install system tools."))
         else:
             quoted = " ".join(shlex.quote(part) for part in command)
             self.install_status.setText(self.tr(
                 "Install failed ({o}, exit {c}). Run it manually: {q}").format(
                 o=outcome, c=exit_code, q=quoted))
             self._say(self.tr(
-                "Install tools failed - the manual command is shown on the "
+                "Install system tools failed - the manual command is shown on the "
                 "Model & device page."))
         self._update_install_btn()
 
@@ -1100,13 +1119,13 @@ class SettingsWindow(QMainWindow):
         # indeterminate — pip reports no percentages, and the bar must
         # not fake any. Hidden entirely under whisper (_update_install_btn).
         self.install_label = QLabel(self.tr("Tools:"))
-        self.install_btn = QPushButton(self.tr("Install tools"))
+        self.install_btn = QPushButton(self.tr("Install system tools"))
         # the help stream, not a native tooltip: hovering the button must
         # explain WHY the extra is required (walk feedback, issue #274
         # step 5) — and per issue #230 a registered widget's panel is its
         # only help surface, so no setToolTip here
         self._register(self.install_btn, gui_data.TIPS["install_tools"],
-                       title=self.tr("Install tools"))
+                       title=self.tr("Install system tools"))
         self.install_btn.clicked.connect(self._install_clicked)
         self.install_progress = QProgressBar()
         self.install_progress.setRange(0, 0)   # indeterminate: busy, no percentages
@@ -1529,6 +1548,16 @@ class SettingsWindow(QMainWindow):
         self.parakeet_size_label.setVisible(engine == "parakeet")
         for w in self._whisper_only:
             w.setEnabled(whisper)
+        # The commit-lag spin obeys the engine's floor: a session clamps a
+        # short lag anyway, so the control must not offer what the engine
+        # will not run (#288 walk — the spin showed 0.5 under whisper while
+        # the session ran 2.5). Granite tolerates the shorter lag.
+        lag = self._fields.get("commit_lag_s")
+        if lag is not None:
+            floor = COMMIT_LAG_FLOORS_S.get(engine, 2.5)
+            lag.setMinimum(floor)
+            if lag.value() < floor:
+                lag.setValue(floor)
         self._refresh_model_label()
         self._update_download_btn()
         self._update_install_btn()

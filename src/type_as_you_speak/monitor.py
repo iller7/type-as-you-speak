@@ -41,18 +41,26 @@ import json
 import os
 import time
 
-from PySide6.QtCore import QEvent, QSettings, QUrl, Qt, QTimer
+from PySide6.QtCore import QEvent, QPropertyAnimation, QSettings, QUrl, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import (
-    QApplication, QFrame, QHBoxLayout, QMainWindow, QPushButton, QPlainTextEdit,
-    QScrollArea, QSplitter, QStyle, QStyleOption, QTabWidget, QVBoxLayout, QWidget,
+    QApplication, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QMainWindow,
+    QPushButton, QPlainTextEdit, QScrollArea, QSplitter, QStyle, QStyleOption,
+    QTabWidget, QVBoxLayout, QWidget,
 )
 
 from . import __version__
 from . import cli
 from . import gui_data, gui_settings, keybind, runtime
 from .config import user_config_path
+
+# "Model && device" — the tab added second (see the addTab order in
+# MonitorWindow.__init__); the first-run guidance switches to it.
+_MODEL_TAB_INDEX = 1
+
+# One flash on a blocked Start's fix button: two dips, one event.
+_FLASH_DURATION_MS = 1200
 
 # The live scope is one shared QML file (``waveform.qml``, next to this module)
 # that BOTH the monitor window and the panel applet load — one implementation,
@@ -122,6 +130,7 @@ class MonitorWindow(QMainWindow):
         self._req_file = state_dir / "window.request"
         self._last_req = None
         self._last_text = ""
+        self._first_shown = False
         # Live scope (the shared QML file): its path + the ring of samples it draws.
         self._wave_qml_path = os.path.join(
             os.path.dirname(os.path.abspath(__file__)), "waveform.qml")
@@ -150,6 +159,9 @@ class MonitorWindow(QMainWindow):
         root = QVBoxLayout(central)
         root.addWidget(self._status)
         self._status.sessionFeedback.connect(self.statusBar().showMessage)
+        # A refused start guides too: the warning in the bar and the jump
+        # to the Download button arrive together (#288 first-load walk).
+        self._status.startRefused.connect(self._first_run_guidance)
         # The embedded settings window is never visible: its status-line
         # messages (saved/reloaded, download results) travel via `feedback`
         # to this window's status bar instead. Hover help goes elsewhere:
@@ -491,6 +503,89 @@ class MonitorWindow(QMainWindow):
         # restored shut applies its width when it is next opened).
         if self._help_open:
             self._apply_help_width()
+        if not self._first_shown:
+            self._first_shown = True
+            # The window is still mapping when showEvent fires — a flash
+            # during the first paint is invisible (the #288 walk saw
+            # exactly that). Guide once it has landed; the tab switch
+            # then reads as a deliberate move, not a flicker.
+            self._guidance_timer = QTimer(self)
+            self._guidance_timer.setSingleShot(True)
+            self._guidance_timer.setInterval(450)
+            self._guidance_timer.timeout.connect(self._first_run_guidance)
+            self._guidance_timer.start()
+
+    def _guidance_target(self):
+        """The button that fixes whatever blocks Start, or None when the
+        engine is ready. One rule for every engine (#288 walk — every
+        combination should not need testing by hand): under a torch-chain
+        engine, missing tools (or a CPU build under an explicit GPU) come
+        first — the documented order, Install system tools then Download
+        / verify, and the refusal text names the same button; otherwise a
+        model that is not cached points at Download."""
+        s = self._settings
+        engine = s._engine_value()
+        if engine in ("granite", "parakeet") and (
+                s._tools_missing() or s._gpu_tools_gap()):
+            return s.install_btn, "the Install system tools button"
+        _engine, name = s._selected_download()
+        if not name or not s._model_cached(name):
+            return s.dl_btn, "the Download button"
+        return None, ""
+
+    def _first_run_guidance(self) -> None:
+        """The first open with nothing to dictate points at the one thing
+        that must happen first — the button that fixes whatever blocks
+        Start — instead of relying on a status-bar line nobody reads
+        (#288 fresh-install walk: the cue was "very difficult to notice").
+        Switches to the Model tab when it isn't already open, then flashes
+        the target button. Also fires on a refused start, so the warning
+        and the way to fix it arrive together. A ready engine means
+        dictation can start: no guidance."""
+        try:
+            btn, what = self._guidance_target()
+        except Exception as e:
+            print(f"monitor: first-run guidance check failed "
+                  f"({type(e).__name__})")
+            return
+        if btn is None:
+            return
+        print(f"monitor: first-run guidance — pointing at {what}")
+        if self.tabs.currentIndex() != _MODEL_TAB_INDEX:
+            self.tabs.setCurrentIndex(_MODEL_TAB_INDEX)
+        self._flash_button(btn)
+
+    def _flash_button(self, btn) -> None:
+        """One flash on a button — two quick dips, one event, impossible
+        to miss. An effect animation, not a stylesheet blink: a hand-picked
+        highlight would fight the user's palette, and this stays
+        theme-agnostic. Self-removing."""
+        if btn is None:
+            return
+        if btn.graphicsEffect() is not None:
+            return  # a flash is already playing — one at a time
+        fx = QGraphicsOpacityEffect(btn)
+        btn.setGraphicsEffect(fx)
+        anim = QPropertyAnimation(fx, b"opacity", btn)
+        anim.setDuration(_FLASH_DURATION_MS)
+        anim.setKeyValueAt(0.0, 1.0)
+        anim.setKeyValueAt(0.22, 0.15)
+        anim.setKeyValueAt(0.48, 1.0)
+        anim.setKeyValueAt(0.72, 0.15)
+        anim.setKeyValueAt(1.0, 1.0)
+
+        def done():
+            # Removing the effect from the widget deletes it — verified
+            # against PySide6 6.12: setGraphicsEffect(None) destroys the
+            # effect outright, parented or not. So fx gets no deleteLater
+            # (the #288 walk caught exactly that RuntimeError on a clean
+            # completion), and the animation — which outlives its target
+            # by exactly this line — goes with it.
+            btn.setGraphicsEffect(None)
+            anim.deleteLater()
+
+        anim.finished.connect(done)
+        anim.start()
 
     def _poll_request(self) -> None:
         """A second launch (e.g. the applet) writes the tab it wants; apply it
@@ -501,14 +596,23 @@ class MonitorWindow(QMainWindow):
                 if content and content != self._last_req:
                     self._last_req = content
                     tab = content.split(":", 1)[0]
-                    # Old names keep working: "settings" opens the first
-                    # settings page (Model & device), "advanced" the renamed
-                    # Typing/Stability page.
-                    index = {"monitor": 0, "settings": 1, "model": 1,
-                             "system": 2, "corrections": 3,
-                             "typing_stability": 4, "advanced": 4,
-                             "about": 5}.get(tab, 0)
-                    self.tabs.setCurrentIndex(index)
+                    if tab == "guide":
+                        # A refused start from any surface (#288 walk —
+                        # one logic, every surface): the tray, a keybind
+                        # or the CLI wrote this request instead of
+                        # running the toggle in-window. Apply the same
+                        # rule — the button that fixes the blocker
+                        # flashes — and raise, as every request does.
+                        self._first_run_guidance()
+                    else:
+                        # Old names keep working: "settings" opens the
+                        # first settings page (Model & device),
+                        # "advanced" the renamed Typing/Stability page.
+                        index = {"monitor": 0, "settings": 1, "model": 1,
+                                 "system": 2, "corrections": 3,
+                                 "typing_stability": 4, "advanced": 4,
+                                 "about": 5}.get(tab, 0)
+                        self.tabs.setCurrentIndex(index)
                     self.raise_()
                     self.activateWindow()
                 try:

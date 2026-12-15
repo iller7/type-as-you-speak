@@ -749,6 +749,244 @@ def test_a_started_session_keeps_the_cli_feedback_line(make_monitor, monkeypatch
     assert mon.statusBar().currentMessage() == "session launched"
 
 
+def test_a_refused_start_shows_why_in_the_bar(make_monitor, monkeypatch):
+    """#288 first-load walk: Start with nothing downloaded used to fall back
+    to the idle words, swallowing the CLI's warning — the duck, the death
+    and the restore all happened with no word in the UI. A non-zero exit
+    with a reason must put that reason on the bar."""
+    import subprocess
+
+    mon = make_monitor()
+
+    def fake_tays(*args):
+        if args[:2] == ("status", "--json"):
+            return subprocess.CompletedProcess([], 0, json.dumps({"running": False}))
+        return subprocess.CompletedProcess(
+            [],
+            2,
+            "type-as-you-speak: Model is not cached. Use the GUI "
+            "Download button or `tays download` before strict "
+            "offline dictation.\n",
+        )
+
+    monkeypatch.setattr(mon._settings, "_tays", fake_tays)
+    mon._status._session_clicked()
+    assert "not cached" in mon.statusBar().currentMessage()
+
+
+def test_a_first_open_with_nothing_cached_points_at_download(make_monitor):
+    """#288 fresh-install walk: the first open with no model to dictate
+    must not rely on a status-bar line nobody reads — it switches to the
+    Model tab and flashes the Download button once. The guidance waits
+    for the window to land (a flash during the first paint is invisible);
+    tests fire it without waiting out the timer."""
+    mon = make_monitor()
+    mon.show()
+    assert mon._guidance_timer.isActive()
+    mon._first_run_guidance()
+    assert mon.tabs.currentIndex() == 1  # Model & device
+    assert mon._settings.dl_btn.graphicsEffect() is not None
+
+
+def test_a_first_open_with_a_cached_model_stays_put(make_monitor, monkeypatch):
+    """Dictation can start: there is nothing to guide anyone to."""
+    from type_as_you_speak import gui_system
+
+    monkeypatch.setattr(gui_system, "_model_available", lambda name: True)
+    mon = make_monitor()
+    mon.show()
+    mon._first_run_guidance()
+    assert mon.tabs.currentIndex() == 0  # Live — untouched
+    assert mon._settings.dl_btn.graphicsEffect() is None
+
+
+def test_the_guidance_flashes_even_when_the_model_tab_is_already_open(
+    make_monitor,
+):
+    # `tays gui` opens on the settings pages — the flash still fires, the
+    # tab simply doesn't move.
+    mon = make_monitor(initial_tab=1)
+    mon.show()
+    mon._first_run_guidance()
+    assert mon.tabs.currentIndex() == 1
+    assert mon._settings.dl_btn.graphicsEffect() is not None
+
+
+def test_a_refused_start_relabels_the_bar_and_guides(make_monitor, monkeypatch):
+    """#288 walk: the bar speaks "Dictation:", never the CLI's
+    "type-as-you-speak:" — and a refusal points at the Download button,
+    so the warning and the fix arrive together."""
+    import subprocess
+
+    mon = make_monitor()
+    mon.show()
+    mon._guidance_timer.stop()  # the open-time guidance stays out of this test
+
+    def fake_tays(*args):
+        if args[:2] == ("status", "--json"):
+            return subprocess.CompletedProcess([], 0, json.dumps({"running": False}))
+        return subprocess.CompletedProcess(
+            [],
+            2,
+            "type-as-you-speak: Model is not cached. Use the GUI "
+            "Download button or `tays download` before strict "
+            "offline dictation.\n",
+        )
+
+    monkeypatch.setattr(mon._settings, "_tays", fake_tays)
+    mon._status._session_clicked()
+    message = mon.statusBar().currentMessage()
+    assert message.startswith("Dictation: ")
+    assert "not cached" in message
+    assert mon.tabs.currentIndex() == 1  # the refusal guided the window too
+    assert mon._settings.dl_btn.graphicsEffect() is not None
+
+
+def _stub_engine(mon, monkeypatch, engine, tools_missing, model_cached):
+    """Point the guidance predicate at a fixed engine state, hermetically:
+    the radio value, the tools check and the cache check are all stubbed so
+    the test needs neither the torch chain nor a model download."""
+    s = mon._settings
+    monkeypatch.setattr(s, "_engine_value", lambda: engine)
+    monkeypatch.setattr(s, "_tools_missing", lambda: ["torch"] if tools_missing else [])
+    monkeypatch.setattr(s, "_gpu_tools_gap", lambda: False)
+    monkeypatch.setattr(s, "_model_cached", lambda name: model_cached)
+
+
+def test_a_torch_engine_with_missing_tools_flashes_install_not_download(
+    make_monitor,
+    monkeypatch,
+):
+    """#288 walk: granite with the model already downloaded but the tools
+    missing refused Start — the guidance must point at Install system
+    tools, the button the refusal names, not Download."""
+    mon = make_monitor()
+    _stub_engine(mon, monkeypatch, "granite", tools_missing=True, model_cached=True)
+    mon.show()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    assert mon.tabs.currentIndex() == 1
+    assert mon._settings.install_btn.graphicsEffect() is not None
+    assert mon._settings.dl_btn.graphicsEffect() is None
+
+
+def test_tools_come_before_a_missing_model(make_monitor, monkeypatch):
+    """Both blockers at once: the documented order (Install system tools,
+    then Download / verify) picks the target — one rule, every engine."""
+    mon = make_monitor()
+    _stub_engine(mon, monkeypatch, "parakeet", tools_missing=True, model_cached=False)
+    mon.show()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    assert mon._settings.install_btn.graphicsEffect() is not None
+    assert mon._settings.dl_btn.graphicsEffect() is None
+
+
+def test_a_torch_engine_with_tools_but_no_model_flashes_download(
+    make_monitor,
+    monkeypatch,
+):
+    mon = make_monitor()
+    _stub_engine(mon, monkeypatch, "parakeet", tools_missing=False, model_cached=False)
+    mon.show()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    assert mon._settings.dl_btn.graphicsEffect() is not None
+    assert mon._settings.install_btn.graphicsEffect() is None
+
+
+def test_a_ready_engine_gets_no_guidance(make_monitor, monkeypatch):
+    """Tools present, model cached — dictation can start: nothing to
+    point at, whichever engine it is."""
+    mon = make_monitor()
+    _stub_engine(mon, monkeypatch, "granite", tools_missing=False, model_cached=True)
+    mon.show()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    assert mon.tabs.currentIndex() == 0  # untouched
+    assert mon._settings.dl_btn.graphicsEffect() is None
+    assert mon._settings.install_btn.graphicsEffect() is None
+
+
+def test_a_guide_request_applies_the_same_rule(make_monitor, monkeypatch):
+    """#288 walk — one logic, every surface: a refused start from the
+    tray, a keybind or the CLI writes a guide request instead of running
+    the toggle in-window; the window that polls it points at the button
+    that fixes the blocker, exactly like its own refused Start."""
+    mon = make_monitor()
+    _stub_engine(mon, monkeypatch, "granite", tools_missing=True, model_cached=True)
+    mon.show()
+    mon._guidance_timer.stop()
+    mon._req_file.write_text("guide:4242:1")
+    mon._poll_request()
+    assert mon.tabs.currentIndex() == 1
+    assert mon._settings.install_btn.graphicsEffect() is not None
+    assert not mon._req_file.exists()  # the request is consumed
+
+
+def _spin_until_done(mon, timeout_s: float = 3.0) -> bool:
+    """Run the real event loop until the flash's effect is gone. The
+    guidance tests above check the button right after the call — the
+    animation's finished signal only arrives once the loop actually
+    ticks, which is exactly the ground the #288 walk RuntimeError was
+    missed on."""
+    from PySide6.QtWidgets import QApplication
+
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        QApplication.processEvents()
+        if mon._settings.dl_btn.graphicsEffect() is None:
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def test_the_flash_runs_to_completion_without_an_error(make_monitor, monkeypatch):
+    """#288 walk: a completed flash's cleanup raised "Internal C++ object
+    already deleted" — setGraphicsEffect(None) deletes the effect (verified
+    against PySide6 6.12), so the old done() deleted it a second time. The
+    test runs the real loop to the finished signal, with the duration
+    shortened, and captures whatever the slot would have printed."""
+    import sys
+
+    from type_as_you_speak import monitor as m
+
+    monkeypatch.setattr(m, "_FLASH_DURATION_MS", 40)
+    caught = []
+    monkeypatch.setattr(sys, "excepthook", lambda *a: caught.append(a))
+    mon = make_monitor()
+    mon.show()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    assert mon._settings.dl_btn.graphicsEffect() is not None  # started
+    assert _spin_until_done(mon), "the flash never completed"
+    assert caught == [], f"flash cleanup raised: {caught}"
+    assert mon._settings.dl_btn.graphicsEffect() is None  # cleaned up
+
+
+def test_closing_the_window_mid_flash_is_quiet(make_monitor, monkeypatch):
+    """The window can close while a flash is still playing — the
+    animation and its effect die with the widgets they belong to, and no
+    cleanup error may surface."""
+    import sys
+
+    from PySide6.QtWidgets import QApplication
+    from type_as_you_speak import monitor as m
+
+    monkeypatch.setattr(m, "_FLASH_DURATION_MS", 5000)  # outlives the test
+    caught = []
+    monkeypatch.setattr(sys, "excepthook", lambda *a: caught.append(a))
+    mon = make_monitor()
+    mon.show()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    QApplication.processEvents()
+    mon.close()
+    for _ in range(5):
+        QApplication.processEvents()
+    assert caught == [], f"closing mid-flash raised: {caught}"
+
+
 # ---- Help panel (issue #230 — replaces the cropped status-bar line of #223) ---
 
 

@@ -338,8 +338,34 @@ def test_build_forced_cuda_fails_clearly(monkeypatch):
     with pytest.raises(RuntimeError) as excinfo:
         parakeet_asr.build_parakeet_model()
     # The cause's type names itself in the message (granite's walk lesson:
-    # the cause stays visible, never masked as a plain GPU failure).
+    # the cause stays visible, never masked as a plain GPU failure). The
+    # bar text stays type-only (the #293 sanitisation); the whole reason
+    # goes to the private log (the twin test below pins that).
     assert "(RuntimeError)" in str(excinfo.value)
+
+
+def test_forced_cuda_failure_writes_the_whole_reason_to_the_private_log(
+    monkeypatch,
+):
+    """#288 GPU walk: terminal type-only, private log whole — the same
+    rule granite's twin test pins for this engine."""
+    fake_torch(monkeypatch, cuda_available=True)
+    record = {}
+    boom = RuntimeError("CUDA out of memory. Tried to allocate 2.00 GiB.")
+    fake_transformers(monkeypatch, record, load_error=boom)
+    _cfg(monkeypatch, device="cuda")
+    from type_as_you_speak import system
+
+    term = []
+    monkeypatch.setattr(parakeet_asr.runtime, "_log", term.append)
+    lines = []
+    monkeypatch.setattr(system, "_log_line", lines.append)
+    with pytest.raises(RuntimeError) as excinfo:
+        parakeet_asr.build_parakeet_model()
+    text = str(excinfo.value)
+    assert "(RuntimeError)" in text  # the bar stays type-only
+    assert "CUDA out of memory" not in text  # ...and carries no payload
+    assert any("RuntimeError: CUDA out of memory" in line for line in lines)
 
 
 def test_parakeet_load_forces_hub_kernels_off(monkeypatch):

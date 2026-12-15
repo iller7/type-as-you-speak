@@ -25,9 +25,10 @@ from pathlib import Path
 
 import numpy as np
 
-from . import engines, runtime
+from . import engines, runtime, system
 from .model_cache import (
-    PREFETCHED, VALIDATED_MESSAGE, ModelValidationError, cache_root, has_json_object,
+    PREFETCHED, VALIDATED_MESSAGE, ModelValidationError, cache_root,
+    download_progress, has_json_object,
     ModelToolsError, native_tools_dir, report_download_error,
 )
 
@@ -75,8 +76,28 @@ class GraniteToolsMissing(engines.ModelSetupError):
 
 def tools_hint() -> str:
     if native_tools_dir() is not None:
-        return "Install uv, then choose Install tools in Settings."
-    return "Choose Install tools in Settings or run pip install type-as-you-speak[granite] in a pip virtual environment."
+        return "Install uv, then choose Install system tools in Settings."
+    return "Choose Install system tools in Settings or run pip install type-as-you-speak[granite] in a pip virtual environment."
+
+
+def tools_missing_message() -> str:
+    """The one install hint for a missing or incomplete [granite] chain —
+    shared by the _packages raise paths and the start preflight in
+    lifecycle, so a refused start says exactly what the session would have
+    said (#288 first-load walk)."""
+    target = native_tools_dir()
+    if target and target.is_dir():
+        return "Incomplete Granite tools. Retry Install system tools in Settings."
+    return ("engine=granite needs the optional [granite] extra. "
+            f"{tools_hint()} Whisper is unaffected — "
+            'set engine = "whisper" to keep the default.')
+
+
+def not_cached_message() -> str:
+    """The one cache-miss hint, shared by the load path and the start
+    preflight (lifecycle)."""
+    return ("Granite model is not cached. Run `tays download --engine granite` "
+            "before starting strict offline dictation.")
 
 
 def _packages():
@@ -86,7 +107,7 @@ def _packages():
     target = native_tools_dir()
     if target and target.is_dir() and str(target) not in sys.path:
         if missing_deps():
-            raise GraniteToolsMissing("Incomplete Granite tools. Retry Install tools in Settings.")
+            raise GraniteToolsMissing(tools_missing_message())
         index = next((i for i, entry in enumerate(sys.path)
                       if Path(entry).name in {"site-packages", "dist-packages"}), len(sys.path))
         sys.path.insert(index, str(target))
@@ -100,10 +121,7 @@ def _packages():
             "torch", "torchaudio", "transformers"
         }
         failure = GraniteToolsMissing if missing else engines.ModelSetupError
-        raise failure(
-            "engine=granite needs the optional [granite] extra. "
-            f"{tools_hint()} Whisper is unaffected — "
-            'set engine = "whisper" to keep the default.') from error
+        raise failure(tools_missing_message()) from error
     return torch, AutoModelForCTC, AutoProcessor
 
 
@@ -218,10 +236,7 @@ def build_granite_model():
                 )
                 for cause in (error, error.__cause__)
             ):
-                raise GraniteNotCachedError(
-                    "Granite model is not cached. Run `tays download --engine granite` "
-                    "before starting strict offline dictation."
-                ) from error
+                raise GraniteNotCachedError(not_cached_message()) from error
             raise
 
     if device == "cpu":
@@ -236,6 +251,11 @@ def build_granite_model():
     except Exception as error:
         if isinstance(error, GraniteNotCachedError):
             raise   # a missing cache is not a GPU problem — never mask it
+        # The terminal line stays type-only (the #293 sanitisation: backend
+        # payloads never reach a shared surface); the private live.log takes
+        # the whole reason — the #288 GPU walk left two transient failures
+        # as a bare "(RuntimeError)" with no way to root-cause them.
+        system._log_line(f"granite GPU failure: {engines.error_detail(error)}")
         if device == "cuda":
             raise engines.ModelSetupError(
                 "device=cuda was requested but the Granite Speech model could "
@@ -330,12 +350,13 @@ def download_granite(name, *, force: bool = False) -> int:
     try:
         from huggingface_hub import snapshot_download
 
-        directory = Path(snapshot_download(
-            repo_for(name),
-            cache_dir=str(cache_root()),
-            force_download=force,
-            token=False,
-        ))
+        with download_progress():
+            directory = Path(snapshot_download(
+                repo_for(name),
+                cache_dir=str(cache_root()),
+                force_download=force,
+                token=False,
+            ))
         if not _has_granite_files(directory):
             raise ModelValidationError
         if not _validate_granite_load(directory):

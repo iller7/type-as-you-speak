@@ -34,9 +34,10 @@ from pathlib import Path
 
 import numpy as np
 
-from . import engines, runtime
+from . import engines, runtime, system
 from .model_cache import (
-    PREFETCHED, VALIDATED_MESSAGE, ModelValidationError, cache_root, has_json_object,
+    PREFETCHED, VALIDATED_MESSAGE, ModelValidationError, cache_root,
+    download_progress, has_json_object,
     ModelToolsError, native_tools_dir, report_download_error,
 )
 
@@ -95,8 +96,26 @@ class ParakeetToolsMissing(engines.ModelSetupError):
 
 def tools_hint() -> str:
     if native_tools_dir() is not None:
-        return "Install uv, then choose Install tools in Settings."
-    return "Choose Install tools in Settings or run pip install type-as-you-speak[parakeet] in a pip virtual environment."
+        return "Install uv, then choose Install system tools in Settings."
+    return "Choose Install system tools in Settings or run pip install type-as-you-speak[parakeet] in a pip virtual environment."
+
+
+def tools_missing_message() -> str:
+    """The parakeet twin of granite's: the one install hint for a missing or
+    incomplete chain, shared by _packages and the start preflight."""
+    target = native_tools_dir()
+    if target and target.is_dir():
+        return "Incomplete Parakeet tools. Retry Install system tools in Settings."
+    return ("engine=parakeet needs the optional [parakeet] extra. "
+            f"{tools_hint()} Whisper is unaffected — "
+            'set engine = "whisper" to keep the default.')
+
+
+def not_cached_message() -> str:
+    """The one cache-miss hint, shared by the load path and the start
+    preflight (lifecycle)."""
+    return ("Parakeet model is not cached. Run `tays download --engine parakeet` "
+            "before starting strict offline dictation.")
 
 
 def _packages():
@@ -111,7 +130,7 @@ def _packages():
     target = native_tools_dir()
     if target and target.is_dir() and str(target) not in sys.path:
         if missing_deps():
-            raise ParakeetToolsMissing("Incomplete Parakeet tools. Retry Install tools in Settings.")
+            raise ParakeetToolsMissing(tools_missing_message())
         index = next((i for i, entry in enumerate(sys.path)
                       if Path(entry).name in {"site-packages", "dist-packages"}), len(sys.path))
         sys.path.insert(index, str(target))
@@ -124,10 +143,7 @@ def _packages():
             "torch", "torchaudio", "transformers"
         }
         failure = ParakeetToolsMissing if missing else engines.ModelSetupError
-        raise failure(
-            "engine=parakeet needs the optional [parakeet] extra. "
-            f"{tools_hint()} Whisper is unaffected — "
-            'set engine = "whisper" to keep the default.') from error
+        raise failure(tools_missing_message()) from error
     return torch, AutoModelForTDT, AutoProcessor
 
 
@@ -238,10 +254,7 @@ def build_parakeet_model():
                 )
                 for cause in (error, error.__cause__)
             ):
-                raise ParakeetNotCachedError(
-                    "Parakeet model is not cached. Run `tays download --engine parakeet` "
-                    "before starting strict offline dictation."
-                ) from error
+                raise ParakeetNotCachedError(not_cached_message()) from error
             raise
 
     if device == "cpu":
@@ -256,6 +269,9 @@ def build_parakeet_model():
     except Exception as error:
         if isinstance(error, ParakeetNotCachedError):
             raise   # a missing cache is not a GPU problem — never mask it
+        # Terminal type-only (the #293 sanitisation), private log whole —
+        # granite's twin comment explains the split.
+        system._log_line(f"parakeet GPU failure: {engines.error_detail(error)}")
         if device == "cuda":
             raise engines.ModelSetupError(
                 "device=cuda was requested but the Parakeet TDT model could "
@@ -400,13 +416,14 @@ def download_parakeet(name, *, force: bool = False) -> int:
     try:
         from huggingface_hub import snapshot_download
 
-        directory = Path(snapshot_download(
-            repo_for(name),
-            cache_dir=str(cache_root()),
-            force_download=force,
-            allow_patterns=PARAKEET_FILES,
-            token=False,
-        ))
+        with download_progress():
+            directory = Path(snapshot_download(
+                repo_for(name),
+                cache_dir=str(cache_root()),
+                force_download=force,
+                allow_patterns=PARAKEET_FILES,
+                token=False,
+            ))
         if not _has_parakeet_files(directory):
             raise ModelValidationError
         if not _validate_parakeet_load(directory):

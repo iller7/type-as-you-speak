@@ -2,12 +2,15 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Local cache readiness and explicit, validated model downloads."""
 
+import contextlib
 import errno
 import json
 import os
 from pathlib import Path
 import re
 import sys
+import threading
+import time
 
 from . import privacy
 
@@ -69,6 +72,68 @@ def cache_root() -> Path:
     from huggingface_hub import constants
 
     return Path(constants.HF_HUB_CACHE)
+
+
+# The hub's piped progress is file-count only (probe 2026-12-15: "Fetching
+# 6 files" ticks when a file COMPLETES — a 2.4 GB Parakeet shard is silent
+# for minutes, and the hub's byte-level bar never appears in piped, non-TTY
+# output). The download child therefore measures its own honest signal —
+# cache growth — and prints a heartbeat the settings window shows as a
+# phase line. Numbers only, never a payload.
+_PROGRESS_INTERVAL_S = 2.0
+
+
+def _cache_bytes(root: Path) -> int:
+    """Total bytes under root (files that vanish mid-walk are skipped)."""
+    total = 0
+    for dirpath, _dirs, files in os.walk(root):
+        for name in files:
+            try:
+                total += os.lstat(os.path.join(dirpath, name)).st_size
+            except OSError:
+                pass
+    return total
+
+
+def _human_bytes(count: int) -> str:
+    if count >= 1_000_000_000:
+        return f"{count / 1e9:.2f} GB"
+    if count >= 1_000_000:
+        return f"{count / 1e6:.1f} MB"
+    return f"{max(count, 0) // 1000} KB"
+
+
+def heartbeat_line(grown_bytes: int, elapsed_s: float) -> str:
+    """One heartbeat: bytes downloaded since the child started, and how
+    long ago. The settings window's phase parser matches this shape."""
+    minutes, seconds = divmod(int(elapsed_s), 60)
+    return (f"Downloaded {_human_bytes(grown_bytes)} — "
+            f"{minutes:02d}:{seconds:02d} elapsed")
+
+
+@contextlib.contextmanager
+def download_progress(interval: float = _PROGRESS_INTERVAL_S):
+    """Wrap a download in a cache-growth heartbeat (see _PROGRESS_INTERVAL_S
+    for why the hub's own piped output cannot serve). The daemon thread
+    stops with the block; a slow walk can never outlive it by much."""
+    root = cache_root()
+    base = _cache_bytes(root)
+    started = time.monotonic()
+    stop = threading.Event()
+
+    def report():
+        while not stop.wait(interval):
+            grown = _cache_bytes(root) - base
+            print(heartbeat_line(max(grown, 0), time.monotonic() - started),
+                  flush=True)
+
+    thread = threading.Thread(target=report, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join(timeout=interval + 1.0)
 
 
 def native_tools_dir() -> Path | None:
@@ -171,15 +236,16 @@ def _download_and_validate(name: str, force: bool) -> None:
             raise ValueError("A local directory has no remote repair source")
     else:
         repo, public = model_repository(name)
-        directory = Path(
-            snapshot_download(
-                repo,
-                cache_dir=str(cache_root()),
-                allow_patterns=MODEL_FILES,
-                force_download=force,
-                token=False if public else None,
+        with download_progress():
+            directory = Path(
+                snapshot_download(
+                    repo,
+                    cache_dir=str(cache_root()),
+                    allow_patterns=MODEL_FILES,
+                    force_download=force,
+                    token=False if public else None,
+                )
             )
-        )
     if not _has_model_files(directory):
         raise ModelValidationError
     try:

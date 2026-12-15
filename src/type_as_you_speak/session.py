@@ -149,6 +149,10 @@ def run_session(reader, t0, prepared=None):
         model, vad = prepared
     runtime._write_live_state()   # status/GUI/applet can now report the exact device
     runtime._log(f"engine pid={os.getpid()}")
+    configured_lag = float(runtime.CFG["commit_lag_s"])
+    if runtime.COMMIT_LAG_S > configured_lag:
+        runtime._log(f"commit_lag_s={configured_lag:.1f} is below the "
+                     f"{runtime.ENGINE} floor - using {runtime.COMMIT_LAG_S:.1f}s")
 
     def warmup():
         try:

@@ -61,7 +61,7 @@ It shows a live start/stop panel (driven by `tays status --json`; the bar names 
 
 Details:
 
-- **Engine** selects Whisper (default), [Granite Speech](configuration.md#granite-speech) or [Parakeet](configuration.md#parakeet). The two dedicated engines show their supported size as text and disable Whisper-only controls. Use **Install tools** to add their optional dependencies — one shared chain serves both. The progress area shows recognised package names and sizes. If installation fails, you can copy the command to retry.
+- **Engine** selects Whisper (default), [Granite Speech](configuration.md#granite-speech) or [Parakeet](configuration.md#parakeet). The two dedicated engines show their supported size as text and disable Whisper-only controls. Use **Install system tools** to add their optional dependencies — one shared chain serves both. The progress area shows recognised package names and sizes. If installation fails, you can copy the command to retry.
 - **Language** controls Whisper’s model choices. English and Auto-detect use English-only variants where available. Other languages use multilingual variants. Granite and Parakeet detect the language themselves.
 - **Model size** selects a Whisper model from tiny through large-v3. Settings shows custom names separately. Use `tays models --engine <name>` for the terminal list.
 - **Download** uses the selection on screen, even before saving. Progress counts files, so one large weight file may take most of the time. See [model download results](install-first-run.md#download-a-model) for verification and repair.

@@ -8,8 +8,13 @@ import os
 import site
 
 from . import privacy as _privacy
-from . import runtime
-from .engines import ModelSetupError
+from . import runtime, system
+from .engines import ModelSetupError, error_detail
+
+# The one cache-miss hint, shared by the load path below and the start
+# preflight in lifecycle (#288 first-load walk).
+NOT_CACHED_HINT = ("Model is not cached. Use the GUI Download button or "
+                   "`tays download` before strict offline dictation.")
 
 
 def _preload_nvidia():
@@ -40,9 +45,7 @@ def _load_model(name, **options):
             name, local_files_only=runtime.CFG.get("strict_offline", True), **options
         )
     except LocalEntryNotFoundError as error:
-        raise ModelSetupError(
-            "Model is not cached. Use the GUI Download button or `tays download` before strict offline dictation."
-        ) from error
+        raise ModelSetupError(NOT_CACHED_HINT) from error
 
 
 def build_model():
@@ -100,7 +103,10 @@ def build_model():
             # "unavailable" and masked by the device-failure error below.
             raise
         except Exception as e:
+            # Terminal type-only (the #293 sanitisation); the private log
+            # keeps the whole reason for the root-cause (#288 GPU walk).
             runtime._log(f"{gpu_label} {cand} unavailable ({type(e).__name__})")
+            system._log_line(f"{gpu_label} model failure: {error_detail(e)}")
 
     # No GPU model loaded.
     if device == "cuda":

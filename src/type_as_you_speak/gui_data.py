@@ -239,14 +239,14 @@ TIPS = {
                        "native punctuation and capitalisation, seven "
                        "languages. Runs on the torch/transformers/"
                        "torchaudio chain - the [granite] extra the Install "
-                       "tools button installs for you."),
+                       "system tools button installs for you."),
     "engine_parakeet": ("Parakeet TDT - the multilingual accuracy pick: a "
                         "dedicated speech-recognition engine that matches "
                         "Granite Speech's measured accuracy on our fixtures "
                         "and covers 25 European languages instead of seven. "
                         "Built-in language detection, native punctuation. "
                         "Runs on the same torch/transformers/torchaudio "
-                        "chain - the [parakeet] extra the Install tools "
+                        "chain - the [parakeet] extra the Install system tools "
                         "button installs for you. Model weights: CC-BY-4.0 "
                         "(attribution required)."),
     "install_tools": ("Granite Speech and Parakeet run on torch + "
@@ -300,7 +300,9 @@ TIPS = {
                      "pause is what lets it phrase things with the full "
                      "sentence in mind, so words land and then never change - "
                      "the Mac-like feel. Lower = snappier, higher = more "
-                     "polished."),
+                     "polished. Whisper and Parakeet keep a 2.5 s minimum "
+                     "(below it their word timing flip-flops); Granite can "
+                     "go lower."),
     "transcribe_every_s": ("How often it re-listens to what you've just said "
                            "while you keep talking, so it can adjust the "
                            "wording as the sentence grows."),

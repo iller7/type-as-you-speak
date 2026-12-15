@@ -611,11 +611,11 @@ def test_install_row_tracks_the_extra_under_the_torch_engines(standalone, monkey
     standalone._eng_btns["granite"].setChecked(True)
     assert not standalone.install_btn.isHidden()
     assert standalone.install_btn.isEnabled()
-    assert standalone.install_btn.text() == "Install tools"
+    assert standalone.install_btn.text() == "Install system tools"
     # parakeet shares the row — the tools directory serves both engines
     standalone._eng_btns["parakeet"].setChecked(True)
     assert not standalone.install_btn.isHidden()
-    assert standalone.install_btn.text() == "Install tools"
+    assert standalone.install_btn.text() == "Install system tools"
     standalone._eng_btns["granite"].setChecked(True)
     assert standalone.install_progress.isHidden()
     # no reserved space when idle — the click opens the output area, and
@@ -647,7 +647,7 @@ def test_install_row_tracks_the_extra_under_the_torch_engines(standalone, monkey
     from type_as_you_speak import gui_data
 
     assert standalone._tips[standalone.install_btn] == gui_data.TIPS["install_tools"]
-    assert standalone._titles[standalone.install_btn] == "Install tools"
+    assert standalone._titles[standalone.install_btn] == "Install system tools"
     assert not standalone.install_btn.toolTip()
 
 
@@ -711,7 +711,7 @@ def test_install_click_runs_the_child_and_a_failure_shows_the_manual_command(
     assert "type-as-you-speak[granite]" in standalone.install_status.text()
     assert standalone.install_status.isHidden() is False
     assert standalone.install_btn.isEnabled()
-    assert standalone.install_btn.text() == "Install tools"
+    assert standalone.install_btn.text() == "Install system tools"
     standalone._install_clicked()
     standalone._install_finished("installed", 0)
     assert "still missing" in standalone.install_status.text()
@@ -753,7 +753,7 @@ def test_install_button_offers_the_gpu_switch_when_torch_is_cpu_only(
     standalone._dev_btns["cuda"].setEnabled(True)
     standalone._dev_btns["cuda"].setChecked(True)
     assert standalone.install_btn.isEnabled()
-    assert standalone.install_btn.text() == "Install tools"
+    assert standalone.install_btn.text() == "Install system tools"
     # CPU device: ready — a CPU build is exactly right
     standalone._dev_btns["cpu"].setChecked(True)
     assert not standalone.install_btn.isEnabled()
@@ -1094,3 +1094,55 @@ def test_missing_uv_explains_the_prerequisite(standalone, monkeypatch):
     standalone._install_finished("launch-failed", -1)
     assert "Install uv" in standalone.install_status.text()
     assert standalone.install_btn.isEnabled()
+
+
+def test_the_commit_lag_spin_obey_the_engine_floor(standalone):
+    """#288 walk: the spin showed 0.5 under whisper while the session ran
+    2.5 — the control must not offer what the engine will not run. Granite
+    tolerates the shorter lag, so the floor follows the radio."""
+    lag = standalone._fields["commit_lag_s"]
+    # The window opens on whisper: the default value sits below the floor,
+    # so it is lifted to it — and nothing below the floor is settable.
+    assert lag.minimum() == 2.5
+    assert lag.value() >= 2.5
+    lag.setValue(1.0)
+    assert lag.value() == 2.5
+    standalone._set_engine("granite")
+    standalone._apply_engine_state()
+    assert lag.minimum() == 0.5
+    lag.setValue(1.0)
+    assert lag.value() == 1.0
+    standalone._set_engine("parakeet")
+    standalone._apply_engine_state()
+    assert lag.minimum() == 2.5
+    assert lag.value() == 2.5
+
+
+def test_download_phase_passes_heartbeats():
+    from type_as_you_speak.gui_download import download_phase
+
+    # the download child's cache-growth heartbeat is a phase line
+    line = "Downloaded 1.23 GB — 01:02 elapsed"
+    assert download_phase(line) == line
+    assert (
+        download_phase("Downloaded 950 KB — 00:03 elapsed")
+        == "Downloaded 950 KB — 00:03 elapsed"
+    )
+    # lookalikes from arbitrary child output still never pass
+    assert download_phase("Downloaded 1.23 GB") == ""
+    assert download_phase("Downloaded secret payload — 01:02 elapsed") == ""
+
+
+def test_every_install_button_mention_uses_the_renamed_label():
+    """The #288 rename ("Install tools" -> "Install system tools") searched
+    whole strings; the Granite tip was split mid-phrase across two source
+    lines ("the Install " / "tools button installs for you."), so it was
+    missed — the window then showed "Install tools button" in the tip
+    beside an "Install system tools" button (the walk's screenshot caught
+    it). The guard reads the rendered strings, not the source."""
+    from type_as_you_speak import gui_data
+
+    for key, tip in gui_data.TIPS.items():
+        assert "Install tools button" not in tip, key
+        if "button installs for you" in tip:
+            assert "Install system tools button installs for you" in tip, key
