@@ -499,7 +499,7 @@ def test_unchanged_empty_shortcut_does_not_replace_save_feedback(
 def test_engine_defaults_to_whisper_and_shows_its_model_picker(standalone):
     assert standalone._engine_value() == "whisper"
     assert not standalone.model_slider.isHidden()
-    assert standalone.granite_slider.isHidden()
+    assert standalone.granite_size_label.isHidden()
     assert standalone.lang_combo.isEnabled()
 
 
@@ -526,7 +526,7 @@ def test_engine_surfaces_explain_their_own_words(standalone):
 def test_engine_switch_swaps_the_picker_and_greys_whisper_knobs(standalone):
     standalone._eng_btns["granite"].setChecked(True)
     # the model row shows the granite picker…
-    assert standalone.granite_slider.isHidden() is False
+    assert standalone.granite_size_label.isHidden() is False
     assert standalone.model_slider.isHidden()
     # …and whisper-only knobs grey out (granite handles language itself and
     # has no hotword injection or decode-stability settings)
@@ -545,7 +545,7 @@ def test_engine_switch_swaps_the_picker_and_greys_whisper_knobs(standalone):
     # …and switching back restores everything
     standalone._eng_btns["whisper"].setChecked(True)
     assert not standalone.model_slider.isHidden()
-    assert standalone.granite_slider.isHidden()
+    assert standalone.granite_size_label.isHidden()
     for key in (
         "language",
         "cpu_threads",
@@ -579,6 +579,14 @@ def test_install_row_is_granite_only_and_tracks_the_extra(standalone, monkeypatc
     # …and under whisper the row hides again
     standalone._eng_btns["whisper"].setChecked(True)
     assert standalone.install_btn.isHidden()
+    # the button explains WHY the extra is required through the help
+    # stream — and per #230 the panel is its only surface (no native
+    # tooltip doubling it)
+    from type_as_you_speak import gui_data
+
+    assert standalone._tips[standalone.install_btn] == gui_data.TIPS["install_tools"]
+    assert standalone._titles[standalone.install_btn] == "Install tools"
+    assert not standalone.install_btn.toolTip()
 
 
 def test_install_click_runs_the_child_and_a_failure_shows_the_manual_command(
@@ -635,23 +643,23 @@ def test_reload_reflects_a_granite_config(standalone):
     path.write_text('engine = "granite"\n', encoding="utf-8")
     standalone.reload()
     assert standalone._engine_value() == "granite"
-    assert standalone.granite_slider.isHidden() is False
+    assert standalone.granite_size_label.isHidden() is False
     assert not standalone.lang_combo.isEnabled()
     assert standalone._granite_selected() == "470m"  # the config default
 
 
-def test_granite_slider_maps_config_values_to_notches(standalone):
-    """The slider's notches are the official sizes; an unknown config value
-    lands on the first notch (the combo's old landing rule)."""
+def test_granite_size_is_text_and_saves_the_supported_size(standalone):
+    """One supported size: the row shows it as text (a single-notch slider
+    controls nothing), an unknown config value changes nothing on screen,
+    and save writes the size name back."""
     from type_as_you_speak import gui_data
 
-    standalone._set_widget("granite_model", standalone.granite_slider, "999x")
-    assert standalone.granite_slider.value() == 0
+    assert standalone.granite_size_label.text() == ", ".join(gui_data._granite_sizes())
+    standalone._set_widget("granite_model", standalone.granite_size_label, "999x")
     assert standalone._granite_selected() == list(gui_data._granite_sizes())[0]
-    standalone._set_widget("granite_model", standalone.granite_slider, "470m")
-    assert standalone._granite_selected() == "470m"
-    # and save writes the notch back as the size name
-    assert standalone._value_for("granite_model", standalone.granite_slider) == "470m"
+    assert (
+        standalone._value_for("granite_model", standalone.granite_size_label) == "470m"
+    )
 
 
 def test_download_dispatches_the_engine_and_the_selected_model(standalone, monkeypatch):

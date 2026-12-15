@@ -29,8 +29,11 @@ from . import engines, runtime
 from .model_cache import DOWNLOAD_ERRORS, ModelValidationError, cache_root
 
 
-# Official Granite Speech sizes (2026-12-14: the 470M TurboCTC is the only
-# release; the dict keeps room for the next one without a code change).
+# Sizes the AutoModelForCTC adapter runs (2026-12-15, checked against the
+# Hub: the CTC family - the 470M TurboCTC - is the only release it loads;
+# IBM's other granite-speech models are different architectures, the
+# autoregressive 2b/4.x line and the custom_code 4.1/3.x families). The
+# dict keeps room for the next CTC release without a code change.
 GRANITE_SIZES = {
     "470m": "ibm-granite/granite-speech-5.0-470m-turboctc",
 }

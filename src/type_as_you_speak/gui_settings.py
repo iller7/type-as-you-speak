@@ -654,13 +654,11 @@ class SettingsWindow(QMainWindow):
         return gui_data._lang_code(self.lang_combo.currentText())
 
     def _granite_selected(self) -> str:
-        """The granite size at the current notch — the first entry when the
-        slider cannot hold the configured value (the combo's old landing
-        rule for unknown config values)."""
+        """The granite size the engine runs — the first supported size.
+        The picker is text today (one size); the config's landing rule for
+        unknown values stays "the first entry"."""
         names = list(gui_data._granite_sizes())
-        if not names:
-            return ""
-        return names[min(self.granite_slider.value(), len(names) - 1)]
+        return names[0] if names else ""
 
     def _refresh_model_label(self) -> None:
         """The line under the model picker: the model for the current
@@ -999,10 +997,12 @@ class SettingsWindow(QMainWindow):
         # entirely under whisper (_update_install_btn).
         self.install_label = QLabel(self.tr("Tools:"))
         self.install_btn = QPushButton(self.tr("Install tools"))
-        self.install_btn.setToolTip(self.tr(
-            "Install the [granite] extra (torch + transformers) into this "
-            "environment - a one-time, larger download. Whisper needs "
-            "none of it."))
+        # the help stream, not a native tooltip: hovering the button must
+        # explain WHY the extra is required (walk feedback, issue #274
+        # step 5) — and per issue #230 a registered widget's panel is its
+        # only help surface, so no setToolTip here
+        self._register(self.install_btn, gui_data.TIPS["install_tools"],
+                       title=self.tr("Install tools"))
         self.install_btn.clicked.connect(self._install_clicked)
         self.install_progress = QProgressBar()
         self.install_progress.setRange(0, 0)   # indeterminate: busy, no percentages
@@ -1035,26 +1035,23 @@ class SettingsWindow(QMainWindow):
                        title=self.tr("Model size"))
         self._fields["model_name"] = self.model_slider
 
-        # granite: a single-notch slider shares the model row (issue #274
-        # step 5) — 470m is the only official size today; the slider keeps
-        # the picker consistent with whisper's and leaves room for the
-        # next release without a code change (the engine module owns the
-        # list). Hidden while whisper is selected (the default): the
-        # engine switch swaps which picker the row shows.
-        self.granite_slider = QSlider(Qt.Orientation.Horizontal)
-        self.granite_slider.setRange(0, max(len(gui_data._granite_sizes()) - 1, 0))
-        self.granite_slider.setPageStep(1)
-        self.granite_slider.setSingleStep(1)
-        self.granite_slider.setTickPosition(QSlider.TickPosition.TicksBelow)
-        self.granite_slider.valueChanged.connect(
-            lambda _v: (self._refresh_model_label(), self._update_download_btn()))
-        # the explicit title, like the whisper slider's: the slider shares
-        # its form row, so the Help heading can't resolve through a form
-        # row label (and the page has no group box to borrow a title from)
-        self._register(self.granite_slider, gui_data.TIPS["granite_model"],
+        # granite: text, not a control (walk feedback, issue #274 step 5) -
+        # the engine runs one supported size (the 470m CTC release; IBM's
+        # other granite-speech models are different architectures the
+        # adapter does not run), and a slider with a single notch controls
+        # nothing. The engine module owns the list; a second supported
+        # size would bring a control back. Hidden while whisper is
+        # selected (the default): the engine switch swaps the row's field.
+        self.granite_size_label = QLabel(", ".join(gui_data._granite_sizes()))
+        self.granite_size_label.setWordWrap(True)
+        # hovering the size text explains what the engine runs and why
+        # there is no control; the explicit title, like the picker's used
+        # to carry: the label sits in the row's sub-layout, so the heading
+        # can't resolve through a form row label
+        self._register(self.granite_size_label, gui_data.TIPS["granite_model"],
                        title=self.tr("Model size"))
-        self._fields["granite_model"] = self.granite_slider
-        self.granite_slider.setVisible(False)
+        self.granite_size_label.setVisible(False)
+        self._fields["granite_model"] = self.granite_size_label
 
         self.dl_btn = QPushButton(self.tr("Download"))
         self.dl_btn.setToolTip(self.tr(
@@ -1065,7 +1062,7 @@ class SettingsWindow(QMainWindow):
         self.model_label.setWordWrap(True)
         mh = QHBoxLayout()
         mh.addWidget(self.model_slider, 1)
-        mh.addWidget(self.granite_slider, 1)
+        mh.addWidget(self.granite_size_label, 1)
         mh.addWidget(self.dl_btn)
         f.addRow(self.tr("Model size:"), mh)
         f.addRow("", self.model_label)
@@ -1308,9 +1305,10 @@ class SettingsWindow(QMainWindow):
 
     # ---- values <-> widgets ----------------------------------------------------
     def _value_for(self, key: str, widget: QWidget):
+        if key == "granite_model":
+            # the text picker: save writes the size the engine runs
+            return self._granite_selected()
         if isinstance(widget, QSlider):
-            if key == "granite_model":
-                return self._granite_selected()
             return self._selected_model()
         if isinstance(widget, QComboBox):
             text = widget.currentText().strip()
@@ -1328,15 +1326,12 @@ class SettingsWindow(QMainWindow):
         return widget.text().strip()
 
     def _set_widget(self, key: str, widget: QWidget, value) -> None:
+        if key == "granite_model":
+            # the text picker shows the single supported size; an unknown
+            # config value (advanced repo ids live in config.toml) changes
+            # nothing on screen and saves back as the supported size
+            return
         if isinstance(widget, QSlider):
-            if key == "granite_model":
-                # not editable: the notches ARE the official sizes, so an
-                # unknown config value lands on the first notch rather than
-                # nowhere (advanced repo ids live in config.toml)
-                names = list(gui_data._granite_sizes())
-                text = str(value).strip()
-                widget.setValue(names.index(text) if text in names else 0)
-                return
             rank = gui_data._rank_of(str(value))
             widget.setValue(rank if rank is not None else len(gui_data.MODEL_RANKS) // 2)
             # set AFTER setValue: the valueChanged handler clears model_custom,
@@ -1401,7 +1396,7 @@ class SettingsWindow(QMainWindow):
         radios and reload() both call it."""
         whisper = self._engine_value() == "whisper"
         self.model_slider.setVisible(whisper)
-        self.granite_slider.setVisible(not whisper)
+        self.granite_size_label.setVisible(not whisper)
         for w in self._whisper_only:
             w.setEnabled(whisper)
         self._refresh_model_label()
