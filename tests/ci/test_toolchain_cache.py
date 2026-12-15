@@ -2,6 +2,9 @@
 
 from fnmatch import fnmatchcase
 import importlib.util
+import json
+import os
+import subprocess
 from pathlib import Path
 import re
 import sys
@@ -50,6 +53,7 @@ def enabled(
             "true": True,
             "false": False,
             "always": lambda: True,
+            "fromJSON": json.loads,
             "startsWith": lambda value, prefix: value.startswith(prefix),
         },
     )
@@ -79,64 +83,49 @@ def test_only_trusted_master_events_can_export_cache(job, event, ref, can_write)
     )
 
 
-def test_pull_requests_build_only_the_newest_deb_profile():
-    job = workflow("packages.yml")["jobs"]["deb"]
-    entries = job["strategy"]["matrix"]["include"]
-    assert {entry["distro"] for entry in entries} == {
-        "ubuntu24.04",
-        "ubuntu26.04",
-        "debian12",
-        "debian13",
-    }
-    # The job-level condition cannot see the matrix context, so the subset is
-    # enforced on the steps that do the work.
-    build = next(
-        s
-        for s in job["steps"]
-        if s.get("name") == "Build, audit and install native package"
-    )
-    predecessor = next(
-        s
-        for s in job["steps"]
-        if s.get("name") == "Prepare a verified predecessor for upgrade checks"
-    )
-    upload = next(s for s in job["steps"] if s.get("name") == "Upload the build report")
-    for entry in entries:
-        matrix = {"distro": entry["distro"]}
-        newest = entry["distro"] == "ubuntu26.04"
-        # PRs: only the newest profile builds.
-        assert enabled(build["if"], matrix=matrix) is newest
-        assert enabled(predecessor["if"], matrix=matrix) is newest
-        assert enabled(upload["if"], matrix=matrix) is newest
-        # Trusted events: every profile builds.
-        for event, ref in (
-            ("push", "refs/heads/master"),
-            ("schedule", "refs/heads/master"),
-            ("push", "refs/tags/v0.9.0"),
-        ):
-            assert enabled(build["if"], event=event, ref=ref, matrix=matrix)
-            assert enabled(predecessor["if"], event=event, ref=ref, matrix=matrix)
-        # Toolchain-only refreshes never build packages, on any event.
-        assert not enabled(build["if"], toolchain_only=True, matrix=matrix)
-        assert not enabled(predecessor["if"], toolchain_only=True, matrix=matrix)
+def deb_targets(event):
+    matrix = workflow("packages.yml")["jobs"]["deb"]["strategy"]["matrix"]
+    return enabled(matrix["distro"], event=event)
+
+
+def test_pull_requests_schedule_only_the_newest_deb_profile():
+    assert deb_targets("pull_request") == ["ubuntu26.04"]
+    for event in ("push", "schedule", "workflow_dispatch"):
+        assert sorted(deb_targets(event)) == [
+            "debian12",
+            "debian13",
+            "ubuntu24.04",
+            "ubuntu26.04",
+        ]
+
+
+def test_deb_profile_lookup_requires_a_pinned_image(tmp_path):
+    steps = workflow("packages.yml")["jobs"]["deb"]["steps"]
+    lookup = next(s for s in steps if s.get("id") == "profile")
+    assert lookup["shell"] == "python"
+    profiles = json.loads((ROOT / "packaging/containers/deb-profiles.json").read_text())
+    assert set(profiles) == set(deb_targets("push"))
+    for distro in [*profiles, "unknown"]:
+        output = tmp_path / distro
+        result = subprocess.run(
+            [sys.executable, "-c", lookup["run"]],
+            cwd=ROOT,
+            env={**os.environ, "GITHUB_OUTPUT": str(output), "DISTRO": distro},
+            timeout=10,
+        )
+        if distro not in profiles:
+            assert result.returncode != 0
+            continue
+        assert result.returncode == 0
+        fields = dict(line.split("=", 1) for line in output.read_text().splitlines())
+        assert fields == profiles[distro]
+        assert re.fullmatch(
+            r"(ubuntu|debian):[0-9.-]+(?:slim)?@sha256:[a-f0-9]{64}", fields["image"]
+        )
 
 
 def test_the_summary_pr_scope_matches_the_deb_subset():
-    # scripts/package-summary.py marks the DEB profiles pull requests skip;
-    # its built set must be exactly the distros the deb job's step conditions
-    # allow on pull_request events.
-    job = workflow("packages.yml")["jobs"]["deb"]
-    entries = job["strategy"]["matrix"]["include"]
-    build = next(
-        s
-        for s in job["steps"]
-        if s.get("name") == "Build, audit and install native package"
-    )
-    pr_built = {
-        entry["distro"]
-        for entry in entries
-        if enabled(build["if"], matrix={"distro": entry["distro"]})
-    }
+    pr_built = set(deb_targets("pull_request"))
     spec = importlib.util.spec_from_file_location(
         "package_summary_drift", ROOT / "scripts/package-summary.py"
     )
@@ -161,9 +150,7 @@ def test_normal_package_build_restores_cache_without_exporting_results(job):
     builds = [s for s in steps if "type=local," in s.get("run", "")]
     assert builds
     for step in builds:
-        # The deb build step carries the PR subset condition, which reads the
-        # matrix context; ubuntu26.04 is the profile PRs build.
-        assert enabled(step.get("if"), matrix={"distro": "ubuntu26.04"})
+        assert enabled(step.get("if"))
         assert "--cache-from" in step["run"] and "type=gha," in step["run"]
         assert "--cache-to" not in step["run"]
         assert "--no-cache" not in step["run"]
@@ -236,6 +223,7 @@ def test_cache_refresh_builds_only_toolchains_and_covers_all_toolchain_sources()
     assert enabled(job.get("if"), event="push", ref="refs/heads/master")
     paths = triggers["push"]["paths"]
     sources = {
+        "packaging/containers/deb-profiles.json",
         ".github/workflows/packages.yml",
         ".github/workflows/toolchain-cache.yml",
     }

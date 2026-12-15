@@ -7,6 +7,7 @@ on:
       - .github/workflows/toolchain-cache.yml
       - .github/workflows/packages.yml
       - packaging/containers/debian.Dockerfile
+      - packaging/containers/deb-profiles.json
       - packaging/containers/fedora.Dockerfile
       - packaging/fedora/type-as-you-speak.spec
   workflow_dispatch:

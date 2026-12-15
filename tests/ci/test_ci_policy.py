@@ -203,8 +203,6 @@ def test_required_gate_rejects_failures_cancellations_and_unexpected_skips(
     ],
 )
 def test_gate_supports_multiple_conditional_jobs(full, conditionals, expected):
-    # e.g. the test matrix AND its consolidated coverage report are both
-    # gated by the full_tests flag
     assert policy().gate_passes(full, ["success"], conditionals) is expected
 
 
