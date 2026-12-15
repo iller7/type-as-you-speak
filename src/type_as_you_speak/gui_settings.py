@@ -908,16 +908,6 @@ class SettingsWindow(QMainWindow):
         self._whisper_only.append(self.lang_combo)
         f.addRow(self.tr("Language:"), self.lang_combo)
 
-        offline = QCheckBox(self.tr("Strict offline dictation"))
-        self._register(offline, gui_data.TIPS["strict_offline"])
-        self._fields["strict_offline"] = offline
-        f.addRow(offline)
-        if "DICTATE_STRICT_OFFLINE" in os.environ:
-            offline.setEnabled(False)
-            override = QLabel(self.tr("Privacy is controlled by DICTATE_STRICT_OFFLINE for this process."))
-            override.setWordWrap(True)
-            f.addRow(override)
-
         # model: a notched slider, smallest → largest
         self.model_slider = QSlider(Qt.Orientation.Horizontal)
         self.model_slider.setRange(0, len(gui_data.MODEL_RANKS) - 1)
@@ -1014,6 +1004,18 @@ class SettingsWindow(QMainWindow):
 
         f.addRow(self.tr("CPU threads:"), self._spin("cpu_threads"))
         self._whisper_only.extend((self.lang_combo, self._fields["cpu_threads"]))
+
+        # strict offline sits at the bottom of the page: it governs the whole
+        # session (network guard + the cache requirement), not one row above
+        offline = QCheckBox(self.tr("Strict offline dictation"))
+        self._register(offline, gui_data.TIPS["strict_offline"])
+        self._fields["strict_offline"] = offline
+        f.addRow(offline)
+        if "DICTATE_STRICT_OFFLINE" in os.environ:
+            offline.setEnabled(False)
+            override = QLabel(self.tr("Privacy is controlled by DICTATE_STRICT_OFFLINE for this process."))
+            override.setWordWrap(True)
+            f.addRow(override)
 
         # The switch wiring comes last: _apply_engine_state also touches
         # fields built on the other pages, and reload() (run from __init__
