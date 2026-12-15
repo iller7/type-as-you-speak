@@ -300,7 +300,9 @@ TIPS = {
                      "pause is what lets it phrase things with the full "
                      "sentence in mind, so words land and then never change - "
                      "the Mac-like feel. Lower = snappier, higher = more "
-                     "polished."),
+                     "polished. Whisper and Parakeet keep a 2.5 s minimum "
+                     "(below it their word timing flip-flops); Granite can "
+                     "go lower."),
     "transcribe_every_s": ("How often it re-listens to what you've just said "
                            "while you keep talking, so it can adjust the "
                            "wording as the sentence grows."),

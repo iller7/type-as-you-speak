@@ -241,7 +241,23 @@ CHUNK_S = float(CFG["chunk_s"])                 # audio chunk size (loop pacing)
 VAD_THRESHOLD = float(CFG["vad_threshold"])     # mean Silero prob that is speech
 PREROLL_S = float(CFG["preroll_s"])             # pre-speech audio retained (onset margin)
 TRANSCRIBE_EVERY_S = float(CFG["transcribe_every_s"])  # re-transcribe cadence
-COMMIT_LAG_S = float(CFG["commit_lag_s"])       # words finalise with sentence context
+# Per-engine commit-lag floors (#288 install-tools walk, 2026-12-15): a lag
+# under ~2.5 s commits words before Whisper's first-sentence context forms
+# and before TDT's clipped-window re-decodes settle — the walk saw flipped
+# readings, duplicates and dropped words at 0.5 s. Granite's blob gate only
+# commits a reading that survives a re-decode, so it tolerates a shorter
+# lag. The configured value is kept as-is; the session simply never runs
+# below its engine's floor.
+COMMIT_LAG_FLOORS_S = {"whisper": 2.5, "granite": 0.5, "parakeet": 2.5}
+
+
+def commit_lag_for(configured: float, engine: str) -> float:
+    """The configured lag clamped to the engine's floor (unknown engines
+    take Whisper's — it is the default engine)."""
+    return max(configured, COMMIT_LAG_FLOORS_S.get(engine, 2.5))
+
+
+COMMIT_LAG_S = commit_lag_for(float(CFG["commit_lag_s"]), ENGINE)  # words finalise with sentence context
 SILENCE_COMMIT_S = float(CFG["silence_commit_s"])
 SILENCE_TIMEOUT_S = float(CFG["silence_timeout_s"])  # 0 = off (stay open until the key)
 MIN_PENDING_S = float(CFG["min_pending_s"])

@@ -38,7 +38,7 @@ DEFAULTS = {
     "vad_threshold": 0.5,           # mean Silero probability that counts as speech
     "preroll_s": 2.0,              # pre-speech audio retained so a soft sentence onset isn't clipped
     "transcribe_every_s": 0.9,      # re-transcribe the pending audio this often while talking
-    "commit_lag_s": 1.2,            # hold this much recent audio uncommitted (words finalise with context)
+    "commit_lag_s": 1.2,            # hold this much recent audio uncommitted (words finalise with context); per-engine floors clamp it — see runtime.COMMIT_LAG_FLOORS_S
     "silence_commit_s": 1.0,        # after this much silence, commit the remaining tail
     "silence_timeout_s": 20.0,      # auto-end the session after this much silence (0 = off)
     "min_pending_s": 0.7,           # don't transcribe less than this of pending audio
