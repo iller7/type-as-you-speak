@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Optional settings GUI — the settings pages hosted by the Monitor window.
 
-``tays gui`` is an alias that opens the Monitor window on the Settings tab
+``tays gui`` is an alias that opens the Monitor window on the settings pages
 (one window, one settings surface — issue #232). The standalone window is no
 longer a command surface: ``gui_settings.main()`` remains only as the
 programmatic construction path the composition tests pin.
@@ -10,9 +10,10 @@ programmatic construction path the composition tests pin.
 A single window to pick the model and every other option instead of editing config.toml by hand:
 
   * session panel — live status (polled from ``tays status --json``, showing the EXACT runtime device, e.g. "medium.en on NVIDIA GeForce RTX 5090 (CUDA)") and a start/stop button (drives ``tays toggle`` as a subprocess, so the engine always runs in its own process, exactly like the CLI);
-  * Settings tab — Model & device (downloaded marks + Download button, Auto / GPU-CUDA / GPU-ROCm / CPU radios gated on what the installed CTranslate2 build can actually use), Background audio ducking;
+  * Model & device tab — the engine radios, the model picker (downloaded marks + Download button), Auto / GPU-CUDA / GPU-ROCm / CPU radios gated on what the installed CTranslate2 build can actually use;
+  * Audio & desktop tab — Background audio ducking, and Desktop (the system tray icon + the dictation key recorder);
   * Corrections tab — hotwords (inline + file, with the file's contents shown in an editable area below), hallucination tails (inline + file, same treatment);
-  * Advanced tab — Typing & pacing, Decode stability.
+  * Typing/Stability tab — Typing & pacing, Decode stability.
 
 Every field carries a hover tooltip, and hovering (or tabbing to it) shows the same explanation in the window's Help panel. Language is a dropdown of flags + native names; picking a non-English language warns about English-only (.en) models and switches to their multilingual twin when that is already downloaded.
 

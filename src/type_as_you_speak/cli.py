@@ -104,11 +104,11 @@ __all__ = [
 
 
 def cmd_gui(args) -> int:
-    """``tays gui`` is an alias: it opens the Monitor window on the Settings
-    tab — one window, one settings surface (issue #232). It rides the
+    """``tays gui`` is an alias: it opens the Monitor window on the settings
+    pages — one window, one settings surface (issue #232). It rides the
     monitor's single-instance protocol verbatim: no window open yet → open it
-    on the Settings tab; one already open → switch it to that tab and raise
-    it instead of opening a second one.
+    on the settings pages (Model & device first); one already open → switch
+    it there and raise it instead of opening a second one.
 
     The GUI is an optional extra so the core stays lean — if its dependencies
     are missing, the monitor path says so and points at the fix.
@@ -123,11 +123,12 @@ def cmd_gui(args) -> int:
 
 def cmd_monitor(_args) -> int:
     """Open the main window: one flat tab strip — Monitor (waveform +
-    transcript), the settings pages (Settings, Corrections, Advanced) and
-    About. Passive — the engine types into the focused window; this just
-    shows and controls it.
+    transcript), the settings pages (Model & device, Audio & desktop,
+    Corrections, Typing/Stability) and About. Passive — the engine types
+    into the focused window; this just shows and controls it.
 
-    ``--settings`` opens on the Settings tab. If a window is already open, a
+    ``--settings`` opens on the settings pages (Model & device first). If a
+    window is already open, a
     new invocation switches that window to the requested tab and raises it
     instead of opening a second one (single instance, via the monitor.pid lock).
 

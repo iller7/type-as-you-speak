@@ -7,11 +7,11 @@ Layout (one window, no duplication):
   ┌──────────────────────────────────────────────────────────────────┐
   │ [shared bar]  ● Listening — small.en on RTX 5090   [Start][Help] │ <- the
   ├──────────────────────────────────────────────────────────────────┤   settings'
-  │  Monitor  Settings  Corrections  Advanced  About      │  Help    │   status line
+  │  Monitor  Model  Audio  Corrections  Typing  About    │  Help    │   status line
   │  ┌────────────────────────────────────────────────┐   │  panel   │   + Start/Stop,
   │  │ (tab content)                                   │   │  (split  │   + Help toggle,
   │  │  Monitor    : waveform + transcript + Copy + Pin │   │   right, │   shared by
-  │  │  Settings / Corrections / Advanced : one page    │   │   drag)  │   every tab —
+  │  │  Model / Audio / Corrections / Typing: one page  │   │   drag)  │   every tab —
   │  │  each (Save row below the strip); About: version │   │          │   any future
   │  └────────────────────────────────────────────────┘   │          │   tab inherits
   │  [Save] [Revert] [Open config file]  (settings tabs only)        │
@@ -104,7 +104,7 @@ class _ScopeView(QQuickWidget):
 class MonitorWindow(QMainWindow):
     # The settings-family tabs: the shared action row (Save / Revert / Open
     # config file) shows on these and nowhere else.
-    _SETTINGS_TABS = (1, 2, 3)
+    _SETTINGS_TABS = (1, 2, 3, 4)
 
     def __init__(self, initial_tab: int = 0) -> None:
         super().__init__()
@@ -129,9 +129,9 @@ class MonitorWindow(QMainWindow):
         self._wave_fresh = 0.0
 
         # One embedded settings window, reused three ways (no duplication):
-        #   * its three PAGES (Settings / Corrections / Advanced) are this
-        #     window's top-level tabs — one navigation level, no tabs within
-        #     tabs (issue #222);
+        #   * its four PAGES (Model & device / Audio & desktop /
+        #     Corrections / Typing/Stability) are this window's top-level
+        #     tabs — one navigation level, no tabs within tabs (issue #222);
         #   * its action row (Save / Revert / Open config + hint) sits below
         #     the strip, on the settings-family tabs;
         #   * it DRIVES the shared bar (its _tays/_status_line are what the
@@ -182,11 +182,12 @@ class MonitorWindow(QMainWindow):
         # cropped. Their heights no longer set the window's floor (see
         # ``_scrollable``). About joins the wrap: its command table is the
         # tallest content of the lot and must not prop the window up either.
-        self.tabs.addTab(self._scrollable(self._settings.page("settings")), self.tr("Settings"))        # 1
-        self.tabs.addTab(self._scrollable(self._settings.page("corrections")), self.tr("Corrections"))  # 2
-        self.tabs.addTab(self._scrollable(self._settings.page("advanced")), self.tr("Advanced"))        # 3
+        self.tabs.addTab(self._scrollable(self._settings.page("model")), self.tr("Model && device"))           # 1
+        self.tabs.addTab(self._scrollable(self._settings.page("audio_desktop")), self.tr("Audio && desktop"))  # 2
+        self.tabs.addTab(self._scrollable(self._settings.page("corrections")), self.tr("Corrections"))         # 3
+        self.tabs.addTab(self._scrollable(self._settings.page("typing_stability")), self.tr("Typing/Stability"))  # 4
         self._about = gui_settings.AboutView(self)
-        self.tabs.addTab(self._scrollable(self._about), self.tr("About"))                               # 4
+        self.tabs.addTab(self._scrollable(self._about), self.tr("About"))                                    # 5
 
         # The settings action row (Save / Revert / Open config + hint) lives
         # below the strip and shows only on the settings-family tabs — the
@@ -500,8 +501,13 @@ class MonitorWindow(QMainWindow):
                 if content and content != self._last_req:
                     self._last_req = content
                     tab = content.split(":", 1)[0]
-                    index = {"monitor": 0, "settings": 1, "corrections": 2,
-                             "advanced": 3, "about": 4}.get(tab, 0)
+                    # Old names keep working: "settings" opens the first
+                    # settings page (Model & device), "advanced" the renamed
+                    # Typing/Stability page.
+                    index = {"monitor": 0, "settings": 1, "model": 1,
+                             "audio_desktop": 2, "corrections": 3,
+                             "typing_stability": 4, "advanced": 4,
+                             "about": 5}.get(tab, 0)
                     self.tabs.setCurrentIndex(index)
                     self.raise_()
                     self.activateWindow()

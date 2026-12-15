@@ -30,7 +30,7 @@ def test_about_tab_lists_version_license_and_links(window):
     tabs = window.findChildren(QTabWidget)
     assert len(tabs) == 1
     tw = tabs[0]
-    assert tw.count() == 4
+    assert tw.count() == 5
     assert tw.tabText(tw.count() - 1) == "About"
 
     texts = [lbl.text() for lbl in tw.widget(tw.count() - 1).findChildren(QLabel)]

@@ -107,15 +107,21 @@ def test_every_field_carries_a_help_tip(standalone):
 
 def test_standalone_tabs_the_pages_in_one_flat_strip(standalone):
     assert [standalone.tabs.tabText(i) for i in range(standalone.tabs.count())] == [
-        "Settings",
+        "Model && device",
+        "Audio && desktop",
         "Corrections",
-        "Advanced",
+        "Typing/Stability",
         "About",
     ]
 
 
 def test_standalone_tabs_are_the_same_widgets_page_returns(standalone):
-    for index, key in ((0, "settings"), (1, "corrections"), (2, "advanced")):
+    for index, key in (
+        (0, "model"),
+        (1, "audio_desktop"),
+        (2, "corrections"),
+        (3, "typing_stability"),
+    ):
         assert standalone.tabs.widget(index) is standalone.page(key), (
             "the standalone strip must tab the SAME page widgets page() "
             "hands the monitor — one implementation"
@@ -146,7 +152,7 @@ def test_embedded_window_builds_no_tab_widget_of_its_own(embedded):
 def test_embedded_pages_and_actions_are_available_for_composition(embedded):
     from PySide6.QtWidgets import QPushButton
 
-    for key in ("settings", "corrections", "advanced"):
+    for key in ("model", "audio_desktop", "corrections", "typing_stability"):
         assert embedded.page(key) is not None
     row = embedded.actions_widget
     texts = [b.text() for b in row.findChildren(QPushButton)]
@@ -426,19 +432,20 @@ def test_group_titles_keep_a_literal_ampersand(standalone):
     swallows it and underlines the next character, which rendered the
     heading as a stray underline between the words. The stored titles
     escape it as &&, and the Help heading unescapes it back to a plain
-    ampersand."""
+    ampersand. The model page's name lives on its tab now (the strip test
+    pins it); this checks the group boxes that remain."""
     from PySide6.QtWidgets import QGroupBox, QWidget
 
     groups = {g.title() for g in standalone.findChildren(QGroupBox)}
-    assert "Model && device" in groups, groups
     assert "Typing && pacing" in groups, groups
-    model = next(
-        g for g in standalone.findChildren(QGroupBox) if g.title() == "Model && device"
+    assert "Model && device" not in groups  # the tab carries it, not a box
+    typing = next(
+        g for g in standalone.findChildren(QGroupBox) if g.title() == "Typing && pacing"
     )
     # a widget with no form row and no own text: the only path that reads
     # the group-box title as heading text
-    throwaway = QWidget(model)
-    assert standalone._title_for(throwaway) == "Model & device"
+    throwaway = QWidget(typing)
+    assert standalone._title_for(throwaway) == "Typing & pacing"
 
 
 def test_dictation_recorder_accepts_only_one_stroke(standalone):
