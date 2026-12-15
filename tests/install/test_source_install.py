@@ -418,3 +418,166 @@ def test_validation_children_do_not_inherit_github_credentials(source, monkeypat
     )
     installer().install(project, root, sys.executable)
     assert (root / "venv").is_dir()
+
+
+def stop_during_switch(root, candidate, timing):
+    """Stop an isolated installer without running any exception or exit handlers."""
+    child = """
+import os, runpy, sys
+from pathlib import Path
+
+tools = runpy.run_path(sys.argv[1])
+root, candidate = map(Path, sys.argv[2:4])
+replace = os.replace
+
+def stop_at_active_link(src, dst):
+    if dst == root / "venv":
+        if sys.argv[4] == "after":
+            replace(src, dst)
+        os._exit(77)
+    return replace(src, dst)
+
+rename = os.rename
+
+def stop_after_legacy_move(src, dst):
+    rename(src, dst)
+    if src == root / "venv" and sys.argv[4] == "legacy":
+        os._exit(77)
+
+os.rename = stop_after_legacy_move
+os.replace = stop_at_active_link
+with tools["installation_lock"](root):
+    tools["activate"](root, candidate)
+"""
+    process = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            child,
+            ROOT / "scripts/install-source.py",
+            root,
+            candidate,
+            timing,
+        ],
+        timeout=10,
+    )
+    assert process.returncode == 77
+
+
+@pytest.mark.parametrize("timing", ["before", "after"])
+def test_hard_stop_keeps_the_correct_rollback_generation(source, timing, monkeypatch):
+    project, root = source
+    tools = installer()
+    older = tools.install(project, root, sys.executable)
+    active = tools.install(project, root, sys.executable)
+    candidate = root / "environments/source-next"
+    candidate.mkdir()
+    stop_during_switch(root, candidate, timing)
+    expected = active if timing == "before" else candidate
+    assert (root / "venv").resolve() == expected
+    monkeypatch.setenv("PATH", "/nonexistent")
+    tools.rollback(root)
+    assert (root / "venv").resolve() == (older if timing == "before" else active)
+    assert (root / "previous-venv").resolve() == expected
+    assert version(root / "venv") == "type-as-you-speak 1.0.0"
+
+
+def test_hard_stop_during_legacy_migration_recovers_offline(source, monkeypatch):
+    project, root = source
+    tools = installer()
+    original = tools.install(project, root, sys.executable)
+    (root / "venv").unlink()
+    original.rename(root / "venv")
+    (root / "venv/bin/tays-launcher").unlink()
+    candidate = root / "environments/source-next"
+    candidate.mkdir()
+    stop_during_switch(root, candidate, "legacy")
+    monkeypatch.setenv("PATH", "/nonexistent")
+    tools.rollback(root)
+    assert subprocess.check_output([root / "tays", "--version"], text=True).strip() == (
+        "type-as-you-speak 1.0.0"
+    )
+
+
+def test_hard_stop_after_rollback_swap_does_not_reverse_it_on_retry(
+    source, monkeypatch
+):
+    project, root = source
+    tools = installer()
+    first = tools.install(project, root, sys.executable)
+    second = tools.install(project, root, sys.executable)
+    stop_during_switch(root, first, "after")
+
+    def transient_error(environment):
+        raise OSError("temporary validation failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(tools, "validate", transient_error)
+        with pytest.raises(OSError, match="temporary validation"):
+            tools.rollback(root)
+        assert (root / ".previous-venv.pending").resolve() == second
+
+    tools.rollback(root)
+    assert (root / "venv").resolve() == first
+    assert (root / "previous-venv").resolve() == second
+
+    assert not (root / ".previous-venv.pending").is_symlink()
+
+
+@pytest.mark.parametrize(
+    "kind", ["directory", "outside", "parent", "redirect", "missing"]
+)
+def test_unexpected_recovery_state_leaves_links_intact(tmp_path, kind):
+    root = tmp_path / "install"
+    environments = root / "environments"
+    environments.mkdir(parents=True)
+    active = environments / "source-active"
+    active.mkdir()
+    (root / "venv").symlink_to(active)
+    pending = root / ".previous-venv.pending"
+    if kind == "directory":
+        pending.mkdir()
+    elif kind == "outside":
+        pending.symlink_to(tmp_path)
+    elif kind == "parent":
+        pending.symlink_to(environments / "..")
+    elif kind == "redirect":
+        (environments / "source-redirection").symlink_to(tmp_path)
+        pending.symlink_to(environments / "source-redirection")
+    else:
+        pending.symlink_to(environments / "source-missing")
+    with pytest.raises(ValueError):
+        installer().rollback(root)
+    assert pending.is_symlink() or pending.is_dir()
+    assert (root / "venv").resolve() == active
+    assert not (root / "previous-venv").is_symlink()
+
+
+def test_update_recovers_before_any_dependency_work(source, monkeypatch):
+    project, root = source
+    tools = installer()
+    original = tools.install(project, root, sys.executable)
+    active = root / "environments/source-next"
+    active.mkdir()
+    stop_during_switch(root, active, "after")
+    monkeypatch.setenv("PATH", "/nonexistent")
+    with pytest.raises(FileNotFoundError):
+        tools.install(project, root, sys.executable)
+    assert (root / "venv").resolve() == active
+    assert (root / "previous-venv").resolve() == original
+    assert not (root / ".previous-venv.pending").is_symlink()
+
+
+@pytest.mark.parametrize("name", ["venv", "environments", "previous-venv"])
+def test_external_environment_links_are_rejected_before_validation(tmp_path, name):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    root = tmp_path / "installation"
+    root.mkdir()
+    link = root / name
+    link.symlink_to(outside)
+    with pytest.raises(ValueError, match="local directory|environment target"):
+        installer().rollback(root)
+    assert link.readlink() == outside
+    assert not list(outside.iterdir())

@@ -52,6 +52,14 @@ def installation_lock(root):
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     with (root / ".install.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if (root / "environments").is_symlink():
+            raise ValueError("Source environments must use a local directory")
+        current = root / "venv"
+        if current.is_symlink():
+            check_target(root, current.resolve())
+        previous = root / "previous-venv"
+        if previous.exists() and not previous.is_symlink():
+            raise ValueError("Existing previous-venv must be an environment symlink")
         yield
 
 
@@ -82,6 +90,58 @@ def validate(environment, expected=None):
     )
 
 
+def check_target(root, target):
+    """Require a direct child of the managed environment directory."""
+    if (
+        target.parent != root / "environments"
+        or target.name == ".."
+        or target.is_symlink()
+    ):
+        raise ValueError("Invalid source environment target")
+
+
+def recover_activation(root, *, rolling_back=False):
+    """Reconcile a stopped switch under the install lock. Return whether rollback is done."""
+    current = root / "venv"
+    previous = root / "previous-venv"
+    pending = root / ".previous-venv.pending"
+    if not pending.is_symlink():
+        if pending.exists():
+            raise ValueError("Unexpected pending environment file")
+        return False
+
+    outgoing = pending.readlink()
+    check_target(root, outgoing)
+    if not current.is_symlink():
+        if outgoing.name.startswith("legacy-"):
+            if current.is_dir() and not outgoing.exists():
+                # Stopped before moving the original directory.
+                pending.unlink()
+                return False
+            if not current.exists() and outgoing.is_dir():
+                # The directory moved but the new venv link was never published.
+                if rolling_back:
+                    validate(outgoing)
+                os.replace(pending, current)
+                return True
+        raise ValueError("Cannot recover an ambiguous source installation")
+
+    active = current.resolve()
+    if not active.is_dir() or not outgoing.is_dir():
+        raise ValueError("Cannot recover a missing source environment")
+    if active == outgoing:
+        # No activation occurred. The old rollback link is still correct.
+        pending.unlink()
+        return False
+
+    # A rollback switched to the existing predecessor. Retrying it must not switch back.
+    rolled_back = previous.is_symlink() and previous.resolve() == active
+    if rolling_back and rolled_back:
+        validate(active)
+    os.replace(pending, previous)
+    return rolled_back
+
+
 def activate(root, candidate):
     current, previous_link = root / "venv", root / "previous-venv"
     current_link = current.readlink() if current.is_symlink() else None
@@ -93,13 +153,17 @@ def activate(root, candidate):
         raise ValueError("Existing venv must be a directory or environment symlink")
     legacy = root / "environments" / f"legacy-{uuid.uuid4().hex}" if is_legacy else None
     previous = current.resolve() if current_link is not None else legacy
+    # Stage the outgoing target before any moves. Publishing venv is the commit point.
+    pending = root / ".previous-venv.pending"
+    staged = previous is not None and previous != candidate
+    if staged:
+        pending.symlink_to(previous)
     try:
         if legacy is not None:
             current.rename(legacy)
-        # Record recovery before the commit point, so a committed environment has a predecessor.
-        if previous is not None and previous != candidate:
-            replace_link(previous_link, previous)
         replace_link(current, candidate)
+        if staged:
+            os.replace(pending, previous_link)
     except BaseException:
         if legacy is not None and legacy.exists():
             if current.is_symlink():
@@ -118,6 +182,8 @@ def activate(root, candidate):
                 replace_link(previous_link, previous_link_target)
         elif previous_link.is_symlink():
             previous_link.unlink()
+        if staged:
+            pending.unlink(missing_ok=True)
         raise
 
 
@@ -196,10 +262,7 @@ def install_man_page(project):
 def install(project, root, python, cuda=False):
     project, root = project.resolve(), root.resolve()
     with installation_lock(root):
-        if (root / "previous-venv").exists() and not (
-            root / "previous-venv"
-        ).is_symlink():
-            raise ValueError("Existing previous-venv must be an environment symlink")
+        recover_activation(root)
         result = subprocess.check_output(
             ["uv", "--version"], text=True, timeout=30
         ).strip()
@@ -267,10 +330,13 @@ def install(project, root, python, cuda=False):
 def rollback(root):
     root = root.resolve()
     with installation_lock(root):
+        if recover_activation(root, rolling_back=True):
+            return
         previous = root / "previous-venv"
         if not previous.is_symlink() or not previous.is_dir():
             raise ValueError("No previous source environment is available")
         candidate = previous.resolve()
+        check_target(root, candidate)
         validate(candidate)
         activate(root, candidate)
 
