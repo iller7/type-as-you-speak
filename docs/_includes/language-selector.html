@@ -1,14 +1,17 @@
 {%- comment -%}
-  The language selector (issue #182): a native <select> with each language's
-  own endonym, placed beside the theme toggle on every page (the theme header
-  and, on the landing page, the landing's own navigation — the theme toggle
-  is duplicated the same way).
+  The language selector (issue #182): a disclosure dropdown beside the
+  theme toggle on every page, showing each locale's flag and endonym.
+  Built as <details>/<summary> around real links, so the dropdown opens
+  and navigates without JavaScript (the native element does both);
+  assets/site.js adds the remembered preference plus Escape and
+  outside-click close. Flags are inline SVG (registry data) because
+  emoji flags fall back to letters on some platforms.
 
-  Availability and targets are derived from the pages, never from a list: a
-  locale is offered when its index page exists, and choosing it navigates to
-  this page's counterpart there or — when this page is not translated — to
-  that locale's index. That is the explicit English fallback the issue asks
-  for: a reader never lands on a silently-English page labelled as
+  Availability and targets are derived from the pages, never from a list:
+  a locale is offered when its index page exists, and choosing it navigates
+  to this page's counterpart there or — when this page is not translated —
+  to that locale's index. That is the explicit English fallback the issue
+  asks for: a reader never lands on a silently-English page labelled as
   translated, and no locale is offered that does not exist.
 
   Class-based (not id-based) because the landing page renders two headers;
@@ -24,27 +27,45 @@
   {%- assign bare_url = page.url | remove_first: '/' | remove_first: nav_locale -%}
 {%- endif -%}
 <nav class="language-selector" aria-label="{{ ui.language | default: 'Language' }}">
-  <label class="language-selector-label" for="language-select-{{ nav_locale }}">{{ ui.language | default: 'Language' }}</label>
-  <select class="language-select" id="language-select-{{ nav_locale }}">
-    {%- for locale in site.data.i18n.locales -%}
-      {%- assign code = locale.code -%}
-      {%- if code == 'en' -%}
-        {%- assign target = bare_url -%}
-        {%- assign root_target = '/' -%}
-      {%- else -%}
-        {%- assign target = '/' | append: code | append: bare_url -%}
-        {%- assign root_target = '/' | append: code | append: '/' -%}
-      {%- endif -%}
-      {%- assign page_exists = site.html_pages | where: "url", target | size -%}
-      {%- assign root_exists = site.html_pages | where: "url", root_target | size -%}
-      {%- if page_exists > 0 or root_exists > 0 -%}
-        {%- if page_exists > 0 -%}
-          {%- assign option_target = target -%}
-        {%- else -%}
-          {%- assign option_target = root_target -%}
+  <span class="language-selector-label">{{ ui.language | default: 'Language' }}</span>
+  <details class="language-dropdown">
+    <summary class="language-button">
+      {%- for locale in site.data.i18n.locales -%}
+        {%- if locale.code == nav_locale -%}
+          <span class="country-flag" aria-hidden="true">{{ locale.flag_svg }}</span>
+          <span class="language-name">{{ locale.name }}</span>
         {%- endif -%}
-    <option value="{{ code }}"{% if code == nav_locale %} selected{% endif %} data-target="{{ option_target | relative_url }}">{{ locale.name }}</option>
-      {%- endif -%}
-    {%- endfor -%}
-  </select>
+      {%- endfor -%}
+      <svg class="language-chevron" aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M3.5 6l4.5 4.5L12.5 6"/></svg>
+    </summary>
+    <div class="language-options">
+      {%- for locale in site.data.i18n.locales -%}
+        {%- assign code = locale.code -%}
+        {%- if code == 'en' -%}
+          {%- assign target = bare_url -%}
+          {%- assign root_target = '/' -%}
+        {%- else -%}
+          {%- assign target = '/' | append: code | append: bare_url -%}
+          {%- assign root_target = '/' | append: code | append: '/' -%}
+        {%- endif -%}
+        {%- assign page_exists = site.html_pages | where: "url", target | size -%}
+        {%- assign root_exists = site.html_pages | where: "url", root_target | size -%}
+        {%- if page_exists > 0 or root_exists > 0 -%}
+          {%- if page_exists > 0 -%}
+            {%- assign option_target = target -%}
+          {%- else -%}
+            {%- assign option_target = root_target -%}
+          {%- endif -%}
+      <a
+        class="language-option"
+        href="{{ option_target | relative_url }}"
+        data-language="{{ code }}"{% if code == nav_locale %} aria-current="true"{% endif %}
+      >
+        <span class="country-flag" aria-hidden="true">{{ locale.flag_svg }}</span>
+        <span class="language-name">{{ locale.name }}</span>
+      </a>
+        {%- endif -%}
+      {%- endfor -%}
+    </div>
+  </details>
 </nav>

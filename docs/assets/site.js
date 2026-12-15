@@ -147,13 +147,28 @@
   try {
     saved = localStorage.getItem("tays-lang");
   } catch {}
-  document.querySelectorAll(".language-select").forEach((select) => {
-    select.addEventListener("change", () => {
-      const option = select.options[select.selectedIndex];
-      try {
-        localStorage.setItem("tays-lang", select.value);
-      } catch {}
-      if (option?.dataset.target) window.location.href = option.dataset.target;
+  // The dropdown itself is native <details>/<summary> markup with real
+  // links, so it opens and navigates without JavaScript; the script adds
+  // the remembered preference and the usual close affordances (issue #182).
+  document.querySelectorAll(".language-dropdown").forEach((details) => {
+    const summary = details.querySelector("summary");
+    details.querySelectorAll(".language-option").forEach((link) => {
+      link.addEventListener("click", () => {
+        try {
+          localStorage.setItem("tays-lang", link.dataset.language);
+        } catch {}
+      });
+    });
+    details.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && details.open) {
+        details.open = false;
+        summary?.focus();
+      }
+    });
+    document.addEventListener("click", (event) => {
+      if (details.open && !details.contains(event.target)) {
+        details.open = false;
+      }
     });
   });
   // The theme's back-to-top label is site-wide config; the locale string

@@ -397,12 +397,77 @@ nav .theme-toggle {
   color: var(--muted);
   font-size: 0.85rem;
 }
-.language-select {
+/* The disclosure dropdown (issue #182): <details>/<summary> with real
+   links; the panel and the flag outlines take their colours from the
+   theme variables so the control follows light and dark alike. */
+.language-dropdown {
+  position: relative;
+}
+.language-dropdown > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  list-style: none;
   border: 0;
   background: transparent;
   color: var(--ink);
   font: inherit;
   cursor: pointer;
+  padding: 0;
+}
+.language-dropdown > summary::-webkit-details-marker {
+  display: none;
+}
+.language-chevron {
+  flex: none;
+  transition: transform 0.15s ease;
+}
+.language-dropdown[open] .language-chevron {
+  transform: rotate(180deg);
+}
+/* A menu of links in a div, not a ul: list-item boxes invite UA list
+   styling (markers, padding) that leaked into this panel. */
+.language-options {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 40;
+  min-width: 100%;
+  margin: 0;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--stroke);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.18);
+}
+.language-option {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 6px 10px;
+  border-radius: 4px;
+  color: var(--ink);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.language-option:hover,
+.language-option:focus-visible {
+  background: var(--tint);
+}
+.language-option[aria-current="true"] {
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.country-flag {
+  display: inline-flex;
+  flex: none;
+}
+.country-flag svg {
+  display: block;
+  width: 1.25rem;
+  height: auto;
+  border: 1px solid var(--stroke);
+  border-radius: 3px;
 }
 /* Octicons in nav links (GitHub, Download latest), both headers. */
 .nav-icon {
