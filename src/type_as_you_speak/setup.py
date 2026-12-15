@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """System setup and model management: the `setup` requirement check (and
 sample-config drop), `download` (cached model for strict-offline dictation),
-and `models` (the Whisper model/size table the GUI also lists).
+and `models` (the model/size tables the GUI also lists). All three are
+engine-aware: they act on the configured engine (or `--engine`), so
+whisper and granite share one command surface (issue #274 step 5).
 
 The shared config / privacy aliases are read through the base layer
 (system), so a patch on ``cli.system._config`` / ``cli.system._privacy``
@@ -73,17 +75,29 @@ def cmd_setup(_args) -> int:
             line += f"  -  {hint}"
         print(line)
 
-    # GPU / model info (informational)
+    # GPU / model info (informational) — for the configured engine
     print()
-    model = system._config.load_config()["model_name"]
-    hub = Path(os.environ.get("HF_HOME",
-                              os.path.expanduser("~/.cache/huggingface"))) / "hub"
-    mdir = hub / f"models--Systran--faster-whisper-{model}"
-    if mdir.exists():
-        print(f"  [ok  ] Whisper model '{model}' is cached")
+    cfg = system._config.load_config()
+    engine = cfg.get("engine", "whisper")
+    if engine == "granite":
+        from . import granite_asr
+        label = granite_asr.model_label(cfg)
+        cached = granite_asr.cached_granite(cfg.get("granite_model", "470m"))
+        if cached is not None:
+            print(f"  [ok  ] Granite model '{label}' is cached")
+        else:
+            print(f"  [--  ] Granite model '{label}' not cached yet "
+                  f"(use `tays download` or the GUI Download button)")
     else:
-        print(f"  [--  ] Whisper model '{model}' not cached yet "
-              f"(use `tays download` or the GUI Download button)")
+        model = cfg["model_name"]
+        hub = Path(os.environ.get("HF_HOME",
+                                  os.path.expanduser("~/.cache/huggingface"))) / "hub"
+        mdir = hub / f"models--Systran--faster-whisper-{model}"
+        if mdir.exists():
+            print(f"  [ok  ] Whisper model '{model}' is cached")
+        else:
+            print(f"  [--  ] Whisper model '{model}' not cached yet "
+                  f"(use `tays download` or the GUI Download button)")
 
     # ydotool daemon — required for key injection. It may be a systemd *user*
     # service or started by your compositor/login; all we need is that it's
@@ -198,9 +212,25 @@ def _sample_config_text() -> str:
 
 
 def cmd_download(_args) -> int:
-    model = getattr(_args, "model", None) or system._config.load_config()["model_name"]
-    from .model_cache import download_command
-    return download_command(model, force=getattr(_args, "force", False))
+    """Fetch a model for offline dictation — for the configured engine, or
+    `--engine` when given. The engine registry owns the per-engine download
+    path (issue #274 step 5); the exit codes are the shared contract
+    (0 ok, 1 failed, 2 disk full, 3 unavailable, 4 validation failed)."""
+    from . import engines
+    cfg = system._config.load_config()
+    engine = getattr(_args, "engine", None) or cfg.get("engine", "whisper")
+    if engine not in engines.names():
+        print(f"type-as-you-speak: unknown engine {engine!r} "
+              f"(available: {', '.join(engines.names())})", file=sys.stderr)
+        return 2
+    model = getattr(_args, "model", None)
+    if model is None:
+        # The per-engine default lives in a per-engine key; resolve it from
+        # the freshly loaded config here (the provider closures fall back
+        # to their own import-time defaults for in-process callers).
+        model = (cfg.get("granite_model", "470m") if engine == "granite"
+                 else cfg["model_name"])
+    return engines.download(engine, model, force=getattr(_args, "force", False))
 
 
 _MODELS = [
@@ -213,8 +243,19 @@ _MODELS = [
 ]
 
 
-def cmd_models(_args) -> int:
-    cur = system._config.load_config()["model_name"]
+# Display extras for the granite sizes — the name -> repo mapping itself
+# lives in granite_asr.GRANITE_SIZES (the engine module owns it); this table
+# only adds size + note for `tays models`, the twin of _MODELS above. A size
+# missing here still lists (with a generic note), so a new granite release
+# needs no code change.
+_GRANITE_INFO = {
+    "470m": ("946 MB", "granite-speech-5.0 TurboCTC - native punctuation; "
+                       "needs the [granite] extra (torch)"),
+}
+
+
+def _print_models_whisper(cfg) -> int:
+    cur = cfg["model_name"]
     print(f"Current model: {cur}\n")
     print(f"  {'MODEL':16} {'SIZE':>8}   notes")
     print("  " + "-" * 60)
@@ -226,3 +267,43 @@ def cmd_models(_args) -> int:
     print('    permanently: model_name = "<name>"   in   ~/.config/type-as-you-speak/config.toml')
     print("  (The .en models are English-only: fastest and most accurate for English.)")
     return 0
+
+
+def _print_models_granite(cfg) -> int:
+    from . import granite_asr
+    cur = str(cfg.get("granite_model", "470m")).strip().lower()
+    print(f"Engine: granite - current model: {cur}\n")
+    print(f"  {'SIZE':8} {'MODEL':<48} notes")
+    print("  " + "-" * 76)
+    for name, repo in granite_asr.GRANITE_SIZES.items():
+        size, note = _GRANITE_INFO.get(name.lower(),
+                                       ("-", "see the model card on huggingface.co"))
+        mark = "   * (current)" if name.lower() == cur else ""
+        print(f"  {name:8} {repo:<48} {note}{mark}")
+    print("\n  Change it:")
+    print('    per run:     tays start --engine granite')
+    print('    permanently: engine = "granite"  +  granite_model = "<size>"')
+    print('                 in   ~/.config/type-as-you-speak/config.toml')
+    print('  (Granite needs the [granite] extra:  pip install "type-as-you-speak[granite]")')
+    return 0
+
+
+def cmd_models(_args) -> int:
+    """List the models for an engine — the configured one, or `--engine`.
+    A pointer to the other engines keeps the switch discoverable."""
+    from . import engines
+    cfg = system._config.load_config()
+    engine = getattr(_args, "engine", None) or cfg.get("engine", "whisper")
+    if engine not in engines.names():
+        print(f"type-as-you-speak: unknown engine {engine!r} "
+              f"(available: {', '.join(engines.names())})", file=sys.stderr)
+        return 2
+    if engine == "granite":
+        rc = _print_models_granite(cfg)
+    else:
+        rc = _print_models_whisper(cfg)
+    others = [n for n in engines.names() if n != engine]
+    if others:
+        print(f"\n  Other engines: {', '.join(others)} - "
+              f"list their models with 'tays models --engine <name>'")
+    return rc

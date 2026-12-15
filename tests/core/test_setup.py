@@ -285,6 +285,135 @@ def test_cmd_download_defaults_to_the_configured_model(monkeypatch):
     assert calls == [("small.en", False)]
 
 
+# ---- engine-aware download / models / setup cache check (issue #274 step 5)
+
+
+def _granite_config(extra=None):
+    cfg = {
+        "model_name": "small.en",
+        "granite_model": "470m",
+        "engine": "granite",
+    }
+    cfg.update(extra or {})
+    return SimpleNamespace(load_config=lambda: cfg)
+
+
+def test_cmd_download_dispatches_to_the_configured_engine(monkeypatch):
+    """engine = granite routes to the granite twin, never the whisper path."""
+    from type_as_you_speak import granite_asr
+
+    calls = []
+    monkeypatch.setattr(
+        granite_asr,
+        "download_granite",
+        lambda name, force=False: calls.append((name, force)) or 0,
+    )
+    monkeypatch.setattr(setup.system, "_config", _granite_config())
+    rc = setup.cmd_download(SimpleNamespace(model=None, engine=None, force=False))
+    assert rc == 0
+    assert calls == [("470m", False)]  # the configured granite_model
+
+
+def test_cmd_download_engine_flag_overrides_the_config(monkeypatch):
+    import type_as_you_speak.granite_asr as ga
+    import type_as_you_speak.model_cache as mc
+
+    calls = []
+    monkeypatch.setattr(
+        mc,
+        "download_command",
+        lambda model, force=False: calls.append(("whisper", model)) or 0,
+    )
+    monkeypatch.setattr(
+        ga,
+        "download_granite",
+        lambda name, force=False: calls.append(("granite", name)) or 0,
+    )
+    monkeypatch.setattr(setup.system, "_config", _granite_config({"engine": "whisper"}))
+    rc = setup.cmd_download(SimpleNamespace(model=None, engine="granite", force=False))
+    assert rc == 0
+    assert calls == [("granite", "470m")]
+
+
+def test_cmd_download_rejects_an_unknown_engine(monkeypatch, capsys):
+    monkeypatch.setattr(setup.system, "_config", _granite_config({"engine": "whisper"}))
+    rc = setup.cmd_download(SimpleNamespace(model=None, engine="qwen", force=False))
+    assert rc == 2
+    assert "unknown engine" in capsys.readouterr().err
+
+
+def test_models_lists_the_granite_sizes(monkeypatch, capsys):
+    monkeypatch.setattr(setup.system, "_config", _granite_config())
+    rc = setup.cmd_models(SimpleNamespace(engine=None))
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "470m" in out
+    assert "ibm-granite/granite-speech-5.0-470m-turboctc" in out
+    assert "(current)" in out
+    assert "[granite] extra" in out
+    # The other-engine pointer keeps the switch discoverable.
+    assert "whisper" in out
+
+
+def test_models_points_a_whisper_user_at_the_other_engines(monkeypatch, capsys):
+    monkeypatch.setattr(
+        setup.system,
+        "_config",
+        SimpleNamespace(load_config=lambda: {"model_name": "small.en"}),
+    )
+    setup.cmd_models(SimpleNamespace())
+    out = capsys.readouterr().out
+    assert "Other engines: granite" in out
+
+
+def test_models_rejects_an_unknown_engine(monkeypatch, capsys):
+    monkeypatch.setattr(setup.system, "_config", _granite_config())
+    rc = setup.cmd_models(SimpleNamespace(engine="nope"))
+    assert rc == 2
+    assert "unknown engine" in capsys.readouterr().err
+
+
+def test_setup_reports_the_granite_cache_status(monkeypatch, tmp_path, capsys):
+    """The setup check reports the CONFIGURED engine's cache, not whisper's."""
+    from type_as_you_speak import granite_asr
+
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    monkeypatch.setattr(
+        setup.system,
+        "_config",
+        SimpleNamespace(
+            load_config=_granite_config().load_config,
+            user_config_path=lambda: tmp_path / "config.toml",
+            DEFAULTS={"model_name": "small.en"},
+        ),
+    )
+    monkeypatch.setattr(granite_asr, "cached_granite", lambda name: tmp_path / "snap")
+    setup.cmd_setup(SimpleNamespace(download_model=False))
+    out = capsys.readouterr().out
+    assert "Granite model 'granite-speech-470m' is cached" in out
+    assert "Whisper model" not in out
+
+
+def test_setup_reports_a_missing_granite_cache(monkeypatch, tmp_path, capsys):
+    from type_as_you_speak import granite_asr
+
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    monkeypatch.setattr(
+        setup.system,
+        "_config",
+        SimpleNamespace(
+            load_config=_granite_config().load_config,
+            user_config_path=lambda: tmp_path / "config.toml",
+            DEFAULTS={"model_name": "small.en"},
+        ),
+    )
+    monkeypatch.setattr(granite_asr, "cached_granite", lambda name: None)
+    setup.cmd_setup(SimpleNamespace(download_model=False))
+    out = capsys.readouterr().out
+    assert "Granite model 'granite-speech-470m' not cached yet" in out
+    assert "`tays download`" in out
+
+
 def test_sample_config_text_serializes_the_defaults(monkeypatch):
     monkeypatch.setattr(
         setup.system,

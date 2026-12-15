@@ -117,16 +117,15 @@ def build_granite_model():
             if offline and type(error).__name__ in (
                     "LocalEntryNotFoundError", "EntryNotFoundError",
                     "RepositoryNotFoundError"):
-                # Honest for this step: engine-aware `tays download` lands
-                # with the CLI/GUI surface (#274 step 5) — until then the
-                # pre-fetch goes through huggingface-hub, which the core
-                # install already carries.
+                # The pre-fetch twin of this error is `tays download`
+                # (engine-aware since #274 step 5): with engine=granite it
+                # fetches the configured granite model and validates it.
                 raise GraniteNotCachedError(
                     "Granite model is not cached. Pre-fetch it with:\n"
-                    f"  python -c \"from huggingface_hub import snapshot_download; "
-                    f"snapshot_download('{repo}')\"\n"
-                    "(huggingface-hub ships with the core install; engine-aware "
-                    "`tays download` is on the way)."
+                    "  tays download\n"
+                    "(fetches the configured granite model into the Hugging "
+                    "Face cache and validates it for offline dictation; "
+                    "the [granite] extra is only needed to actually run it)."
                 ) from error
             raise
 
@@ -276,9 +275,9 @@ def download_granite(name, *, force: bool = False) -> int:
 
 
 def _register() -> None:
-    def download(force=False):
+    def download(model=None, force=False):
         return download_granite(
-            str(runtime.CFG.get("granite_model", "470m")), force=force)
+            str(model or runtime.CFG.get("granite_model", "470m")), force=force)
 
     engines.register(engines.EngineProvider(
         name="granite",

@@ -16,7 +16,9 @@ re-verified (#205 stays parked). A provider declares:
   transcribe(model, audio, prompt)
                        blob engines only: one text reading per call
   label()              user-facing engine name
-  download(force)      fetch weights so strict-offline dictation works
+  download(model, force)
+                       fetch weights so strict-offline dictation works
+                       (model=None uses the engine's configured default)
 
 The module imports nothing from the package at module level — engine
 modules load lazily inside the methods below — so config.py can validate
@@ -76,6 +78,18 @@ def get(name: str) -> EngineProvider:
         raise KeyError(f"unknown engine {name!r} (registered: {known})") from None
 
 
+def download(engine: str, model: str | None = None, *, force: bool = False) -> int:
+    """Fetch the weights for `engine` — the engine-aware entry point behind
+    `tays download` and the GUI Download button (issue #274 step 5). An
+    explicit model name overrides the engine's configured default for this
+    download; None lets the provider fall back to it. Unknown engines raise
+    KeyError like get()."""
+    provider = get(engine)
+    if provider.download is None:
+        raise KeyError(f"engine {engine!r} has no download path")
+    return provider.download(model, force=force)
+
+
 def _register_whisper() -> None:
     """Whisper wraps the existing models.py functions — models.py itself is
     untouched; the registry is the only new seam."""
@@ -89,10 +103,10 @@ def _register_whisper() -> None:
         model.transcribe(np.zeros(runtime.SR * 2, dtype=np.float32),
                          language=runtime.LANG)
 
-    def download(force=False):
+    def download(model=None, force=False):
         from . import model_cache, runtime
-        return model_cache.download_command(str(runtime.CFG["model_name"]),
-                                            force=force)
+        return model_cache.download_command(
+            str(model or runtime.CFG["model_name"]), force=force)
 
     register(EngineProvider(
         name="whisper",

@@ -125,6 +125,10 @@ def cmd_start(_args) -> int:
             # Per-run model override. Must be set BEFORE the engine is imported —
             # the engine reads its config (and DICTATE_MODEL) at import time.
             os.environ["DICTATE_MODEL"] = _args.model
+        if getattr(_args, "engine", None):
+            # Per-run engine override — the same import-time rule applies
+            # (DICTATE_ENGINE -> engine, see config._ENV_MAP).
+            os.environ["DICTATE_ENGINE"] = _args.engine
         system._bounded_log(system._logfile())   # cap the previous sessions' log before appending
         system._log_line(f"START (foreground) pid={os.getpid()}")
         system._duck_restore_stale()   # a hard-killed session may have left output ducked
@@ -202,6 +206,8 @@ def cmd_toggle(_args) -> int:
     env = system._privacy.python_environment()
     if getattr(_args, "model", None):
         env["DICTATE_MODEL"] = _args.model   # the engine picks this up via DICTATE_MODEL
+    if getattr(_args, "engine", None):
+        env["DICTATE_ENGINE"] = _args.engine
     system._bounded_log(system._logfile())   # cap the previous sessions' log before appending
     try:
         out = open(system._logfile(), "ab")

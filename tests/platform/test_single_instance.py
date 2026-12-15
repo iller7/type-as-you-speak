@@ -654,6 +654,27 @@ def test_toggle_launches_a_detached_session_with_the_model_override(
     assert "launched" in capsys.readouterr().out
 
 
+def test_toggle_launches_a_detached_session_with_the_engine_override(
+    isolated_start, monkeypatch, capsys
+):
+    """The per-run engine override rides the same env channel as the model
+    one (DICTATE_ENGINE, issue #274 step 5)."""
+
+    class Child:
+        pid = 4243
+
+        def poll(self):
+            return None  # still running
+
+    launched = _toggle_launch_env(monkeypatch, isolated_start, Child())
+    monkeypatch.setattr(cli.status, "_status_dict", lambda: {"running": True})
+    assert cli.cmd_toggle(SimpleNamespace(engine="granite")) == 0
+    cmd, kw = launched[0]
+    assert kw["env"]["DICTATE_ENGINE"] == "granite"
+    assert "DICTATE_MODEL" not in kw["env"]
+    assert "launched" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("as_json", [False, True], ids=["plain", "json"])
 def test_toggle_reports_a_session_that_died_at_launch(
     isolated_start, monkeypatch, capsys, as_json
@@ -724,6 +745,14 @@ def test_cmd_start_honours_the_model_override(isolated_start, monkeypatch):
     monkeypatch.setenv("DICTATE_MODEL", "previous")
     assert cli.cmd_start(SimpleNamespace(model="small.en")) == 0
     assert os.environ["DICTATE_MODEL"] == "small.en"
+
+
+def test_cmd_start_honours_the_engine_override(isolated_start, monkeypatch):
+    # Same import-time rule for the engine override (DICTATE_ENGINE ->
+    # engine, config._ENV_MAP).
+    monkeypatch.setenv("DICTATE_ENGINE", "whisper")
+    assert cli.cmd_start(SimpleNamespace(engine="granite")) == 0
+    assert os.environ["DICTATE_ENGINE"] == "granite"
 
 
 def test_stop_tray_tolerates_a_tray_that_vanished(isolated_start, monkeypatch):
