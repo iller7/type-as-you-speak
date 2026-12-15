@@ -166,6 +166,27 @@ def _start_blocked_hint(engine: str, model: str | None) -> str:
     return ""
 
 
+def _request_window_guidance() -> None:
+    """A refused start also guides an open Monitor window — the same rule
+    as the in-window refusal: point at the button that fixes it (#288
+    walk — one logic, every surface). The tray, a keybind and the CLI all
+    discard toggle's output, so the window is told through the request
+    file it already polls (the second-launch protocol of ``tays
+    monitor``). The monitor.pid lock decides "open": held → a window is
+    alive to guide; free → nothing to guide, and the lock is given back
+    at once. ``pid=None`` so the probe never writes pid metadata — the
+    pid file belongs to whoever holds the window, not to the probe."""
+    lock = _acquire_lock("monitor.pid", None)
+    if lock is not None:
+        _release_lock(lock)
+        return
+    try:
+        req = f"guide:{os.getpid()}:{int(time.time() * 1000)}"
+        (system._state_dir() / "window.request").write_text(req)
+    except OSError:
+        pass
+
+
 def cmd_start(_args) -> int:
     strict_offline = system._config.load_config()["strict_offline"]
     if strict_offline:
@@ -288,13 +309,15 @@ def cmd_toggle(_args) -> int:
     # Refuse a start the engine cannot run before anything is touched
     # (#288 first-load walk): no duck, no detached child, no "Preparing
     # dictation…" — the reason goes to stdout (the Monitor's status bar
-    # shows it) and to a notification (the tray discards toggle's output).
+    # shows it) and to a notification (the tray discards toggle's output),
+    # and an open window is asked to guide (see _request_window_guidance).
     cfg = system._config.load_config()
     engine = getattr(_args, "engine", None) or cfg.get("engine", "whisper")
     hint = _start_blocked_hint(engine, getattr(_args, "model", None))
     if hint:
         if not getattr(_args, "json", False):
             system._notify("Dictation not started", hint)
+            _request_window_guidance()
         print(f"type-as-you-speak: {hint}")
         return 2
 

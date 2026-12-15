@@ -822,7 +822,7 @@ class SettingsWindow(QMainWindow):
             self.model_status.setText("")
             self._refresh_model_label()
             self._say(
-                self.tr("Model files downloaded. Select Install tools, then Download / verify to check the model.")
+                self.tr("Model files downloaded. Select Install system tools, then Download / verify to check the model.")
                 if outcome == "prefetched"
                 else self.tr("Model downloaded and validated for offline use.")
             )
@@ -912,7 +912,7 @@ class SettingsWindow(QMainWindow):
             self.install_btn.setText(self.tr("Installing…"))
         elif self._tools_missing() or self._gpu_tools_gap():
             self.install_btn.setEnabled(True)
-            self.install_btn.setText(self.tr("Install tools"))
+            self.install_btn.setText(self.tr("Install system tools"))
         else:
             self.install_btn.setEnabled(False)
             self.install_btn.setText(self.tr("Tools installed ✓"))
@@ -955,20 +955,20 @@ class SettingsWindow(QMainWindow):
             importlib.invalidate_caches()
             if self._tools_missing() or self._gpu_tools_gap():
                 self.install_status.setText(self.tr(
-                    "Required tools are still missing for this device. Retry Install tools."))
+                    "Required tools are still missing for this device. Retry Install system tools."))
             else:
                 self.install_status.setText("")
                 self._say(self.tr("Tools installed. Select Download / verify to check the model."))
         elif outcome == "launch-failed" and command[:1] == ["uv"]:
             self.install_status.setText(self.tr(
-                "Install uv or add it to your desktop PATH, then retry Install tools."))
+                "Install uv or add it to your desktop PATH, then retry Install system tools."))
         else:
             quoted = " ".join(shlex.quote(part) for part in command)
             self.install_status.setText(self.tr(
                 "Install failed ({o}, exit {c}). Run it manually: {q}").format(
                 o=outcome, c=exit_code, q=quoted))
             self._say(self.tr(
-                "Install tools failed - the manual command is shown on the "
+                "Install system tools failed - the manual command is shown on the "
                 "Model & device page."))
         self._update_install_btn()
 
@@ -1119,13 +1119,13 @@ class SettingsWindow(QMainWindow):
         # indeterminate — pip reports no percentages, and the bar must
         # not fake any. Hidden entirely under whisper (_update_install_btn).
         self.install_label = QLabel(self.tr("Tools:"))
-        self.install_btn = QPushButton(self.tr("Install tools"))
+        self.install_btn = QPushButton(self.tr("Install system tools"))
         # the help stream, not a native tooltip: hovering the button must
         # explain WHY the extra is required (walk feedback, issue #274
         # step 5) — and per issue #230 a registered widget's panel is its
         # only help surface, so no setToolTip here
         self._register(self.install_btn, gui_data.TIPS["install_tools"],
-                       title=self.tr("Install tools"))
+                       title=self.tr("Install system tools"))
         self.install_btn.clicked.connect(self._install_clicked)
         self.install_progress = QProgressBar()
         self.install_progress.setRange(0, 0)   # indeterminate: busy, no percentages

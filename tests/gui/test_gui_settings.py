@@ -611,11 +611,11 @@ def test_install_row_tracks_the_extra_under_the_torch_engines(standalone, monkey
     standalone._eng_btns["granite"].setChecked(True)
     assert not standalone.install_btn.isHidden()
     assert standalone.install_btn.isEnabled()
-    assert standalone.install_btn.text() == "Install tools"
+    assert standalone.install_btn.text() == "Install system tools"
     # parakeet shares the row — the tools directory serves both engines
     standalone._eng_btns["parakeet"].setChecked(True)
     assert not standalone.install_btn.isHidden()
-    assert standalone.install_btn.text() == "Install tools"
+    assert standalone.install_btn.text() == "Install system tools"
     standalone._eng_btns["granite"].setChecked(True)
     assert standalone.install_progress.isHidden()
     # no reserved space when idle — the click opens the output area, and
@@ -647,7 +647,7 @@ def test_install_row_tracks_the_extra_under_the_torch_engines(standalone, monkey
     from type_as_you_speak import gui_data
 
     assert standalone._tips[standalone.install_btn] == gui_data.TIPS["install_tools"]
-    assert standalone._titles[standalone.install_btn] == "Install tools"
+    assert standalone._titles[standalone.install_btn] == "Install system tools"
     assert not standalone.install_btn.toolTip()
 
 
@@ -711,7 +711,7 @@ def test_install_click_runs_the_child_and_a_failure_shows_the_manual_command(
     assert "type-as-you-speak[granite]" in standalone.install_status.text()
     assert standalone.install_status.isHidden() is False
     assert standalone.install_btn.isEnabled()
-    assert standalone.install_btn.text() == "Install tools"
+    assert standalone.install_btn.text() == "Install system tools"
     standalone._install_clicked()
     standalone._install_finished("installed", 0)
     assert "still missing" in standalone.install_status.text()
@@ -753,7 +753,7 @@ def test_install_button_offers_the_gpu_switch_when_torch_is_cpu_only(
     standalone._dev_btns["cuda"].setEnabled(True)
     standalone._dev_btns["cuda"].setChecked(True)
     assert standalone.install_btn.isEnabled()
-    assert standalone.install_btn.text() == "Install tools"
+    assert standalone.install_btn.text() == "Install system tools"
     # CPU device: ready — a CPU build is exactly right
     standalone._dev_btns["cpu"].setChecked(True)
     assert not standalone.install_btn.isEnabled()

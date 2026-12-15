@@ -464,7 +464,7 @@ def test_prefetch_tells_users_how_to_validate(settings, monkeypatch):
     settings._eng_btns["granite"].setChecked(True)
     settings._download_clicked()
     assert run_download(settings._download) == ("prefetched", 5)
-    assert "Install tools" in messages[-1]
+    assert "Install system tools" in messages[-1]
     assert "Download / verify" in messages[-1]
     assert "validated" not in messages[-1]
 

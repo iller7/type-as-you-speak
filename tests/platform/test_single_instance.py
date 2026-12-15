@@ -865,6 +865,41 @@ def test_toggle_refuses_a_torch_engine_without_its_tools(
     assert fragment in capsys.readouterr().out
 
 
+def test_a_refused_start_asks_an_open_window_to_guide(
+    isolated_start, monkeypatch, capsys
+):
+    # #288 walk — one logic, every surface: the tray, a keybind and the
+    # CLI all discard toggle's output, so a refusal also writes the guide
+    # request the Monitor window polls — while a window holds the lock.
+    _preflight_env(
+        monkeypatch,
+        isolated_start,
+        {"strict_offline": True, "engine": "whisper", "device": "cuda"},
+    )
+    lock = cli.lifecycle._acquire_lock("monitor.pid", 4242)
+    assert lock is not None
+    try:
+        assert cli.cmd_toggle(SimpleNamespace(model=None, engine=None, json=False)) == 2
+        req = (isolated_start / "window.request").read_text()
+    finally:
+        cli.lifecycle._release_lock(lock)
+    assert req.startswith("guide:")
+
+
+def test_a_refused_start_with_no_window_open_writes_no_request(
+    isolated_start, monkeypatch
+):
+    # No window, nothing to guide — the lock probe gives the lock back at
+    # once and no request file is left behind for a future window.
+    _preflight_env(
+        monkeypatch,
+        isolated_start,
+        {"strict_offline": True, "engine": "whisper", "device": "cuda"},
+    )
+    assert cli.cmd_toggle(SimpleNamespace(model=None, engine=None, json=False)) == 2
+    assert not (isolated_start / "window.request").exists()
+
+
 def test_cmd_start_refuses_before_the_duck(isolated_start, monkeypatch, capsys):
     # The direct CLI path checks too — and the check sits before the duck
     # and the START line: a refused start must not touch the volume.

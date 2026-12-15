@@ -96,8 +96,8 @@ class ParakeetToolsMissing(engines.ModelSetupError):
 
 def tools_hint() -> str:
     if native_tools_dir() is not None:
-        return "Install uv, then choose Install tools in Settings."
-    return "Choose Install tools in Settings or run pip install type-as-you-speak[parakeet] in a pip virtual environment."
+        return "Install uv, then choose Install system tools in Settings."
+    return "Choose Install system tools in Settings or run pip install type-as-you-speak[parakeet] in a pip virtual environment."
 
 
 def tools_missing_message() -> str:
@@ -105,7 +105,7 @@ def tools_missing_message() -> str:
     incomplete chain, shared by _packages and the start preflight."""
     target = native_tools_dir()
     if target and target.is_dir():
-        return "Incomplete Parakeet tools. Retry Install tools in Settings."
+        return "Incomplete Parakeet tools. Retry Install system tools in Settings."
     return ("engine=parakeet needs the optional [parakeet] extra. "
             f"{tools_hint()} Whisper is unaffected — "
             'set engine = "whisper" to keep the default.')

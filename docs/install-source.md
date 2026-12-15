@@ -53,9 +53,9 @@ Use `--no-daemon` to leave daemon setup to you and `--applet` to install the opt
 
 ### Optional engine tools
 
-The source installer creates a private environment without pip. **Install tools** uses `uv pip install` with the app’s exact interpreter and version. If the desktop cannot find `uv`, make it available on your PATH and run the command shown in Settings from a terminal. Avoid `sudo` and system Python.
+The source installer creates a private environment without pip. **Install system tools** uses `uv pip install` with the app’s exact interpreter and version. If the desktop cannot find `uv`, make it available on your PATH and run the command shown in Settings from a terminal. Avoid `sudo` and system Python.
 
-The optional tools (Granite and Parakeet share one chain) are installed on demand, outside the initial locked sync. A source upgrade creates a fresh environment, so check **Install tools** again after upgrading. The [model cache](install-first-run.md#download-a-model) is separate.
+The optional tools (Granite and Parakeet share one chain) are installed on demand, outside the initial locked sync. A source upgrade creates a fresh environment, so check **Install system tools** again after upgrading. The [model cache](install-first-run.md#download-a-model) is separate.
 
 ## Alternative: pipx or pip
 

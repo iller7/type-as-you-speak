@@ -76,8 +76,8 @@ class GraniteToolsMissing(engines.ModelSetupError):
 
 def tools_hint() -> str:
     if native_tools_dir() is not None:
-        return "Install uv, then choose Install tools in Settings."
-    return "Choose Install tools in Settings or run pip install type-as-you-speak[granite] in a pip virtual environment."
+        return "Install uv, then choose Install system tools in Settings."
+    return "Choose Install system tools in Settings or run pip install type-as-you-speak[granite] in a pip virtual environment."
 
 
 def tools_missing_message() -> str:
@@ -87,7 +87,7 @@ def tools_missing_message() -> str:
     said (#288 first-load walk)."""
     target = native_tools_dir()
     if target and target.is_dir():
-        return "Incomplete Granite tools. Retry Install tools in Settings."
+        return "Incomplete Granite tools. Retry Install system tools in Settings."
     return ("engine=granite needs the optional [granite] extra. "
             f"{tools_hint()} Whisper is unaffected — "
             'set engine = "whisper" to keep the default.')

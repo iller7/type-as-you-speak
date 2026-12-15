@@ -512,36 +512,51 @@ class MonitorWindow(QMainWindow):
             self._guidance_timer.timeout.connect(self._first_run_guidance)
             self._guidance_timer.start()
 
+    def _guidance_target(self):
+        """The button that fixes whatever blocks Start, or None when the
+        engine is ready. One rule for every engine (#288 walk — every
+        combination should not need testing by hand): under a torch-chain
+        engine, missing tools (or a CPU build under an explicit GPU) come
+        first — the documented order, Install system tools then Download
+        / verify, and the refusal text names the same button; otherwise a
+        model that is not cached points at Download."""
+        s = self._settings
+        engine = s._engine_value()
+        if engine in ("granite", "parakeet") and (
+                s._tools_missing() or s._gpu_tools_gap()):
+            return s.install_btn, "the Install system tools button"
+        _engine, name = s._selected_download()
+        if not name or not s._model_cached(name):
+            return s.dl_btn, "the Download button"
+        return None, ""
+
     def _first_run_guidance(self) -> None:
         """The first open with nothing to dictate points at the one thing
-        that must happen first — the Model tab's Download button — instead
-        of relying on a status-bar line nobody reads (#288 fresh-install
-        walk: the cue was "very difficult to notice"). Switches to the
-        Model tab when it isn't already open, then flashes Download once.
-        Also fires on a refused start, so the warning and the way to fix
-        it arrive together. A cached model means dictation can start: no
-        guidance."""
+        that must happen first — the button that fixes whatever blocks
+        Start — instead of relying on a status-bar line nobody reads
+        (#288 fresh-install walk: the cue was "very difficult to notice").
+        Switches to the Model tab when it isn't already open, then flashes
+        the target button. Also fires on a refused start, so the warning
+        and the way to fix it arrive together. A ready engine means
+        dictation can start: no guidance."""
         try:
-            _engine, name = self._settings._selected_download()
-            cached = bool(name) and self._settings._model_cached(name)
+            btn, what = self._guidance_target()
         except Exception as e:
             print(f"monitor: first-run guidance check failed "
                   f"({type(e).__name__})")
             return
-        if cached:
+        if btn is None:
             return
-        print("monitor: first-run guidance — nothing cached, "
-              "pointing at the Download button")
+        print(f"monitor: first-run guidance — pointing at {what}")
         if self.tabs.currentIndex() != _MODEL_TAB_INDEX:
             self.tabs.setCurrentIndex(_MODEL_TAB_INDEX)
-        self._flash_download_button()
+        self._flash_button(btn)
 
-    def _flash_download_button(self) -> None:
-        """One flash on the Download button — two quick dips, one event,
-        impossible to miss. An effect animation, not a stylesheet blink:
-        a hand-picked highlight would fight the user's palette, and this
-        stays theme-agnostic. Self-removing."""
-        btn = self._settings.dl_btn
+    def _flash_button(self, btn) -> None:
+        """One flash on a button — two quick dips, one event, impossible
+        to miss. An effect animation, not a stylesheet blink: a hand-picked
+        highlight would fight the user's palette, and this stays
+        theme-agnostic. Self-removing."""
         if btn is None:
             return
         if btn.graphicsEffect() is not None:
@@ -573,14 +588,23 @@ class MonitorWindow(QMainWindow):
                 if content and content != self._last_req:
                     self._last_req = content
                     tab = content.split(":", 1)[0]
-                    # Old names keep working: "settings" opens the first
-                    # settings page (Model & device), "advanced" the renamed
-                    # Typing/Stability page.
-                    index = {"monitor": 0, "settings": 1, "model": 1,
-                             "system": 2, "corrections": 3,
-                             "typing_stability": 4, "advanced": 4,
-                             "about": 5}.get(tab, 0)
-                    self.tabs.setCurrentIndex(index)
+                    if tab == "guide":
+                        # A refused start from any surface (#288 walk —
+                        # one logic, every surface): the tray, a keybind
+                        # or the CLI wrote this request instead of
+                        # running the toggle in-window. Apply the same
+                        # rule — the button that fixes the blocker
+                        # flashes — and raise, as every request does.
+                        self._first_run_guidance()
+                    else:
+                        # Old names keep working: "settings" opens the
+                        # first settings page (Model & device),
+                        # "advanced" the renamed Typing/Stability page.
+                        index = {"monitor": 0, "settings": 1, "model": 1,
+                                 "system": 2, "corrections": 3,
+                                 "typing_stability": 4, "advanced": 4,
+                                 "about": 5}.get(tab, 0)
+                        self.tabs.setCurrentIndex(index)
                     self.raise_()
                     self.activateWindow()
                 try:

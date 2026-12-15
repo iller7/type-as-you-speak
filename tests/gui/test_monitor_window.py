@@ -842,6 +842,88 @@ def test_a_refused_start_relabels_the_bar_and_guides(make_monitor, monkeypatch):
     assert mon._settings.dl_btn.graphicsEffect() is not None
 
 
+def _stub_engine(mon, monkeypatch, engine, tools_missing, model_cached):
+    """Point the guidance predicate at a fixed engine state, hermetically:
+    the radio value, the tools check and the cache check are all stubbed so
+    the test needs neither the torch chain nor a model download."""
+    s = mon._settings
+    monkeypatch.setattr(s, "_engine_value", lambda: engine)
+    monkeypatch.setattr(s, "_tools_missing", lambda: ["torch"] if tools_missing else [])
+    monkeypatch.setattr(s, "_gpu_tools_gap", lambda: False)
+    monkeypatch.setattr(s, "_model_cached", lambda name: model_cached)
+
+
+def test_a_torch_engine_with_missing_tools_flashes_install_not_download(
+    make_monitor,
+    monkeypatch,
+):
+    """#288 walk: granite with the model already downloaded but the tools
+    missing refused Start — the guidance must point at Install system
+    tools, the button the refusal names, not Download."""
+    mon = make_monitor()
+    _stub_engine(mon, monkeypatch, "granite", tools_missing=True, model_cached=True)
+    mon.show()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    assert mon.tabs.currentIndex() == 1
+    assert mon._settings.install_btn.graphicsEffect() is not None
+    assert mon._settings.dl_btn.graphicsEffect() is None
+
+
+def test_tools_come_before_a_missing_model(make_monitor, monkeypatch):
+    """Both blockers at once: the documented order (Install system tools,
+    then Download / verify) picks the target — one rule, every engine."""
+    mon = make_monitor()
+    _stub_engine(mon, monkeypatch, "parakeet", tools_missing=True, model_cached=False)
+    mon.show()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    assert mon._settings.install_btn.graphicsEffect() is not None
+    assert mon._settings.dl_btn.graphicsEffect() is None
+
+
+def test_a_torch_engine_with_tools_but_no_model_flashes_download(
+    make_monitor,
+    monkeypatch,
+):
+    mon = make_monitor()
+    _stub_engine(mon, monkeypatch, "parakeet", tools_missing=False, model_cached=False)
+    mon.show()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    assert mon._settings.dl_btn.graphicsEffect() is not None
+    assert mon._settings.install_btn.graphicsEffect() is None
+
+
+def test_a_ready_engine_gets_no_guidance(make_monitor, monkeypatch):
+    """Tools present, model cached — dictation can start: nothing to
+    point at, whichever engine it is."""
+    mon = make_monitor()
+    _stub_engine(mon, monkeypatch, "granite", tools_missing=False, model_cached=True)
+    mon.show()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    assert mon.tabs.currentIndex() == 0  # untouched
+    assert mon._settings.dl_btn.graphicsEffect() is None
+    assert mon._settings.install_btn.graphicsEffect() is None
+
+
+def test_a_guide_request_applies_the_same_rule(make_monitor, monkeypatch):
+    """#288 walk — one logic, every surface: a refused start from the
+    tray, a keybind or the CLI writes a guide request instead of running
+    the toggle in-window; the window that polls it points at the button
+    that fixes the blocker, exactly like its own refused Start."""
+    mon = make_monitor()
+    _stub_engine(mon, monkeypatch, "granite", tools_missing=True, model_cached=True)
+    mon.show()
+    mon._guidance_timer.stop()
+    mon._req_file.write_text("guide:4242:1")
+    mon._poll_request()
+    assert mon.tabs.currentIndex() == 1
+    assert mon._settings.install_btn.graphicsEffect() is not None
+    assert not mon._req_file.exists()  # the request is consumed
+
+
 # ---- Help panel (issue #230 — replaces the cropped status-bar line of #223) ---
 
 

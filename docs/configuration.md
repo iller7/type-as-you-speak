@@ -47,17 +47,17 @@ engine = "granite"
 granite_model = "470m"   # the only release; a full owner/repo id also works
 ```
 
-Choose **Install tools** in Settings, then **Download / verify** to check that the model loads. Whisper needs none of these optional packages.
+Choose **Install system tools** in Settings, then **Download / verify** to check that the model loads. Whisper needs none of these optional packages.
 
 - **DEB, RPM and system Python installs** need `uv` on the desktop PATH. Install it with your distribution’s package manager if available. The button installs binary wheels for torch, transformers and torchaudio under `$XDG_DATA_HOME/type-as-you-speak/tools/<python-tag>`. The default is `~/.local/share/type-as-you-speak/tools/` followed by a directory such as `cpython-314`. One tools directory serves Granite and Parakeet alike — installs that predate the rename keep using the legacy `granite/` directory, so no re-download. No administrator privileges or system pip changes are needed for the tools.
 - **[Source installs](install-source.md#optional-engine-tools) and virtual environments** install the matching extra into the app environment using its pip or, if absent, uv.
 
-After a distro Python upgrade, choose **Install tools** again for the new Python version. If an interrupted native install leaves tools that fail verification, close the app, move the affected Python tag directory aside and retry. Keep the separate model cache. Avoid `sudo pip` and `--break-system-packages`.
+After a distro Python upgrade, choose **Install system tools** again for the new Python version. If an interrupted native install leaves tools that fail verification, close the app, move the affected Python tag directory aside and retry. Keep the separate model cache. Avoid `sudo pip` and `--break-system-packages`.
 
 | Device choice | What Settings installs |
 | --- | --- |
 | CPU | CPU wheels from the PyTorch CPU index, about 1.3 GB in the measured environment |
-| GPU-CUDA | GPU-capable torch, about 5.5 GB with dependencies. Press **Install tools** again after changing from a CPU-only build. |
+| GPU-CUDA | GPU-capable torch, about 5.5 GB with dependencies. Press **Install system tools** again after changing from a CPU-only build. |
 | Auto | CPU wheels when the PCI scan confirms there is no NVIDIA card. Otherwise it uses the GPU-capable build. |
 
 The supported model is Granite Speech 470m TurboCTC, about 946 MB. If you specify a compatible Hub repository as `granite_model = "owner/repo"`, Settings preserves that ID when saving and uses it for downloads. You can [download it before installing the tools](install-first-run.md#download-a-model). Strict-offline sessions need a cached model. The adapter disables Hub kernels with `USE_HUB_KERNELS` to avoid resolving them online at load time.
@@ -71,7 +71,7 @@ engine = "parakeet"
 parakeet_model = "0.6b-v3"   # the only release; a full owner/repo id also works
 ```
 
-The install story is identical to Granite's — same **Install tools** button, same shared tools directory, same **Download / verify** flow (the two extras carry the same packages). The supported model is Parakeet TDT 0.6B v3, about 2.5 GB; the repository's `.nemo` and `.gguf` files belong to other runtimes and are not downloaded. The weights are [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/) — attribution required, see the [licensing guide](licensing.md). Strict-offline sessions need a cached model, and the adapter disables Hub kernels with `USE_HUB_KERNELS` like Granite's.
+The install story is identical to Granite's — same **Install system tools** button, same shared tools directory, same **Download / verify** flow (the two extras carry the same packages). The supported model is Parakeet TDT 0.6B v3, about 2.5 GB; the repository's `.nemo` and `.gguf` files belong to other runtimes and are not downloaded. The weights are [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/) — attribution required, see the [licensing guide](licensing.md). Strict-offline sessions need a cached model, and the adapter disables Hub kernels with `USE_HUB_KERNELS` like Granite's.
 
 Parakeet detects 25 European languages (including English) and supplies native punctuation. It transcribes word timestamps, so dictation commits word by word like Whisper's. The Whisper `language`, `hotwords` and `prompt_tail_words` settings have no effect on it.
 
