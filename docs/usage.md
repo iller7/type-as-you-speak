@@ -53,7 +53,7 @@ Published packages and the default source installer include the settings UI. For
 
 It shows a live start/stop panel (driven by `tays status --json`; the bar names the model and the exact runtime device — e.g. "● Listening - small.en on NVIDIA GeForce RTX 5090 (CUDA)" — and adds a tail only on a genuine disagreement with the saved config: the privacy tail when the running policy differs ("privacy setting changed; stop and restart to apply"), or "(configured: … - applies to the next session)" when the configured device is not what the session runs on; "auto" always resolves to the running device, so it never counts as drift) and every config option, on one flat tab strip — no tabs within tabs:
 
-- **Model & device** — the engine radios, the Tools row (one-click install of the granite extra), the model size + **Download** button, and the device radios
+- **Model & device** — the engine radios, the Tools row (one-click install of the shared torch chain), the model size + **Download** button, and the device radios
 - **System** — Background audio ducking, and **Desktop** (the system tray icon + the dictation key — see below; unlike the engine settings it applies the moment you Save)
 - **Corrections** — Hotwords and Hallucination tails. Each list has **one editor** (the words/phrases that are actually in effect — inline and file combined, one per line) and **one file entry** (where the list is kept; it comes pre-filled with the natural home next to your settings, and saving creates the file if it doesn't exist yet). Save writes the list to exactly one place — the file when a path is set (the inline copy is cleared so the list isn't in two places), or the settings when no path.
 - **Typing/Stability** — Typing & pacing, Decode stability
@@ -61,8 +61,8 @@ It shows a live start/stop panel (driven by `tays status --json`; the bar names 
 
 Details:
 
-- **Engine** selects Whisper (default) or [Granite Speech](configuration.md#granite-speech). Granite shows the supported size as text and disables Whisper-only controls. Use **Install tools** to add its optional dependencies. The progress area shows recognised package names and sizes. If installation fails, you can copy the command to retry.
-- **Language** controls Whisper’s model choices. English and Auto-detect use English-only variants where available. Other languages use multilingual variants. Granite detects the language itself.
+- **Engine** selects Whisper (default), [Granite Speech](configuration.md#granite-speech) or [Parakeet](configuration.md#parakeet). The two dedicated engines show their supported size as text and disable Whisper-only controls. Use **Install tools** to add their optional dependencies — one shared chain serves both. The progress area shows recognised package names and sizes. If installation fails, you can copy the command to retry.
+- **Language** controls Whisper’s model choices. English and Auto-detect use English-only variants where available. Other languages use multilingual variants. Granite and Parakeet detect the language themselves.
 - **Model size** selects a Whisper model from tiny through large-v3. Settings shows custom names separately. Use `tays models --engine <name>` for the terminal list.
 - **Download** uses the selection on screen, even before saving. Progress counts files, so one large weight file may take most of the time. See [model download results](install-first-run.md#download-a-model) for verification and repair.
 - **Device** is a radio choice (Auto / GPU-CUDA / GPU-ROCm(AMD) / CPU) — each vendor option is enabled only when the _installed CTranslate2 build_ can actually use that GPU (hardware presence alone isn't enough: an AMD iGPU with the CUDA build stays greyed out, with the reason in the tooltip). AMD ROCm needs CTranslate2's ROCm wheel (the standard pip install is CUDA/CPU only).
