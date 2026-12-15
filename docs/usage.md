@@ -20,7 +20,7 @@ tays setup     # check requirements, enable the daemon, write a sample config
 tays download  # fetch a model for offline dictation (your configured engine's model)
 tays keybind   # print copy-paste steps to bind a Dictation key for your desktop
 tays models    # list the models and sizes for your engine, and your current choice
-tays gui       # alias: opens the Monitor window on the Settings tab (optional extra)
+tays gui       # alias: opens the main window on the settings pages (optional extra)
 tays tray      # system tray icon — the default always-present surface, every desktop (optional extra)
 ```
 
@@ -43,8 +43,8 @@ No settings window handy? `tays keybind` prints the exact steps for any desktop 
 The settings pages live in the Monitor window — one window, one navigation level. Open them with either:
 
 ```sh
-tays monitor    # the window, on the Monitor tab
-tays gui        # alias: the same window, opened on the Settings tab
+tays monitor    # the window, on the Live tab
+tays gui        # alias: the same window, opened on the settings pages
 ```
 
 If a window is already open, either command brings it forward and switches to the requested tab.
@@ -53,9 +53,10 @@ Published packages and the default source installer include the settings UI. For
 
 It shows a live start/stop panel (driven by `tays status --json`; the bar names the model and the exact runtime device — e.g. "● Listening - small.en on NVIDIA GeForce RTX 5090 (CUDA)" — and adds a tail only on a genuine disagreement with the saved config: the privacy tail when the running policy differs ("privacy setting changed; stop and restart to apply"), or "(configured: … - applies to the next session)" when the configured device is not what the session runs on; "auto" always resolves to the running device, so it never counts as drift) and every config option, on one flat tab strip — no tabs within tabs:
 
-- **Settings** — Model & device, Background audio, and **Desktop** (the system tray icon — see below; unlike the engine settings it applies the moment you Save)
+- **Model & device** — the engine radios, the model size + **Download** button, and the device radios
+- **System** — Background audio ducking, and **Desktop** (the system tray icon + the dictation key — see below; unlike the engine settings it applies the moment you Save)
 - **Corrections** — Hotwords and Hallucination tails. Each list has **one editor** (the words/phrases that are actually in effect — inline and file combined, one per line) and **one file entry** (where the list is kept; it comes pre-filled with the natural home next to your settings, and saving creates the file if it doesn't exist yet). Save writes the list to exactly one place — the file when a path is set (the inline copy is cleared so the list isn't in two places), or the settings when no path.
-- **Advanced** — Typing & pacing, Decode stability
+- **Typing/Stability** — Typing & pacing, Decode stability
 - **About** — the product name, the app version, a table of every `tays` command and what it does, its license (AGPL-3.0-only), and links that open in your browser: the repository, the issue tracker, and the sponsors/donation page. No config, no network of its own.
 
 Details:
@@ -77,7 +78,7 @@ For an always-present mic icon in your panel. The applet is a pure control — i
 - **Left-click** — a compact control: the status (model + where it runs — GPU name, or the CPU name on CPU), Start/Stop, a **Monitor** button, and a Settings gear (the app version is in the corner); if an action fails, the popup says why instead of doing nothing.
 - **Right-click** — Start/Stop (flips with the live state), Monitor, Settings.
 
-**Monitor window** — the live capture surface is a separate, passive window: `tays monitor`, or the applet's **Monitor** button. It mirrors the session — a scrolling waveform of your voice activity (amplitude only, never audio content) plus the transcript of exactly what the engine committed — by reading the state files the engine already writes, so it never grabs keyboard focus (the engine types into whatever window you have focused, e.g. your editor). **Copy** grabs the transcript when you're done (explicit — nothing is copied automatically), and Start/Stop and Pin-on-top live on the window itself. Pin-on-top is an X11 behaviour: on Wayland the desktop owns stacking (there is no client-side "stay on top" request), so there the button explains your desktop's own control instead — on KDE, right-click the title bar and choose **Keep Above Others**. It also hosts the settings — Settings, Corrections, Advanced and About sit as top-level tabs beside Monitor, one navigation level (no tabs within tabs), with the shared status bar above every tab and a **Help** button beside Start that opens a resizable panel explaining whichever field — or the waveform, the transcript, or the window's own buttons — you hover or Tab to. It's for dictating while you watch what it heard, or reviewing what you dictated into a field. The transcript stays visible and copyable after Stop for up to one hour from its last update, or until the next session starts. It uses a `0600` local state file; Monitor removes expired data when it reads it. If the app is closed, those bytes remain on disk until Monitor next accesses them or a new session clears them. This is a last-session convenience, not secure erasure or a background deletion service; nothing leaves the machine.
+**Monitor window** — the live capture surface is a separate, passive window: `tays monitor`, or the applet's **Monitor** button. It mirrors the session — a scrolling waveform of your voice activity (amplitude only, never audio content) plus the transcript of exactly what the engine committed — by reading the state files the engine already writes, so it never grabs keyboard focus (the engine types into whatever window you have focused, e.g. your editor). **Copy** grabs the transcript when you're done (explicit — nothing is copied automatically), and Start/Stop and Pin-on-top live on the window itself. Pin-on-top is an X11 behaviour: on Wayland the desktop owns stacking (there is no client-side "stay on top" request), so there the button explains your desktop's own control instead — on KDE, right-click the title bar and choose **Keep Above Others**. It also hosts the settings — Model & device, System, Corrections and Typing/Stability sit as top-level tabs beside Live, one navigation level (no tabs within tabs), with the shared status bar above every tab and a **Help** button beside Start that opens a resizable panel explaining whichever field — or the waveform, the transcript, or the window's own buttons — you hover or Tab to. It's for dictating while you watch what it heard, or reviewing what you dictated into a field. The transcript stays visible and copyable after Stop for up to one hour from its last update, or until the next session starts. It uses a `0600` local state file; Monitor removes expired data when it reads it. If the app is closed, those bytes remain on disk until Monitor next accesses them or a new session clears them. This is a last-session convenience, not secure erasure or a background deletion service; nothing leaves the machine.
 
 Install it (needs the app installed as above — the applet finds `tays` in your usual locations; the mic icons go into your icon theme, where Plasma looks for applet icons):
 

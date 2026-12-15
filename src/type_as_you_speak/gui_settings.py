@@ -4,9 +4,10 @@
 
 One implementation of every settings page, two hosts that compose it (issue
 #222 — no window shows tabs within tabs): the standalone window tabs the
-pages itself (Settings / Corrections / Advanced / About), while the combined
-monitor window lifts the SAME page widgets to its own top-level tabs and
-places the shared action row below its strip. An embedded ``SettingsWindow``
+pages itself (Model & device / System / Corrections /
+Typing/Stability / About), while the combined monitor window lifts the SAME
+page widgets to its own top-level tabs and places the shared action row
+below its strip. An embedded ``SettingsWindow``
 is therefore a hidden logic owner (fields, tips, save/revert, downloads) —
 never shown itself — and its status-line messages travel to the host through
 the ``feedback`` signal.
@@ -140,8 +141,8 @@ _CLI_COMMANDS = (
     ("tays setup", "check requirements and write sample config"),
     ("tays download", "download a model for offline dictation"),
     ("tays models", "list the available models and sizes per engine"),
-    ("tays gui", "open the Monitor window on the Settings tab"),
-    ("tays monitor", "open the main window (Monitor + Settings tabs)"),
+    ("tays gui", "open the main window on the settings pages"),
+    ("tays monitor", "open the main window (Live + settings pages)"),
     ("tays tray", "show the system tray icon"),
     ("tays keybind", "print the steps to bind a Dictation key"),
 )
@@ -366,31 +367,35 @@ class SettingsWindow(QMainWindow):
         # strip (also a reparent). A parentless page would outlive the window
         # and be torn down by the GC at interpreter shutdown — Qt 6.12 crashes
         # on objects deleted directly during finalization.
-        settings_page = QWidget(self)
-        gl = QVBoxLayout(settings_page)
-        gl.addWidget(self._model_group())
-        gl.addWidget(self._audio_group())
-        gl.addWidget(self._desktop_group())
-        gl.addStretch(1)
+        model_page = QWidget(self)
+        mf = QFormLayout(model_page)
+        self._model_rows(mf)
+
+        audio_page = QWidget(self)
+        al = QVBoxLayout(audio_page)
+        al.addWidget(self._audio_group())
+        al.addWidget(self._desktop_group())
+        al.addStretch(1)
 
         corrections = QWidget(self)
         cl = QVBoxLayout(corrections)
         cl.addWidget(self._corrections_group())
         cl.addStretch(1)
 
-        advanced = QWidget(self)
-        al = QVBoxLayout(advanced)
-        al.addWidget(self._timing_group())
-        al.addWidget(self._decode_group())
-        al.addStretch(1)
+        typing_page = QWidget(self)
+        tl = QVBoxLayout(typing_page)
+        tl.addWidget(self._timing_group())
+        tl.addWidget(self._decode_group())
+        tl.addStretch(1)
 
         # The settings pages, keyed. The standalone window tabs them (plus
         # About); the combined monitor window lifts the SAME widgets to its
         # own top-level tabs — one navigation level, no tabs within tabs.
         self._pages: dict[str, QWidget] = {
-            "settings": settings_page,
+            "model": model_page,
+            "system": audio_page,
             "corrections": corrections,
-            "advanced": advanced,
+            "typing_stability": typing_page,
         }
 
         # ---- actions (one row, shared by every settings page) ------------------
@@ -415,11 +420,14 @@ class SettingsWindow(QMainWindow):
 
         if not embedded:
             # Standalone: status panel above, tab strip, then the action row.
+            # && in a label is Qt's escaped ampersand (issue #225): the tab
+            # displays as "Model & device".
             tabs = QTabWidget()
             self.tabs = tabs
-            tabs.addTab(self._pages["settings"], self.tr("Settings"))
+            tabs.addTab(self._pages["model"], self.tr("Model && device"))
+            tabs.addTab(self._pages["system"], self.tr("System"))
             tabs.addTab(self._pages["corrections"], self.tr("Corrections"))
-            tabs.addTab(self._pages["advanced"], self.tr("Advanced"))
+            tabs.addTab(self._pages["typing_stability"], self.tr("Typing/Stability"))
             # About is a sub-tab only in the standalone window. In the combined
             # window (embedded) it is promoted to a top-level tab by the parent, so
             # it is not shown twice here.
@@ -449,7 +457,8 @@ class SettingsWindow(QMainWindow):
 
     # ---- composition (the hosts build the window around these) ----------------
     def page(self, key: str) -> QWidget:
-        """One settings page — ``settings``, ``corrections`` or ``advanced``.
+        """One settings page — ``model``, ``system``, ``corrections``
+        or ``typing_stability``.
         The standalone window tabs them (plus About) itself; the combined
         monitor window lifts them to its own top-level tabs instead, so no
         window shows tabs within tabs. (An embedded window has no ``tabs``
@@ -851,13 +860,11 @@ class SettingsWindow(QMainWindow):
         extra = f" - {cpu}" if cpu and dev in ("cpu", "auto") else ""
         return self.tr("● Stopped - {m} (device: {d}{x})").format(m=model, d=dev, x=extra)
 
-    def _model_group(self) -> QGroupBox:
-        # && escapes the ampersand: a single & is Qt's mnemonic prefix - it
-        # is swallowed and the next character underlined, which rendered the
-        # heading as a stray underline between the words (issue #225).
-        g = QGroupBox(self.tr("Model && device"))
-        f = QFormLayout(g)
-
+    def _model_rows(self, f: QFormLayout) -> None:
+        # The model page's form rows — the page has no group box: the tab
+        # label carries the "Model && device" name (&& escapes the
+        # ampersand: a single & is Qt's mnemonic prefix, issue #225), so a
+        # box repeating it would say the same thing twice.
         # engine first: it decides which model picker the row below means
         # (issue #274 step 5). The radios are the whole engine surface —
         # only registered engines can be picked, so an unknown engine can
@@ -901,16 +908,6 @@ class SettingsWindow(QMainWindow):
         self._whisper_only.append(self.lang_combo)
         f.addRow(self.tr("Language:"), self.lang_combo)
 
-        offline = QCheckBox(self.tr("Strict offline dictation"))
-        self._register(offline, gui_data.TIPS["strict_offline"])
-        self._fields["strict_offline"] = offline
-        f.addRow(offline)
-        if "DICTATE_STRICT_OFFLINE" in os.environ:
-            offline.setEnabled(False)
-            override = QLabel(self.tr("Privacy is controlled by DICTATE_STRICT_OFFLINE for this process."))
-            override.setWordWrap(True)
-            f.addRow(override)
-
         # model: a notched slider, smallest → largest
         self.model_slider = QSlider(Qt.Orientation.Horizontal)
         self.model_slider.setRange(0, len(gui_data.MODEL_RANKS) - 1)
@@ -933,7 +930,11 @@ class SettingsWindow(QMainWindow):
         self.granite_combo = QComboBox()
         for name in gui_data._granite_sizes():
             self.granite_combo.addItem(name)
-        self._register(self.granite_combo, gui_data.TIPS["granite_model"])
+        # the explicit title, like the slider's: the combo sits in the row's
+        # sub-layout, so the Help heading can't resolve through a form row
+        # label (and the page has no group box to borrow a title from)
+        self._register(self.granite_combo, gui_data.TIPS["granite_model"],
+                       title=self.tr("Model size"))
         self._fields["granite_model"] = self.granite_combo
         self.granite_combo.setVisible(False)
 
@@ -1004,6 +1005,18 @@ class SettingsWindow(QMainWindow):
         f.addRow(self.tr("CPU threads:"), self._spin("cpu_threads"))
         self._whisper_only.extend((self.lang_combo, self._fields["cpu_threads"]))
 
+        # strict offline sits at the bottom of the page: it governs the whole
+        # session (network guard + the cache requirement), not one row above
+        offline = QCheckBox(self.tr("Strict offline dictation"))
+        self._register(offline, gui_data.TIPS["strict_offline"])
+        self._fields["strict_offline"] = offline
+        f.addRow(offline)
+        if "DICTATE_STRICT_OFFLINE" in os.environ:
+            offline.setEnabled(False)
+            override = QLabel(self.tr("Privacy is controlled by DICTATE_STRICT_OFFLINE for this process."))
+            override.setWordWrap(True)
+            f.addRow(override)
+
         # The switch wiring comes last: _apply_engine_state also touches
         # fields built on the other pages, and reload() (run from __init__
         # after every builder) applies the initial state.
@@ -1012,7 +1025,6 @@ class SettingsWindow(QMainWindow):
 
         self._refresh_model_label()
         self._update_download_btn()
-        return g
 
     def _timing_group(self) -> QGroupBox:
         g = QGroupBox(self.tr("Typing && pacing"))  # && = literal ampersand (#225)

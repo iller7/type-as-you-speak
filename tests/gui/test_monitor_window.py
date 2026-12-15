@@ -266,10 +266,13 @@ def test_poll_request_targets_the_about_tab(make_monitor):
     mon._req_file.write_text("about:123")
 
     mon._poll_request()
-    assert mon.tabs.currentIndex() == 4
+    assert mon.tabs.currentIndex() == 5
 
 
-@pytest.mark.parametrize("name,index", [("corrections", 2), ("advanced", 3)])
+@pytest.mark.parametrize(
+    "name,index",
+    [("corrections", 3), ("typing_stability", 4), ("advanced", 4)],
+)
 def test_poll_request_targets_the_flattened_settings_tabs(make_monitor, name, index):
     mon = make_monitor()
     mon._req_file.write_text(f"{name}:123")
@@ -478,25 +481,31 @@ def test_close_shuts_down_an_in_flight_download(make_monitor):
 
 def test_window_has_one_flat_tab_strip(make_monitor):
     mon = make_monitor()
-    assert mon.tabs.count() == 5
-    assert [mon.tabs.tabText(i) for i in range(5)] == [
-        "Monitor",
-        "Settings",
+    assert mon.tabs.count() == 6
+    assert [mon.tabs.tabText(i) for i in range(6)] == [
+        "Live",
+        "Model && device",
+        "System",
         "Corrections",
-        "Advanced",
+        "Typing/Stability",
         "About",
     ]
 
 
 def test_settings_tabs_wrap_the_shared_settings_pages(make_monitor):
-    """Issue #224: the three settings-family pages are scroll-wrapped so their
+    """Issue #224: the settings-family pages are scroll-wrapped so their
     heights no longer prop the window up - but the wrap must not duplicate or
     replace the page. Each tab is a QScrollArea whose ``widget()`` IS the same
     page object the settings window builds (one implementation, not a copy)."""
     from PySide6.QtWidgets import QScrollArea
 
     mon = make_monitor()
-    for index, key in ((1, "settings"), (2, "corrections"), (3, "advanced")):
+    for index, key in (
+        (1, "model"),
+        (2, "system"),
+        (3, "corrections"),
+        (4, "typing_stability"),
+    ):
         tab = mon.tabs.widget(index)
         assert isinstance(tab, QScrollArea), (
             f"tab {mon.tabs.tabText(index)} must be scroll-wrapped so a short "
@@ -546,7 +555,7 @@ def test_about_tab_is_the_shared_about_view(make_monitor):
     from type_as_you_speak import gui_settings
 
     mon = make_monitor()
-    tab = mon.tabs.widget(4)
+    tab = mon.tabs.widget(5)
     assert isinstance(tab, QScrollArea), (
         "About is scroll-wrapped like the rest of the settings family: its "
         "command table must not prop the window's height floor up"
