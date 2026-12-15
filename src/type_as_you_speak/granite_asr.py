@@ -19,6 +19,7 @@ with the [gui] extra: it degrades with an install hint instead of failing
 to import).
 """
 import errno
+import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -135,6 +136,17 @@ def model_label(cfg=None) -> str:
     return f"granite-speech-{name}" if name in GRANITE_SIZES else "granite-speech"
 
 
+def _no_hub_kernels() -> None:
+    """transformers' hub-kernels integration resolves fused kernels from
+    the Hub at load time (local_files_only does not cover the trust
+    check) — a network call that strict-offline sessions seccomp-block,
+    surfacing as a ValueError the device ladder misread as a GPU failure
+    (root-caused 2026-12-15, walk). The fused path is an optimization;
+    granite runs eager. Force the official opt-out regardless of the
+    parent environment — the same stance as the telemetry opt-outs."""
+    os.environ["USE_HUB_KERNELS"] = "NO"
+
+
 def build_granite_model():
     """Load Granite Speech from config (device ladder + offline cache check).
 
@@ -147,6 +159,7 @@ def build_granite_model():
     a missing model is a clear error, not a download (same contract as
     models._load_model).
     """
+    _no_hub_kernels()
     torch, AutoModelForCTC, AutoProcessor = _packages()  # hint beats import errors
 
     repo = repo_id()
@@ -193,8 +206,9 @@ def build_granite_model():
         if device == "cuda":
             raise RuntimeError(
                 "device=cuda was requested but the Granite Speech model could "
-                "not load on the GPU. Check the NVIDIA driver and that CUDA "
-                "torch is installed in the [granite] extra's environment."
+                f"not load on the GPU ({type(error).__name__}). Check the "
+                "NVIDIA driver and that CUDA torch is installed in the "
+                "[granite] extra's environment."
             ) from error
         runtime._log(f"granite: GPU unavailable ({type(error).__name__}) — cpu")
         runtime._log(f"granite model: {repo} on cpu (float32)")
@@ -267,6 +281,7 @@ def _validate_granite_load(directory: Path) -> None:
     faster-whisper validation load. Needs the [granite] extra; without it a
     download is still a useful pre-fetch, so the file check stands alone
     (and is said, so it isn't mistaken for a full validation)."""
+    _no_hub_kernels()
     try:
         _torch, AutoModelForCTC, AutoProcessor = _packages()
     except RuntimeError:

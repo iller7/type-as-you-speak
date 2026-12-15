@@ -313,8 +313,41 @@ def test_build_forced_cuda_fails_clearly(monkeypatch):
     record = {}
     fake_transformers(monkeypatch, record)
     _cfg(monkeypatch, device="cuda")
-    with pytest.raises(RuntimeError, match="device=cuda was requested"):
+    with pytest.raises(RuntimeError) as excinfo:
         granite_asr.build_granite_model()
+    # The cause's type names itself in the message: the walk's ValueError
+    # (hub-kernels' trust check, blocked by strict-offline seccomp) was
+    # misread as a GPU problem — the cause stays visible (2026-12-15).
+    assert "(RuntimeError)" in str(excinfo.value)
+
+
+def test_granite_load_forces_hub_kernels_off(monkeypatch):
+    """The hub-kernels integration resolves fused kernels from the Hub at
+    load time (local_files_only does not cover the trust check) — a
+    network call strict-offline sessions seccomp-block, surfacing as the
+    ValueError the ladder misread (root-caused 2026-12-15). Both load
+    paths force the official opt-out regardless of the parent
+    environment; granite runs eager."""
+    import os
+
+    monkeypatch.setenv("USE_HUB_KERNELS", "YES")
+    fake_torch(monkeypatch, cuda_available=True)
+    fake_transformers(monkeypatch, {})
+    _cfg(monkeypatch)
+    granite_asr.build_granite_model()
+    assert os.environ["USE_HUB_KERNELS"] == "NO"
+
+
+def test_validation_load_forces_hub_kernels_off(monkeypatch, tmp_path):
+    import os
+
+    monkeypatch.setenv("USE_HUB_KERNELS", "YES")
+    fake_hub(monkeypatch, tmp_path)
+    _granite_files(tmp_path)
+    fake_transformers(monkeypatch, {})
+    fake_torch(monkeypatch, cuda_available=False)
+    assert granite_asr.download_granite("470m") == 0
+    assert os.environ["USE_HUB_KERNELS"] == "NO"
 
 
 def test_build_strict_offline_not_cached(monkeypatch):
