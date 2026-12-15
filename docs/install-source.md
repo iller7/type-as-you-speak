@@ -2,7 +2,7 @@
 lang: en
 title: "Install from source"
 parent: Installation
-nav_order: 3
+nav_order: 4
 ---
 
 # Install from source

@@ -1,7 +1,7 @@
 ---
 lang: fr
 title: "Référence des commandes et des valeurs par défaut"
-nav_order: 6
+nav_order: 4
 translated_from: reference.md
 ---
 

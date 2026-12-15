@@ -1,7 +1,7 @@
 ---
 lang: en
 title: Command and defaults reference
-nav_order: 6
+nav_order: 4
 ---
 
 # Command and defaults reference
