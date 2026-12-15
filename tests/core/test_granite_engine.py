@@ -422,6 +422,27 @@ def test_registry_declares_granite_without_importing_it():
     )
 
 
+def test_registry_get_resolves_a_lazy_engine_in_a_fresh_interpreter():
+    # The sibling test above pins names() in a fresh interpreter, but the
+    # lazy path only fires in get(): a process that never imported the
+    # engine module (the GUI download child, `tays start --engine granite`,
+    # the setup cache check) must still resolve it. The in-process get()
+    # test below cannot see this — a sibling test module already imported
+    # granite_asr, so the provider was registered before get() ran.
+    src = Path(__file__).resolve().parents[2] / "src"
+    code = (
+        "from type_as_you_speak import engines"
+        "; provider = engines.get('granite')"
+        "; assert provider.label() == 'Granite Speech'"
+        "; assert callable(provider.download)"
+        "; assert provider.has_word_timestamps is False"
+    )
+    env = {**os.environ, "PYTHONPATH": str(src)}
+    subprocess.run(
+        [sys.executable, "-c", code], check=True, capture_output=True, env=env
+    )
+
+
 def test_registry_get_returns_the_granite_provider():
     provider = engines.get("granite")
     assert provider.name == "granite"
