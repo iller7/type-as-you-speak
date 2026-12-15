@@ -1,0 +1,50 @@
+{%- comment -%}
+  The language selector (issue #182): a native <select> with each language's
+  own endonym, placed beside the theme toggle on every page (the theme header
+  and, on the landing page, the landing's own navigation — the theme toggle
+  is duplicated the same way).
+
+  Availability and targets are derived from the pages, never from a list: a
+  locale is offered when its index page exists, and choosing it navigates to
+  this page's counterpart there or — when this page is not translated — to
+  that locale's index. That is the explicit English fallback the issue asks
+  for: a reader never lands on a silently-English page labelled as
+  translated, and no locale is offered that does not exist.
+
+  Class-based (not id-based) because the landing page renders two headers;
+  assets/site.js wires every instance. The cross-locale URL map the stored
+  preference rewrites with lives in head_custom.html, once per page.
+{%- endcomment -%}
+{%- assign nav_locale = page.lang | default: 'en' -%}
+{%- assign ui = site.data.i18n.strings[nav_locale] | default: site.data.i18n.strings.en -%}
+{%- if nav_locale == 'en' -%}
+  {%- assign bare_url = page.url -%}
+{%- else -%}
+  {%- comment -%} "/fr/usage.html" -> "fr/usage.html" -> "/usage.html" {%- endcomment -%}
+  {%- assign bare_url = page.url | remove_first: '/' | remove_first: nav_locale -%}
+{%- endif -%}
+<nav class="language-selector" aria-label="{{ ui.language | default: 'Language' }}">
+  <label class="language-selector-label" for="language-select-{{ nav_locale }}">{{ ui.language | default: 'Language' }}</label>
+  <select class="language-select" id="language-select-{{ nav_locale }}">
+    {%- for locale in site.data.i18n.locales -%}
+      {%- assign code = locale.code -%}
+      {%- if code == 'en' -%}
+        {%- assign target = bare_url -%}
+        {%- assign root_target = '/' -%}
+      {%- else -%}
+        {%- assign target = '/' | append: code | append: bare_url -%}
+        {%- assign root_target = '/' | append: code | append: '/' -%}
+      {%- endif -%}
+      {%- assign page_exists = site.html_pages | where: "url", target | size -%}
+      {%- assign root_exists = site.html_pages | where: "url", root_target | size -%}
+      {%- if page_exists > 0 or root_exists > 0 -%}
+        {%- if page_exists > 0 -%}
+          {%- assign option_target = target -%}
+        {%- else -%}
+          {%- assign option_target = root_target -%}
+        {%- endif -%}
+    <option value="{{ code }}"{% if code == nav_locale %} selected{% endif %} data-target="{{ option_target | relative_url }}">{{ locale.name }}</option>
+      {%- endif -%}
+    {%- endfor -%}
+  </select>
+</nav>

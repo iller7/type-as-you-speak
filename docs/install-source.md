@@ -1,4 +1,5 @@
 ---
+lang: en
 title: "Install from source"
 parent: Installation
 nav_order: 3

@@ -1,12 +1,20 @@
+{%- comment -%}
+  The project footer: tagline and link labels in the page's language
+  (issue #182). Destinations stay as authored — a French label on an
+  untranslated English page is the explicit fallback, never a fake
+  translation.
+{%- endcomment -%}
+{%- assign nav_locale = page.lang | default: 'en' -%}
+{%- assign ui = site.data.i18n.strings[nav_locale] | default: site.data.i18n.strings.en -%}
 {% include guide-navigation.html %}
 <div class="project-footer">
-  <span class="project-footer-tagline">Local search. System fonts. No site analytics.</span>
+  <span class="project-footer-tagline">{{ ui.footer_tagline | default: 'Local search. System fonts. No site analytics.' }}</span>
   <nav aria-label="Project links" class="project-footer-links">
-    <a href="{{ '/privacy.html' | relative_url }}">Privacy</a>
-    <a href="{{ '/licensing.html' | relative_url }}">App licensing</a>
-    <a href="https://github.com/iller7/type-as-you-speak/blob/master/CONTRIBUTING.md">Contributing</a>
-    <a href="https://github.com/iller7/type-as-you-speak/blob/master/SECURITY.md">Security</a>
-    <a href="https://github.com/iller7/type-as-you-speak/blob/master/SUPPORT.md">Support</a>
-    <a href="https://github.com/iller7/type-as-you-speak/blob/master/CODE_OF_CONDUCT.md">Code of conduct</a>
+    <a href="{{ '/privacy.html' | relative_url }}">{{ ui.footer_privacy | default: 'Privacy' }}</a>
+    <a href="{{ '/licensing.html' | relative_url }}">{{ ui.footer_licensing | default: 'App licensing' }}</a>
+    <a href="https://github.com/iller7/type-as-you-speak/blob/master/CONTRIBUTING.md">{{ ui.footer_contributing | default: 'Contributing' }}</a>
+    <a href="https://github.com/iller7/type-as-you-speak/blob/master/SECURITY.md">{{ ui.footer_security | default: 'Security' }}</a>
+    <a href="https://github.com/iller7/type-as-you-speak/blob/master/SUPPORT.md">{{ ui.footer_support | default: 'Support' }}</a>
+    <a href="https://github.com/iller7/type-as-you-speak/blob/master/CODE_OF_CONDUCT.md">{{ ui.footer_code_of_conduct | default: 'Code of conduct' }}</a>
   </nav>
 </div>

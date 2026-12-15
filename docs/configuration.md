@@ -1,4 +1,5 @@
 ---
+lang: en
 title: "Configuration"
 nav_order: 3
 ---

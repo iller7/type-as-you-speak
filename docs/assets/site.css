@@ -376,6 +376,34 @@ nav .theme-toggle {
 :root[data-theme="dark"] .theme-toggle .icon-sun {
   display: block;
 }
+/* Language selector beside the theme toggle (issue #182): a labelled native
+   <select>, keyboard- and screen-reader-accessible by construction, with the
+   same chrome as the toggle so the two controls read as one pair. The
+   selector sits last in the header, so its border-left is dropped and the
+   toggle's right border is the divider between them. */
+.language-selector {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: none;
+  border: 1px solid var(--stroke);
+  border-left: 0;
+  background: var(--panel);
+  color: var(--ink);
+  padding: 5px 10px;
+  white-space: nowrap;
+}
+.language-selector-label {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.language-select {
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
 /* Octicons in nav links (GitHub, Download latest), both headers. */
 .nav-icon {
   width: 1.1rem;

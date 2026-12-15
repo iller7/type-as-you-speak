@@ -1,4 +1,5 @@
 ---
+lang: en
 title: "First run and models"
 parent: Installation
 nav_order: 4

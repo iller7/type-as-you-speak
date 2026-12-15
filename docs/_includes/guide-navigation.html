@@ -1,30 +1,39 @@
+{%- comment -%}
+  Guide navigation (previous / next / overview) scoped to the page's locale
+  and labelled in it (issue #182). Locale pages carry `lang`; English pages
+  carry `lang: en`; the guide list is filtered to the current locale so
+  prev/next never crosses languages.
+{%- endcomment -%}
+{%- assign nav_locale = page.lang | default: 'en' -%}
+{%- assign ui = site.data.i18n.strings[nav_locale] | default: site.data.i18n.strings.en -%}
 {% if page.nav_order and page.nav_exclude != true %}
 {% if page.parent %}
-  {% assign guides = site.pages | where: "parent", page.parent | sort: "nav_order" %}
-  {% assign overview = site.pages | where: "title", page.parent | first %}
+  {% assign guides = site.pages | where: "parent", page.parent | where: "lang", nav_locale | sort: "nav_order" %}
+  {% assign overview = site.pages | where: "title", page.parent | where: "lang", nav_locale | first %}
   {% assign overview_url = overview.url %}
   {% assign overview_title = overview.title %}
 {% else %}
-  {% assign guides = site.pages | where_exp: "guide", "guide.parent == nil and guide.nav_order != nil and guide.nav_exclude != true" | sort: "nav_order" %}
+  {% assign guides = site.pages | where_exp: "guide", "guide.parent == nil and guide.nav_order != nil and guide.nav_exclude != true" | where: "lang", nav_locale | sort: "nav_order" %}
   {% assign overview_url = "/" %}
-  {% assign overview_title = "Home" %}
+  {% if nav_locale == 'en' %}{% assign overview_url = "/" %}{% else %}{% assign overview_url = '/' | append: nav_locale | append: '/' %}{% endif %}
+  {% assign overview_title = ui.home | default: 'Home' %}
 {% endif %}
 {% for guide in guides %}
   {% if guide.url == page.url %}
     {% assign previous_index = forloop.index0 | minus: 1 %}
     {% assign next_index = forloop.index0 | plus: 1 %}
-    <nav class="guide-navigation" aria-label="Guide navigation">
+    <nav class="guide-navigation" aria-label="{{ ui.guide_navigation | default: 'Guide navigation' }}">
       {% if forloop.first == false %}
       {% assign previous = guides[previous_index] %}
-      <a href="{{ previous.url | relative_url }}" rel="prev"><span>Previous</span><strong>{{ previous.title | escape }}</strong></a>
+      <a href="{{ previous.url | relative_url }}" rel="prev"><span>{{ ui.previous | default: 'Previous' }}</span><strong>{{ previous.title | escape }}</strong></a>
       {% else %}
-      <a href="{{ overview_url | relative_url }}"><span>Overview</span><strong>{{ overview_title | escape }}</strong></a>
+      <a href="{{ overview_url | relative_url }}"><span>{{ ui.overview | default: 'Overview' }}</span><strong>{{ overview_title | escape }}</strong></a>
       {% endif %}
       {% if forloop.last == false %}
       {% assign next = guides[next_index] %}
-      <a href="{{ next.url | relative_url }}" rel="next"><span>Next</span><strong>{{ next.title | escape }}</strong></a>
+      <a href="{{ next.url | relative_url }}" rel="next"><span>{{ ui.next | default: 'Next' }}</span><strong>{{ next.title | escape }}</strong></a>
       {% else %}
-      <a href="{{ overview_url | relative_url }}"><span>Overview</span><strong>{{ overview_title | escape }}</strong></a>
+      <a href="{{ overview_url | relative_url }}"><span>{{ ui.overview | default: 'Overview' }}</span><strong>{{ overview_title | escape }}</strong></a>
       {% endif %}
     </nav>
   {% endif %}

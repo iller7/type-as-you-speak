@@ -1,4 +1,5 @@
 ---
+lang: en
 title: "Debian and Ubuntu"
 parent: Installation
 nav_order: 1

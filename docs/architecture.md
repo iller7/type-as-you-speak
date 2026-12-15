@@ -1,4 +1,5 @@
 ---
+lang: en
 title: "Architecture"
 parent: Developing
 nav_order: 2

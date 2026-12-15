@@ -1,0 +1,122 @@
+# Locale registry for the documentation site (issue #182).
+#
+# A locale is "available" on the site when its index page exists
+# (docs/<code>/index.md) — the selector and the coverage checks derive
+# availability from the pages themselves, never from this list. English is
+# the source language and lives in docs/*.md; every other locale lives in
+# docs/<code>/. Display names use each language's own endonym, as the issue
+# requires.
+locales:
+  - code: en
+    name: English
+  - code: fr
+    name: Français
+  - code: de
+    name: Deutsch
+  - code: es
+    name: Español
+
+# Shared UI strings per locale — navigation labels and control names, not
+# page content (page content is translated in the locale's own files).
+# Keys must exist for every locale; a missing key falls back to English.
+strings:
+  en:
+    language: Language
+    home: Home
+    previous: Previous
+    next: Next
+    overview: Overview
+    search: Search
+    guide_navigation: Guide navigation
+    on_this_page: On this page
+    footer_tagline: Local search. System fonts. No site analytics.
+    footer_privacy: Privacy
+    footer_licensing: App licensing
+    footer_contributing: Contributing
+    footer_security: Security
+    footer_support: Support
+    footer_code_of_conduct: Code of conduct
+    back_to_top: Back to top
+    nav_footer_linux: Linux available
+    nav_footer_ports: macOS & Windows ports paused
+    latest_release: Latest release
+    menu: Menu
+    main_nav: Main
+    use_dark_theme: Use dark theme
+    use_light_theme: Use light theme
+    change_colour_theme: Change colour theme
+  fr:
+    language: Langue
+    home: Accueil
+    previous: Précédent
+    next: Suivant
+    overview: Aperçu
+    search: Rechercher
+    guide_navigation: Navigation du guide
+    on_this_page: Sur cette page
+    footer_tagline: Recherche locale. Polices système. Aucune analyse du site.
+    footer_privacy: Confidentialité
+    footer_licensing: Licence de l'application
+    footer_contributing: Contribuer
+    footer_security: Sécurité
+    footer_support: Assistance
+    footer_code_of_conduct: Code de conduite
+    back_to_top: Retour en haut
+    nav_footer_linux: Linux disponible
+    nav_footer_ports: Ports macOS et Windows en pause
+    latest_release: Dernière version
+    menu: Menu
+    main_nav: Principal
+    use_dark_theme: Utiliser le thème sombre
+    use_light_theme: Utiliser le thème clair
+    change_colour_theme: Changer de thème
+  de:
+    language: Sprache
+    home: Start
+    previous: Zurück
+    next: Weiter
+    overview: Übersicht
+    search: Suchen
+    guide_navigation: Guidenavigation
+    on_this_page: Auf dieser Seite
+    footer_tagline: Lokale Suche. Systemfonts. Keine Site-Analyse.
+    footer_privacy: Datenschutz
+    footer_licensing: App-Lizenz
+    footer_contributing: Mitwirken
+    footer_security: Sicherheit
+    footer_support: Unterstützung
+    footer_code_of_conduct: Verhaltenskodex
+    back_to_top: Nach oben
+    nav_footer_linux: Unter Linux verfügbar
+    nav_footer_ports: macOS- und Windows-Ports pausiert
+    latest_release: Neueste Version
+    menu: Menü
+    main_nav: Hauptnavigation
+    use_dark_theme: Dunkles Design verwenden
+    use_light_theme: Helles Design verwenden
+    change_colour_theme: Design ändern
+  es:
+    language: Idioma
+    home: Inicio
+    previous: Anterior
+    next: Siguiente
+    overview: Resumen
+    search: Buscar
+    guide_navigation: Navegación de la guía
+    on_this_page: En esta página
+    footer_tagline: Búsqueda local. Fuentes del sistema. Sin analítica del sitio.
+    footer_privacy: Privacidad
+    footer_licensing: Licencia de la app
+    footer_contributing: Contribuir
+    footer_security: Seguridad
+    footer_support: Soporte
+    footer_code_of_conduct: Código de conducta
+    back_to_top: Volver arriba
+    nav_footer_linux: Disponible en Linux
+    nav_footer_ports: Puertos macOS y Windows en pausa
+    latest_release: Última versión
+    menu: Menú
+    main_nav: Principal
+    use_dark_theme: Usar el tema oscuro
+    use_light_theme: Usar el tema claro
+    change_colour_theme: Cambiar el tema

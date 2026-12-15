@@ -51,6 +51,8 @@ jobs:
         run: bundle exec jekyll build --strict_front_matter --baseurl /type-as-you-speak
       - name: Check generated links
         run: python scripts/check-site.py docs/_site --baseurl /type-as-you-speak
+      - name: Check translations
+        run: python scripts/check-translations.py
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         if: inputs.upload
         with:

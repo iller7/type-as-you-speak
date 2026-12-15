@@ -1,4 +1,5 @@
 ---
+lang: en
 title: "Privacy and security"
 nav_order: 4
 ---

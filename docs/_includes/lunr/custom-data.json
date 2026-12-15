@@ -1,0 +1,10 @@
+{%- comment -%}
+  Project override (issue #182): tags every search-data.json entry with its
+  locale so the index can be scoped to the language being read. just-the-docs
+  0.12.0 includes this inside each entry of its search-data template
+  (assets/js/zzzz-search-data.json), immediately before "relUrl" — hence the
+  trailing comma. The `page` parameter is passed by the template; fall back
+  to the ambient page if it is ever called without one.
+{%- endcomment -%}
+{%- assign entry_page = include.page | default: page -%}
+"locale": {{ entry_page.lang | default: 'en' | jsonify }},

@@ -1,7 +1,12 @@
+{%- comment -%}
+  The sidebar note and release link, in the page's language (issue #182).
+{%- endcomment -%}
+{%- assign nav_locale = page.lang | default: 'en' -%}
+{%- assign ui = site.data.i18n.strings[nav_locale] | default: site.data.i18n.strings.en -%}
 <p class="sidebar-note">
-  Linux available<br />macOS &amp; Windows ports paused
+  {{ ui.nav_footer_linux | default: 'Linux available' }}<br />{{ ui.nav_footer_ports | default: 'macOS &amp; Windows ports paused' }}
 </p>
 <a
   href="{{ site.data.build.release_url | default: 'https://github.com/iller7/type-as-you-speak/releases/latest' | escape }}"
-  >{{ site.data.build.release_tag | default: 'Latest release' | escape }} ↗</a
+  >{{ site.data.build.release_tag | default: ui.latest_release | default: 'Latest release' | escape }} ↗</a
 >

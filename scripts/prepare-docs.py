@@ -48,7 +48,9 @@ def prepare(output: Path, release: dict) -> None:
         "",
         "## Configuration defaults",
         "",
-        "These values come from the shipped sample configuration. [Download the complete sample](assets/generated/default.toml).",
+        # The link is Liquid-rendered so it resolves from any page depth —
+        # locale variants of this page live under /<locale>/ (issue #182).
+        "These values come from the shipped sample configuration. [Download the complete sample]({{ '/assets/generated/default.toml' | relative_url }}).",
         "",
         "| Option | Default |",
         "| --- | --- |",
@@ -64,7 +66,7 @@ def prepare(output: Path, release: dict) -> None:
     (data / "build.json").write_text(
         json.dumps(
             {
-                "release_tag": release.get("tag_name") or "Latest release",
+                "release_tag": release.get("tag_name"),
                 "release_url": release.get("html_url")
                 or f"{REPOSITORY}/releases/latest",
             },

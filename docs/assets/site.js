@@ -2,6 +2,19 @@
   // Let the theme's skip link move keyboard focus as well as scroll position.
   document.getElementById("main-content")?.setAttribute("tabindex", "-1");
   const media = window.matchMedia("(prefers-color-scheme: dark)");
+  // The toggle's accessible names come from the build-time locale strings
+  // (issue #182), with English as the fallback.
+  const strings = (() => {
+    try {
+      return (
+        JSON.parse(
+          document.getElementById("tays-i18n-map")?.textContent || "{}",
+        ).strings || {}
+      );
+    } catch {
+      return {};
+    }
+  })();
   let saved;
   try {
     saved = localStorage.getItem("tays-theme");
@@ -25,7 +38,13 @@
     document.querySelectorAll(".theme-toggle").forEach((button) => {
       button.setAttribute(
         "aria-label",
-        theme === "dark" ? "Use light theme" : "Use dark theme",
+        theme === "dark"
+          ? strings.use_light || "Use light theme"
+          : strings.use_dark || "Use dark theme",
+      );
+      button.setAttribute(
+        "title",
+        strings.change_colour || "Change colour theme",
       );
     });
   }
@@ -106,4 +125,58 @@
   media.addEventListener("change", () => {
     if (!saved) apply(media.matches ? "dark" : "light");
   });
+})();
+
+// Language preference (issue #182): the selector navigates to the current
+// page's counterpart in the chosen locale — or to that locale's index when
+// this page is not translated, which is the explicit fallback (never a
+// silently-English page). The choice is remembered, and navigation links
+// are rewritten to the stored locale where a counterpart exists. No auto-
+// redirect: the page you are on is never swapped behind your back, which
+// would also disorient assistive technology.
+(() => {
+  const mapEl = document.getElementById("tays-i18n-map");
+  if (!mapEl) return;
+  let map;
+  try {
+    map = JSON.parse(mapEl.textContent);
+  } catch {
+    return;
+  }
+  let saved = null;
+  try {
+    saved = localStorage.getItem("tays-lang");
+  } catch {}
+  document.querySelectorAll(".language-select").forEach((select) => {
+    select.addEventListener("change", () => {
+      const option = select.options[select.selectedIndex];
+      try {
+        localStorage.setItem("tays-lang", select.value);
+      } catch {}
+      if (option?.dataset.target) window.location.href = option.dataset.target;
+    });
+  });
+  // The theme's back-to-top label is site-wide config; the locale string
+  // replaces it where one exists (issue #182).
+  const backToTop = document.getElementById("back-to-top");
+  if (backToTop && map.strings?.back_to_top) {
+    backToTop.textContent = map.strings.back_to_top;
+  }
+  if (!saved || !map.pages || saved === map.current) return;
+  const base = map.base || "";
+  document
+    .querySelectorAll("#site-nav a[href], .guide-navigation a[href]")
+    .forEach((anchor) => {
+      const href = anchor.getAttribute("href") || "";
+      if (!href.startsWith("/")) return;
+      const path = href.startsWith(base) ? href.slice(base.length) : href;
+      const [withoutFragment, fragment] = path.split("#");
+      // Map keys are page URLs ("/usage.html"); directory-style links
+      // ("/fr/") match as-is, .html links through their own key.
+      const target =
+        map.pages[withoutFragment]?.[saved] ??
+        map.pages[withoutFragment.replace(/\.html$/, "/")]?.[saved];
+      if (!target) return;
+      anchor.setAttribute("href", base + target + (fragment ? `#${fragment}` : ""));
+    });
 })();

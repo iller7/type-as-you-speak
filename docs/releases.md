@@ -1,4 +1,5 @@
 ---
+lang: en
 title: Releases
 parent: Developing
 nav_order: 5
