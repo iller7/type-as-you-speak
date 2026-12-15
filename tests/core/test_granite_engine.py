@@ -271,8 +271,9 @@ def test_build_strict_offline_not_cached(monkeypatch):
     record = {}
     fake_transformers(monkeypatch, record, load_error=LocalEntryNotFoundError("nope"))
     _cfg(monkeypatch)
-    # The cuda ladder must not mask the missing-cache error…
-    with pytest.raises(granite_asr.GraniteNotCachedError, match="snapshot_download"):
+    # The cuda ladder must not mask the missing-cache error… and the hint
+    # must point at the engine-aware pre-fetch (issue #274 step 5).
+    with pytest.raises(granite_asr.GraniteNotCachedError, match="tays download"):
         granite_asr.build_granite_model()
 
 
@@ -438,6 +439,22 @@ def test_registry_download_slot_uses_the_configured_model(monkeypatch, tmp_path)
     monkeypatch.setitem(sys.modules, "torch", None)  # file-check-only path
     monkeypatch.setattr(granite_asr.runtime, "CFG", {"granite_model": "470m"})
     assert engines.get("granite").download() == 0
+
+
+def test_registry_download_slot_prefers_the_explicit_model(monkeypatch):
+    # `tays download MODEL` carries an explicit name across the registry
+    # seam; it must win over the configured default — and None must fall
+    # back to it.
+    calls = []
+    monkeypatch.setattr(
+        granite_asr,
+        "download_granite",
+        lambda name, force=False: calls.append(name) or 0,
+    )
+    monkeypatch.setattr(granite_asr.runtime, "CFG", {"granite_model": "470m"})
+    assert engines.get("granite").download("custom-size") == 0
+    assert engines.get("granite").download() == 0
+    assert calls == ["custom-size", "470m"]
 
 
 def test_registry_unknown_engine_still_raises():

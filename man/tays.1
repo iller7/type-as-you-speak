@@ -9,9 +9,10 @@ tays <command> [<args>]
 start, stop, toggle, status, setup, download, models, gui, monitor, tray, keybind
 .SH DESCRIPTION
 type-as-you-speak is local, streaming speech-to-text dictation for Linux
-(Wayland and X11), using faster-whisper. Audio never leaves your machine,
-and dictation works offline after the first model download. Recognised
-text is typed at the cursor position.
+(Wayland and X11). Whisper is the default engine; Granite Speech is an
+optional one (engine configuration). Audio never leaves your machine, and
+dictation works offline after the first model download. Recognised text is
+typed at the cursor position.
 .PP
 The one-key model is the toggle: bind \fBtays toggle\fR to a key of your
 choice \- \fBtays keybind\fR prints the exact steps for your desktop
@@ -25,13 +26,17 @@ optional GUI extra: install it with
 .BR "pip install 'type-as-you-speak[gui]'" .
 .SH COMMANDS
 .TP
-\fBstart\fR [\-\-model NAME]
+\fBstart\fR [\-\-model NAME] [\-\-engine ENGINE]
 Run a live session in the foreground. Output volume is ducked while the
 microphone is live. Ctrl-C stops.
 .RS
 .TP
 \-\-model NAME
 Use this model for the run (e.g.\ \fIsmall.en\fR, \fImedium.en\fR),
+overriding your configuration.
+.TP
+\-\-engine ENGINE
+Use this recognition engine for the run (\fIwhisper\fR or \fIgranite\fR),
 overriding your configuration.
 .RE
 .TP
@@ -43,13 +48,17 @@ Stop the running session: commits pending text and restores the volume.
 Print machine-readable JSON status on stdout.
 .RE
 .TP
-\fBtoggle\fR [\-\-model NAME] [\-\-json]
+\fBtoggle\fR [\-\-model NAME] [\-\-engine ENGINE] [\-\-json]
 Stop if a session is running, otherwise start one \- the command to bind
 to your Dictation key (see \fBtays keybind\fR).
 .RS
 .TP
 \-\-model NAME
 Model for the session you start (ignored when stopping).
+.TP
+\-\-engine ENGINE
+Engine for the session you start (\fIwhisper\fR or \fIgranite\fR),
+ignored when stopping.
 .TP
 \-\-json
 Print machine-readable JSON status on stdout.
@@ -72,7 +81,7 @@ configuration.
 Download the configured model during setup.
 .RE
 .TP
-\fBdownload\fR [MODEL] [\-\-force]
+\fBdownload\fR [MODEL] [\-\-engine ENGINE] [\-\-force]
 Download a model for offline dictation; defaults to your configured
 model.
 .RS
@@ -80,12 +89,18 @@ model.
 MODEL
 The model name to download.
 .TP
+\-\-engine ENGINE
+The engine whose model to download (\fIwhisper\fR or \fIgranite\fR);
+defaults to your configured engine.
+.TP
 \-\-force
 Redownload the Hub model files to repair a corrupt cache.
 .RE
 .TP
-\fBmodels\fR
-List the available Whisper models, their sizes, and your current choice.
+\fBmodels\fR [\-\-engine ENGINE]
+List the available models and sizes for an engine (\fIwhisper\fR or
+\fIgranite\fR), and your current choice; defaults to your configured
+engine.
 .TP
 \fBgui\fR [\-\-detach]
 Alias: open the Monitor window on the Settings tab.

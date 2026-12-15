@@ -44,7 +44,7 @@ from . import __version__
 from . import config as _config
 from . import privacy as _privacy
 
-from . import system, lifecycle, status, setup, keybind
+from . import engines, system, lifecycle, status, setup, keybind
 from .system import (
     _state_dir, _pidfile, _logfile, MAX_LOG_BYTES, _bounded_log, _log_line,
     _ensure_path, _detect_wayland_display, _prepare_env, _ensure_ydotool_daemon,
@@ -242,6 +242,8 @@ def build_parser() -> argparse.ArgumentParser:
     st = sub.add_parser("start", help="run a live session in the foreground")
     st.add_argument("--model", default=None, metavar="NAME",
                     help="model for this run (e.g. small.en, medium.en) - overrides your config")
+    st.add_argument("--engine", default=None, choices=engines.names(),
+                    help="recognition engine for this run - overrides your config")
     st.set_defaults(func=cmd_start)
     sp = sub.add_parser("stop", help="stop the running session")
     sp.add_argument("--json", action="store_true",
@@ -250,6 +252,8 @@ def build_parser() -> argparse.ArgumentParser:
     tg = sub.add_parser("toggle", help="stop if running, else start (bind to a key)")
     tg.add_argument("--model", default=None, metavar="NAME",
                     help="model for the session you start (ignored when stopping)")
+    tg.add_argument("--engine", default=None, choices=engines.names(),
+                    help="engine for the session you start (ignored when stopping)")
     tg.add_argument("--json", action="store_true",
                     help="print machine-readable JSON status on stdout")
     tg.set_defaults(func=cmd_toggle)
@@ -262,9 +266,14 @@ def build_parser() -> argparse.ArgumentParser:
     setup_cmd.set_defaults(func=cmd_setup)
     download = sub.add_parser("download", help="explicitly download a model for offline dictation")
     download.add_argument("model", nargs="?", help="model name; defaults to your configured model")
+    download.add_argument("--engine", default=None, choices=engines.names(),
+                          help="engine whose model to download (default: your configured engine)")
     download.add_argument("--force", action="store_true", help="redownload Hub model files to repair a corrupt cache")
     download.set_defaults(func=cmd_download)
-    sub.add_parser("models", help="list the available Whisper models and sizes").set_defaults(func=cmd_models)
+    md = sub.add_parser("models", help="list the available models and sizes for an engine")
+    md.add_argument("--engine", default=None, choices=engines.names(),
+                    help="engine to list (default: your configured engine)")
+    md.set_defaults(func=cmd_models)
     gp = sub.add_parser("gui",
                         help="alias: open the Monitor window on the Settings tab (optional 'gui' extra)")
     gp.add_argument("--detach", action="store_true",
