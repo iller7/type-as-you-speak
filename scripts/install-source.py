@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shlex
 import shutil
 import subprocess
@@ -314,6 +315,8 @@ def install(project, root, python, cuda=False):
             )
             validate(candidate, expected)
             write_launchers(root, candidate, cuda, child_env)
+            with (candidate / ".tays-source-v1").open("x") as marker:
+                marker.write(candidate.name)
             activate(root, candidate)
         except BaseException:
             if (root / "venv").is_symlink() and (root / "venv").resolve() == candidate:
@@ -325,6 +328,79 @@ def install(project, root, python, cuda=False):
             shutil.rmtree(candidate)
             raise
         return candidate
+
+
+MOUNTINFO = Path("/proc/self/mountinfo") if sys.platform == "linux" else None
+
+
+def mount_points():
+    """Linux mountinfo field five includes bind mounts that is_mount() can miss."""
+    if MOUNTINFO is None:  # Non-Linux test hosts. The installer CLI requires Linux.
+        return set()
+    mounts = set()
+    with MOUNTINFO.open("rb") as table:
+        for line in table:
+            fields = line.split(b" ", 5)
+            if len(fields) != 6 or not fields[4].startswith(b"/"):
+                raise ValueError("Cannot verify mounted directories")
+            path = re.sub(rb"\\([0-7]{3})", lambda m: bytes([int(m[1], 8)]), fields[4])
+            mounts.add(Path(os.fsdecode(path)))
+    if not mounts:
+        raise ValueError("Cannot verify mounted directories")
+    return mounts
+
+
+def prune(root, *, apply=False):
+    """Keep both switch targets and every generation still held by a running command."""
+    root = root.resolve(strict=True)
+    if not shutil.rmtree.avoids_symlink_attacks:
+        raise ValueError("Safe environment removal is unavailable on this system")
+    with installation_lock(root):
+        if os.path.lexists(root / ".previous-venv.pending"):
+            raise ValueError("Finish the interrupted update or rollback before pruning")
+        keep = set()
+        for link in (root / "venv", root / "previous-venv"):
+            if not link.is_symlink() or not link.is_dir():
+                raise ValueError("Pruning requires active and rollback environments")
+            target = link.readlink()
+            check_target(root, target)
+            keep.add(target)
+        if len(keep) != 2:
+            raise ValueError("Ambiguous active and rollback environments")
+
+        mounts = mount_points()
+        count = 0
+        for candidate in sorted((root / "environments").glob("source-*")):
+            if (
+                candidate in keep
+                or candidate.is_symlink()
+                or not candidate.is_dir()
+                or any(mount.is_relative_to(candidate) for mount in mounts)
+            ):
+                continue
+            marker = candidate / ".tays-source-v1"
+            if marker.is_symlink() or not marker.is_file():
+                continue
+            with marker.open("rb") as lock:
+                if lock.read(256) != os.fsencode(candidate.name):
+                    continue
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    print(f"Skipping {candidate.name} (in use)")
+                    continue
+                count += 1
+                if apply:
+                    shutil.rmtree(candidate)
+                    print(f"Removed {candidate.name}")
+                else:
+                    print(f"Would remove {candidate.name}")
+        if not count:
+            print("No unused managed environments to remove.")
+        elif not apply:
+            print(
+                "Preview only. Run ./install.sh --prune --apply to remove unused environments."
+            )
 
 
 def rollback(root):
@@ -342,19 +418,26 @@ def rollback(root):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument(
         "--project", type=Path, default=Path(__file__).resolve().parents[1]
     )
     parser.add_argument("--install-root", type=Path, required=True)
     parser.add_argument("--python", default=sys.executable)
-    parser.add_argument("--cuda", action="store_true")
-    parser.add_argument("--rollback", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--cuda", action="store_true")
+    mode.add_argument("--rollback", action="store_true")
+    mode.add_argument("--prune", action="store_true")
+    parser.add_argument("--apply", action="store_true")
     args = parser.parse_args()
+    if args.apply and not args.prune:
+        parser.error("--apply requires --prune")
     if sys.platform != "linux":
         parser.error("Source installation requires Linux")
     try:
-        if args.rollback:
+        if args.prune:
+            prune(args.install_root, apply=args.apply)
+        elif args.rollback:
             rollback(args.install_root)
         else:
             version = json.loads(

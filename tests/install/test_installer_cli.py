@@ -11,7 +11,16 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.mark.parametrize(
-    "arguments", [["--unknown"], ["--cpu", "--cuda"], ["--cuda", "--cpu"]]
+    "arguments",
+    [
+        ["--unknown"],
+        ["--apply"],
+        ["--prune", "--cpu"],
+        ["--prune", "--rollback"],
+        ["--prune", "--no-daemon"],
+        ["--cpu", "--cuda"],
+        ["--cuda", "--cpu"],
+    ],
 )
 def test_bad_arguments_have_no_installation_side_effects(tmp_path, arguments):
     commands = tmp_path / "bin"
@@ -118,6 +127,8 @@ def test_installer_writes_the_desktop_menu_entry_and_icon(tmp_path):
         timeout=15,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+    tray = tmp_path / ".config/autostart/type-as-you-speak-tray.desktop"
+    assert f'Exec="{tmp_path}/.local/bin/tays" tray --detach' in tray.read_text()
     assert "desktop menu entry" in result.stdout
     entry = tmp_path / ".local/share/applications/type-as-you-speak.desktop"
     text = entry.read_text()

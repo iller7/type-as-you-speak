@@ -39,6 +39,8 @@ ENABLE_DAEMON=1
 ENABLE_APPLET=0
 PROFILE=auto
 ROLLBACK=0
+PRUNE=0
+APPLY=0
 for argument in "$@"; do
   case "$argument" in
     --no-daemon) ENABLE_DAEMON=0 ;;
@@ -51,8 +53,11 @@ for argument in "$@"; do
       PROFILE="${argument#--}"
       ;;
     --rollback) ROLLBACK=1 ;;
+    --prune) PRUNE=1 ;;
+    --apply) APPLY=1 ;;
     --help)
       echo "Usage: ./install.sh [--cpu|--cuda] [--no-daemon] [--applet] [--rollback]"
+      echo "       ./install.sh --prune [--apply]  # preview old environments or remove them with --apply"
       echo "Requires Python 3.11–3.14 and uv 0.9 or later; rollback does not download dependencies."
       exit 0
       ;;
@@ -88,6 +93,20 @@ hicolor_theme_ready() {
     gtk-update-icon-cache -f "$THEME_DIR" 2>/dev/null || true
   fi
 }
+
+if [ "$PRUNE" -eq 1 ]; then
+  if [ "$#" -ne "$((1 + APPLY))" ]; then
+    fail "Use --prune alone or with --apply"
+    exit 2
+  fi
+  if [ ! -f "$SCRIPT_DIR/scripts/install-source.py" ]; then
+    fail "Run --prune from a source checkout"
+    exit 1
+  fi
+elif [ "$APPLY" -eq 1 ]; then
+  fail "--apply requires --prune"
+  exit 2
+fi
 
 # ---- 0. self-bootstrap (issue #270): no repo tree beside this script — e.g.
 # `curl … | bash`, or a copy run from anywhere — installs the latest release.
@@ -134,6 +153,9 @@ PY="$(command -v python3.14 2>/dev/null || command -v python3.13 2>/dev/null || 
 if [ -z "$PY" ]; then
   fail "python3 not found — install Python 3.11+ and re-run"
   exit 1
+fi
+if [ "$PRUNE" -eq 1 ]; then
+  exec "$PY" "$SCRIPT_DIR/scripts/install-source.py" --install-root "$INSTALL_ROOT" "$@"
 fi
 if [ "$ROLLBACK" -eq 1 ]; then
   "$PY" "$SCRIPT_DIR/scripts/install-source.py" --install-root "$INSTALL_ROOT" --rollback
@@ -313,7 +335,7 @@ else
 Type=Application
 Name=type-as-you-speak (tray icon)
 Comment=The type-as-you-speak system tray icon: live voice-level meter, start/stop, monitor and settings.
-Exec=$VENV/bin/python -m type_as_you_speak tray --detach
+Exec="$BIN_LINK" tray --detach
 Terminal=false
 X-GNOME-Autostart-enabled=true
 EOF

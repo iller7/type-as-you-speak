@@ -87,9 +87,20 @@ If the installer stops abruptly during activation, run the same command again fr
 
 Keep \`.previous-venv.pending\` and the environment directories intact during recovery. The installer accepts a symlinked \`TAYS_HOME\` but expects the \`environments\` directory and its managed targets inside that root. If recovery reports missing or ambiguous state, preserve the directory for inspection. Recovery covers process interruption. It cannot guarantee recovery from power loss or filesystem damage.
 
-Installation environments live under `${TAYS_HOME:-~/.local/share/type-as-you-speak}/environments`; `venv` and `previous-venv` identify the active and rollback environments. Older generations are retained rather than deleting files that a running process may still use. Stop all app processes before removing older generations, and keep both linked targets. Automatic retirement, wider source-platform/CUDA acceptance and desktop integration remain tracked in [#18](https://github.com/iller7/type-as-you-speak/issues/18).
+For contributors, `make setup` creates the editable development environment. After pulling changes, run it again to synchronise the lock.
 
-For contributors, `make setup` creates the editable development environment. After pulling changes, run it again to synchronise the lock; `git pull` alone does not update dependencies.
+## Remove old source environments
+
+Source environments live under `${TAYS_HOME:-~/.local/share/type-as-you-speak}/environments`. Stop dictation, close the monitor and quit the tray. From the checkout, use the same `TAYS_HOME` as the original installation. Cleanup works offline without uv.
+
+```bash
+./install.sh --prune          # preview only
+./install.sh --prune --apply  # check again and permanently remove eligible environments
+```
+
+The installer keeps the active and rollback environments and requires both links to be valid. Finish any interrupted update or rollback first. Cleanup skips running app sessions, mounted directories, legacy installs and snapshots made before the installer started marking them. It leaves configuration and the standard model cache alone.
+
+Keep personal files outside the environment directories. Cleanup removes the entire eligible directory, including any files you added. Close any shells or other tools using these environments first, as only app commands hold the cleanup lock.
 
 ## Building distro packages
 

@@ -308,7 +308,13 @@ def main(argv: list[str] | None = None) -> int:
         print("Desktop integration currently requires Linux. macOS and Windows are not supported yet.", file=sys.stderr)
         return 2
     try:
-        return args.func(args)
+        environment = lifecycle.source_environment_lock()
+    except OSError:
+        print("Cannot lock the source environment. Retry with the current tays launcher.", file=sys.stderr)
+        return 1
+    try:
+        with environment:
+            return args.func(args)
     except KeyboardInterrupt:
         print("\ninterrupted", file=sys.stderr)
         return 130
