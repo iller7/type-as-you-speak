@@ -5,15 +5,7 @@ adds the measured duration and a short build ID, prints one markdown table
 row (to the job log) and writes the machine-readable report that the
 consolidated "package summary" job turns into its single table:
 
-    start=$(date +%s)
-    rc=0
-    docker buildx build ... . > build.log 2>&1 || rc=$?
-    cat build.log
-    python3 scripts/docker-build-report.py \\
-        --log build.log --os "Ubuntu 24.04" --entry package \\
-        --dockerfile packaging/containers/debian.Dockerfile \\
-        --status "$([ "$rc" -eq 0 ] && echo completed || echo failed)" \\
-        --duration "$(( $(date +%s) - start ))"
+    bash scripts/build-with-report.sh "Ubuntu 24.04" package packaging/containers/debian.Dockerfile
 
 The report is written to ``build-report.json`` (or ``--json-out``).
 """

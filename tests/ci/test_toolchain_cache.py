@@ -232,7 +232,9 @@ def test_cache_refresh_builds_only_toolchains_and_covers_all_toolchain_sources()
         toolchain = next(
             s for s in steps if s.get("name") == "Refresh shared package toolchain"
         )
-        source = re.search(r"-f ([^\s]+\.Dockerfile)", toolchain["run"]).group(1)
+        source = re.search(
+            r"(packaging/containers/\S+\.Dockerfile)\b", toolchain["run"]
+        ).group(1)
         sources.add(source)
         prefix = (ROOT / source).read_text().split("FROM toolchain AS build")[0]
         sources.update(re.findall(r"^COPY ([^\s]+) ", prefix, re.MULTILINE))
