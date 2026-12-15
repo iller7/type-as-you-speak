@@ -376,18 +376,14 @@ nav .theme-toggle {
 :root[data-theme="dark"] .theme-toggle .icon-sun {
   display: block;
 }
-/* Language selector beside the theme toggle (issue #182): a labelled native
-   <select>, keyboard- and screen-reader-accessible by construction, with the
-   same chrome as the toggle so the two controls read as one pair. The
-   selector sits last in the header, so its border-left is dropped and the
-   toggle's right border is the divider between them. */
+/* Language selector beside the theme toggle (issue #182): a labelled
+   control in the header chrome. No border of its own — the toggle's own
+   border is the only divider in the pair. */
 .language-selector {
   display: flex;
   align-items: center;
   gap: 0.5rem;
   flex: none;
-  border: 1px solid var(--stroke);
-  border-left: 0;
   background: var(--panel);
   color: var(--ink);
   padding: 5px 10px;
