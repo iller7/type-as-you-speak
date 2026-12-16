@@ -117,6 +117,7 @@ def _word_parts(stable_words):
 
 def run_session(reader, t0, prepared=None):
     runtime.RUNTIME["state"] = "preparing"
+    runtime.RUNTIME["commit_lag_s"] = runtime.COMMIT_LAG_S
     runtime.RUNTIME["engine"] = runtime.ENGINE   # status/GUI/applet report which engine this session runs
     runtime._write_live_state()
 

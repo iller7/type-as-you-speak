@@ -42,6 +42,10 @@ La [référence générée](reference.md#configuration-defaults) liste chaque op
 
 `engine` sélectionne le moteur de reconnaissance : `"whisper"` (par défaut), `"granite"` (Granite Speech d'IBM) ou `"parakeet"` (Parakeet TDT de NVIDIA — extras optionnels, voir ci-dessous). Une valeur inconnue retombe sur `whisper`, et `DICTATE_ENGINE` la remplace pour une exécution. Le modèle de chaque moteur est un réglage séparé : `model_name` pour whisper, `granite_model` pour granite, `parakeet_model` pour parakeet (tout dans la référence).
 
+**Délai de validation.** La configuration fournie définit `commit_lag_s` à 1,2 seconde. Les paramètres et le moteur appliquent un minimum de 2,5 secondes pour Whisper et Parakeet et de 0,5 seconde pour Granite. Ce délai conserve les mots récents pour tenir compte du contexte. Une pause ou la fin de la session peut les valider plus tôt.
+
+Consultez `commit_lag_s` dans `tays status --json`. Au repos, la commande indique la valeur effective pour la prochaine session. Pendant la dictée, elle affiche la valeur de la session active ou `null` si elle est indisponible. Les modifications en cours de session prennent effet au prochain lancement.
+
 ### Granite Speech
 
 ```toml

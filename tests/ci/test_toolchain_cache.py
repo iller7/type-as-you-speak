@@ -322,3 +322,15 @@ def test_benchmark_selection(event, caller, branch, python, expected):
         )
         == expected
     )
+
+
+def test_whisper_comparison_requires_a_specific_benchmark_pr():
+    steps = workflow("checks.yml")["jobs"]["tests"]["steps"]
+    probe = next(s for s in steps if "recognition/benchmark.py" in s.get("run", ""))
+    branch = "test/benchmark-whisper-defaults"
+    assert enabled(probe["if"], head_ref=branch, matrix={"python": "3.14"})
+    expression = probe["env"]["COMPARE_WHISPER"]
+    assert enabled(expression, head_ref=branch)
+    assert not enabled(expression, head_ref="test/benchmark-latency")
+    for event in ("schedule", "workflow_dispatch", "push"):
+        assert not enabled(expression, event=event, head_ref=branch)

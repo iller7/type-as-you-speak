@@ -8,12 +8,13 @@ Liveness and the shared config alias are read through the base layer
 (system), so a patch on ``cli.system.<name>`` reaches this module too.
 """
 import json
+import math
 import re
 import subprocess
 import time
 
 from . import __version__
-from . import system
+from . import config, system
 from .engines import diagnostic_model
 
 # A level sample older than this is treated as absent (null) — the engine
@@ -143,6 +144,19 @@ def _session_status(cfg: dict) -> tuple[dict, bool]:
                 st["model"] = live["model"]
             if live.get("device"):
                 st["device"] = live["device"]
+    # Settings can change mid-session. Only the matching live process knows its active lag.
+    lag = (live or {}).get("commit_lag_s") if running else cfg.get("commit_lag_s")
+    st["commit_lag_s"] = None
+    if running:
+        if type(lag) in (int, float) and 0 <= lag < math.inf:
+            st["commit_lag_s"] = lag
+    else:
+        try:
+            effective = config.commit_lag_for(float(lag), engine)
+            if math.isfinite(effective):
+                st["commit_lag_s"] = effective
+        except (TypeError, ValueError, OverflowError):
+            pass
     return st, bool(live and st["device"] in ("cuda", "rocm"))
 
 

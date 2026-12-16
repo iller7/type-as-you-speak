@@ -168,11 +168,14 @@ def _build_recognizer(
         iterator = iter(chunks)
         clock = SimpleNamespace(samples=0)
         if streaming:
-            # Replace only the session clock; real elapsed time still measures inference cost.
+
+            def audio_time():
+                # Keep exact chunk boundaries eligible despite cancellation (1001.8 - 1000.9 < 0.9).
+                # A picosecond per second is far below one sample. Real pacing stays unchanged.
+                return 1000.0 + clock.samples / settings["SR"] * (1 + 1e-12)
+
             monkeypatch.setattr(
-                engine.session,
-                "time",
-                SimpleNamespace(time=lambda: 1000.0 + clock.samples / settings["SR"]),
+                engine.session, "time", SimpleNamespace(time=audio_time)
             )
 
         def read_chunk(**_kw):
@@ -181,6 +184,8 @@ def _build_recognizer(
                 clock.samples += len(chunk)
                 if replay is not None:
                     replay.pace(clock.samples / settings["SR"])
+            elif replay is not None:
+                replay.end_of_audio()
             return chunk
 
         reader = SimpleNamespace(
