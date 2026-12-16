@@ -40,7 +40,7 @@ sudo dnf install "./$package"
 
 Le paquet Fedora 45 dépend de son ONNX Runtime natif et utilise l'interprèteur système sans le remplacer. L'installeur source ordinaire attend Python 3.11–3.14, donc utilisez le RPM natif sur Fedora 45. L'adaptation de l'installeur source reste dans [#18](https://github.com/iller7/type-as-you-speak/issues/18).
 
-Poursuivez avec [Premier lancement et modèles](install-first-run.md). La reconnaissance CPU du paquet installé est vérifiée sur les deux profils Fedora ; la saisie bureau réelle et le fonctionnement GPU nécessitent encore une acceptation sur la machine cible. Voir [la matrice de qualification](testing.md).
+Poursuivez avec [Premier lancement et modèles](install-first-run.md). La reconnaissance CPU du paquet installé est vérifiée sur Fedora 45 ; la saisie bureau réelle et le fonctionnement GPU nécessitent encore une acceptation sur la machine cible. Voir [la matrice de qualification](testing.md).
 
 ## Mettre à jour ou supprimer
 

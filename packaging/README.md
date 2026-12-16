@@ -65,6 +65,14 @@ The upstream container uses zstd level 3 for the binary RPM instead of Fedora's 
 
 This is an upstream distribution RPM, not a claim of compliance for inclusion in Fedora's repositories. Fedora acceptance requires separately packaging the inference dependencies, removing the bundled wheels and satisfying its [Python packaging policy](https://docs.fedoraproject.org/en-US/packaging-guidelines/Python/). Copr publication also requires an owner/project and a reviewed source RPM.
 
+### Copr source qualification
+
+Run `bash scripts/check-copr.sh` with uv and Docker BuildKit on x86-64. The read-only Copr workflow runs the same check on recipe and source metadata changes or on demand. It builds one SRPM from the checkout's sdist, then rebuilds it offline in Fedora 44 and 45 containers. These approximate `fedora-44-x86_64` and `fedora-45-x86_64`. Check that the target chroots are available before a real Copr build. The release matrix stays on Fedora 45.
+
+The candidate uses Fedora setuptools 80+ and the full PySide6 package (6.11+ on 44, 6.12+ on 45) with tomlkit 0.13.2+. The staged settings tests exercise those overrides. Keep the generated Python dependencies visible. A missing provider in the inventory blocks installation even when the rebuild passes. Resolve the full dependency graph and test installation and offline recognition before promotion.
+
+**Publication remains blocked.** Apply [Copr's upload rules](https://docs.copr.fedorainfracloud.org/user_documentation.html#what-i-can-build-in-copr) and [Fedora's licence list](https://docs.fedoraproject.org/en-US/legal/allowed-licenses/) to every input. Review the AGPL-3.0-only app, [CC-BY-4.0 test audio and attribution](../tests/fixtures/audio/README.md), assets and [third-party notices](third-party-notices/README.md) in the sdist. The recipe excludes the release wheelhouse, GPU libraries and model weights. Review any additional dependency SRPMs independently, including native libraries, codec choices, embedded models, modification rights and corresponding sources. Track the audit in #10, account and project ownership in #15 and qualification in #326.
+
 ## Arch
 
 The PKGBUILD uses `python -m build` and `python -m installer`; Python runtime dependencies are supplied by Arch or AUR. Do not assume every inference dependency is available in the official repositories. Install/review those dependencies before building. The current supported interpreter range is 3.11–3.14; an Arch Python transition outside that range needs compatibility work first.
