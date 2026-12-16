@@ -1,0 +1,16 @@
+# CI only. Use the real locked wheels for the three modules outside Arch's signed repositories.
+# This disposable provider never ships in the app package or goes to the AUR.
+pkgname=tays-ci-inference
+pkgver=$(PYTHONPATH=/opt/inference python -c 'from importlib.metadata import version; print(version("faster-whisper"))')
+pkgrel=1
+arch=(x86_64)
+provides=("python-faster-whisper=$pkgver")
+depends=(python python-av python-huggingface-hub python-numpy python-onnxruntime python-tqdm python-yaml)
+options=(!strip !debug)
+
+package() {
+  local site
+  site=$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
+  install -d "$pkgdir$site"
+  cp -a /opt/inference/. "$pkgdir$site/"
+}

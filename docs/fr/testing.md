@@ -19,7 +19,7 @@ La cible produit est Linux, à travers les distributions et les bureaux. L'inté
 | Comportement partagé et roue installée | Ubuntu 24.04 avec Python 3.11, 3.12, 3.13 et 3.14 | Régressions configuration/session/confidentialité, aide/version installés et imports de dépendances d'inférence/GUI |
 | Paquets natifs DEB/RPM | Cinq profils x86-64 listés ci-dessous | Build/audit de dépendances verrouillées, installation propre, vérifications Qt offscreen et input-helper installés ; mise à niveau depuis un prédécesseur vérifiée, archive rejetée, rétrogradation/nouvelle mise à niveau et désinstallation |
 | Inférence sur audio connu | Ubuntu Python 3.14 ; paquet Fedora 45 installé | Enregistrements publics épinglés, variantes bruitées/en flux et silence via une inférence CPU réelle ; téléchargement explicite du modèle suivi d'un chargement hors ligne |
-| Arch | Image Arch épinglée par digest actuelle, build du paquet x86-64 | Validation de la recette/du build ; séparée de l'acceptation bureau installée ou de la publication AUR |
+| Arch | Image Arch x86-64 épinglée par empreinte | [Métadonnées et compilation hors ligne, installation, imports, CLI et Qt hors écran](install-arch.md) |
 | Documentation | Build Jekyll/Just the Docs verrouillé sur Ubuntu 24.04 | Références CLI/défaut générées et URL de liens locaux/fragments/ressources HTML rendus ; publication Pages après le merge |
 | Bureau, permissions et GPU | Matériel cible ou machines graphiques jetables | Micro, saisie vers la fenêtre active, raccourcis, presse-papiers, permissions, accélération et comportement des installateurs/mises à jour ; l'acceptation manuelle reste ouverte |
 
