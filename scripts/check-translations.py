@@ -43,6 +43,37 @@ def locale_codes(docs: Path) -> list[str]:
     return re.findall(r"^\s+-\s+code:\s*(\S+)\s*$", registry, re.M)
 
 
+def excluded_pages(docs: Path) -> set[Path]:
+    """Read the site's flat list of literal exclusions before opening any page."""
+    config = docs / "_config.yml"
+    if not config.exists():
+        return set()
+    excluded = set()
+    in_list = False
+    for line in config.read_text().splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not line.startswith(" "):
+            in_list = line.strip() == "exclude:"
+        elif in_list and line.strip().startswith("- "):
+            name = line.strip()[2:].strip().strip("'\"")
+            excluded.add(docs / name)
+    return excluded
+
+
+def full_history(root: Path) -> bool:
+    if not (root / ".git").exists():
+        return False
+    result = subprocess.run(
+        ["git", "rev-parse", "--is-shallow-repository"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    return result.returncode == 0 and result.stdout.strip() == "false"
+
+
 def last_commit_seconds(root: Path, relative: str) -> int | None:
     """When the path was last committed — None when it has no commit yet,
     because a brand-new file cannot be judged stale."""
@@ -79,8 +110,13 @@ def main() -> int:
     errors: list[str] = []
     stale: list[str] = []
     coverage = {"en": 0}
+    excluded = excluded_pages(docs)
+    history = full_history(root)
+    unknown = not history
 
     for page in sorted(docs.glob("*.md")):
+        if page in excluded:
+            continue
         if front_matter(page).get("lang") != "en":
             errors.append(
                 f"{page.relative_to(root)}: English pages must declare lang: en"
@@ -89,10 +125,12 @@ def main() -> int:
 
     for code in locales:
         directory = docs / code
-        if not directory.is_dir():
+        if directory in excluded or not directory.is_dir():
             continue
         translated = 0
         for page in sorted(directory.glob("*.md")):
+            if page in excluded:
+                continue
             relative = page.relative_to(root).as_posix()
             meta = front_matter(page)
             if meta.get("lang") != code:
@@ -103,15 +141,19 @@ def main() -> int:
                 errors.append(f"{relative}: missing translated_from")
                 continue
             source = docs / source_name
-            if not source.is_file():
+            if source in excluded or not source.is_file():
                 errors.append(
                     f"{relative}: translated_from {source_name} does not exist"
                 )
                 continue
             translated += 1
+            if not history:
+                continue
             source_ct = last_commit_seconds(root, source.relative_to(root).as_posix())
             page_ct = last_commit_seconds(root, relative)
-            if source_ct is not None and page_ct is not None and source_ct > page_ct:
+            if source_ct is None or page_ct is None:
+                unknown = True
+            elif source_ct > page_ct:
                 stale.append(
                     f"{relative}: English source {source_name} changed after it was translated"
                 )
@@ -119,11 +161,15 @@ def main() -> int:
 
     summary = ", ".join(f"{code}: {count}" for code, count in sorted(coverage.items()))
     print(f"translated pages per locale — {summary} (of {coverage['en']} English)")
+    if unknown:
+        print(
+            "UNKNOWN translation freshness: full Git history is required for every translated page"
+        )
     for message in stale:
         print(f"STALE {message}")
     for message in errors:
         print(f"ERROR {message}", file=sys.stderr)
-    if errors or (args.strict and stale):
+    if errors or (args.strict and (stale or unknown)):
         return 1
     return 0
 
