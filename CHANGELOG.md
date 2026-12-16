@@ -2,6 +2,47 @@
 
 All notable changes to **type-as-you-speak** are documented here. New entries are generated automatically by [release-please](https://github.com/googleapis/release-please) from the Conventional Commit titles of merged pull requests; the same entry becomes the GitHub release notes, so the two never drift. The project follows [Semantic Versioning](https://semver.org/). Do not hand-edit entries above the pre-automation history.
 
+## [0.11.0](https://github.com/iller7/type-as-you-speak/compare/v0.10.0...v0.11.0) (2026-12-16)
+
+
+### Features
+
+* **docs:** complete the French wave — every English page translated ([#324](https://github.com/iller7/type-as-you-speak/issues/324)) ([7ff0949](https://github.com/iller7/type-as-you-speak/commit/7ff0949246fb408493dbe0fc656f15e7e4642205))
+* **docs:** one-job pages and a readability pass across the docs site ([#323](https://github.com/iller7/type-as-you-speak/issues/323)) ([dbcd984](https://github.com/iller7/type-as-you-speak/commit/dbcd984c7962d3a4c2f825d321f9150147d401c6)), closes [#322](https://github.com/iller7/type-as-you-speak/issues/322)
+* **docs:** site infrastructure for multilingual docs and a French pilot ([#320](https://github.com/iller7/type-as-you-speak/issues/320)) ([f66ad6a](https://github.com/iller7/type-as-you-speak/commit/f66ad6ab12c11b333b843fcd66ad61579db4b8f8))
+* **docs:** user-first docs IA and an unofficial Arch build guide ([#321](https://github.com/iller7/type-as-you-speak/issues/321)) ([f3cb137](https://github.com/iller7/type-as-you-speak/commit/f3cb137eda91553ca2bda2a0d14ecf9187391fb5))
+* **engine:** Parakeet TDT as the third dictation engine ([#316](https://github.com/iller7/type-as-you-speak/issues/316)) ([e4e28f2](https://github.com/iller7/type-as-you-speak/commit/e4e28f29fa2f72f0e90acb88a26a56dac6442f73))
+* **gui:** first-run guidance and the [#288](https://github.com/iller7/type-as-you-speak/issues/288) walk's fixes ([#317](https://github.com/iller7/type-as-you-speak/issues/317)) ([05b9a31](https://github.com/iller7/type-as-you-speak/commit/05b9a31e47faeddec4316d684ccf1c0fbc802bb9))
+* **gui:** the About page's command table is inspectable ([#319](https://github.com/iller7/type-as-you-speak/issues/319)) ([4957b67](https://github.com/iller7/type-as-you-speak/commit/4957b6722338380d5c060ec68021425503bb00ef))
+* **installer:** preview and prune unused source environments ([#313](https://github.com/iller7/type-as-you-speak/issues/313)) ([176eb95](https://github.com/iller7/type-as-you-speak/commit/176eb955cef98ea7a86b4eab6109a46be7dd1925))
+
+
+### Bug Fixes
+
+* **arch:** build the verified release sdist and test the installed package ([#373](https://github.com/iller7/type-as-you-speak/issues/373)) ([e1d3efa](https://github.com/iller7/type-as-you-speak/commit/e1d3efaecdf171accb9d858dfbb03653fd1d6038)), closes [#325](https://github.com/iller7/type-as-you-speak/issues/325)
+* **audio:** avoid redundant chunk copies and per-sample Python overhead ([#366](https://github.com/iller7/type-as-you-speak/issues/366)) ([615b086](https://github.com/iller7/type-as-you-speak/commit/615b086f28fa7cfbdf10a461e5c1a0fb31ce8923))
+* **desktop:** stop spawning a process for each Plasma meter update ([#367](https://github.com/iller7/type-as-you-speak/issues/367)) ([f935f2e](https://github.com/iller7/type-as-you-speak/commit/f935f2e5318621eb718dfc2192f1b5a62a6f7348))
+* **docs:** verify translation freshness against full history ([#352](https://github.com/iller7/type-as-you-speak/issues/352)) ([cc2e266](https://github.com/iller7/type-as-you-speak/commit/cc2e2662df1bd3e8161455a43ae3f165b686d0ea)), closes [#345](https://github.com/iller7/type-as-you-speak/issues/345)
+* **installer:** recover interrupted source environment switches ([#312](https://github.com/iller7/type-as-you-speak/issues/312)) ([ed0cc89](https://github.com/iller7/type-as-you-speak/commit/ed0cc897e969525181742edd111d65afef257ef4))
+* **packaging:** retain and verify bundled dependency notices ([#303](https://github.com/iller7/type-as-you-speak/issues/303)) ([9fd7e07](https://github.com/iller7/type-as-you-speak/commit/9fd7e079d71497330c4f4608124ba9f0b45a0e11))
+* **packaging:** use system FFmpeg instead of bundled codecs ([6a34eb7](https://github.com/iller7/type-as-you-speak/commit/6a34eb761a2ad8a09522a491f1a2e98b6c86889e))
+* **recognition:** confirm words in order before typing ([#351](https://github.com/iller7/type-as-you-speak/issues/351)) ([666c888](https://github.com/iller7/type-as-you-speak/commit/666c888606a2e074671351469c12931f0ab7cd30)), closes [#336](https://github.com/iller7/type-as-you-speak/issues/336)
+* **recognition:** report audio gaps and sanitise backend failures ([#350](https://github.com/iller7/type-as-you-speak/issues/350)) ([fd39038](https://github.com/iller7/type-as-you-speak/commit/fd3903814533897712448fddb91795ebd0baeef9)), closes [#333](https://github.com/iller7/type-as-you-speak/issues/333) [#335](https://github.com/iller7/type-as-you-speak/issues/335)
+* **recognition:** report the CPU device only after the model loads ([#372](https://github.com/iller7/type-as-you-speak/issues/372)) ([fc836fa](https://github.com/iller7/type-as-you-speak/commit/fc836fa745dbf59acec17800ec5b37b6e5b10725)), closes [#347](https://github.com/iller7/type-as-you-speak/issues/347)
+* **release:** preserve partial issue links and version AppStream notes ([#310](https://github.com/iller7/type-as-you-speak/issues/310)) ([17c39e6](https://github.com/iller7/type-as-you-speak/commit/17c39e63a13a614256637ee9993e8cf88838a418))
+* **session:** record a payload-free crash fingerprint in the private log ([#382](https://github.com/iller7/type-as-you-speak/issues/382)) ([ba99f5b](https://github.com/iller7/type-as-you-speak/commit/ba99f5b8697fc8a19b653efa4501820c61476b0b)), closes [#378](https://github.com/iller7/type-as-you-speak/issues/378)
+* **session:** verify shutdown ownership and preserve offline and audio settings ([#349](https://github.com/iller7/type-as-you-speak/issues/349)) ([4d6dbde](https://github.com/iller7/type-as-you-speak/commit/4d6dbde7edd732515d2f6ad5192c872acffebfad)), closes [#331](https://github.com/iller7/type-as-you-speak/issues/331) [#332](https://github.com/iller7/type-as-you-speak/issues/332) [#334](https://github.com/iller7/type-as-you-speak/issues/334)
+* **setup:** check ydotool options and the session daemon socket ([#314](https://github.com/iller7/type-as-you-speak/issues/314)) ([b7db019](https://github.com/iller7/type-as-you-speak/commit/b7db0198fcce31df53a8d326fdb18e71dca1df52))
+* **ui:** keep desktop status responsive during hardware discovery ([#353](https://github.com/iller7/type-as-you-speak/issues/353)) ([c467f98](https://github.com/iller7/type-as-you-speak/commit/c467f98d833f29207958154c5fd7fb5c69a81530)), closes [#337](https://github.com/iller7/type-as-you-speak/issues/337)
+* **ui:** pause live polling when the monitor is hidden ([#358](https://github.com/iller7/type-as-you-speak/issues/358)) ([564c7de](https://github.com/iller7/type-as-you-speak/commit/564c7ded1813ea80808225f49ccd0d16349c537a))
+* **whisper:** preserve short words across partial commits ([#365](https://github.com/iller7/type-as-you-speak/issues/365)) ([a993b19](https://github.com/iller7/type-as-you-speak/commit/a993b199d2d521dac099e720b6051fcbed3c4c5a)), closes [#364](https://github.com/iller7/type-as-you-speak/issues/364)
+
+
+### Documentation
+
+* align tray status wording, prebuf comment and meter guard note with the code ([#380](https://github.com/iller7/type-as-you-speak/issues/380)) ([1d04a70](https://github.com/iller7/type-as-you-speak/commit/1d04a707a9362c1cc58314d378507a2d81c6be33)), closes [#376](https://github.com/iller7/type-as-you-speak/issues/376)
+* **testing:** note the pytest scratch footprint on small tmpfs /tmp ([#315](https://github.com/iller7/type-as-you-speak/issues/315)) ([e9df677](https://github.com/iller7/type-as-you-speak/commit/e9df6770f2e0bb534f04c98ebe46dd591213b1dc)), closes [#318](https://github.com/iller7/type-as-you-speak/issues/318)
+
 ## [0.10.0](https://github.com/iller7/type-as-you-speak/compare/v0.9.0...v0.10.0) (2026-12-15)
 
 
