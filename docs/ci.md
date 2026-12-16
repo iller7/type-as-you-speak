@@ -31,7 +31,7 @@ The files under [`.github/workflows/`](https://github.com/iller7/type-as-you-spe
 
 Release Please can push a commit and edit the same PR together. Each metadata run on a local `release-please--` branch can finish independently. Other PRs still cancel superseded metadata checks. Editing the title or body alone does not start the package matrix.
 
-Reusable workflows have no independent push or schedule trigger. Manual CI defaults to full validation. The optional `granite_only` input runs the [Granite CPU probe](test-evidence.md#granite-cpu-probe) alone in a separate concurrency group. Manual publication requires the selected tag and the workflow ref to match before checkout. Every job checks out the triggering commit directly. The source job verifies it against the remote tag and package versions before builds start. See [Releases](releases.md).
+Reusable workflows have no independent push or schedule trigger. Manual CI defaults to full validation. Selecting `granite` or `parakeet` for `validation` runs the corresponding [CPU probe](test-evidence.md#granite-and-parakeet-cpu-probes) alone in a separate concurrency group. Manual publication requires the selected tag and the workflow ref to match before checkout. Every job checks out the triggering commit directly. The source job verifies it against the remote tag and package versions before builds start. See [Releases](releases.md).
 
 `labels.yml` depends on an explicit repository policy: since 2 December 2026, [GitHub blocks `pull_request_target` by default in public repositories](https://github.blog/changelog/2026-12-02-github-actions-will-block-pull-request-target-by-default-in-affected-public-repo/), and labeling pull requests from forks needs that event (a `pull_request` token is read-only).
 

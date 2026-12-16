@@ -16,14 +16,17 @@ def manifest():
     return json.loads((FIXTURES / "manifest.json").read_text())
 
 
+def file_checksum(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
 def verify_files(directory, hashes):
     for name, expected in hashes.items():
         path = Path(directory) / name
         if not path.is_file():
             raise ValueError(f"missing recognition asset: {name}")
-        with path.open("rb") as stream:
-            digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        if digest != expected:
+        if file_checksum(path) != expected:
             raise ValueError(f"recognition asset checksum differs: {name}")
 
 

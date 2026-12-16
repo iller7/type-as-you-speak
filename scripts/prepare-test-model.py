@@ -5,7 +5,7 @@ import argparse
 import os
 from pathlib import Path
 
-from recognition import manifest, verify_files
+from recognition import file_checksum, manifest, verify_files
 
 
 def main():
@@ -16,29 +16,43 @@ def main():
         default=os.environ.get("TAYS_TEST_MODEL_DIR"),
         required=not os.environ.get("TAYS_TEST_MODEL_DIR"),
     )
-    parser.add_argument("--engine", choices=("whisper", "granite"), default="whisper")
+    parser.add_argument(
+        "--engine", choices=("whisper", "granite", "parakeet"), default="whisper"
+    )
     args = parser.parse_args()
     from type_as_you_speak.privacy import configure_environment
 
     configure_environment()
     from huggingface_hub import hf_hub_download
 
-    model = manifest()["granite" if args.engine == "granite" else "model"]
+    assets = manifest()
+    model = assets["model" if args.engine == "whisper" else args.engine]
     if args.output.is_dir():
         allowed = set(model["files"]) | {".cache"}
         if any(
-            entry.name not in allowed or entry.is_symlink()
+            entry.name not in allowed
+            or entry.is_symlink()
+            or (entry.name != ".cache" and not entry.is_file())
             for entry in args.output.iterdir()
         ):
             parser.error(
                 "Use a separate directory for each test model. Unrelated files or symlinks found."
             )
+    # Both optional engines ship the same filenames. Check the entire directory before writing anything.
+    missing = []
     for name, checksum in model["files"].items():
-        try:
-            verify_files(args.output, {name: checksum})
-            continue
-        except ValueError:
-            pass
+        path = args.output / name
+        if path.is_file():
+            digest = file_checksum(path)
+            if digest == checksum:
+                continue
+            if any(
+                digest == assets[key]["files"].get(name)
+                for key in ("model", "granite", "parakeet")
+            ):
+                parser.error("Use a separate directory for each test model.")
+        missing.append(name)
+    for name in missing:
         hf_hub_download(
             model["repo_id"],
             filename=name,

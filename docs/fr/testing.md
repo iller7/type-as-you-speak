@@ -48,7 +48,7 @@ Les tests hébergés sur CPU ne certifient pas l'accélération NVIDIA, AMD/ROCm
 | Pull request contenant uniquement de la documentation statique reconnue | Lint qualité/sécurité, régressions de politique CI et vérifications de métadonnées roue/source ; vérifications de build/liens du site quand les entrées du site changent ; pas de matrice de plateformes, de téléchargements de reconnaissance ni de builds de paquets natifs |
 | Autres pull requests, incluant les changements d'exécution, de dépendances, d'empaquetage ou de workflow | Validation complète qualité, plateforme/reconnaissance et paquets natifs ; les PRs qualifient Ubuntu 26.04, Fedora 45 et Arch. Les builds planifiés, manuels et de release exécutent la matrice DEB complète |
 | CI manuelle et planifiée par défaut | Validation complète application/paquet et build de documentation |
-| CI manuelle avec `granite_only` sélectionné | Uniquement la [sonde CPU Granite](test-evidence.md) isolée |
+| CI manuelle avec `validation=granite` ou `validation=parakeet` | Uniquement la [sonde CPU sélectionnée](test-evidence.md) |
 | Publisher de tag de release | Qualification application/paquet complète et vérification de release ; Pages a un déclencheur de publication séparé |
 | Pushs sur master | Pas de CI application/paquet en double ; les changements de toolchain pertinents rafraîchissent les caches partagés sans qualification applicative ; CodeQL, release-please et Pages conservent des déclencheurs séparés |
 

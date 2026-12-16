@@ -256,22 +256,29 @@ def test_cache_refresh_builds_only_toolchains_and_covers_all_toolchain_sources()
 
 
 @pytest.mark.parametrize("event", ["pull_request", "schedule", "workflow_dispatch"])
-@pytest.mark.parametrize("granite_only", [True, False])
-def test_only_manual_granite_runs_replace_normal_ci(event, granite_only):
+@pytest.mark.parametrize("validation", ["standard", "granite", "parakeet"])
+def test_only_manual_probes_replace_normal_ci(event, validation):
     ci = workflow("ci.yml")
-    assert ci["on"]["workflow_dispatch"]["inputs"]["granite_only"]["default"] == "false"
+    choice = ci["on"]["workflow_dispatch"]["inputs"]["validation"]
+    assert choice["default"] == "standard"
+    assert choice["options"] == ["standard", "granite", "parakeet"]
     jobs = ci["jobs"]
-    manual = event == "workflow_dispatch" and granite_only
+    manual = event == "workflow_dispatch" and validation != "standard"
     for name, expected in (
-        ("granite", manual),
+        ("recognition-probe", manual),
         ("changes", not manual),
         ("passed", not manual),
     ):
-        assert (
-            enabled(jobs[name]["if"], event=event, granite_only=granite_only)
-            == expected
-        )
-    steps = jobs["granite"]["steps"]
+        assert enabled(jobs[name]["if"], event=event, validation=validation) == expected
+    assert enabled(jobs["passed"]["name"], event=event, validation=validation) == (
+        "standard CI omitted" if manual else "passed"
+    )
+    probe = jobs["recognition-probe"]
+    assert probe["env"]["ENGINE"] == "${{ inputs.validation }}"
+    steps = probe["steps"]
+    commands = "\n".join(step.get("run", "") for step in steps)
+    for script in ("prepare-test-model", "check-inference-network"):
+        assert f'{script}.py --engine "$ENGINE"' in commands
     assert all("upload-artifact" not in step.get("uses", "") for step in steps)
     assert (
         next(s for s in steps if "setup-uv@" in s.get("uses", ""))["with"][

@@ -6,10 +6,11 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
-      granite_only:
-        description: Run only the pinned Granite CPU recognition and offline probe
-        type: boolean
-        default: false
+      validation:
+        description: Run standard CI or a single offline CPU recognition probe
+        type: choice
+        options: [standard, granite, parakeet]
+        default: standard
   schedule:
     - cron: "23 6 * * 1"
 
@@ -17,12 +18,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}-${{ inputs.granite_only && 'granite' || 'standard' }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}-${{ inputs.validation || 'standard' }}
   cancel-in-progress: true
 
 jobs:
   changes:
-    if: github.event_name != 'workflow_dispatch' || !inputs.granite_only
+    if: github.event_name != 'workflow_dispatch' || inputs.validation == 'standard'
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     outputs:
@@ -58,8 +59,8 @@ jobs:
 
   passed:
     # A manual probe must never provide the required PR check, even as a skipped job.
-    name: ${{ inputs.granite_only && 'standard CI omitted' || 'passed' }}
-    if: always() && (github.event_name != 'workflow_dispatch' || !inputs.granite_only)
+    name: ${{ github.event_name == 'workflow_dispatch' && inputs.validation != 'standard' && 'standard CI omitted' || 'passed' }}
+    if: always() && (github.event_name != 'workflow_dispatch' || inputs.validation == 'standard')
     needs: [changes, checks, packages, docs]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -84,11 +85,12 @@ jobs:
           --docs "$DOCS"
           --docs-conditional "$DOCS_BUILD"
 
-  granite:
-    if: github.event_name == 'workflow_dispatch' && inputs.granite_only
+  recognition-probe:
+    if: github.event_name == 'workflow_dispatch' && (inputs.validation == 'granite' || inputs.validation == 'parakeet')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
+      ENGINE: ${{ inputs.validation }}
       HF_HUB_DISABLE_TELEMETRY: "1"
       HF_HUB_DISABLE_XET: "1"
       OMP_NUM_THREADS: "2"
@@ -105,26 +107,31 @@ jobs:
           enable-cache: false
       - name: Install the CPU runtime into a fresh environment
         run: |
-          echo "TAYS_TEST_MODEL_DIR=$RUNNER_TEMP/granite-model" >> "$GITHUB_ENV"
-          bash scripts/ci-apt.sh libseccomp2 strace
+          echo "TAYS_TEST_MODEL_DIR=$RUNNER_TEMP/probe-model" >> "$GITHUB_ENV"
+          bash scripts/ci-apt.sh libseccomp2 strace time
           uv sync --python "$(command -v python)" --locked --no-editable --extra gui
           uv pip check --python .venv/bin/python
-          uv export --locked --extra granite --no-emit-project --no-hashes --no-annotate > "$RUNNER_TEMP/constraints.txt"
+          uv export --locked --extra "$ENGINE" --no-emit-project --no-hashes --no-annotate > "$RUNNER_TEMP/constraints.txt"
           # Match the native launchers: distro-style interpreter plus the app's private dependencies.
           echo "PYTHONPATH=$(.venv/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')" >> "$GITHUB_ENV"
           echo "XDG_DATA_HOME=$RUNNER_TEMP/native-data" >> "$GITHUB_ENV"
-      - name: Install Granite with the native Settings command
+      - name: Install the shared CPU tools with the native Settings command
         run: python -S scripts/check-granite-tools.py --install-with-constraints "$RUNNER_TEMP/constraints.txt"
       - name: Prepare the hash-verified public model
-        run: .venv/bin/python scripts/prepare-test-model.py --engine granite
-      - name: Check offline Granite recognition under strace
-        run: python -S scripts/check-inference-network.py --engine granite --model "$TAYS_TEST_MODEL_DIR"
+        run: .venv/bin/python scripts/prepare-test-model.py --engine "$ENGINE"
+      - name: Check offline recognition under strace
+        run: |
+          /usr/bin/time -o "$RUNNER_TEMP/probe-time" -f 'Traced probe (including idle): %e s, peak RSS: %M KiB.' \
+            python -S scripts/check-inference-network.py --engine "$ENGINE" --model "$TAYS_TEST_MODEL_DIR"
       - name: Report outcome and temporary disk use
         if: always()
         env:
           RESULT: ${{ job.status }}
         run: |
-          echo "Granite probe result: $RESULT. No model or cache is uploaded." | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -s "$RUNNER_TEMP/probe-time" ]; then
+            tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/probe-time"
+          fi
+          echo "$ENGINE probe result: $RESULT. No model or cache is uploaded." | tee -a "$GITHUB_STEP_SUMMARY"
           for path in .venv "$XDG_DATA_HOME" "$TAYS_TEST_MODEL_DIR" "$(uv cache dir)"; do
             if [ -d "$path" ]; then
               echo "- $(basename "$path"): $(du -sh "$path" | cut -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
