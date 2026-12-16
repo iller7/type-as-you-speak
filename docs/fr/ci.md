@@ -36,6 +36,8 @@ Les workflows réutilisables n'ont aucun déclencheur push ou planifié indépen
 
 Une politique Actions active autorise `pull_request_target` et `workflow_dispatch` pour `.github/workflows/labels.yml` (Settings → Actions → Policies). Le workflow reste limité aux métadonnées et ne fait jamais le checkout ni l'exécution du code de pull request. Si les exécutions de labels se mettent à échouer avec `startup_failure` et sans journaux, vérifiez que la politique existe toujours.
 
+Sur les runners Ubuntu 24.04, `scripts/ci-apt.sh` utilise uniquement le fichier `ubuntu.sources` de l’image pour actualiser les index et installer les paquets. APT vérifie les signatures et réessaie jusqu’à trois fois en cas d’erreur de téléchargement temporaire. Un échec de mise à jour des index arrête le job. Seuls les tests manuels des environnements de bureau tolèrent les paquets indisponibles. Les conteneurs gèrent leurs propres sources.
+
 ## Sélection des modifications et gates de merge
 
 {% include diagrams/fr/ci.html %}

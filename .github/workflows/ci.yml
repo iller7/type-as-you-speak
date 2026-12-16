@@ -106,8 +106,7 @@ jobs:
       - name: Install the CPU runtime into a fresh environment
         run: |
           echo "TAYS_TEST_MODEL_DIR=$RUNNER_TEMP/granite-model" >> "$GITHUB_ENV"
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libseccomp2 strace
+          bash scripts/ci-apt.sh libseccomp2 strace
           uv sync --python "$(command -v python)" --locked --no-editable --extra gui
           uv pip check --python .venv/bin/python
           uv export --locked --extra granite --no-emit-project --no-hashes --no-annotate > "$RUNNER_TEMP/constraints.txt"

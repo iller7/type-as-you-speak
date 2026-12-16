@@ -35,6 +35,8 @@ Reusable workflows have no independent push or schedule trigger. Manual CI defau
 
 An active Actions policy permits `pull_request_target` and `workflow_dispatch` for `.github/workflows/labels.yml` (Settings → Actions → Policies). The workflow stays metadata-only and never checks out or executes pull request code. If label runs start failing with `startup_failure` and no logs, check that the policy still exists.
 
+On Ubuntu 24.04 runners, `scripts/ci-apt.sh` uses only the image’s `ubuntu.sources` for both index refresh and installation. APT keeps signature verification and retries transient downloads up to three times. An index failure stops the job. Only the manual desktop probes tolerate missing packages. Container builds manage their own sources.
+
 ## Change selection and merge gates
 
 {% include diagrams/ci.html %}

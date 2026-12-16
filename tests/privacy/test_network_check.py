@@ -258,23 +258,28 @@ def test_probe_requires_completed_cases_before_idle_window(
 
 
 def test_deselected_cases_cannot_establish_full_probe_success(tmp_path, monkeypatch):
-    """Issue #234: the selection rides the nested command line, not the
-    PYTEST_ADDOPTS env var - one less indirection between an environment and
-    the run it selects - and every assert carries the count-only summary, so
-    the next flake leaves its own evidence instead of a bare False. The
-    summary is the payload the probe already emits across the subprocess
-    boundary: bounded counts and phases, never nodeids or payloads."""
+    """Keep the nested selection independent of keywords in the parent checkout and temporary directory names."""
     module = checker()
     reporter = module.ProbeResults()
     suite = tmp_path / "test_selection.py"
     suite.write_text("def test_selected(): pass\ndef test_excluded(): pass\n")
     monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
     status = pytest.main(
-        ["-q", "-o", "addopts=", "-k", "selected", str(suite)], plugins=[reporter]
+        [
+            "-q",
+            "-o",
+            "addopts=",
+            f"--rootdir={tmp_path}",
+            "-k",
+            "test_selected",
+            str(suite),
+        ],
+        plugins=[reporter],
     )
     summary = reporter.summary()
     assert status == 0, f"nested selection run failed: {summary}"
     assert not reporter.succeeded(), f"deselected cases must block success: {summary}"
+    assert summary["passed"] == 1, f"one case must pass: {summary}"
     assert summary["deselected"] == 1, f"one case must be deselected: {summary}"
 
 
