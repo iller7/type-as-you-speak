@@ -10,6 +10,8 @@ on:
       - scripts/check-copr.sh
       - pyproject.toml
       - MANIFEST.in
+      - uv.lock
+      - tests/gui/test_gui_save.py
 
 permissions:
   contents: read
