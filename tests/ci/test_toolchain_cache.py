@@ -324,13 +324,21 @@ def test_benchmark_selection(event, caller, branch, python, expected):
     )
 
 
-def test_whisper_comparison_requires_a_specific_benchmark_pr():
+@pytest.mark.parametrize(
+    ("mode", "branch"),
+    [
+        ("COMPARE_WHISPER", "test/benchmark-whisper-defaults"),
+        ("COMPARE_REUSE", "test/benchmark-reuse-whisper"),
+    ],
+)
+def test_comparison_requires_a_specific_benchmark_pr(mode, branch):
     steps = workflow("checks.yml")["jobs"]["tests"]["steps"]
     probe = next(s for s in steps if "recognition/benchmark.py" in s.get("run", ""))
-    branch = "test/benchmark-whisper-defaults"
     assert enabled(probe["if"], head_ref=branch, matrix={"python": "3.14"})
-    expression = probe["env"]["COMPARE_WHISPER"]
-    assert enabled(expression, head_ref=branch)
+    expression = probe["env"][mode]
+    assert [
+        name for name, guard in probe["env"].items() if enabled(guard, head_ref=branch)
+    ] == [mode]
     assert not enabled(expression, head_ref="test/benchmark-latency")
     for event in ("schedule", "workflow_dispatch", "push"):
         assert not enabled(expression, event=event, head_ref=branch)

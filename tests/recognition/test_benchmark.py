@@ -198,3 +198,83 @@ def test_meter_matches_reference_on_reviewed_audio(monkeypatch):
     reader._publish_level(samples.tobytes())
     windows = samples[: len(samples) // 480 * 480].reshape(-1, 480)
     assert levels == pytest.approx([scalar_level(w) for w in windows], abs=1e-12)
+
+
+def test_reuse_measures_first_text_including_startup_with_fresh_state(
+    monkeypatch, tmp_path
+):
+    starts = []
+
+    def session(directory, started):
+        assert not list(directory.iterdir())
+        assert not list(tmp_path.glob("*/synthetic"))
+        (directory / "synthetic").touch()
+        starts.append(started)
+        return dict(
+            startup_s=1.5 if len(starts) == 1 else 0.25, first_s=3.0, peak_mib=500
+        )
+
+    monkeypatch.setattr(
+        benchmark,
+        "time",
+        SimpleNamespace(perf_counter=lambda: 100, sleep=lambda _: None),
+    )
+    monkeypatch.setattr(benchmark, "resident_mib", lambda: 320)
+    monkeypatch.setattr(benchmark, "cuda_mib", lambda: pytest.fail("GPU probe on CPU"))
+    result = benchmark.reuse_pair(session, 10, tmp_path, "cpu", 80)
+    assert starts == [10, 100]
+    assert result == {
+        "cold_start_s": 1.5,
+        "warm_start_s": 0.25,
+        "cold_first_s": 4.5,
+        "warm_first_s": 3.25,
+        "saved_s": 1.25,
+        "idle_mib": 320,
+        "growth_mib": 240,
+    }
+    assert not list(tmp_path.iterdir())
+
+
+def test_resident_memory_uses_current_rss_in_mib(monkeypatch):
+    monkeypatch.setattr(
+        benchmark.Path, "read_text", lambda _: "Rss: 1536 kB\nPss: 8 kB\n"
+    )
+    assert benchmark.resident_mib() == 1.5
+    monkeypatch.setattr(benchmark.Path, "read_text", lambda _: "Pss: 8 kB\n")
+    with pytest.raises(ValueError, match="RSS"):
+        benchmark.resident_mib()
+
+
+def test_cuda_memory_uses_only_the_worker_and_requires_a_measurement(monkeypatch):
+    pid = benchmark.os.getpid()
+    result = SimpleNamespace(stdout=f"{pid + 1}, 4096\n{pid}, 125\n{pid}, 75\n")
+    monkeypatch.setattr(benchmark.subprocess, "run", lambda *a, **kw: result)
+    assert benchmark.cuda_mib() == 200
+    for missing in (f"{pid + 1}, 128", f"{pid}, [N/A]"):
+        result.stdout = missing
+        with pytest.raises(ValueError):
+            benchmark.cuda_mib()
+
+
+def test_reuse_reports_median_of_paired_savings_and_no_worker_output(monkeypatch):
+    savings = iter([0.5, -0.1, 0.3])
+
+    def measure(kind, args):
+        assert kind == "reuse" and args[-2:] == ["--profile", "shipped"]
+        return dict(
+            cold_start_s=1,
+            warm_start_s=0.5,
+            cold_first_s=4,
+            warm_first_s=3.5,
+            saved_s=next(savings),
+            idle_mib=320,
+            growth_mib=200,
+            idle_vram_mib=180,
+            transcript="private",
+        )
+
+    monkeypatch.setattr(benchmark, "sample", measure)
+    report = benchmark.compare_reuse([], "cuda")
+    assert "| First text saving per pair (s) | 0.300 | -0.100 | 0.500 |" in report
+    assert "| Idle worker VRAM (MiB) | 180.000 |" in report
+    assert "private" not in report

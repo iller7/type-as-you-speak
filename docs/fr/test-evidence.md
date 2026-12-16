@@ -60,6 +60,14 @@ La comparaison alterne l’ordre des profils sur trois paires par enregistrement
 
 Chaque colonne d’erreur donne le maximum sur trois essais. Les taux d’erreur par mot et par caractère utilisent la normalisation existante. L’alignement à distance minimale distingue les suppressions et les insertions des substitutions. Une répétition est une insertion identique à une séquence immédiatement voisine. Ces différences textuelles ne permettent pas de déterminer si la capture ou la reconnaissance a omis un mot. Elles sont indicatives. Les tests de précision conservent leurs seuils.
 
+### Mesurer la réutilisation du modèle
+
+Sous Linux, exécutez `uv run --locked --extra gui python tests/recognition/benchmark.py --model PATH_TO_MODEL_DIRECTORY --compare-reuse`. Pour les PR avec validation complète dont la branche commence par `test/benchmark-reuse-`, cette comparaison remplace la mesure habituelle. Chacun des trois processus hors ligne lit deux fois le même enregistrement vérifié avec les délais de l’application et la version épinglée de tiny.en. Les deux sessions doivent respecter les seuils de précision du mode continu. Chacune utilise son propre état temporaire et son propre lecteur audio simulé.
+
+Le démarrage à froid inclut l’import du moteur, le chargement du modèle et le préchauffage. À chaud, le processus réutilise le modèle et les bibliothèques en mémoire. Le délai avant le premier texte inclut le démarrage et la lecture en temps réel. Le gain est calculé par paire. Après une seconde de repos, le processus indique sa mémoire résidente totale et sa croissance depuis la mesure précédant l’import du moteur. Pour CUDA, ajoutez `--device cuda` sur une machine où `nvidia-smi` indique le PID du processus et sa mémoire.
+
+La mesure exclut le lancement de la CLI, la préparation du microphone et les communications entre processus. Elle estime le gain potentiel d’un processus persistant. L’application se ferme toujours après chaque session.
+
 ## Sonde CPU Granite
 
 Choisissez **Actions → ci → Run workflow** et sélectionnez l'option Granite-only, ou exécutez la commande suivante contre une branche vérifiée.
