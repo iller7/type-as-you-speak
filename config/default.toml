@@ -70,10 +70,7 @@ preroll_s = 2.0
 # Re-transcribe the pending audio this often while you keep talking (seconds).
 transcribe_every_s = 0.9
 
-# How much recent audio to hold uncommitted so tail words finalise with full
-# sentence context. This is the "words land a beat after you say them, and
-# never change" lag. Lower = snappier but slightly less polished; higher = the
-# opposite.
+# How long to hold recent words for more context. Whisper and Parakeet enforce a 2.5 s minimum and Granite enforces 0.5 s. Check the effective value with tays status --json.
 commit_lag_s = 1.2
 
 # After this much silence, commit the remaining tail (end-of-sentence

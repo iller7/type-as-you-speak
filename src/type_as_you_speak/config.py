@@ -114,6 +114,12 @@ DEFAULTS = {
 # value).
 COMMIT_LAG_FLOORS_S = {"whisper": 2.5, "granite": 0.5, "parakeet": 2.5}
 
+
+def commit_lag_for(configured: float, engine: str) -> float:
+    """Apply the engine minimum, using Whisper for unknown engines."""
+    return max(configured, COMMIT_LAG_FLOORS_S.get(engine, COMMIT_LAG_FLOORS_S["whisper"]))
+
+
 def _env_bool(raw: str) -> bool:
     return raw.strip().lower() in ("1", "true", "yes", "on")
 

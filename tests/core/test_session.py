@@ -121,6 +121,13 @@ def test_eof_flushes_pending_words(session):
     assert session.typed == ["Hello world."]
 
 
+def test_live_state_publishes_the_active_lag(session, tmp_path, monkeypatch):
+    monkeypatch.setattr(engine.runtime, "COMMIT_LAG_S", 3.5)
+    assert session.run() == 0
+    live = json.loads((tmp_path / "type-as-you-speak" / "live.json").read_text())
+    assert live["commit_lag_s"] == 3.5
+
+
 def test_commit_also_buffers_the_transcript(session, tmp_path):
     # Capture panel: every committed word is also written to the transcript
     # state file (a full snapshot) — exactly the text that was typed — so the

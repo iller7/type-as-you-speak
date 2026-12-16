@@ -138,8 +138,13 @@ jobs:
           matrix.python == '3.14' && runner.os == 'Linux' && github.workflow == 'ci' &&
           (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
            (github.event_name == 'pull_request' && startsWith(github.head_ref, 'test/benchmark-')))
-        timeout-minutes: 5
-        run: .venv/bin/python tests/recognition/benchmark.py --model "$RUNNER_TEMP/tays-recognition-model"
+        timeout-minutes: 9
+        env:
+          COMPARE_WHISPER: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'test/benchmark-whisper-') }}
+        run: |
+          args=(--model "$RUNNER_TEMP/tays-recognition-model")
+          if [[ "$COMPARE_WHISPER" == true ]]; then args+=(--compare-whisper); fi
+          .venv/bin/python tests/recognition/benchmark.py "${args[@]}"
       - name: Build and test the installed wheel
         shell: bash
         run: |

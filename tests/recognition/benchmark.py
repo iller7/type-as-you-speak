@@ -21,6 +21,7 @@ class Replay:
         self.start = None
         self.waited = 0.0
         self.first = None
+        self.flush_only = False
 
     def pace(self, audio_s):
         now = time.perf_counter()
@@ -30,6 +31,9 @@ class Replay:
         if delay > 0:
             time.sleep(delay)
             self.waited += time.perf_counter() - now
+
+    def end_of_audio(self):
+        self.flush_only = self.first is None
 
     def commit(self):
         if self.first is None:
@@ -42,7 +46,25 @@ class Replay:
         return {"first_s": self.first, "speed": audio_s / active}
 
 
-def recognition(model_dir, device, state):
+def timings(profile, runtime, fixed):
+    if profile == "fixed":
+        return fixed.copy()
+    if profile != "shipped" or runtime.ENGINE != "whisper":
+        raise ValueError("Expected the shipped Whisper configuration")
+    return {key: getattr(runtime, key) for key in fixed}
+
+
+def soft_onset(audio):
+    """Fade from 10% to full gain over the first 600 ms of the 16 kHz fixture."""
+    import numpy as np
+
+    result = audio.copy()
+    head = result[:9600]
+    head *= np.linspace(0.1, 1, len(head), dtype=result.dtype)
+    return result
+
+
+def recognition(model_dir, device, state, profile, fixture):
     import resource
 
     import pytest
@@ -57,8 +79,13 @@ def recognition(model_dir, device, state):
     assets = tools.manifest()
     tools.verify_files(model_dir, assets["model"]["files"])
     limits = assets["streaming"]
-    recording = next(r for r in assets["recordings"] if r["id"] == limits["recording"])
+    case = fixture or limits["recording"]
+    if case == "soft-onset":
+        case = assets["recording"]["id"]
+    recording = next(r for r in assets["recordings"] if r["id"] == case)
     audio = _load_fixture(tools, recording)
+    if fixture == "soft-onset":
+        audio = soft_onset(audio)
     replay = Replay()
     started = time.perf_counter()
     from type_as_you_speak import engine
@@ -72,21 +99,37 @@ def recognition(model_dir, device, state):
         cpu_threads=2,
     )
     tools.verified_backend(model, device)
+    knobs = timings(profile, engine.runtime, STREAMING_SETTINGS)
     with pytest.MonkeyPatch.context() as patch:
         run = _build_recognizer(
             model,
             patch,
             state,
             device=device,
-            knobs=STREAMING_SETTINGS,
+            knobs=knobs,
             streaming=True,
             replay=replay,
         )
         status, text, _ = run(audio)
         stats = replay.metrics(len(audio) / 16000)
     wer, cer = tools.error_rates(recording["reference"], text)
-    if status or wer > limits["max_wer"] or cer > limits["max_cer"]:
+    # Retain the original accuracy gate for the historical run. Comparison cases
+    # deliberately expose differences outside that one recording's tolerance.
+    if status or (
+        fixture is None and (wer > limits["max_wer"] or cer > limits["max_cer"])
+    ):
         raise ValueError("Invalid replay")
+    if fixture is not None:
+        dropped, inserted, repeated = tools.word_edits(recording["reference"], text)
+        stats.update(
+            flush_only=replay.flush_only,
+            wer=wer,
+            cer=cer,
+            dropped=dropped,
+            inserted=inserted,
+            repeated=repeated,
+            timings=knobs,
+        )
     stats["startup_s"] = replay.start - started
     stats["peak_mib"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
     return stats
@@ -159,9 +202,19 @@ def worker(args):
             timeout=15,
         )
         cli_ms = (time.perf_counter() - start) * 1000
-        if not stopped(json.loads(cli.stdout)):
+        status = json.loads(cli.stdout)
+        if not stopped(status):
             raise ValueError("Expected an idle CLI")
-        return {"cli_ms": cli_ms, **recognition(args.model, args.device, Path(root))}
+        stats = recognition(
+            args.model, args.device, Path(root), args.profile, args.fixture
+        )
+        if (
+            args.fixture
+            and args.profile == "shipped"
+            and status["commit_lag_s"] != stats["timings"]["COMMIT_LAG_S"]
+        ):
+            raise ValueError("CLI and session disagree on the effective lag")
+        return {"cli_ms": cli_ms, **stats}
 
 
 def sample(kind, options):
@@ -190,12 +243,96 @@ def table(samples, labels):
     return "\n".join(rows)
 
 
+def baseline(options):
+    samples = []
+    for _ in range(3):
+        samples.append({**sample("recognition", options), **sample("tray", options)})
+    return table(
+        samples,
+        {
+            "cli_ms": "CLI status (ms)",
+            "startup_s": "Engine startup (s)",
+            "first_s": "First commit from replay start (s)",
+            "speed": "Audio seconds per active second",
+            "peak_mib": "Recognition peak RSS (MiB)",
+            "wake_hz": "Idle tray Qt wakeups/s",
+            "cpu_ms": "Idle tray CPU ms/s",
+        },
+    )
+
+
+def compare(assets, options):
+    """Alternate order on the same host and run each profile in a fresh process."""
+    cases = [r["id"] for r in assets["recordings"]] + ["soft-onset"]
+    profiles = ("fixed", "shipped")
+    settings = {}
+    rows = []
+    for index, case in enumerate(cases):
+        results = {key: [] for key in profiles}
+        for repeat in range(3):
+            order = profiles if (index + repeat) % 2 == 0 else reversed(profiles)
+            for profile in order:
+                stats = sample(
+                    "recognition", [*options, "--fixture", case, "--profile", profile]
+                )
+                if settings.setdefault(profile, stats["timings"]) != stats["timings"]:
+                    raise ValueError("Timing settings changed between samples")
+                results[profile].append(stats)
+        for profile, group in results.items():
+            first = median(s["first_s"] for s in group)
+            flushes = sum(s["flush_only"] for s in group)
+            speed = median(s["speed"] for s in group)
+            wer = max(s["wer"] for s in group)
+            cer = max(s["cer"] for s in group)
+            counts = [
+                max(s[key] for s in group)
+                for key in ("dropped", "inserted", "repeated")
+            ]
+            rows.append(
+                f"| {case} | {profile} | {first:.3f} | {flushes}/3 | {speed:.2f} | {wer:.1%} | {cer:.1%} | {counts[0]} | {counts[1]} | {counts[2]} |"
+            )
+
+    heading = [
+        "### Whisper streaming timings (seconds)",
+        "",
+        "| Profile | Round | Commit lag | Pause | Min pending | Max pending |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for name, t in settings.items():
+        heading.append(
+            f"| {name} | {t['TRANSCRIBE_EVERY_S']:g} | {t['COMMIT_LAG_S']:g} | {t['SILENCE_COMMIT_S']:g} | {t['MIN_PENDING_S']:g} | {t['MAX_PENDING_S']:g} |"
+        )
+    return "\n".join(
+        [
+            *heading,
+            "",
+            "Median first commit and audio seconds per active second. Each error column shows the worst of three runs. Repeats count adjacent duplicates among inserted words.",
+            "",
+            "| Recording | Profile | First (s) | First at EOF | Speed | WER | CER | Deleted | Inserted | Repeated |",
+            "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+            *rows,
+        ]
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     parser.add_argument(
         "--worker", choices=["recognition", "tray"], help=argparse.SUPPRESS
+    )
+    parser.add_argument(
+        "--compare-whisper",
+        action="store_true",
+        help="Pair the fixed and shipped timings across public fixtures",
+    )
+    parser.add_argument("--fixture", help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--profile",
+        choices=["fixed", "shipped"],
+        default="fixed",
+        help=argparse.SUPPRESS,
     )
     args = parser.parse_args()
     if sys.platform != "linux":
@@ -208,26 +345,17 @@ def main():
         (Path(__file__).parents[1] / "fixtures/audio/manifest.json").read_text()
     )
     options = ["--model", str(args.model), "--device", args.device]
-    samples = []
-    for _ in range(3):
-        samples.append({**sample("recognition", options), **sample("tray", options)})
-    metrics = table(
-        samples,
-        {
-            "cli_ms": "CLI status (ms)",
-            "startup_s": "Engine startup (s)",
-            "first_s": "First commit from replay start (s)",
-            "speed": "Audio seconds per active second",
-            "peak_mib": "Recognition peak RSS (MiB)",
-            "wake_hz": "Idle tray Qt wakeups/s",
-            "cpu_ms": "Idle tray CPU ms/s",
-        },
-    )
+    if args.compare_whisper:
+        metrics = compare(assets, options)
+        subject = "Whisper timings across reviewed fixtures"
+    else:
+        metrics = baseline(options)
+        subject = assets["streaming"]["recording"]
     report = (
         f"## Linux benchmark · {args.device} · three fresh processes per scenario\n\n"
         f"{platform.release()} · {platform.machine()} · {os.cpu_count()} logical CPUs · Python {platform.python_version()} · "
         f"faster-whisper {version('faster-whisper')} · CTranslate2 {version('ctranslate2')} · PySide6 {version('PySide6-Essentials')}\n\n"
-        f"tiny.en {assets['model']['revision']} · {assets['streaming']['recording']} · two CPU threads\n\n{metrics}\n"
+        f"tiny.en {assets['model']['revision']} · {subject} · two CPU threads\n\n{metrics}\n"
     )
     print(report)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):

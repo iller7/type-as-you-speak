@@ -41,6 +41,10 @@ The [generated reference](reference.md#configuration-defaults) lists every optio
 
 `engine` selects the recognition engine: `"whisper"` (the default), `"granite"` (IBM's Granite Speech) or `"parakeet"` (NVIDIA's Parakeet TDT — optional extras, see below). An unknown value falls back to `whisper`, and `DICTATE_ENGINE` overrides it per run. Each engine's model is a separate setting: `model_name` for whisper, `granite_model` for granite, `parakeet_model` for parakeet (all in the reference).
 
+**Commit lag.** The sample configuration sets `commit_lag_s` to 1.2 seconds. Settings and the engine apply a 2.5-second minimum for Whisper and Parakeet and a 0.5-second minimum for Granite. This controls how much recent speech to hold for context. A pause or the end of a session can commit words sooner.
+
+Check `commit_lag_s` in `tays status --json`. While stopped, it shows the effective value for the next session. During dictation it shows the current session’s value, or `null` if unavailable. Changing settings mid-session only affects the next launch.
+
 ### Granite Speech
 
 ```toml

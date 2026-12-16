@@ -47,6 +47,18 @@ uv run --locked --extra gui python tests/recognition/benchmark.py --model PATH_T
 
 Les processus imposent le mode hors ligne strict, isolent la configuration et l’état et écartent les journaux et le texte reconnu. Le résumé indique les mesures, les ressources et les métadonnées publiques de l’environnement et de l’enregistrement.
 
+### Comparer les délais de Whisper
+
+```sh
+uv run --locked --extra gui python tests/recognition/benchmark.py --model PATH_TO_MODEL_DIRECTORY --compare-whisper
+```
+
+Cette comparaison facultative remplace la mesure habituelle pour les PR avec validation complète dont la branche commence par `test/benchmark-whisper-`. La CI hebdomadaire conserve la mesure historique. Les deux profils utilisent le même modèle tiny.en épinglé, deux threads CPU, des blocs de 300 ms et la même horloge audio. **Fixed** reprend les réglages du test de précision. **Shipped** lit les délais de l’application dans une configuration isolée, applique le minimum de Whisper et vérifie la valeur effective auprès de la CLI. Le modèle par défaut de l’application est small.en. Ici, seul le profil temporel varie.
+
+La comparaison alterne l’ordre des profils sur trois paires par enregistrement. Elle utilise les quatre enregistrements vérifiés, dont le montage avec pause, et une copie du premier extrait avec une hausse linéaire du gain de 10 % à 100 % sur les 600 premières millisecondes. La première validation inclut le silence initial. **First at EOF** compte les essais où le premier texte apparaît seulement lors de la validation finale. Comparez les médianes pour chaque enregistrement.
+
+Chaque colonne d’erreur donne le maximum sur trois essais. Les taux d’erreur par mot et par caractère utilisent la normalisation existante. L’alignement à distance minimale distingue les suppressions et les insertions des substitutions. Une répétition est une insertion identique à une séquence immédiatement voisine. Ces différences textuelles ne permettent pas de déterminer si la capture ou la reconnaissance a omis un mot. Elles sont indicatives. Les tests de précision conservent leurs seuils.
+
 ## Sonde CPU Granite
 
 Choisissez **Actions → ci → Run workflow** et sélectionnez l'option Granite-only, ou exécutez la commande suivante contre une branche vérifiée.

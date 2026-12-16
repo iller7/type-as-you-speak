@@ -237,3 +237,34 @@ def test_human_status_does_not_repeat_untrusted_metadata(monkeypatch, tmp_path, 
     )
     assert cli.cmd_status(SimpleNamespace(json=False)) == 0
     assert "private-sentinel" not in capsys.readouterr().out
+
+
+def test_effective_commit_lag_respects_the_engine_and_current_session(
+    monkeypatch, tmp_path
+):
+    _base(monkeypatch, tmp_path, running=False)
+    cfg = dict(
+        model_name="tiny.en",
+        engine="whisper",
+        device="cpu",
+        strict_offline=True,
+        commit_lag_s=1.2,
+    )
+    monkeypatch.setattr(cli.system._config, "load_config", lambda: cfg)
+    assert cli._status_dict()["commit_lag_s"] == 2.5
+    cfg["engine"] = "granite"
+    assert cli._status_dict()["commit_lag_s"] == 1.2
+    cfg["commit_lag_s"] = 3.25
+    assert cli._status_dict()["commit_lag_s"] == 3.25
+    monkeypatch.setattr(cli.system, "_is_running", lambda: (True, 123))
+    assert cli._status_dict()["commit_lag_s"] is None
+    for lag, expected in [
+        (2.5, 2.5),
+        ("private", None),
+        (True, None),
+        (float("nan"), None),
+    ]:
+        (tmp_path / "live.json").write_text(
+            json.dumps({"pid": 123, "engine": "whisper", "commit_lag_s": lag})
+        )
+        assert cli._status_dict()["commit_lag_s"] == expected

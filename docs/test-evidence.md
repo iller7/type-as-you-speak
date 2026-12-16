@@ -46,6 +46,18 @@ uv run --locked --extra gui python tests/recognition/benchmark.py --model PATH_T
 
 The workers enforce strict offline mode, isolate configuration and state, and discard child logs and recognized text. The summary contains timings, resource use and public environment and fixture metadata.
 
+### Compare Whisper timings
+
+```sh
+uv run --locked --extra gui python tests/recognition/benchmark.py --model PATH_TO_MODEL_DIRECTORY --compare-whisper
+```
+
+This opt-in comparison runs in place of the regular benchmark on full PRs with branches starting with `test/benchmark-whisper-`. Weekly runs keep the historical benchmark. Both profiles use the same pinned tiny.en model, two CPU threads, 300 ms chunks and audio clock. **Fixed** keeps the accuracy replay settings. **Shipped** reads the app’s streaming timings with isolated configuration, applies the Whisper minimum and checks the effective lag against the CLI. The default app model is small.en, so these numbers isolate timing differences.
+
+The comparison alternates profile order across three pairs per recording. It uses the four reviewed recordings, including the pause composite, and a copy of the first speaker’s clip with gain increasing linearly from 10% to 100% over the first 600 ms. First commit includes any initial silence. **First at EOF** counts runs where the first text appeared only during the final flush. Compare the medians within each recording.
+
+Each error column shows the highest value observed across three runs. Word and character error rates use the existing normalization. Minimum-edit word alignment counts deletions and insertions separately from substitutions. A repeated span is an insertion matching an immediately adjacent span. These are text differences and cannot establish whether capture or recognition caused a missing word. Comparison errors are informational. The existing accuracy tests still enforce their limits.
+
 ## Granite CPU probe
 
 Choose **Actions → ci → Run workflow** and select the Granite-only option, or run the following command against a reviewed branch.

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Shared integrity, backend and accuracy checks for public recognition tests."""
 
+from collections import deque
 import hashlib
 import json
 from pathlib import Path
@@ -31,8 +32,9 @@ def normalized(text):
     return re.findall(r"\w+(?:'\w+)*", text)
 
 
-def edit_distance(reference, hypothesis):
+def _edit_rows(reference, hypothesis):
     previous = list(range(len(hypothesis) + 1))
+    yield previous
     for i, expected in enumerate(reference, 1):
         current = [i]
         for j, actual in enumerate(hypothesis, 1):
@@ -44,7 +46,49 @@ def edit_distance(reference, hypothesis):
                 )
             )
         previous = current
-    return previous[-1]
+        yield current
+
+
+def edit_distance(reference, hypothesis):
+    # Keep character error rate linear in space. Only word alignment needs the full matrix.
+    return deque(_edit_rows(reference, hypothesis), maxlen=1)[0][-1]
+
+
+def word_edits(reference, hypothesis):
+    """Count deletions, insertions and inserted words repeating a neighbouring span."""
+    words, result = normalized(reference), normalized(hypothesis)
+    cost = list(_edit_rows(words, result))
+    i, j = len(words), len(result)
+    dropped = 0
+    inserted = set()
+    while i or j:
+        if (
+            i
+            and j
+            and cost[i][j] == cost[i - 1][j - 1] + (words[i - 1] != result[j - 1])
+        ):
+            i -= 1
+            j -= 1
+        elif i and cost[i][j] == cost[i - 1][j] + 1:
+            dropped += 1
+            i -= 1
+        else:
+            j -= 1
+            inserted.add(j)
+
+    # Count each inserted token once, including multiple copies of a word or phrase.
+    repeated = set()
+    for start in inserted:
+        for end in range(start + 1, len(result) + 1):
+            if end - 1 not in inserted:
+                break
+            width = end - start
+            extra = result[start:end]
+            if extra == result[end : end + width] or (
+                start >= width and extra == result[start - width : start]
+            ):
+                repeated.update(range(start, end))
+    return dropped, len(inserted), len(repeated)
 
 
 def error_rates(reference, hypothesis):

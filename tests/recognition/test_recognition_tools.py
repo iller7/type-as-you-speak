@@ -7,12 +7,19 @@ import pytest
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/recognition.py"
 
 
+@pytest.mark.parametrize(
+    "cadence,rounds",
+    [
+        (1.0, [14400, 33600, 52800, 72000]),
+        (0.9, [14400, 28800, 43200, 57600, 72000]),
+    ],
+)
 @pytest.mark.parametrize("decode_delay", [0.0, 0.4])
 @pytest.mark.parametrize(
     "audio_samples", [72000, 72800], ids=["full-chunk", "partial-chunk"]
 )
 def test_streaming_replay_windows_follow_audio_not_decoder_speed(
-    tmp_path, decode_delay, audio_samples
+    tmp_path, decode_delay, audio_samples, cadence, rounds
 ):
     import time
     from types import SimpleNamespace
@@ -63,7 +70,7 @@ def test_streaming_replay_windows_follow_audio_not_decoder_speed(
             tmp_path,
             config,
             knobs=dict(
-                TRANSCRIBE_EVERY_S=1.0,
+                TRANSCRIBE_EVERY_S=cadence,
                 COMMIT_LAG_S=2.0,
                 SILENCE_COMMIT_S=2.0,
                 MAX_PENDING_S=300,
@@ -72,8 +79,8 @@ def test_streaming_replay_windows_follow_audio_not_decoder_speed(
         )
         run(np.ones(audio_samples, dtype=np.float32))
 
-    # Decode at 0.9, 2.1, 3.3 and 4.5 audio seconds, then flush at EOF.
-    assert windows == [14400, 33600, 52800, 72000, audio_samples]
+    # Include the final flush, even if the last complete chunk was just decoded.
+    assert windows == [*rounds, audio_samples]
 
 
 def tools():
