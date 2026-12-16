@@ -53,7 +53,7 @@ Monitor keeps only the most recent session transcript in an owner-only `0600` st
 
 Normal diagnostics contain model/device, timing and character counts rather than dictated text. Review existing logs before sharing them, especially logs from older releases. Audio capture and typing cross local trust boundaries: dictation goes to whichever application has focus, and input helpers must be restricted to your user. See [security guidance](https://github.com/iller7/type-as-you-speak/blob/master/SECURITY.md).
 
-The app classifies backend failures without copying exception messages into diagnostics. Human-readable `tays status` reads the current session metadata and never prints the log. `tays status --json` keeps its existing fields.
+The app classifies backend failures without copying exception messages into diagnostics. An unhandled session crash additionally records a payload-free fingerprint in the private log — the exception type and the code positions of its frames, never message text or arguments. Human-readable `tays status` reads the current session metadata and never prints the log. `tays status --json` keeps its existing fields.
 
 Third-party programs and libraries can write directly to `live.log`, `tray.log` and `monitor.log`. The app cannot sanitise those writes. Treat the files as private and share only reviewed excerpts. `model-download.log` records a fixed outcome and an exit code.
 

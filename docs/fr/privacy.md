@@ -54,7 +54,7 @@ Monitor ne conserve que la transcription de la session la plus récente dans un 
 
 Les diagnostics normaux contiennent le modèle/l'appareil, le minutage et des comptages de caractères, plutôt que le texte dicté. Revoir les journaux existants avant de les partager, surtout les journaux des anciennes versions. La capture audio et la saisie traversent des frontières de confiance locales : la dictation va à l'application qui a le focus, et les assistants de saisie doivent être restreints à votre utilisateur. Voir la [documentation de sécurité](https://github.com/iller7/type-as-you-speak/blob/master/SECURITY.md).
 
-L’application classe les erreurs des moteurs sans copier les messages d’exception dans les diagnostics. La commande `tays status` lit les métadonnées de la session en cours sans afficher le journal. Les champs de `tays status --json` restent inchangés.
+L’application classe les erreurs des moteurs sans copier les messages d’exception dans les diagnostics. Un plantage de session non géré consigne en plus dans le journal privé une empreinte sans contenu — le type d’exception et la position dans le code de ses frames, jamais le texte des messages ni les arguments. La commande `tays status` lit les métadonnées de la session en cours sans afficher le journal. Les champs de `tays status --json` restent inchangés.
 
 Des programmes et bibliothèques tiers peuvent écrire directement dans `live.log`, `tray.log` et `monitor.log`. L’application ne peut pas filtrer ces écritures. Gardez ces fichiers privés et vérifiez chaque extrait avant de le partager. `model-download.log` consigne un résultat prédéfini et un code de sortie.
 

@@ -129,7 +129,10 @@ def main():
         runtime._log(str(error))
         return 2
     except Exception as error:
-        system._log_line(f"model preparation failure: {engines.error_detail(error)}")
+        system._log_line(
+            f"model preparation failure: {engines.error_detail(error)} "
+            f"({engines.crash_fingerprint(error)})"
+        )
         runtime._log(
             f"Model preparation failed ({type(error).__name__}). "
             "Check the engine tools and run `tays download` to verify the model."

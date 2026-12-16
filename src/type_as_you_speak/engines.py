@@ -32,7 +32,9 @@ modules load lazily inside the methods below — so config.py can validate
 the `engine` key against it without an import cycle.
 """
 from dataclasses import dataclass
+from pathlib import Path
 import re
+import traceback
 from typing import Callable, Optional
 
 
@@ -60,6 +62,20 @@ def error_detail(error: BaseException) -> str:
     if any(token in hint for token in ("cuda", "cudnn", "rocm")):
         return "device unavailable"
     return "backend failure"
+
+
+def crash_fingerprint(error: BaseException) -> str:
+    """A payload-free record of a crash: the exception type and the code
+    positions of its frames (file:line in function). No message text, no
+    arguments, no content — identifiers only — so the private log regains
+    root-cause ability (#288-style first-load walks) without anything a
+    backend could carry (#378)."""
+    frames = traceback.extract_tb(error.__traceback__) if error.__traceback__ else []
+    spots = " | ".join(
+        f"{Path(frame.filename).name}:{frame.lineno} in {frame.name}"
+        for frame in frames
+    )
+    return f"{type(error).__name__} @ {spots}" if spots else type(error).__name__
 
 
 @dataclass
