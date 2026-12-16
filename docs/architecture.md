@@ -39,7 +39,7 @@ Start at the command in `cli.build_parser`, follow its handler, then read the fo
 | Speech onset, latency or when words become final | `audio.py`, `session.py`, `text.py` | Core audio/session/readiness tests, then explicit recognition qualification |
 | Device selection or model availability | `engines.py`, `models.py`, `torch_backend.py`, `granite_asr.py`, `parakeet_asr.py`, `model_cache.py`, `runtime.py` | Core model/cache tests; real hardware for GPU behaviour |
 | Start/stop, status or cleanup | `lifecycle.py`, `status.py`, `system.py` | Platform single-instance, daemon and log-retention tests |
-| Settings interactions or downloads | `gui.py`, `gui_settings.py`, `gui_data.py`, `gui_system.py`, `gui_download.py` | `tests/gui/`; real desktop QA for focus and accessibility |
+| Settings interactions or downloads | `gui.py`, `gui_settings.py`, `gui_pages.py`, `gui_help.py`, `gui_data.py`, `gui_system.py`, `gui_download.py` | `tests/gui/`; real desktop QA for focus and accessibility |
 | Input helpers or privacy | `typing.py`, `system.py`, `privacy.py`, `offline.py` | Core input and privacy tests; Linux integration for enforcement/input |
 
 Keep pure configuration/text transformations independent of Qt and device access. Put desktop subprocess, permission and environment handling behind the existing system/input boundaries. Inference imports and microphone capture must remain after offline enforcement; moving imports can change that guarantee even if the public command is unchanged. See [Testing and platforms](testing.md) for selecting checks and recording hardware limits.
@@ -75,7 +75,8 @@ Application code lives under [`src/type_as_you_speak/`](https://github.com/iller
 | Settings persistence | `settings_store.py` | Save checks for duplicate destinations and snapshots changed originals before writing corrections, then TOML. In-place writes preserve existing permissions and links. New files and recovery copies are owner-only. |
 | Optional engines | `torch_backend.py`, `granite_asr.py`, `parakeet_asr.py` | Settings checks dependencies without importing PyTorch. Both workers share local validation, device selection and offline loading. Each registry adapter owns its decoder. |
 | Model setup/cache | `setup.py`, `model_cache.py`, `granite_asr.py`, `parakeet_asr.py`, `gui_download.py` | Shared download errors, local file checks and CPU load validation. Qt workers report prefetch and tool failures separately. The CLI maps these to exit codes 0 and 4 respectively. |
-| Settings UI | `gui.py`, `gui_settings.py`, `gui_data.py`, `gui_system.py` | Keep blocking work off the Qt event loop; use the CLI/state contracts and testable pure settings helpers |
+| Settings UI | `gui_settings.py`, `gui_pages.py`, `gui_help.py`, `gui_download.py` | Settings and Monitor share the About and Help views. Downloads and tool installs share Qt process handling. Each attempt filters its own progress output. |
+| Level display | `monitor_state.py`, `monitor.py` | Level validation and six seconds of sample history run independently of Qt. The window owns timers and QML rendering. |
 | Privacy | `privacy.py`, `offline.py`, `engine.py` | Telemetry opt-outs before inference imports; Linux process network guard before model/helper execution |
 
 Settings can roll back ordinary write failures across directories. Concurrent edits, a crash or a power loss can still leave partial changes. On the next start after an interruption, check for private recovery copies in the [configuration directory](configuration.md#edit-settings).

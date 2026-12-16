@@ -106,7 +106,7 @@ def test_push_wave_reassigns_the_scope_samples(make_monitor, monkeypatch):
     mon = make_monitor()
     fake = _FakeWave()
     monkeypatch.setattr(mon, "wave", fake)
-    mon._wave_samples = []
+    mon._history.samples = []
 
     now = time.time()
     mon._push_wave(now, 0.5)
@@ -136,7 +136,7 @@ def test_push_wave_drops_samples_older_than_the_window(make_monitor, monkeypatch
     mon = make_monitor()
     fake = _FakeWave()
     monkeypatch.setattr(mon, "wave", fake)
-    mon._wave_samples = []
+    mon._history.samples = []
 
     now = time.time()
     mon._push_wave(now - 10.0, 0.9)  # beyond the 6 s trace -> trimmed away
@@ -151,7 +151,7 @@ def test_push_wave_marks_stale_data_as_not_animating(make_monitor, monkeypatch):
     mon = make_monitor()
     fake = _FakeWave()
     monkeypatch.setattr(mon, "wave", fake)
-    mon._wave_samples = []
+    mon._history.samples = []
 
     # A sample more than 1 s old means the session is over: hold the trace, don't
     # keep animating. (In practice _tick_wave gates this, but the contract stands.)
@@ -167,9 +167,9 @@ def test_push_wave_is_safe_before_the_scope_has_loaded(make_monitor, monkeypatch
             return None
 
     monkeypatch.setattr(mon, "wave", _NoRoot())
-    mon._wave_samples = []
+    mon._history.samples = []
     mon._push_wave(time.time(), 0.5)  # must not raise, must not touch the ring
-    assert mon._wave_samples == []
+    assert mon._history.samples == []
 
 
 # ---- the freshness gate on the live level ------------------------------------
@@ -189,13 +189,13 @@ def test_tick_wave_ignores_a_stale_level(make_monitor, monkeypatch):
     mon = make_monitor()
     fake = _FakeWave()
     monkeypatch.setattr(mon, "wave", fake)
-    mon._wave_samples = []
+    mon._history.samples = []
     mon._level_file.write_text(
         json.dumps({"ts": time.time() - 5.0, "level": 0.7})
     )  # session over
 
     mon._tick_wave()
-    assert mon._wave_samples == [], "a stale sample must not be pushed"
+    assert mon._history.samples == [], "a stale sample must not be pushed"
     assert fake.root.props == {}, "the scope must hold its last value, not reset"
 
 
@@ -1318,7 +1318,7 @@ def test_live_polling_follows_tab_and_window_visibility(make_monitor):
     assert marker.exists()
     assert mon._t_wave.isActive() and mon._t_text.isActive()
     assert mon.transcript.toPlainText() == "synthetic one"
-    assert mon._wave_samples[-1][1] == 0.5
+    assert mon._history.samples[-1][1] == 0.5
     mon.tabs.setCurrentIndex(1)
     assert not mon._t_wave.isActive() and not mon._t_text.isActive()
     assert not mon.wave.rootObject().property("animating")
@@ -1331,7 +1331,7 @@ def test_live_polling_follows_tab_and_window_visibility(make_monitor):
     mon.show()
     assert mon._t_wave.isActive() and mon._t_text.isActive()
     assert mon.transcript.toPlainText() == "synthetic two"
-    assert len(mon._wave_samples) == 1
+    assert len(mon._history.samples) == 1
     mon.close()
     assert not mon._t_wave.isActive() and not mon._t_text.isActive()
 
@@ -1390,19 +1390,19 @@ def test_wave_stops_repainting_on_missing_or_stale_samples(make_monitor, monkeyp
     ]:
         mon._level_file.write_text(json.dumps({"ts": time.time(), "level": 0.3}))
         mon._tick_wave()
-        count = len(mon._wave_samples)
+        count = len(mon._history.samples)
         mon._tick_wave()
-        assert len(mon._wave_samples) == count
+        assert len(mon._history.samples) == count
         assert mon._t_wave.interval() == 33
         assert fake.root.props["animating"] is True
-        before = list(mon._wave_samples)
+        before = list(mon._history.samples)
         if payload is None:
             mon._level_file.unlink()
         else:
             mon._level_file.write_text(json.dumps(payload))
         mon._tick_wave()
         assert fake.root.props["animating"] is False
-        assert mon._wave_samples == before
+        assert mon._history.samples == before
         assert mon._t_wave.interval() == 250
 
 
@@ -1416,8 +1416,8 @@ def test_rounded_level_timestamp_does_not_pause_the_wave(make_monitor, monkeypat
     mon._level_file.write_text(json.dumps({"ts": round(now, 3), "level": 0.3}))
     mon._tick_wave()
     assert mon._t_wave.interval() == 33
-    assert mon._wave_samples == [(round(now, 3), 0.3)]
+    assert mon._history.samples == [(round(now, 3), 0.3)]
     mon._level_file.write_text(json.dumps({"ts": now + 2, "level": 0.8}))
     mon._tick_wave()
     assert mon._t_wave.interval() == 250
-    assert mon._wave_samples == [(round(now, 3), 0.3)]
+    assert mon._history.samples == [(round(now, 3), 0.3)]

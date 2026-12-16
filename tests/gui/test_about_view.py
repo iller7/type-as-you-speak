@@ -28,9 +28,9 @@ def _table(about):
 
 
 def test_rows_and_summaries_come_from_the_parser(about_env):
-    from type_as_you_speak import cli, gui_settings
+    from type_as_you_speak import cli, gui_help
 
-    about = gui_settings.AboutView()
+    about = gui_help.AboutView()
     commands = list(cli.iter_subcommands())
     table = _table(about)
     assert table.rowCount() == len(commands)
@@ -40,9 +40,9 @@ def test_rows_and_summaries_come_from_the_parser(about_env):
 
 
 def test_selecting_a_command_shows_its_full_reference(about_env):
-    from type_as_you_speak import cli, gui_settings
+    from type_as_you_speak import cli, gui_help
 
-    about = gui_settings.AboutView()
+    about = gui_help.AboutView()
     table = _table(about)
     for row, (_name, _summary, command) in enumerate(cli.iter_subcommands()):
         # what a click leaves behind: current row + selection, which is what
@@ -53,9 +53,9 @@ def test_selecting_a_command_shows_its_full_reference(about_env):
 
 
 def test_the_detail_starts_as_a_hint(about_env):
-    from type_as_you_speak import gui_settings
+    from type_as_you_speak import gui_help
 
-    about = gui_settings.AboutView()
+    about = gui_help.AboutView()
     assert "Hover or select a command" in about._command_detail.text()
 
 
@@ -64,9 +64,9 @@ def test_hovering_a_command_previews_its_reference(about_env):
     row in the window reveals help under the cursor. cellEntered is the
     table's hover signal; the detail must follow the cursor like selection
     does (the #285 walk, on top of the issue's own acceptance)."""
-    from type_as_you_speak import cli, gui_settings
+    from type_as_you_speak import cli, gui_help
 
-    about = gui_settings.AboutView()
+    about = gui_help.AboutView()
     table = _table(about)
     for row, (_name, _summary, command) in enumerate(cli.iter_subcommands()):
         table.cellEntered.emit(row, 0)
@@ -81,9 +81,9 @@ def test_the_host_without_a_box_emits_the_reference(about_env):
     """One help surface per host (#230): the monitor's About tab omits the
     in-page box and emits the reference for its Help panel; the standalone
     window — which carries no panel — keeps the box (the tests above)."""
-    from type_as_you_speak import cli, gui_settings
+    from type_as_you_speak import cli, gui_help
 
-    about = gui_settings.AboutView(detail_box=False)
+    about = gui_help.AboutView(detail_box=False)
     assert about._command_detail is None
     seen = []
     about.reference.connect(lambda title, tip: seen.append((title, tip)))

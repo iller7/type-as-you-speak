@@ -37,8 +37,6 @@ The last transcript remains copyable for up to one hour or until the next sessio
 
 Requires the optional ``gui`` extra (PySide6); the core stays lean.
 """
-import json
-import math
 import os
 import time
 
@@ -54,7 +52,9 @@ from PySide6.QtWidgets import (
 from . import __version__
 from . import cli
 from . import gui_data, gui_settings, keybind, runtime
+from .gui_help import AboutView, HelpPanel
 from .config import user_config_path
+from .monitor_state import WaveHistory, read_level
 
 # "Model && device" — the tab added second (see the addTab order in
 # MonitorWindow.__init__); the first-run guidance switches to it.
@@ -63,10 +63,6 @@ _MODEL_TAB_INDEX = 1
 # One flash on a blocked Start's fix button: two dips, one event.
 _FLASH_DURATION_MS = 1200
 
-# The live scope is one shared QML file (``waveform.qml``, next to this module)
-# that BOTH the monitor window and the panel applet load — one implementation,
-# not two. This constant is only for the ring-buffer cutoff below.
-_WAVE_SECONDS = 6.0
 _WAVE_ACTIVE_MS = 33
 _WAVE_IDLE_MS = 250
 
@@ -138,8 +134,7 @@ class MonitorWindow(QMainWindow):
         # Live scope (the shared QML file): its path + the ring of samples it draws.
         self._wave_qml_path = os.path.join(
             os.path.dirname(os.path.abspath(__file__)), "waveform.qml")
-        self._wave_samples: list[tuple[float, float]] = []
-        self._wave_fresh = 0.0
+        self._history = WaveHistory()
 
         # One embedded settings window, reused three ways (no duplication):
         #   * its four PAGES (Model & device / System /
@@ -204,7 +199,7 @@ class MonitorWindow(QMainWindow):
         self.tabs.addTab(self._scrollable(self._settings.page("system")), self.tr("System"))                    # 2
         self.tabs.addTab(self._scrollable(self._settings.page("corrections")), self.tr("Corrections"))         # 3
         self.tabs.addTab(self._scrollable(self._settings.page("typing_stability")), self.tr("Typing/Stability"))  # 4
-        self._about = gui_settings.AboutView(self, detail_box=False)
+        self._about = AboutView(self, detail_box=False)
         self.tabs.addTab(self._scrollable(self._about), self.tr("About"))                                    # 5
 
         # The settings action row (Save / Revert / Open config + hint) lives
@@ -235,7 +230,7 @@ class MonitorWindow(QMainWindow):
         # keyboard path NoFocus takes away.
         self._help_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._status.add_end_widget(self._help_btn)
-        self._help = gui_settings.HelpPanel(self)
+        self._help = HelpPanel(self)
         self._middle.addWidget(self._help)
         self._help_open = False          # the panel's intent, single source
         self._help_pending_width = 0     # saved width, applied on first show
@@ -365,55 +360,34 @@ class MonitorWindow(QMainWindow):
         root.addLayout(actions)
 
     def _push_wave(self, ts: float, level: float) -> None:
-        """Append a sample, trim the ring, and push it (with a fresh flag) into
-        the shared scope. The scope renders this ring at ~60 fps."""
         root = self.wave.rootObject()
-        if root is None:
+        now = time.time()
+        if root is None or not self._history.push(ts, level, now):
             return
-        sample = (float(ts), max(0.0, min(1.0, float(level))))
-        if self._wave_samples and ts == self._wave_samples[-1][0]:
-            if sample == self._wave_samples[-1] and ts == self._wave_fresh:
-                return
-            self._wave_samples[-1] = sample
-        else:
-            self._wave_samples.append(sample)
-        cutoff = time.time() - _WAVE_SECONDS
-        while self._wave_samples and self._wave_samples[0][0] < cutoff:
-            self._wave_samples.pop(0)
-        self._wave_fresh = float(ts)
-        animating = (time.time() - self._wave_fresh) < 1.0
-        ring = [{"ts": t, "lvl": lvl} for t, lvl in self._wave_samples]
+        ring = [{"ts": t, "lvl": lvl} for t, lvl in self._history.samples]
         root.setProperty("samples", ring)
-        root.setProperty("animating", animating)
+        root.setProperty("animating", now - ts < 1.0)
 
-    # ---- timers: read the engine's published state (no subprocess) ---------
     def _freeze_wave(self) -> None:
-        if self._wave_fresh:
-            self._wave_fresh = 0.0
+        if self._history.freeze():
             root = self.wave.rootObject()
             if root is not None:
                 root.setProperty("animating", False)
 
     def _tick_wave(self) -> None:
-        try:
-            data = json.loads(self._level_file.read_text(encoding="utf-8"))
-            ts = float(data["ts"])
-            level = float(data["level"])
-            # The writer rounds timestamps to milliseconds, sometimes just ahead of the reader.
-            if -0.001 <= time.time() - ts < 1.0 and math.isfinite(level):
-                now = time.monotonic()
-                if now >= self._next_meter_request:
-                    cli.system.request_meter(self._level_file.with_name("monitor.meter"))
-                    self._next_meter_request = now + 2.0
-                if self._t_wave.interval() != _WAVE_ACTIVE_MS:
-                    self._t_wave.setInterval(_WAVE_ACTIVE_MS)
-                self._push_wave(ts, level)
-                return
-        except (OSError, ValueError, TypeError, KeyError, OverflowError):
-            pass
-        self._freeze_wave()
-        if self._t_wave.interval() != _WAVE_IDLE_MS:
-            self._t_wave.setInterval(_WAVE_IDLE_MS)
+        sample = read_level(self._level_file)
+        if sample is None:
+            self._freeze_wave()
+            interval = _WAVE_IDLE_MS
+        else:
+            now = time.monotonic()
+            if now >= self._next_meter_request:
+                cli.system.request_meter(self._level_file.with_name("monitor.meter"))
+                self._next_meter_request = now + 2.0
+            self._push_wave(*sample)
+            interval = _WAVE_ACTIVE_MS
+        if self._t_wave.interval() != interval:
+            self._t_wave.setInterval(interval)
 
     def _set_live_visible(self, visible: bool) -> None:
         if visible:
@@ -524,7 +498,7 @@ class MonitorWindow(QMainWindow):
         sizes = self._middle.sizes()
         avail = sum(sizes) or self._middle.width()
         width = min(self._help_pending_width,
-                    max(avail - 100, gui_settings.HelpPanel.MIN_WIDTH))
+                    max(avail - 100, HelpPanel.MIN_WIDTH))
         if avail > width:
             self._middle.setSizes([avail - width, width])
         self._help_pending_width = 0
@@ -541,7 +515,7 @@ class MonitorWindow(QMainWindow):
     def _restore_help_state(self) -> None:
         s = self._help_settings()
         width = s.value("help/width", 0, int)
-        if width >= gui_settings.HelpPanel.MIN_WIDTH:
+        if width >= HelpPanel.MIN_WIDTH:
             self._help_pending_width = width
         self._help_open = s.value("help/visible", False, bool)
         # the saved state decides, in both directions
