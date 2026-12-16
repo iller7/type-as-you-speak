@@ -8,7 +8,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: pull-request-${{ github.event.pull_request.number }}
+  # Release Please can push and edit the same PR at once. Let both metadata checks finish.
+  group: pull-request-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release-please--') && github.run_id || 'latest' }}
   cancel-in-progress: true
 
 jobs:

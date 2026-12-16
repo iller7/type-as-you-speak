@@ -169,3 +169,16 @@ def test_issue_links_in_actual_body_check(links, valid):
         timeout=5,
     )
     assert (result.returncode == 0) == valid, result.stdout + result.stderr
+
+
+def test_release_updates_cannot_cancel_each_others_required_checks():
+    checks = workflow()
+    assert checks["concurrency"]["cancel-in-progress"] == "true"
+    # A fork with a release-looking branch still uses ordinary per-PR cancellation.
+    assert checks["concurrency"]["group"] == (
+        "pull-request-${{ github.event.pull_request.number }}-"
+        "${{ github.event.pull_request.head.repo.full_name == github.repository && "
+        "startsWith(github.head_ref, 'release-please--') && github.run_id || 'latest' }}"
+    )
+    for name in ("title", "body", "branch"):
+        assert "if" not in checks["jobs"][name]
