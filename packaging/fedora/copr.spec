@@ -6,7 +6,7 @@ Summary:        Local dictation for Linux (Wayland and X11)
 License:        AGPL-3.0-only
 URL:            https://github.com/iller7/type-as-you-speak
 Source0:        type_as_you_speak-%{version}.tar.gz
-ExclusiveArch:  x86_64
+BuildArch:      noarch
 
 %if 0%{?fedora} == 44
 %global qt_floor 6.11

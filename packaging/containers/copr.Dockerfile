@@ -27,8 +27,8 @@ RUN test "$(rpm -E '%fedora')" = "$FEDORA" && test "$(uname -m)" = x86_64 && \
 RUN --network=none set -eu; \
     sha256sum /inputs/*.src.rpm; \
     rpmbuild --rebuild --define '_rpmdir /out' /inputs/*.src.rpm; \
-    set -- /out/x86_64/*.rpm; test "$#" = 1; \
-    test "$(rpm -qp --qf '%{RELEASE}.%{ARCH}' "$1")" = "0.1.copr.fc$FEDORA.x86_64"; \
+    set -- /out/noarch/*.rpm; test "$#" = 1; \
+    test "$(rpm -qp --qf '%{RELEASE}.%{ARCH}' "$1")" = "0.1.copr.fc$FEDORA.noarch"; \
     rpm -qpR "$1" > /requires; cat /requires; \
     for dep in faster-whisper numpy onnxruntime; do grep -Eq "python3([.][0-9]+)?dist\($dep\)" /requires; done; \
     case "$FEDORA" in 44) qt=6.11 ;; 45) qt=6.12 ;; *) exit 1 ;; esac; \
