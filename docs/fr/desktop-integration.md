@@ -15,6 +15,8 @@ Les surfaces bureau de l'application — la fenêtre Monitor, l'applet de pannea
 
 La surface de capture en direct est une fenêtre distincte et passive : `tays monitor`, ou le bouton Monitor de l'applet ou de la barre système. Elle reflète la session — une forme d'onde défilante de votre activité vocale (amplitude seulement, jamais le contenu audio) plus la transcription exacte de ce que le moteur a validé — en lisant les fichiers d'état que le moteur écrit déjà, donc elle ne capte jamais le focus clavier (le moteur écrit dans la fenêtre que vous avez mise au focus, par ex. votre éditeur).
 
+Monitor actualise la forme d’onde et la transcription dès que l’onglet Live redevient visible. Changer d’onglet, réduire ou masquer la fenêtre suspend ces mises à jour et efface le texte de la vue masquée. Monitor continue de vérifier l’âge du fichier pour gérer son expiration. Les commandes de session restent disponibles dans tous les onglets.
+
 **Copy** récupère la transcription quand vous avez terminé (explicite — rien n'est copié automatiquement) ; Start/Stop et Pin-on-top se trouvent dans la fenêtre elle-même. Pin-on-top est un comportement X11 : sous Wayland, le bureau possède l'empilement (il n'existe pas de requête "stay on top" côté client), donc le bouton explique plutôt le contrôle propre à votre bureau — sous KDE, faites un clic droit sur la barre de titre et choisissez **Keep Above Others**.
 
 La fenêtre héberge aussi les paramètres — les onglets, le panneau Help et **Save** sont documentés dans [Fenêtre de paramètres](settings-window.md) — avec la barre d'état partagée au-dessus de chaque onglet. Elle sert à dicter tout en regardant ce qu'il a entendu, ou à revoir ce que vous avez dicté dans un champ.

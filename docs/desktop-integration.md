@@ -14,6 +14,8 @@ The app's desktop surfaces — the Monitor window, the KDE panel applet and the 
 
 The live capture surface is a separate, passive window: `tays monitor`, or the Monitor button on the applet or tray. It mirrors the session — a scrolling waveform of your voice activity (amplitude only, never audio content) plus the transcript of exactly what the engine committed — by reading the state files the engine already writes, so it never grabs keyboard focus (the engine types into whatever window you have focused, e.g. your editor).
 
+Monitor refreshes the waveform and transcript as soon as Live becomes visible. Switching tabs, minimising or hiding the window pauses those updates and clears the text from the hidden view. Monitor still checks the transcript file’s age for expiry. Session controls stay available on every tab.
+
 **Copy** grabs the transcript when you're done (explicit — nothing is copied automatically); Start/Stop and Pin-on-top live on the window itself. Pin-on-top is an X11 behaviour: on Wayland the desktop owns stacking (there is no client-side "stay on top" request), so there the button explains your desktop's own control instead — on KDE, right-click the title bar and choose **Keep Above Others**.
 
 The window also hosts the settings — the tabs, the Help panel and **Save** are documented in [Settings window](settings-window.md) — with the shared status bar above every tab. It's for dictating while you watch what it heard, or reviewing what you dictated into a field.

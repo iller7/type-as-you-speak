@@ -38,6 +38,7 @@ The last transcript remains copyable for up to one hour or until the next sessio
 Requires the optional ``gui`` extra (PySide6); the core stays lean.
 """
 import json
+import math
 import os
 import time
 
@@ -66,6 +67,8 @@ _FLASH_DURATION_MS = 1200
 # that BOTH the monitor window and the panel applet load — one implementation,
 # not two. This constant is only for the ring-buffer cutoff below.
 _WAVE_SECONDS = 6.0
+_WAVE_ACTIVE_MS = 33
+_WAVE_IDLE_MS = 250
 
 
 def _on_wayland() -> bool:
@@ -187,7 +190,9 @@ class MonitorWindow(QMainWindow):
 
         self.tabs = QTabWidget()
         self._middle.addWidget(self.tabs)
-        self.tabs.addTab(self._build_monitor_tab(), self.tr("Live"))                  # 0
+        self._live_tab = QWidget()
+        self._build_monitor_tab(self._live_tab)
+        self.tabs.addTab(self._live_tab, self.tr("Live"))
         # The settings-family pages are scroll-wrapped (issue #224): the
         # default height fits them at their natural size — no scrollbar shows —
         # and a user who shrinks the window scrolls a page instead of it being
@@ -249,24 +254,21 @@ class MonitorWindow(QMainWindow):
 
         self.resize(620, 480)
 
-        # Fast: live voice level -> the scope (33 Hz). Only fresh samples are
-        # pushed, so a stopped session freezes the last trace, not resets it.
+        # The Live page owns both fast timers. Window requests stay active on every tab.
         self._t_wave = QTimer(self)
-        self._t_wave.setInterval(33)
+        self._t_wave.setInterval(_WAVE_ACTIVE_MS)
         self._t_wave.timeout.connect(self._tick_wave)
-        self._t_wave.start()
         # Medium: committed text -> the transcript pane (updated on change).
         self._t_text = QTimer(self)
         self._t_text.setInterval(400)
         self._t_text.timeout.connect(self._tick_text)
-        self._t_text.start()
+        self._live_tab.installEventFilter(self)
         # Slow: a "switch tab" request from a second launch (e.g. the applet).
         self._t_req = QTimer(self)
         self._t_req.setInterval(1000)
         self._t_req.timeout.connect(self._poll_request)
+        self._t_req.timeout.connect(self._expire_hidden_transcript)
         self._t_req.start()
-
-        self._tick_text()
 
     def _icon(self):
         try:
@@ -309,8 +311,7 @@ class MonitorWindow(QMainWindow):
         area.setMinimumWidth(page.minimumSizeHint().width() + extent)
         return area
 
-    def _build_monitor_tab(self) -> QWidget:
-        w = QWidget()
+    def _build_monitor_tab(self, w: QWidget) -> None:
         root = QVBoxLayout(w)
         root.setContentsMargins(10, 10, 10, 10)
         root.setSpacing(8)
@@ -361,7 +362,6 @@ class MonitorWindow(QMainWindow):
         actions.addWidget(self.copy_btn)
         actions.addWidget(self.pin_btn)
         root.addLayout(actions)
-        return w
 
     def _push_wave(self, ts: float, level: float) -> None:
         """Append a sample, trim the ring, and push it (with a fresh flag) into
@@ -369,7 +369,13 @@ class MonitorWindow(QMainWindow):
         root = self.wave.rootObject()
         if root is None:
             return
-        self._wave_samples.append((float(ts), max(0.0, min(1.0, float(level)))))
+        sample = (float(ts), max(0.0, min(1.0, float(level))))
+        if self._wave_samples and ts == self._wave_samples[-1][0]:
+            if sample == self._wave_samples[-1] and ts == self._wave_fresh:
+                return
+            self._wave_samples[-1] = sample
+        else:
+            self._wave_samples.append(sample)
         cutoff = time.time() - _WAVE_SECONDS
         while self._wave_samples and self._wave_samples[0][0] < cutoff:
             self._wave_samples.pop(0)
@@ -380,18 +386,53 @@ class MonitorWindow(QMainWindow):
         root.setProperty("animating", animating)
 
     # ---- timers: read the engine's published state (no subprocess) ---------
+    def _freeze_wave(self) -> None:
+        if self._wave_fresh:
+            self._wave_fresh = 0.0
+            root = self.wave.rootObject()
+            if root is not None:
+                root.setProperty("animating", False)
+
     def _tick_wave(self) -> None:
         try:
-            if self._level_file.is_file():
-                data = json.loads(self._level_file.read_text())
-                ts = float(data.get("ts", 0))
-                # Freshness gate: a live session writes this ~30x/sec, so a
-                # sample <1 s old means it's running; a stale one (session over)
-                # is ignored and the scope holds its last value.
-                if time.time() - ts < 1.0:
-                    self._push_wave(ts, float(data.get("level", 0.0)))
-        except (OSError, ValueError, TypeError):
+            data = json.loads(self._level_file.read_text(encoding="utf-8"))
+            ts = float(data["ts"])
+            level = float(data["level"])
+            # The writer rounds timestamps to milliseconds, sometimes just ahead of the reader.
+            if -0.001 <= time.time() - ts < 1.0 and math.isfinite(level):
+                if self._t_wave.interval() != _WAVE_ACTIVE_MS:
+                    self._t_wave.setInterval(_WAVE_ACTIVE_MS)
+                self._push_wave(ts, level)
+                return
+        except (OSError, ValueError, TypeError, KeyError, OverflowError):
             pass
+        self._freeze_wave()
+        if self._t_wave.interval() != _WAVE_IDLE_MS:
+            self._t_wave.setInterval(_WAVE_IDLE_MS)
+
+    def _set_live_visible(self, visible: bool) -> None:
+        if visible:
+            self._tick_wave()
+            self._tick_text()
+            self._t_wave.start()
+            self._t_text.start()
+        else:
+            self._t_wave.stop()
+            self._t_text.stop()
+            self._freeze_wave()
+            self._last_text = ""
+            self.transcript.clear()
+
+    def _expire_hidden_transcript(self) -> None:
+        """Check file age on the existing request timer. The locked reader still decides whether to expire it."""
+        if self._t_text.isActive():
+            return
+        try:
+            age = time.time() - self._transcript_file.stat().st_mtime
+        except OSError:
+            return
+        if age >= runtime.TRANSCRIPT_MAX_AGE_S:
+            runtime._read_transcript(self._transcript_file)
 
     def _tick_text(self) -> None:
         text = runtime._read_transcript(self._transcript_file)
@@ -420,6 +461,8 @@ class MonitorWindow(QMainWindow):
         self._help_targets[w] = (title, tip)
 
     def eventFilter(self, obj, ev) -> bool:
+        if ev.type() in (QEvent.Type.Show, QEvent.Type.Hide) and obj is self._live_tab:
+            self._set_live_visible(ev.type() == QEvent.Type.Show and not self.isMinimized())
         if ev.type() in (QEvent.Type.Enter, QEvent.Type.FocusIn):
             hit = self._help_targets.get(obj)
             if hit:
