@@ -65,7 +65,7 @@ Le tableau **Toolchain cache** distingue les étapes explicitement marquées `CA
 
 **Manifest** mesure l’import des métadonnées du cache. **Unpack** couvre la durée totale des étapes qui extraient les couches de la chaîne de compilation. **Setup** couvre les autres opérations chronométrées de cette chaîne. Les jobs qui alimentent le cache affichent **Save** dans leur propre résumé sans envoyer de rapport supplémentaire.
 
-**Job to report** mesure le temps entre la première étape et la fin de la compilation, hors file d’attente, envoi des fichiers et nettoyage. **Output** additionne les tailles non compressées des paquets et des inventaires SBOM, même si les fichiers restent sur le runner lors d’une PR. Les durées des commandes de compilation, de mise à niveau, d’installation propre et de préparation du modèle avec reconnaissance peuvent se chevaucher. Un tiret indique une mesure absente ou sans objet. Comparez la même distribution et le même profil entre les exécutions.
+**Job to report** mesure le temps entre la première étape et la fin de la compilation, hors file d’attente, envoi des fichiers et nettoyage. **Output** additionne les tailles non compressées des paquets et des inventaires SBOM, même si les fichiers restent sur le runner lors d’une PR. Les durées des commandes de compilation, de mise à niveau, d’installation propre et de préparation du modèle avec reconnaissance peuvent se chevaucher. Sur Fedora, la mise à niveau et l’installation propre peuvent s’exécuter en parallèle. Les deux vérifications doivent réussir avant que la CI exporte les RPM. Un tiret indique une mesure absente ou sans objet. Comparez la même distribution et le même profil entre les exécutions.
 
 ## Comportement vérifié
 

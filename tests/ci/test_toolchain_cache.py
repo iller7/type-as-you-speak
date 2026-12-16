@@ -274,3 +274,19 @@ def test_only_manual_granite_runs_replace_normal_ci(event, granite_only):
         ]
         == "false"
     )
+
+
+def test_fedora_upgrade_and_clean_install_gate_export_independently():
+    dockerfile = (ROOT / "packaging/containers/fedora.Dockerfile").read_text()
+    stages = {}
+    for line in dockerfile.splitlines():
+        if line.startswith("FROM "):
+            stage = line.split()[-1]
+            stages[stage] = set()
+        elif line.startswith("COPY --from="):
+            stages[stage].add(line.split()[1].removeprefix("--from="))
+
+    assert stages["upgrade"] == {"previous", "build"}
+    assert stages["smoke"] == {"build"}
+    assert stages["verify"] == {"smoke", "upgrade"}
+    assert stages["artifacts"] == {"verify"}

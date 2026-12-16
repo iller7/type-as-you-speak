@@ -43,7 +43,6 @@ RUN if [ -f /previous/previous.rpm ]; then \
       python3 /check-package-upgrade.py rpm /previous/previous.rpm /candidate/*/*.rpm; \
     else [ "$REQUIRE_UPGRADE" = 0 ] && echo 'Upgrade check not requested'; fi && touch /upgrade-verified
 FROM ${BASE_IMAGE} AS smoke
-COPY --from=upgrade /upgrade-verified /upgrade-verified
 ENV QT_QPA_PLATFORM=offscreen
 COPY --from=build /root/rpmbuild/RPMS/ /packages/
 COPY --from=build /work/scripts/check-input-helper.py /tmp/check-input-helper.py
@@ -80,6 +79,8 @@ RUN mkdir /out && SBOM="/out/fedora$(rpm -E %fedora)-dependencies.cdx.json" && \
     . /build-profile.env && if [ "$TAYS_NATIVE_ONNX" = 1 ]; then \
       python scripts/audit.py /installed-pydeps --system-package onnxruntime --format cyclonedx-json --output "$SBOM"; \
     else python scripts/audit.py /installed-pydeps --format cyclonedx-json --output "$SBOM"; fi
+# Join the independent upgrade and clean-install checks before collecting RPMs.
+COPY --from=upgrade /upgrade-verified /upgrade-verified
 RUN cp /root/rpmbuild/RPMS/*/*.rpm /root/rpmbuild/SRPMS/*.rpm /out/
 FROM scratch AS artifacts
 COPY --from=verify /out/ /
