@@ -19,6 +19,7 @@ make impossible to miss."""
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from type_as_you_speak import engine
 
@@ -187,13 +188,14 @@ def test_gated_words_case_flip_is_the_same_word():
     def wd(word, start, end):
         return SimpleNamespace(word=word, start=start, end=end)
 
-    prev = ["um", "can", "you"]
+    prev = ["can", "you"]  # the audio for "um" has already been consumed
     words = [wd("Can", 0.0, 0.4), wd("you", 0.4, 0.8), wd("hear", 0.8, 1.2)]
     stable = s._gated_words(words, 1.0, prev, 0.1, False)
     assert [x.word for x in stable] == ["Can", "you"]  # "hear" ends past the limit
     assert stable[0].word == "Can"  # the current reading's casing is kept
 
-    # A genuine revision ("can" -> "mesh") still stops the scan at "um".
+    # Before consumption, a revised second word stops the scan at "um".
+    prev = ["um", "can", "you"]
     words = [wd("um", 0.0, 0.3), wd("mesh", 0.3, 0.6)]
     stable = s._gated_words(words, 1.0, prev, 0.1, False)
     assert [x.word for x in stable] == ["um"]
@@ -276,3 +278,53 @@ def test_hallucination_only_region_is_dropped(monkeypatch, tmp_path):
     s = adapter_session(monkeypatch, tmp_path, [phrase, phrase, []])
     assert s.run(speech(2)) == 3
     assert s.typed == []
+
+
+@pytest.mark.parametrize(
+    ("previous", "reading", "expected"),
+    [
+        ("one two", "two one one", ""),
+        ("one two three", "one three two", "one"),
+        ("one two", "one one two", "one"),
+        ("go go now", "GO go now now", "GO go now"),
+        ("hello world", "hello world.", "hello"),
+        ("one two three", "one three", "one"),
+        ("first last", "first new last", "first"),
+    ],
+)
+def test_word_agreement_is_an_ordered_prefix(previous, reading, expected):
+    words = [SimpleNamespace(word=word, end=0.25) for word in reading.split()]
+    accepted = engine.session._gated_words(words, 1.0, previous.split(), 0.1, False)
+    assert [w.word for w in accepted] == expected.split()
+
+
+@pytest.mark.parametrize("end", [-0.1, 1.1, float("nan")])
+def test_lag_stops_at_first_ineligible_word_even_with_uneven_timestamps(end):
+    words = [
+        SimpleNamespace(word="wait", end=end),
+        SimpleNamespace(word="also", end=0.9),
+    ]
+    gate = engine.session._gated_words
+    assert gate(words, 1, ["wait", "also"], 0.1, False) == []
+    assert gate(words, 1, None, 0, False) == words
+    assert gate(words, 1, None, 0.1, True) == words
+
+
+def test_word_tail_keeps_only_the_unconsumed_baseline(monkeypatch, tmp_path):
+    initial = [("send", 0, 0.5), ("those", 0.5, 0.9)]
+    revision = [("send", 0, 0.5), ("these", 0.5, 1.2)]
+    remaining = [("These", 0, 0.7), ("files", 0.7, 1.4)]
+    s = adapter_session(
+        monkeypatch, tmp_path, [initial, revision, remaining, [("files", 0, 0.7)]]
+    )
+    assert s.run(speech(3)) == 0
+    assert s.typed == ["send", " these", " files"]
+
+
+def test_a_consumed_word_cannot_confirm_the_same_word_in_new_audio(
+    monkeypatch, tmp_path
+):
+    word = [("send", 0, 0.5)]
+    s = adapter_session(monkeypatch, tmp_path, [word, word, word, [("more", 0, 0.5)]])
+    assert s.run(speech(3)) == 0
+    assert s.typed == ["send", " more"]

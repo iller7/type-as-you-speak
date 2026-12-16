@@ -75,7 +75,7 @@ Application code lives under [`src/type_as_you_speak/`](https://github.com/iller
 
 Settings can roll back ordinary write failures across directories. Concurrent edits, a crash or a power loss can still leave partial changes. On the next start after an interruption, check for private recovery copies in the [configuration directory](configuration.md#edit-settings).
 
-The engine's normal commit path requires a word to survive re-decoding as well as meet the configured lag. Forced final/max-pending flushes have separate progress rules. Inspect `session.py` and its tests before changing streaming timing; the pipeline summary alone does not describe every commit gate. [#120](https://github.com/iller7/type-as-you-speak/issues/120) records the churn regression and [#124](https://github.com/iller7/type-as-you-speak/issues/124) the onset-preservation fixes.
+Whisper and Parakeet confirm words in order against the previous reading of the uncommitted audio. Each occurrence must match and pass the configured lag. A change in punctuation or word order stops the prefix, while a case change is allowed. Committing words removes them from the next comparison. Pauses, final reads and forced flushes use the current reading. [#120](https://github.com/iller7/type-as-you-speak/issues/120) records the churn regression and [#124](https://github.com/iller7/type-as-you-speak/issues/124) the onset-preservation fixes.
 
 ## Lifecycle and privacy boundaries
 

@@ -76,7 +76,7 @@ Le code de l'application vit sous [`src/type_as_you_speak/`](https://github.com/
 
 Les Paramètres peuvent annuler les échecs d'écriture ordinaires entre répertoires. Des modifications concurrentes, un crash ou une coupure d'alimentation peuvent encore laisser des changements partiels. Au démarrage suivant après une interruption, cherchez les copies de récupération privées dans le [répertoire de configuration](configuration.md).
 
-Le chemin de validation normal du moteur exige qu'un mot survive au re-décodage ainsi que respecter le retard configuré. Les vidages forcés finaux/à la limite d'attente maximale ont des règles de progression séparées. Inspectez `session.py` et ses tests avant de modifier le timing du streaming ; le résumé du pipeline à lui seul ne décrit pas toutes les portes de validation. [#120](https://github.com/iller7/type-as-you-speak/issues/120) consigne la régression de churn et [#124](https://github.com/iller7/type-as-you-speak/issues/124) les correctifs de préservation du début de parole.
+Whisper et Parakeet comparent les mots dans l’ordre avec la lecture précédente de l’audio restant. Chaque occurrence doit correspondre et respecter le délai configuré. Une modification de la ponctuation ou de l’ordre interrompt la validation. Les différences de casse sont acceptées. Les mots validés sont retirés de la comparaison suivante. Les pauses, la fin de session et la validation forcée utilisent la lecture courante. [#120](https://github.com/iller7/type-as-you-speak/issues/120) consigne la régression de churn et [#124](https://github.com/iller7/type-as-you-speak/issues/124) les correctifs de préservation du début de parole.
 
 ## Frontières du cycle de vie et de la confidentialité
 
