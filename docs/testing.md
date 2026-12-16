@@ -18,7 +18,7 @@ The product target is Linux across distributions and desktops. Current working d
 | Shared behaviour and installed wheel | Ubuntu 24.04 with Python 3.11, 3.12, 3.13 and 3.14 | Configuration/session/privacy regressions, installed help/version and inference/GUI dependency imports |
 | Native DEB/RPM packages | Five x86-64 profiles listed below | Locked dependency build/audit, clean install, offscreen Qt and installed input-helper checks; verified predecessor upgrade, rejected archive, downgrade/re-upgrade and uninstall |
 | Known-audio inference | Ubuntu Python 3.14; installed Fedora 45 package | Pinned public recordings, noisy/streamed variants and silence through real CPU inference; explicit model download followed by offline loading |
-| Arch | Current digest-pinned Arch image, x86-64 package build | Recipe/build validation; separate from installed desktop acceptance or AUR publication |
+| Arch | Digest-pinned Arch x86-64 image | [Offline metadata and build, package install, imports, CLI and offscreen Qt](install-arch.md) |
 | Documentation | Locked Jekyll/Just the Docs build on Ubuntu 24.04 | Generated CLI/default references and rendered local links/fragments/HTML resource URLs; Pages publication after merge |
 | Desktop, permissions and GPU | Target hardware or disposable graphical machines | Microphone, focused-window input, shortcuts, clipboard, permissions, acceleration and installer/update behaviour; manual acceptance remains open |
 

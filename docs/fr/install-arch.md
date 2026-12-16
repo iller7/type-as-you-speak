@@ -8,61 +8,40 @@ translated_from: install-arch.md
 
 # Arch
 
-Il n'existe pas encore de paquet Arch publié. Le dépôt fournit un modèle `PKGBUILD` (`packaging/aur/PKGBUILD.in`) que la CI construit et qualifie en build de paquet non-root, et la soumission à l'AUR est suivie dans [#15](https://github.com/iller7/type-as-you-speak/issues/15). Cette page montre comment construire le même paquet sur votre propre système Arch ; tant que la soumission n'aboutit pas, considérez le résultat comme non officiel. Les paquets natifs ciblent x86-64 uniquement.
+La recette x86-64 est non officielle. La [soumission à l’AUR](https://github.com/iller7/type-as-you-speak/issues/15) reste à faire.
 
 {% include page-outline.md %}
 
 ## Prérequis
 
-`base-devel`, la toolchain Python et les outils d'exécution ci-dessous. Certaines dépendances d'inférence peuvent se trouver dans l'AUR plutôt que dans les dépôts officiels — examinez-les et installez-les avant de construire ; la vérification du paquetage ne certifie pas le fonctionnement bureau. La plage d'interprètes supportée est 3.11–3.14.
+Installez `base-devel`, `git`, `github-cli` et `python` avec pacman. Vérifiez et installez [python-faster-whisper](https://aur.archlinux.org/packages/python-faster-whisper) et ses dépendances AUR. Utilisez `pyside6` pour Qt et choisissez `python-onnxruntime-cpu` pour le processeur. Consultez les autres dépendances dans `packaging/aur/PKGBUILD.in` et installez-les avant la compilation.
+
+## Compilation et installation
+
+Utilisez un nouveau terminal sans privilèges administrateur. La recette de master sélectionne l’archive source publiée correspondante. GitHub CLI vérifie les deux fichiers et le script contrôle le nom exact de l’archive et son SHA-256. Si la vérification échoue, arrêtez-vous et contrôlez la version. Ne réutilisez jamais le condensat d’une autre version.
 
 ```sh
-sudo pacman -Syu --needed base-devel \
-  python-build python-installer python-setuptools python-wheel \
-  python-numpy python-pyside6 python-tomlkit python-faster-whisper python-onnxruntime \
-  ydotool wl-clipboard xclip ffmpeg libpulse libnotify libseccomp
-```
-
-## Générer la recette
-
-Le modèle versionné n'est pas une recette publiée : la CI fournit une archive source et sa somme de contrôle avant `makepkg`. Répliquez ces étapes en tant qu'utilisateur non-root :
-
-```sh
-tag="$(gh release view --repo iller7/type-as-you-speak --json tagName --jq .tagName)"
-git clone --depth 1 --branch "$tag" https://github.com/iller7/type-as-you-speak.git ~/tays-src
-version=$(sed -nE 's/^pkgver=([0-9]+\.[0-9]+\.[0-9]+).*$/\1/p' ~/tays-src/packaging/aur/PKGBUILD.in)
-mkdir -p ~/package
-tar -czf ~/package/"type-as-you-speak-$version.tar.gz" \
-  --transform "s,^,type-as-you-speak-$version/," -C ~/tays-src .
-cp ~/tays-src/packaging/aur/PKGBUILD.in ~/package/PKGBUILD
-cd ~/package
-hash=$(sha256sum "type-as-you-speak-$version.tar.gz" | cut -d' ' -f1)
-sed -i "s/^sha256sums=.*/sha256sums=('$hash')/" PKGBUILD
-```
-
-## Construire et installer
-
-Avec les dépendances ci-dessus installées, construisez en tant que le même utilisateur non-root et installez le résultat :
-
-```sh
-makepkg --cleanbuild --noconfirm
+set -e
+repo=iller7/type-as-you-speak
+work=$(mktemp -d)
+cd "$work"
+git clone --depth 1 "https://github.com/$repo.git" source
+version=$(sed -n 's/^pkgver=\([^ ]*\).*/\1/p' source/packaging/aur/PKGBUILD.in)
+archive="type_as_you_speak-$version.tar.gz"
+gh release download "v$version" -R "$repo" -p "$archive" -p SHA256SUMS
+gh release verify-asset "v$version" "$archive" -R "$repo"
+gh release verify-asset "v$version" SHA256SUMS -R "$repo"
+python source/scripts/render-aur.py . > PKGBUILD
+makepkg --printsrcinfo > .SRCINFO
+makepkg --cleanbuild
 sudo pacman -U type-as-you-speak-*.pkg.tar.zst
+tays --version
 ```
 
-Si `makepkg` signale une dépendance manquante, installez-la d'abord — depuis l'AUR quand elle n'est pas dans les dépôts officiels — puis reconstruisez.
+## Mise à jour et vérification
 
-## Mettre à jour ou supprimer
+Recommencez dans un nouveau répertoire à chaque mise à jour. Sauvegardez la configuration et les modèles avant de changer d’installation. Supprimez le paquet avec `sudo pacman -R type-as-you-speak`.
 
-Pour mettre à jour, répétez les étapes avec un tag de release plus récent et installez le nouveau paquet avec `sudo pacman -U`. Pour supprimer :
+La CI génère `.SRCINFO` et lance `makepkg` hors ligne sans privilèges administrateur. Elle installe le paquet avec pacman et vérifie les imports, Qt hors écran, la CLI et le démarrage à la connexion. Le système de test temporaire utilise des wheels vérifiées par empreinte pour Faster Whisper, CTranslate2 et Tokenizers. Il ne teste ni les recettes AUR tierces, ni le microphone, ni le GPU, ni une session de bureau réelle.
 
-```sh
-sudo pacman -R type-as-you-speak
-```
-
-Sauvegardez votre configuration et votre cache de modèles avant de changer d'installation.
-
-## Ce que ce build ne certifie pas
-
-La voie CI Arch qualifie le paquetage — un build `makepkg` non-root dont l'archive contient `usr/bin/tays` — pas le fonctionnement du microphone, du GPU ou du bureau à l'exécution. La publication AUR, la validation des dépendances d'exécution et `.SRCINFO` restent un travail séparé ([#15](https://github.com/iller7/type-as-you-speak/issues/15), [#16](https://github.com/iller7/type-as-you-speak/issues/16)). Voir [la matrice de qualification](testing.md) pour savoir ce qui est vérifié où.
-
-Poursuivez avec [Premier lancement et modèles](install-first-run.md).
+Voir [Premier lancement et modèles](install-first-run.md).

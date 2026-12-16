@@ -1,20 +1,38 @@
 FROM archlinux:base@sha256:375a401bb3c6376b37f40b6dfa25067db37ec78d0b7af67ae6315f43a0184a9d AS build
-RUN pacman -Syu --noconfirm --needed base-devel python-build python-installer python-setuptools python-wheel && \
+RUN pacman -Syu --noconfirm --needed base-devel python-build python-installer python-setuptools python-wheel uv \
+    pyside6 qt6-svg python-tomlkit python-numpy python-onnxruntime-cpu python-av python-huggingface-hub python-tqdm python-yaml \
+    ydotool wl-clipboard xclip ffmpeg libpulse libnotify libseccomp && \
     useradd --create-home builder
-WORKDIR /source
-COPY . .
-# Exercise this checkout rather than downloading and retesting an older release tag.
-RUN version=$(sed -nE 's/^pkgver=([0-9]+\.[0-9]+\.[0-9]+).*$/\1/p' packaging/aur/PKGBUILD.in) && \
-    mkdir -p /home/builder/package && \
-    tar -czf "/home/builder/package/type-as-you-speak-${version}.tar.gz" --transform "s,^,type-as-you-speak-${version}/," . && \
-    cp packaging/aur/PKGBUILD.in /home/builder/package/PKGBUILD && \
-    cd /home/builder/package && \
-    sed -i 's|^source=.*|source=("$pkgname-$pkgver.tar.gz")|' PKGBUILD && \
-    hash=$(sha256sum "type-as-you-speak-${version}.tar.gz" | cut -d' ' -f1) && \
-    sed -i "s/^sha256sums=.*/sha256sums=('$hash')/" PKGBUILD && \
-    chown -R builder:builder /home/builder/package
+ENV UV_PYTHON_DOWNLOADS=never HF_HUB_DISABLE_TELEMETRY=1 HF_HUB_OFFLINE=1 QT_QPA_PLATFORM=offscreen
+WORKDIR /home/builder
+COPY pyproject.toml uv.lock ./
+# Keep the system Qt, PyAV and ONNX packages. Build a disposable provider for the AUR-only dependencies.
+RUN uv export --locked --no-dev --no-emit-project --prune av --prune onnxruntime --prune numpy \
+      --prune huggingface-hub --prune pyyaml --prune tqdm --prune setuptools > /tmp/inference.txt && \
+    uv pip install --python /usr/bin/python --target /opt/inference --require-hashes --only-binary=:all: \
+      --no-deps -r /tmp/inference.txt
+COPY --chown=builder:builder packaging/containers/arch-inference/PKGBUILD ./PKGBUILD
 USER builder
-WORKDIR /home/builder/package
-# Inference dependencies may be AUR packages; this job checks packaging, not desktop operation.
-RUN makepkg --nodeps --cleanbuild --noconfirm && \
-    tar -tf type-as-you-speak-*.pkg.tar.zst | grep -q usr/bin/tays
+RUN --network=none makepkg --noconfirm
+USER root
+RUN --network=none pacman -U --noconfirm tays-ci-inference-*.pkg.tar.zst
+COPY --chown=builder:builder . ./source/
+USER builder
+RUN --network=none mkdir package && cd source && python -m build --sdist --no-isolation --outdir ../package && \
+    cd ../package && sha256sum type_as_you_speak-*.tar.gz > SHA256SUMS && \
+    python ../source/scripts/render-aur.py . > PKGBUILD && \
+    makepkg --printsrcinfo > .SRCINFO && \
+    version=$(sed -n 's/^[[:space:]]*pkgver = //p' .SRCINFO) && \
+    grep -F "source = https://github.com/iller7/type-as-you-speak/releases/download/v$version/type_as_you_speak-$version.tar.gz" .SRCINFO && \
+    grep -F "sha256sums = $(cut -d' ' -f1 SHA256SUMS)" .SRCINFO && \
+    makepkg --cleanbuild --noconfirm
+USER root
+RUN --network=none pacman -U --noconfirm package/type-as-you-speak-[0-9]*.pkg.tar.zst && \
+    pacman -Qkk type-as-you-speak && pacman -Qo /usr/bin/tays
+USER builder
+WORKDIR /tmp
+RUN --network=none test "$(uname -m)" = x86_64 && \
+    test "$(tays --version)" = "type-as-you-speak $(pacman -Q type-as-you-speak | cut -d' ' -f2 | cut -d- -f1)" && \
+    tays --help && \
+    python -I -c 'import type_as_you_speak.gui, faster_whisper, numpy, onnxruntime, tomlkit; from PySide6.QtWidgets import QApplication; from type_as_you_speak import tray; app=QApplication([]); assert all(not icon.pixmap(24, 24).isNull() for icon in tray._tray_icons()); print(type_as_you_speak.__file__)' && \
+    python -I /home/builder/source/scripts/check-autostart.py

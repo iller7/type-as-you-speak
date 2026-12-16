@@ -17,7 +17,8 @@ depends=(
   "python<3.15"
   # Resolve distro/AUR Python dependencies before building this package.
   python-numpy
-  python-pyside6
+  pyside6
+  qt6-svg
   python-tomlkit
   python-faster-whisper
   python-onnxruntime
@@ -33,28 +34,20 @@ depends=(
 makedepends=(python-build python-installer python-setuptools python-wheel)
 
 # Render with the checked source archive and its SHA-256 before running makepkg.
-source=("$pkgname-$pkgver.tar.gz")
+_source="type_as_you_speak-$pkgver"
+source=("$url/releases/download/v$pkgver/$_source.tar.gz")
 sha256sums=('@SOURCE_SHA256@')
 
 build() {
-  cd "$pkgname-$pkgver"
+  cd "$_source"
   # Arch already packages the Python dependencies, so bundle only the app code.
   python -m build --wheel --no-isolation
 }
 
 package() {
-  cd "$pkgname-$pkgver"
+  cd "$_source"
 
   python -m installer --destdir="$pkgdir" dist/*.whl
-
-  # Launcher (wrapper so the shebang is env-clean).
-  install -Dm755 /dev/null "$pkgdir/usr/bin/tays"
-  cat > "$pkgdir/usr/bin/tays" <<'EOF'
-#!/usr/bin/env python3
-import sys
-from type_as_you_speak.cli import main
-sys.exit(main())
-EOF
 
   # Desktop entry, AppStream metadata, icon, docs.
   install -Dm644 data/type-as-you-speak.desktop \
