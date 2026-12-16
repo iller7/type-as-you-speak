@@ -30,6 +30,22 @@ Known gaps in the recognition suite: broad non-US accent coverage (LibriSpeech i
 
 DEB and RPM install tests run `scripts/check-native-audio.py`. It rejects bundled PyAV and codec libraries, then decodes a synthetic stereo WAV from memory and a local path with system FFmpeg. It checks exact channel samples and mono resampling. [#42](https://github.com/iller7/type-as-you-speak/issues/42) tracks file decoding with unmodified Python dependencies.
 
+## Linux performance benchmark
+
+The Python 3.14 job reuses the verified model on weekly and manually dispatched full CI runs. To opt in on a full PR, use a branch starting with `test/benchmark-`. Ordinary PRs and release builds skip the benchmark. Read the job summary for the median and range of three fresh processes per scenario. Timings have no pass threshold. An incorrect transcript, missing commit or backend fallback invalidates the run.
+
+For a local Linux run, install the GUI extra with `make setup`, install libseccomp and prepare the model as above. Use `--device cuda` only for a separate GPU baseline.
+
+```sh
+uv run --locked --extra gui python tests/recognition/benchmark.py --model PATH_TO_MODEL_DIRECTORY
+```
+
+- CLI time covers a fresh `status --json` process. Engine startup runs from engine import through model loading and warm-up to the first audio request. It excludes fixture verification and microphone setup.
+- The first commit is timed from the start of paced replay to the first accepted text in memory. Streaming rounds use the same audio clock as the accuracy test. Throughput divides audio duration by active wall time, excluding waits for audio. Peak RSS covers the whole recognition worker, including the test harness.
+- Idle measurements use five seconds of offscreen Qt tray activity after warm-up. Wakeups count Qt event dispatcher signals. CPU time covers the tray process. Compare similar hosts, backend and revision. Real compositor, microphone and keyboard latency require desktop tests.
+
+The workers enforce strict offline mode, isolate configuration and state, and discard child logs and recognized text. The summary contains timings, resource use and public environment and fixture metadata.
+
 ## Granite CPU probe
 
 Choose **Actions → ci → Run workflow** and select the Granite-only option, or run the following command against a reviewed branch.

@@ -79,17 +79,21 @@ def _build_recognizer(
     recognition_model,
     monkeypatch,
     tmp_path,
-    pytestconfig,
+    pytestconfig=None,
     knobs=None,
     streaming=False,
     *,
     engine_name="whisper",
+    device="cpu",
+    replay=None,
 ):
     """Real-model harness; streaming replay schedules rounds by audio time rather than decoder speed."""
     from type_as_you_speak import engine
 
-    device = pytestconfig.getoption("--recognition-device")
-    installed = pytestconfig.getoption("--recognition-installed-path")
+    installed = None
+    if pytestconfig is not None:
+        device = pytestconfig.getoption("--recognition-device")
+        installed = pytestconfig.getoption("--recognition-installed-path")
     if installed:
         assert Path(engine.__file__).resolve().is_relative_to(Path(installed).resolve())
 
@@ -150,11 +154,14 @@ def _build_recognizer(
         list(engine._cfgmod.DEFAULTS["hallucination_tails"]),
     )
     typed = []
-    monkeypatch.setattr(
-        engine.typing,
-        "make_type",
-        lambda: lambda t: typed.append(t) or True,
-    )
+
+    def commit(text):
+        if replay is not None:
+            replay.commit()
+        typed.append(text)
+        return True
+
+    monkeypatch.setattr(engine.typing, "make_type", lambda: commit)
 
     def run(audio):
         chunks = [audio[i : i + 4800] for i in range(0, len(audio), 4800)]
@@ -172,6 +179,8 @@ def _build_recognizer(
             chunk = next(iterator, None)
             if chunk is not None:
                 clock.samples += len(chunk)
+                if replay is not None:
+                    replay.pace(clock.samples / settings["SR"])
             return chunk
 
         reader = SimpleNamespace(
@@ -201,21 +210,24 @@ def recognized(recognition_model, monkeypatch, tmp_path, pytestconfig):
     return _build_recognizer(recognition_model, monkeypatch, tmp_path, pytestconfig)
 
 
+# Replay 0.3 s audio chunks with 1 s rounds and a 2 s commit lag/pause gate.
+STREAMING_SETTINGS = dict(
+    TRANSCRIBE_EVERY_S=1.0,
+    COMMIT_LAG_S=2.0,
+    SILENCE_COMMIT_S=2.0,
+    MAX_PENDING_S=300,
+    MIN_PENDING_S=0.7,
+)
+
+
 @pytest.fixture
 def recognized_streaming(recognition_model, monkeypatch, tmp_path, pytestconfig):
-    # Replay 0.3 s audio chunks with 1 s rounds and a 2 s commit lag/pause gate.
     return _build_recognizer(
         recognition_model,
         monkeypatch,
         tmp_path,
         pytestconfig,
-        knobs=dict(
-            TRANSCRIBE_EVERY_S=1.0,
-            COMMIT_LAG_S=2.0,
-            SILENCE_COMMIT_S=2.0,
-            MAX_PENDING_S=300,
-            MIN_PENDING_S=0.7,
-        ),
+        knobs=STREAMING_SETTINGS,
         streaming=True,
     )
 

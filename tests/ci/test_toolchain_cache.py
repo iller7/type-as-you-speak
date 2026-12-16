@@ -33,6 +33,8 @@ def enabled(
     event="pull_request",
     ref="refs/pull/171/merge",
     matrix=None,
+    workflow_name="ci",
+    head_ref="",
     **inputs,
 ):
     """Evaluate the boolean/comparison subset used by our workflow guards."""
@@ -45,7 +47,10 @@ def enabled(
         expression,
         {"__builtins__": {}},
         {
-            "github": SimpleNamespace(event_name=event, ref=ref),
+            "github": SimpleNamespace(
+                event_name=event, ref=ref, workflow=workflow_name, head_ref=head_ref
+            ),
+            "runner": SimpleNamespace(os="Linux"),
             "inputs": SimpleNamespace(
                 **{"toolchain_only": False, "refresh_toolchain": False, **inputs}
             ),
@@ -290,3 +295,30 @@ def test_fedora_upgrade_and_clean_install_gate_export_independently():
     assert stages["smoke"] == {"build"}
     assert stages["verify"] == {"smoke", "upgrade"}
     assert stages["artifacts"] == {"verify"}
+
+
+@pytest.mark.parametrize(
+    "event,caller,branch,python,expected",
+    [
+        ("pull_request", "ci", "fix/reader", "3.14", False),
+        ("pull_request", "ci", "test/benchmark-latency", "3.14", True),
+        ("schedule", "ci", "", "3.14", True),
+        ("schedule", "ci", "", "3.13", False),
+        ("workflow_dispatch", "ci", "", "3.14", True),
+        ("workflow_dispatch", "publish", "", "3.14", False),
+        ("push", "publish", "", "3.14", False),
+    ],
+)
+def test_benchmark_selection(event, caller, branch, python, expected):
+    steps = workflow("checks.yml")["jobs"]["tests"]["steps"]
+    probe = next(s for s in steps if "recognition/benchmark.py" in s.get("run", ""))
+    assert (
+        enabled(
+            probe["if"],
+            event=event,
+            workflow_name=caller,
+            head_ref=branch,
+            matrix={"python": python},
+        )
+        == expected
+    )

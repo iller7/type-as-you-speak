@@ -1,0 +1,239 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Opt-in Linux performance samples with a verified local model and public audio."""
+
+import argparse
+from importlib.metadata import version
+import json
+import os
+from pathlib import Path
+import platform
+from statistics import median
+import subprocess
+import sys
+import tempfile
+import time
+
+
+class Replay:
+    """Pace by absolute audio deadlines so slow rounds do not add extra sleeps."""
+
+    def __init__(self):
+        self.start = None
+        self.waited = 0.0
+        self.first = None
+
+    def pace(self, audio_s):
+        now = time.perf_counter()
+        if self.start is None:
+            self.start = now
+        delay = self.start + audio_s - now
+        if delay > 0:
+            time.sleep(delay)
+            self.waited += time.perf_counter() - now
+
+    def commit(self):
+        if self.first is None:
+            self.first = time.perf_counter() - self.start
+
+    def metrics(self, audio_s):
+        if self.first is None:
+            raise ValueError("Missing first commit")
+        active = time.perf_counter() - self.start - self.waited
+        return {"first_s": self.first, "speed": audio_s / active}
+
+
+def recognition(model_dir, device, state):
+    import resource
+
+    import pytest
+    from test_recognition import (
+        STREAMING_SETTINGS,
+        _build_recognizer,
+        _load_fixture,
+        support,
+    )
+
+    tools = support()
+    assets = tools.manifest()
+    tools.verify_files(model_dir, assets["model"]["files"])
+    limits = assets["streaming"]
+    recording = next(r for r in assets["recordings"] if r["id"] == limits["recording"])
+    audio = _load_fixture(tools, recording)
+    replay = Replay()
+    started = time.perf_counter()
+    from type_as_you_speak import engine
+
+    if device == "cuda":
+        engine._preload_nvidia()
+    model = engine._load_model(
+        str(model_dir),
+        device=device,
+        compute_type="int8" if device == "cpu" else "float16",
+        cpu_threads=2,
+    )
+    tools.verified_backend(model, device)
+    with pytest.MonkeyPatch.context() as patch:
+        run = _build_recognizer(
+            model,
+            patch,
+            state,
+            device=device,
+            knobs=STREAMING_SETTINGS,
+            streaming=True,
+            replay=replay,
+        )
+        status, text, _ = run(audio)
+        stats = replay.metrics(len(audio) / 16000)
+    wer, cer = tools.error_rates(recording["reference"], text)
+    if status or wer > limits["max_wer"] or cer > limits["max_cer"]:
+        raise ValueError("Invalid replay")
+    stats["startup_s"] = replay.start - started
+    stats["peak_mib"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+    return stats
+
+
+def stopped(status):
+    return (
+        isinstance(status, dict)
+        and status.get("state") == "stopped"
+        and status.get("running") is False
+    )
+
+
+def tray_idle():
+    from PySide6.QtCore import QEventLoop, QThreadPool, QTimer
+    from PySide6.QtWidgets import QApplication
+    from type_as_you_speak.tray import TrayIcon
+
+    app = QApplication([])
+    tray = TrayIcon()
+    loop = QEventLoop()
+    wakes = 0
+
+    def awake():
+        nonlocal wakes
+        wakes += 1
+
+    QTimer.singleShot(1500, loop.quit)
+    loop.exec()
+    updates = []
+    tray._reader.updated.connect(lambda status: updates.append(stopped(status)))
+    dispatcher = app.eventDispatcher()
+    dispatcher.awake.connect(awake)
+    QTimer.singleShot(5000, loop.quit)
+    start = time.perf_counter()
+    cpu = time.process_time()
+    loop.exec()
+    used = time.process_time() - cpu
+    elapsed = time.perf_counter() - start
+    dispatcher.awake.disconnect(awake)
+    tray._t_status.stop()
+    if not QThreadPool.globalInstance().waitForDone(2000) or not any(updates):
+        raise ValueError("No completed idle tray measurement")
+    return {"wake_hz": wakes / elapsed, "cpu_ms": used * 1000 / elapsed}
+
+
+def worker(args):
+    from type_as_you_speak import offline
+
+    offline.enforce()
+    with tempfile.TemporaryDirectory() as root:
+        for name in list(os.environ):
+            if name.startswith("DICTATE_"):
+                del os.environ[name]
+        os.environ.update(
+            XDG_CONFIG_HOME=root,
+            XDG_STATE_HOME=root,
+            XDG_DATA_HOME=root,
+            HF_HUB_OFFLINE="1",
+            QT_QPA_PLATFORM="offscreen",
+            OMP_NUM_THREADS="2",
+        )
+        if args.worker == "tray":
+            return tray_idle()
+        start = time.perf_counter()
+        cli = subprocess.run(
+            [sys.executable, "-m", "type_as_you_speak", "status", "--json"],
+            check=True,
+            capture_output=True,
+            timeout=15,
+        )
+        cli_ms = (time.perf_counter() - start) * 1000
+        if not stopped(json.loads(cli.stdout)):
+            raise ValueError("Expected an idle CLI")
+        return {"cli_ms": cli_ms, **recognition(args.model, args.device, Path(root))}
+
+
+def sample(kind, options):
+    try:
+        result = subprocess.run(
+            [sys.executable, __file__, "--worker", kind, *options],
+            capture_output=True,
+            timeout=120,
+        )
+        if result.returncode == 0:
+            return json.loads(result.stdout)
+    except (subprocess.TimeoutExpired, ValueError):
+        pass
+    raise RuntimeError(
+        f"Invalid {kind} sample. Check the verified model, Linux dependencies and backend."
+    )
+
+
+def table(samples, labels):
+    rows = ["| Metric | Median | Min | Max |", "| --- | ---: | ---: | ---: |"]
+    for key, label in labels.items():
+        values = [s[key] for s in samples]
+        rows.append(
+            f"| {label} | {median(values):.3f} | {min(values):.3f} | {max(values):.3f} |"
+        )
+    return "\n".join(rows)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--model", type=Path, required=True)
+    parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
+    parser.add_argument(
+        "--worker", choices=["recognition", "tray"], help=argparse.SUPPRESS
+    )
+    args = parser.parse_args()
+    if sys.platform != "linux":
+        parser.error("Linux and libseccomp are required")
+    if args.worker:
+        print(json.dumps(worker(args)))
+        return
+
+    assets = json.loads(
+        (Path(__file__).parents[1] / "fixtures/audio/manifest.json").read_text()
+    )
+    options = ["--model", str(args.model), "--device", args.device]
+    samples = []
+    for _ in range(3):
+        samples.append({**sample("recognition", options), **sample("tray", options)})
+    metrics = table(
+        samples,
+        {
+            "cli_ms": "CLI status (ms)",
+            "startup_s": "Engine startup (s)",
+            "first_s": "First commit from replay start (s)",
+            "speed": "Audio seconds per active second",
+            "peak_mib": "Recognition peak RSS (MiB)",
+            "wake_hz": "Idle tray Qt wakeups/s",
+            "cpu_ms": "Idle tray CPU ms/s",
+        },
+    )
+    report = (
+        f"## Linux benchmark · {args.device} · three fresh processes per scenario\n\n"
+        f"{platform.release()} · {platform.machine()} · {os.cpu_count()} logical CPUs · Python {platform.python_version()} · "
+        f"faster-whisper {version('faster-whisper')} · CTranslate2 {version('ctranslate2')} · PySide6 {version('PySide6-Essentials')}\n\n"
+        f"tiny.en {assets['model']['revision']} · {assets['streaming']['recording']} · two CPU threads\n\n{metrics}\n"
+    )
+    print(report)
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(summary, "a", encoding="utf-8") as output:
+            print(report, file=output)
+
+
+if __name__ == "__main__":
+    main()

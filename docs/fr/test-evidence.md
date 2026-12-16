@@ -31,6 +31,22 @@ Lacunes connues de la suite de reconnaissance : une couverture large des accents
 
 Les tests d'installation DEB et RPM exécutent `scripts/check-native-audio.py`. Il rejette les PyAV et bibliothèques de codecs groupés, puis décode un WAV stéréo synthétique depuis la mémoire et un chemin local avec le FFmpeg système. Il vérifie les échantillons de canaux exacts et le rééchantillonnage mono. [#42](https://github.com/iller7/type-as-you-speak/issues/42) suit le décodage de fichiers avec des dépendances Python non modifiées.
 
+## Mesures de performance sous Linux
+
+Le job Python 3.14 réutilise le modèle vérifié lors de la CI complète hebdomadaire ou manuelle. Pour activer les mesures sur une PR avec validation complète, utilisez une branche commençant par `test/benchmark-`. Les autres PR et les publications ignorent cette étape. Le résumé indique la médiane, le minimum et le maximum de trois processus distincts par scénario. Les durées ne sont soumises à aucun seuil. Une transcription hors tolérance, l’absence de texte validé ou un changement de moteur invalident la mesure.
+
+Sous Linux, installez les dépendances graphiques avec `make setup`, installez libseccomp et préparez le modèle comme indiqué plus haut. Réservez `--device cuda` aux mesures distinctes sur GPU.
+
+```sh
+uv run --locked --extra gui python tests/recognition/benchmark.py --model PATH_TO_MODEL_DIRECTORY
+```
+
+- La durée de la CLI couvre un nouveau processus `status --json`. Le démarrage va de l’import du moteur à la première demande audio, chargement et préchauffage compris. Il exclut la vérification des fichiers et la préparation du microphone.
+- Le délai de première validation va du début de la lecture en temps réel au premier texte accepté en mémoire. Les cycles suivent la même horloge audio que le test de précision. Le débit divise la durée audio par le temps écoulé hors attentes audio. Le pic de mémoire résidente couvre tout le processus de reconnaissance, outils de test compris.
+- Au repos, la mesure couvre cinq secondes après préchauffage de l’icône Qt hors écran. Les réveils correspondent aux signaux de la boucle Qt. Le temps processeur couvre le processus de l’icône. Comparez des machines, moteurs et révisions similaires. La latence du compositeur, du microphone et du clavier exige des essais sur un vrai bureau.
+
+Les processus imposent le mode hors ligne strict, isolent la configuration et l’état et écartent les journaux et le texte reconnu. Le résumé indique les mesures, les ressources et les métadonnées publiques de l’environnement et de l’enregistrement.
+
 ## Sonde CPU Granite
 
 Choisissez **Actions → ci → Run workflow** et sélectionnez l'option Granite-only, ou exécutez la commande suivante contre une branche vérifiée.
