@@ -50,9 +50,11 @@ def test_forced_cpu_never_probes_or_loads_a_gpu(model_factory, monkeypatch):
     assert engine.runtime.RUNTIME == {"model": "large-v3", "device": "cpu"}
 
 
-def test_primary_gpu_model_is_used_when_available(model_factory):
+def test_primary_gpu_model_is_used_when_available(model_factory, monkeypatch, capsys):
+    monkeypatch.setattr(engine.runtime, "_detect_gpu_name", lambda: "private-sentinel")
     model_factory.install()
     assert engine.build_model().name == "large-v3"
+    assert "private-sentinel" not in capsys.readouterr().err
     assert len(model_factory.calls) == 1
     assert engine.runtime.RUNTIME == {"model": "large-v3", "device": "cuda"}
 
@@ -70,10 +72,7 @@ def test_auto_device_falls_back_to_requested_model_on_cpu(model_factory):
     assert engine.runtime.RUNTIME == {"model": "large-v3", "device": "cpu"}
 
 
-def test_the_gpu_ladder_log_carries_the_cause_message(model_factory, monkeypatch):
-    """#288 GPU walk: a rung's terminal line carried only the exception
-    type (the #293 sanitisation keeps it that way); the private log now
-    carries the whole reason for the root-cause."""
+def test_gpu_ladder_logs_only_a_fixed_category(model_factory, monkeypatch):
     from type_as_you_speak import system
 
     model_factory.install(fail=lambda name, device: device == "cuda")
@@ -83,7 +82,7 @@ def test_the_gpu_ladder_log_carries_the_cause_message(model_factory, monkeypatch
     monkeypatch.setattr(system, "_log_line", lines.append)
     engine.build_model()
     assert any("unavailable (RuntimeError)" in line for line in term)
-    assert any("RuntimeError: unavailable" in line for line in lines)
+    assert lines and all("model failure: backend failure" in line for line in lines)
 
 
 @pytest.mark.parametrize("device", ["cuda", "rocm"])

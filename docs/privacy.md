@@ -53,9 +53,9 @@ Monitor keeps only the most recent session transcript in an owner-only `0600` st
 
 Normal diagnostics contain model/device, timing and character counts rather than dictated text. Review existing logs before sharing them, especially logs from older releases. Audio capture and typing cross local trust boundaries: dictation goes to whichever application has focus, and input helpers must be restricted to your user. See [security guidance](https://github.com/iller7/type-as-you-speak/blob/master/SECURITY.md).
 
-Every log channel has been reviewed for private content. Application lines never interpolate dictation text, hotword or hallucination-tail content, audio samples or credentials: hotwords and prompt tails flow only into model inference, dropped hotword-leak segments are logged as character counts, and the only exception repr comes from input-daemon launch failures carrying paths.
+The app classifies backend failures without copying exception messages into diagnostics. Human-readable `tays status` reads the current session metadata and never prints the log. `tays status --json` keeps its existing fields.
 
-`live.log` additionally receives inherited third-party stderr — the ydotoold daemon, inference libraries and crash tracebacks; `tray.log`/`monitor.log` receive Qt child-process diagnostics; `model-download.log` records only a fixed outcome vocabulary and an integer exit code. The app does not sanitise third-party output, and those channels never receive private dictation content as log payload; that, not the application lines, is the boundary of the guarantee.
+Third-party programs and libraries can write directly to `live.log`, `tray.log` and `monitor.log`. The app cannot sanitise those writes. Treat the files as private and share only reviewed excerpts. `model-download.log` records a fixed outcome and an exit code.
 
 Regression tests pin the char-count-only session contract, the silent readable hotword/tail loaders and an end-to-end sentinel sweep across `live.log` and session stderr.
 

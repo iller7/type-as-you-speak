@@ -13,7 +13,10 @@ from type_as_you_speak import audio, engine
 def buffered_reader(samples):
     reader = engine.AudioReader.__new__(engine.AudioReader)
     reader._np = np
-    reader._lock = threading.Lock()
+    reader._ready = threading.Condition()
+    reader._eof = True
+    reader.overrun = False
+    reader._closed = False
     reader._buf = bytearray(np.asarray(samples, dtype=np.float32).tobytes())
     reader._thread = SimpleNamespace(is_alive=lambda: False)
     return reader
@@ -132,6 +135,7 @@ def test_close_terminates_the_source_process():
 
     actions = []
     reader = engine.AudioReader.__new__(engine.AudioReader)
+    reader._ready = threading.Condition()
     reader._closed = False
     reader._proc = SimpleNamespace(
         terminate=lambda: actions.append("terminate"),
@@ -151,6 +155,7 @@ def test_close_kills_when_the_process_ignores_terminate():
         raise TimeoutError("still running")
 
     reader = engine.AudioReader.__new__(engine.AudioReader)
+    reader._ready = threading.Condition()
     reader._closed = False
     reader._proc = SimpleNamespace(
         terminate=lambda: None, wait=_wait, kill=lambda: actions.append("kill")
@@ -276,19 +281,63 @@ def test_mic_source_uses_the_configured_pulse_device(monkeypatch, env, device):
         ]
 
 
-def test_drain_trims_the_buffer_to_the_prebuf_cap(monkeypatch):
+def test_slow_live_consumer_reports_overrun_without_splicing_audio(monkeypatch):
     from type_as_you_speak import runtime
 
-    cap = int(runtime.PREBUF_CAP_S * runtime.SR * 4)
-    with _pipe_env(monkeypatch) as (reader, write_fd, spawned):
-        second = np.ones(runtime.SR, dtype=np.float32).tobytes()  # 1 s of audio
-        for _ in range(int(runtime.PREBUF_CAP_S) + 3):  # well past the cap
-            os.write(write_fd, second)
-        os.close(write_fd)
-        reader._thread.join(timeout=10)
-        # A model load longer than the cap must not grow the buffer without
-        # bound: the oldest audio is dropped, the newest kept.
-        assert 0 < len(reader._buf) <= cap
+    cap = int(runtime.PREBUF_CAP_S * runtime.SR) * 4
+    with _pipe_env(monkeypatch) as (reader, fd, _):
+        samples = np.ones(cap // 4 + 1, dtype=np.float32)
+        os.write(fd, samples.tobytes())
+        os.close(fd)
+        reader._thread.join(timeout=5)
+        assert not reader._thread.is_alive()
+        assert len(reader._buf) <= cap
+        with pytest.raises(audio.AudioOverrun):
+            reader.read_chunk()
+
+
+def test_file_waits_at_capacity_and_delivers_every_sample(monkeypatch):
+    from type_as_you_speak import runtime
+
+    monkeypatch.setattr(runtime, "PREBUF_CAP_S", runtime.CHUNK_S)
+    monkeypatch.setattr(runtime, "_write_level", lambda *args: None)
+    samples = np.arange(20 * runtime.SR + 3, dtype=np.float32)
+    with _pipe_env(monkeypatch, {"DICTATE_WAV": "synthetic.wav"}) as (reader, fd, _):
+
+        def feed():
+            try:
+                os.write(fd, samples.tobytes())
+            finally:
+                os.close(fd)
+
+        producer = threading.Thread(target=feed, daemon=True)
+        producer.start()
+        with reader._ready:
+            assert reader._ready.wait_for(
+                lambda: len(reader._buf) == runtime.CHUNK_BYTES, timeout=5
+            )
+        chunks = []
+        while (chunk := reader.read_chunk(timeout_s=5)) is not None:
+            chunks.append(chunk)
+            assert len(reader._buf) <= runtime.CHUNK_BYTES
+        producer.join(timeout=5)
+        assert not producer.is_alive()
+        np.testing.assert_array_equal(np.concatenate(chunks), samples)
+
+
+def test_close_unblocks_a_full_file_buffer(monkeypatch):
+    from type_as_you_speak import runtime
+
+    monkeypatch.setattr(runtime, "PREBUF_CAP_S", runtime.CHUNK_S)
+    with _pipe_env(monkeypatch, {"DICTATE_WAV": "synthetic.wav"}) as (reader, fd, _):
+        os.write(fd, bytes(runtime.CHUNK_BYTES))
+        with reader._ready:
+            assert reader._ready.wait_for(
+                lambda: len(reader._buf) == runtime.CHUNK_BYTES, timeout=5
+            )
+        reader.close()
+        reader._thread.join(timeout=2)
+        assert not reader._thread.is_alive()
 
 
 def test_read_chunk_gives_up_at_the_deadline(monkeypatch):
@@ -308,6 +357,7 @@ def test_drain_records_a_read_error_and_stops(monkeypatch):
     with _pipe_env(monkeypatch) as (reader, write_fd, spawned):
         reader._thread.join(timeout=5)
         assert reader._drain_exit.startswith("read error:")
+        assert "synthetic bad fd" not in reader._drain_exit
         assert reader._eof is True
 
 

@@ -140,7 +140,7 @@ def _ensure_ydotool_daemon() -> None:
             time.sleep(0.1)
         _log_line("started ydotoold; socket not up yet — will retry on next run")
     except Exception as e:
-        _log_line(f"could not start ydotoold daemon: {e!r}")
+        _log_line(f"could not start ydotoold daemon: {type(e).__name__}")
 
 
 # ---- audio output ducking (keep background audible but quiet while mic is live)

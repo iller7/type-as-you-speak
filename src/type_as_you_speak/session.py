@@ -722,12 +722,17 @@ def run_session(reader, t0, prepared=None):
     else:
         do_round = do_round_blob         # wordless engines
 
+    interrupted = False
     while not runtime._stop["flag"]:
         elapsed = time.time() - session_start
         if elapsed > runtime.MAX_SESSION_S:
             runtime._log("max session time reached")
             break
-        chunk = reader.read_chunk(timeout_s=1.0)
+        try:
+            chunk = reader.read_chunk(timeout_s=1.0)
+        except audio.AudioOverrun:
+            interrupted = True
+            break
         if chunk is None:
             runtime._log(f"audio source ended: drain={getattr(reader, '_drain_exit', '?')}, "
                   f"buf={len(reader._buf)}b, thread_alive={reader._thread.is_alive()}")
@@ -799,10 +804,17 @@ def run_session(reader, t0, prepared=None):
             elif silent_for < 1.0 and pending_dur >= runtime.MIN_PENDING_S:
                 do_round(runtime.COMMIT_LAG_S, now)
 
+    # Freeze the buffer before deciding whether it is safe to finalise. Stop can arrive while a slow decode is still running.
+    reader.close()
+    if interrupted or getattr(reader, "overrun", False):
+        from . import system
+        runtime._log("capture overrun: dictation stopped before the next commit")
+        system._notify("Dictation interrupted", "Audio buffer full. Check the last sentence and repeat any missing words.")
+        return 2
+
     # final commit of anything pending
     do_round(0.0, time.time())
     if not runtime._stop["flag"]:
         typing.notify_done()
-    reader.close()
     runtime._log(f"done in {time.time() - session_start:.1f}s typed_any={typed_any}")
     return 0 if typed_any else 3  # 3 = session ended, nothing typed

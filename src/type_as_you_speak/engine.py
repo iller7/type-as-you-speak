@@ -129,8 +129,6 @@ def main():
         runtime._log(str(error))
         return 2
     except Exception as error:
-        # Terminal type-only (the #293 sanitisation test); the private log
-        # keeps the whole reason (#288 GPU walk).
         system._log_line(f"model preparation failure: {engines.error_detail(error)}")
         runtime._log(
             f"Model preparation failed ({type(error).__name__}). "

@@ -47,7 +47,7 @@ Gardez les transformations pures de configuration/texte indépendantes de Qt et 
 
 {% include diagrams/fr/architecture.html %}
 
-1. **Capture** — le micro est lu par blocs d'environ 0,3 s (16 kHz mono) tandis qu'un thread de vidange continue de remplir un tampon, afin de ne perdre aucun début de parole.
+1. **Capture** — le micro fournit des blocs d’environ 0,3 s en mono à 16 kHz. Si la reconnaissance prend du retard et que le tampon est plein, la dictée s’arrête avec un avertissement. Vérifiez la dernière phrase et répétez les mots manquants. La lecture d’un fichier attend que de la place se libère.
 2. **Écoute** — chaque bloc est noté par Silero VAD (parole contre silence).
 3. **Transcription** — le moteur sélectionné décode la parole en attente environ toutes les 0,9 secondes. Whisper utilise les mots validés pour le contexte. L'adaptateur de Parakeet renvoie des mots horodatés depuis son décodage TDT. Granite renvoie une lecture sans horodatages de mots.
 4. **Valider le texte stable** — Whisper utilise les horodatages de mots et `commit_lag_s` ; les mots de l'adaptateur Parakeet se valident par la même porte au niveau du mot. Granite (sans mots) attend que la lecture précédente persiste comme préfixe d'une nouvelle lecture. Une pause ou la limite d'audio en attente peut stabiliser la lecture courante. `commit_lag_s` est borné par un plancher par moteur (Whisper et Parakeet 2,5 s, Granite 0,5 s) afin qu'un retard configuré court ne puisse jamais valider des mots avant que les lectures se stabilisent ; le champ numérique des paramètres n'offre aucune valeur en dessous du plancher du moteur sélectionné.

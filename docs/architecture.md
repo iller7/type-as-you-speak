@@ -46,7 +46,7 @@ Keep pure configuration/text transformations independent of Qt and device access
 
 {% include diagrams/architecture.html %}
 
-1. **Capture** — the mic is read as ~0.3 s chunks (16 kHz mono) while a drainer thread keeps filling a buffer, so no early speech is lost.
+1. **Capture** — the microphone produces 16 kHz mono audio in chunks of about 0.3 seconds. If recognition falls behind and the buffer fills, dictation stops with a warning. Check the last sentence and repeat any missing words. File playback waits for space instead.
 2. **Listen** — each chunk is scored by Silero VAD (speech vs silence).
 3. **Transcribe** — the selected engine decodes pending speech about every 0.9 seconds. Whisper uses committed words for context. Parakeet's adapter returns word-timestamped words from its TDT decode. Granite returns one reading without word timestamps.
 4. **Commit stable text** — Whisper uses word timestamps and `commit_lag_s`; Parakeet's adapter words commit through the same word-level gate. Granite (wordless) waits for the previous reading to persist as a prefix of a new reading. A pause or the pending-audio limit can settle the current reading. `commit_lag_s` is clamped to a per-engine floor (Whisper and Parakeet 2.5 s, Granite 0.5 s) so a short configured lag can never commit words before readings settle; the settings spin offers no value below the selected engine's floor.

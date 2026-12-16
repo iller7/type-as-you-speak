@@ -281,7 +281,8 @@ def test_runtime_starts_with_invalid_corrections_without_logging_content(
     assert "private-sentinel" not in result.stderr
 
 
-def test_gpu_load_failure_does_not_log_exception_payload(monkeypatch, capsys):
+def test_gpu_load_failure_does_not_log_exception_payload(monkeypatch, capsys, tmp_path):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     monkeypatch.setattr(engine.runtime, "CFG", {**engine.runtime.CFG, "device": "cuda"})
     monkeypatch.setattr(engine.runtime, "_detect_gpu_name", lambda: None)
 
@@ -293,6 +294,7 @@ def test_gpu_load_failure_does_not_log_exception_payload(monkeypatch, capsys):
         engine.build_model()
     output = capsys.readouterr().err
     assert "RuntimeError" in output
+    output += engine.system._logfile().read_text()
     assert "private access-token" not in output
     assert "customer phrase" not in output
 
@@ -459,3 +461,35 @@ def test_session_sentinels_never_reach_the_log_file(tmp_path, monkeypatch, capsy
         assert secret not in channel
         assert "zebrafish" not in channel
         assert "sentinel-credential-token" not in channel
+
+
+@pytest.mark.parametrize(
+    "error,category",
+    [
+        (MemoryError("private-sentinel"), "insufficient memory"),
+        (ImportError("private-sentinel"), "missing dependency"),
+        (RuntimeError("CUDA driver private-sentinel"), "device unavailable"),
+        (PermissionError("private-sentinel"), "permission denied"),
+        (ValueError("private-sentinel"), "backend failure"),
+    ],
+)
+def test_backend_diagnostic_is_a_fixed_category(error, category):
+    assert engine.engines.error_detail(error) == category
+
+
+def test_unexpected_backend_startup_failure_keeps_payload_out_of_both_logs(
+    monkeypatch, tmp_path, capsys
+):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setattr(engine.runtime, "CFG", {"strict_offline": False})
+    monkeypatch.setattr(engine.runtime, "RUNTIME", {})
+    monkeypatch.setattr(engine.signal, "signal", lambda *a: None)
+
+    def fail():
+        raise RuntimeError("CUDA driver private-sentinel")
+
+    monkeypatch.setattr(engine.models, "_preload_nvidia", fail)
+    assert engine.main() == 2
+    log = engine.system._logfile().read_text()
+    assert "device unavailable" in log
+    assert "private-sentinel" not in log + capsys.readouterr().err

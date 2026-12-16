@@ -298,12 +298,8 @@ def test_build_auto_falls_back_to_cpu(monkeypatch):
     assert record["model"][1]["device_map"] == "cpu"
     assert record["model"][1]["dtype"] == "float32"
     assert granite_asr.runtime.RUNTIME["device"] == "cpu"
-    # The terminal fallback line stays type-only (the #293 sanitisation);
-    # the private log carries the why (#288 GPU walk).
     assert any("GPU unavailable (RuntimeError)" in line for line in term)
-    assert any(
-        "RuntimeError: no CUDA device visible to torch" in line for line in lines
-    )
+    assert any("GPU failure: device unavailable" in line for line in lines)
 
 
 def test_build_cpu_forces_cpu(monkeypatch):
@@ -327,24 +323,13 @@ def test_build_forced_cuda_fails_clearly(monkeypatch):
     _cfg(monkeypatch, device="cuda")
     with pytest.raises(RuntimeError) as excinfo:
         granite_asr.build_granite_model()
-    # The cause's type names itself in the message: the walk's ValueError
-    # (hub-kernels' trust check, blocked by strict-offline seccomp) was
-    # misread as a GPU problem — the cause stays visible (2026-12-15).
-    # The bar text stays type-only (the #293 sanitisation); the whole
-    # reason goes to the private log (the twin test below pins that).
     assert "(RuntimeError)" in str(excinfo.value)
 
 
-def test_forced_cuda_failure_writes_the_whole_reason_to_the_private_log(
-    monkeypatch,
-):
-    """#288 GPU walk: two transient failures left live.log as a bare
-    "(RuntimeError)" — no way to tell an OOM from a driver problem. The
-    terminal line stays type-only; the private log — 0600, the file the
-    next walk reads — carries the whole reason."""
+def test_forced_cuda_failure_reports_only_the_category(monkeypatch):
     fake_torch(monkeypatch, cuda_available=True)
     record = {}
-    boom = RuntimeError("CUDA out of memory. Tried to allocate 2.00 GiB.")
+    boom = RuntimeError("CUDA out of memory. private-sentinel")
     fake_transformers(monkeypatch, record, load_error=boom)
     _cfg(monkeypatch, device="cuda")
     from type_as_you_speak import system
@@ -358,7 +343,8 @@ def test_forced_cuda_failure_writes_the_whole_reason_to_the_private_log(
     text = str(excinfo.value)
     assert "(RuntimeError)" in text  # the bar stays type-only
     assert "CUDA out of memory" not in text  # ...and carries no payload
-    assert any("RuntimeError: CUDA out of memory" in line for line in lines)
+    assert any("GPU failure: insufficient memory" in line for line in lines)
+    assert "private-sentinel" not in str(lines + term + [text])
 
 
 def test_granite_load_forces_hub_kernels_off(monkeypatch):

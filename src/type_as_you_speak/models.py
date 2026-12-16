@@ -9,7 +9,7 @@ import site
 
 from . import privacy as _privacy
 from . import runtime, system
-from .engines import ModelSetupError, error_detail
+from .engines import ModelSetupError, diagnostic_model, error_detail
 
 # The one cache-miss hint, shared by the load path below and the start
 # preflight in lifecycle (#288 first-load walk).
@@ -76,7 +76,7 @@ def build_model():
 
     if device == "cpu":
         m = _load_model(name, device="cpu", compute_type="int8")
-        runtime._log(f"model: {name} on cpu (int8) [device=cpu]")
+        runtime._log(f"model: {diagnostic_model(name)} on cpu (int8) [device=cpu]")
         runtime.RUNTIME.update(model=name, device="cpu")
         return m
 
@@ -84,7 +84,6 @@ def build_model():
     # (A CTranslate2 ROCm build presents its AMD GPU as a "cuda" device via
     # HIP, so all GPU paths use the same device string.)
     gpu_label = device if device in ("cuda", "rocm") else "cuda"
-    actual_gpu = runtime._detect_gpu_name()
     ladder = [name] + [n for n in ("medium.en", "small.en", "base.en") if n != name]
     for cand in ladder:
         try:
@@ -92,8 +91,7 @@ def build_model():
                 cand, device="cuda", compute_type="float16", cpu_threads=cpu_threads
             )
             runtime._log(
-                f"model: {cand} on {gpu_label} (cpu_threads={cpu_threads})"
-                + (f" [actual GPU: {actual_gpu}]" if actual_gpu else "")
+                f"model: {diagnostic_model(cand)} on {gpu_label} (cpu_threads={cpu_threads})"
             )
             runtime.RUNTIME.update(model=cand, device=gpu_label)
             return m
@@ -103,9 +101,7 @@ def build_model():
             # "unavailable" and masked by the device-failure error below.
             raise
         except Exception as e:
-            # Terminal type-only (the #293 sanitisation); the private log
-            # keeps the whole reason for the root-cause (#288 GPU walk).
-            runtime._log(f"{gpu_label} {cand} unavailable ({type(e).__name__})")
+            runtime._log(f"{gpu_label} {diagnostic_model(cand)} unavailable ({type(e).__name__})")
             system._log_line(f"{gpu_label} model failure: {error_detail(e)}")
 
     # No GPU model loaded.
@@ -123,7 +119,7 @@ def build_model():
             "for the ROCm build (then reinstall faster-whisper against it)."
         )
     m = _load_model(name, device="cpu", compute_type="int8")
-    runtime._log(f"model: {name} on cpu (int8)")
+    runtime._log(f"model: {diagnostic_model(name)} on cpu (int8)")
     runtime.RUNTIME.update(model=name, device="cpu")
     return m
 

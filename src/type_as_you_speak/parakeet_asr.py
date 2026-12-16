@@ -269,8 +269,6 @@ def build_parakeet_model():
     except Exception as error:
         if isinstance(error, ParakeetNotCachedError):
             raise   # a missing cache is not a GPU problem — never mask it
-        # Terminal type-only (the #293 sanitisation), private log whole —
-        # granite's twin comment explains the split.
         system._log_line(f"parakeet GPU failure: {engines.error_detail(error)}")
         if device == "cuda":
             raise engines.ModelSetupError(

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Session status: the machine-readable status contract (consumed by the GUI
 and desktop applets via `tays status --json`), the human-readable status
-command, and the log/model/GPU/CPU lookups behind them.
+command, and the model/GPU/CPU lookups behind them.
 
 Liveness and the shared config alias are read through the base layer
 (system), so a patch on ``cli.system.<name>`` reaches this module too.
@@ -14,6 +14,7 @@ import time
 
 from . import __version__
 from . import system
+from .engines import diagnostic_model
 
 # A level sample older than this is treated as absent (null) — the engine
 # publishes one per audio chunk, so a missing/stale sample means no recent input.
@@ -153,27 +154,6 @@ def _status_dict() -> dict:
     return st
 
 
-def _log_model_line() -> str:
-    """Return the most recent 'model: …' line from the log (which model/device)."""
-    try:
-        with open(system._logfile(), "r", encoding="utf-8", errors="replace") as f:
-            lines = f.readlines()
-    except OSError:
-        return "(no log yet)"
-    for line in reversed(lines):
-        if "model:" in line:
-            return line.strip()
-    return "(model line not found yet)"
-
-
-def _log_tail(n: int = 6) -> list[str]:
-    try:
-        with open(system._logfile(), "r", encoding="utf-8", errors="replace") as f:
-            return [line.rstrip("\n") for line in f.readlines()][-n:]
-    except OSError:
-        return []
-
-
 def cmd_status(_args) -> int:
     as_json = getattr(_args, "json", False)
     if as_json:
@@ -186,10 +166,10 @@ def cmd_status(_args) -> int:
         print("type-as-you-speak: not running")
         return 1
     print(f"type-as-you-speak: running (pid {pid})")
-    print(f"  {_log_model_line()}")
-    tail = _log_tail()
-    if tail:
-        print("  recent log:")
-        for line in tail:
-            print(f"    {line}")
+    live = _read_live_state(pid) or {}
+    model, device = live.get("model"), live.get("device")
+    if isinstance(model, str) and device in ("cpu", "cuda", "rocm"):
+        print(f"  model: {diagnostic_model(model)} on {device}")
+    else:
+        print("  preparing")
     return 0

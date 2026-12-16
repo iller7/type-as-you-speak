@@ -281,7 +281,14 @@ def cmd_start(_args) -> int:
         from . import engine
         # Use the policy chosen at startup even if the settings file changes.
         engine.CFG["strict_offline"] = strict_offline
-        return engine.main()
+        try:
+            return engine.main()
+        except Exception as error:
+            # Detached stderr is the session log. A backend traceback can contain its inputs.
+            from .engines import error_detail
+            print(f"Dictation interrupted: {error_detail(error)}. Check the audio device and model.",
+                  file=sys.stderr)
+            return 2
     finally:
         try:
             if system._remove_pid(os.getpid()) and restore_audio:
@@ -369,7 +376,7 @@ def cmd_toggle(_args) -> int:
     try:
         out = open(system._logfile(), "ab")
     except OSError as e:
-        print(f"type-as-you-speak: cannot open log: {e}", file=sys.stderr)
+        print(f"type-as-you-speak: cannot open log: {type(e).__name__}", file=sys.stderr)
         return 1
     if not getattr(_args, "json", False):
         system._notify("Preparing dictation…", "Wait for the Listening notification before speaking.")
@@ -381,7 +388,7 @@ def cmd_toggle(_args) -> int:
             env=env,
         )
     except Exception as e:
-        print(f"type-as-you-speak: failed to launch session: {e!r}",
+        print(f"type-as-you-speak: failed to launch session: {type(e).__name__}",
               file=sys.stderr)
         return 1
     finally:

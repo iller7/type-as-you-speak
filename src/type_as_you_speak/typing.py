@@ -91,7 +91,7 @@ def notify_done():
     try:
         subprocess.run(["notify-send", "-a", "type-as-you-speak",
                         "-i", "audio-microphone", "Dictation",
-                        "Finished — output un-muted."],
+                        "Dictation finished."],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        timeout=5)
     except Exception:
