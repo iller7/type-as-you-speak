@@ -910,3 +910,23 @@ def test_stop_during_an_overrun_skips_the_final_commit(session, monkeypatch):
     assert session.run(stop=True, overrun=True) == 2
     assert not session.typed and not session.notified
     assert len(notices) == 1
+
+
+def test_whisper_reordering_never_commits_a_contradictory_prefix(session, monkeypatch):
+    monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 0.5)
+    monkeypatch.setattr(engine.runtime, "COMMIT_LAG_S", 0.1)
+    readings = iter(
+        [
+            segment("one two", end=0.8),
+            segment("two one one", end=1.5),
+            segment("one two three", end=2),
+        ]
+    )
+    assert (
+        session.run(
+            chunks=[np.ones(16000, dtype=np.float32)] * 2,
+            decode=lambda *_: iter([next(readings)]),
+        )
+        == 0
+    )
+    assert session.typed == ["one two three"]
