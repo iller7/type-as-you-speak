@@ -1301,3 +1301,120 @@ def test_the_about_tab_feeds_the_help_panel(make_monitor):
     table.cellEntered.emit(2, 0)
     assert win._help._heading.text() == f"tays {name}"
     assert win._help._body.toPlainText() == cli.format_command_help(command)
+
+
+def test_live_polling_follows_tab_and_window_visibility(make_monitor):
+    mon = make_monitor(initial_tab=1)
+    mon._t_req.start()
+    mon._status._timer.start()
+    mon.show()
+    mon._guidance_timer.stop()
+    assert not mon._t_wave.isActive() and not mon._t_text.isActive()
+    mon._transcript_file.write_text(json.dumps({"text": "synthetic one"}))
+    mon._level_file.write_text(json.dumps({"ts": time.time(), "level": 0.5}))
+    mon.tabs.setCurrentIndex(0)
+    assert mon._t_wave.isActive() and mon._t_text.isActive()
+    assert mon.transcript.toPlainText() == "synthetic one"
+    assert mon._wave_samples[-1][1] == 0.5
+    mon.tabs.setCurrentIndex(1)
+    assert not mon._t_wave.isActive() and not mon._t_text.isActive()
+    assert not mon.wave.rootObject().property("animating")
+    assert not mon.transcript.toPlainText()
+    assert mon._t_req.isActive() and mon._status._timer.isActive()
+    mon.tabs.setCurrentIndex(0)
+    mon.hide()
+    assert not mon._t_wave.isActive() and not mon._t_text.isActive()
+    mon._transcript_file.write_text(json.dumps({"text": "synthetic two"}))
+    mon.show()
+    assert mon._t_wave.isActive() and mon._t_text.isActive()
+    assert mon.transcript.toPlainText() == "synthetic two"
+    assert len(mon._wave_samples) == 1
+    mon.close()
+    assert not mon._t_wave.isActive() and not mon._t_text.isActive()
+
+
+def test_live_timers_pause_while_minimised(make_monitor, gui_env):
+    mon = make_monitor()
+    mon.show()
+    mon._guidance_timer.stop()
+    gui_env.processEvents()
+    assert mon._t_wave.isActive()
+    mon.showMinimized()
+    gui_env.processEvents()
+    assert not mon._t_wave.isActive() and not mon._t_text.isActive()
+    mon.showNormal()
+    gui_env.processEvents()
+    assert mon._t_wave.isActive() and mon._t_text.isActive()
+
+
+def test_hidden_monitor_preserves_expiry_without_loading_fresh_text(
+    make_monitor, monkeypatch
+):
+    import os
+    from type_as_you_speak import runtime
+
+    mon = make_monitor()
+    path = mon._transcript_file
+    path.write_text(json.dumps({"text": "synthetic"}))
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            runtime,
+            "_read_transcript",
+            lambda _: pytest.fail("unexpected transcript read"),
+        )
+        mon._t_req.timeout.emit()
+    stamp = time.time() - runtime.TRANSCRIPT_MAX_AGE_S - 1
+    path.write_text(json.dumps({"text": "synthetic", "ts": time.time()}))
+    os.utime(path, (stamp, stamp))
+    mon._t_req.timeout.emit()
+    assert path.exists()  # only the guarded reader can decide expiry
+    path.write_text(json.dumps({"text": "synthetic", "ts": stamp}))
+    os.utime(path, (stamp, stamp))
+    mon._t_req.timeout.emit()
+    assert not path.exists()
+    assert mon.transcript.toPlainText() == ""
+
+
+def test_wave_stops_repainting_on_missing_or_stale_samples(make_monitor, monkeypatch):
+    mon = make_monitor()
+    fake = _FakeWave()
+    monkeypatch.setattr(mon, "wave", fake)
+    for payload in [
+        None,
+        {"level": 0.4, "ts": time.time() - 5},
+        [],
+        {"ts": float("inf"), "level": 0.7},
+    ]:
+        mon._level_file.write_text(json.dumps({"ts": time.time(), "level": 0.3}))
+        mon._tick_wave()
+        count = len(mon._wave_samples)
+        mon._tick_wave()
+        assert len(mon._wave_samples) == count
+        assert mon._t_wave.interval() == 33
+        assert fake.root.props["animating"] is True
+        before = list(mon._wave_samples)
+        if payload is None:
+            mon._level_file.unlink()
+        else:
+            mon._level_file.write_text(json.dumps(payload))
+        mon._tick_wave()
+        assert fake.root.props["animating"] is False
+        assert mon._wave_samples == before
+        assert mon._t_wave.interval() == 250
+
+
+def test_rounded_level_timestamp_does_not_pause_the_wave(make_monitor, monkeypatch):
+    from type_as_you_speak import monitor
+
+    mon = make_monitor()
+    monkeypatch.setattr(mon, "wave", _FakeWave())
+    now = 123.0006
+    monkeypatch.setattr(monitor.time, "time", lambda: now)
+    mon._level_file.write_text(json.dumps({"ts": round(now, 3), "level": 0.3}))
+    mon._tick_wave()
+    assert mon._t_wave.interval() == 33
+    assert mon._wave_samples == [(round(now, 3), 0.3)]
+    mon._level_file.write_text(json.dumps({"ts": now + 2, "level": 0.8}))
+    mon._tick_wave()
+    assert mon._t_wave.interval() == 250
+    assert mon._wave_samples == [(round(now, 3), 0.3)]
