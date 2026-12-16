@@ -133,6 +133,25 @@ def test_excluded_files_do_not_count_as_site_pages(tmp_path):
     assert run_script(repo).returncode == 1
 
 
+def test_exclude_shape_drift_fails_loud_instead_of_being_ignored(tmp_path):
+    repo, docs = scratch_repo(tmp_path)
+    make_page(docs / "guide.md", "en")
+    for config_text in (
+        "exclude: [local.md]\n",
+        "exclude: local.md\n",
+        "exclude:\n  - - local.md\n",
+        "exclude:\n  local: guide.md\n",
+        "exclude:\n  - key: value\n",
+    ):
+        (docs / "_config.yml").write_text(config_text)
+        result = run_script(repo)
+        assert result.returncode == 1, config_text
+        assert "exclude" in result.stderr, config_text
+    # The supported flat shape keeps working.
+    (docs / "_config.yml").write_text("exclude:\n  - local.md\n")
+    assert run_script(repo).returncode == 0
+
+
 def test_broken_locale_pages_are_errors(tmp_path):
     repo, docs = scratch_repo(tmp_path)
     make_page(docs / "guide.md", "en")

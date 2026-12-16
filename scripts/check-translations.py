@@ -44,19 +44,39 @@ def locale_codes(docs: Path) -> list[str]:
 
 
 def excluded_pages(docs: Path) -> set[Path]:
-    """Read the site's flat list of literal exclusions before opening any page."""
+    """Read the site's flat list of literal exclusions before opening any page.
+
+    The only shape this parser understands is a top-level ``exclude:`` key
+    followed by ``- item`` lines. Any other YAML form — an inline value, a
+    nested list, mapping entries — would silently stop excluding pages, so it
+    fails loudly instead (#379).
+    """
     config = docs / "_config.yml"
     if not config.exists():
         return set()
+    shape = "use a top-level 'exclude:' key followed by '- item' lines"
     excluded = set()
     in_list = False
-    for line in config.read_text().splitlines():
+    for lineno, line in enumerate(config.read_text().splitlines(), 1):
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         if not line.startswith(" "):
             in_list = line.strip() == "exclude:"
-        elif in_list and line.strip().startswith("- "):
-            name = line.strip()[2:].strip().strip("'\"")
+            if not in_list and line.split(":", 1)[0].strip() == "exclude":
+                raise ValueError(
+                    f"_config.yml:{lineno}: exclude takes no inline value — {shape}"
+                )
+        elif in_list:
+            item = line.strip()
+            if not item.startswith("- "):
+                raise ValueError(
+                    f"_config.yml:{lineno}: exclude does not support {item!r} — {shape}"
+                )
+            name = item[2:].strip().strip("'\"")
+            if name.startswith("- ") or re.match(r"[^:]+:(\s|$)", name):
+                raise ValueError(
+                    f"_config.yml:{lineno}: exclude does not support nested entries — {shape}"
+                )
             excluded.add(docs / name)
     return excluded
 
@@ -110,7 +130,11 @@ def main() -> int:
     errors: list[str] = []
     stale: list[str] = []
     coverage = {"en": 0}
-    excluded = excluded_pages(docs)
+    try:
+        excluded = excluded_pages(docs)
+    except ValueError as exc:
+        print(f"ERROR {exc}", file=sys.stderr)
+        return 1
     history = full_history(root)
     unknown = not history
 
