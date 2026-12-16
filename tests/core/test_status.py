@@ -1,6 +1,6 @@
 """The machine-readable status contract (``tays status --json``) and the
 human-readable ``tays status`` — the functions the existing readiness tests
-didn't reach: GPU/CPU name lookups, the log lookups, the GPU-name branch of the
+didn't reach: GPU/CPU name lookups, the GPU-name branch of the
 status dict, and both ``cmd_status`` paths."""
 
 import json
@@ -189,37 +189,6 @@ def test_status_dict_live_engine_overrides_the_config(monkeypatch, tmp_path):
     assert cli._status_dict()["engine"] == "test-blob"
 
 
-# ---- the log lookups ---------------------------------------------------------
-
-
-def test_log_model_line_is_the_most_recent(monkeypatch, tmp_path):
-    monkeypatch.setattr(cli.system, "_logfile", lambda: tmp_path / "live.log")
-    (tmp_path / "live.log").write_text("model: tiny.en\nother\nmodel: small.en\n")
-    assert cli._log_model_line() == "model: small.en"
-
-
-def test_log_model_line_when_no_log_yet(monkeypatch, tmp_path):
-    monkeypatch.setattr(cli.system, "_logfile", lambda: tmp_path / "missing.log")
-    assert cli._log_model_line() == "(no log yet)"
-
-
-def test_log_model_line_when_none_found(monkeypatch, tmp_path):
-    monkeypatch.setattr(cli.system, "_logfile", lambda: tmp_path / "live.log")
-    (tmp_path / "live.log").write_text("boot line\nno model yet\n")
-    assert cli._log_model_line() == "(model line not found yet)"
-
-
-def test_log_tail_returns_the_last_n_lines(monkeypatch, tmp_path):
-    monkeypatch.setattr(cli.system, "_logfile", lambda: tmp_path / "live.log")
-    (tmp_path / "live.log").write_text("a\nb\nc\nd\n")
-    assert cli._log_tail(2) == ["c", "d"]
-
-
-def test_log_tail_empty_when_no_log(monkeypatch, tmp_path):
-    monkeypatch.setattr(cli.system, "_logfile", lambda: tmp_path / "missing.log")
-    assert cli._log_tail() == []
-
-
 # ---- cmd_status: both the JSON and human paths ------------------------------
 
 
@@ -240,13 +209,31 @@ def test_cmd_status_human_is_not_running(monkeypatch, tmp_path, capsys):
     assert "not running" in capsys.readouterr().out
 
 
-def test_cmd_status_human_shows_model_and_recent_log(monkeypatch, tmp_path, capsys):
-    _base(monkeypatch, tmp_path, running=True, device="cpu")
-    monkeypatch.setattr(cli.system, "_logfile", lambda: tmp_path / "live.log")
-    (tmp_path / "live.log").write_text("boot\nmodel: small.en on CPU\nfinal line\n")
-    rc = cli.cmd_status(SimpleNamespace(json=False))
+def test_cmd_status_only_shows_current_session_metadata(monkeypatch, tmp_path, capsys):
+    _base(monkeypatch, tmp_path)
+    (tmp_path / "live.log").write_text("model: private-sentinel\nprivate-sentinel\n")
+    (tmp_path / "live.json").write_text(
+        json.dumps(
+            {"pid": 123, "model": "tiny.en", "device": "cpu", "state": "listening"}
+        )
+    )
+    assert cli.cmd_status(SimpleNamespace(json=False)) == 0
     out = capsys.readouterr().out
-    assert rc == 0
     assert "running (pid 123)" in out
-    assert "model: small.en on CPU" in out
-    assert "final line" in out
+    assert "model: tiny.en on cpu" in out
+    assert "private-sentinel" not in out
+
+
+def test_human_status_does_not_repeat_untrusted_metadata(monkeypatch, tmp_path, capsys):
+    _base(monkeypatch, tmp_path)
+    (tmp_path / "live.json").write_text(
+        json.dumps(
+            {
+                "pid": 123,
+                "model": "/tmp/private-sentinel",
+                "device": "cpu\\nprivate-sentinel",
+            }
+        )
+    )
+    assert cli.cmd_status(SimpleNamespace(json=False)) == 0
+    assert "private-sentinel" not in capsys.readouterr().out

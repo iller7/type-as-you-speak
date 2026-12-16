@@ -251,10 +251,6 @@ def build_granite_model():
     except Exception as error:
         if isinstance(error, GraniteNotCachedError):
             raise   # a missing cache is not a GPU problem — never mask it
-        # The terminal line stays type-only (the #293 sanitisation: backend
-        # payloads never reach a shared surface); the private live.log takes
-        # the whole reason — the #288 GPU walk left two transient failures
-        # as a bare "(RuntimeError)" with no way to root-cause them.
         system._log_line(f"granite GPU failure: {engines.error_detail(error)}")
         if device == "cuda":
             raise engines.ModelSetupError(

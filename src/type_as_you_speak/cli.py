@@ -7,8 +7,7 @@ Commands
   stop    Stop the running session (it commits pending text, then exits).
   toggle  One-key behaviour — stop if running, else start a detached session.
           This is the command to bind to your Dictation key.
-  status  Show whether a session is running, on which model/device, and the
-          tail of the session log.
+  status  Show session state and the current model and device.
   setup   Check system requirements (GUI session, ydotool, deps) and write a sample config file for you to edit.
 
 The session is always managed via a PID file in the XDG state dir
@@ -57,7 +56,7 @@ from .lifecycle import (
 )
 from .status import (
     _gpu_name, _cpu_name, _read_live_state, _status_dict,
-    _log_model_line, _log_tail, cmd_status,
+    cmd_status,
 )
 from .setup import (
     _session, cmd_setup, _sample_config_text, cmd_download, _MODELS, cmd_models,
@@ -87,7 +86,7 @@ __all__ = [
     "cmd_start", "cmd_stop", "cmd_toggle",
     # status (reporting + commands)
     "_gpu_name", "_cpu_name", "_read_live_state", "_status_dict",
-    "_log_model_line", "_log_tail", "cmd_status",
+    "cmd_status",
     # setup (setup/download/models)
     "_session", "cmd_setup", "_sample_config_text", "cmd_download",
     "_MODELS", "cmd_models",

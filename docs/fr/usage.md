@@ -17,7 +17,7 @@ Téléchargez d'abord votre modèle choisi avec `tays download`, `tays setup --d
 tays start     # lancer une session en direct dans le premier plan (l'audio est atténué ; Ctrl-C arrête)
 tays stop      # arrêter la session en cours (valide le texte en attente, rétablit le volume)
 tays toggle    # une touche : arrêter si la session tourne, sinon démarrer — LIEZ CELLE-CI à votre touche Dictée
-tays status    # afficher l'état + le modèle/l'appareil utilisé + le journal récent
+tays status    # afficher l'état, le modèle et le périphérique actifs sans le contenu du journal
 tays setup     # vérifier les prérequis et le socket du démon, écrire une config d'exemple
 tays download  # télécharger un modèle pour la dictation hors ligne (le modèle de votre moteur configuré)
 tays keybind   # afficher les étapes à copier-coller pour lier une touche Dictée à votre bureau

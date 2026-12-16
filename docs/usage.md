@@ -16,7 +16,7 @@ Download your selected model first with `tays download`, `tays setup --download-
 tays start     # run a live session in the foreground (ducks output; Ctrl-C stops)
 tays stop      # stop the running session (commits pending text, restores volume)
 tays toggle    # one-key: stop if running, else start — bind THIS to your Dictation key
-tays status    # show state + the model/device in use + recent log
+tays status    # show session state and the active model and device, without log contents
 tays setup     # check requirements and the daemon socket, write a sample config
 tays download  # fetch a model for offline dictation (your configured engine's model)
 tays keybind   # print copy-paste steps to bind a Dictation key for your desktop

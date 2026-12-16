@@ -32,6 +32,7 @@ modules load lazily inside the methods below — so config.py can validate
 the `engine` key against it without an import cycle.
 """
 from dataclasses import dataclass
+import re
 from typing import Callable, Optional
 
 
@@ -39,14 +40,26 @@ class ModelSetupError(RuntimeError):
     """An application-authored setup hint safe to show in session diagnostics."""
 
 
+def diagnostic_model(name: str) -> str:
+    """Avoid displaying local paths, repository identifiers or terminal escapes."""
+    return name if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", name) else "custom"
+
+
 def error_detail(error: BaseException) -> str:
-    """``Type: message`` for the private diagnostic log — the #288 GPU
-    walk left two transient failures in live.log as a bare
-    "(RuntimeError)" with no way to tell an OOM from a driver problem.
-    The log (0600, the file the next walk reads) takes the whole string;
-    user-facing surfaces stay type-only per the #293 sanitisation —
-    backend payloads never reach a shared surface."""
-    return f"{type(error).__name__}: {error}".strip()
+    """Classify locally. Never copy a backend message or path into the log."""
+    if isinstance(error, PermissionError):
+        return "permission denied"
+    if isinstance(error, ImportError):
+        return "missing dependency"
+    if isinstance(error, FileNotFoundError):
+        return "missing file"
+    message = error.args[0] if error.args and type(error.args[0]) is str else ""
+    hint = message[:512].casefold()
+    if isinstance(error, MemoryError) or "out of memory" in hint:
+        return "insufficient memory"
+    if any(token in hint for token in ("cuda", "cudnn", "rocm")):
+        return "device unavailable"
+    return "backend failure"
 
 
 @dataclass

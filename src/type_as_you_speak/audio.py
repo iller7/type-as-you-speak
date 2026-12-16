@@ -1,13 +1,11 @@
 # SPDX-FileCopyrightText: 2026 Faizal Sahebdin
 # SPDX-License-Identifier: AGPL-3.0-only
 """Audio capture: the pre-speech ring buffer (onset margin, #116) and the
-16 kHz mono float32 reader (mic via ffmpeg, or a DICTATE_WAV file). A drainer
-thread keeps collecting while the model loads, so no early speech is lost."""
+16 kHz mono float32 reader (mic via ffmpeg, or a DICTATE_WAV file). A bounded buffer connects capture to recognition."""
 import math
 import os
 import subprocess
 import threading
-import time
 
 from . import runtime
 
@@ -66,16 +64,20 @@ class Preroll:
         return out, total / runtime.SR
 
 
+class AudioOverrun(RuntimeError):
+    """Live capture has a gap. Never join speech across the gap."""
+
+
 class AudioReader:
-    """Reads 16 kHz mono float32 audio in CHUNK_BYTES units, from the mic
-    (ffmpeg) or from a wav file (DICTATE_WAV). A drainer thread keeps
-    collecting while the model loads, so no early speech is lost."""
+    """Read float32 chunks from a microphone or a replayable file."""
 
     def __init__(self):
         import numpy as np
         self._np = np
         self._buf = bytearray()
-        self._lock = threading.Lock()
+        self._ready = threading.Condition()
+        self._eof = False
+        self.overrun = False
         self._closed = False
         # Real-time level for the applet visualizer (amplitude only — never
         # audio content). We accumulate audio and publish a level every ~30 ms
@@ -106,25 +108,39 @@ class AudioReader:
         self._thread.start()
 
     def _drain(self):
-        cap = int(runtime.PREBUF_CAP_S * runtime.SR * 4)
+        cap = max(runtime.CHUNK_BYTES, int(runtime.PREBUF_CAP_S * runtime.SR) * 4)
         self._drain_exit = "running"
         fd = self._fh.fileno()
         while not self._closed:
+            size = 65536
+            if self._src:
+                # A full pipe can pause file decoding without losing samples.
+                with self._ready:
+                    self._ready.wait_for(lambda: self._closed or len(self._buf) < cap)
+                    if self._closed:
+                        break
+                    size = min(size, cap - len(self._buf))
             try:
                 # os.read() on a pipe returns as soon as >=1 byte is
                 # available. BufferedReader.read(n) would block until n full
                 # bytes arrive, delivering audio in 1 s quanta.
-                data = os.read(fd, 65536)
+                data = os.read(fd, size)
             except (OSError, ValueError) as e:
-                self._drain_exit = f"read error: {e!r}"
+                self._drain_exit = f"read error: {type(e).__name__}"
                 break
             if not data:
                 self._drain_exit = "EOF"
                 break
-            with self._lock:
+            with self._ready:
+                if self._closed:
+                    break
+                if len(self._buf) + len(data) > cap:
+                    self.overrun = True
+                    self._drain_exit = "capture overrun"
+                    break
                 self._buf.extend(data)
-                if len(self._buf) > cap:
-                    del self._buf[: len(self._buf) - cap]
+                if len(self._buf) >= runtime.CHUNK_BYTES:
+                    self._ready.notify_all()
             # Publish a real-time level (every ~30 ms of audio) so the applet
             # visualizer tracks speech live. Amplitude only; the atomic write
             # is thread-safe and the cost is negligible vs. the os.read() above.
@@ -133,7 +149,9 @@ class AudioReader:
             rc = self._proc.poll()
             if rc is not None:
                 self._drain_exit += f" ffmpeg_exit={rc}"
-        self._eof = True
+        with self._ready:
+            self._eof = True
+            self._ready.notify_all()
 
     def _publish_level(self, data: bytes) -> None:
         """Accumulate audio and publish a 0–1 level every ~30 ms of it.
@@ -157,32 +175,30 @@ class AudioReader:
             pass
 
     def read_chunk(self, timeout_s=1.0):
-        """Return up to CHUNK_BYTES of float32 audio, or None at end."""
-        deadline = time.time() + timeout_s
-        while True:
-            with self._lock:
-                ended = self._thread is not None and not self._thread.is_alive()
-                if len(self._buf) >= runtime.CHUNK_BYTES or (ended and self._buf):
-                    count = min(len(self._buf), runtime.CHUNK_BYTES)
-                    if count % 4:
-                        raise ValueError("Incomplete float32 audio frame at end of source")
-                    data = bytes(self._buf[:count])
-                    del self._buf[:count]
-                else:
-                    data = None
-            if data is not None:
-                return self._np.frombuffer(data, dtype=self._np.float32)
-            # none in buffer yet
-            with self._lock:
-                empty = len(self._buf) == 0
-            if empty and self._thread is not None and not self._thread.is_alive():
-                return None  # source ended
-            if time.time() > deadline:
-                return None  # no audio arriving (mic dead?)
-            time.sleep(0.01)
+        """Return the next float32 chunk, None on timeout or EOF, or raise AudioOverrun on a gap."""
+        with self._ready:
+            available = self._ready.wait_for(
+                lambda: self._closed or self._eof or len(self._buf) >= runtime.CHUNK_BYTES,
+                timeout=timeout_s,
+            )
+            if self.overrun:
+                raise AudioOverrun()
+            if self._closed or not available or not self._buf:
+                return None
+            count = min(len(self._buf), runtime.CHUNK_BYTES)
+            if count % 4:
+                raise ValueError("Incomplete float32 audio frame at end of source")
+            data = bytes(self._buf[:count])
+            del self._buf[:count]
+            self._ready.notify_all()
+        return self._np.frombuffer(data, dtype=self._np.float32)
 
     def close(self):
-        self._closed = True
+        with self._ready:
+            if self._closed:
+                return
+            self._closed = True
+            self._ready.notify_all()
         if self._proc is not None:
             try:
                 self._proc.terminate()

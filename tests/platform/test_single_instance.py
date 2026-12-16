@@ -1063,3 +1063,19 @@ def test_toggle_checks_policy_before_preflight_and_pins_child(
     assert cli.cmd_toggle(SimpleNamespace()) == 0
     assert events == ["guard", "preflight"]
     assert launches[0][1]["env"]["DICTATE_STRICT_OFFLINE"] == "1"
+
+
+def test_engine_tracebacks_never_reach_detached_stderr(
+    isolated_start, monkeypatch, capsys
+):
+    from type_as_you_speak import engine
+
+    def fail():
+        raise PermissionError("private-sentinel")
+
+    monkeypatch.setattr(engine, "main", fail)
+    assert cli.cmd_start(SimpleNamespace()) == 2
+    err = capsys.readouterr().err
+    assert "private-sentinel" not in err
+    assert "permission denied" in err
+    assert cli.system._read_pid() is None
