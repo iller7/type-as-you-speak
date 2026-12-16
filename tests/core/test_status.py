@@ -268,3 +268,39 @@ def test_effective_commit_lag_respects_the_engine_and_current_session(
             json.dumps({"pid": 123, "engine": "whisper", "commit_lag_s": lag})
         )
         assert cli._status_dict()["commit_lag_s"] == expected
+
+
+def test_only_a_live_popup_requests_the_private_meter(monkeypatch, tmp_path, capsys):
+    directory = tmp_path / "state #1"
+    directory.mkdir()
+    _base(monkeypatch, directory)
+    monkeypatch.setenv("TAYS_PLASMA_METER", "1")
+    args = cli.build_parser().parse_args(["status", "--json"])
+    assert args.func(args) == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["meter_url"] == (directory / "level.ini").as_uri()
+    marker = directory / "plasma.meter"
+    marker.unlink()
+    monkeypatch.delenv("TAYS_PLASMA_METER")
+    assert cli.cmd_status(SimpleNamespace(json=True)) == 0
+    assert "meter_url" not in json.loads(capsys.readouterr().out)
+    monkeypatch.setenv("TAYS_PLASMA_METER", "1")
+    _base(monkeypatch, directory, running=False)
+    assert args.func(args) == 0
+    assert "meter_url" not in json.loads(capsys.readouterr().out)
+    assert not marker.exists()
+
+
+def test_status_ignores_invalid_or_future_meter_values(monkeypatch, tmp_path):
+    import time
+
+    _base(monkeypatch, tmp_path)
+    for ts, value in [
+        (None, 0.2),
+        ("oops", 0.3),
+        (time.time() + 10, 0.4),
+        (time.time(), "text"),
+        (time.time(), 2),
+    ]:
+        (tmp_path / "level.json").write_text(json.dumps({"ts": ts, "level": value}))
+        assert cli._status_dict()["level"] is None

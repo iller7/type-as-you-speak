@@ -1312,7 +1312,10 @@ def test_live_polling_follows_tab_and_window_visibility(make_monitor):
     assert not mon._t_wave.isActive() and not mon._t_text.isActive()
     mon._transcript_file.write_text(json.dumps({"text": "synthetic one"}))
     mon._level_file.write_text(json.dumps({"ts": time.time(), "level": 0.5}))
+    marker = mon._level_file.with_name("monitor.meter")
+    assert not marker.exists()
     mon.tabs.setCurrentIndex(0)
+    assert marker.exists()
     assert mon._t_wave.isActive() and mon._t_text.isActive()
     assert mon.transcript.toPlainText() == "synthetic one"
     assert mon._wave_samples[-1][1] == 0.5

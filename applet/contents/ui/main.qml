@@ -17,10 +17,7 @@
 // already writes, so it never needs — and never grabs — keyboard focus. The
 // "Monitor" button opens/raises that window.
 //
-// This applet is a pure status + control: it polls `tays status --json` every
-// two seconds (the engine will not re-run a source it has seen), and drives
-// Start/Stop/Settings/Monitor as one-shot subprocess commands. It does not poll
-// the live level — the monitor owns the waveform.
+// The two-second status poll also requests the local amplitude feed while the popup is open.
 //
 // Command resolution: the applet is installed under $HOME/.local/share/plasma/
 // plasmoids/, so $HOME is derivable from this file's own URL (QML cannot read
@@ -48,9 +45,7 @@ PlasmoidItem {
     property int nonce: 0
     property string version: ""         // from `tays status --json`
 
-    // Live voice-level meter in the popup: the {ts, lvl} trace the scope draws,
-    // plus a unique nonce per level read (the data source caches by source).
-    property int levelNonce: 0
+    property string meterUrl: ""
     property var samples: []
     property bool animating: false   // true while fresh level data is flowing
     readonly property string popupStatus: {
@@ -104,6 +99,7 @@ PlasmoidItem {
         connectedSources: []
 
         onNewData: function(source, data) {
+            exec.disconnectSource(source);
             // Pull the JSON line out of the payload (keys: "stdout",
             // "stderr", "exit code", "exit status").
             let json = "";
@@ -156,19 +152,27 @@ PlasmoidItem {
         exec.connectSource(src);
     }
 
-    // Poll the session state every two seconds so the icon mirrors a session
-    // started from anywhere (CLI, GUI, or here). Each poll is a fresh run —
-    // the engine will not re-run a source it has seen before.
+    function pollStatus() {
+        if (root.busy) return;
+        const request = root.expanded ? "env TAYS_PLASMA_METER=1 " : "";
+        runOnce(request + root.baseCommand() + " status --json");
+    }
+
+    onExpandedChanged: {
+        if (expanded) {
+            pollStatus();
+        } else {
+            meterUrl = "";
+            samples = [];
+            animating = false;
+        }
+    }
+
     Timer {
-        id: pollTimer
         interval: 2000
         running: true
         repeat: true
-        onTriggered: {
-            if (!root.busy) {
-                runOnce(root.baseCommand() + " status --json");
-            }
-        }
+        onTriggered: root.pollStatus()
     }
 
     // If a command never reports back, don't leave the applet stuck — the
@@ -193,6 +197,8 @@ PlasmoidItem {
             root.statusOk = true;
             root.version = (st["version"] || "").toString();
             root.running = !!st["running"];
+            root.meterUrl = root.expanded && root.running ? String(st["meter_url"] || "") : "";
+            if (!root.running) root.samples = [];
             root.phase = root.running
                 ? (st["state"] === "listening" ? "listening" : "preparing")
                 : "stopped";
@@ -206,6 +212,7 @@ PlasmoidItem {
                 console.warn("type-as-you-speak applet: status poll failed — trying next candidate");
             }
             root.statusOk = false;
+            root.meterUrl = "";
             root.detail = "";
             root.cmdIndex = (root.cmdIndex + 1) % candidateCommands().length;
         }
@@ -291,66 +298,22 @@ PlasmoidItem {
     }
 
     // ----- left-click: live meter + compact controls ----------------------------
-    // A narrow column instead of a wide bare row: a LIVE voice-level scope on
-    // top (the thing that makes it feel alive), a one-line status, and the three
-    // controls. The scope draws the same waveform the Monitor window shows, just
-    // small and in the panel. It samples the engine's level.json (~30x/s) at
-    // 10 Hz while — and only while — the popup is visible, so a closed popup does
-    // zero work. The data source runs through a shell (KProcess::setShellCommand),
-    // so $HOME expands and the trailing #nonce is a comment that keeps each read
-    // a fresh source (a repeated source is a no-op).
     fullRepresentation: Item {
         id: controlPopup
         implicitWidth: Kirigami.Units.gridUnit * 14   // 252 — narrower than the old 324 row
         implicitHeight: Kirigami.Units.gridUnit * 9   // 162
 
-        // Live level meter. Reads the amplitude-only level.json the engine already
-        // writes (no new command, no new process model). Lives inside the popup so
-        // it exists only while the popup is open.
-        Plasma5Support.DataSource {
-            id: levelExec
-            engine: "executable"
-            connectedSources: []
-            onNewData: function(source, data) {
-                const out = String(data["stdout"] || "").trim();
-                if (out.length === 0) { root.animating = false; return; }
-                let d = null;
-                try { d = JSON.parse(out); } catch (e) { return; }
-                if (!d || typeof d["level"] !== "number" || typeof d["ts"] !== "number")
-                    return;
-                const now = Date.now() / 1000;
-                if (now - d["ts"] > 1.0) { root.animating = false; return; }  // stale → freeze
-                // Key each sample by the engine's own write time (a steady ~30 Hz
-                // cadence) so the points are evenly spaced; the 60 fps frame timer
-                // (not this read) is what glides the trace left.
-                root.samples.push({ ts: d["ts"], lvl: d["level"] });
-                while (root.samples.length > 0 && root.samples[0].ts < now - 6.5)
+        LevelReader {
+            active: root.expanded && controlPopup.visible && root.running
+            source: root.meterUrl
+            onStale: root.animating = false
+            onSample: function(ts, level) {
+                root.samples.push({ ts: ts, lvl: level });
+                while (root.samples.length > 0 && root.samples[0].ts < ts - 6.5)
                     root.samples.shift();
-                // Reassign (not just mutate) so the shared scope's `samples`
-                // property re-notifies. That fires onSamplesChanged -> requestPaint
-                // and re-evaluates the frame timer's `running:` binding. A bare
-                // .push()/.shift() leaves the scope's samples object unchanged, so
-                // its timer never starts and the popup scope stays blank — the
-                // monitor window renders because it reassigns `samples` every push.
+                // Reassignment tells the shared scope to repaint.
                 root.samples = root.samples.slice();
                 root.animating = true;
-            }
-        }
-
-        // Read the level at a modest rate (20 Hz) while the popup is open. This is
-        // just the DATA cadence — the display below runs at ~60 fps regardless, so
-        // a low read rate still looks smooth (decoupling them is the whole point).
-        // Reading also lets us notice the session ended (stale file) and freeze.
-        Timer {
-            id: levelTimer
-            interval: 50
-            repeat: true
-            running: controlPopup.visible
-            onTriggered: {
-                root.levelNonce = (root.levelNonce + 1) % 1000000;
-                const src = 'cat "$HOME/.local/state/type-as-you-speak/level.json" #lvl' + root.levelNonce;
-                levelExec.disconnectSource(src);
-                levelExec.connectSource(src);
             }
         }
 

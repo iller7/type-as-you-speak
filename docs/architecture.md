@@ -27,6 +27,8 @@ Only application-authored setup hints and exception types belong in startup diag
 
 `tays toggle` launches a detached `python -m type_as_you_speak start` process when idle, or requests a stop when a session already exists. `tays monitor` (`tays gui` is an alias that opens it on the Settings tab) owns the Qt event loop in a separate process from dictation. The tray and Settings read session state once per second through `gui_status.py`. A Qt worker reads the same snapshot as `tays status --json`. Hardware names load separately and stay cached until the session or device changes. A failed lookup retries after a minute. Start and stop still use the CLI. Model downloads use a Qt-owned `QProcess` with explicit cancellation and completion states; they remain outside the restricted dictation process. The Plasma applet still uses the CLI and status JSON.
 
+The input meter keeps only amplitude and time in private snapshots under `$XDG_STATE_HOME/type-as-you-speak` (default `~/.local/state/type-as-you-speak`). The engine updates `level.json` at most four times per second for status clients and about 33 times per second while Monitor displays Live. An open Plasma popup requests `level.ini` through its existing two-second status poll. Qt reads it directly every 50 ms. An empty marker for each viewer expires after five seconds without renewal, so a crashed viewer cannot keep fast writes running. Session cleanup removes both snapshots.
+
 ## Reading and changing the source
 
 Start at the command in `cli.build_parser`, follow its handler, then read the focused module and its tests. `cli.py` and `engine.py` deliberately re-export older names for compatibility with existing callers and tests; finding a name there does not make the facade its implementation owner.

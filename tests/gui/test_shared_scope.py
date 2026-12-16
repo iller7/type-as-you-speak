@@ -318,3 +318,65 @@ def test_scope_runs_its_frame_timer_when_samples_are_fed(monkeypatch):
     finally:
         w.deleteLater()
         QTest.qWait(10)
+
+
+def test_popup_meter_reads_atomic_replacements_and_stops_when_hidden(
+    monkeypatch, tmp_path
+):
+    import time
+    import pytest
+
+    pytest.importorskip("PySide6")
+    from PySide6.QtCore import QUrl
+    from PySide6.QtQml import QQmlComponent, QQmlEngine
+    from PySide6.QtWidgets import QApplication
+    from type_as_you_speak import runtime
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state #1"))
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+    engine = QQmlEngine()
+    component = QQmlComponent(
+        engine, QUrl.fromLocalFile(str(APPLET_MAIN.with_name("LevelReader.qml")))
+    )
+    assert component.isReady(), component.errors()
+    reader = component.create()
+    samples = []
+    stale = []
+    reader.sample.connect(lambda ts, level: samples.append(level))
+    reader.stale.connect(lambda: stale.append(True))
+    path = runtime._level_file().with_suffix(".ini")
+    reader.setProperty("source", path.as_uri())
+    assert not reader.property("running")
+    reader.setProperty("active", True)
+    assert reader.property("running")
+    runtime._write_level(0.35, plasma=True)
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert [s.split("=")[0] for s in path.read_text().splitlines()] == [
+        "[General]",
+        "level",
+        "ts",
+    ]
+    reader.read()
+    reader.read()
+    assert samples == [0.35]
+    for ts, level in [
+        (time.time() - 5, 0.8),
+        (time.time() + 3, 0.6),
+        (time.time(), 1.1),
+        (time.time(), ""),
+    ]:
+        path.write_text(f"[General]\nts={ts}\nlevel={level}\n")
+        reader.read()
+    runtime._clear_level()
+    reader.read()
+    assert len(stale) == 5 and samples == [0.35]
+    runtime._write_level(0.0, plasma=True)
+    reader.read()
+    assert samples == [0.35, 0]
+    reader.setProperty("active", False)
+    assert not reader.property("running")
+    runtime._write_level(0.9, plasma=True)
+    reader.read()
+    assert samples == [0.35, 0]

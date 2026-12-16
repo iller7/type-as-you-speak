@@ -288,12 +288,15 @@ def test_remove_pid_clears_the_metadata_only_for_the_expected_owner(
     (tmp_path / "live.pid").write_text("777")
     (tmp_path / "live.json").write_text("{}")
     (tmp_path / "level.json").write_text("{}")
+    (tmp_path / "level.ini").write_text("[General]")
     (tmp_path / "transcript.json").write_text("{}")
     # wrong owner -> refuse to touch it
     assert system._remove_pid(expected_pid=4242) is False
     assert (tmp_path / "live.pid").exists()
+    assert (tmp_path / "level.ini").exists()
     # correct owner -> cleared
     assert system._remove_pid(expected_pid=777) is True
+    assert not (tmp_path / "level.ini").exists()
     assert not (tmp_path / "live.pid").exists()
     assert not (tmp_path / "live.json").exists()
 

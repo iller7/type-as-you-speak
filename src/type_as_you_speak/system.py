@@ -37,6 +37,18 @@ def _state_dir() -> Path:
     return d
 
 
+def request_meter(path: Path) -> None:
+    """Renew a private, empty marker. A closed or crashed viewer stops renewing it."""
+    try:
+        fd = os.open(path, os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        try:
+            os.utime(fd)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass  # A meter is optional even on a read-only state directory.
+
+
 def _pidfile() -> Path:
     return _state_dir() / "live.pid"
 
@@ -355,17 +367,18 @@ def _remove_pid(expected_pid: int | None = None) -> bool:
         (_state_dir() / "live.json").unlink()
     except OSError:
         pass
-    try:
-        (_state_dir() / "level.json").unlink()
-    except OSError:
-        pass
+    for name in ("level.json", "level.ini"):
+        try:
+            (_state_dir() / name).unlink()
+        except OSError:
+            pass
     # Keep the final transcript for Monitor; the next session clears it and readers expire it.
     return True
 
 
 def _reset_capture_state() -> None:
     """Clear the previous session only after the new owner acquires its lock."""
-    for name in ("transcript.json", "level.json"):
+    for name in ("transcript.json", "level.json", "level.ini"):
         (_state_dir() / name).unlink(missing_ok=True)
 
 

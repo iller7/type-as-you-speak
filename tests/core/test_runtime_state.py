@@ -6,11 +6,12 @@ must never die over a state-file hiccup — and a failed write must never leave
 temp debris in the (owner-only) state dir.
 """
 
+import os
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
-from type_as_you_speak import runtime
+from type_as_you_speak import runtime, system
 
 
 def _directory(tmp_path):
@@ -159,3 +160,55 @@ def test_detect_gpu_name_is_none_when_the_driver_is_absent(monkeypatch):
 
     monkeypatch.setattr(subprocess, "run", fail)
     assert runtime._detect_gpu_name() is None
+
+
+def test_meter_demand_expires_and_only_drives_the_requested_view(monkeypatch):
+    output = runtime.LevelPublisher()
+    output.directory.mkdir(parents=True)
+    marker = output.directory / "plasma.meter"
+    system.request_meter(marker)
+    assert marker.read_bytes() == b""
+    assert marker.stat().st_mode & 0o777 == 0o600
+    clock = 0.0
+    start = marker.stat().st_mtime
+    monkeypatch.setattr(
+        runtime,
+        "time",
+        SimpleNamespace(monotonic=lambda: clock, time=lambda: start + clock),
+    )
+    writes = []
+    monkeypatch.setattr(
+        runtime,
+        "_write_level",
+        lambda value, plasma=False: writes.append((value, plasma)),
+    )
+    for i in range(100):
+        clock = i * 0.03
+        output(i)
+    assert sum(plasma for _, plasma in writes) == 50
+    assert sum(not plasma for _, plasma in writes) == 12
+    # The viewer can disappear without closing cleanly.
+    writes.clear()
+    for i in range(200, 300):
+        clock = i * 0.03
+        output(i)
+    assert len(writes) == 12 and not any(plasma for _, plasma in writes)
+
+    monitor = output.directory / "monitor.meter"
+    system.request_meter(monitor)
+    os.utime(monitor, (start + 10, start + 10))
+    writes.clear()
+    for i in range(100):
+        clock = 10 + i * 0.03
+        output(i)
+    assert writes == [(i, False) for i in range(100)]
+
+
+def test_meter_request_does_not_follow_a_link(tmp_path):
+    target = tmp_path / "other"
+    target.write_bytes(b"leave alone")
+    before = target.stat().st_mtime_ns
+    marker = tmp_path / "monitor.meter"
+    marker.symlink_to(target)
+    system.request_meter(marker)
+    assert target.stat().st_mtime_ns == before

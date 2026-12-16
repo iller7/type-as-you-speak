@@ -89,6 +89,7 @@ def test_rms_to_level_below_the_floor_reads_silence():
 def _meter_reader(pub_bytes: int):
     reader = engine.AudioReader.__new__(engine.AudioReader)
     reader._np = np
+    reader._level_output = lambda level: audio.runtime._write_level(level)
     reader._lvl_acc = bytearray()
     reader._lvl_pub_bytes = pub_bytes
     return reader
