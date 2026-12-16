@@ -19,7 +19,6 @@ The shared modules it calls into directly (privacy, cli, config) are patch
 targets by identity, as before.
 """
 import importlib
-import json
 import os
 import re
 import shlex
@@ -44,6 +43,7 @@ import tomlkit
 from . import __version__
 from . import cli
 from . import privacy, settings_store
+from .gui_status import StatusReader
 from .config import (
     COMMIT_LAG_FLOORS_S, correction_entries, load_config, read_corrections,
     user_config_path,
@@ -78,7 +78,9 @@ class StatusPanel(QWidget):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         self.status_label = QLabel()
-        self.session_btn = QPushButton()
+        self.session_btn = QPushButton(self.tr("Toggle"))
+        self.session_btn.setEnabled(False)
+        self._feedback = None
         # The live dictation types synthetic keystrokes into whatever window is
         # focused. If this Start/Stop button holds keyboard focus, every
         # transcribed space/enter re-activates it and fires `tays toggle` in a
@@ -91,8 +93,10 @@ class StatusPanel(QWidget):
         lay.addWidget(self.session_btn)
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
-        self._timer.timeout.connect(self._update_status)
-        self._update_status()
+        self._reader = StatusReader(self)
+        self._reader.updated.connect(self._show_status)
+        self._timer.timeout.connect(self._reader.refresh)
+        self._reader.refresh()
         self._timer.start()
 
     def add_end_widget(self, w: QWidget) -> None:
@@ -105,18 +109,23 @@ class StatusPanel(QWidget):
         self._timer.stop()
 
 
-    def _update_status(self) -> None:
-        try:
-            p = self._owner._tays("status", "--json")
-            st = json.loads(p.stdout)
-        except Exception:
+    def _show_status(self, st: dict | None) -> None:
+        self.session_btn.setEnabled(True)
+        if st is None:
+            self.session_btn.setText(self.tr("Toggle"))
             self.status_label.setText(self.tr("status: (unavailable)"))
-            return None
-        self.status_label.setText(self._owner._status_line(st))
-        self.session_btn.setText(self.tr("Stop") if st.get("running") else self.tr("Start"))
-        return st
+        else:
+            self.status_label.setText(self._owner._status_line(st))
+            self.session_btn.setText(self.tr("Stop") if st["running"] else self.tr("Start"))
+        if self._feedback is not None:
+            line, self._feedback = self._feedback, None
+            if st is not None and not st["running"]:
+                self.sessionFeedback.emit(IDLE_STATUS)
+            elif line:
+                self.sessionFeedback.emit(line)
 
     def _session_clicked(self) -> None:
+        self.session_btn.setEnabled(False)
         line = ""
         refused = False
         try:
@@ -133,22 +142,12 @@ class StatusPanel(QWidget):
         # bar re-labels it "Dictation: ...".
         if line.startswith("type-as-you-speak: "):
             line = "Dictation: " + line[len("type-as-you-speak: "):]
-        st = self._update_status()
-        # A refused start (no model or tools downloaded yet) carries its
-        # warning — the bar must say why nothing started, not fall back to
-        # the idle words (#288 first-load walk).
+        # A refusal must remain visible. For successful toggles, wait for a fresh snapshot before choosing the launch line or idle message.
+        self._feedback = None if refused else line
         if refused and line:
             self.sessionFeedback.emit(line)
             self.startRefused.emit()
-        # A session that just ended leaves the bar on the idle state's own
-        # words - the ones the bar opens on - not the CLI's stop line: that
-        # line is terminal copy, and mirroring it put two names for one state
-        # side by side (#224). A session that just started keeps the CLI's
-        # feedback line.
-        elif st is not None and not st.get("running"):
-            self.sessionFeedback.emit(IDLE_STATUS)
-        elif line:
-            self.sessionFeedback.emit(line)
+        self._reader.refresh(force=True)
 
 
 class AboutView(QWidget):
@@ -1077,9 +1076,9 @@ class SettingsWindow(QMainWindow):
             # policy until it is up (Preparing), so only a known bool
             # counts; the bar never claims protection it does not have.
             policy = st.get("strict_offline")
-            if isinstance(policy, bool) and policy != load_config()["strict_offline"]:
+            if isinstance(policy, bool) and policy != st.get("configured_offline", policy):
                 line += " - " + self.tr("privacy setting changed; stop and restart to apply")
-            cfg_dev = str(load_config().get("device", "auto"))
+            cfg_dev = str(st.get("configured_device", "auto"))
             if cfg_dev != "auto" and cfg_dev != dev:
                 line += "  " + self.tr("(configured: {c} - applies to the next session)").format(c=cfg_dev)
             return line

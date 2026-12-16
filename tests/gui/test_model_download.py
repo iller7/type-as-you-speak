@@ -106,8 +106,7 @@ def test_child_error_codes_are_bounded_statuses(
 
 
 @pytest.fixture
-def settings(application, monkeypatch, tmp_path, destroy_window):
-    import json
+def settings(idle_status, application, monkeypatch, tmp_path, destroy_window):
     from type_as_you_speak import gui
 
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
@@ -117,13 +116,6 @@ def settings(application, monkeypatch, tmp_path, destroy_window):
     monkeypatch.setattr(gui.gui_system, "_gpu_count", lambda: 0)
     monkeypatch.setattr(gui.gui_system, "_model_available", lambda name: False)
     monkeypatch.setattr(gui.gui_system, "_granite_available", lambda name: False)
-    monkeypatch.setattr(
-        gui.SettingsWindow,
-        "_tays",
-        lambda *args: subprocess.CompletedProcess(
-            [], 0, json.dumps({"running": False})
-        ),
-    )
 
     window = gui.SettingsWindow()
     window._timer.stop()

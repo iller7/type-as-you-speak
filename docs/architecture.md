@@ -25,7 +25,7 @@ On Linux, Toggle applies the offline policy before preflight. Only the session h
 
 Only application-authored setup hints and exception types belong in startup diagnostics. The session coordinates capture, recognition, stable words and output; it does not own the settings window.
 
-`tays toggle` launches a detached `python -m type_as_you_speak start` process when idle, or requests a stop when a session already exists. `tays monitor` (`tays gui` is an alias that opens it on the Settings tab) owns the Qt event loop in a separate process from dictation. Its controls use CLI commands and status JSON, rather than calling the live engine across threads. Model downloads use a Qt-owned `QProcess` with explicit cancellation and completion states; they remain outside the restricted dictation process. The Plasma applet uses the same command/status boundary.
+`tays toggle` launches a detached `python -m type_as_you_speak start` process when idle, or requests a stop when a session already exists. `tays monitor` (`tays gui` is an alias that opens it on the Settings tab) owns the Qt event loop in a separate process from dictation. The tray and Settings read session state once per second through `gui_status.py`. A Qt worker reads the same snapshot as `tays status --json`. Hardware names load separately and stay cached until the session or device changes. A failed lookup retries after a minute. Start and stop still use the CLI. Model downloads use a Qt-owned `QProcess` with explicit cancellation and completion states; they remain outside the restricted dictation process. The Plasma applet still uses the CLI and status JSON.
 
 ## Reading and changing the source
 

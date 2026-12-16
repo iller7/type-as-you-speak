@@ -1,11 +1,8 @@
-import json
-import subprocess
-
 import pytest
 
 
 @pytest.fixture
-def settings(monkeypatch, tmp_path, destroy_window):
+def settings(idle_status, monkeypatch, tmp_path, destroy_window):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.delenv("DICTATE_STRICT_OFFLINE", raising=False)
@@ -17,13 +14,6 @@ def settings(monkeypatch, tmp_path, destroy_window):
     monkeypatch.setattr(gui.gui_system, "_amd_gpu", lambda: None)
     monkeypatch.setattr(gui.gui_system, "_gpu_count", lambda: 0)
     monkeypatch.setattr(gui.gui_system, "_model_available", lambda name: False)
-    monkeypatch.setattr(
-        gui.SettingsWindow,
-        "_tays",
-        lambda *args: subprocess.CompletedProcess(
-            [], 0, json.dumps({"running": False})
-        ),
-    )
     # Save applies the tray checkbox immediately (issue #207): record instead
     # of spawning a real tray process in the test environment.
     monkeypatch.setattr(
@@ -55,12 +45,8 @@ def test_strict_checkbox_is_default_and_survives_save_reload(settings):
     assert config.load_config()["strict_offline"] is True
 
 
-def test_listening_bar_keeps_only_model_and_device(settings, monkeypatch):
-    from type_as_you_speak import gui_settings
+def test_listening_bar_keeps_only_model_and_device(settings):
 
-    monkeypatch.setattr(
-        gui_settings, "load_config", lambda: {"strict_offline": True, "device": "auto"}
-    )
     line = settings._status_line(
         {
             "running": True,
@@ -82,17 +68,12 @@ def test_listening_bar_keeps_only_model_and_device(settings, monkeypatch):
     assert "configured:" not in line
 
 
-def test_privacy_tail_needs_a_known_policy_that_differs_from_config(
-    settings, monkeypatch
-):
-    from type_as_you_speak import gui_settings
+def test_privacy_tail_needs_a_known_policy_that_differs_from_config(settings):
 
-    monkeypatch.setattr(
-        gui_settings, "load_config", lambda: {"strict_offline": True, "device": "auto"}
-    )
     base = {"running": True, "state": "listening", "model": "tiny.en", "device": "cpu"}
     # Preparing: the runtime has not reported a policy yet — silence, not a
     # false alarm (the old bar compared the config against None).
+    base["configured_offline"] = True
     unknown = settings._status_line(dict(base))
     assert "privacy" not in unknown
     assert "strict offline" not in unknown
@@ -105,20 +86,14 @@ def test_privacy_tail_needs_a_known_policy_that_differs_from_config(
     assert "privacy" not in agreed
 
 
-def test_device_tail_needs_a_genuine_mismatch(settings, monkeypatch):
-    from type_as_you_speak import gui_settings
+def test_device_tail_needs_a_genuine_mismatch(settings):
 
     base = {"running": True, "state": "listening", "model": "small.en"}
     # "auto" resolves to the device the session runs on — never out of sync.
-    monkeypatch.setattr(
-        gui_settings, "load_config", lambda: {"strict_offline": True, "device": "auto"}
-    )
     auto = settings._status_line(dict(base, device="cuda", gpu="RTX 5090"))
     assert "configured:" not in auto
     # The configured device matches the running session — silence.
-    monkeypatch.setattr(
-        gui_settings, "load_config", lambda: {"strict_offline": True, "device": "cpu"}
-    )
+    base["configured_device"] = "cpu"
     same = settings._status_line(dict(base, device="cpu"))
     assert "configured:" not in same
     # A real divergence — explain it.

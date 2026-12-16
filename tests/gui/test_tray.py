@@ -20,7 +20,6 @@ Pins the contracts the icon is built on:
 """
 
 import argparse
-import json
 import subprocess
 import sys
 
@@ -31,7 +30,7 @@ import pytest
 
 
 @pytest.fixture
-def offscreen(monkeypatch, tmp_path):
+def offscreen(idle_status, monkeypatch, tmp_path):
     """An offscreen QApplication plus the patches needed to construct real
     windows in a test (no GPU probes, no real ``tays`` subprocess)."""
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
@@ -48,13 +47,6 @@ def offscreen(monkeypatch, tmp_path):
     monkeypatch.setattr(gui.gui_system, "_amd_gpu", lambda: None)
     monkeypatch.setattr(gui.gui_system, "_gpu_count", lambda: 0)
     monkeypatch.setattr(gui.gui_system, "_model_available", lambda name: False)
-    monkeypatch.setattr(
-        gui.SettingsWindow,
-        "_tays",
-        lambda *args: subprocess.CompletedProcess(
-            [], 0, json.dumps({"running": False})
-        ),
-    )
     yield app
     assert app is not None
 
@@ -155,48 +147,29 @@ def test_status_text(tray, st, expected):
     assert tray_mod._status_text(st) == expected
 
 
-def test_status_tick_swaps_icon_and_tooltip(tray, monkeypatch):
-    monkeypatch.setattr(
-        tray,
-        "_status_json",
-        lambda: {
-            "running": True,
-            "state": "listening",
-            "model": "small.en",
-            "device": "cpu",
-        },
-    )
-    tray._tick_status()
-    assert tray._running is True
+def test_status_tick_swaps_icon_and_tooltip(tray):
+    st = {"running": True, "state": "preparing", "model": "small.en", "device": "cuda"}
+    tray._reader.updated.emit(st)
+    assert "Preparing" in tray.tray_icon.toolTip()
+    tray._reader.updated.emit(dict(st, state="listening"))
     assert "Listening" in tray.tray_icon.toolTip()
+    tray._reader.updated.emit(dict(st, state="listening", gpu="Synthetic GPU"))
+    assert "Synthetic GPU" in tray.tray_icon.toolTip()
+    assert tray._running is True
     assert not tray.tray_icon.icon().isNull()
     assert "Stop" in tray.act_session.text()
-
-    monkeypatch.setattr(
-        tray,
-        "_status_json",
-        lambda: {"running": False, "model": "small.en", "device": "cpu"},
-    )
-    tray._tick_status()
+    tray._reader.updated.emit({"running": False, "model": "small.en", "device": "cpu"})
     assert tray._running is False
     assert "Stopped" in tray.tray_icon.toolTip()
     assert "Start" in tray.act_session.text()
 
 
-def test_status_tick_keeps_last_state_when_the_poll_fails(tray, monkeypatch):
-    monkeypatch.setattr(
-        tray,
-        "_status_json",
-        lambda: {"running": True, "state": "listening", "model": "m", "device": "cpu"},
+def test_status_tick_keeps_last_state_when_the_poll_fails(tray):
+    tray._reader.updated.emit(
+        {"running": True, "state": "listening", "model": "m", "device": "cpu"}
     )
-    tray._tick_status()
     tip = tray.tray_icon.toolTip()
-
-    def boom():
-        raise RuntimeError("no status")
-
-    monkeypatch.setattr(tray, "_status_json", boom)
-    tray._tick_status()
+    tray._reader.updated.emit(None)
     assert tray._running is True, "a failed poll must not flip the icon"
     assert tray.tray_icon.toolTip() == tip
 

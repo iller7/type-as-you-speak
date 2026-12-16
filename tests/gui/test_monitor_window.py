@@ -24,7 +24,7 @@ import pytest
 
 
 @pytest.fixture
-def gui_env(monkeypatch, tmp_path):
+def gui_env(idle_status, monkeypatch, tmp_path):
     """An offscreen QApplication plus the system/subprocess patches needed to
     construct a real settings/monitor window in a test (no GPU probes, no real
     ``tays`` subprocess). Yields the shared QApplication instance."""
@@ -43,13 +43,6 @@ def gui_env(monkeypatch, tmp_path):
     monkeypatch.setattr(gui.gui_system, "_amd_gpu", lambda: None)
     monkeypatch.setattr(gui.gui_system, "_gpu_count", lambda: 0)
     monkeypatch.setattr(gui.gui_system, "_model_available", lambda name: False)
-    monkeypatch.setattr(
-        gui.SettingsWindow,
-        "_tays",
-        lambda *args: __import__("subprocess").CompletedProcess(
-            [], 0, json.dumps({"running": False})
-        ),
-    )
     yield app
     assert app is not None
 
@@ -722,8 +715,7 @@ def test_a_finished_session_leaves_the_bar_on_the_idle_words(make_monitor, monke
     mon = make_monitor()
 
     def fake_tays(*args):
-        if args[:2] == ("status", "--json"):
-            return subprocess.CompletedProcess([], 0, json.dumps({"running": False}))
+        assert args == ("toggle",)
         return subprocess.CompletedProcess([], 0, "type-as-you-speak: stopped\n")
 
     monkeypatch.setattr(mon._settings, "_tays", fake_tays)
@@ -739,9 +731,13 @@ def test_a_started_session_keeps_the_cli_feedback_line(make_monitor, monkeypatch
 
     mon = make_monitor()
 
+    reader = mon._status._reader
+    monkeypatch.setattr(
+        reader, "refresh", lambda **_: reader.updated.emit({"running": True})
+    )
+
     def fake_tays(*args):
-        if args[:2] == ("status", "--json"):
-            return subprocess.CompletedProcess([], 0, json.dumps({"running": True}))
+        assert args == ("toggle",)
         return subprocess.CompletedProcess([], 0, "session launched\n")
 
     monkeypatch.setattr(mon._settings, "_tays", fake_tays)
@@ -759,8 +755,7 @@ def test_a_refused_start_shows_why_in_the_bar(make_monitor, monkeypatch):
     mon = make_monitor()
 
     def fake_tays(*args):
-        if args[:2] == ("status", "--json"):
-            return subprocess.CompletedProcess([], 0, json.dumps({"running": False}))
+        assert args == ("toggle",)
         return subprocess.CompletedProcess(
             [],
             2,
@@ -823,8 +818,7 @@ def test_a_refused_start_relabels_the_bar_and_guides(make_monitor, monkeypatch):
     mon._guidance_timer.stop()  # the open-time guidance stays out of this test
 
     def fake_tays(*args):
-        if args[:2] == ("status", "--json"):
-            return subprocess.CompletedProcess([], 0, json.dumps({"running": False}))
+        assert args == ("toggle",)
         return subprocess.CompletedProcess(
             [],
             2,
