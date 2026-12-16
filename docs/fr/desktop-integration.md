@@ -57,7 +57,7 @@ L'**icône de la barre système** freedesktop standard est la même surface sur 
 tays tray
 ```
 
-- **Icône de micro grise** à l'arrêt, **rouge** pendant que la session est en direct — la même paire et la même ligne d'état que l'applet affiche, interrogée depuis `tays status --json` (la ligne est aussi l'info-bulle de l'icône).
+- **Icône de micro grise** à l'arrêt, **rouge** pendant que la session est en direct — la même paire et la même ligne d'état que l'applet affiche, lue chaque seconde en interne via `gui_status.py` (les mêmes données que `tays status --json` ; la ligne est aussi l'info-bulle de l'icône).
 - **Clic gauche** — la commande de dictée rapide : à l'arrêt, elle **démarre la dictation et ouvre la fenêtre Monitor** ; pendant l'enregistrement, elle **arrête la dictation** et laisse la fenêtre Monitor ouverte (elle conserve la transcription après la fin de la session). Un double-clic compte comme un seul clic. Il n'y a volontairement pas de fenêtre contextuelle : une appli de barre système ne peut pas en dessiner une placée à côté de l'icône — sous Wayland, c'est le bureau, pas l'application, qui place les fenêtres — et un seul comportement sur chaque bureau vaut mieux que deux. La fenêtre Monitor est la surface visuelle partout.
 - **Clic droit** — Start/Stop, Monitor, Settings et **Quit tray icon**.
 
