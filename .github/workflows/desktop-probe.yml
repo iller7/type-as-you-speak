@@ -23,11 +23,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install probe tools
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ydotool xvfb xterm dbus-x11 xclip || \
-            echo "note: some probe packages unavailable in repos (probes will report which)"
+        run: bash scripts/ci-apt.sh --probe ydotool xvfb xterm dbus-x11 xclip
       - name: Probe
         run: |
           set -u
@@ -96,11 +96,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install probe tools
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ydotool weston wl-clipboard || \
-            echo "note: some probe packages unavailable in repos (probes will report which)"
+        run: bash scripts/ci-apt.sh --probe ydotool weston wl-clipboard
       - name: Probe
         run: |
           set -u
@@ -135,11 +135,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install desktop environments
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq xfce4 cinnamon plasma-desktop gnome-session dbus-x11 xvfb || \
-            echo "note: some DE packages unavailable (probes will report which)"
+        run: bash scripts/ci-apt.sh --probe xfce4 cinnamon plasma-desktop gnome-session dbus-x11 xvfb
       - name: Probe each session under Xvfb
         run: |
           set -u
