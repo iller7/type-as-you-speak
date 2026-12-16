@@ -11,6 +11,18 @@
       "README.md": "1b7816626bf0548e4b71a467f4112b4592924bc818e3117f19aefcc50ce4b6aa"
     }
   },
+  "model_small": {
+    "repo_id": "Systran/faster-whisper-small.en",
+    "revision": "d1d751a5f8271d482d14ca55d9e2deeebbae577f",
+    "license": "MIT",
+    "files": {
+      "config.json": "666a9605530ac1f61fa8177f3702b4dacec9966749e42610839fcc32661d5fae",
+      "model.bin": "62b2a45b05ee59acb4a5341b33ee35e041395d378d418a18acfe4c9e768ee37a",
+      "tokenizer.json": "929c5252409436dce1b38a75d1abbcb5e132d170d8e324e4e04ed915fa2d22df",
+      "vocabulary.txt": "ff77588746d3a2595d32ab5b69ffd7b95ce2441ac57533cb66fc3eb575a115cf",
+      "README.md": "c87ff776137c2ecb30ee3b324b4cf5f38abf9423464613641ee45430bf580851"
+    }
+  },
   "granite": {
     "repo_id": "ibm-granite/granite-speech-5.0-470m-turboctc",
     "revision": "b8e0718e5b6d70b2e079add8a07c7689c95b89f1",

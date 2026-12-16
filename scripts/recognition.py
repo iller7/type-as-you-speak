@@ -11,6 +11,11 @@ import unicodedata
 
 FIXTURES = Path(__file__).resolve().parents[1] / "tests/fixtures/audio"
 
+# The named Whisper models the preparation and benchmark tooling can select,
+# mapped to the manifest entry that pins their files. tiny.en stays the CI
+# default; small.en is the shipped app default, opt-in (#383).
+WHISPER_MODELS = {"tiny.en": "model", "small.en": "model_small"}
+
 
 def manifest():
     return json.loads((FIXTURES / "manifest.json").read_text())
