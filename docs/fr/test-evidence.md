@@ -35,7 +35,7 @@ Les tests d'installation DEB et RPM exécutent `scripts/check-native-audio.py`. 
 
 Le job Python 3.14 réutilise le modèle vérifié lors de la CI complète hebdomadaire ou manuelle. Pour activer les mesures sur une PR avec validation complète, utilisez une branche commençant par `test/benchmark-`. Les autres PR et les publications ignorent cette étape. Le résumé indique la médiane, le minimum et le maximum de trois processus distincts par scénario. Les durées ne sont soumises à aucun seuil. Une transcription hors tolérance, l’absence de texte validé ou un changement de moteur invalident la mesure.
 
-Sous Linux, installez les dépendances graphiques avec `make setup`, installez libseccomp et préparez le modèle comme indiqué plus haut. Réservez `--device cuda` aux mesures distinctes sur GPU.
+Sous Linux, installez les dépendances graphiques avec `make setup`, installez libseccomp et préparez le modèle comme indiqué plus haut — ajoutez `--model-name small.en` pour préparer le modèle par défaut de l’application au lieu de tiny.en. Réservez `--device cuda` aux mesures distinctes sur GPU.
 
 ```sh
 uv run --locked --extra gui python tests/recognition/benchmark.py --model PATH_TO_MODEL_DIRECTORY
@@ -54,7 +54,7 @@ Les processus imposent le mode hors ligne strict, isolent la configuration et l�
 uv run --locked --extra gui python tests/recognition/benchmark.py --model PATH_TO_MODEL_DIRECTORY --compare-whisper
 ```
 
-Cette comparaison facultative remplace la mesure habituelle pour les PR avec validation complète dont la branche commence par `test/benchmark-whisper-`. La CI hebdomadaire conserve la mesure historique. Les deux profils utilisent le même modèle tiny.en épinglé, deux threads CPU, des blocs de 300 ms et la même horloge audio. **Fixed** reprend les réglages du test de précision. **Shipped** lit les délais de l’application dans une configuration isolée, applique le minimum de Whisper et vérifie la valeur effective auprès de la CLI. Le modèle par défaut de l’application est small.en. Ici, seul le profil temporel varie.
+Cette comparaison facultative remplace la mesure habituelle pour les PR avec validation complète dont la branche commence par `test/benchmark-whisper-`. La CI hebdomadaire conserve la mesure historique. Les deux profils utilisent le même modèle épinglé — tiny.en par défaut —, deux threads CPU, des blocs de 300 ms et la même horloge audio. **Fixed** reprend les réglages du test de précision. **Shipped** lit les délais de l’application dans une configuration isolée, applique le minimum de Whisper et vérifie la valeur effective auprès de la CLI. Le modèle par défaut de l’application est small.en ; passez `--model-name small.en` pour exécuter la même comparaison sur le modèle livré.
 
 La comparaison alterne l’ordre des profils sur trois paires par enregistrement. Elle utilise les quatre enregistrements vérifiés, dont le montage avec pause, et une copie du premier extrait avec une hausse linéaire du gain de 10 % à 100 % sur les 600 premières millisecondes. La première validation inclut le silence initial. **First at EOF** compte les essais où le premier texte apparaît seulement lors de la validation finale. Comparez les médianes pour chaque enregistrement.
 
@@ -62,7 +62,7 @@ Chaque colonne d’erreur donne le maximum sur trois essais. Les taux d’erreur
 
 ### Mesurer la réutilisation du modèle
 
-Sous Linux, exécutez `uv run --locked --extra gui python tests/recognition/benchmark.py --model PATH_TO_MODEL_DIRECTORY --compare-reuse`. Pour les PR avec validation complète dont la branche commence par `test/benchmark-reuse-`, cette comparaison remplace la mesure habituelle. Chacun des trois processus hors ligne lit deux fois le même enregistrement vérifié avec les délais de l’application et la version épinglée de tiny.en. Les deux sessions doivent respecter les seuils de précision du mode continu. Chacune utilise son propre état temporaire et son propre lecteur audio simulé.
+Sous Linux, exécutez `uv run --locked --extra gui python tests/recognition/benchmark.py --model PATH_TO_MODEL_DIRECTORY --compare-reuse`. Pour les PR avec validation complète dont la branche commence par `test/benchmark-reuse-`, cette comparaison remplace la mesure habituelle. Chacun des trois processus hors ligne lit deux fois le même enregistrement vérifié avec les délais de l’application et le modèle épinglé (tiny.en par défaut). Les deux sessions doivent respecter les seuils de précision du mode continu. Chacune utilise son propre état temporaire et son propre lecteur audio simulé.
 
 Le démarrage à froid inclut l’import du moteur, le chargement du modèle et le préchauffage. À chaud, le processus réutilise le modèle et les bibliothèques en mémoire. Le délai avant le premier texte inclut le démarrage et la lecture en temps réel. Le gain est calculé par paire. Après une seconde de repos, le processus indique sa mémoire résidente totale et sa croissance depuis la mesure précédant l’import du moteur. Pour CUDA, ajoutez `--device cuda` sur une machine où `nvidia-smi` indique le PID du processus et sa mémoire.
 

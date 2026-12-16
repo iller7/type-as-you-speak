@@ -5,7 +5,7 @@ import argparse
 import os
 from pathlib import Path
 
-from recognition import file_checksum, manifest, verify_files
+from recognition import WHISPER_MODELS, file_checksum, manifest, verify_files
 
 
 def main():
@@ -19,6 +19,12 @@ def main():
     parser.add_argument(
         "--engine", choices=("whisper", "granite", "parakeet"), default="whisper"
     )
+    parser.add_argument(
+        "--model-name",
+        choices=tuple(WHISPER_MODELS),
+        default="tiny.en",
+        help="which Whisper model to prepare",
+    )
     args = parser.parse_args()
     from type_as_you_speak.privacy import configure_environment
 
@@ -26,7 +32,13 @@ def main():
     from huggingface_hub import hf_hub_download
 
     assets = manifest()
-    model = assets["model" if args.engine == "whisper" else args.engine]
+    if args.engine != "whisper" and args.model_name != "tiny.en":
+        parser.error("--model-name applies only to the whisper engine")
+    model = (
+        assets[WHISPER_MODELS[args.model_name]]
+        if args.engine == "whisper"
+        else assets[args.engine]
+    )
     if args.output.is_dir():
         allowed = set(model["files"]) | {".cache"}
         if any(
@@ -48,7 +60,7 @@ def main():
                 continue
             if any(
                 digest == assets[key]["files"].get(name)
-                for key in ("model", "granite", "parakeet")
+                for key in ("model", "model_small", "granite", "parakeet")
             ):
                 parser.error("Use a separate directory for each test model.")
         missing.append(name)

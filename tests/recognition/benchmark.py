@@ -3,6 +3,7 @@
 
 import argparse
 from importlib.metadata import version
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,15 @@ import subprocess
 import sys
 import tempfile
 import time
+
+# scripts/recognition.py is the shared home of the model registry — stdlib-only
+# and cheap to load, and both the main run and every worker need the same
+# --model-name vocabulary (#383).
+_SPEC = importlib.util.spec_from_file_location(
+    "recognition", Path(__file__).resolve().parents[2] / "scripts" / "recognition.py"
+)
+_tools = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(_tools)
 
 
 class Replay:
@@ -139,7 +149,9 @@ def compare_reuse(options, device):
     )
 
 
-def recognition(model_dir, device, state, profile, fixture, *, reuse=False):
+def recognition(
+    model_dir, device, state, profile, fixture, model_name="tiny.en", *, reuse=False
+):
     import resource
 
     import pytest
@@ -152,7 +164,7 @@ def recognition(model_dir, device, state, profile, fixture, *, reuse=False):
 
     tools = support()
     assets = tools.manifest()
-    tools.verify_files(model_dir, assets["model"]["files"])
+    tools.verify_files(model_dir, assets[tools.WHISPER_MODELS[model_name]]["files"])
     limits = assets["streaming"]
     case = fixture or limits["recording"]
     if case == "soft-onset":
@@ -296,6 +308,7 @@ def worker(args):
             Path(root),
             args.profile,
             args.fixture,
+            args.model_name,
             reuse=args.worker == "reuse",
         )
         if (
@@ -422,6 +435,12 @@ def main():
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     parser.add_argument(
+        "--model-name",
+        choices=tuple(_tools.WHISPER_MODELS),
+        default="tiny.en",
+        help="which pinned Whisper model the --model directory holds",
+    )
+    parser.add_argument(
         "--worker",
         choices=["recognition", "tray", "capture", "reuse"],
         help=argparse.SUPPRESS,
@@ -454,7 +473,14 @@ def main():
     assets = json.loads(
         (Path(__file__).parents[1] / "fixtures/audio/manifest.json").read_text()
     )
-    options = ["--model", str(args.model), "--device", args.device]
+    options = [
+        "--model",
+        str(args.model),
+        "--device",
+        args.device,
+        "--model-name",
+        args.model_name,
+    ]
     if args.compare_reuse:
         metrics = compare_reuse(options, args.device)
         subject = "paired cold and warm sessions with shipped timings"
@@ -464,11 +490,12 @@ def main():
     else:
         metrics = baseline(options)
         subject = assets["streaming"]["recording"]
+    entry = assets[_tools.WHISPER_MODELS[args.model_name]]
     report = (
         f"## Linux benchmark · {args.device} · three fresh processes per scenario\n\n"
         f"{platform.release()} · {platform.machine()} · {os.cpu_count()} logical CPUs · Python {platform.python_version()} · "
         f"faster-whisper {version('faster-whisper')} · CTranslate2 {version('ctranslate2')} · PySide6 {version('PySide6-Essentials')}\n\n"
-        f"tiny.en {assets['model']['revision']} · {subject} · two CPU threads\n\n{metrics}\n"
+        f"{args.model_name} {entry['revision']} · {subject} · two CPU threads\n\n{metrics}\n"
     )
     print(report)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
