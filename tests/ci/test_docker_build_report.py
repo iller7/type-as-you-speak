@@ -249,3 +249,15 @@ def test_output_bytes_excludes_logs_links_and_other_profiles(tmp_path, monkeypat
         (dest / "link.rpm").symlink_to("app.log")
     assert report().output_bytes("target") == 6
     assert report().output_bytes("absent") is None
+
+
+def test_arch_single_stage_has_no_name_or_shared_toolchain():
+    log = _log(
+        "#7 [2/7] RUN pacman -Syu",
+        "#7 DONE 9.9s",
+        "#9 [4/7] COPY . .",
+        "#9 DONE 0.1s",
+        "#12 [7/7] RUN makepkg --nodeps",
+        "#12 DONE 2.6s",
+    )
+    assert report().build_metrics(log) == {"build_s": 12.5}

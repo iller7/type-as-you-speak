@@ -22,7 +22,7 @@ STEP_STATUS = re.compile(r"^#(\d+)\s+(CACHED|DONE|ERROR)\b")
 ID_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 FINISHED = ("CACHED", "DONE", "ERROR")
 STEP_LINE = re.compile(r"^#(\d+) (.+)")
-STAGE = re.compile(r"^\[(\w+) (\d{1,4})/(\d{1,4})\] (RUN|COPY) ")
+STAGE = re.compile(r"^\[(?:(\w+) )?(\d{1,4})/(\d{1,4})\] (RUN|COPY) ")
 DONE = re.compile(r"^DONE (\d+(?:\.\d+)?)s\b")
 
 
@@ -41,6 +41,8 @@ def build_metrics(log: str, *, forced: bool = False) -> dict:
         step, text = match.groups()
         if stage := STAGE.match(text):
             name, index, count, operation = stage.groups()
+            # A single-stage build (Arch) omits the stage name.
+            name = name or "build"
             if name == "toolchain":
                 positions.add(int(index))
                 total = int(count)
