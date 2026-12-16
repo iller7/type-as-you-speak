@@ -141,9 +141,11 @@ jobs:
         timeout-minutes: 9
         env:
           COMPARE_WHISPER: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'test/benchmark-whisper-') }}
+          COMPARE_REUSE: ${{ github.event_name == 'pull_request' && startsWith(github.head_ref, 'test/benchmark-reuse-') }}
         run: |
           args=(--model "$RUNNER_TEMP/tays-recognition-model")
           if [[ "$COMPARE_WHISPER" == true ]]; then args+=(--compare-whisper); fi
+          if [[ "$COMPARE_REUSE" == true ]]; then args+=(--compare-reuse); fi
           .venv/bin/python tests/recognition/benchmark.py "${args[@]}"
       - name: Build and test the installed wheel
         shell: bash

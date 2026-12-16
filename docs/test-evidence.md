@@ -59,6 +59,14 @@ The comparison alternates profile order across three pairs per recording. It use
 
 Each error column shows the highest value observed across three runs. Word and character error rates use the existing normalization. Minimum-edit word alignment counts deletions and insertions separately from substitutions. A repeated span is an insertion matching an immediately adjacent span. These are text differences and cannot establish whether capture or recognition caused a missing word. Comparison errors are informational. The existing accuracy tests still enforce their limits.
 
+### Measure model reuse
+
+Run `uv run --locked --extra gui python tests/recognition/benchmark.py --model PATH_TO_MODEL_DIRECTORY --compare-reuse` on Linux. Full PRs on `test/benchmark-reuse-` branches run this instead of the regular benchmark. Each of three offline workers plays the same reviewed recording twice using the shipped timings and pinned tiny.en model. Both sessions must pass the streaming accuracy limits. Each session has its own temporary state and simulated audio reader.
+
+Cold startup includes engine import, model loading and warm-up. Warm startup uses the same process, loaded model and cached libraries. First text includes startup plus paced replay until the first accepted text. Savings are calculated within each pair. After one idle second the worker reports its whole resident memory and growth since before engine import. For CUDA, add `--device cuda` on a host where `nvidia-smi` reports the worker's PID and memory.
+
+The comparison excludes CLI launch, microphone setup and IPC. It measures the potential benefit of keeping a process alive. The app still exits after each session.
+
 ## Granite CPU probe
 
 Choose **Actions → ci → Run workflow** and select the Granite-only option, or run the following command against a reviewed branch.

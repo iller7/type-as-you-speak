@@ -64,7 +64,82 @@ def soft_onset(audio):
     return result
 
 
-def recognition(model_dir, device, state, profile, fixture):
+def resident_mib():
+    """Read current process RSS, not the peak reached during inference."""
+    for line in Path("/proc/self/smaps_rollup").read_text().splitlines():
+        if line.startswith("Rss:"):
+            return int(line.split()[1]) / 1024
+    raise ValueError("Missing process RSS")
+
+
+def cuda_mib():
+    """Sum this worker's allocations across GPUs without reporting process IDs."""
+    result = subprocess.run(
+        [
+            "nvidia-smi",
+            "--query-compute-apps=pid,used_memory",
+            "--format=csv,noheader,nounits",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=5,
+    )
+    total = 0
+    for row in result.stdout.splitlines():
+        pid, _, used = row.partition(",")
+        if pid.strip() == str(os.getpid()):
+            total += int(used)
+    if total <= 0:
+        raise ValueError("Missing CUDA process memory")
+    return total
+
+
+def reuse_pair(run, started, state, device, before):
+    """Keep the loaded backend across an idle gap, never session state."""
+    import gc
+
+    with tempfile.TemporaryDirectory(dir=state) as cold_dir:
+        cold = run(Path(cold_dir), started)
+    gc.collect()
+    time.sleep(1)
+    idle = resident_mib()
+    memory = {"idle_vram_mib": cuda_mib()} if device == "cuda" else {}
+    warm_start = time.perf_counter()
+    with tempfile.TemporaryDirectory(dir=state) as warm_dir:
+        warm = run(Path(warm_dir), warm_start)
+    cold_first = cold["startup_s"] + cold["first_s"]
+    warm_first = warm["startup_s"] + warm["first_s"]
+    return {
+        "cold_start_s": cold["startup_s"],
+        "warm_start_s": warm["startup_s"],
+        "cold_first_s": cold_first,
+        "warm_first_s": warm_first,
+        "saved_s": cold_first - warm_first,
+        "idle_mib": idle,
+        "growth_mib": idle - before,
+        **memory,
+    }
+
+
+def compare_reuse(options, device):
+    labels = {
+        "cold_start_s": "Cold startup (s)",
+        "warm_start_s": "Warm startup (s)",
+        "cold_first_s": "Cold first text including startup (s)",
+        "warm_first_s": "Warm first text including startup (s)",
+        "saved_s": "First text saving per pair (s)",
+        "idle_mib": "Idle worker RSS (MiB)",
+        "growth_mib": "RSS change since before engine import (MiB)",
+    }
+    if device == "cuda":
+        labels["idle_vram_mib"] = "Idle worker VRAM (MiB)"
+    return table(
+        [sample("reuse", [*options, "--profile", "shipped"]) for _ in range(3)], labels
+    )
+
+
+def recognition(model_dir, device, state, profile, fixture, *, reuse=False):
     import resource
 
     import pytest
@@ -86,7 +161,7 @@ def recognition(model_dir, device, state, profile, fixture):
     audio = _load_fixture(tools, recording)
     if fixture == "soft-onset":
         audio = soft_onset(audio)
-    replay = Replay()
+    before = resident_mib() if reuse else None
     started = time.perf_counter()
     from type_as_you_speak import engine
 
@@ -100,39 +175,45 @@ def recognition(model_dir, device, state, profile, fixture):
     )
     tools.verified_backend(model, device)
     knobs = timings(profile, engine.runtime, STREAMING_SETTINGS)
-    with pytest.MonkeyPatch.context() as patch:
-        run = _build_recognizer(
-            model,
-            patch,
-            state,
-            device=device,
-            knobs=knobs,
-            streaming=True,
-            replay=replay,
-        )
-        status, text, _ = run(audio)
-        stats = replay.metrics(len(audio) / 16000)
-    wer, cer = tools.error_rates(recording["reference"], text)
-    # Retain the original accuracy gate for the historical run. Comparison cases
-    # deliberately expose differences outside that one recording's tolerance.
-    if status or (
-        fixture is None and (wer > limits["max_wer"] or cer > limits["max_cer"])
-    ):
-        raise ValueError("Invalid replay")
-    if fixture is not None:
-        dropped, inserted, repeated = tools.word_edits(recording["reference"], text)
-        stats.update(
-            flush_only=replay.flush_only,
-            wer=wer,
-            cer=cer,
-            dropped=dropped,
-            inserted=inserted,
-            repeated=repeated,
-            timings=knobs,
-        )
-    stats["startup_s"] = replay.start - started
-    stats["peak_mib"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
-    return stats
+
+    def run(directory, start):
+        replay = Replay()
+        with pytest.MonkeyPatch.context() as patch:
+            recognize = _build_recognizer(
+                model,
+                patch,
+                directory,
+                device=device,
+                knobs=knobs,
+                streaming=True,
+                replay=replay,
+            )
+            status, text, _ = recognize(audio)
+            stats = replay.metrics(len(audio) / 16000)
+        wer, cer = tools.error_rates(recording["reference"], text)
+        # Gate the historical replay and both reuse sessions. The multi-fixture timing comparison reports errors separately.
+        if status or (
+            fixture is None and (wer > limits["max_wer"] or cer > limits["max_cer"])
+        ):
+            raise ValueError("Invalid replay")
+        if fixture is not None:
+            dropped, inserted, repeated = tools.word_edits(recording["reference"], text)
+            stats.update(
+                flush_only=replay.flush_only,
+                wer=wer,
+                cer=cer,
+                dropped=dropped,
+                inserted=inserted,
+                repeated=repeated,
+                timings=knobs,
+            )
+        stats["startup_s"] = replay.start - start
+        stats["peak_mib"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+        return stats
+
+    if reuse:
+        return {"timings": knobs, **reuse_pair(run, started, state, device, before)}
+    return run(state, started)
 
 
 def stopped(status):
@@ -210,10 +291,15 @@ def worker(args):
         if not stopped(status):
             raise ValueError("Expected an idle CLI")
         stats = recognition(
-            args.model, args.device, Path(root), args.profile, args.fixture
+            args.model,
+            args.device,
+            Path(root),
+            args.profile,
+            args.fixture,
+            reuse=args.worker == "reuse",
         )
         if (
-            args.fixture
+            (args.fixture or args.worker == "reuse")
             and args.profile == "shipped"
             and status["commit_lag_s"] != stats["timings"]["COMMIT_LAG_S"]
         ):
@@ -336,9 +422,17 @@ def main():
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     parser.add_argument(
-        "--worker", choices=["recognition", "tray", "capture"], help=argparse.SUPPRESS
+        "--worker",
+        choices=["recognition", "tray", "capture", "reuse"],
+        help=argparse.SUPPRESS,
     )
-    parser.add_argument(
+    comparisons = parser.add_mutually_exclusive_group()
+    comparisons.add_argument(
+        "--compare-reuse",
+        action="store_true",
+        help="Measure cold and warm sessions with the same loaded Whisper model",
+    )
+    comparisons.add_argument(
         "--compare-whisper",
         action="store_true",
         help="Pair the fixed and shipped timings across public fixtures",
@@ -361,7 +455,10 @@ def main():
         (Path(__file__).parents[1] / "fixtures/audio/manifest.json").read_text()
     )
     options = ["--model", str(args.model), "--device", args.device]
-    if args.compare_whisper:
+    if args.compare_reuse:
+        metrics = compare_reuse(options, args.device)
+        subject = "paired cold and warm sessions with shipped timings"
+    elif args.compare_whisper:
         metrics = compare(assets, options)
         subject = "Whisper timings across reviewed fixtures"
     else:
