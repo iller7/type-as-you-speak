@@ -29,12 +29,12 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, QSettings, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QKeySequence, Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox,
+    QApplication, QButtonGroup, QCheckBox, QComboBox,
     QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
-    QHeaderView, QKeySequenceEdit, QLabel, QLineEdit, QMainWindow, QMessageBox,
+    QLabel, QLineEdit, QMainWindow, QMessageBox,
     QProgressBar, QPushButton, QPlainTextEdit, QRadioButton, QSizePolicy,
     QSpinBox, QSlider,
-    QTableWidgetItem, QTableWidget, QTabWidget, QToolButton, QTextBrowser,
+    QTabWidget,
     QVBoxLayout, QWidget,
 )
 
@@ -43,7 +43,9 @@ import tomlkit
 from . import __version__
 from . import cli
 from . import privacy, settings_store
+from .gui_pages import SystemPage, TypingPage, spin_box
 from .gui_status import StatusReader
+from .gui_help import AboutView, HelpPanel as HelpPanel
 from .config import (
     COMMIT_LAG_FLOORS_S, correction_entries, load_config, read_corrections,
     user_config_path,
@@ -150,195 +152,6 @@ class StatusPanel(QWidget):
         self._reader.refresh(force=True)
 
 
-class AboutView(QWidget):
-    """The About content (name, version, license, links) as a standalone widget,
-    so the standalone settings window (where it is a sub-tab) and the combined
-    main window (where it is a top-level tab) show the exact same thing."""
-
-    # The inspected command's reference, for the host's help surface: the
-    # monitor feeds its Help panel with it (one help surface per host, issue
-    # #230). The standalone window carries no panel and shows the in-page
-    # box instead, so nothing is lost in either host.
-    reference = Signal(str, str)
-
-    def __init__(self, parent: QWidget | None = None,
-                 detail_box: bool = True) -> None:
-        super().__init__(parent)
-        v = QVBoxLayout(self)
-        # The header is the window title's string, version included: the
-        # version does not get a line of its own (issue #224 follow-up).
-        name = QLabel(self.tr("Dictation (type-as-you-speak {v})")
-                      .format(v=__version__))
-        name.setStyleSheet("font-weight: bold; font-size: 14pt;")
-        v.addWidget(name)
-        desc = QLabel(self.tr(
-            "Local, privacy-first dictation: your voice types into "
-            "whatever is focused, entirely on this machine."))
-        desc.setWordWrap(True)
-        v.addWidget(desc)
-        # Populate the tab with the command-line surface too (issue #224) so it
-        # reads as complete rather than sparse: the same engine this window
-        # mirrors is driven by the `tays` command, one table row per command.
-        cli_head = QLabel(self.tr("Command line"))
-        cli_head.setStyleSheet("font-weight: bold;")
-        v.addWidget(cli_head)
-        intro = QLabel(self.tr(
-            "Dictation also runs from a terminal as the `tays` command:"))
-        intro.setWordWrap(True)
-        v.addWidget(intro)
-        self._commands = list(cli.iter_subcommands())
-        v.addWidget(self._command_table())
-        # The in-page reference box is the standalone window's help surface:
-        # that host carries no Help panel. The monitor's About tab omits the
-        # box and feeds the panel through `reference` — one help surface per
-        # host (issue #230), and the #285 walk found the reference in the
-        # wrong place when the panel was the expected surface.
-        self._command_detail: QLabel | None = None
-        if detail_box:
-            self._command_detail = QLabel(
-                self.tr("Hover or select a command for its full reference."))
-            self._command_detail.setWordWrap(True)
-            self._command_detail.setTextInteractionFlags(
-                Qt.TextInteractionFlag.TextSelectableByMouse)
-            v.addWidget(self._command_detail)
-        v.addWidget(QLabel(self.tr("License: AGPL-3.0-only")))
-        v.addStretch(1)
-
-        def _link(text: str, url: str) -> QLabel:
-            label = QLabel(f'<a href="{url}">{text}</a>')
-            label.setOpenExternalLinks(True)
-            return label
-
-        v.addWidget(_link(self.tr("GitHub repository"),
-                          "https://github.com/iller7/type-as-you-speak"))
-        v.addWidget(_link(self.tr("Issue tracker"),
-                          "https://github.com/iller7/type-as-you-speak/issues"))
-        v.addWidget(_link(self.tr("Sponsor (donate)"),
-                          "https://github.com/sponsors/iller7"))
-
-    def _command_table(self) -> QTableWidget:
-        """The `tays` commands as a table: one row per command, the command
-        in bold, the summary column taking the slack. Rows and summaries come
-        from the parser (issue #285) — the same surface `tays --help` and the
-        generated reference print — and selecting a row shows that command's
-        verbatim full help below, so no copy here can drift from the CLI."""
-        table = QTableWidget(len(self._commands), 2)
-        table.setHorizontalHeaderLabels([self.tr("Command"),
-                                         self.tr("What it does")])
-        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        table.verticalHeader().setVisible(False)
-        head = table.horizontalHeader()
-        head.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        head.setStretchLastSection(True)
-        for row, (name, summary, _command) in enumerate(self._commands):
-            item = QTableWidgetItem(f"tays {name}")
-            f = item.font()
-            f.setBold(True)
-            item.setFont(f)
-            table.setItem(row, 0, item)
-            table.setItem(row, 1, QTableWidgetItem(summary))
-        table.itemSelectionChanged.connect(self._show_selected_command)
-        # Hover previews the reference like every other row in this window
-        # (the cursor reveals help, issue #285 walk): selection pins, the
-        # cursor browses.
-        table.cellEntered.connect(
-            lambda row, _col: self._show_command(row))
-        # The table shows every row at its natural height: it sits on a page
-        # that scrolls as a whole, and a second scrollbar nested inside the
-        # page's would be noise. The metrics come from the style, not a
-        # literal, so any font or desktop keeps every row visible - the
-        # frame's own border is part of the widget height, not the viewport.
-        rows = sum(table.rowHeight(i) for i in range(table.rowCount()))
-        table.setMinimumHeight(table.horizontalHeader().height() + rows
-                               + 2 * table.frameWidth())
-        return table
-
-    def _show_selected_command(self) -> None:
-        self._show_command(self.sender().currentRow())
-
-    def _show_command(self, row: int) -> None:
-        """The command's full reference, verbatim from the parser: the same
-        text `tays <command> --help` and the man page print. Fed by the
-        cursor (cellEntered) and by selection, so hovering browses the
-        reference while a click pins the row; the in-page box takes it where
-        the host has no panel, the `reference` signal where it has one."""
-        if row < 0:
-            return
-        name, _summary, command = self._commands[row]
-        text = cli.format_command_help(command)
-        if self._command_detail is not None:
-            self._command_detail.setText(text)
-        self.reference.emit(f"tays {name}", text)
-
-
-class HelpPanel(QWidget):
-    """The context-help surface (issue #230, replacing the cropped
-    status-bar line of #223): one word-wrapped, never-cropped view of the
-    help text for the setting under the cursor.
-
-    The monitor splits one of these in beside the tab strip (below the
-    shared status line, above the action row) and feeds it from
-    ``SettingsWindow.help_tip`` (hover OR keyboard focus) plus the Monitor
-    tab's own views. The panel keeps updating while it is shut, so opening
-    it always shows the field the cursor is on. The standalone window does
-    not carry a panel — the monitor is the only host with one.
-    """
-
-    MIN_WIDTH = 220
-
-    closeRequested = Signal()
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.setMinimumWidth(self.MIN_WIDTH)
-        self.setAccessibleName(self.tr("Help"))
-        v = QVBoxLayout(self)
-        v.setContentsMargins(10, 10, 10, 10)
-        self._heading = QLabel(self.tr("Help"))
-        hf = self._heading.font()
-        hf.setBold(True)
-        self._heading.setFont(hf)
-        self._heading.setWordWrap(True)
-        # The panel's own close (✕), in the heading's corner — the job the
-        # dock's title-bar button did before the panel moved out of the
-        # dock area. A tool button, not a push button: a push button reserves
-        # the style's ~80px minimum width, which would leave the glyph
-        # floating well inside the right edge at every window width.
-        self._close_btn = QToolButton()
-        self._close_btn.setText(self.tr("✕"))
-        self._close_btn.setAutoRaise(True)
-        # NoFocus: the same reason as the bar's Start/Stop button - a
-        # focusable ✕ is closed by the dictated space/enter the monitor
-        # mirrors (issue #243). F1 is the keyboard path to the panel.
-        self._close_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self._close_btn.setAccessibleName(self.tr("Close help"))
-        self._close_btn.setToolTip(self.tr("Close the help panel"))
-        self._close_btn.clicked.connect(self.closeRequested.emit)
-        header = QHBoxLayout()
-        header.setContentsMargins(0, 0, 0, 0)
-        header.addWidget(self._heading, 1)
-        header.addWidget(self._close_btn, 0, Qt.AlignTop)
-        self._body = QTextBrowser()
-        self._body.setReadOnly(True)
-        v.addLayout(header)
-        v.addWidget(self._body, 1)
-        self.show_hint()
-
-    def show_hint(self) -> None:
-        """The neutral first state: what the panel is for."""
-        self._heading.setText(self.tr("Help"))
-        self._body.setPlainText(self.tr(
-            "Hover over a setting - or Tab to it - to read what it does."))
-
-    def show_tip(self, title: str, tip: str) -> None:
-        """Show one field's help; an empty tip leaves the panel unchanged."""
-        if not tip:
-            return
-        self._heading.setText(title or self.tr("Help"))
-        self._body.setPlainText(tip)
-
-
 def _heading_of(label_text: str) -> str:
     """The Help-panel heading a form label reads as: its first line, colon
     stripped - the words the field itself resolves for its heading."""
@@ -423,29 +236,28 @@ class SettingsWindow(QMainWindow):
         mf = QFormLayout(model_page)
         self._model_rows(mf)
 
-        audio_page = QWidget(self)
-        al = QVBoxLayout(audio_page)
-        al.addWidget(self._audio_group())
-        al.addWidget(self._desktop_group())
-        al.addStretch(1)
+        system_page = SystemPage(self)
+        self._dictation_edit = system_page.dictation_edit
+        self._register(self._dictation_edit, gui_data.TIPS["dictation_key"])
 
         corrections = QWidget(self)
         cl = QVBoxLayout(corrections)
         cl.addWidget(self._corrections_group())
         cl.addStretch(1)
 
-        typing_page = QWidget(self)
-        tl = QVBoxLayout(typing_page)
-        tl.addWidget(self._timing_group())
-        tl.addWidget(self._decode_group())
-        tl.addStretch(1)
+        typing_page = TypingPage(self)
+        for page in (system_page, typing_page):
+            for key, widget in page.fields.items():
+                self._fields[key] = widget
+                self._register(widget, gui_data.TIPS[key])
+        self._whisper_only.extend(typing_page.whisper_only)
 
         # The settings pages, keyed. The standalone window tabs them (plus
         # About); the combined monitor window lifts the SAME widgets to its
         # own top-level tabs — one navigation level, no tabs within tabs.
         self._pages: dict[str, QWidget] = {
             "model": model_page,
-            "system": audio_page,
+            "system": system_page,
             "corrections": corrections,
             "typing_stability": typing_page,
         }
@@ -660,27 +472,6 @@ class SettingsWindow(QMainWindow):
         return self.tr("Help")
 
     # ---- widget builders ------------------------------------------------------
-    def _spin(self, key: str) -> QSpinBox:
-        lo, hi, step = gui_data._SPIN_INT[key]
-        w = QSpinBox()
-        w.setRange(lo, hi)
-        w.setSingleStep(step)
-        w.setValue(int(load_config().get(key, lo)))
-        self._register(w, gui_data.TIPS.get(key, ""))
-        self._fields[key] = w
-        return w
-
-    def _dspin(self, key: str) -> QDoubleSpinBox:
-        lo, hi, step = gui_data._SPIN_FLOAT[key]
-        w = QDoubleSpinBox()
-        w.setRange(lo, hi)
-        w.setSingleStep(step)
-        w.setDecimals(2)
-        w.setValue(float(load_config().get(key, lo)))
-        self._register(w, gui_data.TIPS.get(key, ""))
-        self._fields[key] = w
-        return w
-
     def _listarea(self, placeholder: str) -> QPlainTextEdit:
         w = QPlainTextEdit()
         w.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
@@ -1317,7 +1108,10 @@ class SettingsWindow(QMainWindow):
         for rb in self._dev_btns.values():
             rb.toggled.connect(lambda _checked: self._update_install_btn())
 
-        f.addRow(self.tr("CPU threads:"), self._spin("cpu_threads"))
+        threads = spin_box("cpu_threads")
+        self._fields["cpu_threads"] = threads
+        self._register(threads, gui_data.TIPS["cpu_threads"])
+        f.addRow(self.tr("CPU threads:"), threads)
         self._whisper_only.extend((self.lang_combo, self._fields["cpu_threads"]))
 
         # strict offline sits at the bottom of the page: it governs the whole
@@ -1340,63 +1134,6 @@ class SettingsWindow(QMainWindow):
 
         self._refresh_model_label()
         self._update_download_btn()
-
-    def _timing_group(self) -> QGroupBox:
-        g = QGroupBox(self.tr("Typing && pacing"))  # && = literal ampersand (#225)
-        f = QFormLayout(g)
-        f.addRow(self.tr("Type speed (ms/key):"), self._spin("type_ms"))
-        f.addRow(self.tr("Commit lag (s):"), self._dspin("commit_lag_s"))
-        f.addRow(self.tr("Transcribe every (s):"), self._dspin("transcribe_every_s"))
-        f.addRow(self.tr("Stop after silence (s - 0 = off):"),
-                 self._dspin("silence_timeout_s"))
-        return g
-
-    def _audio_group(self) -> QGroupBox:
-        g = QGroupBox(self.tr("Background audio while dictating"))
-        f = QFormLayout(g)
-        f.addRow(self.tr("Reduce background volume to (% - 0 = mute):"),
-                 self._spin("duck_volume_pct"))
-        f.addRow(self.tr("Fade time (ms):"), self._spin("duck_ramp_ms"))
-        return g
-
-    def _desktop_group(self) -> QGroupBox:
-        g = QGroupBox(self.tr("Desktop"))
-        f = QFormLayout(g)
-        w = QCheckBox(self.tr("Show the system tray icon (and at login)"))
-        w.setChecked(bool(load_config().get("tray_visible", True)))
-        self._register(w, gui_data.TIPS["tray_visible"])
-        self._fields["tray_visible"] = w
-        f.addRow(w)
-        # issue #241: the Dictation key recorder. Not a config field - the
-        # combo is desktop chrome, persisted in monitor.conf and acted on
-        # by save() through _apply_dictation_key().
-        self._dictation_edit = QKeySequenceEdit()
-        self._dictation_edit.setMaximumSequenceLength(1)
-        self._dictation_edit.setClearButtonEnabled(True)
-        # The × inside the recorder is the only way to remove a recorded
-        # combo (issue #271): no key clears it — Backspace, Escape and
-        # Delete are recorded as keys. Qt keeps the button internal, so
-        # look for it defensively; a build without it just gets no tooltip.
-        for button in self._dictation_edit.findChildren(QToolButton):
-            button.setToolTip(self.tr("Clear the recorded combo"))
-        self._register(self._dictation_edit, gui_data.TIPS["dictation_key"])
-        f.addRow(self.tr("Dictation key:"), self._dictation_edit)
-        return g
-
-    def _decode_group(self) -> QGroupBox:
-        g = QGroupBox(self.tr("Decode stability"))
-        f = QFormLayout(g)
-        f.addRow(self.tr("No-repeat N-gram size (0 = off):"),
-                 self._spin("no_repeat_ngram_size"))
-        w = QCheckBox(self.tr("Condition on previous text"))
-        w.setChecked(bool(load_config().get("condition_on_previous_text", False)))
-        self._register(w, gui_data.TIPS["condition_on_previous_text"])
-        self._fields["condition_on_previous_text"] = w
-        f.addRow(w)
-        # Both knobs configure faster-whisper's decode; the granite/
-        # parakeet decodes have no equivalents (issue #274 step 5).
-        self._whisper_only.extend((self._fields["no_repeat_ngram_size"], w))
-        return g
 
     # ---- corrections: one editor per list + one optional file ----------------
     def _default_file_for(self, key: str) -> str:

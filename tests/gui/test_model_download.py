@@ -612,3 +612,73 @@ def test_oversize_download_log_restarts_with_only_the_new_event(settings, monkey
     text = log.read_text(encoding="utf-8")
     assert len(text.splitlines()) == 1
     assert text.endswith("outcome=ready exit=0\n")
+
+
+def test_install_retry_never_combines_output_from_two_children(
+    application, monkeypatch
+):
+    import sys
+
+    from PySide6.QtCore import QProcess
+    from type_as_you_speak import gui_download
+
+    job = gui_download.ToolInstall()
+    phases = []
+    outcomes = []
+    job.phase.connect(phases.append)
+    job.finished.connect(lambda outcome, code: outcomes.append((outcome, code)))
+    scripts = iter(
+        [
+            "print('Collecting ', end=''); raise SystemExit(1)",
+            "import sys; print('private'); print('Collecting torch'); print('Collecting secret', file=sys.stderr)",
+        ]
+    )
+    monkeypatch.setattr(
+        gui_download,
+        "install_tools_command",
+        lambda *a, **kw: ([sys.executable, "-c", next(scripts)], dict(os.environ)),
+    )
+    for _ in range(2):
+        job.start()
+        assert job.process.waitForFinished(5000)
+        assert job.process.state() == QProcess.ProcessState.NotRunning
+        assert not job.timer.isActive()
+    assert outcomes == [("install-failed", 1), ("installed", 0)]
+    assert phases == ["Collecting torch"]
+
+
+@pytest.mark.parametrize("stop", ["timed-out", "shut-down", "launch-failed"])
+def test_tool_install_stops_once(application, monkeypatch, stop):
+    import sys
+
+    from PySide6.QtCore import QEventLoop, QProcess, QTimer
+    from type_as_you_speak import gui_download
+
+    binary = "/missing/installer" if stop == "launch-failed" else sys.executable
+    monkeypatch.setattr(
+        gui_download,
+        "install_tools_command",
+        lambda *a, **kw: (
+            [binary, "-c", "import time; time.sleep(30)"],
+            dict(os.environ),
+        ),
+    )
+    job = gui_download.ToolInstall(timeout_ms=50 if stop == "timed-out" else 30000)
+    results = []
+    loop = QEventLoop()
+    deadline = QTimer()
+    deadline.setSingleShot(True)
+    deadline.timeout.connect(loop.quit)
+    job.finished.connect(lambda outcome, code: results.append(outcome))
+    job.finished.connect(loop.quit)
+    deadline.start(5000)
+    job.start()
+    if stop == "shut-down":
+        job.shutdown()
+    if not results:
+        loop.exec()
+    deadline.stop()
+    job.shutdown()
+    assert results == [stop]
+    assert job.process.state() == QProcess.ProcessState.NotRunning
+    assert not job.running and not job.timer.isActive()

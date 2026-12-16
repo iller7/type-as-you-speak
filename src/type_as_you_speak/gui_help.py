@@ -1,0 +1,224 @@
+# SPDX-FileCopyrightText: 2026 Faizal Sahebdin
+# SPDX-License-Identifier: AGPL-3.0-only
+"""About and contextual help shared between standalone Settings and Monitor."""
+
+from PySide6.QtCore import Signal
+from PySide6.QtGui import Qt
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QHeaderView,
+    QHBoxLayout,
+    QLabel,
+    QTableWidget,
+    QTableWidgetItem,
+    QTextBrowser,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from . import __version__, cli
+
+
+class AboutView(QWidget):
+    """The About content (name, version, license, links) as a standalone widget,
+    so the standalone settings window (where it is a sub-tab) and the combined
+    main window (where it is a top-level tab) show the exact same thing."""
+
+    # The inspected command's reference, for the host's help surface: the
+    # monitor feeds its Help panel with it (one help surface per host, issue
+    # #230). The standalone window carries no panel and shows the in-page
+    # box instead, so nothing is lost in either host.
+    reference = Signal(str, str)
+
+    def __init__(self, parent: QWidget | None = None, detail_box: bool = True) -> None:
+        super().__init__(parent)
+        v = QVBoxLayout(self)
+        # The header is the window title's string, version included: the
+        # version does not get a line of its own (issue #224 follow-up).
+        name = QLabel(
+            self.tr("Dictation (type-as-you-speak {v})").format(v=__version__)
+        )
+        name.setStyleSheet("font-weight: bold; font-size: 14pt;")
+        v.addWidget(name)
+        desc = QLabel(
+            self.tr(
+                "Local, privacy-first dictation: your voice types into "
+                "whatever is focused, entirely on this machine."
+            )
+        )
+        desc.setWordWrap(True)
+        v.addWidget(desc)
+        # Populate the tab with the command-line surface too (issue #224) so it
+        # reads as complete rather than sparse: the same engine this window
+        # mirrors is driven by the `tays` command, one table row per command.
+        cli_head = QLabel(self.tr("Command line"))
+        cli_head.setStyleSheet("font-weight: bold;")
+        v.addWidget(cli_head)
+        intro = QLabel(
+            self.tr("Dictation also runs from a terminal as the `tays` command:")
+        )
+        intro.setWordWrap(True)
+        v.addWidget(intro)
+        self._commands = list(cli.iter_subcommands())
+        v.addWidget(self._command_table())
+        # The in-page reference box is the standalone window's help surface:
+        # that host carries no Help panel. The monitor's About tab omits the
+        # box and feeds the panel through `reference` — one help surface per
+        # host (issue #230), and the #285 walk found the reference in the
+        # wrong place when the panel was the expected surface.
+        self._command_detail: QLabel | None = None
+        if detail_box:
+            self._command_detail = QLabel(
+                self.tr("Hover or select a command for its full reference.")
+            )
+            self._command_detail.setWordWrap(True)
+            self._command_detail.setTextInteractionFlags(
+                Qt.TextInteractionFlag.TextSelectableByMouse
+            )
+            v.addWidget(self._command_detail)
+        v.addWidget(QLabel(self.tr("License: AGPL-3.0-only")))
+        v.addStretch(1)
+
+        def _link(text: str, url: str) -> QLabel:
+            label = QLabel(f'<a href="{url}">{text}</a>')
+            label.setOpenExternalLinks(True)
+            return label
+
+        v.addWidget(
+            _link(
+                self.tr("GitHub repository"),
+                "https://github.com/iller7/type-as-you-speak",
+            )
+        )
+        v.addWidget(
+            _link(
+                self.tr("Issue tracker"),
+                "https://github.com/iller7/type-as-you-speak/issues",
+            )
+        )
+        v.addWidget(
+            _link(self.tr("Sponsor (donate)"), "https://github.com/sponsors/iller7")
+        )
+
+    def _command_table(self) -> QTableWidget:
+        """The `tays` commands as a table: one row per command, the command
+        in bold, the summary column taking the slack. Rows and summaries come
+        from the parser (issue #285) — the same surface `tays --help` and the
+        generated reference print — and selecting a row shows that command's
+        verbatim full help below, so no copy here can drift from the CLI."""
+        table = QTableWidget(len(self._commands), 2)
+        table.setHorizontalHeaderLabels([self.tr("Command"), self.tr("What it does")])
+        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        table.verticalHeader().setVisible(False)
+        head = table.horizontalHeader()
+        head.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        head.setStretchLastSection(True)
+        for row, (name, summary, _command) in enumerate(self._commands):
+            item = QTableWidgetItem(f"tays {name}")
+            f = item.font()
+            f.setBold(True)
+            item.setFont(f)
+            table.setItem(row, 0, item)
+            table.setItem(row, 1, QTableWidgetItem(summary))
+        table.itemSelectionChanged.connect(self._show_selected_command)
+        # Hover previews the reference like every other row in this window
+        # (the cursor reveals help, issue #285 walk): selection pins, the
+        # cursor browses.
+        table.cellEntered.connect(lambda row, _col: self._show_command(row))
+        # The table shows every row at its natural height: it sits on a page
+        # that scrolls as a whole, and a second scrollbar nested inside the
+        # page's would be noise. The metrics come from the style, not a
+        # literal, so any font or desktop keeps every row visible - the
+        # frame's own border is part of the widget height, not the viewport.
+        rows = sum(table.rowHeight(i) for i in range(table.rowCount()))
+        table.setMinimumHeight(
+            table.horizontalHeader().height() + rows + 2 * table.frameWidth()
+        )
+        return table
+
+    def _show_selected_command(self) -> None:
+        self._show_command(self.sender().currentRow())
+
+    def _show_command(self, row: int) -> None:
+        """The command's full reference, verbatim from the parser: the same
+        text `tays <command> --help` and the man page print. Fed by the
+        cursor (cellEntered) and by selection, so hovering browses the
+        reference while a click pins the row; the in-page box takes it where
+        the host has no panel, the `reference` signal where it has one."""
+        if row < 0:
+            return
+        name, _summary, command = self._commands[row]
+        text = cli.format_command_help(command)
+        if self._command_detail is not None:
+            self._command_detail.setText(text)
+        self.reference.emit(f"tays {name}", text)
+
+
+class HelpPanel(QWidget):
+    """The context-help surface (issue #230, replacing the cropped
+    status-bar line of #223): one word-wrapped, never-cropped view of the
+    help text for the setting under the cursor.
+
+    The monitor splits one of these in beside the tab strip (below the
+    shared status line, above the action row) and feeds it from
+    ``SettingsWindow.help_tip`` (hover OR keyboard focus) plus the Monitor
+    tab's own views. The panel keeps updating while it is shut, so opening
+    it always shows the field the cursor is on. The standalone window does
+    not carry a panel — the monitor is the only host with one.
+    """
+
+    MIN_WIDTH = 220
+
+    closeRequested = Signal()
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setMinimumWidth(self.MIN_WIDTH)
+        self.setAccessibleName(self.tr("Help"))
+        v = QVBoxLayout(self)
+        v.setContentsMargins(10, 10, 10, 10)
+        self._heading = QLabel(self.tr("Help"))
+        hf = self._heading.font()
+        hf.setBold(True)
+        self._heading.setFont(hf)
+        self._heading.setWordWrap(True)
+        # The panel's own close (✕), in the heading's corner — the job the
+        # dock's title-bar button did before the panel moved out of the
+        # dock area. A tool button, not a push button: a push button reserves
+        # the style's ~80px minimum width, which would leave the glyph
+        # floating well inside the right edge at every window width.
+        self._close_btn = QToolButton()
+        self._close_btn.setText(self.tr("✕"))
+        self._close_btn.setAutoRaise(True)
+        # NoFocus: the same reason as the bar's Start/Stop button - a
+        # focusable ✕ is closed by the dictated space/enter the monitor
+        # mirrors (issue #243). F1 is the keyboard path to the panel.
+        self._close_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._close_btn.setAccessibleName(self.tr("Close help"))
+        self._close_btn.setToolTip(self.tr("Close the help panel"))
+        self._close_btn.clicked.connect(self.closeRequested.emit)
+        header = QHBoxLayout()
+        header.setContentsMargins(0, 0, 0, 0)
+        header.addWidget(self._heading, 1)
+        header.addWidget(self._close_btn, 0, Qt.AlignTop)
+        self._body = QTextBrowser()
+        self._body.setReadOnly(True)
+        v.addLayout(header)
+        v.addWidget(self._body, 1)
+        self.show_hint()
+
+    def show_hint(self) -> None:
+        """The neutral first state: what the panel is for."""
+        self._heading.setText(self.tr("Help"))
+        self._body.setPlainText(
+            self.tr("Hover over a setting - or Tab to it - to read what it does.")
+        )
+
+    def show_tip(self, title: str, tip: str) -> None:
+        """Show one field's help; an empty tip leaves the panel unchanged."""
+        if not tip:
+            return
+        self._heading.setText(title or self.tr("Help"))
+        self._body.setPlainText(tip)

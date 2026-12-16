@@ -105,21 +105,25 @@ def download_phase(segment: str) -> str:
     return ""
 
 
-class ModelDownload(QObject):
-    """The download child behind the model row: stdout AND stderr piped
-    (the hub's progress bar lives on stderr), drained non-blocking on
-    readyRead. Cancel stays: killing the child is a supported outcome."""
+class _SetupProcess(QObject):
+    """Own one Settings child and its deadline. The first stop reason wins until the next launch."""
+
     finished = Signal(str, int)
     phase = Signal(str)
+    read_stderr = False
+    shutdown_reason = "shut-down"
 
     def __init__(self, parent=None, *, timeout_ms: int = 3600000):
         super().__init__(parent)
         self.process = QProcess(self)
         self.process.readyReadStandardOutput.connect(self._read_output)
-        self.process.readyReadStandardError.connect(self._read_output)
+        if self.read_stderr:
+            self.process.readyReadStandardError.connect(self._read_output)
+        else:
+            self.process.setStandardErrorFile(QProcess.nullDevice())
+        self.process.started.connect(self._started)
         self.process.finished.connect(self._finished)
         self.process.errorOccurred.connect(self._error)
-        self.process.started.connect(self._started)
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.setInterval(timeout_ms)
@@ -128,30 +132,27 @@ class ModelDownload(QObject):
         self._stop_reason = None
         self._stdout = self._stderr = ""
 
-    def _read_output(self):
-        """Keep partial lines on their originating channel."""
-        self._stdout = self._read_channel(self.process.readAllStandardOutput(), self._stdout)
-        self._stderr = self._read_channel(self.process.readAllStandardError(), self._stderr)
-
-    def _read_channel(self, chunk, tail):
-        phases, tail = _drain([bytes(chunk)], tail, download_phase)
-        for phase in phases:
-            self.phase.emit(phase)
-        return tail
-
-    def start(self, engine: str, model: str, *, force: bool = False) -> None:
-        if self.running:
-            return
-        command, environment = download_process_command(engine, model, force)
+    def _launch(self, command, environment):
         qt_environment = QProcessEnvironment()
         for key, value in environment.items():
             qt_environment.insert(key, value)
         self.process.setProcessEnvironment(qt_environment)
-        self.running = True
-        self._stop_reason = None
         self._stdout = self._stderr = ""
+        self._stop_reason = None
+        self.running = True
         self.timer.start()
         self.process.start(command[0], command[1:])
+
+    def _read_output(self):
+        self._stdout = self._read_channel(self.process.readAllStandardOutput(), self._stdout)
+        if self.read_stderr:
+            self._stderr = self._read_channel(self.process.readAllStandardError(), self._stderr)
+
+    def _read_channel(self, chunk, tail):
+        phases, tail = _drain([bytes(chunk)], tail, self.parse_phase)
+        for phase in phases:
+            self.phase.emit(phase)
+        return tail
 
     def _started(self):
         if self._stop_reason:
@@ -162,34 +163,49 @@ class ModelDownload(QObject):
             return
         self.running = False
         self.timer.stop()
-        self.finished.emit(outcome, code)
+        self._stdout = self._stderr = ""
+        self.finished.emit(self._stop_reason or outcome, code)
 
     def _finished(self, code, status):
-        outcome = self._stop_reason or (
-            "crashed"
-            if status == QProcess.ExitStatus.CrashExit
-            else OUTCOMES.get(code, "download-failed")
-        )
-        self._finish(outcome, code)
+        crashed = status == QProcess.ExitStatus.CrashExit
+        self._finish("crashed" if crashed else self.outcome(code), code)
 
     def _error(self, error):
         if error == QProcess.ProcessError.FailedToStart:
-            self._finish(self._stop_reason or "launch-failed", -1)
+            self._finish("launch-failed", -1)
 
-    def cancel(self):
-        if self.running:
-            self._stop_reason = "cancelled"
+    def _stop(self, reason):
+        if self.running and not self._stop_reason:
+            self._stop_reason = reason
+            self.timer.stop()
             self.process.kill()
 
     def _timeout(self):
-        if self.running:
-            self._stop_reason = "timed-out"
-            self.process.kill()
+        self._stop("timed-out")
 
     def shutdown(self):
-        self.cancel()
+        self._stop(self.shutdown_reason)
         if self.process.state() != QProcess.ProcessState.NotRunning:
             self.process.waitForFinished(1000)
+
+
+class ModelDownload(_SetupProcess):
+    """The Hub reports progress on stderr. Parse each channel separately."""
+
+    read_stderr = True
+    shutdown_reason = "cancelled"
+    parse_phase = staticmethod(download_phase)
+
+    @staticmethod
+    def outcome(code):
+        return OUTCOMES.get(code, "download-failed")
+
+    def start(self, engine: str, model: str, *, force: bool = False) -> None:
+        if not self.running:
+            self._launch(*download_process_command(engine, model, force))
+
+    def cancel(self):
+        self._stop("cancelled")
 
 
 # Resolve the extra against the running release, including in an unseeded source venv.
@@ -302,82 +318,20 @@ def phase_of_line(line: str) -> str:
     return ""
 
 
-class ToolInstall(QObject):
-    """The pip child behind the settings window's Install-tools button:
-    the same Qt-owned pattern as ModelDownload — piped stdout drained
-    non-blocking on readyRead, because pip's phase lines are the honest
-    progress signal (no cancel in v1: the button greys out while the
-    child runs, and shutdown() — window close — kills it)."""
-    finished = Signal(str, int)
-    phase = Signal(str)
+class ToolInstall(_SetupProcess):
+    """Show recognised installer stdout phases and discard stderr."""
+
+    parse_phase = staticmethod(phase_of_line)
 
     def __init__(self, parent=None, *, timeout_ms: int = 3600000):
-        super().__init__(parent)
+        super().__init__(parent, timeout_ms=timeout_ms)
         self.command: list[str] = []
-        self.process = QProcess(self)
-        # stdout is piped (phase lines); stderr stays null — pip's
-        # warnings are not a progress surface
-        self.process.setStandardErrorFile(QProcess.nullDevice())
-        self.process.readyReadStandardOutput.connect(self._read_output)
-        self.process.finished.connect(self._finished)
-        self.process.errorOccurred.connect(self._error)
-        self.timer = QTimer(self)
-        self.timer.setSingleShot(True)
-        self.timer.setInterval(timeout_ms)
-        self.timer.timeout.connect(self._timeout)
-        self.running = False
-        self._stop_reason = None
-        self._buf = ""
 
-    def _read_output(self):
-        """Drain whatever pip has written — non-blocking, never a
-        blocking read — and surface its phase lines as they complete."""
-        phases, self._buf = _drain(
-            [bytes(self.process.readAllStandardOutput())],
-            self._buf, phase_of_line)
-        for phase in phases:
-            self.phase.emit(phase)
+    @staticmethod
+    def outcome(code):
+        return "installed" if code == 0 else "install-failed"
 
     def start(self, device: str = "auto", *, force_torch: bool = False) -> None:
-        if self.running:
-            return
-        command, environment = install_tools_command(
-            device, force_torch=force_torch)
-        self.command = command
-        qt_environment = QProcessEnvironment()
-        for key, value in environment.items():
-            qt_environment.insert(key, value)
-        self.process.setProcessEnvironment(qt_environment)
-        self.running = True
-        self._stop_reason = None
-        self.timer.start()
-        self.process.start(command[0], command[1:])
-
-    def _finish(self, outcome, code):
         if not self.running:
-            return
-        self.running = False
-        self.timer.stop()
-        self.finished.emit(outcome, code)
-
-    def _finished(self, code, status):
-        outcome = self._stop_reason or (
-            "crashed"
-            if status == QProcess.ExitStatus.CrashExit
-            else "installed" if code == 0 else "install-failed"
-        )
-        self._finish(outcome, code)
-
-    def _error(self, error):
-        if error == QProcess.ProcessError.FailedToStart:
-            self._finish(self._stop_reason or "launch-failed", -1)
-
-    def _timeout(self):
-        self._stop_reason = "timed-out"
-        self.process.kill()
-
-    def shutdown(self):
-        self._stop_reason = self._stop_reason or "shut-down"
-        if self.process.state() != QProcess.ProcessState.NotRunning:
-            self.process.kill()
-            self.process.waitForFinished(1000)
+            self.command, environment = install_tools_command(device, force_torch=force_torch)
+            self._launch(self.command, environment)

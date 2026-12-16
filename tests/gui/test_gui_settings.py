@@ -1176,3 +1176,27 @@ def test_pending_status_prevents_accidental_second_toggle(standalone, monkeypatc
     panel._reader.updated.emit(None)
     assert panel.session_btn.text() == "Toggle"
     panel.stop()
+
+
+def test_system_and_typing_pages_can_be_built_without_a_window(gui_env, monkeypatch):
+    from type_as_you_speak import config, gui_pages
+
+    def unexpected_read():
+        pytest.fail("page read config")
+
+    monkeypatch.setattr(config, "load_config", unexpected_read)
+    monkeypatch.setattr(gui_pages, "load_config", unexpected_read, raising=False)
+    system = gui_pages.SystemPage()
+    typing = gui_pages.TypingPage()
+    try:
+        assert set(system.fields) == {"duck_volume_pct", "duck_ramp_ms", "tray_visible"}
+        assert system.dictation_edit.maximumSequenceLength() == 1
+        assert typing.fields["type_ms"].minimum() == 1
+        assert typing.fields["commit_lag_s"].decimals() == 2
+        assert typing.whisper_only == (
+            typing.fields["no_repeat_ngram_size"],
+            typing.fields["condition_on_previous_text"],
+        )
+    finally:
+        system.deleteLater()
+        typing.deleteLater()
