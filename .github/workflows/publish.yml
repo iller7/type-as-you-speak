@@ -36,6 +36,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0  # The translations gate compares source and translation commits.
           persist-credentials: false
       - name: Verify release tag and workflow source
         env:
@@ -43,6 +44,11 @@ jobs:
         run: |
           bash scripts/verify-release-tag.sh "$RELEASE_TAG" "$GITHUB_SHA" "$GITHUB_REF"
           python3 scripts/check-release.py --tag "$RELEASE_TAG"
+      - name: Check translations
+        # The release gate (#377): a stale translation blocks the tagged
+        # release until its translation lands. Full history is fetched above
+        # because an UNKNOWN freshness also fails --strict.
+        run: python3 scripts/check-translations.py --strict
 
   checks:
     needs: source
