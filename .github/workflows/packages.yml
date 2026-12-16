@@ -30,6 +30,8 @@ jobs:
         # Select before allocating runners. Only PRs use a reduced matrix.
         distro: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu26.04"]' || '["ubuntu24.04","ubuntu26.04","debian12","debian13"]') }}
     steps:
+      - name: Start package timer
+        run: echo "PACKAGE_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -133,6 +135,8 @@ jobs:
             version: "45"
             image: ""
     steps:
+      - name: Start package timer
+        run: echo "PACKAGE_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -224,6 +228,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - name: Start package timer
+        run: echo "PACKAGE_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}

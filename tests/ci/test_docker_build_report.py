@@ -174,3 +174,78 @@ def test_main_survives_a_missing_log_file(tmp_path, capsys):
     data = json.loads(out.read_text(encoding="utf-8"))
     assert data["cached_pct"] is None
     assert "❌ failed" in capsys.readouterr().out
+
+
+def test_warm_toolchain_is_separate_from_fresh_work():
+    log = _log(
+        "#1 importing cache manifest from gha:example",
+        "#1 DONE 0.2s",
+        "#2 [toolchain 1/3] FROM example",
+        "#2 DONE 3.1s",
+        "#3 [toolchain 2/3] RUN install",
+        "#3 CACHED",
+        "#4 [toolchain 3/3] RUN install",
+        "#4 extracting sha256:abc",
+        "#4 DONE 0.4s",
+        "#4 [toolchain 3/3] RUN install",
+        "#4 DONE 7.2s",
+        "#5 [upgrade 4/4] RUN install",
+        "#5 DONE 28.3s",
+        "#6 [smoke 9/9] RUN install",
+        "#6 DONE 5.2s",
+        "#7 [verify 4/6] RUN python scripts/prepare-test-model.py --output /tmp/model",
+        "#7 DONE 9.8s",
+        "#8 [build 6/6] RUN compile",
+        "#8 DONE 1.7s",
+        "#9 0.22 #3 DONE 999s",
+    )
+    metrics = report().build_metrics(log)
+    assert metrics["mode"] == "warm"
+    assert (metrics["hits"], metrics["steps"]) == (1, 2)
+    assert metrics["manifest_s"] == 0.2
+    assert metrics["unpack_s"] == 7.2
+    assert metrics["upgrade_s"] == 28.3
+    assert metrics["smoke_s"] == 5.2
+    assert metrics["recognition_s"] == 9.8
+    assert metrics["build_s"] == 1.7
+    assert "export_s" not in metrics
+
+
+def test_cold_partial_forced_and_incomplete_reports():
+    mod = report()
+    log = _log(
+        "#1 [toolchain 1/2] RUN install",
+        "#1 DONE 1.5s",
+        "#2 [toolchain 2/2] RUN setup",
+        "#2 DONE 0.3s",
+        "#3 exporting to GitHub Actions Cache",
+        "#3 DONE 14.2s",
+    )
+    assert mod.build_metrics(log)["mode"] == "cold"
+    assert (
+        mod.build_metrics(log.replace("#1 DONE 1.5s", "#1 CACHED"))["mode"] == "partial"
+    )
+    refresh = mod.build_metrics(log, forced=True)
+    assert refresh["mode"] == "forced"
+    assert refresh["export_s"] == 14.2
+    assert "mode" not in mod.build_metrics("#1 [toolchain 1/3] RUN incomplete")
+    assert "mode" not in mod.build_metrics("#1 [internal] booting buildkit")
+    assert "mode" not in mod.build_metrics(
+        _log("#2 [toolchain 2/8] RUN incomplete", "#2 CACHED")
+    )
+    assert "mode" not in mod.build_metrics(
+        log.replace("#2 DONE 0.3s", "#2 ERROR: stopped")
+    )
+
+
+def test_output_bytes_excludes_logs_links_and_other_profiles(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    base = Path("dist/packages")
+    for profile in ("target", "other"):
+        dest = base / profile
+        dest.mkdir(parents=True)
+        for suffix in [".rpm", ".cdx.json", ".log"]:
+            (dest / ("app" + suffix)).write_bytes(b"abc")
+        (dest / "link.rpm").symlink_to("app.log")
+    assert report().output_bytes("target") == 6
+    assert report().output_bytes("absent") is None
