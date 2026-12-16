@@ -1,5 +1,5 @@
 FROM archlinux:base@sha256:375a401bb3c6376b37f40b6dfa25067db37ec78d0b7af67ae6315f43a0184a9d AS build
-RUN pacman -Syu --noconfirm --needed base-devel python-build python-installer python-setuptools python-wheel uv \
+RUN pacman-key --init && pacman -Syu --noconfirm --needed base-devel python-build python-installer python-setuptools python-wheel uv \
     pyside6 qt6-svg python-tomlkit python-numpy python-onnxruntime-cpu python-av python-huggingface-hub python-tqdm python-yaml \
     ydotool wl-clipboard xclip ffmpeg libpulse libnotify libseccomp && \
     useradd --create-home builder
@@ -27,7 +27,9 @@ RUN --network=none mkdir package && cd source && python -m build --sdist --no-is
     grep -F "sha256sums = $(cut -d' ' -f1 SHA256SUMS)" .SRCINFO && \
     makepkg --cleanbuild --noconfirm
 USER root
-RUN --network=none pacman -U --noconfirm package/type-as-you-speak-[0-9]*.pkg.tar.zst && \
+# The minimal image omits documentation. Install the complete app payload for pacman's integrity check.
+RUN --network=none sed '/^[[:space:]]*NoExtract[[:space:]]*=/d' /etc/pacman.conf > /tmp/app-pacman.conf && \
+    pacman --config /tmp/app-pacman.conf -U --noconfirm package/type-as-you-speak-[0-9]*.pkg.tar.zst && \
     pacman -Qkk type-as-you-speak && pacman -Qo /usr/bin/tays
 USER builder
 WORKDIR /tmp
