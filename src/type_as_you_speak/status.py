@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Faizal Sahebdin
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Session status: the machine-readable status contract (consumed by the GUI
-and desktop applets via `tays status --json`), the human-readable status
+"""Session status: the machine-readable status contract (shared with Qt views
+and exposed to desktop applets via `tays status --json`), the human-readable status
 command, and the model/GPU/CPU lookups behind them.
 
 Liveness and the shared config alias are read through the base layer
@@ -107,11 +107,10 @@ def _model_label(cfg: dict, engine: str) -> str:
     return str(cfg["model_name"])
 
 
-def _status_dict() -> dict:
-    """Machine-readable session state — the contract GUIs and desktop
-    applets consume (via `tays status --json`)."""
+def _session_status(cfg: dict) -> tuple[dict, bool]:
+    """Return the session snapshot and whether the live session uses a GPU."""
     running, pid = system._is_running()
-    cfg = system._config.load_config()
+    live = None
     engine = str(cfg.get("engine", "whisper")).lower()
     st = {
         "app": "type-as-you-speak",
@@ -144,10 +143,16 @@ def _status_dict() -> dict:
                 st["model"] = live["model"]
             if live.get("device"):
                 st["device"] = live["device"]
-            if st["device"] in ("cuda", "rocm"):
-                gpu = _gpu_name()
-                if gpu:
-                    st["gpu"] = gpu
+    return st, bool(live and st["device"] in ("cuda", "rocm"))
+
+
+def _status_dict() -> dict:
+    """Preserve the CLI and applet JSON contract, including hardware labels."""
+    st, uses_gpu = _session_status(system._config.load_config())
+    if uses_gpu:
+        gpu = _gpu_name()
+        if gpu:
+            st["gpu"] = gpu
     cpu = _cpu_name()
     if cpu:
         st["cpu"] = cpu

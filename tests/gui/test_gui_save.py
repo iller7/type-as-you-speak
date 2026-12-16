@@ -1,11 +1,8 @@
-import json
-import subprocess
-
 import pytest
 
 
 @pytest.fixture
-def settings(monkeypatch, tmp_path, destroy_window):
+def settings(idle_status, monkeypatch, tmp_path, destroy_window):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.delenv("DICTATE_STRICT_OFFLINE", raising=False)
@@ -19,13 +16,6 @@ def settings(monkeypatch, tmp_path, destroy_window):
     monkeypatch.setattr(gui.gui_system, "_model_available", lambda name: False)
     monkeypatch.setattr(gui.gui_system, "_granite_available", lambda name: False)
     monkeypatch.setattr(gui.gui_system, "_parakeet_available", lambda name: False)
-    monkeypatch.setattr(
-        gui.SettingsWindow,
-        "_tays",
-        lambda *args: subprocess.CompletedProcess(
-            [], 0, json.dumps({"running": False})
-        ),
-    )
     # Record dialogs instead of running a modal event loop (offscreen + no
     # interaction), so failure paths are testable and assertions can check
     # which message was shown.

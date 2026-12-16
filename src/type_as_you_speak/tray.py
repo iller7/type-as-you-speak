@@ -9,9 +9,7 @@ can add the Plasma applet instead (org.iller7.tays, ``install.sh
 the two can coexist, and the tray icon is the one that works everywhere.
 
   * the icon is grey while a session is stopped, red while one is live —
-    the same pair the applet uses, polled from ``tays status --json`` at
-    1 Hz (the exact contract the applet and the settings bar already
-    use), and the tooltip carries the same one-line status;
+    using the applet's icons and a one-line tooltip refreshed from local state at 1 Hz;
   * a left-click is the quick dictate control (issue #221): stopped →
     start dictation (``tays toggle``) AND open the Monitor window
     (``tays monitor --detach`` — single-instance: it opens when closed
@@ -37,7 +35,6 @@ Single instance via the ``tray.pid`` lock (see ``cmd_tray`` in cli.py): a
 second launch is a clean no-op, which is also how "ensure it is running"
 works from the settings window.
 """
-import json
 import subprocess
 import sys
 import time
@@ -48,6 +45,7 @@ from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from . import privacy
+from .gui_status import StatusReader
 
 # The icons/ folder is the package's copy of the applet's mic pair, so a
 # wheel install (and every deb/rpm that installs one) can find it.
@@ -114,7 +112,9 @@ class TrayIcon(QObject):
         # product's face on every desktop, so it uses the bar's cadence.
         self._t_status = QTimer(self)
         self._t_status.setInterval(1000)
-        self._t_status.timeout.connect(self._tick_status)
+        self._reader = StatusReader(self)
+        self._reader.updated.connect(self._show_status)
+        self._t_status.timeout.connect(self._reader.refresh)
         self._t_status.start()
 
     # ---- right-click menu (the applet's short contextual menu, plus Quit) --
@@ -179,26 +179,16 @@ class TrayIcon(QObject):
         return self.tray_icon.isVisible()
 
     # ---- the status poll: icon swap + tooltip + menu label -------------------
-    def _status_json(self) -> dict:
-        """One ``tays status --json`` call — the same contract the applet and
-        the settings bar use (a fresh subprocess per poll)."""
-        p = subprocess.run(
-            [sys.executable, "-m", "type_as_you_speak", "status", "--json"],
-            capture_output=True, text=True, timeout=10,
-            env=privacy.python_environment())
-        return json.loads(p.stdout)
-
-    def _tick_status(self) -> None:
-        try:
-            st = self._status_json()
-        except Exception:
-            return                      # keep the last known state
+    def _show_status(self, st: dict | None) -> None:
+        if st is None:
+            return  # Keep the last known state on a transient read error.
+        tooltip = "type-as-you-speak - " + _status_text(st).lstrip("● ").strip()
+        if tooltip != self.tray_icon.toolTip():
+            self.tray_icon.setToolTip(tooltip)
         running = bool(st.get("running"))
         if running != self._running:    # update only on a state change
             self._running = running
             self.tray_icon.setIcon(self._icon_active if running else self._icon_idle)
-            self.tray_icon.setToolTip(
-                "type-as-you-speak - " + _status_text(st).lstrip("● ").strip())
             self.act_session.setText(
                 self.tr("Stop dictation") if running else self.tr("Start dictation"))
 

@@ -13,7 +13,7 @@ import pytest
 
 
 @pytest.fixture
-def gui_env(monkeypatch, tmp_path):
+def gui_env(idle_status, monkeypatch, tmp_path):
     """An offscreen QApplication plus the patches a real SettingsWindow needs
     at construction (no GPU probes, no real ``tays`` subprocess)."""
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
@@ -32,13 +32,6 @@ def gui_env(monkeypatch, tmp_path):
     monkeypatch.setattr(gui.gui_system, "_model_available", lambda name: False)
     monkeypatch.setattr(gui.gui_system, "_granite_available", lambda name: False)
     monkeypatch.setattr(gui.gui_system, "_parakeet_available", lambda name: False)
-    monkeypatch.setattr(
-        gui.SettingsWindow,
-        "_tays",
-        lambda *args: __import__("subprocess").CompletedProcess(
-            [], 0, '{"running": false}'
-        ),
-    )
     yield app
 
 
@@ -1000,13 +993,18 @@ def test_model_label_reflects_parakeet_availability(standalone, monkeypatch):
 
 
 def test_toggle_failure_warns_and_refreshes_session_state(standalone, monkeypatch):
-    import subprocess
     from PySide6.QtWidgets import QMessageBox
 
     def command(*args):
-        if args == ("toggle",):
-            raise OSError("unavailable")
-        return subprocess.CompletedProcess([], 0, '{"running": true}')
+        assert args == ("toggle",)
+        raise OSError("unavailable")
+
+    panel = standalone._status
+    monkeypatch.setattr(
+        panel._reader,
+        "refresh",
+        lambda **_: panel._reader.updated.emit({"running": True}),
+    )
 
     warnings = []
     monkeypatch.setattr(standalone, "_tays", command)
@@ -1146,3 +1144,33 @@ def test_every_install_button_mention_uses_the_renamed_label():
         assert "Install tools button" not in tip, key
         if "button installs for you" in tip:
             assert "Install system tools button installs for you" in tip, key
+
+
+def test_pending_status_prevents_accidental_second_toggle(standalone, monkeypatch):
+    import subprocess
+    from type_as_you_speak.gui_settings import StatusPanel
+
+    calls = []
+
+    def toggle(*args):
+        calls.append(args)
+        return subprocess.CompletedProcess([], 0, "stopped")
+
+    monkeypatch.setattr(standalone, "_tays", toggle)
+    monkeypatch.setattr(
+        type(standalone._status._reader), "refresh", lambda self, **kw: None
+    )
+    panel = StatusPanel(standalone, standalone)
+    assert not panel.session_btn.isEnabled()
+    panel._reader.updated.emit({"running": True})
+    assert panel.session_btn.text() == "Stop"
+    panel.session_btn.click()
+    panel.session_btn.click()
+    assert not panel.session_btn.isEnabled()
+    assert calls == [("toggle",)]
+    panel._reader.updated.emit({"running": False})
+    assert panel.session_btn.isEnabled()
+    assert panel.session_btn.text() == "Start"
+    panel._reader.updated.emit(None)
+    assert panel.session_btn.text() == "Toggle"
+    panel.stop()

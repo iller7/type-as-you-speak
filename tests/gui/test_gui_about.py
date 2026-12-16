@@ -2,7 +2,7 @@ import pytest
 
 
 @pytest.fixture
-def window(monkeypatch, tmp_path, destroy_window):
+def window(idle_status, monkeypatch, tmp_path, destroy_window):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.delenv("DICTATE_STRICT_OFFLINE", raising=False)

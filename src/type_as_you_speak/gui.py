@@ -9,7 +9,7 @@ programmatic construction path the composition tests pin.
 
 A single window to pick the model and every other option instead of editing config.toml by hand:
 
-  * session panel — live status (polled from ``tays status --json``, showing the EXACT runtime device, e.g. "medium.en on NVIDIA GeForce RTX 5090 (CUDA)") and a start/stop button (drives ``tays toggle`` as a subprocess, so the engine always runs in its own process, exactly like the CLI);
+  * session panel — live status (read from local session state, showing the EXACT runtime device, e.g. "medium.en on NVIDIA GeForce RTX 5090 (CUDA)") and a start/stop button (drives ``tays toggle`` as a subprocess, so the engine always runs in its own process, exactly like the CLI);
   * Model & device tab — the engine radios, the model picker (downloaded marks + Download button), Auto / GPU-CUDA / GPU-ROCm / CPU radios gated on what the installed CTranslate2 build can actually use;
   * System tab — Background audio ducking, and Desktop (the system tray icon + the dictation key recorder);
   * Corrections tab — hotwords (inline + file, with the file's contents shown in an editable area below), hallucination tails (inline + file, same treatment);
@@ -24,6 +24,7 @@ Saving writes ``~/.config/type-as-you-speak/config.toml`` with ``tomlkit`` in a 
 This module is now a thin facade over the focused submodules:
 
   gui_data     — spin-box ranges, model ranks, language entries, field tips
+  gui_status   — asynchronous session state and hardware labels
   gui_system   — icon, Hugging Face cache, model availability, GPU detection
   gui_settings — the SettingsWindow itself (embedded in the Monitor window)
                  + main() — programmatic standalone construction, no CLI
