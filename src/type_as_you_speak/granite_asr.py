@@ -18,18 +18,17 @@ install — and the CPU-only store builds — never touch them (like `tays gui`
 with the [gui] extra: it degrades with an install hint instead of failing
 to import).
 """
-import os
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
-from . import engines, runtime, system
+from . import engines, runtime, torch_backend
+from .torch_backend import cpu_torch_build as cpu_torch_build, missing_deps as missing_deps
 from .model_cache import (
     PREFETCHED, VALIDATED_MESSAGE, ModelValidationError, cache_root,
     download_progress, has_json_object,
-    ModelToolsError, native_tools_dir, report_download_error,
+    native_tools_dir, report_download_error,
 )
 
 
@@ -101,71 +100,10 @@ def not_cached_message() -> str:
 
 
 def _packages():
-    """(torch, AutoModelForCTC, AutoProcessor), or a clear install hint if
-    the [granite] extra is missing — never a bare ImportError."""
-    # Only the Granite worker needs these imports. Keep bundled packages first and never run .pth files.
-    target = native_tools_dir()
-    if target and target.is_dir() and str(target) not in sys.path:
-        if missing_deps():
-            raise GraniteToolsMissing(tools_missing_message())
-        index = next((i for i, entry in enumerate(sys.path)
-                      if Path(entry).name in {"site-packages", "dist-packages"}), len(sys.path))
-        sys.path.insert(index, str(target))
-    try:
-        import torch
-        import torchaudio  # noqa: F401 — the granite feature extractor
-        # requires it; checking it HERE keeps the hint the one error path
+    with torch_backend.import_tools(GraniteToolsMissing, tools_missing_message) as torch:
         from transformers import AutoModelForCTC, AutoProcessor
-    except ImportError as error:
-        missing = isinstance(error, ModuleNotFoundError) and error.name in {
-            "torch", "torchaudio", "transformers"
-        }
-        failure = GraniteToolsMissing if missing else engines.ModelSetupError
-        raise failure(tools_missing_message()) from error
-    return torch, AutoModelForCTC, AutoProcessor
 
-
-def missing_deps() -> list[str]:
-    """The [granite] extra's packages that are NOT importable from this
-    interpreter — find_spec only, no import and no side effects, so the
-    settings window can call it on every engine switch without ever
-    loading torch (issue #274 step 5: the Install-tools button).
-    torchaudio counts: transformers' granite feature extractor requires
-    it, so "installed ✓" must mean the engine can actually run."""
-    import importlib.util
-    from importlib.machinery import PathFinder
-    target = native_tools_dir()
-    names = ("torch", "transformers", "torchaudio")
-    if target and target.is_dir():
-        return [name for name in names if PathFinder.find_spec(name, [str(target)]) is None]
-    missing = []
-    for name in names:
-        try:
-            found = importlib.util.find_spec(name) is not None
-        except (ImportError, ValueError):
-            found = False
-        if not found:
-            missing.append(name)
-    return missing
-
-
-def cpu_torch_build() -> bool:
-    """True when the installed torch is the CPU-only build — the +cpu
-    local label in its dist-info metadata ("2.15.0+cpu" vs "2.15.0",
-    verified 2026-12-15), read without importing torch — the same
-    no-import discipline as missing_deps(). Absent or unreadable
-    metadata reads False: the GPU-capable assumption is the safe
-    direction (a missed GPU would strand the machine until a reinstall,
-    while a false GPU only costs disk)."""
-    import importlib.metadata
-    target = native_tools_dir()
-    if target and target.is_dir():
-        dist = next(importlib.metadata.distributions(path=[str(target)], name="torch"), None)
-        return bool(dist and dist.version.endswith("+cpu"))
-    try:
-        return importlib.metadata.version("torch").endswith("+cpu")
-    except importlib.metadata.PackageNotFoundError:
-        return False
+        return torch, AutoModelForCTC, AutoProcessor
 
 
 def repo_for(name) -> str:
@@ -189,84 +127,18 @@ def model_label(cfg=None) -> str:
     return f"granite-speech-{name}" if name in GRANITE_SIZES else "granite-speech"
 
 
-def _no_hub_kernels() -> None:
-    """transformers' hub-kernels integration resolves fused kernels from
-    the Hub at load time (local_files_only does not cover the trust
-    check) — a network call that strict-offline sessions seccomp-block,
-    surfacing as a ValueError the device ladder misread as a GPU failure
-    (root-caused 2026-12-15, walk). The fused path is an optimization;
-    granite runs eager. Force the official opt-out regardless of the
-    parent environment — the same stance as the telemetry opt-outs."""
-    os.environ["USE_HUB_KERNELS"] = "NO"
-
-
 def build_granite_model():
-    """Load Granite Speech from config (device ladder + offline cache check).
-
-    device:
-      auto (default) — CUDA if torch sees one, else CPU (logged).
-      cuda           — force the GPU; fail clearly rather than fall back.
-      cpu            — force CPU (float32); never touch the GPU.
-    Precision: bfloat16 on the GPU, float32 on CPU (gate-verified).
-    strict_offline: the weights must already be in the Hugging Face cache —
-    a missing model is a clear error, not a download (same contract as
-    models._load_model).
-    """
-    _no_hub_kernels()
-    torch, AutoModelForCTC, AutoProcessor = _packages()  # hint beats import errors
-
-    repo = repo_id()
-    label = model_label()
-    device = str(runtime.CFG.get("device", "auto")).lower()
-    offline = bool(runtime.CFG.get("strict_offline", True))
-
-    def _load(device_map, dtype):
-        try:
-            processor = AutoProcessor.from_pretrained(repo, local_files_only=offline)
-            model = AutoModelForCTC.from_pretrained(
-                repo, device_map=device_map, dtype=dtype,
-                local_files_only=offline)
-            model.eval()
-            return GraniteModel(torch, processor, model)
-        except Exception as error:
-            # Transformers can wrap the Hub cache miss in an OSError.
-            if offline and any(
-                type(cause).__name__ in (
-                    "LocalEntryNotFoundError", "EntryNotFoundError", "RepositoryNotFoundError"
-                )
-                for cause in (error, error.__cause__)
-            ):
-                raise GraniteNotCachedError(not_cached_message()) from error
-            raise
-
-    if device == "cpu":
-        runtime._log(f"granite model: {label} on cpu (float32) [device=cpu]")
-        runtime.RUNTIME.update(model=label, device="cpu")
-        return _load("cpu", torch.float32)
-
-    try:
-        if not torch.cuda.is_available():
-            raise RuntimeError("no CUDA device visible to torch")
-        bundle = _load("cuda:0", torch.bfloat16)
-    except Exception as error:
-        if isinstance(error, GraniteNotCachedError):
-            raise   # a missing cache is not a GPU problem — never mask it
-        system._log_line(f"granite GPU failure: {engines.error_detail(error)}")
-        if device == "cuda":
-            raise engines.ModelSetupError(
-                "device=cuda was requested but the Granite Speech model could "
-                f"not load on the GPU ({type(error).__name__}). Check the "
-                "NVIDIA driver and that CUDA torch is installed in the "
-                "[granite] extra's environment."
-            ) from error
-        runtime._log(f"granite: GPU unavailable ({type(error).__name__}) — cpu")
-        runtime._log(f"granite model: {label} on cpu (float32)")
-        runtime.RUNTIME.update(model=label, device="cpu")
-        return _load("cpu", torch.float32)
-
-    runtime._log(f"granite model: {label} on cuda (bfloat16)")
-    runtime.RUNTIME.update(model=label, device="cuda")
-    return bundle
+    """Load Granite Speech using the configured device and offline policy."""
+    return torch_backend.build_model(
+        name="granite",
+        display_name="Granite Speech",
+        repo=repo_id(),
+        label=model_label(),
+        packages=_packages(),
+        bundle=GraniteModel,
+        cache_error=GraniteNotCachedError,
+        cache_message=not_cached_message,
+    )
 
 
 def transcribe_granite(model, audio, prompt=None):
@@ -321,26 +193,6 @@ def cached_granite(name) -> Path | None:
         return None
 
 
-def _validate_granite_load(directory: Path) -> bool:
-    """Return False only when missing optional tools prevent a full local load."""
-    _no_hub_kernels()
-    try:
-        torch, AutoModelForCTC, AutoProcessor = _packages()
-    except GraniteToolsMissing:
-        return False
-    except Exception as error:
-        raise ModelToolsError from error
-    try:
-        AutoProcessor.from_pretrained(str(directory), local_files_only=True)
-        model = AutoModelForCTC.from_pretrained(
-            str(directory), device_map="cpu", dtype=torch.float32,
-            local_files_only=True)
-        model.eval()
-        return True
-    except Exception as error:
-        raise ModelValidationError from error
-
-
 def download_granite(name, *, force: bool = False) -> int:
     """Download and check the snapshot, distinguishing prefetch from a full load."""
     try:
@@ -355,7 +207,7 @@ def download_granite(name, *, force: bool = False) -> int:
             ))
         if not _has_granite_files(directory):
             raise ModelValidationError
-        if not _validate_granite_load(directory):
+        if not torch_backend.validate_snapshot(directory, _packages, GraniteToolsMissing):
             print("Granite model downloaded (file check only). Install the [granite] extra and repeat tays download with the same engine and model to verify it.")
             return PREFETCHED
     except Exception as error:

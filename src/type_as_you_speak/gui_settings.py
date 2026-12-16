@@ -894,12 +894,10 @@ class SettingsWindow(QMainWindow):
 
     # ---- install tools: the shared torch chain, one click (#274 step 5, #288) ----
     def _tools_missing(self) -> list[str]:
-        """The lazy import keeps the core install (and the CPU-only store
-        builds) free of any torch-touching import at window construction.
-        Both torch-chain engines share one tools directory, so the check is
-        engine-blind (missing_deps is identical for granite and parakeet)."""
-        from . import granite_asr
-        return granite_asr.missing_deps()
+        """Inspect the shared tools without importing either recognizer."""
+        from . import torch_backend
+
+        return torch_backend.missing_deps()
 
     def _gpu_tools_gap(self) -> bool:
         """True when the extra is present but torch is the CPU build while
@@ -910,9 +908,9 @@ class SettingsWindow(QMainWindow):
         CPU honestly, so nagging it would be wrong."""
         if self._device_value() != "cuda":
             return False
-        from . import granite_asr
-        return (not granite_asr.missing_deps()
-                and granite_asr.cpu_torch_build())
+        from . import torch_backend
+
+        return not torch_backend.missing_deps() and torch_backend.cpu_torch_build()
 
     def _update_install_btn(self) -> None:
         """The install row's state: hidden under whisper; under the
