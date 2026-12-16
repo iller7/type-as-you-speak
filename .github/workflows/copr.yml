@@ -1,0 +1,35 @@
+name: Copr source qualification
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/copr.yml
+      - packaging/containers/copr.Dockerfile
+      - packaging/fedora/copr.spec
+      - scripts/check-copr.sh
+      - pyproject.toml
+      - MANIFEST.in
+      - uv.lock
+      - tests/gui/test_gui_save.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: copr-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.15"
+          enable-cache: false
+      - run: bash scripts/check-copr.sh

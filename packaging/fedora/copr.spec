@@ -1,0 +1,76 @@
+# Source-only qualification candidate. Keep the bundled release spec independent.
+Name:           type-as-you-speak
+Version:        @VERSION@
+Release:        0.1.copr%{?dist}
+Summary:        Local dictation for Linux (Wayland and X11)
+License:        AGPL-3.0-only
+URL:            https://github.com/iller7/type-as-you-speak
+Source0:        type_as_you_speak-%{version}.tar.gz
+BuildArch:      noarch
+
+%if 0%{?fedora} == 44
+%global qt_floor 6.11
+%elif 0%{?fedora} == 45
+%global qt_floor 6.12
+%else
+%error Unsupported Fedora qualification target
+%endif
+%global qt_requires (python3-pyside6 >= %{qt_floor} and python3-pyside6 < 7)
+%global toml_requires (python3-tomlkit >= 0.13.2 and python3-tomlkit < 1)
+
+BuildRequires:  python3-devel
+BuildRequires:  pyproject-rpm-macros
+BuildRequires:  python3-setuptools >= 80
+BuildRequires:  python3-pytest
+BuildRequires:  python3-numpy
+BuildRequires:  %{qt_requires}
+BuildRequires:  %{toml_requires}
+BuildRequires:  qt6-qtsvg
+BuildRequires:  libseccomp
+Requires:       %{qt_requires}
+Requires:       %{toml_requires}
+Requires:       qt6-qtsvg
+Requires:       ydotool wl-clipboard xclip libseccomp ffmpeg-free pulseaudio-utils libnotify
+
+%description
+Local, streaming speech-to-text dictation using Fedora system packages.
+
+%prep
+%autosetup -n type_as_you_speak-%{version}
+# Fedora provides the full PySide6 bindings. Fail on changed upstream constraints
+# so new requirements are reviewed before applying the distro overrides.
+grep -Fq '"setuptools>=84.2.1"' pyproject.toml
+grep -Fq 'gui = ["PySide6-Essentials>=6.12,<7", "tomlkit>=0.15.3,<1"]' pyproject.toml
+sed -i -e 's/"setuptools>=84\.2\.1"/"setuptools>=80"/' \
+       -e 's/PySide6-Essentials>=6\.12,/PySide6>=%{qt_floor},/' \
+       -e 's/tomlkit>=0\.15\.3,/tomlkit>=0.13.2,/' pyproject.toml
+
+%build
+%pyproject_wheel
+
+%install
+%pyproject_install
+%pyproject_save_files -l type_as_you_speak
+install -Dm644 data/%{name}.desktop %{buildroot}%{_datadir}/applications/%{name}.desktop
+install -Dm644 data/%{name}-tray.desktop %{buildroot}%{_sysconfdir}/xdg/autostart/%{name}-tray.desktop
+install -Dm644 data/%{name}.metainfo.xml %{buildroot}%{_datadir}/metainfo/%{name}.metainfo.xml
+install -Dm644 man/tays.1 %{buildroot}%{_mandir}/man1/tays.1
+for size in 512 256 128 64 32; do
+  install -Dm644 data/icons/%{name}-$size.png %{buildroot}%{_datadir}/icons/hicolor/${size}x${size}/apps/%{name}.png
+done
+
+%check
+export QT_QPA_PLATFORM=offscreen
+export PYTHONPATH=%{buildroot}%{python3_sitelib}
+%{buildroot}%{_bindir}/tays --version
+# Clear pytest's checkout-first path so these tests exercise the staged wheel.
+%pytest -o pythonpath= tests/gui/test_gui_save.py
+
+%files -f %{pyproject_files}
+%doc README.md
+%{_bindir}/tays
+%{_datadir}/applications/%{name}.desktop
+%{_sysconfdir}/xdg/autostart/%{name}-tray.desktop
+%{_datadir}/metainfo/%{name}.metainfo.xml
+%{_mandir}/man1/tays.1*
+%{_datadir}/icons/hicolor/*/apps/%{name}.png

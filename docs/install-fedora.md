@@ -39,7 +39,7 @@ sudo dnf install "./$package"
 
 The Fedora 45 package pulls in its native ONNX Runtime dependency and uses the system interpreter without replacing it. The regular source installer expects Python 3.11–3.14, so use the native RPM on Fedora 45. Source-installer adaptation remains in [#18](https://github.com/iller7/type-as-you-speak/issues/18).
 
-Continue with [First run and models](install-first-run.md). Installed-package CPU recognition is checked on both Fedora profiles; real desktop input and GPU operation still need target-machine acceptance. See the [qualification matrix](testing.md#native-package-environment-matrix).
+Continue with [First run and models](install-first-run.md). Installed-package CPU recognition is checked on Fedora 45; real desktop input and GPU operation still need target-machine acceptance. See the [qualification matrix](testing.md#native-package-environment-matrix).
 
 ## Update or remove
 

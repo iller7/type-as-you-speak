@@ -18,7 +18,7 @@ GitHub Releases est la source de publication actuelle. Le publieur assemble des 
 | --- | --- | --- |
 | Roue Python et sdist | Construit, valide et attache à GitHub Releases | La propriété PyPI, la configuration du trusted publisher et la publication sont suivies dans [#15](https://github.com/iller7/type-as-you-speak/issues/15) / [#16](https://github.com/iller7/type-as-you-speak/issues/16) |
 | Debian 12/13 et Ubuntu 24.04/26.04 | Publie quatre DEB x86-64 spécifiques à chaque distribution avec les ABI Python correspondants | L'acceptation bureau, saisie et migration reste séparée de la qualification des paquets en conteneur |
-| Fedora 45 | Publie des RPM binaires x86-64 et des RPM sources avec le profil de fournisseur ONNX natif de Fedora 45 | Ces paquets fournis en amont ne constituent ni une acceptance du dépôt Fedora ni de Copr ; la promotion Copr reste #16 |
+| Fedora 45 | Publie des RPM binaires x86-64 et des RPM sources avec le profil de fournisseur ONNX natif de Fedora 45 | La [qualification Copr](https://github.com/iller7/type-as-you-speak/issues/326) reconstruit séparément le même RPM source sur Fedora 44 et 45. Elle ne publie aucun paquet. |
 | Arch/AUR | Compilation hors ligne sans privilèges, métadonnées, installation avec pacman et vérification à l’exécution | Le [guide](install-arch.md) décrit les dépendances de test. La soumission AUR reste suivie dans #15. |
 | Flatpak/Flathub | Outillage de manifeste local et de génération des dépendances expérimental | Exclu de la publication par tag ; les exigences de soumission sandbox, bureau/runtime et par auteur humain restent [#25](https://github.com/iller7/type-as-you-speak/issues/25) |
 
