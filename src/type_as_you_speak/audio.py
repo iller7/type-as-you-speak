@@ -18,14 +18,13 @@ def _rms_to_level(samples, floor_db: float = -60.0) -> float:
     whose RMS is at or below ``floor_db`` read as silence. This is amplitude
     only; no audio content is derived or stored.
     """
-    n = 0
-    acc = 0.0
-    for v in samples:
-        acc += float(v) * float(v)
-        n += 1
-    if n == 0:
+    import numpy as np
+
+    # Keep the scalar calculation's double precision for float32 meter windows.
+    values = np.asarray(samples, dtype=np.float64)
+    if not values.size:
         return 0.0
-    rms = math.sqrt(acc / n)
+    rms = math.sqrt(float(values @ values) / values.size)
     if rms <= 0.0:
         return 0.0
     db = 20.0 * math.log10(rms)
@@ -165,11 +164,14 @@ class AudioReader:
         try:
             self._lvl_acc.extend(data)
             while len(self._lvl_acc) >= self._lvl_pub_bytes:
-                window = bytes(self._lvl_acc[: self._lvl_pub_bytes])
+                if self._lvl_pub_bytes % 4:
+                    self._lvl_acc.clear()
+                    return  # never feed a partial float32 frame to the meter
+                # Convert directly into an independent window so a meter failure cannot stall capture or replay old samples.
+                samples = self._np.frombuffer(
+                    self._lvl_acc, dtype=self._np.float32, count=self._lvl_pub_bytes // 4
+                ).astype(self._np.float64)
                 del self._lvl_acc[: self._lvl_pub_bytes]
-                if len(window) % 4:
-                    break  # never feed a partial float32 frame to the meter
-                samples = self._np.frombuffer(window, dtype=self._np.float32)
                 runtime._write_level(_rms_to_level(samples))
         except (OSError, ValueError):
             pass
@@ -188,7 +190,9 @@ class AudioReader:
             count = min(len(self._buf), runtime.CHUNK_BYTES)
             if count % 4:
                 raise ValueError("Incomplete float32 audio frame at end of source")
-            data = bytes(self._buf[:count])
+            # Give the caller an immutable snapshot without a second chunk-sized copy.
+            with memoryview(self._buf) as buf:
+                data = bytes(buf[:count])
             del self._buf[:count]
             self._ready.notify_all()
         return self._np.frombuffer(data, dtype=self._np.float32)
