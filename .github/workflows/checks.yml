@@ -133,6 +133,13 @@ jobs:
         env:
           TAYS_TEST_MODEL_DIR: ${{ runner.temp }}/tays-recognition-model
         run: uv run --locked python scripts/check-inference-network.py --model "$TAYS_TEST_MODEL_DIR"
+      - name: Measure Linux performance
+        if: >-
+          matrix.python == '3.14' && runner.os == 'Linux' && github.workflow == 'ci' &&
+          (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+           (github.event_name == 'pull_request' && startsWith(github.head_ref, 'test/benchmark-')))
+        timeout-minutes: 5
+        run: .venv/bin/python tests/recognition/benchmark.py --model "$RUNNER_TEMP/tays-recognition-model"
       - name: Build and test the installed wheel
         shell: bash
         run: |
