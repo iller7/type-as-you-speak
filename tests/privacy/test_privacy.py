@@ -492,4 +492,52 @@ def test_unexpected_backend_startup_failure_keeps_payload_out_of_both_logs(
     assert engine.main() == 2
     log = engine.system._logfile().read_text()
     assert "device unavailable" in log
+    assert "RuntimeError @" in log  # the payload-free fingerprint (#378)
     assert "private-sentinel" not in log + capsys.readouterr().err
+
+
+def test_crash_fingerprint_carries_positions_not_content():
+    try:
+        raise RuntimeError("a private-sentinel phrase")
+    except RuntimeError as error:
+        fingerprint = engine.engines.crash_fingerprint(error)
+    assert fingerprint.startswith("RuntimeError @ ")
+    # The frame's own function name proves positions are recorded...
+    assert "test_crash_fingerprint_carries_positions_not_content" in fingerprint
+    # ...while the exception message never reaches the fingerprint.
+    assert "private-sentinel" not in fingerprint
+
+
+def test_crash_fingerprint_without_a_traceback_is_just_the_type():
+    assert engine.engines.crash_fingerprint(RuntimeError("x")) == "RuntimeError"
+
+
+def test_session_crash_logs_a_payload_free_fingerprint(monkeypatch, tmp_path, capsys):
+    # #378: an uncaught session crash records a payload-free fingerprint —
+    # exception type and frame positions — in the private log, so the log
+    # regains root-cause ability. The status surfaces stay category-only.
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setattr(cli._config, "load_config", lambda: {"strict_offline": False})
+    monkeypatch.setattr(cli.system, "_prepare_env", lambda: None)
+    monkeypatch.setattr(cli.system, "_ensure_ydotool_daemon", lambda: None)
+    monkeypatch.setattr(
+        cli.lifecycle, "_acquire_lock", lambda filename, pid=None: cli._NullLock()
+    )
+    monkeypatch.setattr(cli.lifecycle, "_start_blocked_hint", lambda engine, model: "")
+    monkeypatch.setattr(cli.system, "_remove_pid", lambda expected_pid=None: True)
+    monkeypatch.setattr(cli.system, "_duck_restore_stale", lambda: None)
+    monkeypatch.setattr(cli.system, "_duck_on", lambda pid: None)
+    monkeypatch.setattr(cli.system, "_duck_off", lambda: None)
+
+    def fail():
+        raise RuntimeError("a private-sentinel phrase")
+
+    monkeypatch.setattr(engine, "main", fail)
+    assert cli.cmd_start(SimpleNamespace()) == 2
+    output = capsys.readouterr()
+    assert "Dictation interrupted: backend failure" in output.err
+    assert "private-sentinel" not in output.err
+    log = engine.system._logfile().read_text()
+    assert "session crash: RuntimeError @ " in log
+    assert "in cmd_start" in log  # the crash frame is recorded
+    assert "private-sentinel" not in log

@@ -285,7 +285,8 @@ def cmd_start(_args) -> int:
             return engine.main()
         except Exception as error:
             # Detached stderr is the session log. A backend traceback can contain its inputs.
-            from .engines import error_detail
+            from .engines import crash_fingerprint, error_detail
+            system._log_line(f"session crash: {crash_fingerprint(error)}")
             print(f"Dictation interrupted: {error_detail(error)}. Check the audio device and model.",
                   file=sys.stderr)
             return 2
