@@ -88,6 +88,49 @@ def test_an_english_change_after_the_translation_is_stale(tmp_path):
     result = run_script(repo, "--strict")
     assert result.returncode == 1
     assert "STALE" in result.stdout
+    make_page(docs / "other.md", "en")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", "unrelated", date="2026-01-03T00:00:00+00:00")
+    assert run_script(repo, "--strict").returncode == 1
+    make_page(
+        docs / "fr" / "guide.md", "fr", body="Updated.", translated_from="guide.md"
+    )
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", "refresh", date="2026-01-04T00:00:00+00:00")
+    assert run_script(repo, "--strict").returncode == 0
+
+
+def test_shallow_clone_reports_unknown_freshness(tmp_path):
+    repo, docs = scratch_repo(tmp_path)
+    make_page(docs / "guide.md", "en")
+    make_page(docs / "fr" / "guide.md", "fr", translated_from="guide.md")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", "initial", date="2026-01-01T00:00:00+00:00")
+    make_page(docs / "guide.md", "en", body="Changed.")
+    git(repo, "commit", "-am", "source revision", date="2026-01-02T00:00:00+00:00")
+    shallow = tmp_path / "shallow"
+    git(tmp_path, "clone", "--depth=1", repo.as_uri(), str(shallow))
+    result = run_script(shallow)
+    assert result.returncode == 0
+    assert "UNKNOWN" in result.stdout
+    assert run_script(shallow, "--strict").returncode == 1
+    git(shallow, "fetch", "--unshallow")
+    restored = run_script(shallow)
+    assert "UNKNOWN" not in restored.stdout
+    assert "STALE" in restored.stdout
+
+
+def test_excluded_files_do_not_count_as_site_pages(tmp_path):
+    repo, docs = scratch_repo(tmp_path)
+    (docs / "_config.yml").write_text("exclude:\n  - local.md\n  - fr/notes.md\n")
+    (docs / "local.md").write_bytes(b"\xff")
+    make_page(docs / "guide.md", "en")
+    make_page(docs / "fr" / "notes.md", "wrong")
+    result = run_script(repo)
+    assert result.returncode == 0
+    assert "en: 1" in result.stdout and "fr: 0" in result.stdout
+    (docs / "broken.md").write_text("missing metadata")
+    assert run_script(repo).returncode == 1
 
 
 def test_broken_locale_pages_are_errors(tmp_path):
