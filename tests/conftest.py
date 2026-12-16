@@ -37,6 +37,11 @@ def hermetic_config_and_state(monkeypatch, tmp_path):
 
 def pytest_addoption(parser):
     parser.addoption(
+        "--cpu-probe",
+        choices=("granite", "parakeet"),
+        help="Optional engine to exercise in the manual CPU suite",
+    )
+    parser.addoption(
         "--recognition-model",
         default=None,
         help="Verified local model directory for explicit recognition tests",

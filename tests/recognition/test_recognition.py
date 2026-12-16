@@ -138,7 +138,11 @@ def _build_recognizer(
         _stop={"flag": False},
         ENGINE=engine_name,
         RUNTIME={
-            "model": "tiny.en" if engine_name == "whisper" else "granite-speech-470m",
+            "model": {
+                "whisper": "tiny.en",
+                "granite": "granite-speech-470m",
+                "parakeet": "parakeet-tdt-0.6b-v3",
+            }[engine_name],
             "device": device,
         },
     )

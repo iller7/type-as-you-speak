@@ -173,14 +173,15 @@ def test_explicit_hardware_validation_reports_loaded_backend(device, compute):
     }
 
 
-def test_pinned_granite_model_is_complete_and_streamed(tmp_path, monkeypatch):
+@pytest.mark.parametrize("engine", ["granite", "parakeet"])
+def test_pinned_model_is_complete_and_streamed(tmp_path, monkeypatch, engine):
     import hashlib
     import re
 
     spec = importlib.util.spec_from_file_location("recognition", SCRIPT)
     tools = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tools)
-    model = tools.manifest()["granite"]
+    model = tools.manifest()[engine]
     assert re.fullmatch("[a-f0-9]{40}", model["revision"])
     assert set(model["files"]) == {
         "config.json",
@@ -200,7 +201,14 @@ def test_pinned_granite_model_is_complete_and_streamed(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "engine,foreign", [("granite", "model.bin"), ("whisper", "model.safetensors")]
+    "engine,foreign",
+    [
+        ("granite", "parakeet"),
+        ("parakeet", "granite"),
+        ("granite", "model.bin"),
+        ("parakeet", "model.bin"),
+        ("whisper", "model.safetensors"),
+    ],
 )
 def test_prepare_rejects_mixed_models_before_overwriting_anything(
     tmp_path, monkeypatch, engine, foreign
@@ -213,7 +221,16 @@ def test_prepare_rejects_mixed_models_before_overwriting_anything(
     spec = importlib.util.spec_from_file_location("prepare", path)
     prepare = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(prepare)
-    (tmp_path / foreign).touch()
+    if foreign in ("granite", "parakeet"):
+        import hashlib
+
+        assets = prepare.manifest()
+        name = "tokenizer.json"
+        (tmp_path / name).write_bytes(b"foreign")
+        assets[foreign]["files"][name] = hashlib.sha256(b"foreign").hexdigest()
+        monkeypatch.setattr(prepare, "manifest", lambda: assets)
+    else:
+        (tmp_path / foreign).touch()
     config = tmp_path / "config.json"
     config.write_bytes(b"original")
     monkeypatch.setattr(

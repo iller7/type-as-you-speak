@@ -235,7 +235,7 @@ def probe(model, engine="whisper"):
 
     send_telemetry("type-as-you-speak/privacy-regression")
     results = ProbeResults()
-    suite = "granite.py" if engine == "granite" else "test_recognition.py"
+    suite = "test_recognition.py" if engine == "whisper" else "optional_cpu.py"
     # Keep pytest's user lookup/cache IO outside the inference network contract.
     with tempfile.TemporaryDirectory(prefix="tays-probe-") as directory:
         status = pytest.main(
@@ -250,6 +250,7 @@ def probe(model, engine="whisper"):
                 str(ROOT / "tests/recognition" / suite),
                 "--recognition-model",
                 str(model),
+                *(["--cpu-probe", engine] if engine != "whisper" else []),
             ],
             plugins=[results],
         )
@@ -263,7 +264,9 @@ def probe(model, engine="whisper"):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path)
-    parser.add_argument("--engine", choices=("whisper", "granite"), default="whisper")
+    parser.add_argument(
+        "--engine", choices=("whisper", "granite", "parakeet"), default="whisper"
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--control", action="store_true", help=argparse.SUPPRESS)
     mode.add_argument("--probe", action="store_true", help=argparse.SUPPRESS)

@@ -67,17 +67,18 @@ Cold startup includes engine import, model loading and warm-up. Warm startup use
 
 The comparison excludes CLI launch, microphone setup and IPC. It measures the potential benefit of keeping a process alive. The app still exits after each session.
 
-## Granite CPU probe
+## Granite and Parakeet CPU probes
 
-Choose **Actions → ci → Run workflow** and select the Granite-only option, or run the following command against a reviewed branch.
+Choose **Actions → ci → Run workflow** and set `validation` to `parakeet` or `granite`. Run one of these commands for a reviewed branch.
 
 ```sh
-gh workflow run ci.yml --ref master -f granite_only=true
+gh workflow run ci.yml --ref master -f validation=parakeet
+gh workflow run ci.yml --ref master -f validation=granite
 ```
 
-Use this after changing Granite, torch, torchaudio, transformers or the Hub client. The Ubuntu runner uses a non-virtual Python interpreter with the app on a private import path, matching the native launchers. It runs the CPU command from Settings with constraints exported from `uv.lock` and checks where all three tools loaded. The regular DEB and RPM smoke tests check the command against the installed package without downloading optional wheels. Preparation downloads the six pinned [Granite Speech 470m files](https://huggingface.co/ibm-granite/granite-speech-5.0-470m-turboctc/tree/b8e0718e5b6d70b2e079add8a07c7689c95b89f1) into temporary storage and verifies SHA-256 hashes. Keep Granite and Whisper in separate directories when running the preparation script locally.
+Use this after changing Parakeet, Granite, torch, torchaudio, transformers or the Hub client. The Ubuntu runner uses a non-virtual Python interpreter with the app on a private import path, matching the native launchers. It runs the CPU command from Settings with constraints exported from `uv.lock` and checks where all three tools loaded. The regular DEB and RPM smoke tests check the command against the installed package without downloading optional wheels. Preparation downloads only six pinned files for [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3/tree/541d1f99c6b0c3cd0b11a95167540bb8edefd82b) or [Granite Speech 470m](https://huggingface.co/ibm-granite/granite-speech-5.0-470m-turboctc/tree/b8e0718e5b6d70b2e079add8a07c7689c95b89f1) into temporary storage and verifies SHA-256 hashes. Keep each model in a separate directory when running the preparation script locally.
 
-The Linux probe applies the network guard before loading the model. It checks the four public recordings against their existing word and character error limits, verifies silence produces no output and expects an actionable error for an uncached model. The existing tracer checks inference and 15 seconds of idle time. The job summary includes versions, timing, errors and temporary disk use. No recordings, transcripts, weights or dependency caches are uploaded.
+The Linux probe applies the network guard before loading the model. It checks the four public recordings against their existing word and character error limits, verifies silence produces no output and expects an actionable error for an uncached model. After detecting control sockets from a thread and a child process, the tracer checks inference and 15 seconds of idle time. The job summary includes versions, timing, error rates, peak resident memory and temporary disk use. No recordings, transcripts, weights or dependency caches are uploaded.
 
 The probe is manual and independent of the standard PR and release gates. It covers CPU recognition through the session commit path. GPU acceleration and live desktop input need separate testing.
 

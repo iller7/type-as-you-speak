@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Explicit Granite-only probe. Kept outside normal pytest discovery and the Whisper matrix."""
+"""Explicit Granite and Parakeet probes. Kept outside normal pytest discovery and the Whisper matrix."""
 
 import importlib.metadata
 import os
@@ -32,11 +32,16 @@ def report(line):
 
 
 @pytest.fixture(scope="module")
-def granite(pytestconfig):
+def engine_name(pytestconfig):
+    return pytestconfig.getoption("--cpu-probe")
+
+
+@pytest.fixture(scope="module")
+def cpu_model(pytestconfig, engine_name):
     from type_as_you_speak import engines, runtime
 
     directory = Path(pytestconfig.getoption("--recognition-model")).resolve()
-    model = assets["granite"]
+    model = assets[engine_name]
     tools.verify_files(directory, model["files"])
     assert {file.name for file in directory.iterdir() if file.name != ".cache"} == set(
         model["files"]
@@ -46,11 +51,15 @@ def granite(pytestconfig):
         patch.setattr(
             runtime,
             "CFG",
-            dict(strict_offline=True, device="cpu", granite_model=str(directory)),
+            {
+                "strict_offline": True,
+                "device": "cpu",
+                f"{engine_name}_model": str(directory),
+            },
         )
         patch.setattr(runtime, "RUNTIME", {})
         start = time.perf_counter()
-        bundle = engines.get("granite").build()
+        bundle = engines.get(engine_name).build()
         assert bundle.model.device.type == "cpu"
         assert bundle.model.dtype == bundle.torch.float32
         if platform.system() == "Linux":
@@ -60,7 +69,7 @@ def granite(pytestconfig):
             for name in ("torch", "torchaudio", "transformers")
         )
         report(
-            f"## Granite 470m · CPU float32\n\nPython {platform.python_version()}, {versions}\n\nRevision {model['revision']} loaded in {time.perf_counter() - start:.2f} s.\n"
+            f"## {model['repo_id']} · CPU float32\n\nPython {platform.python_version()}, {versions}\n\nRevision {model['revision']} loaded in {time.perf_counter() - start:.2f} s.\n"
         )
         report(
             "| Public recording | WER | CER | Seconds |\n| --- | ---: | ---: | ---: |"
@@ -69,9 +78,9 @@ def granite(pytestconfig):
 
 
 @pytest.fixture
-def replay(granite, monkeypatch, tmp_path, pytestconfig):
+def replay(cpu_model, engine_name, monkeypatch, tmp_path, pytestconfig):
     return _build_recognizer(
-        granite, monkeypatch, tmp_path, pytestconfig, engine_name="granite"
+        cpu_model, monkeypatch, tmp_path, pytestconfig, engine_name=engine_name
     )
 
 
@@ -93,17 +102,21 @@ def test_silence(replay):
     assert not text
 
 
-def test_missing_snapshot_has_an_actionable_offline_error(monkeypatch):
-    from type_as_you_speak import engines, granite_asr, runtime
+def test_missing_snapshot_has_an_actionable_offline_error(monkeypatch, engine_name):
+    from type_as_you_speak import engines, granite_asr, parakeet_asr, runtime
 
     monkeypatch.setattr(
         runtime,
         "CFG",
-        dict(
-            strict_offline=True,
-            device="cpu",
-            granite_model="tays-regression/missing-granite-snapshot",
-        ),
+        {
+            "strict_offline": True,
+            "device": "cpu",
+            f"{engine_name}_model": f"tays-regression/missing-{engine_name}-snapshot",
+        },
     )
-    with pytest.raises(granite_asr.GraniteNotCachedError, match="tays download"):
-        engines.get("granite").build()
+    error = {
+        "granite": granite_asr.GraniteNotCachedError,
+        "parakeet": parakeet_asr.ParakeetNotCachedError,
+    }[engine_name]
+    with pytest.raises(error, match="tays download"):
+        engines.get(engine_name).build()

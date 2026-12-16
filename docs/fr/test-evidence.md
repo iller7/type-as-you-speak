@@ -68,17 +68,18 @@ Le démarrage à froid inclut l’import du moteur, le chargement du modèle et 
 
 La mesure exclut le lancement de la CLI, la préparation du microphone et les communications entre processus. Elle estime le gain potentiel d’un processus persistant. L’application se ferme toujours après chaque session.
 
-## Sonde CPU Granite
+## Sondes CPU Granite et Parakeet
 
-Choisissez **Actions → ci → Run workflow** et sélectionnez l'option Granite-only, ou exécutez la commande suivante contre une branche vérifiée.
+Choisissez **Actions → ci → Run workflow** et réglez `validation` sur `parakeet` ou `granite`. Utilisez l’une de ces commandes sur une branche vérifiée.
 
 ```sh
-gh workflow run ci.yml --ref master -f granite_only=true
+gh workflow run ci.yml --ref master -f validation=parakeet
+gh workflow run ci.yml --ref master -f validation=granite
 ```
 
-Utilisez ceci après avoir modifié Granite, torch, torchaudio, transformers ou le client Hub. Le runner Ubuntu utilise un interpréteur Python non virtuel avec l'application sur un chemin d'import privé, comme les lanceurs natifs. Il exécute la commande CPU depuis les Paramètres avec des contraintes exportées depuis `uv.lock` et vérifie où les trois outils se sont chargés. Les tests smoke DEB et RPM réguliers vérifient la commande contre le paquet installé sans télécharger les roues optionnelles. La préparation télécharge les six [fichiers Granite Speech 470m épinglés](https://huggingface.co/ibm-granite/granite-speech-5.0-470m-turboctc/tree/b8e0718e5b6d70b2e079add8a07c7689c95b89f1) dans un stockage temporaire et vérifie les hashes SHA-256. Gardez Granite et Whisper dans des répertoires séparés quand vous exécutez le script de préparation localement.
+Utilisez ceci après avoir modifié Parakeet, Granite, torch, torchaudio, transformers ou le client Hub. Le runner Ubuntu utilise un interpréteur Python non virtuel avec l'application sur un chemin d'import privé, comme les lanceurs natifs. Il exécute la commande CPU depuis les Paramètres avec des contraintes exportées depuis `uv.lock` et vérifie où les trois outils se sont chargés. Les tests smoke DEB et RPM réguliers vérifient la commande contre le paquet installé sans télécharger les roues optionnelles. La préparation télécharge uniquement les six fichiers épinglés de [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3/tree/541d1f99c6b0c3cd0b11a95167540bb8edefd82b) ou de [Granite Speech 470m](https://huggingface.co/ibm-granite/granite-speech-5.0-470m-turboctc/tree/b8e0718e5b6d70b2e079add8a07c7689c95b89f1) dans un stockage temporaire et vérifie les hashes SHA-256. Utilisez un répertoire par modèle quand vous exécutez le script de préparation localement.
 
-La sonde Linux applique la garde réseau avant de charger le modèle. Elle vérifie les quatre enregistrements publics contre leurs limites d'erreurs de mots et de caractères existantes, vérifie que le silence ne produit aucune sortie et attend une erreur exploitable pour un modèle non mis en cache. Le tracer existant vérifie l'inférence et 15 secondes d'inactivité. Le résumé du job inclut les versions, le timing, les erreurs et l'utilisation de disque temporaire. Aucun enregistrement, transcription, poids ou cache de dépendances n'est téléversé.
+La sonde Linux applique la garde réseau avant de charger le modèle. Elle vérifie les quatre enregistrements publics contre leurs limites d'erreurs de mots et de caractères existantes, vérifie que le silence ne produit aucune sortie et attend une erreur exploitable pour un modèle non mis en cache. Après avoir détecté les sockets de contrôle d’un thread et d’un processus enfant, le traceur vérifie l'inférence et 15 secondes d'inactivité. Le résumé du job inclut les versions, les durées, les taux d’erreur, le pic de mémoire résidente et l’espace disque temporaire. Aucun enregistrement, transcription, poids ou cache de dépendances n'est téléversé.
 
 La sonde est manuelle et indépendante des gates PR et de release standards. Elle couvre la reconnaissance CPU via le chemin de validation de session. L'accélération GPU et la saisie bureau en direct nécessitent des tests séparés.
 
