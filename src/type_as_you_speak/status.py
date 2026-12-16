@@ -9,6 +9,7 @@ Liveness and the shared config alias are read through the base layer
 """
 import json
 import math
+import os
 import re
 import subprocess
 import time
@@ -18,7 +19,7 @@ from . import config, system
 from .engines import diagnostic_model
 
 # A level sample older than this is treated as absent (null) — the engine
-# publishes one per audio chunk, so a missing/stale sample means no recent input.
+# normally publishes at least every 300 ms while audio flows.
 LEVEL_STALE_S = 0.7
 
 
@@ -84,12 +85,17 @@ def _read_live_state(pid: int | None) -> dict | None:
 
 def _read_level() -> dict | None:
     """The most recent input-level sample (``level``, ``ts``), or None if the
-    level file is absent or unreadable. Written per chunk by the engine."""
+    level file is absent, unreadable or malformed."""
     try:
         d = json.loads((system._state_dir() / "level.json").read_text())
-        if isinstance(d, dict) and "level" in d and "ts" in d:
-            return d
-    except (OSError, ValueError):
+        if isinstance(d, dict):
+            level, ts = d.get("level"), d.get("ts")
+            if (
+                type(level) in (int, float) and 0 <= level <= 1
+                and type(ts) in (int, float) and math.isfinite(ts)
+            ):
+                return d
+    except (OSError, ValueError, OverflowError):
         pass
     return None
 
@@ -130,7 +136,7 @@ def _session_status(cfg: dict) -> tuple[dict, bool]:
         # Input level for the applet meter: a number 0–1 while a session is
         # running and the sample is recent, null when absent or stale.
         lvl = _read_level()
-        if lvl is not None and (time.time() - lvl["ts"]) <= LEVEL_STALE_S:
+        if lvl is not None and -0.001 <= time.time() - lvl["ts"] <= LEVEL_STALE_S:
             st["level"] = lvl["level"]
         live = _read_live_state(pid)
         if live:
@@ -178,7 +184,13 @@ def cmd_status(_args) -> int:
     if as_json:
         # Machine contract: stdout is JSON only; exit 0 regardless of state
         # (consumers key off the "running" field, not the exit code).
-        print(json.dumps(_status_dict()))
+        status = _status_dict()
+        # Only the visible popup needs a local file URL. Older CLIs ignore this request.
+        if os.environ.get("TAYS_PLASMA_METER") == "1" and status["running"]:
+            directory = system._state_dir()
+            system.request_meter(directory / "plasma.meter")
+            status["meter_url"] = (directory / "level.ini").absolute().as_uri()
+        print(json.dumps(status))
         return 0
     running, pid = system._is_running()
     if not running:

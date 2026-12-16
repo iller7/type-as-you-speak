@@ -32,7 +32,7 @@ Passive — it is NOT the typing target. The engine types into whatever window i
 focused; this window only MIRRORS the session by reading the files the engine
 already writes:
   * ``transcript.json`` — the committed text (drives the transcript pane)
-  * ``level.json``      — the live voice level, ~30×/sec (drives the waveform)
+  * ``level.json``      — the live voice level, ~30×/sec while the Live tab is visible
 The last transcript remains copyable for up to one hour or until the next session. Readers expire the private file on access; stopping clears live level state.
 
 Requires the optional ``gui`` extra (PySide6); the core stays lean.
@@ -129,6 +129,7 @@ class MonitorWindow(QMainWindow):
 
         state_dir = cli._state_dir()
         self._level_file = state_dir / "level.json"
+        self._next_meter_request = 0.0
         self._transcript_file = state_dir / "transcript.json"
         self._req_file = state_dir / "window.request"
         self._last_req = None
@@ -400,6 +401,10 @@ class MonitorWindow(QMainWindow):
             level = float(data["level"])
             # The writer rounds timestamps to milliseconds, sometimes just ahead of the reader.
             if -0.001 <= time.time() - ts < 1.0 and math.isfinite(level):
+                now = time.monotonic()
+                if now >= self._next_meter_request:
+                    cli.system.request_meter(self._level_file.with_name("monitor.meter"))
+                    self._next_meter_request = now + 2.0
                 if self._t_wave.interval() != _WAVE_ACTIVE_MS:
                     self._t_wave.setInterval(_WAVE_ACTIVE_MS)
                 self._push_wave(ts, level)

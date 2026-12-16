@@ -9,8 +9,10 @@ is the single source of truth for the values that used to be scattered across
 the top of ``engine.py``.
 """
 import os
+import stat
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 try:
@@ -78,20 +80,46 @@ def _level_file() -> Path:
     return Path(xdg) / "type-as-you-speak" / "level.json"
 
 
-def _write_level(level: float) -> None:
-    """Atomically publish the most recent input level (0–1) + timestamp.
+class LevelPublisher:
+    """One drainer owns the schedule. Keep a low-rate sample for status clients."""
 
-    Written once per audio chunk while a session runs (amplitude only — never
-    audio content). Temp + rename, so a concurrent reader can never see a
-    partial file; the parent dir is 0700 like live.json, keeping the 0600 file
-    owner-only.
-    """
+    def __init__(self):
+        self.directory = _level_file().parent
+        self.next_check = self.next_status = self.next_plasma = 0.0
+        self.monitor = self.plasma = False
+
+    def _requested(self, viewer: str, now: float) -> bool:
+        try:
+            marker = (self.directory / f"{viewer}.meter").lstat()
+        except OSError:
+            return False
+        # Viewers renew every two seconds. Allow one missed renewal.
+        return stat.S_ISREG(marker.st_mode) and -0.001 <= now - marker.st_mtime < 5.0
+
+    def __call__(self, level: float) -> None:
+        now = time.monotonic()
+        if now >= self.next_check:
+            wall = time.time()
+            self.monitor = self._requested("monitor", wall)
+            self.plasma = self._requested("plasma", wall)
+            self.next_check = now + 0.25
+        if self.monitor or now >= self.next_status:
+            _write_level(level)
+            self.next_status = now + 0.25
+        if self.plasma and now >= self.next_plasma:
+            _write_level(level, plasma=True)
+            self.next_plasma = now + 0.05
+
+
+def _write_level(level: float, *, plasma: bool = False) -> None:
+    """Atomically publish amplitude and time. QtCore.Settings reads INI directly."""
     import json
-    import time
 
     temporary = None
     try:
         p = _level_file()
+        if plasma:
+            p = p.with_suffix(".ini")
         p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         p.parent.chmod(0o700)
         payload = {"level": round(float(level), 4), "ts": round(time.time(), 3)}
@@ -99,7 +127,10 @@ def _write_level(level: float) -> None:
             mode="w", encoding="utf-8", dir=p.parent, prefix=".level-", delete=False
         ) as stream:
             temporary = Path(stream.name)
-            json.dump(payload, stream)
+            if plasma:
+                stream.write(f"[General]\nlevel={payload['level']}\nts={payload['ts']}\n")
+            else:
+                json.dump(payload, stream)
         os.replace(temporary, p)
     except (OSError, TypeError, ValueError):
         pass
@@ -112,10 +143,11 @@ def _write_level(level: float) -> None:
 
 
 def _clear_level() -> None:
-    try:
-        _level_file().unlink()
-    except OSError:
-        pass
+    for path in (_level_file(), _level_file().with_suffix(".ini")):
+        try:
+            path.unlink()
+        except OSError:
+            pass
 
 
 def _transcript_file() -> Path:

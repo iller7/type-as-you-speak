@@ -190,6 +190,7 @@ def test_meter_matches_reference_on_reviewed_audio(monkeypatch):
     samples = _load_fixture(tools, tools.manifest()["recording"])
     reader = audio.AudioReader.__new__(audio.AudioReader)
     reader._np = np
+    reader._level_output = lambda level: audio.runtime._write_level(level)
     reader._lvl_acc = bytearray()
     reader._lvl_pub_bytes = 480 * 4
     levels = []

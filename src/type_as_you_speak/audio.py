@@ -83,6 +83,7 @@ class AudioReader:
         # from the drainer thread, DECOUPLED from the 300 ms transcription
         # chunks: a live waveform needs a ~30 Hz level stream, not one scalar
         # per chunk. Touches only this thread's own state (no lock needed).
+        self._level_output = runtime.LevelPublisher()
         self._lvl_acc = bytearray()
         self._lvl_pub_bytes = max(64, int(runtime.SR * 0.030 * 4))
         self._src = os.environ.get("DICTATE_WAV", "")
@@ -140,9 +141,7 @@ class AudioReader:
                 self._buf.extend(data)
                 if len(self._buf) >= runtime.CHUNK_BYTES:
                     self._ready.notify_all()
-            # Publish a real-time level (every ~30 ms of audio) so the applet
-            # visualizer tracks speech live. Amplitude only; the atomic write
-            # is thread-safe and the cost is negligible vs. the os.read() above.
+            # Measure every window. The publisher limits writes to the cadence each visible viewer needs.
             self._publish_level(data)
         if self._proc is not None:
             rc = self._proc.poll()
@@ -153,7 +152,7 @@ class AudioReader:
             self._ready.notify_all()
 
     def _publish_level(self, data: bytes) -> None:
-        """Accumulate audio and publish a 0–1 level every ~30 ms of it.
+        """Accumulate audio and measure a 0–1 level every ~30 ms of it.
 
         Drives the applet's live visualizer. Amplitude only (``_rms_to_level``
         derives a single number from RMS) — never audio content, matching the
@@ -172,7 +171,7 @@ class AudioReader:
                     self._lvl_acc, dtype=self._np.float32, count=self._lvl_pub_bytes // 4
                 ).astype(self._np.float64)
                 del self._lvl_acc[: self._lvl_pub_bytes]
-                runtime._write_level(_rms_to_level(samples))
+                self._level_output(_rms_to_level(samples))
         except (OSError, ValueError):
             pass
 
