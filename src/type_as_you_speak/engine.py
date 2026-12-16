@@ -17,7 +17,7 @@ This module is now a thin facade over the focused submodules:
   models  — model + VAD selection (GPU/CPU ladder, fallback)
   engines — the engine registry (config `engine` → provider)
   audio   — the pre-speech ring and the 16 kHz mono reader
-  typing  — keystroke injection, volume restore, notifications
+  typing  — keystroke injection, notifications
   session — the streaming loop (run_session)
 
 All of those names are re-exported here so ``import type_as_you_speak.engine``
@@ -60,7 +60,7 @@ from .text import (
 )
 from .models import _preload_nvidia, _load_model, build_model, get_vad
 from .audio import Preroll, AudioReader, _rms_to_level
-from .typing import _clipboard_args, make_type, unmute_out, notify_ready, notify_done
+from .typing import _clipboard_args, make_type, notify_ready, notify_done
 from .session import _on_signal, run_session
 
 # Public surface re-exported for back-compat (tests, tooling, `engine.<name>`).
@@ -91,7 +91,7 @@ __all__ = [
     # audio
     "Preroll", "AudioReader", "_rms_to_level",
     # typing
-    "_clipboard_args", "make_type", "unmute_out", "notify_ready",
+    "_clipboard_args", "make_type", "notify_ready",
     "notify_done",
     # session
     "_on_signal", "run_session",
@@ -146,7 +146,6 @@ def main():
         exit_code = session.run_session(reader, t0, prepared=prepared)
     finally:
         reader.close()
-        typing.unmute_out()
         runtime._clear_live_state()
     return exit_code
 

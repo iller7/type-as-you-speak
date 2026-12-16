@@ -294,13 +294,15 @@ def test_engine_failure_closes_reader_restores_audio_and_clears_state(
         raise failure
 
     monkeypatch.setattr(engine.session, "run_session", fail)
-    monkeypatch.setattr(engine.typing, "unmute_out", lambda: cleaned.append("audio"))
+    monkeypatch.setattr(
+        engine.typing.subprocess, "run", lambda cmd, **kw: cleaned.append(cmd[0])
+    )
     monkeypatch.setattr(
         engine.runtime, "_clear_live_state", lambda: cleaned.append("state")
     )
     with pytest.raises(type(failure), match=str(failure)):
         engine.main()
-    assert cleaned == ["reader", "audio", "state"]
+    assert cleaned == ["reader", "state"]
 
 
 def test_listening_requires_first_audio_and_is_announced_once(session):

@@ -21,6 +21,8 @@ The installable package is `src/type_as_you_speak`, using the `src` layout decla
 
 `cli.py` parses commands and dispatches to the owner modules below. `lifecycle.cmd_start` fixes the offline policy, prepares the environment, acquires the session lock and applies audio ducking before importing `engine`. `engine.main` installs signal handling and passes an audio reader to `session.run_session`. Both modes load the selected model and voice activity detector before opening the reader. A preparation failure exits with code 2.
 
+On Linux, Toggle applies the offline policy before preflight. Only the session holding the lock can start the typing helper after preflight succeeds. Stop verifies the exclusive lock against /proc/locks and signals the owner through a process file descriptor. A stale PID alone cannot stop a process. Only the session lifecycle restores audio changes it recorded. Dry runs leave the sink alone.
+
 Only application-authored setup hints and exception types belong in startup diagnostics. The session coordinates capture, recognition, stable words and output; it does not own the settings window.
 
 `tays toggle` launches a detached `python -m type_as_you_speak start` process when idle, or requests a stop when a session already exists. `tays monitor` (`tays gui` is an alias that opens it on the Settings tab) owns the Qt event loop in a separate process from dictation. Its controls use CLI commands and status JSON, rather than calling the live engine across threads. Model downloads use a Qt-owned `QProcess` with explicit cancellation and completion states; they remain outside the restricted dictation process. The Plasma applet uses the same command/status boundary.

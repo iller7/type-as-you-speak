@@ -109,7 +109,6 @@ def _prepare_env() -> None:
             os.environ["WAYLAND_DISPLAY"] = name
     os.environ.setdefault(
         "YDOTOOL_SOCKET", f"{os.environ['XDG_RUNTIME_DIR']}/.ydotool_socket")
-    _ensure_ydotool_daemon()
 
 
 def _ensure_ydotool_daemon() -> None:
@@ -149,17 +148,18 @@ def _dry() -> bool:
     return os.environ.get("DICTATE_DRY_RUN") == "1"
 
 
-def _mute(mute: bool) -> None:
+def _mute(mute: bool) -> bool:
     """Legacy hard mute — only used when duck_volume_pct = 0."""
-    if mute and _dry():
-        return  # dry-run: no side effects (don't touch the user's audio)
+    if _dry():
+        return False
     try:
         subprocess.run(["pactl", "set-sink-mute", "@DEFAULT_SINK@",
                         "1" if mute else "0"],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                       timeout=5)
-    except Exception:
-        pass
+                       timeout=5, check=True)
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def _duck_state_file() -> Path:
@@ -173,12 +173,13 @@ def _read_duck_state() -> dict | None:
         return None
 
 
-def _write_duck_state(st: dict) -> None:
+def _write_duck_state(st: dict) -> bool:
     try:
         _state_dir().mkdir(parents=True, exist_ok=True)
         _duck_state_file().write_text(json.dumps(st))
+        return True
     except OSError:
-        pass
+        return False
 
 
 def _clear_duck_state() -> None:
@@ -198,13 +199,14 @@ def _sink_volume_pct() -> int | None:
         return None
 
 
-def _sink_muted() -> bool:
+def _sink_muted() -> bool | None:
     try:
         out = subprocess.run(["pactl", "get-sink-mute", "@DEFAULT_SINK@"],
+                             env={**os.environ, "LC_ALL": "C"}, check=True,
                              capture_output=True, text=True, timeout=5).stdout
-        return "yes" in out
-    except Exception:
-        return False
+        return {"yes": True, "no": False, "off": False}.get(out.rsplit(":", 1)[-1].strip())
+    except (OSError, subprocess.SubprocessError):
+        return None
 
 
 def _sink_set_volume(pct: int) -> None:
@@ -246,27 +248,30 @@ def _duck_on(pid: int) -> None:
     if st and st.get("pid") and st["pid"] != pid and _alive(st["pid"]):
         return  # another live session already owns the duck state
     target, ramp = _duck_cfg()
+    if _sink_muted() is not False:
+        return  # Preserve an existing mute or an unknown prior state.
     if target <= 0:
-        _mute(True)
-        _write_duck_state({"legacy_mute": True, "pid": pid})
+        if _write_duck_state({"legacy_mute": True, "pid": pid}) and not _mute(True):
+            _clear_duck_state()
         return
-    if _sink_muted():
-        return  # already silent — nothing to duck, nothing to restore
     cur = _sink_volume_pct()
     if cur is None or cur <= target:
         return  # no sink, or already quieter than the duck level
-    _write_duck_state({"volume_pct": cur, "pid": pid})
+    if not _write_duck_state({"volume_pct": cur, "pid": pid}):
+        return
     _ramp_volume(target, ramp)
     _log_line(f"ducked output to {target}% (was {cur}%)")
 
 
-def _restore_duck(st: dict) -> None:
+def _restore_duck(st: dict) -> bool:
     if st.get("legacy_mute"):
-        _mute(False)
+        if not _mute(False):
+            return False
     else:
         _, ramp = _duck_cfg()
         _ramp_volume(int(st["volume_pct"]), ramp)
     _clear_duck_state()
+    return True
 
 
 def _duck_off() -> None:
@@ -279,8 +284,8 @@ def _duck_off() -> None:
     pid = st.get("pid")
     if pid is not None and pid != os.getpid() and _alive(pid):
         return  # a live session still owns the duck state
-    _restore_duck(st)
-    _log_line("output volume restored")
+    if _restore_duck(st):
+        _log_line("output volume restored")
 
 
 def _duck_restore_stale() -> None:
@@ -312,7 +317,7 @@ def _alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
         return True
-    except ProcessLookupError:
+    except (ProcessLookupError, OverflowError):
         return False
     except PermissionError:
         return True
@@ -321,7 +326,18 @@ def _alive(pid: int) -> bool:
 def _is_running() -> tuple[bool, int | None]:
     pid = _read_pid()
     if _alive(pid):
-        return True, pid
+        if os.name == "posix":
+            import fcntl
+
+            try:
+                with _pidfile().with_suffix(".lock").open("rb") as guard:
+                    fcntl.flock(guard, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True, pid
+            except FileNotFoundError:
+                pass
+        else:
+            return True, pid
     # Status readers cannot safely delete metadata: a new owner may publish
     # between this liveness check and unlink. Locked lifecycle cleanup owns it.
     return False, None
