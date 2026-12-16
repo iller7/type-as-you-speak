@@ -48,3 +48,32 @@ def test_register_makes_an_engine_resolvable(monkeypatch):
     assert engines.get("test-engine") is provider
     assert "test-engine" in engines.names()
     assert provider.injects_hotwords is False  # the default: no prompt API
+
+
+@pytest.mark.parametrize("name", ["granite", "parakeet"])
+@pytest.mark.parametrize("device", ["auto", "cpu"])
+def test_failed_cpu_load_does_not_report_a_ready_device(
+    monkeypatch, capsys, name, device
+):
+    """A failed forced or fallback load must leave session state untouched."""
+    import importlib
+    from types import SimpleNamespace
+
+    from type_as_you_speak import runtime
+
+    adapter = importlib.import_module(f"type_as_you_speak.{name}_asr")
+
+    def fail(*args, **kwargs):
+        raise OSError("missing processor")
+
+    torch = SimpleNamespace(
+        float32="float32", cuda=SimpleNamespace(is_available=lambda: False)
+    )
+    processor = SimpleNamespace(from_pretrained=fail)
+    monkeypatch.setattr(adapter, "_packages", lambda: (torch, None, processor))
+    monkeypatch.setattr(runtime, "CFG", {"device": device, "strict_offline": True})
+    monkeypatch.setattr(runtime, "RUNTIME", {})
+    with pytest.raises(OSError, match="missing processor"):
+        engines.get(name).build()
+    assert runtime.RUNTIME == {}
+    assert "on cpu (float32)" not in capsys.readouterr().err

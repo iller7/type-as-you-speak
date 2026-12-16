@@ -27,18 +27,17 @@ The `torch`/`transformers` packages are imported lazily so the core install
 — and the CPU-only store builds — never touch them (like granite: a missing
 extra degrades with an install hint instead of failing to import).
 """
-import os
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
-from . import engines, runtime, system
+from . import engines, runtime, torch_backend
+from .torch_backend import cpu_torch_build as cpu_torch_build, missing_deps as missing_deps
 from .model_cache import (
     PREFETCHED, VALIDATED_MESSAGE, ModelValidationError, cache_root,
     download_progress, has_json_object,
-    ModelToolsError, native_tools_dir, report_download_error,
+    native_tools_dir, report_download_error,
 )
 
 
@@ -119,69 +118,10 @@ def not_cached_message() -> str:
 
 
 def _packages():
-    """(torch, AutoModelForTDT, AutoProcessor), or a clear install hint if
-    the [parakeet] extra is missing — never a bare ImportError.
-
-    torchaudio is part of the shared chain even though parakeet's own
-    feature extractor needs only numpy: the tools directory serves granite
-    too, and "installed" must mean the whole chain is present (#288)."""
-    # Only the Parakeet worker needs these imports. Keep bundled packages
-    # first and never run .pth files.
-    target = native_tools_dir()
-    if target and target.is_dir() and str(target) not in sys.path:
-        if missing_deps():
-            raise ParakeetToolsMissing(tools_missing_message())
-        index = next((i for i, entry in enumerate(sys.path)
-                      if Path(entry).name in {"site-packages", "dist-packages"}), len(sys.path))
-        sys.path.insert(index, str(target))
-    try:
-        import torch
-        import torchaudio  # noqa: F401 — the shared chain's completeness
+    with torch_backend.import_tools(ParakeetToolsMissing, tools_missing_message) as torch:
         from transformers import AutoModelForTDT, AutoProcessor
-    except ImportError as error:
-        missing = isinstance(error, ModuleNotFoundError) and error.name in {
-            "torch", "torchaudio", "transformers"
-        }
-        failure = ParakeetToolsMissing if missing else engines.ModelSetupError
-        raise failure(tools_missing_message()) from error
-    return torch, AutoModelForTDT, AutoProcessor
 
-
-def missing_deps() -> list[str]:
-    """The shared chain's packages that are NOT importable from this
-    interpreter — find_spec only, no import and no side effects, so the
-    settings window can call it on every engine switch without ever
-    loading torch (the same contract as granite's)."""
-    import importlib.util
-    from importlib.machinery import PathFinder
-    target = native_tools_dir()
-    names = ("torch", "transformers", "torchaudio")
-    if target and target.is_dir():
-        return [name for name in names if PathFinder.find_spec(name, [str(target)]) is None]
-    missing = []
-    for name in names:
-        try:
-            found = importlib.util.find_spec(name) is not None
-        except (ImportError, ValueError):
-            found = False
-        if not found:
-            missing.append(name)
-    return missing
-
-
-def cpu_torch_build() -> bool:
-    """True when the installed torch is the CPU-only build — the +cpu
-    local label in its dist-info metadata, read without importing torch
-    (the same no-import discipline and safe direction as granite's)."""
-    import importlib.metadata
-    target = native_tools_dir()
-    if target and target.is_dir():
-        dist = next(importlib.metadata.distributions(path=[str(target)], name="torch"), None)
-        return bool(dist and dist.version.endswith("+cpu"))
-    try:
-        return importlib.metadata.version("torch").endswith("+cpu")
-    except importlib.metadata.PackageNotFoundError:
-        return False
+        return torch, AutoModelForTDT, AutoProcessor
 
 
 def repo_for(name) -> str:
@@ -205,86 +145,18 @@ def model_label(cfg=None) -> str:
     return f"parakeet-tdt-{name}" if name in PARAKEET_MODELS else "parakeet"
 
 
-def _no_hub_kernels() -> None:
-    """transformers' hub-kernels integration resolves fused kernels from the
-    Hub at load time (local_files_only does not cover the trust check) — a
-    network call that strict-offline sessions seccomp-block, surfacing as a
-    ValueError the device ladder misreads as a GPU failure (root-caused for
-    granite 2026-12-15, walk). The fused path is an optimization; parakeet
-    runs eager. Force the official opt-out regardless of the parent
-    environment — the same stance as the telemetry opt-outs."""
-    os.environ["USE_HUB_KERNELS"] = "NO"
-
-
 def build_parakeet_model():
-    """Load Parakeet TDT from config (device ladder + offline cache check).
-
-    device:
-      auto (default) — CUDA if torch sees one, else CPU (logged).
-      cuda           — force the GPU; fail clearly rather than fall back.
-      cpu            — force CPU (float32); never touch the GPU.
-    Precision: bfloat16 on the GPU, float32 on CPU — granite's ladder, so
-    both engines behave alike. The #274 gate measured parakeet at float32
-    ("auto"); the explicit bf16 GPU load is the #288 walk's first live check.
-    strict_offline: the weights must already be in the Hugging Face cache —
-    a missing model is a clear error, not a download (same contract as
-    models._load_model).
-    """
-    _no_hub_kernels()
-    torch, AutoModelForTDT, AutoProcessor = _packages()  # hint beats import errors
-
-    repo = repo_id()
-    label = model_label()
-    device = str(runtime.CFG.get("device", "auto")).lower()
-    offline = bool(runtime.CFG.get("strict_offline", True))
-
-    def _load(device_map, dtype):
-        try:
-            processor = AutoProcessor.from_pretrained(repo, local_files_only=offline)
-            model = AutoModelForTDT.from_pretrained(
-                repo, device_map=device_map, dtype=dtype,
-                local_files_only=offline)
-            model.eval()
-            return ParakeetModel(torch, processor, model)
-        except Exception as error:
-            # Transformers can wrap the Hub cache miss in an OSError.
-            if offline and any(
-                type(cause).__name__ in (
-                    "LocalEntryNotFoundError", "EntryNotFoundError", "RepositoryNotFoundError"
-                )
-                for cause in (error, error.__cause__)
-            ):
-                raise ParakeetNotCachedError(not_cached_message()) from error
-            raise
-
-    if device == "cpu":
-        runtime._log(f"parakeet model: {label} on cpu (float32) [device=cpu]")
-        runtime.RUNTIME.update(model=label, device="cpu")
-        return _load("cpu", torch.float32)
-
-    try:
-        if not torch.cuda.is_available():
-            raise RuntimeError("no CUDA device visible to torch")
-        bundle = _load("cuda:0", torch.bfloat16)
-    except Exception as error:
-        if isinstance(error, ParakeetNotCachedError):
-            raise   # a missing cache is not a GPU problem — never mask it
-        system._log_line(f"parakeet GPU failure: {engines.error_detail(error)}")
-        if device == "cuda":
-            raise engines.ModelSetupError(
-                "device=cuda was requested but the Parakeet TDT model could "
-                f"not load on the GPU ({type(error).__name__}). Check the "
-                "NVIDIA driver and that CUDA torch is installed in the "
-                "[parakeet] extra's environment."
-            ) from error
-        runtime._log(f"parakeet: GPU unavailable ({type(error).__name__}) — cpu")
-        runtime._log(f"parakeet model: {label} on cpu (float32)")
-        runtime.RUNTIME.update(model=label, device="cpu")
-        return _load("cpu", torch.float32)
-
-    runtime._log(f"parakeet model: {label} on cuda (bfloat16)")
-    runtime.RUNTIME.update(model=label, device="cuda")
-    return bundle
+    """Load Parakeet TDT using the configured device and offline policy."""
+    return torch_backend.build_model(
+        name="parakeet",
+        display_name="Parakeet TDT",
+        repo=repo_id(),
+        label=model_label(),
+        packages=_packages(),
+        bundle=ParakeetModel,
+        cache_error=ParakeetNotCachedError,
+        cache_message=not_cached_message,
+    )
 
 
 def join_token_words(timestamps) -> list:
@@ -389,26 +261,6 @@ def cached_parakeet(name) -> Path | None:
         return None
 
 
-def _validate_parakeet_load(directory: Path) -> bool:
-    """Return False only when missing optional tools prevent a full local load."""
-    _no_hub_kernels()
-    try:
-        torch, AutoModelForTDT, AutoProcessor = _packages()
-    except ParakeetToolsMissing:
-        return False
-    except Exception as error:
-        raise ModelToolsError from error
-    try:
-        AutoProcessor.from_pretrained(str(directory), local_files_only=True)
-        model = AutoModelForTDT.from_pretrained(
-            str(directory), device_map="cpu", dtype=torch.float32,
-            local_files_only=True)
-        model.eval()
-        return True
-    except Exception as error:
-        raise ModelValidationError from error
-
-
 def download_parakeet(name, *, force: bool = False) -> int:
     """Download and check the snapshot, distinguishing prefetch from a full load."""
     try:
@@ -424,7 +276,7 @@ def download_parakeet(name, *, force: bool = False) -> int:
             ))
         if not _has_parakeet_files(directory):
             raise ModelValidationError
-        if not _validate_parakeet_load(directory):
+        if not torch_backend.validate_snapshot(directory, _packages, ParakeetToolsMissing):
             print("Parakeet model downloaded (file check only). Install the [parakeet] extra and repeat tays download with the same engine and model to verify it.")
             return PREFETCHED
     except Exception as error:

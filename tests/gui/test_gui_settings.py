@@ -594,9 +594,11 @@ def test_install_row_tracks_the_extra_under_the_torch_engines(standalone, monkey
     "Tools installed ✓" once the extra is present."""
     from PySide6.QtWidgets import QSizePolicy
 
-    from type_as_you_speak import granite_asr
+    from type_as_you_speak import torch_backend
 
-    monkeypatch.setattr(granite_asr, "missing_deps", lambda: ["torch", "transformers"])
+    monkeypatch.setattr(
+        torch_backend, "missing_deps", lambda: ["torch", "transformers"]
+    )
     # whisper (the fixture default): the row is hidden entirely
     assert standalone.install_btn.isHidden()
     assert standalone.install_label.isHidden()
@@ -626,7 +628,7 @@ def test_install_row_tracks_the_extra_under_the_torch_engines(standalone, monkey
         == QSizePolicy.Policy.Ignored
     )
     # extra present: greyed out, with the ✓ state
-    monkeypatch.setattr(granite_asr, "missing_deps", lambda: [])
+    monkeypatch.setattr(torch_backend, "missing_deps", lambda: [])
     standalone._apply_engine_state()
     assert not standalone.install_btn.isEnabled()
     assert standalone.install_btn.text() == "Tools installed ✓"
@@ -647,9 +649,9 @@ def test_install_row_tracks_the_extra_under_the_torch_engines(standalone, monkey
 def test_install_click_runs_the_child_and_a_failure_shows_the_manual_command(
     standalone, monkeypatch
 ):
-    from type_as_you_speak import granite_asr, gui_settings as gs
+    from type_as_you_speak import torch_backend, gui_settings as gs
 
-    monkeypatch.setattr(granite_asr, "missing_deps", lambda: ["torch"])
+    monkeypatch.setattr(torch_backend, "missing_deps", lambda: ["torch"])
     started = []
 
     class FakeTool:
@@ -710,7 +712,7 @@ def test_install_click_runs_the_child_and_a_failure_shows_the_manual_command(
     assert "still missing" in standalone.install_status.text()
     assert standalone.install_btn.isEnabled()
 
-    monkeypatch.setattr(granite_asr, "missing_deps", lambda: [])
+    monkeypatch.setattr(torch_backend, "missing_deps", lambda: [])
     # success closes the area again (no wasted space in an idle window)
     # and clears the job; a phase arriving after the child finished is
     # stale and must not reopen it
@@ -732,10 +734,10 @@ def test_install_button_offers_the_gpu_switch_when_torch_is_cpu_only(
     the button must not claim ✓. Auto never flags: the runtime ladder
     falls back to CPU honestly. The toggled wiring refreshes the button
     on every device change — no explicit state call needed."""
-    from type_as_you_speak import granite_asr
+    from type_as_you_speak import torch_backend
 
-    monkeypatch.setattr(granite_asr, "missing_deps", lambda: [])
-    monkeypatch.setattr(granite_asr, "cpu_torch_build", lambda: True)
+    monkeypatch.setattr(torch_backend, "missing_deps", lambda: [])
+    monkeypatch.setattr(torch_backend, "cpu_torch_build", lambda: True)
     standalone._eng_btns["granite"].setChecked(True)
     # Auto + CPU torch: ready — no nagging
     standalone._dev_btns["auto"].setChecked(True)
@@ -752,7 +754,7 @@ def test_install_button_offers_the_gpu_switch_when_torch_is_cpu_only(
     assert not standalone.install_btn.isEnabled()
     assert standalone.install_btn.text() == "Tools installed ✓"
     # a GPU-capable torch closes the gap again
-    monkeypatch.setattr(granite_asr, "cpu_torch_build", lambda: False)
+    monkeypatch.setattr(torch_backend, "cpu_torch_build", lambda: False)
     standalone._dev_btns["cuda"].setChecked(True)
     assert standalone.install_btn.text() == "Tools installed ✓"
 
@@ -762,10 +764,10 @@ def test_install_click_passes_the_device_choice_and_the_switch_flag(
 ):
     """The window passes its device radio value — never re-read from
     config — and the switch flag when the gap is live."""
-    from type_as_you_speak import granite_asr, gui_settings as gs
+    from type_as_you_speak import torch_backend, gui_settings as gs
 
-    monkeypatch.setattr(granite_asr, "missing_deps", lambda: [])
-    monkeypatch.setattr(granite_asr, "cpu_torch_build", lambda: True)
+    monkeypatch.setattr(torch_backend, "missing_deps", lambda: [])
+    monkeypatch.setattr(torch_backend, "cpu_torch_build", lambda: True)
     started = []
 
     class FakeTool:
@@ -1082,9 +1084,9 @@ def test_language_switch_tracks_the_multilingual_model(standalone, monkeypatch, 
 
 def test_missing_uv_explains_the_prerequisite(standalone, monkeypatch):
     from types import SimpleNamespace
-    from type_as_you_speak import granite_asr
+    from type_as_you_speak import torch_backend
 
-    monkeypatch.setattr(granite_asr, "missing_deps", lambda: ["torch"])
+    monkeypatch.setattr(torch_backend, "missing_deps", lambda: ["torch"])
     standalone._set_engine("granite")
     standalone._install = SimpleNamespace(
         command=["uv", "pip", "install"], deleteLater=lambda: None
