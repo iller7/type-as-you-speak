@@ -64,7 +64,7 @@ The **Toolchain cache** table separates explicit BuildKit `CACHED` hits from ste
 
 **Manifest** measures cache metadata import. **Unpack** covers the full duration of steps that extract toolchain layers. **Setup** covers other timed toolchain work. Cache writers show **Save** in their own job summary without uploading a second report.
 
-**Job to report** runs from the first workflow step through the build, excluding queues, uploads and cleanup. **Output** totals uncompressed package and SBOM file sizes, including on PRs where these files stay on the runner. Build, upgrade, clean installation and model preparation with recognition show the corresponding BuildKit command durations. Steps can overlap. A dash means unavailable or inapplicable. Compare the same distribution and profile across runs.
+**Job to report** runs from the first workflow step through the build, excluding queues, uploads and cleanup. **Output** totals uncompressed package and SBOM file sizes, including on PRs where these files stay on the runner. Build, upgrade, clean installation and model preparation with recognition show the corresponding BuildKit command durations. On Fedora, the upgrade and clean install can run concurrently. Both must pass before CI exports the RPMs, so their durations can overlap. A dash means unavailable or inapplicable. Compare the same distribution and profile across runs.
 
 ## Verified behaviour
 
