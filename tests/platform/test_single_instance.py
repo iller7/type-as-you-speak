@@ -242,7 +242,12 @@ def isolated_start(tmp_path, monkeypatch):
     monkeypatch.setattr(
         cli.system._config, "load_config", lambda: {"strict_offline": False}
     )
-    for name in ("_prepare_env", "_duck_restore_stale", "_duck_off"):
+    for name in (
+        "_prepare_env",
+        "_ensure_ydotool_daemon",
+        "_duck_restore_stale",
+        "_duck_off",
+    ):
         monkeypatch.setattr(cli.system, name, lambda: None)
     monkeypatch.setattr(cli.system, "_duck_on", lambda pid: None)
     monkeypatch.setattr(cli.system, "_log_line", lambda message: None)
@@ -343,12 +348,12 @@ def test_late_stop_preserves_successor_state(isolated_start, monkeypatch):
         )
         monkeypatch.setattr(cli.system, "_notify", lambda *args: None)
 
-        def stop_old(pid, sig):
-            assert pid == 111
+        def stop_old(fd, sig):
+            assert fd == 112
             assert _acquire_in_worker(successor) == "held"
             (state / "live.json").write_text(json.dumps({"pid": successor.pid}))
 
-        monkeypatch.setattr(cli.lifecycle.os, "kill", stop_old)
+        _fake_handle(monkeypatch, stop_old, 111)
         assert cli.cmd_stop(SimpleNamespace()) == 0
         assert cli.system._read_pid() == successor.pid
         assert (state / "live.json").exists()
@@ -420,8 +425,8 @@ def test_forced_stop_waits_for_guard_release_before_cleanup(
         monkeypatch.setattr(cli.system, "_duck_off", lambda: restored.append(True))
         monkeypatch.setattr(cli.system, "_notify", lambda *args: None)
 
-        def delayed_kill(pid, sig):
-            assert pid == holder.pid
+        def delayed_kill(fd, sig):
+            assert fd == holder.pid + 1
             requested.append(sig)
 
         terminated = False
@@ -433,8 +438,13 @@ def test_forced_stop_waits_for_guard_release_before_cleanup(
                 real_kill(holder.pid, signal.SIGKILL)
                 holder.wait(timeout=5)
 
-        monkeypatch.setattr(cli.lifecycle.os, "kill", delayed_kill)
-        monkeypatch.setattr(cli.lifecycle.time, "sleep", advance_exit)
+        _fake_handle(monkeypatch, delayed_kill, holder.pid)
+
+        def wait(fd, seconds):
+            advance_exit(seconds)
+            return terminated
+
+        monkeypatch.setattr(cli.lifecycle, "_wait_for_exit", wait)
         assert cli.cmd_stop(SimpleNamespace()) == 0
         assert cli.system._read_pid() is None
         assert restored == [True]
@@ -551,53 +561,97 @@ def test_stop_when_not_running_cleans_stale_state_and_reports(
         assert "not running" in out
 
 
-def test_stop_tolerates_a_session_that_vanished_before_sigterm(
-    isolated_start, monkeypatch, capsys
-):
-    # The session can exit between _is_running and SIGTERM: ProcessLookupError
-    # is not a failure — finish the cleanup and report stopped.
-    _stop_env(monkeypatch, isolated_start, (True, 111))
-    monkeypatch.setattr(cli.system, "_alive", lambda pid: False)
+def _fake_handle(monkeypatch, send, pid=111):
+    closed = []
+    monkeypatch.setattr(
+        cli.lifecycle,
+        "os",
+        SimpleNamespace(
+            name=os.name,
+            getpid=lambda: 99999999,
+            pidfd_open=lambda number: number + 1,
+            close=closed.append,
+        ),
+    )
+    monkeypatch.setattr(
+        cli.lifecycle,
+        "signal",
+        SimpleNamespace(
+            SIGTERM=signal.SIGTERM, SIGKILL=signal.SIGKILL, pidfd_send_signal=send
+        ),
+    )
+    monkeypatch.setattr(cli.lifecycle, "_owns_guard", lambda path, owner: owner == pid)
+    monkeypatch.setattr(cli.lifecycle, "_wait_for_exit", lambda fd, seconds: True)
+    return closed
 
-    def vanish(pid, sig):
-        raise ProcessLookupError
 
-    monkeypatch.setattr(cli.lifecycle.os, "kill", vanish)
-    assert cli.cmd_stop(SimpleNamespace()) == 0
-    assert "stopped" in capsys.readouterr().out
-
-
-def test_stop_escalates_to_sigkill_and_tolerates_its_race(
-    isolated_start, monkeypatch, capsys
-):
-    # A session that ignores SIGTERM must be escalated; if it also vanishes
-    # before SIGKILL lands, that race is tolerated too.
+@pytest.mark.parametrize("vanish_on", [signal.SIGTERM, signal.SIGKILL])
+def test_stop_tolerates_exit_before_signal(isolated_start, monkeypatch, vanish_on):
     signals = []
     _stop_env(monkeypatch, isolated_start, (True, 111))
-    alive_calls = {"n": 0}
 
-    def flaky_alive(pid):
-        alive_calls["n"] += 1
-        # True in the SIGTERM wait loop, False when it gives up, True for the
-        # escalation check, False for the post-SIGKILL wait loop.
-        return alive_calls["n"] in (1, 3)
-
-    def race(pid, sig):
+    def send(fd, sig):
         signals.append(sig)
-        if sig == signal.SIGKILL:
+        if sig == vanish_on:
+            monkeypatch.setattr(cli.system, "_is_running", lambda: (False, None))
             raise ProcessLookupError
 
-    monkeypatch.setattr(cli.system, "_alive", flaky_alive)
-    monkeypatch.setattr(cli.lifecycle.os, "kill", race)
+    closed = _fake_handle(monkeypatch, send)
+    monkeypatch.setattr(cli.lifecycle, "_wait_for_exit", lambda *args: False)
     assert cli.cmd_stop(SimpleNamespace()) == 0
+    assert signals == (
+        [signal.SIGTERM]
+        if vanish_on == signal.SIGTERM
+        else [signal.SIGTERM, signal.SIGKILL]
+    )
+    assert closed == [112]
+
+
+@pytest.mark.parametrize("current,expected", [(222, 0), (111, 1)])
+def test_timeout_requires_confirmed_ownership(
+    isolated_start, monkeypatch, current, expected
+):
+    signals = []
+    _stop_env(monkeypatch, isolated_start, (True, 111))
+    closed = _fake_handle(monkeypatch, lambda fd, sig: signals.append(sig))
+    owners = iter([True, False])
+    monkeypatch.setattr(cli.lifecycle, "_owns_guard", lambda *a: next(owners))
+    monkeypatch.setattr(cli.lifecycle, "_wait_for_exit", lambda *a: False)
+    observations = iter([(True, 111), (True, current)])
+    monkeypatch.setattr(cli.system, "_is_running", lambda: next(observations))
+    assert cli.cmd_toggle(SimpleNamespace()) == expected
+    assert signals == [signal.SIGTERM]
+    assert closed == [112]
+
+
+def test_stop_reports_failure_when_holder_survives_both_signals(
+    isolated_start, monkeypatch
+):
+    signals = []
+    _stop_env(monkeypatch, isolated_start, (True, 111))
+    closed = _fake_handle(monkeypatch, lambda fd, sig: signals.append(sig))
+    monkeypatch.setattr(cli.lifecycle, "_wait_for_exit", lambda *a: False)
+    assert cli.cmd_stop(SimpleNamespace()) == 1
     assert signals == [signal.SIGTERM, signal.SIGKILL]
-    assert "stopped" in capsys.readouterr().out
+    assert closed == [112]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux kernel flock ownership")
+def test_wrong_pid_with_a_held_lock_cannot_be_signalled(isolated_start, monkeypatch):
+    with _worker(isolated_start) as holder, _worker(isolated_start) as unrelated:
+        assert _acquire_in_worker(holder) == "held"
+        path = isolated_start / "live.pid"
+        assert cli.lifecycle._owns_guard(path, holder.pid)
+        path.write_text(str(unrelated.pid))
+        assert cli.cmd_stop(SimpleNamespace()) == 1
+        assert unrelated.poll() is None
+        assert holder.poll() is None
 
 
 def test_stop_reports_json_when_asked(isolated_start, monkeypatch, capsys):
     _stop_env(monkeypatch, isolated_start, (True, 111))
     monkeypatch.setattr(cli.system, "_alive", lambda pid: False)
-    monkeypatch.setattr(cli.lifecycle.os, "kill", lambda pid, sig: None)
+    _fake_handle(monkeypatch, lambda pid, sig: None)
     monkeypatch.setattr(cli.status, "_status_dict", lambda: {"running": False})
     assert cli.cmd_stop(SimpleNamespace(json=True)) == 0
     assert json.loads(capsys.readouterr().out)["running"] is False
@@ -607,7 +661,7 @@ def test_toggle_stops_a_running_session(isolated_start, monkeypatch, capsys):
     signals = []
     _stop_env(monkeypatch, isolated_start, (True, 111))
     monkeypatch.setattr(cli.system, "_alive", lambda pid: False)
-    monkeypatch.setattr(cli.lifecycle.os, "kill", lambda pid, sig: signals.append(sig))
+    _fake_handle(monkeypatch, lambda pid, sig: signals.append(sig))
     assert cli.cmd_toggle(SimpleNamespace()) == 0
     assert signals == [signal.SIGTERM]
     assert "stopped" in capsys.readouterr().out
@@ -750,8 +804,9 @@ def _preflight_env(monkeypatch, state, cfg, cached=()):
     notes = []
     monkeypatch.setattr(cli.system, "_notify", lambda *args: notes.append(args))
     monkeypatch.setattr(cli.lifecycle.time, "sleep", lambda _: None)
-    from type_as_you_speak import model_cache
+    from type_as_you_speak import model_cache, offline
 
+    monkeypatch.setattr(offline, "enforce", lambda: None)
     monkeypatch.setattr(
         model_cache,
         "cached_model_path",
@@ -913,6 +968,9 @@ def test_cmd_start_refuses_before_the_duck(isolated_start, monkeypatch, capsys):
     monkeypatch.setattr(offline, "enforce", lambda: None)
     ducked = []
     monkeypatch.setattr(cli.system, "_duck_on", ducked.append)
+    monkeypatch.setattr(
+        cli.system, "_duck_off", lambda: pytest.fail("restored unrelated audio")
+    )
     assert cli.cmd_start(SimpleNamespace(model=None, engine=None)) == 2
     assert ducked == [], "a refused start must not duck the output"
     assert "not cached" in capsys.readouterr().err
@@ -955,5 +1013,53 @@ def test_stop_tray_tolerates_a_tray_that_vanished(isolated_start, monkeypatch):
     def vanish(pid, sig):
         raise ProcessLookupError
 
-    monkeypatch.setattr(cli.lifecycle.os, "kill", vanish)
+    _fake_handle(monkeypatch, vanish)
     assert cli.lifecycle.stop_tray() is False
+
+
+def test_toggle_stop_never_starts_helpers(isolated_start, monkeypatch):
+    monkeypatch.setattr(cli.system, "_is_running", lambda: (True, 111))
+    monkeypatch.setattr(
+        cli.system, "_prepare_env", lambda: pytest.fail("prepared start")
+    )
+    monkeypatch.setattr(
+        cli.lifecycle, "_stop_session", lambda args, pid: 0 if pid == 111 else 1
+    )
+    assert cli.cmd_toggle(SimpleNamespace()) == 0
+
+
+@pytest.mark.parametrize("command", [cli.cmd_start, cli.cmd_toggle])
+def test_refused_start_never_launches_typing_helper(
+    isolated_start, monkeypatch, command
+):
+    def unexpected():
+        pytest.fail("started daemon")
+
+    monkeypatch.setattr(cli.system, "_ensure_ydotool_daemon", unexpected)
+    monkeypatch.setattr(
+        cli.lifecycle, "_start_blocked_hint", lambda *a: "missing model"
+    )
+    assert command(SimpleNamespace(json=True)) == 2
+
+
+def test_toggle_checks_policy_before_preflight_and_pins_child(
+    isolated_start, monkeypatch
+):
+    from type_as_you_speak import offline
+
+    _, launches = _preflight_env(monkeypatch, isolated_start, {"strict_offline": True})
+    events = []
+    monkeypatch.setattr(offline, "enforce", lambda: events.append("guard"))
+    monkeypatch.setattr(
+        cli.system,
+        "_ensure_ydotool_daemon",
+        lambda: pytest.fail("parent started daemon"),
+    )
+    monkeypatch.setattr(
+        cli.lifecycle,
+        "_start_blocked_hint",
+        lambda *a: events.append("preflight") or "",
+    )
+    assert cli.cmd_toggle(SimpleNamespace()) == 0
+    assert events == ["guard", "preflight"]
+    assert launches[0][1]["env"]["DICTATE_STRICT_OFFLINE"] == "1"

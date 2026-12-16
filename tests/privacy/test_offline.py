@@ -25,7 +25,10 @@ def test_strict_offline_is_default_and_bad_values_cannot_enable_network(
     assert config.load_config()["strict_offline"] is False
 
 
-def test_guard_failure_stops_start_before_helpers_or_microphone(monkeypatch, capsys):
+@pytest.mark.parametrize("command", [cli.cmd_start, cli.cmd_toggle])
+def test_guard_failure_stops_start_before_helpers_or_microphone(
+    monkeypatch, capsys, command
+):
     from type_as_you_speak import offline
 
     def fail():
@@ -36,7 +39,8 @@ def test_guard_failure_stops_start_before_helpers_or_microphone(monkeypatch, cap
         cli.system, "_prepare_env", lambda: pytest.fail("helpers started")
     )
     monkeypatch.setattr(cli._config, "load_config", lambda: {"strict_offline": True})
-    assert cli.cmd_start(SimpleNamespace()) == 2
+    monkeypatch.setattr(cli.system, "_is_running", lambda: (False, None))
+    assert command(SimpleNamespace()) == 2
     assert "network protection unavailable" in capsys.readouterr().err
 
 
@@ -361,7 +365,12 @@ def test_successful_start_enforces_policy_before_session_helpers(monkeypatch):
     events = []
     monkeypatch.setattr(cli._config, "load_config", lambda: {"strict_offline": True})
     monkeypatch.setattr(offline, "enforce", lambda: events.append("guard"))
-    monkeypatch.setattr(cli.system, "_prepare_env", lambda: events.append("helpers"))
+    monkeypatch.setattr(
+        cli.system, "_prepare_env", lambda: events.append("environment")
+    )
+    monkeypatch.setattr(
+        cli.system, "_ensure_ydotool_daemon", lambda: events.append("helpers")
+    )
     monkeypatch.setattr(
         cli.lifecycle, "_acquire_lock", lambda filename, pid=None: cli._NullLock()
     )
@@ -375,7 +384,7 @@ def test_successful_start_enforces_policy_before_session_helpers(monkeypatch):
     monkeypatch.setattr(cli.system, "_duck_off", lambda: None)
     monkeypatch.setattr(engine, "main", lambda: events.append("engine") or 0)
     assert cli.cmd_start(SimpleNamespace()) == 0
-    assert events == ["guard", "helpers", "engine"]
+    assert events == ["guard", "environment", "helpers", "engine"]
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux inherited descriptor policy")

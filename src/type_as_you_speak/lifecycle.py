@@ -10,6 +10,7 @@ can patch the owner (``cli.system.<name>`` / ``cli.status.<name>``).
 from contextlib import nullcontext
 import json
 import os
+import select
 import signal
 import subprocess
 import sys
@@ -99,23 +100,54 @@ def _release_lock(lock) -> None:
         lock.close()
 
 
-def stop_tray() -> bool:
-    """Stop a running tray icon process (if any). True if one was signalled.
-
-    The tray holds the ``tray.pid`` lock (see ``cmd_tray`` in cli.py). A
-    missing or dead pid means there is nothing to stop — the normal case
-    when the setting is switched off on a desktop that never started it.
-    """
-    pid = _read_pid_file(system._state_dir() / "tray.pid")
-    if pid is None or pid == os.getpid():
-        return False
-    if not system._alive(pid):
+def _owns_guard(path: Path, pid: int) -> bool:
+    """Match the PID to the kernel's exclusive flock on this exact inode."""
+    if _read_pid_file(path) != pid:
         return False
     try:
-        os.kill(pid, signal.SIGTERM)
-    except ProcessLookupError:
+        info = path.with_suffix(".lock").stat()
+        key = f"{os.major(info.st_dev):02x}:{os.minor(info.st_dev):02x}:{info.st_ino}"
+        with open("/proc/locks", encoding="ascii") as locks:
+            return any(line.split()[1:6] == ["FLOCK", "ADVISORY", "WRITE", str(pid), key]
+                       for line in locks)
+    except OSError:
         return False
-    return True
+
+
+def _wait_for_exit(fd: int, seconds: int) -> bool:
+    poller = select.poll()
+    poller.register(fd, select.POLLIN)
+    return bool(poller.poll(seconds * 1000))
+
+
+def _stop_owner(path: Path, pid: int, *, escalate: bool) -> bool:
+    """Pin one process across both signals. Never fall back to a bare PID."""
+    if (pid <= 0 or pid == os.getpid() or not hasattr(os, "pidfd_open")
+            or not hasattr(signal, "pidfd_send_signal")):
+        return False
+    try:
+        fd = os.pidfd_open(pid)
+        try:
+            if not _owns_guard(path, pid):
+                return False
+            signal.pidfd_send_signal(fd, signal.SIGTERM)
+            if escalate and not _wait_for_exit(fd, 6):
+                if not _owns_guard(path, pid):
+                    return False
+                signal.pidfd_send_signal(fd, signal.SIGKILL)
+                return _wait_for_exit(fd, 1)
+            return True
+        finally:
+            os.close(fd)
+    except (OSError, OverflowError):
+        return False
+
+
+def stop_tray() -> bool:
+    """The tray process owns tray.lock for its entire lifetime."""
+    path = system._state_dir() / "tray.pid"
+    pid = _read_pid_file(path)
+    return pid is not None and _stop_owner(path, pid, escalate=False)
 
 
 # ---- commands -------------------------------------------------------------------
@@ -187,15 +219,21 @@ def _request_window_guidance() -> None:
         pass
 
 
-def cmd_start(_args) -> int:
-    strict_offline = system._config.load_config()["strict_offline"]
+def _allow_start(strict_offline: bool) -> bool:
     if strict_offline:
         from . import offline
         try:
             offline.enforce()
         except RuntimeError as error:
             print(str(error), file=sys.stderr)
-            return 2
+            return False
+    return True
+
+
+def cmd_start(_args) -> int:
+    strict_offline = system._config.load_config()["strict_offline"]
+    if not _allow_start(strict_offline):
+        return 2
     system._prepare_env()
     lock = _acquire_lock("live.pid", os.getpid())
     if lock is None:
@@ -212,6 +250,7 @@ def cmd_start(_args) -> int:
             print(f"type-as-you-speak: already running (pid {running_pid}) "
                   f"— use 'tays stop' first")
         return 0
+    restore_audio = False
     try:
         system._reset_capture_state()
         if getattr(_args, "model", None):
@@ -233,9 +272,11 @@ def cmd_start(_args) -> int:
         if hint:
             print(f"type-as-you-speak: {hint}", file=sys.stderr)
             return 2
+        system._ensure_ydotool_daemon()
         system._bounded_log(system._logfile())   # cap the previous sessions' log before appending
         system._log_line(f"START (foreground) pid={os.getpid()}")
         system._duck_restore_stale()   # a hard-killed session may have left output ducked
+        restore_audio = True
         system._duck_on(os.getpid())
         from . import engine
         # Use the policy chosen at startup even if the settings file changes.
@@ -243,7 +284,7 @@ def cmd_start(_args) -> int:
         return engine.main()
     finally:
         try:
-            if system._remove_pid(os.getpid()):
+            if system._remove_pid(os.getpid()) and restore_audio:
                 system._duck_off()
         finally:
             _release_lock(lock)
@@ -271,47 +312,42 @@ def cmd_stop(_args) -> int:
         else:
             print("type-as-you-speak: not running")
         return 0
+    return _stop_session(_args, pid)
+
+
+def _stop_session(args, pid: int) -> int:
+    as_json = getattr(args, "json", False)
     system._log_line(f"STOP (manual) session_pid={pid}")
-    try:
-        os.kill(pid, signal.SIGTERM)
-    except ProcessLookupError:
-        pass
-    for _ in range(60):  # up to 6 s for it to commit pending text and exit
-        if not system._alive(pid):
-            break
-        time.sleep(0.1)
-    if system._alive(pid):
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        # Signal delivery is asynchronous; let the kernel release the guard
-        # before attempting forced-stop metadata/audio cleanup.
-        for _ in range(20):
-            if not system._alive(pid):
-                break
-            time.sleep(0.05)
+    stopped = _stop_owner(system._pidfile(), pid, escalate=True)
+    if not stopped and system._is_running() == (True, pid):
+        print("type-as-you-speak: cannot confirm session shutdown", file=sys.stderr)
+        if as_json:
+            print(json.dumps(status._status_dict()))
+        return 1
     _cleanup_session(pid)
     if as_json:
         print(json.dumps(status._status_dict()))
         return 0
-    system._notify("Dictation", "Stopped — output volume restored.")
+    system._notify("Dictation", "Stopped.")
     print("type-as-you-speak: stopped")
     return 0
 
 
 def cmd_toggle(_args) -> int:
-    system._prepare_env()
-    running, _pid = system._is_running()
+    running, pid = system._is_running()
     if running:
-        return cmd_stop(_args)
+        return _stop_session(_args, pid)
+
+    cfg = system._config.load_config()
+    if not _allow_start(cfg["strict_offline"]):
+        return 2
+    system._prepare_env()
 
     # Refuse a start the engine cannot run before anything is touched
     # (#288 first-load walk): no duck, no detached child, no "Preparing
     # dictation…" — the reason goes to stdout (the Monitor's status bar
     # shows it) and to a notification (the tray discards toggle's output),
     # and an open window is asked to guide (see _request_window_guidance).
-    cfg = system._config.load_config()
     engine = getattr(_args, "engine", None) or cfg.get("engine", "whisper")
     hint = _start_blocked_hint(engine, getattr(_args, "model", None))
     if hint:
@@ -323,6 +359,8 @@ def cmd_toggle(_args) -> int:
 
     # Start a detached session so this keypress command returns immediately.
     env = system._privacy.python_environment()
+    if cfg["strict_offline"]:
+        env["DICTATE_STRICT_OFFLINE"] = "1"
     if getattr(_args, "model", None):
         env["DICTATE_MODEL"] = _args.model   # the engine picks this up via DICTATE_MODEL
     if getattr(_args, "engine", None):

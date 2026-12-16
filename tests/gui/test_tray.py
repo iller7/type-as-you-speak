@@ -22,7 +22,7 @@ Pins the contracts the icon is built on:
 import argparse
 import json
 import subprocess
-import time
+import sys
 
 import pytest
 
@@ -352,7 +352,7 @@ def test_autostart_enable_and_disable_roundtrip(monkeypatch, tmp_path):
     assert "Hidden" not in p.read_text(encoding="utf-8")
 
 
-def test_stop_tray_signals_a_live_process(monkeypatch, tmp_path):
+def test_stop_tray_ignores_an_unrelated_live_process(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     from type_as_you_speak import lifecycle
 
@@ -361,15 +361,37 @@ def test_stop_tray_signals_a_live_process(monkeypatch, tmp_path):
     proc = subprocess.Popen(["sleep", "30"])
     try:
         (state / "tray.pid").write_text(f"{proc.pid}\n")
-        assert lifecycle.stop_tray() is True
-        deadline = time.time() + 5
-        while proc.poll() is None and time.time() < deadline:
-            time.sleep(0.05)
-        assert proc.poll() is not None, "the tray process was not stopped"
+        assert lifecycle.stop_tray() is False
+        assert proc.poll() is None
     finally:
         if proc.poll() is None:
             proc.kill()
             proc.wait()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux pidfds and /proc/locks")
+def test_stop_tray_signals_the_lock_holder(monkeypatch, tmp_path):
+    from type_as_you_speak import lifecycle
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    script = """
+import os, time
+from type_as_you_speak import lifecycle
+lock = lifecycle._acquire_lock("tray.pid",os.getpid())
+assert lock
+print("ready",flush=True)
+time.sleep(10)
+"""
+    with subprocess.Popen(
+        [sys.executable, "-c", script], stdout=subprocess.PIPE, text=True
+    ) as proc:
+        try:
+            assert proc.stdout.readline().strip() == "ready"
+            assert lifecycle.stop_tray()
+            assert proc.wait(timeout=5) == -15
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
 
 
 def test_stop_tray_is_a_noop_without_a_live_holder(monkeypatch, tmp_path):

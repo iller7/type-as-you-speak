@@ -268,7 +268,16 @@ def test_is_running_reflects_liveness(monkeypatch, tmp_path):
     (tmp_path / "live.pid").write_text(str(os.getpid()))
     assert system._is_running() == (False, None)
     monkeypatch.setattr(system, "_alive", lambda pid: True)
-    assert system._is_running() == (True, os.getpid())
+    if os.name == "posix":
+        from type_as_you_speak import lifecycle
+
+        monkeypatch.setattr(system, "_state_dir", lambda: tmp_path)
+        assert system._is_running() == (False, None)
+        with lifecycle._acquire_lock("live.pid", os.getpid()):
+            assert system._is_running() == (True, os.getpid())
+        assert system._is_running() == (False, None)
+    else:
+        assert system._is_running() == (True, os.getpid())
 
 
 def test_remove_pid_clears_the_metadata_only_for_the_expected_owner(
@@ -373,3 +382,41 @@ def test_ensure_path_adds_missing_dirs_and_is_idempotent(monkeypatch, tmp_path):
     before = os.environ["PATH"]
     system._ensure_path()
     assert os.environ["PATH"] == before
+
+
+def test_hard_mute_preserves_already_muted_output(monkeypatch, tmp_path):
+    calls = _duck_env(monkeypatch, tmp_path, muted=True, duck_cfg=(0, 0))
+    system._duck_on(os.getpid())
+    system._duck_off()
+    assert system._read_duck_state() is None
+    assert not any(c[1] == "set-sink-mute" for c in calls)
+
+
+def test_no_mute_when_prior_state_is_unknown(monkeypatch, tmp_path):
+    calls = _duck_env(monkeypatch, tmp_path, fail_pactl=True, duck_cfg=(0, 0))
+    system._duck_on(os.getpid())
+    assert not any(c[1] == "set-sink-mute" for c in calls)
+    assert system._read_duck_state() is None
+
+
+def test_failed_hard_mute_does_not_own_an_unmute(monkeypatch, tmp_path):
+    _duck_env(monkeypatch, tmp_path, duck_cfg=(0, 0))
+    actions = []
+    monkeypatch.setattr(system, "_mute", lambda mute: actions.append(mute) or False)
+    system._duck_on(os.getpid())
+    system._duck_off()
+    assert actions == [True]
+    assert system._read_duck_state() is None
+
+
+def test_failed_unmute_can_be_retried_after_crash(monkeypatch, tmp_path):
+    _duck_env(monkeypatch, tmp_path, duck_cfg=(0, 0))
+    system._duck_on(os.getpid())
+    _duck_env(monkeypatch, tmp_path, fail_pactl=True)
+    system._duck_off()
+    assert system._read_duck_state()["legacy_mute"]
+    calls = _duck_env(monkeypatch, tmp_path, muted=True)
+    monkeypatch.setattr(system, "_alive", lambda pid: False)
+    system._duck_restore_stale()
+    assert system._read_duck_state() is None
+    assert any(c[1] == "set-sink-mute" and c[-1] == "0" for c in calls)

@@ -81,17 +81,6 @@ def make_type():
     return type_text
 
 
-def unmute_out():
-    """Session always leaves the output unmuted (bash also unmuting on manual
-    stop — idempotent)."""
-    try:
-        subprocess.run(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "0"],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                       timeout=5)
-    except Exception:
-        pass
-
-
 def notify_ready():
     from .cli import _notify
 

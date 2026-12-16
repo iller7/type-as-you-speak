@@ -3,8 +3,7 @@
 """The `tays` command-line interface.
 
 Commands
-  start   Run a live dictation session in the foreground (blocking). Mutes
-          audio output first; unmutes when the session ends.
+  start   Run a live dictation session in the foreground (blocking). Lowers background audio and restores session changes on exit.
   stop    Stop the running session (it commits pending text, then exits).
   toggle  One-key behaviour — stop if running, else start a detached session.
           This is the command to bind to your Dictation key.

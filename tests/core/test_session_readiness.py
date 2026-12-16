@@ -61,6 +61,7 @@ def test_detached_launch_does_not_announce_listening(monkeypatch, tmp_path, caps
     monkeypatch.setattr(cli.subprocess, "Popen", launch)
     # Launch mechanics only — the start preflight has its own tests
     # (test_single_instance.py, #288 first-load walk).
+    monkeypatch.setattr(cli.lifecycle, "_allow_start", lambda strict: True)
     monkeypatch.setattr(cli.lifecycle, "_start_blocked_hint", lambda engine, model: "")
     assert cli.cmd_toggle(SimpleNamespace(json=False)) == 0
     assert events == ["Preparing dictation…", "launch"]
@@ -86,6 +87,7 @@ def test_json_launch_remains_json_only(monkeypatch, tmp_path, capsys):
     )
     # Launch mechanics only — the start preflight has its own tests
     # (test_single_instance.py, #288 first-load walk).
+    monkeypatch.setattr(cli.lifecycle, "_allow_start", lambda strict: True)
     monkeypatch.setattr(cli.lifecycle, "_start_blocked_hint", lambda engine, model: "")
     assert cli.cmd_toggle(SimpleNamespace(json=True)) == 0
     assert json.loads(capsys.readouterr().out) == {

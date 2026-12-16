@@ -68,6 +68,7 @@ def test_toggle_caps_the_previous_sessions_log_before_launching(tmp_path, monkey
     monkeypatch.setattr(cli.subprocess, "Popen", popen)
     # Log retention only — the start preflight has its own tests
     # (test_single_instance.py, #288 first-load walk).
+    monkeypatch.setattr(cli.lifecycle, "_allow_start", lambda strict: True)
     monkeypatch.setattr(cli.lifecycle, "_start_blocked_hint", lambda engine, model: "")
 
     rc = cli.cmd_toggle(SimpleNamespace(model=None, json=False))

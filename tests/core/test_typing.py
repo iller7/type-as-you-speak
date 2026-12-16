@@ -1,6 +1,5 @@
 """Output injection (typing.py): clipboard-tool selection, whitespace / leading
-space handling, the ydotool -> clipboard fallback, dry-run mode, and the unmute
-and notification helpers. No real keystrokes are injected (subprocess stubbed)."""
+space handling, the ydotool -> clipboard fallback, dry-run mode, and the notification helpers. No real keystrokes are injected (subprocess stubbed)."""
 
 import subprocess
 from types import SimpleNamespace
@@ -103,28 +102,6 @@ def test_type_text_is_false_when_every_injection_fails(monkeypatch, tmp_path):
     monkeypatch.setattr(typing.subprocess, "run", _run)
     monkeypatch.setattr(runtime, "_log", lambda *a: None)
     assert typing.make_type()("hi") is False
-
-
-# ---- unmute + notifications --------------------------------------------------
-
-
-def test_unmute_out_unmutes_the_default_sink(monkeypatch):
-    calls: list = []
-    monkeypatch.setattr(
-        typing.subprocess,
-        "run",
-        lambda cmd, **kw: calls.append(cmd) or SimpleNamespace(),
-    )
-    typing.unmute_out()
-    assert calls and calls[0][0] == "pactl" and calls[0][-1] == "0"
-
-
-def test_unmute_out_swallows_errors(monkeypatch):
-    def _run(cmd, **kw):
-        raise OSError("no pactl")
-
-    monkeypatch.setattr(typing.subprocess, "run", _run)
-    typing.unmute_out()  # must not raise
 
 
 def test_notify_ready_announces_listening(monkeypatch):
