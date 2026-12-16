@@ -3,11 +3,6 @@ name: packages
 on:
   workflow_call:
     inputs:
-      source_sha:
-        description: Verified release commit; defaults to the triggering commit for CI
-        type: string
-        default: ""
-
       toolchain_only:
         description: Refresh shared toolchains without building application packages
         type: boolean
@@ -39,10 +34,6 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Require the requested release source to match this workflow commit
-        env:
-          REQUESTED_SHA: ${{ inputs.source_sha }}
-        run: test -z "$REQUESTED_SHA" || test "$REQUESTED_SHA" = "$GITHUB_SHA"
       - name: Resolve the pinned DEB image
         id: profile
         env:
@@ -146,10 +137,6 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Require the requested release source to match this workflow commit
-        env:
-          REQUESTED_SHA: ${{ inputs.source_sha }}
-        run: test -z "$REQUESTED_SHA" || test "$REQUESTED_SHA" = "$GITHUB_SHA"
       - name: Prepare a verified predecessor for upgrade checks
         if: ${{ !inputs.toolchain_only }}
         env:
@@ -239,7 +226,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Build Arch package from this checkout
         run: |
@@ -265,6 +252,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Download the per-OS build reports
         # Pattern downloads with no matches finish successfully (zero
