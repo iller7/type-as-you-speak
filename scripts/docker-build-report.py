@@ -12,13 +12,99 @@ The report is written to ``build-report.json`` (or ``--json-out``).
 
 import argparse
 import json
+import os
 import re
 import secrets
+import time
 from pathlib import Path
 
 STEP_STATUS = re.compile(r"^#(\d+)\s+(CACHED|DONE|ERROR)\b")
 ID_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 FINISHED = ("CACHED", "DONE", "ERROR")
+STEP_LINE = re.compile(r"^#(\d+) (.+)")
+STAGE = re.compile(r"^\[(?:(\w+) )?(\d{1,4})/(\d{1,4})\] (RUN|COPY) ")
+DONE = re.compile(r"^DONE (\d+(?:\.\d+)?)s\b")
+
+
+def build_metrics(log: str, *, forced: bool = False) -> dict:
+    """Keep only timings and counts. BuildKit repeats headers and cumulative durations when progress interleaves."""
+    stages = {}
+    positions = set()
+    total = 0
+    seconds = {}
+    hits = set()
+    extracted = set()
+    for line in log.splitlines():
+        match = STEP_LINE.match(line)
+        if not match:
+            continue
+        step, text = match.groups()
+        if stage := STAGE.match(text):
+            name, index, count, operation = stage.groups()
+            # A single-stage build (Arch) omits the stage name.
+            name = name or "build"
+            if name == "toolchain":
+                positions.add(int(index))
+                total = int(count)
+            if name == "toolchain" or (
+                operation == "RUN" and name in ("build", "upgrade", "smoke")
+            ):
+                stages[step] = name
+            elif name == "verify" and "scripts/prepare-test-model.py" in text:
+                stages[step] = "recognition"
+        elif text.startswith("importing cache manifest from gha:"):
+            stages[step] = "manifest"
+        elif text.startswith("exporting to GitHub Actions Cache"):
+            stages[step] = "export"
+        elif text.startswith("extracting sha256:"):
+            extracted.add(step)
+        elif text == "CACHED":
+            hits.add(step)
+        elif done := DONE.match(text):
+            seconds[step] = float(done[1])
+        elif text.startswith("ERROR"):
+            seconds.pop(step, None)
+            hits.discard(step)
+
+    metrics = {}
+    toolchain = {step for step, name in stages.items() if name == "toolchain"}
+    # BuildKit may attribute the shared FROM (step 1) to another stage. All other positions must be present.
+    complete = (
+        total > 0 and set(range(2, total + 1)) <= positions and total in positions
+    )
+    if complete and toolchain and toolchain <= (hits | seconds.keys()):
+        reused = toolchain & (hits | extracted)
+        if forced:
+            mode = "forced"
+        elif not reused:
+            mode = "cold"
+        else:
+            mode = "warm" if reused == toolchain else "partial"
+        metrics.update(mode=mode, hits=len(toolchain & hits), steps=len(toolchain))
+    for step, elapsed in seconds.items():
+        if step not in stages:
+            continue
+        name = stages[step]
+        if name == "toolchain" and step in extracted:
+            name = "unpack"
+        key = name + "_s"
+        metrics[key] = round(metrics.get(key, 0) + elapsed, 1)
+    return metrics
+
+
+def output_bytes(distro: str) -> int | None:
+    """Measure only files selected for the native package upload."""
+    directory = Path("dist/packages") / distro
+    if not distro or not directory.is_dir() or directory.is_symlink():
+        return None
+    sizes = [
+        path.stat().st_size
+        for path in directory.iterdir()
+        if path.name.endswith((".deb", ".rpm", ".cdx.json"))
+        and not path.is_symlink()
+        and path.is_file()
+    ]
+    return sum(sizes) if sizes else None
 
 
 def parse_steps(log_text: str) -> dict[str, str]:
@@ -80,21 +166,29 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json-out", default="build-report.json")
     args = parser.parse_args(argv)
 
-    steps: dict[str, str] = {}
+    log = ""
     if args.log:
         try:
-            steps = parse_steps(
-                Path(args.log).read_text(encoding="utf-8", errors="replace")
-            )
+            log = Path(args.log).read_text(encoding="utf-8", errors="replace")
         except OSError:
-            steps = {}
+            pass
+    metrics = build_metrics(
+        log,
+        forced=args.entry == "toolchain"
+        and os.getenv("NO_CACHE_FILTER") == "toolchain",
+    )
+    if start := os.getenv("PACKAGE_JOB_START"):
+        metrics["job_s"] = max(0, int(time.time()) - int(start))
+    if args.entry == "package" and args.status == "completed":
+        metrics["output_bytes"] = output_bytes(os.getenv("DISTRO", ""))
     report = {
         "os": args.os,
         "entry": args.entry,
         "id": make_build_id(),
         "dockerfile": args.dockerfile,
         "status": args.status,
-        "cached_pct": cached_pct(steps),
+        "cached_pct": cached_pct(parse_steps(log)),
+        "metrics": metrics,
         "duration": format_duration(args.duration),
         "duration_s": max(0, int(args.duration)),
     }

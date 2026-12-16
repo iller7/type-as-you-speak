@@ -6,6 +6,7 @@ from pathlib import Path
 import select
 import subprocess
 import sys
+import time
 
 import pytest
 import yaml
@@ -41,6 +42,8 @@ exit "$RESULT"
             **os.environ,
             "PATH": f"{tmp_path}:{Path(sys.executable).parent}:{os.environ['PATH']}",
             "RESULT": str(result),
+            "PACKAGE_JOB_START": str(int(time.time()) - 30),
+            "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
             "OS_NAME": "Test distro",
             "BASE_IMAGE": "example:1",
             "DISTRO": "fixture",
@@ -86,6 +89,9 @@ def test_live_progress_and_report(build, tmp_path, job, step, entry):
     assert report["status"] == "completed"
     assert report["entry"] == entry
     assert report["cached_pct"] == 50
+    assert report["metrics"]["job_s"] >= 30
+    if entry == "toolchain":
+        assert "Job to report" in (tmp_path / "summary").read_text()
     assert (tmp_path / "build.log").read_text() == "#1 CACHED\n#2 DONE 1s\n"
     args = (tmp_path / "arguments").read_text().splitlines()
     assert args[:2] == ["buildx", "build"]

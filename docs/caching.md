@@ -58,6 +58,14 @@ For a manual rebuild, select `toolchain-cache.yml` on master:
 gh workflow run toolchain-cache.yml --ref master --repo iller7/type-as-you-speak
 ```
 
+## Read the package summary
+
+The **Toolchain cache** table separates explicit BuildKit `CACHED` hits from steps that unpack existing layers. It counts toolchain `RUN` and `COPY` instructions, excluding the base image. **Warm** means every observed step was cached or unpacked, **partial** combines reuse with new work, **cold** shows no reuse and **forced** marks an intentional refresh. Incomplete toolchain logs have no classification. The original **Cached** percentage covers all finished steps, including fresh validation.
+
+**Manifest** measures cache metadata import. **Unpack** covers the full duration of steps that extract toolchain layers. **Setup** covers other timed toolchain work. Cache writers show **Save** in their own job summary without uploading a second report.
+
+**Job to report** runs from the first workflow step through the build, excluding queues, uploads and cleanup. **Output** totals uncompressed package and SBOM file sizes, including on PRs where these files stay on the runner. Build, upgrade, clean installation and model preparation with recognition show the corresponding BuildKit command durations. Steps can overlap. A dash means unavailable or inapplicable. Compare the same distribution and profile across runs.
+
 ## Verified behaviour
 
 [PR #171's final CI](https://github.com/iller7/type-as-you-speak/actions/runs/46881940426) restored master toolchains across all six profiles, ran fresh qualification and exported no Docker caches. The [post-merge master refresh](https://github.com/iller7/type-as-you-speak/actions/runs/46884657954) then passed all six writer lanes; predecessor downloads, application qualification, Arch and package uploads were skipped as intended. These runs establish the reader/writer paths for the tested commits, not a performance guarantee or desktop/GPU certification. [#178](https://github.com/iller7/type-as-you-speak/issues/178) retains the detailed cold/warm and storage evidence. The small index sizes returned by `gh cache list` are not a measurement of all retained BuildKit layer bytes.

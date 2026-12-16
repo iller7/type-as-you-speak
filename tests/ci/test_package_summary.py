@@ -217,3 +217,50 @@ def test_main_prints_outside_ci_and_tolerates_no_reports(monkeypatch, tmp_path, 
         "Arch Linux",
     ):
         assert f"| {os_name} | — | — |" in out
+
+
+def test_breakdown_distinguishes_explicit_hits_from_stage_times():
+    metrics = {
+        "hits": 6,
+        "steps": 7,
+        "mode": "warm",
+        "manifest_s": 0.0,
+        "unpack_s": 8.1,
+        "upgrade_s": 33.2,
+        "smoke_s": 4.2,
+        "recognition_s": 12.3,
+        "job_s": 94,
+        "output_bytes": 1572864,
+    }
+    md = summary().render(
+        [("rpm", "success")],
+        {("Fedora 45", "package"): _report("Fedora 45", metrics=metrics)},
+    )
+    assert "warm" in md and "6/7" in md
+    assert "94s" in md and "1.5 MiB" in md
+    assert "0.0s" in md and "8.1s" in md and "33.2s" in md and "12.3s" in md
+
+
+def test_refresh_summary_includes_elapsed_and_save_time(tmp_path, monkeypatch):
+    target = tmp_path / "summary"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(target))
+    path = tmp_path / "build-report.json"
+    path.write_text(
+        json.dumps(
+            _report(
+                "Fedora 45",
+                "toolchain",
+                metrics={
+                    "mode": "forced",
+                    "hits": 0,
+                    "steps": 7,
+                    "job_s": 103,
+                    "export_s": 38.1,
+                },
+            )
+        )
+    )
+    assert summary().main(["--toolchain-report", str(path)]) == 0
+    text = target.read_text()
+    assert "forced" in text and "0/7" in text and "38.1s" in text
+    assert "103s" in text and "Package timings" not in text

@@ -66,6 +66,58 @@ def _row(os_name: str, report: dict) -> str:
     )
 
 
+def breakdown(reports: list[dict]) -> list[str]:
+    cache_rows = []
+    package_rows = []
+    for report in reports:
+        metrics = report.get("metrics")
+        if not metrics:
+            continue
+        name = report["os"]
+        if report.get("entry") == "package":
+            size = metrics.get("output_bytes")
+            payload = f"{size / 1048576:.1f} MiB" if size is not None else "—"
+            phases = _times(metrics, "build", "upgrade", "smoke", "recognition")
+            package_rows.append(
+                f"| {name} | {_times(metrics, 'job')} | {payload} | {phases} |"
+            )
+        if "mode" in metrics:
+            hits = f"{metrics['hits']}/{metrics['steps']}"
+            times = _times(metrics, "manifest", "unpack", "toolchain", "export")
+            cache_rows.append(f"| {name} | {metrics['mode']} | {hits} | {times} |")
+
+    lines = []
+    if cache_rows:
+        lines += [
+            "",
+            "### Toolchain cache",
+            "",
+            "| OS | Mode | Explicit hits | Manifest | Unpack | Setup | Save |",
+            "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
+            *cache_rows,
+            "",
+            "Hits count explicit CACHED steps. Warm builds can also unpack layers.",
+        ]
+    if package_rows:
+        lines += [
+            "",
+            "### Package timings",
+            "",
+            "| OS | Job to report | Output | Build | Upgrade | Install | Model + ASR |",
+            "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+            *package_rows,
+            "",
+            "Step times can overlap. A dash means unavailable or inapplicable.",
+        ]
+    return lines
+
+
+def _times(metrics: dict, *names: str) -> str:
+    return " | ".join(
+        f"{metrics[name + '_s']}s" if name + "_s" in metrics else "—" for name in names
+    )
+
+
 def render(
     families: list[tuple[str, str]],
     reports: dict[tuple[str, str], dict],
@@ -104,6 +156,7 @@ def render(
                 continue
             for _entry, report in os_reports:
                 lines.append(_row(os_name, report))
+    lines.extend(breakdown([reports[k] for k in sorted(reports)]))
     return "\n".join(lines) + "\n"
 
 
@@ -124,13 +177,28 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="mark DEB profiles pull requests do not build as skipped",
     )
+    parser.add_argument(
+        "--toolchain-report",
+        type=Path,
+        help="Show the cache writer metrics in its own job",
+    )
     args = parser.parse_args(argv)
 
     families = []
     for raw in args.family:
         name, _, result = raw.partition("=")
         families.append((name, result))
-    markdown = render(families, collect_reports(Path(args.dir)), pr_scope=args.pr_scope)
+    if args.toolchain_report:
+        report = json.loads(args.toolchain_report.read_text(encoding="utf-8"))
+        elapsed = _times(report.get("metrics", {}), "job")
+        header = (
+            f"**{report['os']}** · Job to report {elapsed} · Build {report['duration']}"
+        )
+        markdown = header + "\n" + "\n".join(breakdown([report])) + "\n"
+    else:
+        markdown = render(
+            families, collect_reports(Path(args.dir)), pr_scope=args.pr_scope
+        )
 
     target = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
     if target:

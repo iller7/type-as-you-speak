@@ -59,6 +59,14 @@ Pour une reconstruction manuelle, sélectionnez `toolchain-cache.yml` sur master
 gh workflow run toolchain-cache.yml --ref master --repo iller7/type-as-you-speak
 ```
 
+## Lire le résumé des paquets
+
+Le tableau **Toolchain cache** distingue les étapes explicitement marquées `CACHED` par BuildKit de celles qui extraient des couches existantes. Il compte les instructions `RUN` et `COPY` de la chaîne de compilation, hors image de base. **Warm** indique une réutilisation complète, **partial** une réutilisation partielle, **cold** aucune réutilisation et **forced** une reconstruction volontaire. Les journaux incomplets ne sont pas classés. Le pourcentage global **Cached** inclut les étapes de validation.
+
+**Manifest** mesure l’import des métadonnées du cache. **Unpack** couvre la durée totale des étapes qui extraient les couches de la chaîne de compilation. **Setup** couvre les autres opérations chronométrées de cette chaîne. Les jobs qui alimentent le cache affichent **Save** dans leur propre résumé sans envoyer de rapport supplémentaire.
+
+**Job to report** mesure le temps entre la première étape et la fin de la compilation, hors file d’attente, envoi des fichiers et nettoyage. **Output** additionne les tailles non compressées des paquets et des inventaires SBOM, même si les fichiers restent sur le runner lors d’une PR. Les durées des commandes de compilation, de mise à niveau, d’installation propre et de préparation du modèle avec reconnaissance peuvent se chevaucher. Un tiret indique une mesure absente ou sans objet. Comparez la même distribution et le même profil entre les exécutions.
+
 ## Comportement vérifié
 
 [La CI finale de PR #171](https://github.com/iller7/type-as-you-speak/actions/runs/46881940426) a restauré les toolchains master sur les six profils, a exécuté une qualification fraîche et n'a exporté aucun cache Docker. Le [rafraîchissement master post-merge](https://github.com/iller7/type-as-you-speak/actions/runs/46884657954) a ensuite réussi les six voies d'écrivain ; les téléchargements de prédécesseurs, la qualification d'application, Arch et les uploads de paquets ont été omis comme prévu. Ces exécutions établissent les voies lecteur/écrivain pour les commits testés, pas une garantie de performance ni une certification bureau/GPU. [#178](https://github.com/iller7/type-as-you-speak/issues/178) conserve les preuves détaillées froid/chaud et de stockage. Les petites tailles d'index retournées par `gh cache list` ne sont pas une mesure de tous les octets de couches BuildKit conservés.

@@ -20,4 +20,7 @@ report_rc=0
 python3 scripts/docker-build-report.py --log build.log --os "$os" \
   --entry "$entry" --dockerfile "$dockerfile" --status "$status" \
   --duration "$((SECONDS - start))" || report_rc=$?
+if [[ "$entry" == toolchain && "$report_rc" == 0 ]]; then
+  python3 scripts/package-summary.py --toolchain-report build-report.json || report_rc=$?
+fi
 exit "$((rc != 0 ? rc : report_rc))"
