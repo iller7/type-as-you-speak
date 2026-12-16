@@ -178,3 +178,22 @@ def test_first_commit_at_eof_is_distinct_from_live_text(live):
     replay.end_of_audio()
     replay.commit()
     assert replay.flush_only is not live
+
+
+def test_meter_matches_reference_on_reviewed_audio(monkeypatch):
+    import numpy as np
+    from benchmark_capture import scalar_level
+    from test_recognition import _load_fixture, support
+    from type_as_you_speak import audio
+
+    tools = support()
+    samples = _load_fixture(tools, tools.manifest()["recording"])
+    reader = audio.AudioReader.__new__(audio.AudioReader)
+    reader._np = np
+    reader._lvl_acc = bytearray()
+    reader._lvl_pub_bytes = 480 * 4
+    levels = []
+    monkeypatch.setattr(audio.runtime, "_write_level", levels.append)
+    reader._publish_level(samples.tobytes())
+    windows = samples[: len(samples) // 480 * 480].reshape(-1, 480)
+    assert levels == pytest.approx([scalar_level(w) for w in windows], abs=1e-12)

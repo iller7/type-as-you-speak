@@ -388,3 +388,69 @@ def test_level_meter_errors_never_disturb_the_session(monkeypatch):
         assert len(reader._buf) >= window, (
             "audio must still buffer with the meter failing"
         )
+
+
+def test_meter_keeps_frame_boundaries_and_scalar_levels(monkeypatch):
+    import math
+
+    window = 480
+    reader = _meter_reader(window * 4)
+    levels = []
+    monkeypatch.setattr(audio.runtime, "_write_level", levels.append)
+    # Cross the silence floor and full scale, splitting even individual floats.
+    tone = np.asarray(_sine(1.0, window), dtype=np.float32)
+    waves = [tone * gain for gain in (0, 0.001, 0.0015, 0.25, 1, 2)]
+    data = np.concatenate(waves).tobytes()
+    for fragment in (data[:1], data[1:1919], data[1919:4101], data[4101:]):
+        reader._publish_level(fragment)
+
+    def reference(samples):
+        rms = math.sqrt(math.fsum(float(v) ** 2 for v in samples) / window)
+        return min(1, 1 + math.log10(max(0.001, rms)) / 3)
+
+    assert levels == pytest.approx([reference(w) for w in waves], abs=1e-12)
+    assert not reader._lvl_acc
+
+
+def test_close_wakes_reader_waiting_for_partial_chunk(monkeypatch):
+    with _pipe_env(monkeypatch) as (reader, _, _):
+        waiting = threading.Event()
+        wait = reader._ready.wait
+
+        def signal_wait(timeout):
+            waiting.set()
+            return wait(timeout)
+
+        monkeypatch.setattr(reader._ready, "wait", signal_wait)
+        reader._buf.extend(b"\x00")
+        results = []
+        worker = threading.Thread(target=lambda: results.append(reader.read_chunk(5)))
+        worker.start()
+        assert waiting.wait(2)
+        reader.close()
+        worker.join(2)
+        assert results == [None]
+
+
+def test_chunk_stays_read_only_and_independent_after_refill():
+    reader = buffered_reader([0.25, 0.5])
+    first = reader.read_chunk()
+    reader._buf.extend(np.array([-1, 1], dtype=np.float32).tobytes())
+    np.testing.assert_array_equal(reader.read_chunk(), [-1, 1])
+    assert not first.flags.writeable
+    np.testing.assert_array_equal(first, [0.25, 0.5])
+
+
+def test_failed_meter_window_does_not_block_following_audio(monkeypatch):
+    reader = _meter_reader(64)
+    levels = []
+    monkeypatch.setattr(audio.runtime, "_write_level", levels.append)
+
+    def fail(samples):
+        raise ValueError("invalid meter window")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(audio, "_rms_to_level", fail)
+        reader._publish_level(bytes(64))
+    reader._publish_level(np.ones(16, dtype=np.float32).tobytes())
+    assert levels == [1.0]

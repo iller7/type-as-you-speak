@@ -43,6 +43,7 @@ uv run --locked --extra gui python tests/recognition/benchmark.py --model PATH_T
 - CLI time covers a fresh `status --json` process. Engine startup runs from engine import through model loading and warm-up to the first audio request. It excludes fixture verification and microphone setup.
 - The first commit is timed from the start of paced replay to the first accepted text in memory. Streaming rounds use the same audio clock as the accuracy test. Throughput divides audio duration by active wall time, excluding waits for audio. Peak RSS covers the whole recognition worker, including the test harness.
 - Idle measurements use five seconds of offscreen Qt tray activity after warm-up. Wakeups count Qt event dispatcher signals. CPU time covers the tray process. Compare similar hosts, backend and revision. Real compositor, microphone and keyboard latency require desktop tests.
+- The capture comparison measures time from a complete synthetic chunk entering the buffer until the reader returns. It compares condition signalling with 10 ms polling over eight arrival delays (2–9 ms). It also times the level calculation for 480 samples and joining 26 chunks of 4,800 samples with a new or reused destination. These timings exclude meter file writes and inference.
 
 The workers enforce strict offline mode, isolate configuration and state, and discard child logs and recognized text. The summary contains timings, resource use and public environment and fixture metadata.
 

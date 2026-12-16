@@ -192,6 +192,10 @@ def worker(args):
             QT_QPA_PLATFORM="offscreen",
             OMP_NUM_THREADS="2",
         )
+        if args.worker == "capture":
+            from benchmark_capture import measure
+
+            return measure()
         if args.worker == "tray":
             return tray_idle()
         start = time.perf_counter()
@@ -246,7 +250,13 @@ def table(samples, labels):
 def baseline(options):
     samples = []
     for _ in range(3):
-        samples.append({**sample("recognition", options), **sample("tray", options)})
+        samples.append(
+            {
+                **sample("recognition", options),
+                **sample("tray", options),
+                **sample("capture", options),
+            }
+        )
     return table(
         samples,
         {
@@ -257,6 +267,12 @@ def baseline(options):
             "peak_mib": "Recognition peak RSS (MiB)",
             "wake_hz": "Idle tray Qt wakeups/s",
             "cpu_ms": "Idle tray CPU ms/s",
+            "poll_ms": "Reader wake, 10 ms polling (ms)",
+            "signal_ms": "Reader wake, condition (ms)",
+            "scalar_us": "Meter, scalar reference (µs)",
+            "meter_us": "Meter, current (µs)",
+            "join_us": "Join 26 chunks, current (µs)",
+            "reuse_us": "Join 26 chunks, reused destination (µs)",
         },
     )
 
@@ -320,7 +336,7 @@ def main():
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     parser.add_argument(
-        "--worker", choices=["recognition", "tray"], help=argparse.SUPPRESS
+        "--worker", choices=["recognition", "tray", "capture"], help=argparse.SUPPRESS
     )
     parser.add_argument(
         "--compare-whisper",
