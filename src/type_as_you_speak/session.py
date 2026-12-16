@@ -16,6 +16,9 @@ import numpy as np
 from . import runtime, text, models, audio, typing, engines
 
 
+_WHISPER_OVERLAP_S = 0.1
+
+
 def _on_signal(signum, frame):
     runtime._stop["flag"] = True
 
@@ -394,6 +397,10 @@ def run_session(reader, t0, prepared=None):
         covered = stable_words[-1].end if stable_words else 0.0
         if commit_prompt:
             stable_text = text.norm(strip_echo(commit_prompt, stable_text))
+            if stable_words and not stable_text and len(stable_words) < len(all_words):
+                # Only the prompt was confirmed. Its timestamps cannot locate the next word.
+                # Keep this reading and its audio together until more words settle or the pending limit forces a flush.
+                return
         # --- tail recovery (final commits only) ------------------------------
         # GPU decodes can silently stop before the audio does (observed with
         # medium.en under VRAM pressure — words vanish, or the whole segment
@@ -472,7 +479,11 @@ def run_session(reader, t0, prepared=None):
                 stable_text = stable_text[0].lower() + stable_text[1:]
         if not commit(stable_text):
             return
-        drop = start + int(min(dur, covered) * runtime.SR) + 80
+        if len(stable_words) < len(all_words):
+            # The next word can start before Whisper’s estimated boundary. Keep a short acoustic lead-in only while words remain uncommitted.
+            drop = start + max(0, int(covered * runtime.SR) - int(_WHISPER_OVERLAP_S * runtime.SR))
+        else:
+            drop = start + int(min(dur, covered) * runtime.SR) + 80
         advance_words(audio, drop, len(stable_words))
 
     def do_round_words(commit_lag, now, force_commit=False):

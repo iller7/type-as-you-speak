@@ -56,6 +56,8 @@ Gardez les transformations pures de configuration/texte indépendantes de Qt et 
 
 Avant le décodage, la session rejette le silence et vérifie la durée minimale de la région détectée, puis conserve jusqu'à 400 ms d'audio déjà capturé de chaque côté, suivant la [convention de padding VAD de faster-whisper](https://github.com/SYSTRAN/faster-whisper/blob/v1.2.1/faster_whisper/vad.py). Un contexte borné évite les changements de reconnaissance dus à des découpes serrées sans ajouter de délai de capture ni d'audio synthétique. L'éligibilité de durée est vérifiée avant le padding, et la recherche de début de parole et les gardes de silence restent actives.
 
+Quand Whisper valide le début d’une phrase et garde des mots en attente, le décodage suivant reprend jusqu’à 100 ms avant la limite estimée. Ce chevauchement protège les mots courts qui commencent avant l’horodatage indiqué. Il utilise uniquement l’audio déjà en mémoire. L’historique de confirmation avance du nombre de mots validés.
+
 La reconnaissance utilise un GPU compatible quand il est disponible, sinon le CPU. Mesurez la latence et la contention sur le matériel cible ; les vérifications en conteneur n'établissent pas les performances temps réel.
 
 ## Trouver le module responsable

@@ -937,3 +937,71 @@ def test_whisper_reordering_never_commits_a_contradictory_prefix(session, monkey
         == 0
     )
     assert session.typed == ["one two three"]
+
+
+@pytest.mark.parametrize("prompt_echo", [False, True])
+def test_whisper_partial_cut_preserves_onset_of_next_word(
+    session, monkeypatch, prompt_echo
+):
+    """The next word starts 60 ms before Whisper's estimated end of the stable prefix."""
+    monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 0.5)
+    monkeypatch.setattr(engine.runtime, "COMMIT_LAG_S", 1.0)
+    speech = np.ones(32000, dtype=np.float32)
+    speech[15040:15360] = 0.25
+    windows = []
+
+    def decode(audio, kwargs):
+        windows.append(len(audio))
+        if not kwargs.get("initial_prompt"):
+            return iter([segment("we may", end=min(2.0, len(audio) / 16000))])
+        echo = "we " if prompt_echo else ""
+        first = "may " if np.any(audio == 0.25) else ""
+        return iter(
+            [segment(echo + first + "use what we know", end=len(audio) / 16000)]
+        )
+
+    assert session.run(chunks=np.split(speech, 2), decode=decode) == 0
+    # Keep the stable prefix, the short onset and the genuine second occurrence.
+    assert session.typed == ["we", " may use what we know"]
+    assert windows == [16000, 32000, 17600]
+
+
+def test_whisper_complete_commit_does_not_replay_its_tail(session, monkeypatch):
+    monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 0.5)
+    monkeypatch.setattr(engine.runtime, "COMMIT_LAG_S", 0.2)
+    speech = np.ones(32000, dtype=np.float32)
+    speech[12000:12800] = 0.25
+
+    def decode(audio, kwargs):
+        if not kwargs.get("initial_prompt"):
+            return iter([segment("ready", end=0.8)])
+        tail = "extra" if np.any(audio == 0.25) else "next"
+        return iter([segment(tail, end=len(audio) / 16000)])
+
+    assert session.run(chunks=np.split(speech, 2), decode=decode) == 0
+    assert session.typed == ["ready", " next"]
+
+
+def test_partial_prompt_echo_keeps_the_unconfirmed_onset(session, monkeypatch):
+    monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 0.5)
+    monkeypatch.setattr(engine.runtime, "COMMIT_LAG_S", 1.0)
+    speech = np.ones(64000, dtype=np.float32)
+    speech[15040:15360] = 0.25
+    readings = iter(
+        [
+            segment("we may", end=1.0),
+            segment("we may", end=2.0),  # Only "we" crosses the lag.
+            segment("we may", end=0.4),
+            segment("we might", end=0.4),  # Only the echo is stable.
+        ]
+    )
+
+    def decode(audio, kwargs):
+        reading = next(readings, None)
+        if reading is not None:
+            return iter([reading])
+        first = "may " if np.any(audio == 0.25) else ""
+        return iter([segment(first + "try again", end=len(audio) / 16000)])
+
+    assert session.run(chunks=np.split(speech, 4), decode=decode) == 0
+    assert session.typed == ["we", " may try again"]
