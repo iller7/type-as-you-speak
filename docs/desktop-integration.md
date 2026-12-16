@@ -54,7 +54,7 @@ The standard freedesktop **system tray icon** is the same surface on every deskt
 tays tray
 ```
 
-- **Grey mic icon** while stopped, **red** while the session is live — the same pair and the same status line the applet shows, polled from `tays status --json` (the line is also the icon's tooltip).
+- **Grey mic icon** while stopped, **red** while the session is live — the same pair and the same status line the applet shows, read once per second in-process through `gui_status.py` (the same snapshot `tays status --json` reports; the line is also the icon's tooltip).
 - **Left-click** — the quick dictate control: while stopped it **starts dictation and opens the Monitor window**; while recording it **stops the dictation** and leaves the Monitor window open (it keeps the transcript after the session ends). A double-click counts as one click. There is deliberately no popup: a tray app cannot draw one that sits next to the icon — on Wayland the desktop, not the app, places windows — and one behaviour on every desktop beats two. The Monitor window is the visual surface everywhere.
 - **Right-click** — Start/Stop, Monitor, Settings, and **Quit tray icon**.
 

@@ -45,7 +45,7 @@ DEFAULTS = {
     "max_pending_s": 8.0,           # safety cap: force progress if pending keeps growing
     "prompt_tail_words": 12,        # committed words used as context for the next chunk
     "max_session_s": 600.0,         # safety cap only (10 min) so a forgotten session can't run forever
-    "prebuf_cap_s": 15.0,           # keep at most this much audio recorded during model load
+    "prebuf_cap_s": 15.0,           # bound on audio recorded but not yet consumed — during model load and live capture; a full live buffer stops dictation
     # Decode stability (matters when the GPU is busy — e.g. Ollama on the same card):
     # under contention the beam search degenerates into repetition loops
     # ("Cl- Cl- Cl-") and re-emitted phrases. These two suppress that at the source.

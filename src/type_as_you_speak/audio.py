@@ -85,6 +85,9 @@ class AudioReader:
         # per chunk. Touches only this thread's own state (no lock needed).
         self._level_output = runtime.LevelPublisher()
         self._lvl_acc = bytearray()
+        # The meter consumes whole float32 frames (4 bytes per sample). At the
+        # fixed 16 kHz capture rate this is 1920 — a multiple of 4 — so the
+        # frame guard in _publish_level is a safety net for other rates only.
         self._lvl_pub_bytes = max(64, int(runtime.SR * 0.030 * 4))
         self._src = os.environ.get("DICTATE_WAV", "")
         input_dev = os.environ.get("DICTATE_INPUT", "default")
