@@ -328,10 +328,14 @@ def test_each_reviewed_recording_reaches_commit_with_bounded_error(
     audio = _load_fixture(tools, recording)
     status, text, elapsed = recognized(audio)
     wer, cer = tools.error_rates(recording["reference"], text)
+    dropped, inserted, repeated = tools.word_edits(recording["reference"], text)
     print(
         json.dumps(
             dict(
                 fixture=recording["id"],
+                dropped=dropped,
+                inserted=inserted,
+                repeated=repeated,
                 wer=wer,
                 cer=cer,
                 elapsed_s=round(elapsed, 3),

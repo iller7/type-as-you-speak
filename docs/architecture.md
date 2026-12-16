@@ -55,6 +55,8 @@ Keep pure configuration/text transformations independent of Qt and device access
 
 Before decoding, the session rejects silence and checks the detected region’s minimum duration, then retains up to 400 ms of already-captured audio on each side, following [faster-whisper’s VAD padding convention](https://github.com/SYSTRAN/faster-whisper/blob/v1.2.1/faster_whisper/vad.py). Bounded context avoids recognition changes from tight crops without adding capture delay or synthetic audio. Duration eligibility is checked before padding, and the onset search and silence guards remain active.
 
+When Whisper commits a prefix and leaves more words pending, the next decode starts up to 100 ms before the estimated boundary. This protects short words that start earlier than the timestamp suggests. Only audio already in memory overlaps. The confirmation history advances by the number of committed words.
+
 Recognition uses a compatible GPU when available or the CPU. Measure latency and contention on the target hardware; container checks do not establish real-time performance.
 
 ## Find the responsible module
