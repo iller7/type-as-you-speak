@@ -301,6 +301,24 @@ def test_only_manual_probes_replace_normal_ci(event, validation):
     )
 
 
+def test_ubuntu_exports_and_arm64_share_installed_offline_recognition():
+    dockerfile = (ROOT / "packaging/containers/debian.Dockerfile").read_text()
+    recognition, downstream = dockerfile.split("FROM smoke AS recognition", 1)[1].split(
+        "FROM recognition AS arm64-check", 1
+    )
+    prepare, isolated = recognition.split("RUN --network=none", 1)
+    assert "COPY --from=build" not in recognition
+    assert "ENV PYTHONPATH=/opt/type-as-you-speak/pydeps" in prepare
+    assert "./python scripts/prepare-test-model.py" in prepare
+    assert "./python scripts/check-inference-network.py" in isolated
+    assert '--installed-path "$PYTHONPATH"' in isolated
+    assert "touch /recognition-verified" in isolated
+    assert "test -f /recognition-verified" in downstream
+    assert (
+        "FROM scratch AS artifacts\nCOPY --from=recognition /packages/ /" in downstream
+    )
+
+
 def test_fedora_upgrade_and_clean_install_gate_export_independently():
     dockerfile = (ROOT / "packaging/containers/fedora.Dockerfile").read_text()
     stages = {}

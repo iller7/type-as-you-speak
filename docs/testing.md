@@ -17,7 +17,7 @@ The product target is Linux across distributions and desktops. Current working d
 | --- | --- | --- |
 | Shared behaviour and installed wheel | Ubuntu 24.04 with Python 3.11, 3.12, 3.13 and 3.14 | Configuration/session/privacy regressions, installed help/version and inference/GUI dependency imports |
 | Native DEB/RPM packages | Five x86-64 profiles listed below | Locked dependency build/audit, clean install, offscreen Qt and installed input-helper checks; verified predecessor upgrade, rejected archive, downgrade/re-upgrade and uninstall |
-| Known-audio inference | Ubuntu Python 3.14; installed Fedora 45 package | Pinned public recordings, noisy/streamed variants and silence through real CPU inference; explicit model download followed by offline loading |
+| Known-audio inference | Ubuntu Python 3.14, installed Ubuntu DEBs and Fedora 45 RPM | Public recordings, noisy and streamed variants, and silence on CPU. The network trace starts after model preparation and includes 15 seconds of idle time. |
 | Arch | Digest-pinned Arch x86-64 image | [Offline metadata and build, package install, imports, CLI and offscreen Qt](install-arch.md) |
 | Documentation | Locked Jekyll/Just the Docs build on Ubuntu 24.04 | Generated CLI/default references and rendered local links/fragments/HTML resource URLs; Pages publication after merge |
 | Desktop, permissions and GPU | Target hardware or disposable graphical machines | Microphone, focused-window input, shortcuts, clipboard, permissions, acceleration and installer/update behaviour; manual acceptance remains open |
@@ -28,8 +28,8 @@ The product target is Linux across distributions and desktops. Current working d
 | --- | --- | --- | --- |
 | Debian 12 | 3.11 | Locked bundled wheel | Clean install and full package lifecycle |
 | Debian 13 | 3.13 | Locked bundled wheel | Clean install and full package lifecycle |
-| Ubuntu 24.04 | 3.12 | Locked bundled wheel | Clean install and full package lifecycle |
-| Ubuntu 26.04 | 3.14 | Locked bundled wheel | Clean install and full package lifecycle |
+| Ubuntu 24.04 | 3.12 | Locked bundled wheel | Clean install, package lifecycle, installed CPU recognition and strict offline network trace |
+| Ubuntu 26.04 | 3.14 | Locked bundled wheel | Clean install, package lifecycle, installed CPU recognition and strict offline network trace |
 | Fedora 45 | 3.15 | Fedora's native `python3-onnxruntime` RPM | Clean install, package lifecycle, installed CPU recognition and strict offline network trace |
 
 These are the native distro interpreters recorded by [package CI](https://github.com/iller7/type-as-you-speak/blob/master/.github/workflows/packages.yml), separate from the four-version shared-Python matrix. Patch versions move with distro security updates. Fedora 45's native ONNX profile does not establish Python 3.15 support for ordinary PyPI-only source installs; those currently use Python 3.11–3.14.
