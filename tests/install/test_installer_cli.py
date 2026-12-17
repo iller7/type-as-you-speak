@@ -4,10 +4,19 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture(autouse=True)
+def isolated_desktop(monkeypatch):
+    # All subprocesses use a disposable HOME, including on machines with custom XDG settings.
+    for name in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "TAYS_BOOTSTRAP"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("REAL_PYTHON", sys.executable)
 
 
 @pytest.mark.parametrize(
@@ -15,6 +24,8 @@ ROOT = Path(__file__).resolve().parents[2]
     [
         ["--unknown"],
         ["--apply"],
+        ["--rollback", "--cpu"],
+        ["--rollback", "--applet"],
         ["--prune", "--cpu"],
         ["--prune", "--rollback"],
         ["--prune", "--no-daemon"],
@@ -69,6 +80,8 @@ def test_cpu_profiles_leave_daemon_and_gpu_untouched(tmp_path, profile, architec
     python.write_text("""#!/bin/sh
 if [ "$1" = -c ]; then
   echo 3.14
+elif [ "$3" = type_as_you_speak.autostart ]; then
+  exec "$REAL_PYTHON" "$@"
 elif [ "$1" = -I ]; then
   echo 'type-as-you-speak synthetic'
 else
@@ -132,7 +145,7 @@ def test_installer_writes_the_desktop_menu_entry_and_icon(tmp_path):
     assert "desktop menu entry" in result.stdout
     entry = tmp_path / ".local/share/applications/type-as-you-speak.desktop"
     text = entry.read_text()
-    assert f"Exec={tmp_path}/.local/bin/tays monitor" in text
+    assert f'Exec="{tmp_path}/.local/bin/tays" monitor' in text
     assert "Icon=type-as-you-speak" in text
     icon = tmp_path / ".local/share/icons/hicolor/scalable/apps/type-as-you-speak.svg"
     assert (
@@ -154,6 +167,8 @@ def _fake_installer_environment(tmp_path):
     python.write_text("""#!/bin/sh
 if [ "$1" = -c ]; then
   echo 3.14
+elif [ "$3" = type_as_you_speak.autostart ]; then
+  exec "$REAL_PYTHON" "$@"
 elif [ "$1" = -I ]; then
   echo 'type-as-you-speak synthetic'
 else
@@ -167,12 +182,16 @@ fi
     return commands
 
 
-def test_piped_installer_bootstraps_the_latest_release(tmp_path):
+@pytest.mark.parametrize("complete", [True, False])
+def test_piped_installer_bootstraps_the_latest_release(tmp_path, complete):
     """`curl … | bash` with no repo tree beside the script (issue #270):
     resolve the latest release through GitHub's redirect, fetch its tarball
     from github.com, and run the installer from the extracted tree — the
     flags included."""
     commands = _fake_installer_environment(tmp_path)
+    # A piped installer must ignore even a checkout-shaped working directory.
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts/install-source.py").write_text("# unrelated local helper")
     # A synthetic release tarball shaped like GitHub's (one top-level
     # directory), carrying the real installer plus the tree files it reads,
     # so the child run is the real installer from a real tree.
@@ -181,8 +200,11 @@ def test_piped_installer_bootstraps_the_latest_release(tmp_path):
     (tree / "data").mkdir()
     (tree / "src/type_as_you_speak/icons").mkdir(parents=True)
     (tree / "config").mkdir()
-    shutil.copy2(ROOT / "install.sh", tree / "install.sh")
-    (tree / "scripts" / "install-source.py").write_text("# stub\n")
+    if complete:
+        shutil.copy2(ROOT / "install.sh", tree / "install.sh")
+        (tree / "scripts" / "install-source.py").write_text("# stub\n")
+    else:
+        (tree / "install.sh").write_text('touch "$HOME/ran-incomplete-installer"\n')
     shutil.copy2(
         ROOT / "data/type-as-you-speak.desktop",
         tree / "data/type-as-you-speak.desktop",
@@ -213,7 +235,7 @@ esac
     result = subprocess.run(
         ["bash", "-s", "--", "--no-daemon"],
         input=(ROOT / "install.sh").read_text(),
-        cwd=str(tmp_path),  # nowhere near a repo tree — the bootstrap must fire
+        cwd=str(tmp_path),
         env={
             **os.environ,
             "HOME": str(tmp_path),
@@ -225,6 +247,11 @@ esac
         text=True,
         timeout=30,
     )
+    if not complete:
+        assert result.returncode != 0
+        assert "missing installer files" in result.stdout
+        assert not (tmp_path / "ran-incomplete-installer").exists()
+        return
     assert result.returncode == 0, result.stdout + result.stderr
     assert "bootstrapping the latest release" in result.stdout
     log = (tmp_path / "curl.log").read_text()
@@ -237,12 +264,20 @@ esac
     assert entry.is_file(), "the run from the tarball completed the install"
 
 
-def test_bootstrap_stops_when_the_latest_release_cannot_be_resolved(tmp_path):
+@pytest.mark.parametrize(
+    "location",
+    [
+        "https://github.com/iller7/type-as-you-speak",
+        "https://example.invalid/releases/tag/v1.2.3",
+        "https://github.com/iller7/type-as-you-speak/releases/tag/v1.2.3?bad",
+    ],
+)
+def test_bootstrap_stops_when_the_latest_release_cannot_be_resolved(tmp_path, location):
     """A redirect that names no release tag must stop with a clear message —
     never install from a half-resolved state (issue #270)."""
     commands = _fake_installer_environment(tmp_path)
     curl = commands / "curl"
-    curl.write_text("#!/bin/sh\necho 'https://github.com/iller7/type-as-you-speak'\n")
+    curl.write_text(f"#!/bin/sh\necho '{location}'\n")
     curl.chmod(0o755)
     result = subprocess.run(
         ["bash", "-s"],
@@ -347,3 +382,130 @@ esac
         assert (tmp_path / "delay").exists()
     else:
         assert not unit.exists()
+
+
+def _install(tmp_path, commands, *args, **environment):
+    return subprocess.run(
+        ["bash", str(ROOT / "install.sh"), "--cpu", "--no-daemon", *args],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "HOME": str(tmp_path),
+            "TAYS_HOME": str(tmp_path / "installation"),
+            "PATH": f"{commands}:{os.environ['PATH']}",
+            "WAYLAND_DISPLAY": "synthetic",
+            **environment,
+        },
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+
+
+@pytest.mark.parametrize("kind", ["file", "directory", "other-link", "dangling"])
+def test_source_install_preserves_unrelated_launchers(tmp_path, kind):
+    commands = _fake_installer_environment(tmp_path)
+    link = tmp_path / ".local/bin/tays"
+    link.parent.mkdir(parents=True)
+    if kind == "file":
+        link.write_text("another program")
+    elif kind == "directory":
+        link.mkdir()
+    else:
+        target = tmp_path / "other"
+        if kind == "other-link":
+            target.write_text("another program")
+        link.symlink_to(target)
+    result = _install(tmp_path, commands)
+    assert result.returncode != 0
+    assert "already exists" in result.stdout
+    assert not (tmp_path / "installation").exists()
+    if kind == "file":
+        assert link.read_text() == "another program"
+    elif kind == "directory":
+        assert not list(link.iterdir())
+    else:
+        assert link.readlink() == target
+
+
+@pytest.mark.parametrize("target", ["tays", "venv/bin/tays"])
+def test_upgrade_reuses_own_launcher_and_respects_xdg_and_opt_out(tmp_path, target):
+    commands = _fake_installer_environment(tmp_path)
+    home = tmp_path / "home & 50% | test"
+    link = home / ".local/bin/tays"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(home / "installation" / target)
+    config = tmp_path / "custom config"
+    data = tmp_path / "custom data"
+    settings = config / "type-as-you-speak/config.toml"
+    settings.parent.mkdir(parents=True)
+    settings.write_text("tray_visible = false\n")
+    tray = config / "autostart/type-as-you-speak-tray.desktop"
+    tray.parent.mkdir()
+    tray.write_text("[Desktop Entry]\nExec=old-tray\n")
+    result = _install(
+        home, commands, XDG_CONFIG_HOME=str(config), XDG_DATA_HOME=str(data)
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert link.readlink() == home / "installation/tays"
+    assert "Hidden=true" in tray.read_text()
+    assert settings.read_text() == "tray_visible = false\n"
+    assert not (home / ".config/type-as-you-speak/config.toml").exists()
+    menu = data / "applications/type-as-you-speak.desktop"
+    escaped = str(link).replace("%", "%%")
+    assert f'Exec="{escaped}" monitor' in menu.read_text()
+    assert f'Exec="{escaped}" tray --detach' in tray.read_text()
+    assert (data / "icons/hicolor/scalable/apps/type-as-you-speak.svg").is_file()
+    assert not (data / "icons/hicolor/scalable/index.theme").exists()
+
+
+@pytest.mark.parametrize("value", ["", "relative"])
+def test_invalid_xdg_values_fall_back_to_home(tmp_path, value):
+    commands = _fake_installer_environment(tmp_path)
+    result = _install(tmp_path, commands, XDG_CONFIG_HOME=value, XDG_DATA_HOME=value)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (tmp_path / ".config/autostart/type-as-you-speak-tray.desktop").is_file()
+    assert (tmp_path / ".local/share/applications/type-as-you-speak.desktop").is_file()
+    assert not (tmp_path / value / "applications").exists()
+
+
+def test_clean_applet_install_and_desktop_writes_respect_xdg(tmp_path):
+    commands = _fake_installer_environment(tmp_path)
+    data = tmp_path / "xdg data"
+    config = tmp_path / "xdg config"
+    sentinel = tmp_path / "keep"
+    sentinel.write_text("preserve me")
+    entries = [
+        data / "applications/type-as-you-speak.desktop",
+        data / "icons/hicolor/scalable/apps/type-as-you-speak.svg",
+        config / "autostart/type-as-you-speak-tray.desktop",
+    ]
+    for entry in entries:
+        entry.parent.mkdir(parents=True)
+        entry.symlink_to(sentinel)
+    result = _install(
+        tmp_path,
+        commands,
+        "--applet",
+        XDG_CONFIG_HOME=str(config),
+        XDG_DATA_HOME=str(data),
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert sentinel.read_text() == "preserve me"
+    assert all(path.is_file() and not path.is_symlink() for path in entries)
+    assert (data / "plasma/plasmoids/org.iller7.tays/metadata.json").is_file()
+    assert (data / "icons/hicolor/scalable/apps/type-as-you-speak-idle.svg").is_file()
+    assert not (data / "icons/hicolor/index.theme").exists()
+
+
+def test_applet_conflict_stops_before_upgrading(tmp_path):
+    commands = _fake_installer_environment(tmp_path)
+    existing = tmp_path / ".local/share/plasma/plasmoids/org.iller7.tays"
+    existing.mkdir(parents=True)
+    sentinel = existing / "keep"
+    sentinel.write_text("unrelated")
+    result = _install(tmp_path, commands, "--applet")
+    assert result.returncode != 0
+    assert "Unexpected existing applet path" in result.stdout
+    assert sentinel.read_text() == "unrelated"
+    assert not (tmp_path / "installation").exists()

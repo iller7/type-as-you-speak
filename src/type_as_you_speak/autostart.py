@@ -9,6 +9,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 # The entry name; a user-level file with this name shadows any system-wide
@@ -54,10 +55,17 @@ def _exec_arg(value: str) -> str:
     return '"' + escaped + '"'
 
 
-def _write(executable: str, hidden: bool) -> Path:
-    path = entry_path()
+def _publish(path: Path, data: bytes) -> None:
+    """Replace the app-owned file in one step without writing through a symlink."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    command = _command(executable)
+    with tempfile.TemporaryDirectory(dir=path.parent) as directory:
+        staged = Path(directory) / path.name
+        staged.write_bytes(data)
+        staged.replace(path)
+
+
+def _write(command: list[str], hidden: bool) -> Path:
+    path = entry_path()
     lines = [
         "[Desktop Entry]",
         "Type=Application",
@@ -70,19 +78,19 @@ def _write(executable: str, hidden: bool) -> Path:
     ]
     if hidden:
         lines.append("Hidden=true")
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    _publish(path, ("\n".join(lines) + "\n").encode("utf-8"))
     return path
 
 
 def enable(executable: str | None = None) -> Path:
     """Write (or re-enable) the autostart entry. Returns the entry path."""
-    return _write(executable or sys.executable, hidden=False)
+    return _write(_command(executable or sys.executable), hidden=False)
 
 
 def disable(executable: str | None = None) -> Path:
     """Turn the entry off with ``Hidden=true`` (see the module docstring).
     Returns the entry path (created with the hidden flag if absent)."""
-    return _write(executable or sys.executable, hidden=True)
+    return _write(_command(executable or sys.executable), hidden=True)
 
 
 # The application menu entry (issue #269): it opens the Monitor window, never
@@ -112,9 +120,11 @@ def install_app_entry(executable: str | None = None) -> tuple[Path, Path | None]
     still need a way to start the application. The icon is best effort — a
     missing icon file or an unwritable theme directory must not fail setup,
     so its path comes back as None when it could not be installed."""
-    command = _command(executable or sys.executable, ("monitor",))
+    return _write_app_entry(_command(executable or sys.executable, ("monitor",)))
+
+
+def _write_app_entry(command: list[str]) -> tuple[Path, Path | None]:
     path = app_entry_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
     lines = [
         "[Desktop Entry]",
         "Type=Application",
@@ -128,7 +138,7 @@ def install_app_entry(executable: str | None = None) -> tuple[Path, Path | None]
         "Keywords=dictation;voice;speech-to-text;whisper;offline;privacy;typing;",
         "StartupNotify=false",
     ]
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    _publish(path, ("\n".join(lines) + "\n").encode("utf-8"))
     return path, _install_app_icon()
 
 
@@ -140,37 +150,37 @@ def _install_app_icon() -> Path | None:
         if not source.is_file():
             return None
         target = app_icon_path()
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(source.read_bytes())
+        _publish(target, source.read_bytes())
     except OSError:
         return None
-    _refresh_icon_cache(target.parent.parent)
+    _refresh_icon_cache(target.parents[2])
     return target
 
 
 def _refresh_icon_cache(theme_dir: Path) -> None:
-    """Make hicolor visible to icon lookup tools: a standard index.theme when
-    none exists (listing every directory already there), then a cache refresh
-    when the tool is available. Never raises — icon visibility is best effort."""
+    """Refresh the user cache without shadowing the system hicolor theme index."""
     try:
-        index = theme_dir / "index.theme"
-        if not index.is_file():
-            dirs = ",".join(
-                f"{child.name}:{child.name}"
-                for child in sorted(theme_dir.iterdir())
-                if child.is_dir()
-            )
-            lines = ["[Icon Theme Directory]", "Name=hicolor"]
-            if dirs:
-                lines.append(f"Directories={dirs}")
-            index.write_text("\n".join(lines) + "\n", encoding="utf-8")
         updater = shutil.which("gtk-update-icon-cache")
         if updater:
             subprocess.run(
-                [updater, "-f", str(theme_dir)],
+                [updater, "-f", "--ignore-theme-index", str(theme_dir)],
                 capture_output=True,
                 timeout=30,
                 check=False,
             )
     except (OSError, subprocess.SubprocessError):
         pass
+
+
+if __name__ == "__main__":
+    # Source installs use the stable launcher across upgrades and legacy rollback.
+    from .config import load_config
+
+    launcher = str(Path.home() / ".local/bin/tays")
+    hidden = not load_config().get("tray_visible", True)
+    tray = _write([launcher, "tray", "--detach"], hidden)
+    print(f"Tray icon {'disabled' if hidden else 'autostart'} -> {tray}")
+    menu, icon = _write_app_entry([launcher, "monitor"])
+    print(f"desktop menu entry -> {menu}")
+    if icon is None:
+        print("Could not install the app icon. The menu may show a generic icon.")

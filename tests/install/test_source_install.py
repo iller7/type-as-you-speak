@@ -231,6 +231,37 @@ def test_real_locked_app_installs_outside_checkout(tmp_path):
         text=True,
     ).strip()
     assert Path(imported).is_relative_to(environment)
+
+    # The desktop entries must survive generation changes through the stable launcher.
+    home = tmp_path / "source user"
+    link = home / ".local/bin/tays"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(tmp_path / "real/tays")
+    desktop_env = {
+        "HOME": str(home),
+        "PATH": os.environ["PATH"],
+        "XDG_CONFIG_HOME": str(home / ".config"),
+        "XDG_DATA_HOME": str(home / ".local/share"),
+    }
+    subprocess.run(
+        [str(environment / "bin/python"), "-I", "-m", "type_as_you_speak.autostart"],
+        env=desktop_env,
+        cwd=home,
+        timeout=45,
+        check=True,
+    )
+    entry = home / ".local/share/applications/type-as-you-speak.desktop"
+    assert f'Exec="{link}" monitor' in entry.read_text()
+    assert (
+        subprocess.check_output(
+            [str(link), "--version"],
+            env=desktop_env,
+            cwd=home,
+            text=True,
+            timeout=15,
+        ).strip()
+        == version(environment).strip()
+    )
     licence = Path("packaging/third-party-notices/silero-vad/LICENSE.txt")
     site = Path(imported).parent.parent
     installed = next(site.glob(f"type_as_you_speak-*.dist-info/licenses/{licence}"))
