@@ -86,7 +86,8 @@ RUN --mount=type=cache,id=tays-apt-${BASE_IMAGE}-${TARGETARCH}-archives,target=/
 FROM smoke AS arm64-check
 WORKDIR /check
 RUN test "$(uname -m)" = aarch64 && test "$(dpkg-query -W -f='${Architecture}' type-as-you-speak)" = arm64 && \
-    getconf GNU_LIBC_VERSION && python3 --version && \
+    getconf GNU_LIBC_VERSION && \
+    ln -s "$(sed -n '1s/^#!//p' /usr/bin/tays)" /check/python && ./python --version && \
     apt-get update && apt-get install -y --no-install-recommends ca-certificates python3-pytest strace
 COPY scripts/prepare-test-model.py scripts/recognition.py scripts/check-inference-network.py scripts/
 COPY tests/fixtures/audio/ tests/fixtures/audio/
@@ -94,10 +95,10 @@ COPY tests/conftest.py tests/
 COPY tests/recognition/test_recognition.py tests/recognition/
 COPY pyproject.toml .
 ENV PYTHONPATH=/opt/type-as-you-speak/pydeps
-RUN python3 scripts/prepare-test-model.py --output /tmp/recognition-model
-RUN --network=none HF_HUB_OFFLINE=1 python3 -m pytest -m recognition tests/recognition/test_recognition.py -q -s \
+RUN ./python scripts/prepare-test-model.py --output /tmp/recognition-model
+RUN --network=none HF_HUB_OFFLINE=1 ./python -m pytest -m recognition tests/recognition/test_recognition.py -q -s \
     -o pythonpath="$PYTHONPATH" --recognition-installed-path "$PYTHONPATH" --recognition-model /tmp/recognition-model
-RUN --network=none python3 scripts/check-inference-network.py --model /tmp/recognition-model
+RUN --network=none ./python scripts/check-inference-network.py --model /tmp/recognition-model
 
 FROM scratch AS artifacts
 COPY --from=smoke /packages/ /

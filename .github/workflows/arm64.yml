@@ -8,6 +8,8 @@ on:
       - packaging/containers/debian.Dockerfile
       - packaging/containers/deb-profiles.json
       - packaging/deb/**
+      - pyproject.toml
+      - uv.lock
 
 permissions:
   contents: read
