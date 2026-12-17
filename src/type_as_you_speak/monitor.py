@@ -326,6 +326,7 @@ class MonitorWindow(QMainWindow):
                             self.tr("Waveform"))
 
         self.transcript = QPlainTextEdit()
+        self.transcript.setAccessibleName(self.tr("Transcript"))
         self.transcript.setReadOnly(True)
         self.transcript.setPlaceholderText(
             "Start a session - the words you dictate appear here as they commit.")
