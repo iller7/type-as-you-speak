@@ -372,7 +372,7 @@ if [ "$ENABLE_APPLET" = "1" ] && [ -d "$SCRIPT_DIR/applet" ]; then
 
   mkdir -p "$XDG_DATA_HOME/plasma/plasmoids"
   rm -rf "$PKG_DST"
-  cp -r "$SCRIPT_DIR/applet" "$PKG_DST"
+  cp -R "$SCRIPT_DIR/applet" "$PKG_DST"
   ok "installed applet -> $PKG_DST"
   echo
   echo "  Now: right-click the panel -> Add Widgets -> 'type-as-you-speak' -> add."
