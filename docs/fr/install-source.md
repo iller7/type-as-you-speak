@@ -37,7 +37,7 @@ La vérification du démon se connecte à `YDOTOOL_SOCKET` ou au socket par déf
 curl -fsSL https://github.com/iller7/type-as-you-speak/releases/latest/download/install.sh | bash
 ```
 
-Aucun checkout nécessaire. Le script d'installation est attaché à chaque release — sommé dans `SHA256SUMS` et attesté comme les autres artefacts. Quand il s'exécute sans le dépôt à côté, il résout la dernière release via la redirection propre à GitHub, récupère l'archive source de cette release depuis github.com, et installe depuis là : le même environnement de sources verrouillé, les mêmes drapeaux (`--cpu`, `--cuda`, `--no-daemon`, `--applet`). La mise à jour consiste à relancer la même commande. La commande prend effet à partir de la première release portant l'artefact d'installeur ; les releases sont découpées par lots, donc jusque-là utilisez la voie du checkout ci-dessous.
+Avec le programme d’installation mis à jour, la commande ci-dessus installe toujours la dernière version publiée, même depuis un dépôt local. Pour installer vos modifications locales, lancez `./install.sh` depuis le dépôt. La commande télécharge et exécute du code depuis GitHub sans vérifier elle-même l’attestation de la version.
 
 ## Installer avec l'installeur source
 
@@ -57,7 +57,9 @@ Le lanceur fournit leurs chemins de bibliothèques avant de démarrer Python, co
 
 Utilisez `--no-daemon` pour laisser la configuration du démon à vos soins et `--applet` pour installer le widget KDE optionnel.
 
-L'entrée d'au démarrage de l'icône de la barre système (la surface toujours présente sur GNOME, XFCE et semblables) est installée par défaut, sauf si votre configuration définit déjà `tray_visible = false`. Aux côtés de celle-ci, une entrée de menu bureau qui ouvre la fenêtre Monitor est installée — démarrer la dictation reste le travail de l'icône de la barre système — ainsi l'application peut toujours être démarrée depuis le bureau, même avec l'icône de la barre système désactivée ; la voie pipx/pip fait de même via `tays setup`.
+L’installation depuis les sources réserve `~/.local/bin/tays`. Si un autre programme occupe cet emplacement, l’installation s’arrête avant de modifier l’environnement actif. Vérifiez le chemin avec `ls -ld ~/.local/bin/tays` et résolvez le conflit avant de réessayer. Si vous personnalisez `TAYS_HOME`, utilisez le même chemin absolu à chaque exécution.
+
+Le programme d’installation utilise `XDG_CONFIG_HOME` et `XDG_DATA_HOME` pour les réglages et les entrées du bureau. Par défaut, l’icône de la barre système apparaît à la connexion. Avec `tray_visible = false`, la mise à jour désactive aussi une entrée de démarrage existante. Le menu des applications ouvre toujours le moniteur. Avec pipx ou pip, exécutez `tays setup` pour créer ces entrées.
 
 La configuration déjà présente est préservée ; la nouvelle configuration d'exemple est privée. [Les voies de paquets publiés](install.md) ont leurs propres chemins de build vérifié et de cycle de vie. L'installation depuis les sources Fedora 45 avec Python 3.15 reste hors de ce profil ; utilisez son RPM natif.
 

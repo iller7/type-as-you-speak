@@ -36,7 +36,7 @@ The daemon check connects to `YDOTOOL_SOCKET` or the session’s default socket 
 curl -fsSL https://github.com/iller7/type-as-you-speak/releases/latest/download/install.sh | bash
 ```
 
-No checkout needed. The installer script is attached to every release — checksummed in `SHA256SUMS` and attested like the other assets. When it runs without the repository beside it, it resolves the latest release through GitHub's own redirect, fetches that release's source tarball from github.com, and installs from there: the same locked source environment, the same flags (`--cpu`, `--cuda`, `--no-daemon`, `--applet`). Updating is re-running the same command. The command takes effect from the first release carrying the installer asset; releases are cut in batches, so until then use the checkout route below.
+With the updated installer, piping the script to Bash always selects the latest published release, even inside a checkout. To install your local changes, run `./install.sh` from the checkout instead. The one-line command downloads and executes code from GitHub. It does not independently verify the release attestation.
 
 ## Install with the source installer
 
@@ -56,7 +56,9 @@ The launcher supplies their library paths before starting Python, as [faster-whi
 
 Use `--no-daemon` to leave daemon setup to you and `--applet` to install the optional KDE widget.
 
-The tray icon's autostart entry (the always-present surface on GNOME, XFCE and the like) is installed by default, unless your config already sets `tray_visible = false`. Alongside it, a desktop menu entry that opens the Monitor window is installed — starting dictation stays the tray icon's job — so the application can always be started from the desktop, even with the tray icon turned off; the pipx/pip route does the same via `tays setup`.
+The source installer reserves `~/.local/bin/tays`. If a different program owns that path, installation stops before changing the active environment. Check the path with `ls -ld ~/.local/bin/tays` and resolve the conflict before retrying. For a custom installation, use the same absolute `TAYS_HOME` on every run.
+
+The installer uses `XDG_CONFIG_HOME` and `XDG_DATA_HOME` for desktop settings and entries. By default the tray starts at login. Setting `tray_visible = false` also disables an existing login entry on upgrade. The application menu still opens the Monitor. For pipx or pip, run `tays setup` to create these entries.
 
 Configuration already present is preserved; new sample configuration is private. The [published package routes](install.md#published-packages) have their own verified build and lifecycle paths. Fedora 45 source installation with Python 3.15 remains outside this profile; use its native RPM.
 
@@ -96,9 +98,9 @@ A dependency download, lock mismatch, build or CLI validation failure leaves the
 
 Configuration and model caches are not versioned or rolled back; review migration guidance before running an older app. A retained legacy editable environment still depends on its original checkout, so it cannot restore historical source code.
 
-If the installer stops abruptly during activation, run the same command again from the checkout. The installer checks the pending switch under its installation lock before starting another update or rollback. If you were rolling back, retry \`./install.sh --rollback\` to finish the interrupted switch. Once rollback completes, running it again deliberately swaps the two versions. A standalone copy of \`install.sh\` needs the network to fetch the checkout first.
+If the installer stops abruptly during activation, run the same command again from the checkout. The installer checks the pending switch under its installation lock before starting another update or rollback. If you were rolling back, retry `./install.sh --rollback` to finish the interrupted switch. Once rollback completes, running it again deliberately swaps the two versions. A standalone copy of `install.sh` needs the network to fetch the checkout first.
 
-Keep \`.previous-venv.pending\` and the environment directories intact during recovery. The installer accepts a symlinked \`TAYS_HOME\` but expects the \`environments\` directory and its managed targets inside that root. If recovery reports missing or ambiguous state, preserve the directory for inspection. Recovery covers process interruption. It cannot guarantee recovery from power loss or filesystem damage.
+Keep `.previous-venv.pending` and the environment directories intact during recovery. The installer accepts a symlinked `TAYS_HOME` but expects the `environments` directory and its managed targets inside that root. If recovery reports missing or ambiguous state, preserve the directory for inspection. Recovery covers process interruption. It cannot guarantee recovery from power loss or filesystem damage.
 
 For contributors, `make setup` creates the editable development environment. After pulling changes, run it again to synchronise the lock.
 
