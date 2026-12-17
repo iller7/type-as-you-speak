@@ -7,6 +7,14 @@ on:
         description: Refresh shared toolchains without building application packages
         type: boolean
         default: false
+      toolchain_debs:
+        description: JSON profile list for cache-only runs (empty string selects all)
+        type: string
+        default: ''
+      toolchain_rpm:
+        description: Include Fedora in a cache-only run
+        type: boolean
+        default: true
       refresh_toolchain:
         description: Rebuild toolchain layers to refresh signed system dependencies
         type: boolean
@@ -18,17 +26,19 @@ permissions:
 jobs:
   deb:
     name: deb (${{ matrix.distro }})
-    if: ${{ !inputs.toolchain_only || github.ref == 'refs/heads/master' }}
+    if: ${{ !inputs.toolchain_only || (github.ref == 'refs/heads/master' && inputs.toolchain_debs != '[]') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       attestations: read
     timeout-minutes: 40
+    # Only cache writers for the same profile can supersede a pending refresh.
+    concurrency: package-${{ matrix.distro }}-${{ inputs.toolchain_only && 'refresh' || github.run_id }}
     strategy:
       fail-fast: false
       matrix:
-        # Select before allocating runners. Only PRs use a reduced matrix.
-        distro: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu26.04"]' || '["ubuntu24.04","ubuntu26.04","debian12","debian13"]') }}
+        # Only pull requests and cache-only runs may narrow the DEB matrix.
+        distro: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu26.04"]' || (inputs.toolchain_only && inputs.toolchain_debs) || '["ubuntu24.04","ubuntu26.04","debian12","debian13"]') }}
     steps:
       - name: Start package timer
         run: echo "PACKAGE_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
@@ -120,12 +130,14 @@ jobs:
 
   rpm:
     name: rpm (${{ matrix.distro }})
-    if: ${{ !inputs.toolchain_only || github.ref == 'refs/heads/master' }}
+    if: ${{ !inputs.toolchain_only || (github.ref == 'refs/heads/master' && inputs.toolchain_rpm) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       attestations: read
     timeout-minutes: 40
+    # Only cache writers for the same profile can supersede a pending refresh.
+    concurrency: package-${{ matrix.distro }}-${{ inputs.toolchain_only && 'refresh' || github.run_id }}
     strategy:
       fail-fast: false
       matrix:

@@ -35,6 +35,8 @@ def enabled(
     matrix=None,
     workflow_name="ci",
     head_ref="",
+    selected_deb="",
+    selected_rpm="true",
     **inputs,
 ):
     """Evaluate the boolean/comparison subset used by our workflow guards."""
@@ -50,9 +52,20 @@ def enabled(
             "github": SimpleNamespace(
                 event_name=event, ref=ref, workflow=workflow_name, head_ref=head_ref
             ),
+            "needs": SimpleNamespace(
+                select=SimpleNamespace(
+                    outputs=SimpleNamespace(deb=selected_deb, rpm=selected_rpm)
+                )
+            ),
             "runner": SimpleNamespace(os="Linux"),
             "inputs": SimpleNamespace(
-                **{"toolchain_only": False, "refresh_toolchain": False, **inputs}
+                **{
+                    "toolchain_debs": "",
+                    "toolchain_rpm": True,
+                    "toolchain_only": False,
+                    "refresh_toolchain": False,
+                    **inputs,
+                }
             ),
             "matrix": SimpleNamespace(**(matrix or {})),
             "true": True,
@@ -359,3 +372,144 @@ def test_comparison_requires_a_specific_benchmark_pr(mode, branch):
     assert not enabled(expression, head_ref="test/benchmark-latency")
     for event in ("schedule", "workflow_dispatch", "push"):
         assert not enabled(expression, event=event, head_ref=branch)
+
+
+def test_cache_dispatch_limits_only_master_writers():
+    workflow_config = workflow("toolchain-cache.yml")
+    assert "concurrency" not in workflow_config
+    refresh = workflow_config["jobs"]["refresh"]
+    assert refresh["needs"] == "select"
+    assert "needs.select.outputs.deb" in refresh["with"]["toolchain_debs"]
+    assert "needs.select.outputs.rpm" in refresh["with"]["toolchain_rpm"]
+    jobs = workflow("packages.yml")["jobs"]
+    for family in ("deb", "rpm"):
+        group = jobs[family]["concurrency"]
+        assert "matrix.distro" in group and "github.run_id" in group
+    for deb, rpm in [("[]", True), ('["debian13"]', False), ("[]", False), ("", True)]:
+        args = dict(
+            event="push",
+            ref="refs/heads/master",
+            toolchain_only=True,
+            toolchain_debs=deb,
+            toolchain_rpm=rpm,
+        )
+        assert enabled(
+            refresh["if"],
+            event="push",
+            ref="refs/heads/master",
+            selected_deb=deb,
+            selected_rpm=json.dumps(rpm),
+        ) == (deb != "[]" or rpm)
+        assert enabled(jobs["deb"]["if"], **args) == (deb != "[]")
+        assert enabled(jobs["rpm"]["if"], **args) == rpm
+        if deb != "[]":
+            assert enabled(jobs["deb"]["strategy"]["matrix"]["distro"], **args) == (
+                json.loads(deb) if deb else deb_targets("push")
+            )
+        for job in ("deb", "rpm"):
+            assert not enabled(
+                jobs[job]["if"],
+                toolchain_only=True,
+                toolchain_debs=deb,
+                toolchain_rpm=rpm,
+            )
+            assert enabled(jobs[job]["if"], toolchain_debs=deb, toolchain_rpm=rpm)
+    assert enabled(
+        jobs["deb"]["strategy"]["matrix"]["distro"],
+        event="schedule",
+        toolchain_debs='["debian12"]',
+    ) == deb_targets("schedule")
+
+
+def test_cache_selection_across_pushes(tmp_path, monkeypatch):
+    # A developer may run the suite from a Git hook with an inherited checkout.
+    for key in tuple(os.environ):
+        if key.startswith("GIT_"):
+            monkeypatch.delenv(key)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    script = ROOT / "scripts/select-toolchains.py"
+
+    def git(*args):
+        return subprocess.check_output(
+            [
+                "git",
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+                *args,
+            ],
+            cwd=tmp_path,
+            text=True,
+            timeout=10,
+        ).strip()
+
+    def commit():
+        git("add", ".")
+        git("commit", "-qm", "synthetic inputs")
+        return git("rev-parse", "HEAD")
+
+    def run(before, event="push"):
+        output = tmp_path.parent / f"{tmp_path.name}.out"
+        output.write_text("")
+        subprocess.run(
+            [sys.executable, str(script)],
+            cwd=tmp_path,
+            check=True,
+            timeout=15,
+            env={
+                **os.environ,
+                "BEFORE": before,
+                "GITHUB_EVENT_NAME": event,
+                "GITHUB_OUTPUT": str(output),
+            },
+        )
+        values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+        return json.loads(values["deb"] or "null"), json.loads(values["rpm"])
+
+    git("init", "-q")
+    for path in workflow("toolchain-cache.yml")["on"]["push"]["paths"]:
+        target = tmp_path / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((ROOT / path).read_bytes())
+    base = commit()
+    fedora = tmp_path / "packaging/containers/fedora.Dockerfile"
+    debian = tmp_path / "packaging/containers/debian.Dockerfile"
+    profiles = tmp_path / "packaging/containers/deb-profiles.json"
+    fedora.write_text(fedora.read_text() + "\n# verification only\n")
+    debian.write_text(debian.read_text() + "\n# verification only\n")
+    verification = commit()
+    assert run(base) == ([], False)
+    assert run(base, "workflow_dispatch") == (None, True)
+    assert run("0" * 40) == (None, True)
+    assert run("not-a-revision") == (None, True)
+    fedora.write_text("# changed toolchain\n" + fedora.read_text())
+    rpm = commit()
+    assert run(verification) == ([], True)
+    data = json.loads(profiles.read_text())
+    data["debian12"]["image"] = "updated"
+    profiles.write_text(json.dumps(data))
+    pin = commit()
+    assert run(rpm) == (["debian12"], False)
+    assert run(base) == (["debian12"], True)
+    debian.write_text("# changed toolchain\n" + debian.read_text())
+    deb = commit()
+    assert run(pin) == (None, False)
+    (tmp_path / "packaging/fedora/type-as-you-speak.spec").write_text("changed")
+    spec = commit()
+    assert run(deb) == ([], True)
+    (tmp_path / ".github/workflows/packages.yml").write_text("changed")
+    shared = commit()
+    assert run(spec) == (None, True)
+    debian.write_text("unrecognised layout")
+    commit()
+    assert run(shared) == (None, True)
+    debian.write_bytes((ROOT / "packaging/containers/debian.Dockerfile").read_bytes())
+    recovered = commit()
+    profiles.write_text("{")
+    commit()
+    assert run(recovered) == (None, True)

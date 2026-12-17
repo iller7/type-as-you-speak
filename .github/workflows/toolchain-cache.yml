@@ -6,6 +6,8 @@ on:
     paths:
       - .github/workflows/toolchain-cache.yml
       - .github/workflows/packages.yml
+      - scripts/select-toolchains.py
+      - .dockerignore
       - packaging/containers/debian.Dockerfile
       - packaging/containers/deb-profiles.json
       - packaging/containers/fedora.Dockerfile
@@ -15,17 +17,34 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: toolchain-cache-master
-  cancel-in-progress: false
-
 jobs:
-  refresh:
+  select:
     if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      deb: ${{ steps.inputs.outputs.deb }}
+      rpm: ${{ steps.inputs.outputs.rpm }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # A push may contain several commits. Compare to its actual before SHA.
+          fetch-depth: 0
+          persist-credentials: false
+      - id: inputs
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: python3 scripts/select-toolchains.py
+
+  refresh:
+    needs: select
+    if: github.ref == 'refs/heads/master' && (needs.select.outputs.deb != '[]' || needs.select.outputs.rpm != 'false')
     permissions:
       contents: read
       attestations: read
     uses: ./.github/workflows/packages.yml # zizmor: ignore[self-repository] -- actionlint requires the documented relative syntax
     with:
+      toolchain_debs: ${{ needs.select.outputs.deb }}
+      toolchain_rpm: ${{ needs.select.outputs.rpm != 'false' }}
       toolchain_only: true
       refresh_toolchain: true

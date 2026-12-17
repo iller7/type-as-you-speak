@@ -36,9 +36,9 @@ Les environnements d'application, la source, les tests, les audits, les fichiers
 | --- | --- | --- |
 | Pull request | Restaure les couches master correspondantes ; aucun export de cache Docker | Construit la source actuelle et exécute les tests de paquets sélectionnés, les audits et les vérifications d'installation/mise à niveau |
 | Tag de publication | Restaure les couches master correspondantes ; aucun export de cache Docker | Qualifie la source de publication exacte et produit les assets de paquets |
-| Push master pertinent | `toolchain-cache.yml` force la reconstruction des cinq toolchains et les exporte | Toolchain seule : aucun téléchargement de prédécesseur, aucun build/test d'application, pas d'Arch ni d'upload de paquets |
+| Push pertinent sur master | Reconstruit et exporte uniquement les profils concernés | Les changements limités aux vérifications après la construction des outils ne déclenchent aucune reconstruction |
 | CI complète hebdomadaire sur master | Force des toolchains frais et les exporte avant les builds d'application | Qualification complète actuelle application/paquets, y compris Arch |
-| Rafraîchissement de cache manuel sur master | Même reconstruction forcée toolchain seule que le workflow de push master | Aucune qualification d'application ; déclenchez la CI complète séparément si nécessaire |
+| Actualisation manuelle du cache sur master | Reconstruit les cinq profils | Aucune validation de l’application ni publication de paquets |
 | CI complète manuelle sur master | Restaure/construit et exporte les toolchains ; ne force pas une reconstruction simplement parce qu'elle est manuelle | Qualification complète application/paquets |
 
 Seuls les événements `push`, `schedule` et `workflow_dispatch` sur `refs/heads/master` peuvent exporter. Les PR et les tags sont des lecteurs. Un nom de scope ne contourne pas les règles d'accès aux branches de GitHub ; garder l'écrivain sur master permet aux PR sœurs de restaurer le cache de la branche par défaut au lieu de créer des exports de PR isolés.
@@ -47,9 +47,9 @@ Les builds de paquets s'exécutent comme des étapes `docker buildx build` simpl
 
 ## Rafraîchissement et invalidation
 
-[`toolchain-cache.yml`](https://github.com/iller7/type-as-you-speak/blob/master/.github/workflows/toolchain-cache.yml) s'exécute après une modification sur master de lui-même, de `packages.yml`, de `packaging/containers/deb-profiles.json`, de l'un des Dockerfile DEB/RPM ou du spec RPM Fedora. Ils couvrent les définitions de toolchain actuelles, les images de base épinglées, les arguments de distribution et les exigences de build RPM.
+[`toolchain-cache.yml`](https://github.com/iller7/type-as-you-speak/blob/master/.github/workflows/toolchain-cache.yml) compare le début et la fin de chaque push pertinent sur master. Une mise à jour d’image DEB ne concerne que son profil. Une modification avant `FROM toolchain AS build` actualise les profils du Dockerfile concerné. Le fichier spec de Fedora ne concerne que Fedora. Les changements limités aux étapes suivantes ne modifient pas le cache.
 
-Son `toolchain_only: true` omet le travail d'application, tandis que `refresh_toolchain: true` définit `no-cache-filters: toolchain` pour rafraîchir les dépendances système signées. L'exécution de CI complète du lundi force aussi ce rafraîchissement. Gardez les chemins de déclenchement alignés avec tout nouvel input `COPY` de toolchain ; les tests de politique vérifient la limite actuelle.
+Les cinq profils sont actualisés si un workflow de cache, le script de sélection ou `.dockerignore` change, si la comparaison est incertaine ou si vous lancez une actualisation manuelle. Chaque distribution a sa propre file d’attente. La CI complète du lundi reconstruit toujours les cinq profils avec les mises à jour système signées.
 
 Modifier la source ou `uv.lock` reconstruit/résout l'application contre ses inputs actuels sans exiger de rafraîchissement de toolchain. Une erreur de cache, un input de couche modifié ou une éviction reconstruit les outils nécessaires. La copie de source se produit après `FROM toolchain AS build`, donc de nouveaux builders hébergés ne peuvent pas restaurer d'anciens résultats de test/audit/installation d'application depuis le cache distant. Un rafraîchissement de cache qui passe est une preuve de préparation de toolchain, pas une qualification d'application ni une publication.
 
