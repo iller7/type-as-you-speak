@@ -47,11 +47,10 @@ def build_metrics(log: str, *, forced: bool = False) -> dict:
                 positions.add(int(index))
                 total = int(count)
             if name == "toolchain" or (
-                operation == "RUN" and name in ("build", "upgrade", "smoke")
+                operation == "RUN"
+                and name in ("build", "upgrade", "smoke", "recognition")
             ):
                 stages[step] = name
-            elif name == "verify" and "scripts/prepare-test-model.py" in text:
-                stages[step] = "recognition"
         elif text.startswith("importing cache manifest from gha:"):
             stages[step] = "manifest"
         elif text.startswith("exporting to GitHub Actions Cache"):

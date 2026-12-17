@@ -67,19 +67,31 @@ RUN dnf install -y /packages/*/*.rpm && \
     PYTHONPATH=/opt/type-as-you-speak/pydeps /usr/bin/python3 /tmp/check-granite-tools.py && \
     /usr/bin/python3 /tmp/check-third-party-notices.py --installed /opt/type-as-you-speak/pydeps \
       --notices /usr/share/licenses/type-as-you-speak/third-party
+# Exercise the installed RPM without the checkout or build environment. Keep
+# the test tools, model and tracer out of the package and the clean install.
+FROM smoke AS recognition
+WORKDIR /check
+RUN dnf install -y --setopt=install_weak_deps=False python3-pytest strace
+COPY scripts/prepare-test-model.py scripts/recognition.py scripts/check-inference-network.py scripts/
+COPY tests/fixtures/audio/ tests/fixtures/audio/
+COPY tests/conftest.py tests/
+COPY tests/recognition/test_recognition.py tests/recognition/
+COPY pyproject.toml .
+ENV PYTHONPATH=/opt/type-as-you-speak/pydeps
+RUN python3 --version && python3 scripts/prepare-test-model.py --output /tmp/recognition-model
+RUN --network=none python3 scripts/check-inference-network.py --model /tmp/recognition-model \
+      --installed-path /opt/type-as-you-speak/pydeps && touch /recognition-verified
+
 FROM build AS verify
 COPY --from=smoke /opt/type-as-you-speak/pydeps /installed-pydeps
 COPY --from=smoke /native-onnx-version /native-onnx-version
 RUN PYTHONPATH=/installed-pydeps python -c 'from pathlib import Path; import onnxruntime; assert onnxruntime.__version__ == Path("/native-onnx-version").read_text()'
-RUN python scripts/prepare-test-model.py --output /tmp/recognition-model && \
-    HF_HUB_OFFLINE=1 python -m pytest -m recognition tests/recognition/test_recognition.py -q -s \
-      -o pythonpath=/installed-pydeps --recognition-installed-path /installed-pydeps --recognition-model /tmp/recognition-model && \
-    rm -rf /tmp/recognition-model
 RUN mkdir /out && SBOM="/out/fedora$(rpm -E %fedora)-dependencies.cdx.json" && \
     . /build-profile.env && if [ "$TAYS_NATIVE_ONNX" = 1 ]; then \
       python scripts/audit.py /installed-pydeps --system-package onnxruntime --format cyclonedx-json --output "$SBOM"; \
     else python scripts/audit.py /installed-pydeps --format cyclonedx-json --output "$SBOM"; fi
-# Join the independent upgrade and clean-install checks before collecting RPMs.
+# Collect RPMs only after the independent audit, recognition and upgrade checks.
+COPY --from=recognition /recognition-verified /recognition-verified
 COPY --from=upgrade /upgrade-verified /upgrade-verified
 RUN cp /root/rpmbuild/RPMS/*/*.rpm /root/rpmbuild/SRPMS/*.rpm /out/
 FROM scratch AS artifacts

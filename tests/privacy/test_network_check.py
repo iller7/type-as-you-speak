@@ -305,3 +305,78 @@ def test_granite_traces_only_the_explicit_probe_and_rejects_activity(
     control, inference = calls
     assert "granite" not in control
     assert inference[inference.index("--engine") + 1] == "granite"
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        None,
+        {"collected": 0, "passed": 0},
+        {"passed": 1},
+        {"skipped": 1},
+        {"deselected": 1},
+        {"collection_errors": 1},
+        {"failed": 1},
+        {},
+    ],
+)
+def test_success_requires_a_complete_sanitised_report(
+    monkeypatch, tmp_path, capsys, override
+):
+    import json
+
+    module = checker()
+    summary = dict.fromkeys(module.REPORT_COUNTS, 0)
+    summary.update(collected=2, passed=2, failures=[], extra="PRIVATE_TRANSCRIPT")
+    output = "PRIVATE_STDOUT"
+    if override is not None:
+        output += "\n" + module.REPORT_PREFIX + json.dumps(summary | override)
+    monkeypatch.setattr(
+        module.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(returncode=0, stderr="", stdout=output),
+    )
+    log = tmp_path / "trace"
+    log.write_text("")
+    if override == {}:
+        assert module.trace_command(["python", "--probe"], log, {}) == ""
+        assert "collected=2, passed=2" in (message := capsys.readouterr().out)
+    else:
+        with pytest.raises(RuntimeError, match="recognition") as failure:
+            module.trace_command(["python", "--probe"], log, {})
+        message = str(failure.value) + capsys.readouterr().out
+    assert "PRIVATE" not in message
+
+
+def test_installed_probe_requires_selected_package(monkeypatch, tmp_path):
+    module = checker()
+    calls = []
+
+    def trace(command, log, environment):
+        calls.append(command)
+        if "--control" in command:
+            return "socket(0x2) = 3\nsocket(0x2) = 3"
+        assert environment["PYTHONPATH"] == str(tmp_path)
+        return ""
+
+    monkeypatch.setenv("PYTHONPATH", "unrelated")
+    monkeypatch.setattr(module, "trace_command", trace)
+    module.check(tmp_path / "model", installed_path=tmp_path)
+    command = calls[-1]
+    assert command[command.index("--installed-path") + 1] == str(tmp_path)
+    with pytest.raises(RuntimeError, match="installed package"):
+        module.probe(tmp_path / "model", installed_path=tmp_path)
+
+
+@pytest.mark.parametrize("last", ["duplicate", "invalid", "oversized"])
+def test_success_rejects_ambiguous_probe_output(last):
+    import json
+
+    module = checker()
+    summary = dict.fromkeys(module.REPORT_COUNTS, 0)
+    summary.update(collected=2, passed=2, failures=[])
+    valid = json.dumps(summary)
+    second = {"duplicate": valid, "invalid": "PRIVATE", "oversized": "x" * 5000}[last]
+    output = f"{module.REPORT_PREFIX}{valid}\n{module.REPORT_PREFIX}{second}"
+    with pytest.raises(RuntimeError, match="recognition"):
+        module.recognition_summary(output, require_success=True)

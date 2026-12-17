@@ -72,19 +72,28 @@ class ProbeResults:
         }
 
     def succeeded(self):
-        return (
-            bool(self.cases)
-            and self.passed == len(self.cases)
-            and not (
-                self.failed or self.skipped or self.deselected or self.collection_errors
-            )
+        return completed(self.summary())
+
+
+def completed(report):
+    return (
+        report["collected"] > 0
+        and report["passed"] == report["collected"]
+        and not report["failures"]
+        and not any(
+            report[key]
+            for key in ("failed", "skipped", "deselected", "collection_errors")
         )
+    )
 
 
-def recognition_summary(output):
+def recognition_summary(output, *, require_success=False):
     """Allow only bounded integers and phase enums across the subprocess boundary."""
-    for line in reversed(output.splitlines()):
-        if not line.startswith(REPORT_PREFIX) or len(line) > 4096:
+    reports = [line for line in output.splitlines() if line.startswith(REPORT_PREFIX)]
+    if require_success and len(reports) != 1:
+        raise RuntimeError("expected exactly one recognition report")
+    for line in reversed(reports):
+        if len(line) > 4096:
             continue
         try:
             data = json.loads(line[len(REPORT_PREFIX) :])
@@ -106,9 +115,13 @@ def recognition_summary(output):
                 continue
         except (ValueError, TypeError, RecursionError):
             continue
+        if require_success and not completed(data):
+            raise RuntimeError("incomplete recognition report")
         fields = [f"{key}={data[key]}" for key in REPORT_COUNTS]
         fields.extend(f"case {item['case']} ({item['phase']})" for item in failures)
         return "recognition: " + ", ".join(fields)
+    if require_success:
+        raise RuntimeError("missing or invalid recognition report")
     return "recognition summary unavailable"
 
 
@@ -151,10 +164,12 @@ def trace_command(command, log, environment):
         if "--probe" in command:
             reasons.append(recognition_summary(result.stdout))
         raise RuntimeError(f"{stage} probe or tracer failed: " + "; ".join(reasons))
+    if "--probe" in command:
+        print(recognition_summary(result.stdout, require_success=True))
     return log.read_text()
 
 
-def check(model, engine="whisper"):
+def check(model, engine="whisper", installed_path=None):
     environment = dict(os.environ)
     # A collection override can hide cases without registering them as deselected.
     environment.pop("PYTEST_ADDOPTS", None)
@@ -181,6 +196,8 @@ def check(model, engine="whisper"):
             raise RuntimeError(
                 "network tracer positive control did not observe thread/child sockets"
             )
+        if installed_path is not None:
+            environment["PYTHONPATH"] = str(installed_path)
         trace = trace_command(
             [
                 sys.executable,
@@ -190,6 +207,11 @@ def check(model, engine="whisper"):
                 str(model),
                 "--engine",
                 engine,
+                *(
+                    ["--installed-path", str(installed_path)]
+                    if installed_path is not None
+                    else []
+                ),
             ],
             work / "probe",
             environment,
@@ -224,10 +246,20 @@ def control():
     )
 
 
-def probe(model, engine="whisper"):
+def probe(model, engine="whisper", installed_path=None):
     from type_as_you_speak import offline
     from type_as_you_speak.privacy import disable_inference_telemetry
 
+    package_args = []
+    if installed_path is not None:
+        if not Path(offline.__file__).resolve().is_relative_to(installed_path):
+            raise RuntimeError("offline guard did not come from the installed package")
+        package_args = [
+            "-o",
+            "pythonpath=",
+            "--recognition-installed-path",
+            str(installed_path),
+        ]
     offline.enforce()
     disable_inference_telemetry()
     from huggingface_hub.utils import send_telemetry
@@ -250,20 +282,26 @@ def probe(model, engine="whisper"):
                 str(ROOT / "tests/recognition" / suite),
                 "--recognition-model",
                 str(model),
+                *package_args,
                 *(["--cpu-probe", engine] if engine != "whisper" else []),
             ],
             plugins=[results],
         )
+    exit_code = int(status) or int(not results.succeeded())
+    if exit_code == 0:
+        time.sleep(15)
     print(REPORT_PREFIX + json.dumps(results.summary()), flush=True)
-    if status or not results.succeeded():
-        return int(status) or 1
-    time.sleep(15)
-    return 0
+    return exit_code
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path)
+    parser.add_argument(
+        "--installed-path",
+        type=Path,
+        help="Require imports from the installed package directory",
+    )
     parser.add_argument(
         "--engine", choices=("whisper", "granite", "parakeet"), default="whisper"
     )
@@ -276,12 +314,13 @@ def main():
         return 0
     if not args.model:
         parser.error("--model must point to the explicitly prepared public test model")
+    installed = args.installed_path.resolve() if args.installed_path else None
     if args.probe:
-        return probe(args.model.resolve(), args.engine)
+        return probe(args.model.resolve(), args.engine, installed)
     if sys.platform != "linux":
         parser.error("native-network tracing currently requires Linux and strace")
     try:
-        check(args.model.resolve(), args.engine)
+        check(args.model.resolve(), args.engine, installed)
     except (OSError, RuntimeError) as error:
         print(str(error), file=sys.stderr)
         return 1
