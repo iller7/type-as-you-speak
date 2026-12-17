@@ -38,7 +38,7 @@ Every DEB/RPM lane verifies a signed stable predecessor strictly older than the 
 
 PR #157 verified v0.5.7 → the v0.6.0 candidate on all six profiles. This is evidence for that tested pair; future candidate builds select their own predecessor. Merging the checks does not publish a new app release or certify desktop-user behaviour/configuration migrations.
 
-CPU-hosted tests do not certify NVIDIA, AMD/ROCm or Apple acceleration. The ARM64 tooling used for small harness fixtures is not ARM64 application/package certification; native release assets currently target x86-64.
+The Linux ARM64 workflow checks an experimental Ubuntu 24.04 DEB on a native ARM64 runner. It tests installation, Qt, offline CPU recognition and strict-mode network tracing. The locked PySide6 and Shiboken ARM64 wheels require glibc 2.39 or newer. Release packages still target x86-64. CPU checks do not certify GPU acceleration.
 
 ## CI validation scope
 

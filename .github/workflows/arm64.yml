@@ -1,0 +1,35 @@
+name: Linux ARM64 qualification
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/arm64.yml
+      - packaging/containers/debian.Dockerfile
+      - packaging/containers/deb-profiles.json
+      - packaging/deb/**
+      - pyproject.toml
+      - uv.lock
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arm64-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  arm64-deb:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and exercise the installed Ubuntu 24.04 DEB on native ARM64
+        run: |
+          test "$(uname -m)" = aarch64
+          image="$(jq -er '.["ubuntu24.04"].image' packaging/containers/deb-profiles.json)"
+          docker buildx build --progress=plain --platform linux/arm64 \
+            --build-arg "BASE_IMAGE=$image" --file packaging/containers/debian.Dockerfile \
+            --target arm64-check --output type=cacheonly .

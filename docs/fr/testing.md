@@ -39,7 +39,7 @@ Chaque voie DEB/RPM vérifie un prédécesseur stable signé strictement plus an
 
 La PR #157 a vérifié v0.5.7 → le candidat v0.6.0 sur les six profils. C'est une preuve pour cette paire testée ; les builds candidats futurs sélectionnent leur propre prédécesseur. Merger les vérifications ne publie pas une nouvelle release de l'application et ne certifie pas les migrations de comportement/configuration des utilisateurs bureau.
 
-Les tests hébergés sur CPU ne certifient pas l'accélération NVIDIA, AMD/ROCm ou Apple. L'outillage ARM64 utilisé pour les petites fixtures de harnais n'est pas une certification application/paquet ARM64 ; les assets de release natifs ciblent actuellement x86-64.
+Le workflow Linux ARM64 vérifie un paquet DEB expérimental Ubuntu 24.04 sur une machine ARM64 native. Il teste l’installation, Qt, la reconnaissance hors ligne sur CPU et les appels réseau en mode strict. Les roues ARM64 de PySide6 et Shiboken aux versions verrouillées exigent glibc 2.39 ou une version ultérieure. Les paquets publiés ciblent toujours x86-64. Les tests CPU ne valident pas l’accélération GPU.
 
 ## Périmètre de validation CI
 

@@ -9,7 +9,7 @@ KDE Plasma and GNOME are desktops; Debian/Ubuntu, Arch and Fedora are distributi
 | Arch                             | `packaging/aur/PKGBUILD.in`              | Offline makepkg and .SRCINFO, pacman install, imports, CLI and offscreen Qt                                                    | Third-party AUR builds and submission remain separate |
 | Flatpak                          | `packaging/flatpak/`                     | Prototype with pinned source commits and an offline dependency generator                            | Experimental; not a release asset or a Flathub-ready submission  |
 
-These are CI targets, not a claim that every desktop/hardware combination has been tested. Native package jobs currently target x86-64. PySide6's current ARM64 Linux wheel needs a newer glibc than some target distributions; do not advertise ARM64 packages until native builds are added and tested.
+Release packages target x86-64. The separate Linux ARM64 qualification workflow builds the Ubuntu 24.04 DEB on a native runner when its workflow, DEB recipes, project metadata or dependency lock change, or on manual dispatch. It uses the same audit and clean installation stage, then exercises the installed package with the public CPU fixtures and network tracer. It exports no release assets or shared cache. To repeat on an ARM64 Linux host, run `docker buildx build --progress=plain --platform linux/arm64 --target arm64-check --output type=cacheonly -f packaging/containers/debian.Dockerfile .` from the checkout.
 
 ## Native upgrade qualification
 

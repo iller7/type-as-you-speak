@@ -81,5 +81,24 @@ RUN --mount=type=cache,id=tays-apt-${BASE_IMAGE}-${TARGETARCH}-archives,target=/
     PYTHONPATH=/opt/type-as-you-speak/pydeps "$PY" /tmp/check-granite-tools.py && \
     "$PY" /tmp/check-third-party-notices.py --installed /opt/type-as-you-speak/pydeps \
       --notices /usr/share/doc/type-as-you-speak/third-party
+# Only the ARM64 qualification workflow selects this target. Run from the
+# installed package without the checkout's src tree or development environment.
+FROM smoke AS arm64-check
+WORKDIR /check
+RUN test "$(uname -m)" = aarch64 && test "$(dpkg-query -W -f='${Architecture}' type-as-you-speak)" = arm64 && \
+    getconf GNU_LIBC_VERSION && \
+    ln -s "$(sed -n '1s/^#!//p' /usr/bin/tays)" /check/python && ./python --version && \
+    apt-get update && apt-get install -y --no-install-recommends ca-certificates python3-pytest strace
+COPY scripts/prepare-test-model.py scripts/recognition.py scripts/check-inference-network.py scripts/
+COPY tests/fixtures/audio/ tests/fixtures/audio/
+COPY tests/conftest.py tests/
+COPY tests/recognition/test_recognition.py tests/recognition/
+COPY pyproject.toml .
+ENV PYTHONPATH=/opt/type-as-you-speak/pydeps
+RUN ./python scripts/prepare-test-model.py --output /tmp/recognition-model
+RUN --network=none HF_HUB_OFFLINE=1 ./python -m pytest -m recognition tests/recognition/test_recognition.py -q -s \
+    -o pythonpath="$PYTHONPATH" --recognition-installed-path "$PYTHONPATH" --recognition-model /tmp/recognition-model
+RUN --network=none ./python scripts/check-inference-network.py --model /tmp/recognition-model
+
 FROM scratch AS artifacts
 COPY --from=smoke /packages/ /
