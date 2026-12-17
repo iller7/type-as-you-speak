@@ -1,136 +1,41 @@
 name: desktop-probe
 
-# Phase-0 capability probes (one-shot, workflow_dispatch only): gather evidence
-# about what the hosted runners can actually do before the desktop test matrix
-# is designed. Every check logs a PROBE line; capability gaps are RESULTS, not
-# CI failures, so jobs exit 0 and write their findings to the log.
-#
-# NOTE: GitHub runs every step with `bash -e -o pipefail`, so every standalone
-# command here must either be guaranteed to succeed or carry `|| true`.
-
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/desktop-probe.yml
+      - scripts/check-desktop-clipboard.sh
+      - scripts/ci-apt.sh
+      - src/type_as_you_speak/typing.py
+      - src/type_as_you_speak/offline.py
 
 permissions:
   contents: read
+
+concurrency:
+  group: desktop-probe-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   DEBIAN_FRONTEND: noninteractive
 
 jobs:
-  input-x11:
-    name: input X11 (uinput + ydotool)
+  clipboard:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install probe tools
-        run: bash scripts/ci-apt.sh --probe ydotool xvfb xterm dbus-x11 xclip
-      - name: Probe
-        run: |
-          set -u
-          probe() { # probe <name> <pass-bool> <detail>
-            printf 'PROBE %-28s %s — %s\n' "$1" "$2" "$3"
-          }
-          # 1. the uinput device node itself (owner:mode tells the whole story)
-          if [ -e /dev/uinput ]; then
-            probe "uinput-node" PASS "$(stat -c '%U:%G %a' /dev/uinput) /dev/uinput"
-          else
-            probe "uinput-node" FAIL "no /dev/uinput device node"
-          fi
-          # 2. join the uinput group if the distro has one
-          if getent group uinput >/dev/null; then
-            sudo usermod -aG uinput "$USER" || true
-          fi
-          export DISPLAY=:99
-          Xvfb :99 -screen 0 1024x768x24 >/dev/null 2>&1 &
-          sleep 3
-          # 3. ydotool daemon (needs /dev/uinput; keep its stderr for the report)
-          ydotool daemon --forever >/tmp/ydotool-daemon.log 2>&1 &
-          sleep 2
-          if pgrep -x ydotool >/dev/null; then
-            probe "ydotool-daemon" PASS "daemon running"
-          else
-            probe "ydotool-daemon" FAIL "daemon not running: $(tail -n 1 /tmp/ydotool-daemon.log 2>/dev/null)"
-          fi
-          # 4. real injection: type into a cat-in-xterm and read it back.
-          #    If non-root fails, try sudo: distinguishes "uinput works, permission
-          #    only" from "uinput unusable" (a self-hosted runner design question).
-          xterm -T probe -e "cat > /tmp/injected.txt" >/dev/null 2>&1 &
-          sleep 4
-          if sg uinput -c "ydotool type --delay 25 'tays-probe-ok-123'" >/dev/null 2>&1 \
-             || ydotool type --delay 25 'tays-probe-ok-123' >/dev/null 2>&1; then
-            sleep 2
-            if grep -q "tays-probe-ok-123" /tmp/injected.txt 2>/dev/null; then
-              probe "ydotool-inject-x11" PASS "text landed in focused window"
-            else
-              probe "ydotool-inject-x11" FAIL "type ok but text not in xterm: $(head -c 200 /tmp/injected.txt 2>/dev/null | tr '\n' ' ')"
-            fi
-          elif sudo ydotool type --delay 25 'tays-probe-ok-123' >/dev/null 2>&1; then
-            sleep 2
-            if grep -q "tays-probe-ok-123" /tmp/injected.txt 2>/dev/null; then
-              probe "ydotool-inject-x11" PASS "text landed via sudo (uinput functional; non-root permission-only gap)"
-            else
-              probe "ydotool-inject-x11" FAIL "sudo type ok but text not in xterm"
-            fi
-          else
-            probe "ydotool-inject-x11" FAIL "non-root and sudo type both non-zero (uinput unavailable)"
-          fi
-          # 5. X11 clipboard fallback path (the app's second choice)
-          if command -v xclip >/dev/null; then
-            if echo "clip-fallback" | xclip -selection clipboard \
-               && [ "$(xclip -selection clipboard -o)" = "clip-fallback" ]; then
-              probe "xclip-fallback" PASS "round-trip ok"
-            else
-              probe "xclip-fallback" FAIL "xclip round-trip failed"
-            fi
-          else
-            probe "xclip-fallback" FAIL "xclip not installed"
-          fi
-        shell: bash
+      - name: Install disposable display servers and clipboard clients
+        run: bash scripts/ci-apt.sh libseccomp2 xvfb xauth xclip sway wl-clipboard
+      - name: Verify strict offline clipboard fallback on X11 and Wayland
+        run: timeout 60 bash scripts/check-desktop-clipboard.sh
 
-  input-wayland:
-    name: input Wayland (weston + wl-clipboard)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install probe tools
-        run: bash scripts/ci-apt.sh --probe ydotool weston wl-clipboard
-      - name: Probe
-        run: |
-          set -u
-          probe() { printf 'PROBE %-28s %s — %s\n' "$1" "$2" "$3"; }
-          XDG_RUNTIME_DIR=/run/user/$(id -u)
-          export XDG_RUNTIME_DIR
-          mkdir -p "$XDG_RUNTIME_DIR"
-          # --- weston (headless backend; keep stderr for the report) ---
-          weston --backend=headless-backend.so >/tmp/weston.log 2>&1 &
-          WPID=$!
-          sleep 5
-          if kill -0 "$WPID" 2>/dev/null; then
-            probe "weston-headless" PASS "compositor running"
-          else
-            probe "weston-headless" FAIL "weston exited early: $(tail -n 1 /tmp/weston.log 2>/dev/null)"
-          fi
-          if echo "wl-clip" | wl-copy 2>/dev/null && [ "$(wl-paste 2>/dev/null)" = "wl-clip" ]; then
-            probe "wl-copy-paste" PASS "round-trip ok"
-          else
-            probe "wl-copy-paste" FAIL "wl-copy/wl-paste round-trip failed (no compositor or no data device)"
-          fi
-          if timeout 15 ydotool type --delay 25 'wl-inject-test' >/dev/null 2>&1; then
-            probe "ydotool-wayland-weston" PASS "type exited 0 (verification needs a focused client)"
-          else
-            probe "ydotool-wayland-weston" FAIL "ydotool type non-zero under weston (uinput root-only on hosted runners)"
-          fi
-          kill "$WPID" 2>/dev/null || true
-        shell: bash
-
+  # Desktop discovery is informational and installs several full desktops.
   de-sessions:
+    if: github.event_name == 'workflow_dispatch'
     name: DE sessions (xfce, cinnamon, gnome, plasma) + tray surface
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -139,7 +44,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install desktop environments
-        run: bash scripts/ci-apt.sh --probe xfce4 cinnamon plasma-desktop gnome-session dbus-x11 xvfb
+        run: bash scripts/ci-apt.sh --probe xfce4 cinnamon plasma-desktop gnome-session dbus-x11 xvfb xauth
       - name: Probe each session under Xvfb
         run: |
           set -u
@@ -147,11 +52,12 @@ jobs:
           # Helper runs INSIDE the session's dbus-run-session: only there is the
           # session bus (and any StatusNotifierWatcher) reachable. It reports
           # panel + SNI-watcher state to a file the outer step reads.
-          cat > /tmp/tays-de-probe.sh <<'HELPER'
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          cat > "$work/session.sh" <<'HELPER'
           #!/usr/bin/env bash
           panel=$1
-          rm -f /tmp/tays-sni-result
-          bash -c "$2" >/dev/null 2>&1 &
+          "$2" >/dev/null 2>&1 &
           session=$!
           for _ in $(seq 1 45); do
             pgrep -x "$panel" >/dev/null && break
@@ -159,38 +65,32 @@ jobs:
           done
           {
             if pgrep -x "$panel" >/dev/null; then echo "panel=running"; else echo "panel=dead"; fi
-            if dbus-send --session --dest=org.freedesktop.DBus --type=method_call \
+            if dbus-send --session --print-reply --dest=org.freedesktop.DBus \
                  /org/freedesktop/DBus org.freedesktop.DBus.ListNames 2>/dev/null \
-               | grep -q "org.kde.StatusNotifierWatcher"; then
+               | grep -Fq '"org.kde.StatusNotifierWatcher"'; then
               echo "sni=yes"
             else
               echo "sni=no"
             fi
-          } > /tmp/tays-sni-result
+          } > "$3"
           kill "$session" 2>/dev/null
           sleep 2
           HELPER
-          chmod +x /tmp/tays-de-probe.sh
           run_session() { # run_session <name> <launcher> <panel-proc>
             local name=$1 launcher=$2 panel=$3
-            pkill -x Xvfb 2>/dev/null || true
-            sleep 1
-            Xvfb :99 -screen 0 1024x768x24 >/dev/null 2>&1 &
-            sleep 2
-            DISPLAY=:99 XDG_SESSION_TYPE=x11 timeout 150 dbus-run-session \
-              bash /tmp/tays-de-probe.sh "$panel" "$launcher" >/dev/null 2>&1 || true
-            if grep -q "panel=running" /tmp/tays-sni-result 2>/dev/null; then
+            local result="$work/$name"
+            XDG_SESSION_TYPE=x11 timeout 150 xvfb-run -a dbus-run-session \
+              bash "$work/session.sh" "$panel" "$launcher" "$result" >/dev/null 2>&1 || true
+            if grep -q "panel=running" "$result" 2>/dev/null; then
               probe "session-$name" PASS "$panel running under Xvfb"
             else
               probe "session-$name" FAIL "no $panel after 90s (launcher: $launcher)"
             fi
-            if grep -q "sni=yes" /tmp/tays-sni-result 2>/dev/null; then
+            if grep -q "sni=yes" "$result" 2>/dev/null; then
               probe "tray-surface-$name" PASS "StatusNotifierWatcher on the session bus"
             else
               probe "tray-surface-$name" FAIL "no StatusNotifierWatcher on the session bus (tray needs extension/applet)"
             fi
-            pkill -x Xvfb 2>/dev/null || true
-            sleep 1
           }
           run_session "xfce"     "startxfce4"        "xfce4-panel"
           run_session "cinnamon" "startcinnamon"     "cinnamon-panel"

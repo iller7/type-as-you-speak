@@ -59,6 +59,8 @@ CodeQL retains its separate PR, master and weekly triggers. Release-please still
 
 ## Desktop acceptance matrix
 
+The `desktop-probe` workflow checks the app’s clipboard fallback when the typing helper is unavailable. It sends synthetic text through Xvfb with xclip and headless Sway with wl-clipboard, checks the exact bytes and verifies that strict mode rejects an Internet socket. Run `timeout 60 bash scripts/check-desktop-clipboard.sh` as an ordinary Linux user with Python 3.11+, libseccomp, xvfb-run, xauth and those tools installed. The probe uses private displays. Focused typing, real clipboard managers and KDE/GNOME sessions still need desktop testing.
+
 | Platform target  | Coverage to establish before claiming support                                                                                                                                         |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Linux on Wayland | KDE Plasma, GNOME and representative wlroots compositors such as Sway; verify input/clipboard tools and permission paths independently                                                |

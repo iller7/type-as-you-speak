@@ -60,6 +60,8 @@ CodeQL conserve ses déclencheurs séparés PR, master et hebdomadaire. Release-
 
 ## Matrice d'acceptation bureau
 
+Le workflow `desktop-probe` vérifie le recours au presse-papiers lorsque l’outil de saisie est indisponible. Il envoie du texte synthétique via Xvfb avec xclip et Sway sans écran avec wl-clipboard, compare les octets et vérifie que le mode strict refuse une socket Internet. Exécutez `timeout 60 bash scripts/check-desktop-clipboard.sh` sous Linux sans privilèges avec Python 3.11+, libseccomp, xvfb-run, xauth et ces outils. Le test utilise des affichages privés. La saisie dans la fenêtre active, les gestionnaires de presse-papiers et les sessions KDE/GNOME restent à vérifier sur un bureau réel.
+
 | Cible de plateforme | Couverture à établir avant de revendiquer le support |
 | --- | --- |
 | Linux sur Wayland | KDE Plasma, GNOME et des compositors wlroots représentatifs comme Sway ; vérifiez indépendamment les outils de saisie/presse-papiers et les chemins de permissions |
