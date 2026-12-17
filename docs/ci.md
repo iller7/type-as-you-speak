@@ -20,7 +20,7 @@ The files under [`.github/workflows/`](https://github.com/iller7/type-as-you-spe
 | `ci.yml` | Pull requests; manual dispatch; Monday 06:23 UTC | Select validation, call shared checks/packages and docs, then enforce the aggregate `passed` gate |
 | `checks.yml` | Reusable `workflow_call` from CI or publish | Quality checks, optional full Ubuntu/Python 3.11–3.14 matrix, recognition/network checks, installed wheel, inner aggregate gate |
 | `packages.yml` | Reusable calls from full CI, publish or toolchain refresh | PRs schedule only Ubuntu 26.04, Fedora 45 and Arch. Scheduled, manual and release builds qualify all four DEB profiles. Master cache refreshes prepare toolchains only. |
-| `toolchain-cache.yml` | Relevant master toolchain/workflow/spec changes; manual dispatch on master | Force-rebuild and export five shared master toolchains without application builds or package uploads |
+| `toolchain-cache.yml` | Relevant master pushes or manual dispatch on master | Select affected profiles before scheduling cache writers. Manual runs refresh all five. No package builds or uploads. |
 | `docs-build.yml` | Reusable `workflow_call` from CI or Pages | Generate references, build the locked Jekyll site, check rendered links and locale integrity, optionally upload a Pages artifact |
 | `codeql.yml` | PRs targeting master; master pushes; manual dispatch; Monday 05:15 UTC | Separate Python and Actions analysis |
 | `release-please.yml` | Master pushes; manual dispatch | Update the release PR or create its tag/draft after the authorised release merge |

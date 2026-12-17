@@ -35,9 +35,9 @@ Application environments, source, tests, audits, model files, installed qualific
 | --- | --- | --- |
 | Pull request | Restore matching master layers; no Docker cache export | Build current source and run selected package tests, audits and install/upgrade checks |
 | Release tag | Restore matching master layers; no Docker cache export | Qualify the exact release source and produce package assets |
-| Relevant master push | `toolchain-cache.yml` forces all five toolchains to rebuild and exports them | Toolchain-only: no predecessor download, application build/tests, Arch or package upload |
+| Relevant master push | Rebuild and export only affected profiles | Skip verification-only changes after the Dockerfile toolchain stage |
 | Weekly full CI on master | Force fresh toolchains and export them before application builds | Full current application/package qualification, including Arch |
-| Manual cache refresh on master | Same forced toolchain-only rebuild as the master-push workflow | No application qualification; dispatch full CI separately if needed |
+| Manual cache refresh on master | Force all five toolchains to rebuild | No application qualification or package upload |
 | Manual full CI on master | Restore/build and export toolchains; does not force a rebuild merely because it is manual | Full application/package qualification |
 
 Only `push`, `schedule` and `workflow_dispatch` events on `refs/heads/master` can export. PRs and tags are readers. A scope name does not bypass GitHub's branch access rules; keeping the writer on master lets sibling PRs restore the default-branch cache instead of creating isolated PR exports.
@@ -46,9 +46,9 @@ The package builds run as plain `docker buildx build` steps, and buildx silently
 
 ## Refresh and invalidation
 
-[`toolchain-cache.yml`](https://github.com/iller7/type-as-you-speak/blob/master/.github/workflows/toolchain-cache.yml) runs after master changes to itself, `packages.yml`, `packaging/containers/deb-profiles.json`, either DEB/RPM Dockerfile or the Fedora RPM spec. These cover the current toolchain definitions, pinned base images, distro arguments and RPM build requirements.
+[`toolchain-cache.yml`](https://github.com/iller7/type-as-you-speak/blob/master/.github/workflows/toolchain-cache.yml) compares the start and end of each relevant master push. A DEB image pin refreshes that profile. A change before `FROM toolchain AS build` refreshes the corresponding Dockerfile’s profiles. The Fedora spec refreshes Fedora. Changes confined to later stages need no cache writers.
 
-Its `toolchain_only: true` skips application work, while `refresh_toolchain: true` sets `no-cache-filters: toolchain` to refresh signed system dependencies. The Monday full CI run also forces that refresh. Keep the trigger paths aligned with any new toolchain `COPY` inputs; policy tests check the current boundary.
+Changes to either cache workflow, the selector or `.dockerignore` refresh all five profiles. So do manual cache runs and uncertain comparisons, including a missing push base or an unrecognised stage boundary. Each distro queues its own writes. The Monday full CI run still rebuilds all toolchains to pick up signed system updates.
 
 Changing the source or `uv.lock` rebuilds/resolves the application against its current inputs without requiring a toolchain refresh. A cache miss, changed layer input or eviction rebuilds the needed tools. Source copying occurs after `FROM toolchain AS build`, so fresh hosted builders cannot restore old application test/audit/install results from the remote cache. A cache refresh passing is evidence for toolchain preparation, not application qualification or a release.
 
