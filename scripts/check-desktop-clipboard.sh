@@ -46,11 +46,14 @@ if sys.argv[1] == "X11":
 else:
     writer, reader = "wl-copy", ["wl-paste", "--no-newline"]
 
-# Only expose the chosen clipboard client to the application. An installed
+# Only expose the clipboard client and its required helper. An installed
 # ydotool must never be able to type into a real window during this test.
 reader[0] = shutil.which(reader[0]) or sys.exit("Missing clipboard reader")
 with tempfile.TemporaryDirectory() as tools:
     Path(tools, writer).symlink_to(shutil.which(writer) or sys.exit("Missing clipboard writer"))
+    if writer == "wl-copy":
+        # wl-clipboard 2.2 uses cat to read piped input.
+        Path(tools, "cat").symlink_to(shutil.which("cat") or sys.exit("Missing cat"))
     os.environ["PATH"] = tools
     expected = " café — synthetic probe"
     if not typing.make_type()(expected):
