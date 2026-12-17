@@ -38,7 +38,7 @@ Every config option sits on one flat tab strip — no tabs within tabs:
 - **Model size** selects a Whisper model from tiny through large-v3. Settings shows custom names separately. Use `tays models --engine <name>` for the terminal list.
 - **Download** uses the selection on screen, even before saving. Progress counts files, so one large weight file may take most of the time. See [model download results](install-first-run.md#download-a-model) for verification and repair.
 - **Device** is a radio choice (Auto / GPU-CUDA / GPU-ROCm(AMD) / CPU) — each vendor option is enabled only when the _installed CTranslate2 build_ can actually use that GPU (hardware presence alone isn't enough: an AMD iGPU with the CUDA build stays greyed out, with the reason in the tooltip). AMD ROCm needs CTranslate2's ROCm wheel (the standard pip install is CUDA/CPU only).
-- **Background audio** — "Reduce background volume to (% - 0 = mute)" (that quiet-down is the so-called _ducking_) plus the fade time.
+- **Background audio** — Choose the reduced volume (0 mutes) and fade time. The app leaves muted outputs alone and skips fades above 150% volume. It saves the original output name, volume or mute action and process ID in a private `duck.json` file. Switching outputs leaves the new device untouched. If restoration fails, the app keeps the file and retries on the next start. A successful restore removes it.
 
 ## The Help panel
 
