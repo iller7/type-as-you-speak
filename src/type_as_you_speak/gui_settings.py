@@ -474,6 +474,7 @@ class SettingsWindow(QMainWindow):
     # ---- widget builders ------------------------------------------------------
     def _listarea(self, placeholder: str) -> QPlainTextEdit:
         w = QPlainTextEdit()
+        w.setTabChangesFocus(True)
         w.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         w.setPlaceholderText(placeholder)
         w.setFixedHeight(120)
@@ -977,6 +978,7 @@ class SettingsWindow(QMainWindow):
 
         # model: a notched slider, smallest → largest
         self.model_slider = QSlider(Qt.Orientation.Horizontal)
+        self.model_slider.setAccessibleName(self.tr("Model size"))
         self.model_slider.setRange(0, len(gui_data.MODEL_RANKS) - 1)
         self.model_slider.setPageStep(1)
         self.model_slider.setSingleStep(1)
@@ -1146,19 +1148,22 @@ class SettingsWindow(QMainWindow):
         return str(user_config_path().parent / name)
 
     def _file_row(self, key: str, browse_title: str,
-                  row_title: str = "") -> QHBoxLayout:
+                  row_title: str) -> QHBoxLayout:
         """[path] [Browse…] [Open in editor] — where the list is kept.
         ``row_title`` names the row for the Help panel heading (the field
         sits in a sub-layout, so its form label can't be found by walking)."""
         cfg = str(load_config().get(key, "")).strip() or self._default_file_for(key)
         w = QLineEdit(cfg)
+        w.setAccessibleName(row_title)
         self._register(w, gui_data.TIPS[key], title=row_title)
         self._fields[key] = w
         hf = QHBoxLayout()
         hf.addWidget(w, 1)
         browse = QPushButton(self.tr("Browse…"))
+        browse.setAccessibleName(self.tr("Browse for {file}").format(file=row_title))
         browse.clicked.connect(lambda: self._browse_file(key, browse_title))
         editor = QPushButton(self.tr("Open in editor"))
+        editor.setAccessibleName(self.tr("Open in editor — {file}").format(file=row_title))
         editor.clicked.connect(lambda: self._open_file(w.text()))
         hf.addWidget(browse)
         hf.addWidget(editor)

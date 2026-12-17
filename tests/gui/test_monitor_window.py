@@ -1421,3 +1421,50 @@ def test_rounded_level_timestamp_does_not_pause_the_wave(make_monitor, monkeypat
     mon._tick_wave()
     assert mon._t_wave.interval() == 250
     assert mon._history.samples == [(round(now, 3), 0.3)]
+
+
+@pytest.mark.parametrize(
+    ("editor", "key", "label"),
+    [
+        ("hw_area", "hotwords_file", "Hotwords file"),
+        ("tails_area", "hallucination_tails_file", "Tails file"),
+    ],
+)
+def test_correction_keyboard_path(gui_env, make_monitor, editor, key, label):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QAccessible
+    from PySide6.QtTest import QTest
+
+    mon = make_monitor(3)
+    mon.show()
+    gui_env.processEvents()
+    area = getattr(mon._settings, editor)
+    field = mon._settings._fields[key]
+    area.setPlainText("sample")
+    area.setFocus()
+    assert area.hasFocus()
+    QTest.keyClick(area, Qt.Key.Key_Tab)
+    assert field.hasFocus()
+    assert area.toPlainText() == "sample"
+    QTest.keyClick(field, Qt.Key.Key_Backtab, Qt.KeyboardModifier.ShiftModifier)
+    assert area.hasFocus()
+
+    for expected in (label, f"Browse for {label}", f"Open in editor — {label}"):
+        focused = gui_env.focusWidget()
+        assert focused is not None
+        QTest.keyClick(focused, Qt.Key.Key_Tab)
+        assert gui_env.focusWidget() is not None
+        interface = QAccessible.queryAccessibleInterface(gui_env.focusWidget())
+        assert interface.text(QAccessible.Text.Name) == expected
+
+
+def test_accessible_view_names(make_monitor):
+    from PySide6.QtGui import QAccessible
+
+    mon = make_monitor()
+    for widget, name in (
+        (mon.transcript, "Transcript"),
+        (mon._settings.model_slider, "Model size"),
+    ):
+        interface = QAccessible.queryAccessibleInterface(widget)
+        assert interface.text(QAccessible.Text.Name) == name
