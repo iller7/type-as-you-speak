@@ -4,10 +4,12 @@ KDE Plasma and GNOME are desktops; Debian/Ubuntu, Arch and Fedora are distributi
 
 | Channel                          | Build path                               | Automated scope                                                                                     | Publication                                                      |
 | -------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Debian 12/13, Ubuntu 24.04/26.04 | `packaging/containers/debian.Dockerfile` | Native interpreter, locked dependencies, vulnerability audit, install, imports, offscreen Qt launch | Tagged GitHub release assets                                     |
+| Debian 12/13, Ubuntu 24.04/26.04 | `packaging/containers/debian.Dockerfile` | Native ABI, audit, install, imports, offscreen Qt and installed CPU recognition on Ubuntu | Tagged GitHub release assets                                     |
 | Fedora 45                        | `packaging/containers/fedora.Dockerfile` | Offline RPM/SRPM, native ABI, audit, install, imports, offscreen Qt and installed CPU recognition   | Tagged GitHub release assets; Copr is separate                   |
 | Arch                             | `packaging/aur/PKGBUILD.in`              | Offline makepkg and .SRCINFO, pacman install, imports, CLI and offscreen Qt                                                    | Third-party AUR builds and submission remain separate |
 | Flatpak                          | `packaging/flatpak/`                     | Prototype with pinned source commits and an offline dependency generator                            | Experimental; not a release asset or a Flathub-ready submission  |
+
+Ubuntu DEB and Fedora RPM builds run the public CPU recordings once under the network tracer before export. The test stage prepares the pinned model before disabling networking. Only packages and dependency reports leave the build. Debian retains its installation and lifecycle checks without the recognition trace.
 
 Release packages target x86-64. The separate Linux ARM64 qualification workflow builds the Ubuntu 24.04 DEB on a native runner when its workflow, DEB recipes, project metadata or dependency lock change, or on manual dispatch. It uses the same audit and clean installation stage, then exercises the installed package with the public CPU fixtures and network tracer. It exports no release assets or shared cache. To repeat on an ARM64 Linux host, run `docker buildx build --progress=plain --platform linux/arm64 --target arm64-check --output type=cacheonly -f packaging/containers/debian.Dockerfile .` from the checkout.
 
