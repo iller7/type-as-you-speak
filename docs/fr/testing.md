@@ -31,7 +31,7 @@ La cible produit est Linux, à travers les distributions et les bureaux. L'inté
 | Debian 13 | 3.13 | Roue groupée verrouillée | Installation propre et cycle de vie complet du paquet |
 | Ubuntu 24.04 | 3.12 | Roue groupée verrouillée | Installation propre et cycle de vie complet du paquet |
 | Ubuntu 26.04 | 3.14 | Roue groupée verrouillée | Installation propre et cycle de vie complet du paquet |
-| Fedora 45 | 3.15 | Le RPM `python3-onnxruntime` natif de Fedora | Installation propre, cycle de vie complet du paquet et reconnaissance CPU installée |
+| Fedora 45 | 3.15 | Le RPM `python3-onnxruntime` natif de Fedora | Installation propre, cycle de vie du paquet, reconnaissance CPU et traçage réseau en mode strictement hors ligne |
 
 Ce sont les interpréteurs natifs des distributions consignés par la [CI des paquets](https://github.com/iller7/type-as-you-speak/blob/master/.github/workflows/packages.yml), séparés de la matrice Python partagée à quatre versions. Les versions de patch suivent les mises à jour de sécurité des distributions. Le profil ONNX natif de Fedora 45 n'établit pas le support de Python 3.15 pour les installations sources ordinaires depuis PyPI uniquement ; celles-ci utilisent actuellement Python 3.11–3.14.
 

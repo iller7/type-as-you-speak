@@ -193,8 +193,10 @@ def test_warm_toolchain_is_separate_from_fresh_work():
         "#5 DONE 28.3s",
         "#6 [smoke 9/9] RUN install",
         "#6 DONE 5.2s",
-        "#7 [verify 4/6] RUN python scripts/prepare-test-model.py --output /tmp/model",
+        "#7 [recognition 4/6] RUN python3 scripts/prepare-test-model.py --output /tmp/model",
         "#7 DONE 9.8s",
+        "#12 [recognition 5/6] RUN --network=none python3 scripts/check-inference-network.py",
+        "#12 DONE 19.2s",
         "#8 [build 6/6] RUN compile",
         "#8 DONE 1.7s",
         "#9 0.22 #3 DONE 999s",
@@ -206,7 +208,7 @@ def test_warm_toolchain_is_separate_from_fresh_work():
     assert metrics["unpack_s"] == 7.2
     assert metrics["upgrade_s"] == 28.3
     assert metrics["smoke_s"] == 5.2
-    assert metrics["recognition_s"] == 9.8
+    assert metrics["recognition_s"] == 29.0
     assert metrics["build_s"] == 1.7
     assert "export_s" not in metrics
 

@@ -300,7 +300,17 @@ def test_fedora_upgrade_and_clean_install_gate_export_independently():
 
     assert stages["upgrade"] == {"previous", "build"}
     assert stages["smoke"] == {"build"}
-    assert stages["verify"] == {"smoke", "upgrade"}
+    assert stages["verify"] == {"smoke", "upgrade", "recognition"}
+    recognition = dockerfile.split("FROM smoke AS recognition", 1)[1].split("FROM ", 1)[
+        0
+    ]
+    assert "COPY --from=build" not in recognition
+    assert "scripts/prepare-test-model.py" in recognition
+    assert (
+        "RUN --network=none python3 scripts/check-inference-network.py" in recognition
+    )
+    assert "--installed-path /opt/type-as-you-speak/pydeps" in recognition
+    assert "COPY --from=recognition /recognition-verified" in dockerfile
     assert stages["artifacts"] == {"verify"}
 
 

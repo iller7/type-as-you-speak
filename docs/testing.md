@@ -30,7 +30,7 @@ The product target is Linux across distributions and desktops. Current working d
 | Debian 13 | 3.13 | Locked bundled wheel | Clean install and full package lifecycle |
 | Ubuntu 24.04 | 3.12 | Locked bundled wheel | Clean install and full package lifecycle |
 | Ubuntu 26.04 | 3.14 | Locked bundled wheel | Clean install and full package lifecycle |
-| Fedora 45 | 3.15 | Fedora's native `python3-onnxruntime` RPM | Clean install, full package lifecycle and installed CPU recognition |
+| Fedora 45 | 3.15 | Fedora's native `python3-onnxruntime` RPM | Clean install, package lifecycle, installed CPU recognition and strict offline network trace |
 
 These are the native distro interpreters recorded by [package CI](https://github.com/iller7/type-as-you-speak/blob/master/.github/workflows/packages.yml), separate from the four-version shared-Python matrix. Patch versions move with distro security updates. Fedora 45's native ONNX profile does not establish Python 3.15 support for ordinary PyPI-only source installs; those currently use Python 3.11–3.14.
 
