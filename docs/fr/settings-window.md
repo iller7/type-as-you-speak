@@ -39,7 +39,7 @@ Toutes les options de configuration se trouvent dans une seule bande d'onglets p
 - **Model size** sélectionne un modèle Whisper de tiny à large-v3. Les paramètres affichent les noms personnalisés séparément. Utilisez `tays models --engine <name>` pour la liste dans le terminal.
 - **Download** utilise la sélection à l'écran, même avant d'enregistrer. La progression compte les fichiers, donc un gros fichier de poids peut prendre la plus grande partie du temps. Voir [les résultats de téléchargement du modèle](install-first-run.md) pour la vérification et la réparation.
 - **Device** est un choix de bouton radio (Auto / GPU-CUDA / GPU-ROCm(AMD) / CPU) — chaque option de fournisseur n'est activée que quand la _build de CTranslate2 installée_ peut réellement utiliser ce GPU (la présence du matériel ne suffit pas : une iGPU AMD avec la build CUDA reste grisée, avec la raison dans l'info-bulle). AMD ROCm nécessite la roue ROCm de CTranslate2 (l'installation pip standard est CUDA/CPU uniquement).
-- **Background audio** — "Reduce background volume to (% - 0 = mute)" (cette réduction est ce que l'on appelle le _ducking_) plus le temps de fondu.
+- **Background audio** — Choisissez le volume réduit (0 coupe le son) et la durée du fondu. L’application laisse les sorties déjà muettes en l’état et ne modifie pas le volume au-delà de 150 % pendant les fondus. Elle enregistre le nom de la sortie initiale, le volume ou la mise en sourdine et l’identifiant du processus dans un fichier privé `duck.json`. Si vous changez de sortie, elle laisse la nouvelle sortie intacte. En cas d’échec, elle conserve le fichier et réessaie au prochain démarrage. Elle supprime le fichier après la restauration.
 
 ## Le panneau Help
 

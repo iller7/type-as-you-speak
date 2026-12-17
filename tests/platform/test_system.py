@@ -5,7 +5,10 @@ stubbed or driven with real pids so no real audio or process is touched."""
 
 import json
 import os
+import subprocess
 from types import SimpleNamespace
+
+import pytest
 
 from type_as_you_speak import system
 
@@ -19,6 +22,8 @@ def _pactl(volume_pct, muted=False, fail=False):
         if fail:
             raise OSError("no pactl")
         sub = cmd[1] if len(cmd) > 1 else ""
+        if sub == "get-default-sink":
+            return SimpleNamespace(stdout="speakers")
         if sub == "get-sink-volume":
             return SimpleNamespace(stdout=f"Volume: {volume_pct}%")
         if sub == "get-sink-mute":
@@ -83,15 +88,39 @@ def test_read_duck_state_is_none_on_bad_json(monkeypatch, tmp_path):
     assert system._read_duck_state() is None
 
 
+@pytest.mark.parametrize(
+    "state",
+    [
+        [],
+        {"volume_pct": "80"},
+        {"volume_pct": -1},
+        {"volume_pct": 151},
+        {"volume_pct": 10**400},
+        {"volume_pct": 80, "pid": "1"},
+        {"legacy_mute": True, "sink": "@DEFAULT_SINK@"},
+        {"volume_pct": 80, "sink": "--help"},
+        {"volume_pct": 80, "sink": "audio\x00"},
+        {"volume_pct": 80, "sink": "12"},
+    ],
+)
+def test_malformed_recovery_data_cannot_change_audio(monkeypatch, tmp_path, state):
+    calls = _duck_env(monkeypatch, tmp_path)
+    _set_state(tmp_path, state)
+    system._duck_restore_stale()
+    assert not calls
+
+
 # ---- duck ON ------------------------------------------------------------------
 
 
 def test_duck_on_lowers_the_volume_and_saves_it(monkeypatch, tmp_path):
     calls = _duck_env(monkeypatch, tmp_path, volume_pct=80)
     system._duck_on(os.getpid())
+    assert (tmp_path / "duck.json").stat().st_mode & 0o777 == 0o600
     assert json.loads((tmp_path / "duck.json").read_text()) == {
         "volume_pct": 80,
         "pid": os.getpid(),
+        "sink": "speakers",
     }
     assert any(c[1] == "set-sink-volume" for c in calls)
 
@@ -219,6 +248,22 @@ def test_ramp_volume_skips_when_already_at_the_target(monkeypatch, tmp_path):
 def test_sink_volume_pct_parses_the_pactl_output(monkeypatch, tmp_path):
     _duck_env(monkeypatch, tmp_path, volume_pct=63)
     assert system._sink_volume_pct() == 63
+
+
+@pytest.mark.parametrize("volume", [151, 10**400])
+def test_duck_skips_volumes_that_cannot_be_restored(monkeypatch, tmp_path, volume):
+    calls = _duck_env(monkeypatch, tmp_path, volume_pct=volume)
+    system._duck_on(os.getpid())
+    assert system._read_duck_state() is None
+    assert not any(c[1] == "set-sink-volume" for c in calls)
+
+
+def test_restore_preserves_boosted_volume(monkeypatch, tmp_path):
+    _duck_env(monkeypatch, tmp_path, volume_pct=150)
+    system._duck_on(os.getpid())
+    calls = _duck_env(monkeypatch, tmp_path, volume_pct=5)
+    system._duck_off()
+    assert calls[-1][-1] == "150%"
 
 
 def test_sink_volume_pct_is_none_when_pactl_fails(monkeypatch, tmp_path):
@@ -405,7 +450,9 @@ def test_no_mute_when_prior_state_is_unknown(monkeypatch, tmp_path):
 def test_failed_hard_mute_does_not_own_an_unmute(monkeypatch, tmp_path):
     _duck_env(monkeypatch, tmp_path, duck_cfg=(0, 0))
     actions = []
-    monkeypatch.setattr(system, "_mute", lambda mute: actions.append(mute) or False)
+    monkeypatch.setattr(
+        system, "_mute", lambda mute, sink: actions.append(mute) or False
+    )
     system._duck_on(os.getpid())
     system._duck_off()
     assert actions == [True]
@@ -423,3 +470,60 @@ def test_failed_unmute_can_be_retried_after_crash(monkeypatch, tmp_path):
     system._duck_restore_stale()
     assert system._read_duck_state() is None
     assert any(c[1] == "set-sink-mute" and c[-1] == "0" for c in calls)
+
+
+@pytest.mark.parametrize(
+    "target, action", [(5, "set-sink-volume"), (0, "set-sink-mute")]
+)
+def test_restore_follows_original_sink_when_default_changes(
+    monkeypatch, tmp_path, target, action
+):
+    _duck_env(monkeypatch, tmp_path, duck_cfg=(target, 0))
+    system._duck_on(os.getpid())
+    run, calls = _pactl(5, muted=not target)
+
+    def changed(cmd, **kw):
+        if cmd[1] == "get-default-sink":
+            return SimpleNamespace(stdout="headphones")
+        return run(cmd, **kw)
+
+    monkeypatch.setattr(system.subprocess, "run", changed)
+    system._duck_off()
+    writes = [cmd for cmd in calls if cmd[1] == action]
+    assert writes and all(cmd[2] == "speakers" for cmd in writes)
+    assert system._read_duck_state() is None
+
+
+@pytest.mark.parametrize("failure", ["read", "exit", "timeout"])
+def test_failed_restore_keeps_original_volume_until_success(
+    monkeypatch, tmp_path, failure
+):
+    _duck_env(monkeypatch, tmp_path, volume_pct=20)
+    original = {"volume_pct": 80, "pid": 12345, "sink": "speakers"}
+    _set_state(tmp_path, original)
+    monkeypatch.setattr(system, "_alive", lambda pid: False)
+    messages = []
+    monkeypatch.setattr(system, "_log_line", messages.append)
+    run, calls = _pactl(20)
+
+    def interrupted(cmd, **kw):
+        if failure == "read" and cmd[1] == "get-sink-volume":
+            raise OSError("device unavailable")
+        if cmd[1] == "set-sink-volume" and len(calls) >= 2:
+            if failure == "timeout":
+                raise subprocess.TimeoutExpired(cmd, timeout=5)
+            if kw.get("check"):
+                raise subprocess.CalledProcessError(1, cmd)
+        return run(cmd, **kw)
+
+    monkeypatch.setattr(system.subprocess, "run", interrupted)
+    system._duck_off()
+    assert system._read_duck_state() == original
+    assert "output volume restored" not in messages
+    system._duck_restore_stale()
+    system._duck_on(os.getpid())
+    assert system._read_duck_state() == original
+    calls = _duck_env(monkeypatch, tmp_path, volume_pct=20)
+    system._duck_restore_stale()
+    assert calls[-1][-1] == "80%"
+    assert system._read_duck_state() is None

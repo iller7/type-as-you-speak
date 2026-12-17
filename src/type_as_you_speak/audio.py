@@ -111,6 +111,11 @@ class AudioReader:
         self._thread.start()
 
     def _drain(self):
+        # The reader owns the descriptor, even if close() times out waiting for it.
+        with self._fh:
+            self._read_pipe()
+
+    def _read_pipe(self):
         cap = max(runtime.CHUNK_BYTES, int(runtime.PREBUF_CAP_S * runtime.SR) * 4)
         self._drain_exit = "running"
         fd = self._fh.fileno()
@@ -209,5 +214,8 @@ class AudioReader:
             try:
                 self._proc.terminate()
                 self._proc.wait(timeout=2)
-            except Exception:
+            except subprocess.TimeoutExpired:
                 self._proc.kill()
+                self._proc.wait(timeout=2)
+            finally:
+                self._thread.join(timeout=1)

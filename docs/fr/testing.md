@@ -62,6 +62,8 @@ CodeQL conserve ses déclencheurs séparés PR, master et hebdomadaire. Release-
 
 Le workflow `desktop-probe` vérifie le recours au presse-papiers lorsque l’outil de saisie est indisponible. Il envoie du texte synthétique via Xvfb avec xclip et Sway sans écran avec wl-clipboard, compare les octets et vérifie que le mode strict refuse une socket Internet. Exécutez `timeout 60 bash scripts/check-desktop-clipboard.sh` sous Linux sans privilèges avec Python 3.11+, libseccomp, xvfb-run, xauth et ces outils. Le test utilise des affichages privés. La saisie dans la fenêtre active, les gestionnaires de presse-papiers et les sessions KDE/GNOME restent à vérifier sur un bureau réel.
 
+La tâche audio de `desktop-probe` utilise un serveur PulseAudio privé avec deux sorties virtuelles. Elle vérifie la restauration du volume après un changement de sortie et une perte de connexion, puis transmet un son synthétique au lecteur FFmpeg en direct en mode strictement hors ligne et vérifie son arrêt. Exécutez `timeout 60 /usr/bin/python3 -I scripts/check-desktop-audio.py` sous Linux sans privilèges avec Python 3.11+, NumPy, libseccomp, PulseAudio, ses outils clients et FFmpeg. Ce test n’utilise ni microphone ni haut-parleurs. Les périphériques physiques, PipeWire et le début de la parole sous charge restent à tester en conditions réelles.
+
 | Cible de plateforme | Couverture à établir avant de revendiquer le support |
 | --- | --- |
 | Linux sur Wayland | KDE Plasma, GNOME et des compositors wlroots représentatifs comme Sway ; vérifiez indépendamment les outils de saisie/presse-papiers et les chemins de permissions |

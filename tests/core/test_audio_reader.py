@@ -1,4 +1,5 @@
 import os
+import subprocess
 import threading
 import time
 from contextlib import contextmanager
@@ -131,38 +132,27 @@ def test_publish_level_never_feeds_a_partial_float32_frame(monkeypatch):
 # ---- close(): process teardown ------------------------------------------------
 
 
-def test_close_terminates_the_source_process():
-    from types import SimpleNamespace
-
-    actions = []
-    reader = engine.AudioReader.__new__(engine.AudioReader)
-    reader._ready = threading.Condition()
-    reader._closed = False
-    reader._proc = SimpleNamespace(
-        terminate=lambda: actions.append("terminate"),
-        wait=lambda timeout=2: actions.append("wait"),
-        kill=lambda: actions.append("kill"),
-    )
-    reader.close()
-    assert actions == ["terminate", "wait"]
-
-
-def test_close_kills_when_the_process_ignores_terminate():
-    from types import SimpleNamespace
-
+@pytest.mark.parametrize("stubborn", [False, True])
+def test_close_waits_for_exit_and_stops_the_drainer(monkeypatch, stubborn):
     actions = []
 
-    def _wait(timeout=2):
-        raise TimeoutError("still running")
+    def wait(timeout):
+        actions.append("wait")
+        if stubborn and "kill" not in actions:
+            raise subprocess.TimeoutExpired("ffmpeg", timeout)
+        os.close(write_fd)
+        return 0
 
-    reader = engine.AudioReader.__new__(engine.AudioReader)
-    reader._ready = threading.Condition()
-    reader._closed = False
-    reader._proc = SimpleNamespace(
-        terminate=lambda: None, wait=_wait, kill=lambda: actions.append("kill")
-    )
-    reader.close()
-    assert actions == ["kill"]
+    with _pipe_env(monkeypatch) as (reader, write_fd, spawned):
+        proc = spawned[0]
+        proc.terminate = lambda: actions.append("terminate")
+        proc.wait = wait
+        proc.kill = lambda: actions.append("kill")
+        reader.close()
+        reader.close()
+        assert actions == ["terminate", "wait"] + (["kill", "wait"] if stubborn else [])
+        assert not reader._thread.is_alive()
+        assert proc.stdout.closed
 
 
 # ---- AudioReader.__init__ / _drain: the real capture path -----------------------

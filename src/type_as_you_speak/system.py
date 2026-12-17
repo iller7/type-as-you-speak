@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
@@ -160,37 +161,65 @@ def _dry() -> bool:
     return os.environ.get("DICTATE_DRY_RUN") == "1"
 
 
-def _mute(mute: bool) -> bool:
-    """Legacy hard mute — only used when duck_volume_pct = 0."""
-    if _dry():
-        return False
+def _pactl(*args: str) -> str | None:
+    """An empty reply is a successful write. None means the command failed."""
     try:
-        subprocess.run(["pactl", "set-sink-mute", "@DEFAULT_SINK@",
-                        "1" if mute else "0"],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                       timeout=5, check=True)
-        return True
-    except (OSError, subprocess.SubprocessError):
-        return False
+        return subprocess.run(
+            ["pactl", *args], env={**os.environ, "LC_ALL": "C"},
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+            timeout=5, check=True,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return None
+
+
+def _mute(mute: bool, sink: str = "@DEFAULT_SINK@") -> bool:
+    """Legacy hard mute — only used when duck_volume_pct = 0."""
+    return not _dry() and _pactl("set-sink-mute", sink, "1" if mute else "0") is not None
 
 
 def _duck_state_file() -> Path:
     return _state_dir() / "duck.json"
 
 
+# Support boosted desktop volumes without replaying arbitrary gain from a damaged file.
+_MAX_DUCK_VOLUME_PCT = 150
+
+
 def _read_duck_state() -> dict | None:
     try:
-        return json.loads(_duck_state_file().read_text())
+        state = json.loads(_duck_state_file().read_text())
+        if not isinstance(state, dict):
+            return None
+        if "pid" in state and (type(state["pid"]) is not int or not 0 < state["pid"] < 2**31):
+            return None
+        if "sink" in state and not _valid_sink(state["sink"]):
+            return None
+        if state.get("legacy_mute") is not True:
+            volume = state.get("volume_pct")
+            if type(volume) is not int or not 0 <= volume <= _MAX_DUCK_VOLUME_PCT:
+                return None
+        return state
     except (OSError, ValueError):
         return None
 
 
 def _write_duck_state(st: dict) -> bool:
+    tmp = None
+    # A device name can identify hardware. Publish only a complete, owner-only file.
     try:
-        _state_dir().mkdir(parents=True, exist_ok=True)
-        _duck_state_file().write_text(json.dumps(st))
+        path = _duck_state_file()
+        with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as out:
+            tmp = Path(out.name)
+            json.dump(st, out)
+        tmp.replace(path)
         return True
     except OSError:
+        if tmp is not None:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
         return False
 
 
@@ -201,46 +230,43 @@ def _clear_duck_state() -> None:
         pass
 
 
-def _sink_volume_pct() -> int | None:
-    try:
-        out = subprocess.run(["pactl", "get-sink-volume", "@DEFAULT_SINK@"],
-                             capture_output=True, text=True, timeout=5).stdout
-        m = re.search(r"(\d+)%", out)
-        return int(m.group(1)) if m else None
-    except Exception:
+def _valid_sink(name: object) -> bool:
+    # Only accept concrete names. A default alias could point to another device later.
+    return (isinstance(name, str) and not name.isdecimal()
+            and re.fullmatch(r"[a-zA-Z0-9_.][a-zA-Z0-9_.-]*", name) is not None)
+
+
+def _sink_volume_pct(sink: str = "@DEFAULT_SINK@") -> int | None:
+    match = re.search(r"(?<![\d-])(\d{1,3})%", _pactl("get-sink-volume", sink) or "")
+    if match is None:
         return None
+    volume = int(match.group(1))
+    return volume if volume <= _MAX_DUCK_VOLUME_PCT else None
 
 
-def _sink_muted() -> bool | None:
-    try:
-        out = subprocess.run(["pactl", "get-sink-mute", "@DEFAULT_SINK@"],
-                             env={**os.environ, "LC_ALL": "C"}, check=True,
-                             capture_output=True, text=True, timeout=5).stdout
-        return {"yes": True, "no": False, "off": False}.get(out.rsplit(":", 1)[-1].strip())
-    except (OSError, subprocess.SubprocessError):
-        return None
+def _sink_muted(sink: str = "@DEFAULT_SINK@") -> bool | None:
+    out = _pactl("get-sink-mute", sink) or ""
+    return {"yes": True, "no": False, "off": False}.get(out.rsplit(":", 1)[-1].strip())
 
 
-def _sink_set_volume(pct: int) -> None:
-    try:
-        subprocess.run(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{pct}%"],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                       timeout=5)
-    except Exception:
-        pass
+def _sink_set_volume(pct: int, sink: str = "@DEFAULT_SINK@") -> bool:
+    return _pactl("set-sink-volume", sink, f"{pct}%") is not None
 
 
-def _ramp_volume(target_pct: int, ramp_ms: int) -> None:
-    """Step the default sink's volume toward the target — a perceptually
-    smooth fade rather than a jump (pactl has no native fade)."""
-    cur = _sink_volume_pct()
-    if cur is None or abs(cur - target_pct) < 1:
-        return
+def _ramp_volume(target_pct: int, ramp_ms: int, sink: str = "@DEFAULT_SINK@") -> bool:
+    """Stop on the first failed step so recovery can retry the original volume."""
+    cur = _sink_volume_pct(sink)
+    if cur is None:
+        return False
+    if cur == target_pct:
+        return True
     steps = max(2, min(12, int(ramp_ms) // 40))
     per = max(int(ramp_ms) / steps / 1000.0, 0.01)
     for i in range(1, steps + 1):
-        _sink_set_volume(round(cur + (target_pct - cur) * i / steps))
+        if not _sink_set_volume(round(cur + (target_pct - cur) * i / steps), sink):
+            return False
         time.sleep(per)
+    return True
 
 
 def _duck_cfg() -> tuple[int, int]:
@@ -256,32 +282,37 @@ def _duck_on(pid: int) -> None:
     can still be undone — see _duck_restore_stale."""
     if _dry():
         return  # dry-run: no side effects on the user's audio
-    st = _read_duck_state()
-    if st and st.get("pid") and st["pid"] != pid and _alive(st["pid"]):
-        return  # another live session already owns the duck state
+    # Startup already attempted stale recovery. Never replace a pending restore
+    # with the partially faded volume or another device's settings.
+    if _read_duck_state() is not None:
+        return
     target, ramp = _duck_cfg()
-    if _sink_muted() is not False:
+    sink = _pactl("get-default-sink")
+    if not _valid_sink(sink) or _sink_muted(sink) is not False:
         return  # Preserve an existing mute or an unknown prior state.
     if target <= 0:
-        if _write_duck_state({"legacy_mute": True, "pid": pid}) and not _mute(True):
+        if _write_duck_state({"legacy_mute": True, "pid": pid, "sink": sink}) and not _mute(True, sink):
             _clear_duck_state()
         return
-    cur = _sink_volume_pct()
+    cur = _sink_volume_pct(sink)
     if cur is None or cur <= target:
         return  # no sink, or already quieter than the duck level
-    if not _write_duck_state({"volume_pct": cur, "pid": pid}):
+    if not _write_duck_state({"volume_pct": cur, "pid": pid, "sink": sink}):
         return
-    _ramp_volume(target, ramp)
-    _log_line(f"ducked output to {target}% (was {cur}%)")
+    if _ramp_volume(target, ramp, sink):
+        _log_line(f"ducked output to {target}% (was {cur}%)")
 
 
 def _restore_duck(st: dict) -> bool:
-    if st.get("legacy_mute"):
-        if not _mute(False):
+    # Older sessions did not record an output name.
+    sink = st.get("sink", "@DEFAULT_SINK@")
+    if st.get("legacy_mute") is True:
+        if not _mute(False, sink):
             return False
     else:
         _, ramp = _duck_cfg()
-        _ramp_volume(int(st["volume_pct"]), ramp)
+        if not _ramp_volume(st["volume_pct"], ramp, sink):
+            return False
     _clear_duck_state()
     return True
 

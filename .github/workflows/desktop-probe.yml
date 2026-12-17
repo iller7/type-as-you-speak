@@ -5,6 +5,10 @@ on:
   pull_request:
     paths:
       - .github/workflows/desktop-probe.yml
+      - scripts/check-desktop-audio.py
+      - src/type_as_you_speak/audio.py
+      - src/type_as_you_speak/system.py
+      - src/type_as_you_speak/runtime.py
       - scripts/check-desktop-clipboard.sh
       - scripts/ci-apt.sh
       - src/type_as_you_speak/typing.py
@@ -21,6 +25,18 @@ env:
   DEBIAN_FRONTEND: noninteractive
 
 jobs:
+  audio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install virtual audio and capture tools
+        run: bash scripts/ci-apt.sh libseccomp2 pulseaudio pulseaudio-utils ffmpeg python3-numpy
+      - name: Verify private volume recovery and strict offline capture
+        run: timeout 60 /usr/bin/python3 -I scripts/check-desktop-audio.py
+
   clipboard:
     runs-on: ubuntu-24.04
     timeout-minutes: 6
