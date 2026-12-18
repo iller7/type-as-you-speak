@@ -2,6 +2,16 @@
 
 All notable changes to **type-as-you-speak** are documented here. New entries are generated automatically by [release-please](https://github.com/googleapis/release-please) from the Conventional Commit titles of merged pull requests; the same entry becomes the GitHub release notes, so the two never drift. The project follows [Semantic Versioning](https://semver.org/). Do not hand-edit entries above the pre-automation history.
 
+## [0.11.1](https://github.com/iller7/type-as-you-speak/compare/v0.11.0...v0.11.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **audio:** restore the original output and reap FFmpeg on shutdown ([#390](https://github.com/iller7/type-as-you-speak/issues/390)) ([fdca006](https://github.com/iller7/type-as-you-speak/commit/fdca00666c9b00368cc814ac8cd3721ebab0baf9))
+* **gui:** restore Tab navigation in Corrections and label file controls ([#386](https://github.com/iller7/type-as-you-speak/issues/386)) ([b65418e](https://github.com/iller7/type-as-you-speak/commit/b65418e96d25f83009fef861d2db5c500e7082d3))
+* **installer:** protect source upgrades and preserve desktop preferences ([#391](https://github.com/iller7/type-as-you-speak/issues/391)) ([97ab6e7](https://github.com/iller7/type-as-you-speak/commit/97ab6e7d2bce5349e96606d5cd17d59ca881ebd1))
+* **installer:** use POSIX cp -R for the applet copy ([#398](https://github.com/iller7/type-as-you-speak/issues/398)) ([5059732](https://github.com/iller7/type-as-you-speak/commit/5059732bf7ce0d56d515c3e85738b7b2f9513e9f))
+
 ## [0.11.0](https://github.com/iller7/type-as-you-speak/compare/v0.10.0...v0.11.0) (2026-12-16)
 
 
