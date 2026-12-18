@@ -36,10 +36,16 @@ jobs:
       - run: uv run --locked zizmor --offline .github/workflows
       - name: Validate shell scripts and workflows
         run: |
-          bash scripts/ci-apt.sh shellcheck rpm
+          bash scripts/ci-apt.sh rpm
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           "$(go env GOPATH)/bin/actionlint"
-          shellcheck install.sh scripts/*.sh packaging/*.sh packaging/deb/*.sh
+          # The runner's apt shellcheck lags upstream checks (SC2336 and newer),
+          # so lint the same current release locally and here.
+          SHELLCHECK_SHA256=28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
+          curl --fail --location --retry 3 "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz" -o shellcheck.tar.xz
+          printf '%s  shellcheck.tar.xz\n' "$SHELLCHECK_SHA256" | sha256sum --check
+          tar xJf shellcheck.tar.xz
+          ./shellcheck-v0.12.0/shellcheck install.sh scripts/*.sh packaging/*.sh packaging/deb/*.sh
       - name: Exercise release validation with native package fixtures
         run: |
           dpkg-deb --version
