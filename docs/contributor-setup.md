@@ -17,7 +17,7 @@ Develop with Python 3.14 and uv 0.9 or later — CI pins a specific current uv f
 
 Install Git and Make, plus `actionlint` and ShellCheck for `make check`. CI pins actionlint 1.7.12; the lint commands also use Ruff and Zizmor from the locked development group. Native package builds need Docker with Buildx and Linux x86-64 execution. Documentation builds separately need Ruby 3.3.14 and Bundler 4.1.1, matching `docs/.ruby-version` and `docs/Gemfile.lock`.
 
-You can inspect code, build the site and run portable tests on a Mac. Desktop dictation currently depends on Linux audio, input and process-isolation facilities. A passing Mac test run with Linux-only skips does not establish a macOS desktop port; see the [platform matrix](testing.md).
+Development and verification target Linux. Desktop dictation depends on Linux audio, input and process-isolation facilities; portable checks may pass elsewhere with Linux-only skips, but that does not establish desktop support on other operating systems. macOS and Windows are out of scope before v1; see the [platform matrix](testing.md).
 
 ## Create the development environment
 
@@ -74,7 +74,7 @@ A full suite run leaves several gigabytes of scratch under `/tmp`: the source-in
 
 The Python 3.14 job renders the coverage table directly from its own JSON report. GitHub keeps the Python 3.14 JSON and HTML reports for seven days. To inspect the same summary locally, run `uv run --locked pytest --cov=type_as_you_speak --cov-report=json` followed by `uv run --locked python scripts/coverage-summary.py coverage.json`.
 
-Use `make check` for the complete local code/workflow checks. On Windows without Make or the POSIX linters, run the pytest command directly; the hosted quality job supplies those tools. No local cloud LLM account is required.
+Use `make check` for the complete local code/workflow checks. No local cloud LLM account is required.
 
 `make check` also runs the offline supplemental-notice verifier (`scripts/check-third-party-notices.py`), which rejects missing, corrupt or version-drifted upstream licence texts and manifest hashes without downloading anything. Native package checks also verify the bundled Silero VAD model hash. Distribution checks compare the licence declarations and notice bytes in both Python archives with the checkout. See the [notices README](https://github.com/iller7/type-as-you-speak/tree/master/packaging/third-party-notices) for the manifest layout and upgrade review.
 

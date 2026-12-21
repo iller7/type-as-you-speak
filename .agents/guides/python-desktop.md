@@ -32,7 +32,7 @@ Use four spaces for Python. Prefer clear functions and names, explicit lifecycle
 - Keep model downloads, inference, device discovery and blocking subprocess calls off Qt's UI thread. Use Qt signals to return results to widgets; do not update widgets from worker threads.
 - Keep capture, recognition, commit decisions and input injection separately testable. Treat the focused window, microphone and input-device privileges as real external boundaries.
 - Test cancellation, duplicate starts, stale state, model failure, GPU/CPU fallback, silence, long pauses, interrupted capture and restoration of the previous audio state.
-- Keep operating-system integration explicit. Linux tools and XDG paths do not establish macOS/Windows support. Portability CI is narrower than working desktop dictation.
+- Keep operating-system integration explicit. Linux tools and XDG paths do not establish desktop support on other operating systems; macOS and Windows are out of scope before v1. Portability CI is narrower than working desktop dictation.
 - Run known-audio tests with a pinned model/configuration and documented transcript normalisation/tolerances. Compare accuracy and timing; exact text equality alone is too brittle across backends.
 
 ## Tests and local models
