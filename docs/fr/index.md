@@ -17,8 +17,8 @@ translated_from: index.md
 <section class="landing-hero" aria-labelledby="hero-title">
 <div class="hero-copy">
 <p class="release-line"><span class="live-dot" aria-hidden="true"></span>Bureau Linux <span aria-hidden="true">/</span> <a href="{{ site.data.build.release_url | escape }}">{{ site.data.build.release_tag | default: ui.latest_release | default: 'Latest release' | escape }}</a></p>
-<h1 id="hero-title">Parlez naturellement,<br><span>tapez ce que vous dites.</span></h1>
-<p class="hero-description">Dictée vocale IA pour la parole naturelle. Appuyez sur un raccourci, parlez dans l'application que vous utilisez, et vos mots sont saisis là où se trouve votre curseur — messages, notes, documents. La reconnaissance fonctionne localement ; le traitement strictement hors ligne est activé par défaut.</p>
+<h1 id="hero-title">Dictée vocale IA,<br><span>respectueuse de la vie privée et locale.</span></h1>
+<p class="hero-description">Appuyez sur un raccourci, parlez naturellement dans l'application que vous utilisez, et vos mots sont saisis là où se trouve votre curseur — messages, notes, documents. La reconnaissance fonctionne sur votre machine ; le traitement strictement hors ligne est activé par défaut.</p>
 <div class="hero-actions"><a class="primary-action" href="{{ '/fr/install.html' | relative_url }}">Installer pour Linux <span aria-hidden="true">↗</span></a><a class="text-action" href="{{ '/fr/usage.html' | relative_url }}">Lire le guide <span aria-hidden="true">→</span></a></div>
 <p class="hero-footnote">Open source · Aucun compte de dictation requis</p>
 </div>
