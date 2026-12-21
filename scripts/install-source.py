@@ -267,7 +267,7 @@ def install(project, root, python, cuda=False):
         result = subprocess.check_output(
             ["uv", "--version"], text=True, timeout=30
         ).strip()
-        # 'uv --version' -> "uv 0.9.0" (or "uv 0.13.15 (x86_64-...)")
+        # 'uv --version' -> "uv 0.9.0" (or "uv 0.14.0 (x86_64-...)")
         tokens = result.split()
         if len(tokens) < 2 or tokens[0] != "uv":
             raise ValueError(f"Could not determine uv version from: {result!r}")

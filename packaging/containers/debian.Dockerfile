@@ -23,7 +23,7 @@ RUN --mount=type=cache,id=tays-apt-${BASE_IMAGE}-${TARGETARCH}-archives,target=/
     desktop-file-utils appstream
 RUN python3 -m venv /tools
 ENV PATH="/tools/bin:${PATH}"
-RUN pip install --no-cache-dir uv==0.13.15
+RUN pip install --no-cache-dir uv==0.14.0
 ENV UV_PYTHON=/usr/bin/python3 UV_PYTHON_DOWNLOADS=never
 FROM toolchain AS build
 WORKDIR /work
