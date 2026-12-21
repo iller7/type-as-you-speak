@@ -37,6 +37,7 @@ def test_packaging_version_drift_is_rejected(tmp_path):
         "pyproject.toml",
         "uv.lock",
         "src",
+        "applet",
         "packaging",
         "data",
         "CHANGELOG.md",
