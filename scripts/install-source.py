@@ -453,7 +453,7 @@ def main():
             )
             if not (3, 11) <= tuple(version) < (3, 15):
                 raise ValueError(
-                    "Source installation requires Python 3.11–3.14; use the native Fedora 45 RPM for Python 3.15"
+                    "Source installation supports Python 3.11–3.14 (the locked ONNX Runtime has no Python 3.15 wheel yet). On Fedora 45, install the native RPM for Python 3.15."
                 )
             if args.cuda and platform.machine() != "x86_64":
                 raise ValueError(
