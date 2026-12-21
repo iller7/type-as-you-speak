@@ -18,7 +18,7 @@ translated_from: index.md
 <div class="hero-copy">
 <p class="release-line"><span class="live-dot" aria-hidden="true"></span>Bureau Linux <span aria-hidden="true">/</span> <a href="{{ site.data.build.release_url | escape }}">{{ site.data.build.release_tag | default: ui.latest_release | default: 'Latest release' | escape }}</a></p>
 <h1 id="hero-title">Parlez naturellement,<br><span>tapez ce que vous dites.</span></h1>
-<p class="hero-description">Dictation vocale locale pour Linux. Appuyez sur un raccourci, parlez dans l'application que vous utilisez, et vos mots sont saisis là où se trouve votre curseur — messages, notes, documents. Le traitement strictement hors ligne est activé par défaut.</p>
+<p class="hero-description">Une dictation vocale par IA qui fonctionne vraiment. Appuyez sur un raccourci, parlez dans l'application que vous utilisez, et vos mots sont saisis là où se trouve votre curseur — messages, notes, documents. La reconnaissance fonctionne localement ; le traitement strictement hors ligne est activé par défaut.</p>
 <div class="hero-actions"><a class="primary-action" href="{{ '/fr/install.html' | relative_url }}">Installer pour Linux <span aria-hidden="true">↗</span></a><a class="text-action" href="{{ '/fr/usage.html' | relative_url }}">Lire le guide <span aria-hidden="true">→</span></a></div>
 <p class="hero-footnote">Open source · Aucun compte de dictation requis</p>
 </div>

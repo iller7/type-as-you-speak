@@ -17,7 +17,7 @@ has_toc: false
 <div class="hero-copy">
 <p class="release-line"><span class="live-dot" aria-hidden="true"></span>Linux desktop <span aria-hidden="true">/</span> <a href="{{ site.data.build.release_url | escape }}">{{ site.data.build.release_tag | default: ui.latest_release | default: 'Latest release' | escape }}</a></p>
 <h1 id="hero-title">Speak naturally,<br><span>type as you speak.</span></h1>
-<p class="hero-description">Local voice dictation for Linux. Press a shortcut, talk in the app you are using, and your words are typed where your cursor is — messages, notes, documents. Strict offline processing is enabled by default.</p>
+<p class="hero-description">AI voice dictation that actually works. Press a shortcut, talk in the app you are using, and your words are typed where your cursor is — messages, notes, documents. Recognition runs locally; strict offline processing is enabled by default.</p>
 <div class="hero-actions"><a class="primary-action" href="{{ '/install.html' | relative_url }}">Install for Linux <span aria-hidden="true">↗</span></a><a class="text-action" href="{{ '/usage.html' | relative_url }}">Read the guide <span aria-hidden="true">→</span></a></div>
 <p class="hero-footnote">Open source · No dictation account required</p>
 </div>
