@@ -26,6 +26,7 @@ def isolated_desktop(monkeypatch):
         ["--apply"],
         ["--rollback", "--cpu"],
         ["--rollback", "--applet"],
+        ["--rollback", "--gnome-extension"],
         ["--prune", "--cpu"],
         ["--prune", "--rollback"],
         ["--prune", "--no-daemon"],
@@ -507,5 +508,151 @@ def test_applet_conflict_stops_before_upgrading(tmp_path):
     result = _install(tmp_path, commands, "--applet")
     assert result.returncode != 0
     assert "Unexpected existing applet path" in result.stdout
+    assert sentinel.read_text() == "unrelated"
+    assert not (tmp_path / "installation").exists()
+
+
+def _gnome_extension_commands(tmp_path):
+    """The shared fake environment plus a gnome-extensions stub that records
+    its argv, so the enable call (and a failing enable) can be asserted."""
+    commands = _fake_installer_environment(tmp_path)
+    recorder = commands / "gnome-extensions"
+    recorder.write_text(
+        "#!/bin/sh\n"
+        'printf "%s\\n" "$*" >> "$GNOME_EXTENSIONS_LOG"\n'
+        'exit "${GNOME_EXTENSIONS_STATUS:-0}"\n'
+    )
+    recorder.chmod(0o755)
+    return commands
+
+
+def _hermetic_installer_environment(tmp_path):
+    """A PATH of nothing but the installer's own requirements — for proving
+    graceful skips when a desktop tool is missing. The dev hosts have a real
+    gnome-extensions, so a PATH that keeps the host entries cannot test its
+    absence; only a commands-only PATH can."""
+    commands = _fake_installer_environment(tmp_path)
+    uv = commands / "uv"
+    uv.write_text("#!/bin/sh\nexit 0\n")
+    uv.chmod(0o755)
+    # The installer's shell and its fakes lean on these coreutils; the fake
+    # python3.14 chmods the venv stub it creates.
+    for name in (
+        "awk",
+        "id",
+        "ls",
+        "mkdir",
+        "ln",
+        "install",
+        "cp",
+        "rm",
+        "readlink",
+        "chmod",
+        "dirname",
+    ):
+        host = shutil.which(name)
+        assert host is not None, f"{name} must exist to build a hermetic PATH"
+        (commands / name).symlink_to(host)
+    return commands
+
+
+def _install_hermetic(tmp_path, commands, *args, **environment):
+    """_install with a commands-only PATH (bash itself resolved absolutely,
+    since the child's PATH no longer contains the host's)."""
+    return subprocess.run(
+        [shutil.which("bash"), str(ROOT / "install.sh"), "--cpu", "--no-daemon", *args],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "HOME": str(tmp_path),
+            "TAYS_HOME": str(tmp_path / "installation"),
+            "PATH": str(commands),
+            "WAYLAND_DISPLAY": "synthetic",
+            **environment,
+        },
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+
+
+GNOME_EXT_DST = ".local/share/gnome-shell/extensions/tays@iller7-github"
+
+
+def test_gnome_extension_installs_and_enables(tmp_path):
+    commands = _gnome_extension_commands(tmp_path)
+    log = tmp_path / "gnome-extensions.log"
+    result = _install(
+        tmp_path,
+        commands,
+        "--gnome-extension",
+        GNOME_EXTENSIONS_LOG=str(log),
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    ext = tmp_path / GNOME_EXT_DST
+    assert (ext / "metadata.json").is_file()
+    assert (ext / "extension.js").is_file()
+    assert (ext / "stylesheet.css").is_file()
+    assert (ext / "icons/type-as-you-speak-idle.svg").is_file()
+    assert (ext / "icons/type-as-you-speak-active.svg").is_file()
+    assert log.read_text().splitlines() == ["enable tays@iller7-github"]
+    assert "enabled tays@iller7-github" in result.stdout
+
+
+def test_gnome_extension_reinstall_replaces_the_directory(tmp_path):
+    commands = _gnome_extension_commands(tmp_path)
+    log = tmp_path / "gnome-extensions.log"
+    environment = {"GNOME_EXTENSIONS_LOG": str(log)}
+    first = _install(tmp_path, commands, "--gnome-extension", **environment)
+    assert first.returncode == 0, first.stdout + first.stderr
+    # A leftover from an older layout must not survive the reinstall.
+    ext = tmp_path / GNOME_EXT_DST
+    stale = ext / "stale-leftover"
+    stale.write_text("remove me")
+    second = _install(tmp_path, commands, "--gnome-extension", **environment)
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert not stale.exists()
+    assert (ext / "metadata.json").is_file()
+    assert len(list(ext.rglob("extension.js"))) == 1
+    assert log.read_text().splitlines() == [
+        "enable tays@iller7-github",
+        "enable tays@iller7-github",
+    ]
+
+
+def test_gnome_extension_enable_failure_warns_but_install_succeeds(tmp_path):
+    commands = _gnome_extension_commands(tmp_path)
+    log = tmp_path / "gnome-extensions.log"
+    result = _install(
+        tmp_path,
+        commands,
+        "--gnome-extension",
+        GNOME_EXTENSIONS_LOG=str(log),
+        GNOME_EXTENSIONS_STATUS="1",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "extension installed but not enabled" in result.stdout
+    assert "gnome-extensions enable tays@iller7-github" in result.stdout
+    assert (tmp_path / GNOME_EXT_DST / "metadata.json").is_file()
+
+
+def test_gnome_extension_skipped_without_gnome_extensions(tmp_path):
+    """Non-GNOME hosts: warn and skip, exit 0, nothing installed."""
+    commands = _hermetic_installer_environment(tmp_path)
+    result = _install_hermetic(tmp_path, commands, "--gnome-extension")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "gnome-extensions not found" in result.stdout
+    assert not (tmp_path / GNOME_EXT_DST).exists()
+
+
+def test_gnome_extension_conflict_stops_before_upgrading(tmp_path):
+    commands = _fake_installer_environment(tmp_path)
+    existing = tmp_path / GNOME_EXT_DST
+    existing.mkdir(parents=True)
+    sentinel = existing / "keep"
+    sentinel.write_text("unrelated")
+    result = _install(tmp_path, commands, "--gnome-extension")
+    assert result.returncode != 0
+    assert "Unexpected existing GNOME extension path" in result.stdout
     assert sentinel.read_text() == "unrelated"
     assert not (tmp_path / "installation").exists()

@@ -54,7 +54,7 @@ The default profile detects an NVIDIA driver and selects the locked CUDA 12/cuDN
 
 The launcher supplies their library paths before starting Python, as [faster-whisper requires](https://github.com/SYSTRAN/faster-whisper#gpu). Compatible drivers and actual GPU inference still need verification in [#8](https://github.com/iller7/type-as-you-speak/issues/8); installing runtime wheels is not hardware certification. No models are downloaded automatically.
 
-Use `--no-daemon` to leave daemon setup to you and `--applet` to install the optional KDE widget.
+Use `--no-daemon` to leave daemon setup to you, `--applet` to install the optional KDE widget and `--gnome-extension` to install the optional GNOME Shell extension.
 
 The source installer reserves `~/.local/bin/tays`. If a different program owns that path, installation stops before changing the active environment. Check the path with `ls -ld ~/.local/bin/tays` and resolve the conflict before retrying. For a custom installation, use the same absolute `TAYS_HOME` on every run.
 

@@ -6,7 +6,7 @@ nav_order: 4
 
 # Desktop integration
 
-The app's desktop surfaces — the Monitor window, the KDE panel applet and the system tray icon — and what varies per desktop.
+The app's desktop surfaces — the Monitor window, the KDE panel applet, the GNOME Shell panel extension and the system tray icon — and what varies per desktop.
 
 {% include page-outline.md %}
 
@@ -46,9 +46,33 @@ Then right-click your panel → **Add Widgets…** → search "type-as-you-speak
 
 **Updating the applet:** remove it from the panel, re-run the install step, re-add. Plasma keeps the version it first loaded in memory for the life of the session — if the applet still misbehaves after remove/re-add, the running session itself is holding the old code, and a desktop logout (or restarting `plasmashell`) is the one-time fix.
 
+## Panel extension (GNOME Shell)
+
+The GNOME Shell equivalent of the [panel applet](#panel-applet-kde-plasma): an always-present mic icon in the top bar. The extension is a pure control — it runs inside `gnome-shell` (no extra process) and drives `tays status --json` / `tays toggle` / `tays monitor` as short-lived commands:
+
+- **Grey mic icon** while stopped, **red** while the session is live.
+- **Click** — the menu shows the status (model + where it runs — GPU name, or the CPU name on CPU), a live voice-level meter while the session is live, Start/Stop, **Monitor** and **Settings**; if an action fails, the menu says why instead of doing nothing.
+
+The meter reads the local level file the runtime publishes while a session is live; nothing leaves the machine. The extension declares support for GNOME Shell 45 through 51 in its metadata.
+
+Install it (needs the app installed as above — the extension finds `tays` in your usual locations):
+
+```bash
+cd type-as-you-speak
+./install.sh --gnome-extension
+# or, manually:
+#   mkdir -p ~/.local/share/gnome-shell/extensions
+#   cp -r gnome-extension ~/.local/share/gnome-shell/extensions/tays@iller7-github
+#   gnome-extensions enable tays@iller7-github
+```
+
+The button appears in the top bar right away; if it does not, log out and back in (the shell caches the extension list).
+
+**Updating the extension:** re-run the install step — it replaces the files and re-enables the extension. If the panel button still misbehaves afterwards, the running shell is holding the old code, and a desktop logout is the one-time fix.
+
 ## Tray icon
 
-The standard freedesktop **system tray icon** is the same surface on every desktop — the same grey/red mic pair, the same status line, the same quick controls — though whether it *appears* depends on your desktop's tray host; see [Desktop compatibility](#desktop-compatibility) below. On KDE you can additionally place the [panel applet](#panel-applet-kde-plasma) inside the panel; the two can coexist:
+The standard freedesktop **system tray icon** is the same surface on every desktop — the same grey/red mic pair, the same status line, the same quick controls — though whether it *appears* depends on your desktop's tray host; see [Desktop compatibility](#desktop-compatibility) below. On KDE you can additionally place the [panel applet](#panel-applet-kde-plasma), and on GNOME Shell the [panel extension](#panel-extension-gnome-shell), inside the panel; either can coexist with the tray:
 
 ```bash
 tays tray
@@ -66,7 +90,7 @@ It is on by default (`tray_visible = true`):
 - **`tays setup`** writes the per-user autostart entry for pip/pipx installs.
 - **The settings window** has the switch (Settings → **Desktop** → "Show the system tray icon (and at login)"). It is a UI surface, not an engine setting: **Save** applies it right away — starting or stopping the icon — and writes/removes the per-user autostart entry (unchecking hides it with `Hidden=true`, which also shadows the system-wide entry a package may have installed).
 
-On KDE you may prefer the [applet](#panel-applet-kde-plasma) alone — an in-panel icon you can place anywhere — and turn the tray icon off in the settings window to avoid a double icon. On a desktop with no tray host at all, `tays tray` says so and exits instead of running invisibly — use `tays monitor` or bind `tays toggle`.
+On KDE you may prefer the [applet](#panel-applet-kde-plasma) alone — an in-panel icon you can place anywhere — and turn the tray icon off in the settings window to avoid a double icon. On GNOME Shell the [panel extension](#panel-extension-gnome-shell) is the in-panel equivalent. On a desktop with no tray host at all, `tays tray` says so and exits instead of running invisibly — use `tays monitor` or bind `tays toggle`.
 
 ## Desktop compatibility
 
@@ -75,7 +99,7 @@ The GUI is plain Qt on freedesktop standards — ordinary windows, the StatusNot
 | Desktop | Monitor / Settings windows | Tray icon | Dictation key | Login autostart |
 | --- | --- | --- | --- | --- |
 | KDE Plasma | yes | yes — native tray host (or the [panel applet](#panel-applet-kde-plasma)) | guided steps | yes |
-| GNOME | yes | needs the AppIndicator extension¹ | guided steps (Custom Shortcut extension) | yes |
+| GNOME | yes | needs the AppIndicator extension¹ (or the [panel extension](#panel-extension-gnome-shell)) | guided steps (Custom Shortcut extension) | yes |
 | XFCE | yes | yes — native tray host | applied by the app | yes |
 | Cinnamon | yes | X11-era tray only² | generic guidance | yes |
 | MATE | yes | X11-era tray only² | generic guidance | yes |

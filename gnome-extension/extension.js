@@ -1,0 +1,429 @@
+// type-as-you-speak — GNOME Shell panel extension.
+//
+// Mirrors the KDE Plasma applet (applet/contents/ui/main.qml) one-for-one:
+// the same status candidate chain, the same `tays status --json` polling and
+// failure rotation, the same grey/red icon pair, the same menu wording. The
+// level meter reads the level.json the runtime publishes while a session is
+// live (the applet's meter instead consumes the Plasma-only meter_url the
+// status JSON exposes); the shell theme only styles BarLevel inside sliders,
+// so stylesheet.css gives the bar its own.
+
+import GLib from 'gi://GLib';
+import Gio from 'gi://Gio';
+import St from 'gi://St';
+
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+import {BarLevel} from 'resource:///org/gnome/shell/ui/barLevel.js';
+
+import {Extension, gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
+
+const STATUS_INTERVAL_MS = 2000;    // the applet's status poll timer
+const METER_INTERVAL_MS = 250;      // level.json is published at 4 Hz
+const LEVEL_STALE_S = 0.7;          // status.py's LEVEL_STALE_S
+const ACTION_TIMEOUT_MS = 20000;    // the applet's busy watchdog
+
+// The applet's i18n uses Qt's %1 placeholders; GJS gettext has no sprintf,
+// so substitute by position.
+function fmt(msgid, ...args) {
+    return _(msgid).replace(/%(\d)/g, (match, n) =>
+        args[n - 1] === undefined ? match : String(args[n - 1]));
+}
+
+export default class TaysExtension extends Extension {
+    constructor(metadata) {
+        super(metadata);
+        this._button = null;
+    }
+
+    enable() {
+        this._destroyed = false;
+        this._running = false;
+        this._statusOk = false;
+        this._phase = 'stopped';
+        this._detail = '';
+        this._lastError = '';
+        this._busy = false;            // a start/stop/settings/monitor command in flight
+        this._statusRunning = false;
+        this._cmdIndex = 0;
+        this._menuOpen = false;
+        this._actionGen = 0;
+        this._statusTimer = null;
+        this._meterTimer = null;
+        this._watchdogTimer = null;
+        this._actionProc = null;
+
+        this._idleIcon = new Gio.FileIcon({
+            file: Gio.File.new_for_path(`${this.path}/icons/type-as-you-speak-idle.svg`),
+        });
+        this._activeIcon = new Gio.FileIcon({
+            file: Gio.File.new_for_path(`${this.path}/icons/type-as-you-speak-active.svg`),
+        });
+        // The runtime publishes the level file under the XDG state dir
+        // (runtime.py's _level_file): $XDG_STATE_HOME/type-as-you-speak/level.json.
+        this._levelPath =
+            `${GLib.get_user_state_dir()}/type-as-you-speak/level.json`;
+
+        this._button = new PanelMenu.Button(0.5, 'type-as-you-speak', false);
+        this._icon = new St.Icon({gicon: this._idleIcon, style_class: 'system-status-icon'});
+        this._button.add_child(this._icon);
+
+        const menu = this._button.menu;
+        this._statusItem = new PopupMenu.PopupMenuItem(_('● Stopped'), {reactive: false});
+        this._errorItem = new PopupMenu.PopupMenuItem('', {reactive: false});
+        this._errorItem.visible = false;
+        this._meterSeparator = new PopupMenu.PopupSeparatorMenuItem();
+        this._meterSeparator.visible = false;
+        this._meterRow = new St.BoxLayout({style_class: 'tays-meter-row', x_expand: true});
+        this._meter = new BarLevel({x_expand: true});
+        this._meterRow.add_child(this._meter);
+
+        this._toggleItem = new PopupMenu.PopupMenuItem(_('Start'));
+        this._toggleItem.connect('activate', () => this._toggle());
+        this._monitorItem = new PopupMenu.PopupMenuItem(_('Monitor'));
+        this._monitorItem.connect('activate', () => this._runMonitor());
+        this._settingsItem = new PopupMenu.PopupMenuItem(_('Settings'));
+        this._settingsItem.connect('activate', () => this._runSettings());
+
+        menu.addMenuItem(this._statusItem);
+        menu.addMenuItem(this._errorItem);
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        // The meter row is a raw St widget in the menu box — non-interactive,
+        // so the menu's own item tracking skips it.
+        menu.box.add_child(this._meterRow);
+        menu.addMenuItem(this._meterSeparator);
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        menu.addMenuItem(this._toggleItem);
+        menu.addMenuItem(this._monitorItem);
+        menu.addMenuItem(this._settingsItem);
+
+        menu.connect('open-state-changed', (_menu, isOpen) => {
+            this._menuOpen = isOpen;
+            if (isOpen) {
+                this._pollStatus();    // the applet refreshes on expand
+            } else {
+                this._meter.value = 0; // the applet clears samples on close
+            }
+            this._updateMeterTimer();
+        });
+
+        Main.panel.addToStatusArea(this.uuid, this._button);
+        this._statusTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, STATUS_INTERVAL_MS, () => this._pollStatus());
+        this._updateUi();
+    }
+
+    disable() {
+        this._destroyed = true;
+        for (const key of ['_statusTimer', '_meterTimer', '_watchdogTimer']) {
+            if (this[key] !== null) {
+                GLib.source_remove(this[key]);
+                this[key] = null;
+            }
+        }
+        if (this._actionProc !== null) {
+            this._actionProc.force_exit();
+            this._actionProc = null;
+        }
+        if (this._button !== null) {
+            // The menu is a separate top-level actor: destroy it before the
+            // button it belongs to.
+            this._button.menu.destroy();
+            this._button.destroy();
+            this._button = null;
+        }
+    }
+
+    // ----- command resolution (mirrors the applet's candidateCommands) --------
+    // The extension always knows $HOME, so the applet's "$HOME/…" fallback
+    // duplicates collapse: three distinct commands, tried in order and
+    // rotated on failure.
+    _candidates() {
+        const home = GLib.get_home_dir();
+        return [
+            [`${home}/.local/share/type-as-you-speak/venv/bin/python`,
+                '-m', 'type_as_you_speak'],
+            [`${home}/.local/bin/tays`],
+            ['tays'],
+        ];
+    }
+
+    _baseCommand() {
+        const list = this._candidates();
+        return list[this._cmdIndex % list.length];
+    }
+
+    // ----- status polling ------------------------------------------------------
+    _pollStatus() {
+        if (this._destroyed || this._busy || this._statusRunning)
+            return true;
+        this._statusRunning = true;
+        const argv = [...this._baseCommand(), 'status', '--json'];
+        let proc;
+        try {
+            proc = Gio.Subprocess.new(argv,
+                Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE);
+        } catch (e) {
+            // No such command (no venv yet, no tays on PATH) — same failure
+            // shape as a poll that returns nothing: rotate the candidate.
+            this._statusRunning = false;
+            this._handleStatus('');
+            return true;
+        }
+        proc.communicate_utf8_async(null, null, (p, res) => {
+            this._statusRunning = false;
+            if (this._destroyed)
+                return;
+            let stdout = '';
+            let stderr = '';
+            try {
+                [, stdout, stderr] = p.communicate_utf8_finish(res);
+            } catch (e) {
+                stdout = '';
+                stderr = '';
+            }
+            // The applet pulls the JSON line out of the payload (keys:
+            // "stdout", "stderr", "exit code", "exit status"); status only
+            // ever prints it on stdout, but the scan mirrors both streams.
+            this._handleStatus(this._jsonLine(stdout) || this._jsonLine(stderr));
+        });
+        return true;
+    }
+
+    _jsonLine(text) {
+        for (const line of String(text ?? '').split('\n')) {
+            const value = line.trim();
+            if (value.length === 0 || value.charAt(0) !== '{')
+                continue;
+            try {
+                JSON.parse(value);
+                return value;
+            } catch (e) {
+                // not JSON — keep scanning
+            }
+        }
+        return '';
+    }
+
+    _handleStatus(json) {
+        let st = null;
+        if (json.length > 0) {
+            try {
+                st = JSON.parse(json);
+            } catch (e) {
+                st = null;
+            }
+        }
+        if (st !== null) {
+            const was = this._running;
+            this._statusOk = true;
+            this._running = !!st.running;
+            this._phase = this._running
+                ? (st.state === 'listening' ? 'listening' : 'preparing')
+                : 'stopped';
+            this._detail = this._describe(st);
+            if (was !== this._running) {
+                log(`type-as-you-speak: ${this._running ? 'RUNNING' : 'stopped'} — ${this._detail}`);
+            }
+        } else {
+            if (this._statusOk) {
+                log('type-as-you-speak: status poll failed — trying next candidate');
+            }
+            this._statusOk = false;
+            this._detail = '';
+            this._cmdIndex = (this._cmdIndex + 1) % this._candidates().length;
+        }
+        this._updateUi();
+        this._updateMeterTimer();
+    }
+
+    _describe(st) {
+        const model = st.model || '?';
+        const dev = String(st.device || '?');
+        let where;
+        if (dev === 'cuda' || dev === 'rocm') {
+            where = (st.gpu ? `${st.gpu} ` : '') + `(${dev.toUpperCase()})`;
+        } else if (dev === 'cpu') {
+            where = st.cpu ? `${st.cpu} (CPU)` : _('CPU');
+        } else {
+            where = dev + (st.cpu ? ` — ${st.cpu}` : '');
+        }
+        if (st.running) {
+            return fmt(_('%1 on %2'), model, where);
+        }
+        return fmt(_('%1 · %2'), model, where);
+    }
+
+    // ----- actions (mirrors the applet's toggle / monitor / settings) ---------
+    _toggle() {
+        if (this._busy)
+            return;
+        this._runAction(_('Start/Stop'), ['toggle']);
+    }
+
+    _runMonitor() {
+        if (this._busy)
+            return;
+        this._runAction(_('Monitor'), ['monitor', '--detach']);
+    }
+
+    _runSettings() {
+        // The same window as Monitor, opened on the Settings tab.
+        if (this._busy)
+            return;
+        this._runAction(_('Settings'), ['monitor', '--settings', '--detach']);
+    }
+
+    _runAction(what, args) {
+        this._busy = true;
+        const gen = ++this._actionGen;
+        const argv = [...this._baseCommand(), ...args];
+        let proc;
+        try {
+            proc = Gio.Subprocess.new(argv,
+                Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE);
+        } catch (e) {
+            // The command does not exist — the applet reports the same
+            // failure shape with no exit code.
+            this._busy = false;
+            this._reportActionFailure(what, -1, '');
+            this._updateUi();
+            return;
+        }
+        this._actionProc = proc;
+        this._watchdogTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ACTION_TIMEOUT_MS, () => {
+            this._watchdogTimer = null;
+            if (gen !== this._actionGen || !this._busy)
+                return false;
+            log('type-as-you-speak: command timed out — clearing busy');
+            this._busy = false;
+            proc.force_exit();
+            return false;
+        });
+        proc.communicate_utf8_async(null, null, (p, res) => {
+            if (this._watchdogTimer !== null) {
+                GLib.source_remove(this._watchdogTimer);
+                this._watchdogTimer = null;
+            }
+            // The watchdog already reported, or the extension went away —
+            // a killed process also breaks get_exit_status, so stay out.
+            if (this._destroyed || gen !== this._actionGen || !this._busy)
+                return;
+            this._busy = false;
+            this._actionProc = null;
+            let exit = -1;
+            let stderr = '';
+            try {
+                [, , stderr] = p.communicate_utf8_finish(res);
+                exit = p.get_exit_status();
+            } catch (e) {
+                // The streams broke mid-read; the applet treats a missing
+                // exit code as -1.
+            }
+            if (exit === 0) {
+                this._lastError = '';
+                log(`type-as-you-speak: ${what} ok`);
+            } else {
+                this._reportActionFailure(what, exit, String(stderr ?? ''));
+            }
+            this._updateUi();
+        });
+    }
+
+    _reportActionFailure(what, exit, stderr) {
+        let msg = '';
+        const trimmed = stderr.trim();
+        if (trimmed.length > 0) {
+            const lines = trimmed.split('\n');
+            msg = ` — ${lines[lines.length - 1].slice(0, 120)}`;
+        }
+        this._lastError = fmt(_('%1 failed (exit code %2).'), what, exit) + msg;
+        log(`type-as-you-speak: ${what} exit=${exit}`);
+    }
+
+    // ----- the level meter -----------------------------------------------------
+    // Polled only while the menu is open and a session is live (the applet's
+    // LevelReader runs under the same condition). The file is small and local;
+    // a read failure or a stale sample simply rests the bar at zero.
+    _updateMeterTimer() {
+        const want = this._menuOpen && this._running && !this._destroyed;
+        if (want) {
+            if (this._meterTimer === null) {
+                this._meterTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, METER_INTERVAL_MS, () => this._readLevel());
+                this._readLevel();
+            }
+        } else {
+            if (this._meterTimer !== null) {
+                GLib.source_remove(this._meterTimer);
+                this._meterTimer = null;
+            }
+            this._meter.value = 0;
+        }
+    }
+
+    _readLevel() {
+        if (this._destroyed) {
+            this._meterTimer = null;
+            return false;
+        }
+        const file = Gio.File.new_for_path(this._levelPath);
+        file.load_contents_async(null, (f, res) => {
+            if (this._destroyed)
+                return;
+            let level = 0;
+            try {
+                const [, contents] = f.load_contents_finish(res);
+                const data = JSON.parse(new TextDecoder().decode(contents));
+                const now = Date.now() / 1000.0;
+                // The validity window status.py applies: a 0–1 level, a
+                // sample no older than LEVEL_STALE_S.
+                if (typeof data.level === 'number' && data.level >= 0 && data.level <= 1 &&
+                    -0.001 <= now - data.ts && now - data.ts <= LEVEL_STALE_S) {
+                    level = data.level;
+                }
+            } catch (e) {
+                // absent, unreadable or malformed — rest at zero
+            }
+            this._meter.value = level;
+        });
+        return true;
+    }
+
+    // ----- look ------------------------------------------------------------------
+    _updateUi() {
+        this._statusItem.label.text = this._popupStatus();
+        this._errorItem.label.text = this._lastError;
+        this._errorItem.visible = this._lastError.length > 0;
+        this._toggleItem.label.text = this._running ? _('Stop') : _('Start');
+        this._icon.gicon = this._running ? this._activeIcon : this._idleIcon;
+        this._meterRow.visible = this._running;
+        this._meterSeparator.visible = this._running;
+        // PanelMenu.Button has no tooltip API in current shells; the
+        // accessible name carries the applet's tooltip text. (St exposes
+        // accessible_name/accessible_role only — verified against the
+        // 45–51 St sources; there is no accessible_description.)
+        this._button.accessible_name = this._tooltipText();
+    }
+
+    _popupStatus() {
+        if (this._running) {
+            return this._phase === 'listening'
+                ? fmt(_('● Listening — %1'), this._detail)
+                : fmt(_('● Preparing — %1'), this._detail);
+        }
+        return this._statusOk
+            ? fmt(_('● Stopped — %1'), this._detail)
+            : _('● Stopped');
+    }
+
+    _tooltipText() {
+        if (this._running) {
+            return this._phase === 'listening'
+                ? fmt(_('Listening — %1'), this._detail)
+                : fmt(_('Preparing — %1'), this._detail);
+        }
+        return this._statusOk
+            ? fmt(_('Stopped — %1'), this._detail)
+            : _('Stopped (status unavailable)');
+    }
+}

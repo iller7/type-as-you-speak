@@ -10,6 +10,7 @@
 #   6. writes the desktop entries: the tray icon's autostart entry and the
 #      app-menu entry (opens the Monitor window) plus the icon it resolves
 #   7. (optional, --applet) installs the KDE Plasma panel applet + its icon
+#   8. (optional, --gnome-extension) installs the GNOME Shell panel extension
 #
 # Re-run after fetching code to install a validated, non-editable source snapshot.
 # It does NOT use sudo: OS packages are reported, not installed.
@@ -18,6 +19,7 @@
 #   ./install.sh              # everything
 #   ./install.sh --no-daemon  # skip enabling the ydotool daemon (I'll do it myself)
 #   ./install.sh --applet     # also install the KDE Plasma panel applet (+ its icon)
+#   ./install.sh --gnome-extension  # also install the GNOME Shell panel extension
 #
 # One-step install (no checkout needed — installs the latest release):
 #   curl -fsSL https://github.com/iller7/type-as-you-speak/releases/latest/download/install.sh | bash
@@ -40,6 +42,7 @@ BIN_DIR="$HOME/.local/bin"
 BIN_LINK="$BIN_DIR/tays"
 ENABLE_DAEMON=1
 ENABLE_APPLET=0
+ENABLE_GNOME_EXT=0
 PROFILE=auto
 ROLLBACK=0
 PRUNE=0
@@ -48,6 +51,7 @@ for argument in "$@"; do
   case "$argument" in
     --no-daemon) ENABLE_DAEMON=0 ;;
     --applet) ENABLE_APPLET=1 ;;
+    --gnome-extension) ENABLE_GNOME_EXT=1 ;;
     --cpu|--cuda)
       if [ "$PROFILE" != auto ]; then
         echo "Choose only one of --cpu or --cuda" >&2
@@ -64,7 +68,7 @@ for argument in "$@"; do
     --prune) PRUNE=1 ;;
     --apply) APPLY=1 ;;
     --help)
-      echo "Usage: ./install.sh [--cpu|--cuda] [--no-daemon] [--applet]"
+      echo "Usage: ./install.sh [--cpu|--cuda] [--no-daemon] [--applet] [--gnome-extension]"
       echo "       ./install.sh --rollback"
       echo "       ./install.sh --prune [--apply]  # preview old environments or remove them with --apply"
       echo "Requires Python 3.11–3.14 and uv 0.9 or later; rollback does not download dependencies."
@@ -173,6 +177,11 @@ fi
 PKG_DST="$XDG_DATA_HOME/plasma/plasmoids/org.iller7.tays"
 if [ "$ENABLE_APPLET" = 1 ] && [ -e "$PKG_DST" ] && [ ! -f "$PKG_DST/metadata.json" ]; then
   fail "Unexpected existing applet path at $PKG_DST. Check its contents before installing."
+  exit 1
+fi
+EXT_DST="$XDG_DATA_HOME/gnome-shell/extensions/tays@iller7-github"
+if [ "$ENABLE_GNOME_EXT" = 1 ] && [ -e "$EXT_DST" ] && [ ! -f "$EXT_DST/metadata.json" ]; then
+  fail "Unexpected existing GNOME extension path at $EXT_DST. Check its contents before installing."
   exit 1
 fi
 if ! have uv; then
@@ -378,6 +387,28 @@ if [ "$ENABLE_APPLET" = "1" ] && [ -d "$SCRIPT_DIR/applet" ]; then
   echo "  Now: right-click the panel -> Add Widgets -> 'type-as-you-speak' -> add."
   echo "  (If an old copy is on the panel, remove it first — Plasma keeps the"
   echo "   version it first loaded in memory for the life of the session.)"
+fi
+
+# ---- 7. optional: GNOME Shell panel extension (./install.sh --gnome-extension) --
+if [ "$ENABLE_GNOME_EXT" = "1" ] && [ -d "$SCRIPT_DIR/gnome-extension" ]; then
+  if ! have gnome-extensions; then
+    warn "gnome-extensions not found — skipping the GNOME extension (not a GNOME session?)"
+  else
+    say "Installing the GNOME Shell extension"
+    mkdir -p "$(dirname "$EXT_DST")"
+    rm -rf "$EXT_DST"
+    cp -R "$SCRIPT_DIR/gnome-extension" "$EXT_DST"
+    ok "installed extension -> $EXT_DST"
+    if gnome-extensions enable tays@iller7-github; then
+      ok "enabled tays@iller7-github"
+      echo
+      echo "  The panel button should appear right away; if it does not,"
+      echo "  log out and back in (the shell caches the extension list)."
+    else
+      warn "extension installed but not enabled — enable it with:"
+      warn "  gnome-extensions enable tays@iller7-github"
+    fi
+  fi
 fi
 
 # Use the installed app's desktop writer, including the same tray opt-out as Settings.
