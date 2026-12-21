@@ -57,6 +57,7 @@ L'équivalent GNOME Shell de l'[applet de panneau](#panel-applet-kde-plasma) : u
 
 - **Icône de micro grise** à l'arrêt, **rouge** pendant que la session est en direct.
 - **Clic** — le menu affiche l'état (le modèle + où il tourne — nom du GPU, ou nom du CPU sur CPU), un indicateur de niveau vocal en direct pendant que la session est en direct, Start/Stop, **Monitor** et **Settings** ; si une action échoue, le menu dit pourquoi au lieu de ne rien faire.
+- **Sans l'application installée** — le menu affiche "● Not installed" et une seule entrée **Install type-as-you-speak…** qui ouvre la [page d'installation](install.md) dans votre navigateur. Start/Stop, **Monitor** et **Settings** reprennent leur place dès que l'application est installée — aucune déconnexion nécessaire ; le panneau se revérifie de lui-même.
 
 L'indicateur lit le fichier de niveau local que le moteur publie pendant qu'une session est en direct ; rien ne quitte la machine. L'extension déclare la prise en charge de GNOME Shell 45 à 51 dans ses métadonnées.
 
