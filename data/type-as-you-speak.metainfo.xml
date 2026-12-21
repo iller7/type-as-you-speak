@@ -54,8 +54,8 @@
   </developer>
   <content_rating type="oars-1.1" />
   <releases>
-    <release version="0.11.0" date="2026-12-16" type="stable"> <!-- x-release-please-version-date -->
-      <url type="details">https://github.com/iller7/type-as-you-speak/releases/tag/v0.11.0</url> <!-- x-release-please-version -->
+    <release version="0.11.1" date="2026-12-21" type="stable"> <!-- x-release-please-version-date -->
+      <url type="details">https://github.com/iller7/type-as-you-speak/releases/tag/v0.11.1</url> <!-- x-release-please-version -->
     </release>
     <release version="0.5.3" date="2026-11-24" type="stable">
       <description>
