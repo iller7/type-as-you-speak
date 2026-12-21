@@ -2,6 +2,24 @@
 
 All notable changes to **type-as-you-speak** are documented here. New entries are generated automatically by [release-please](https://github.com/googleapis/release-please) from the Conventional Commit titles of merged pull requests; the same entry becomes the GitHub release notes, so the two never drift. The project follows [Semantic Versioning](https://semver.org/). Do not hand-edit entries above the pre-automation history.
 
+## [0.11.1](https://github.com/iller7/type-as-you-speak/compare/v0.11.0...v0.11.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **audio:** restore the original output and reap FFmpeg on shutdown ([#390](https://github.com/iller7/type-as-you-speak/issues/390)) ([fdca006](https://github.com/iller7/type-as-you-speak/commit/fdca00666c9b00368cc814ac8cd3721ebab0baf9))
+* **gui:** restore Tab navigation in Corrections and label file controls ([#386](https://github.com/iller7/type-as-you-speak/issues/386)) ([b65418e](https://github.com/iller7/type-as-you-speak/commit/b65418e96d25f83009fef861d2db5c500e7082d3))
+* **installer:** clarify the Python version gate message ([#405](https://github.com/iller7/type-as-you-speak/issues/405)) ([5bdbb96](https://github.com/iller7/type-as-you-speak/commit/5bdbb96f87e115914a5f4d9fcc875eff4bf880a7))
+* **installer:** protect source upgrades and preserve desktop preferences ([#391](https://github.com/iller7/type-as-you-speak/issues/391)) ([97ab6e7](https://github.com/iller7/type-as-you-speak/commit/97ab6e7d2bce5349e96606d5cd17d59ca881ebd1))
+* **installer:** use POSIX cp -R for the applet copy ([#398](https://github.com/iller7/type-as-you-speak/issues/398)) ([5059732](https://github.com/iller7/type-as-you-speak/commit/5059732bf7ce0d56d515c3e85738b7b2f9513e9f))
+
+
+### Documentation
+
+* lead the hero with the AI voice dictation keyword ([#408](https://github.com/iller7/type-as-you-speak/issues/408)) ([e990eca](https://github.com/iller7/type-as-you-speak/commit/e990ecae538829243574c876e6f1bcff8bdbd434))
+* retire pre-v1 Windows/macOS and cloud-service references ([#404](https://github.com/iller7/type-as-you-speak/issues/404)) ([06a718a](https://github.com/iller7/type-as-you-speak/commit/06a718a6b33c659ba6faa15001ab6282f0148317)), closes [#402](https://github.com/iller7/type-as-you-speak/issues/402)
+* reword the public descriptions to lead with the speak loop ([#407](https://github.com/iller7/type-as-you-speak/issues/407)) ([a07373d](https://github.com/iller7/type-as-you-speak/commit/a07373d5c5e03af076783caf8ec2ef60d9f6cad5)), closes [#406](https://github.com/iller7/type-as-you-speak/issues/406)
+
 ## [0.11.0](https://github.com/iller7/type-as-you-speak/compare/v0.10.0...v0.11.0) (2026-12-16)
 
 
