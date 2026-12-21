@@ -73,7 +73,7 @@ Utilisez une matrice basée sur les risques plutôt que chaque combinaison distr
 
 ## Lacunes actuelles
 
-La couverture automatisée n'est pas une certification plateforme complète. [#4](https://github.com/iller7/type-as-you-speak/issues/4) consigne le travail de suite automatisée terminé, incluant les régressions GUI/sauvegarde/téléchargement, de cache de modèle et de cycle de vie. L'acceptation réelle des compositors/inputs/micro reste dans [#7](https://github.com/iller7/type-as-you-speak/issues/7), l'inférence matérielle dans [#8](https://github.com/iller7/type-as-you-speak/issues/8), l'installation/migration depuis les sources dans [#18](https://github.com/iller7/type-as-you-speak/issues/18) et les portages de plateforme dans [#106](https://github.com/iller7/type-as-you-speak/issues/106). Gardez chaque lacune ouverte jusqu'à ce que ses propres critères d'acceptation soient satisfaits ; un seul runner hébergé ne certifie pas une plateforme bureau.
+La couverture automatisée n'est pas une certification plateforme complète. [#4](https://github.com/iller7/type-as-you-speak/issues/4) consigne le travail de suite automatisée terminé, incluant les régressions GUI/sauvegarde/téléchargement, de cache de modèle et de cycle de vie. L'acceptation réelle des compositors/inputs/micro reste dans [#7](https://github.com/iller7/type-as-you-speak/issues/7), l'inférence matérielle dans [#8](https://github.com/iller7/type-as-you-speak/issues/8), l'installation/migration depuis les sources dans [#18](https://github.com/iller7/type-as-you-speak/issues/18). Gardez chaque lacune ouverte jusqu'à ce que ses propres critères d'acceptation soient satisfaits ; un seul runner hébergé ne certifie pas une plateforme bureau.
 
 ## Où vivent les détails
 

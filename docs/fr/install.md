@@ -42,4 +42,4 @@ Ces canaux ne sont **pas encore publiés**. Utilisez aujourd'hui les paquets pub
 | Fedora / Copr | Planifié — promotion du dépôt en attente | [#16](https://github.com/iller7/type-as-you-speak/issues/16) |
 | Flatpak / Flathub | Expérimental — non publié | [#25](https://github.com/iller7/type-as-you-speak/issues/25) |
 
-Voir [Distribution](distribution.md) pour les frontières des canaux et la provenance des paquets. Les paquets natifs Windows, macOS et ARM ne sont pas publiés actuellement.
+Voir [Distribution](distribution.md) pour les frontières des canaux et la provenance des paquets. Les paquets natifs Windows et macOS ne sont pas planifiés avant la v1 ; les paquets natifs ARM ne sont pas publiés actuellement.

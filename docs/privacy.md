@@ -24,7 +24,7 @@ Strict dictation uses cached/local model files only, including GPU and CPU fallb
 
 Linux applies a process-local seccomp filter before starting session helpers or importing inference code. Only Unix-domain sockets are allowed, preserving local audio/input/desktop IPC. Other socket families and io_uring are blocked; the restriction covers existing threads and inherited child processes. Inherited non-Unix sockets and io_uring descriptors cause startup to fail. This needs `libseccomp2` on Debian/Ubuntu or `libseccomp` on Fedora/Arch; native DEB/RPM packages declare it. No root access or system firewall changes are needed.
 
-The restriction covers the dictation process and its children. Existing desktop services, privileged drivers, the OS and applications receiving typed text remain separate trust boundaries. Allowed Unix IPC could be used by deliberately hostile code to ask another service to make connections; this is not a malware sandbox. macOS/Windows desktop ports and their OS network enforcement are not implemented.
+The restriction covers the dictation process and its children. Existing desktop services, privileged drivers, the OS and applications receiving typed text remain separate trust boundaries. Allowed Unix IPC could be used by deliberately hostile code to ask another service to make connections; this is not a malware sandbox. macOS and Windows desktop ports are out of scope before v1.
 
 Disabling strict mode permits automatic model retrieval again; it does not enable a cloud transcription service or telemetry. No cloud dictation service exists today. Future cloud features must be rejected in strict mode and require their own explicit opt-in otherwise.
 

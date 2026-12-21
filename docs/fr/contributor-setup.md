@@ -18,7 +18,7 @@ Développez avec Python 3.14 et uv 0.9 ou ultérieur — la CI épingle une vers
 
 Installez Git et Make, ainsi que `actionlint` et ShellCheck pour `make check`. La CI épingle actionlint 1.7.12 ; les commandes de lint utilisent aussi Ruff et Zizmor du groupe de développement verrouillé. Les builds de paquets natifs nécessitent Docker avec Buildx et une exécution Linux x86-64. Les builds de documentation nécessitent séparément Ruby 3.3.14 et Bundler 4.1.1, correspondant à `docs/.ruby-version` et `docs/Gemfile.lock`.
 
-Vous pouvez inspecter le code, construire le site et exécuter les tests portables sur un Mac. La dictation bureau dépend actuellement des facilités audio, de saisie et d'isolation des processus de Linux. Une exécution de tests Mac réussie avec des skips Linux uniquement n'établit pas un portage macOS bureau ; voir la [matrice des plateformes](testing.md).
+Le développement et la vérification ciblent Linux. La dictation bureau dépend des facilités audio, de saisie et d'isolation des processus de Linux ; des vérifications portables peuvent réussir ailleurs avec des skips Linux uniquement, mais cela n'établit pas de support bureau sur d'autres systèmes d'exploitation. macOS et Windows sont hors périmètre avant la v1 ; voir la [matrice des plateformes](testing.md).
 
 ## Créer l'environnement de développement
 
@@ -75,7 +75,7 @@ Une exécution complète de la suite laisse plusieurs gigaoctets de scratch sous
 
 Le job Python 3.14 génère le tableau de couverture directement depuis son propre rapport JSON. GitHub conserve les rapports JSON et HTML de Python 3.14 pendant sept jours. Pour inspecter le même résumé localement, exécutez `uv run --locked pytest --cov=type_as_you_speak --cov-report=json` puis `uv run --locked python scripts/coverage-summary.py coverage.json`.
 
-Utilisez `make check` pour les vérifications locales complètes de code/workflow. Sur Windows sans Make ni les linters POSIX, exécutez la commande pytest directement ; le job de qualité hébergé fournit ces outils. Aucun compte LLM cloud local n'est requis.
+Utilisez `make check` pour les vérifications locales complètes de code/workflow. Aucun compte LLM cloud local n'est requis.
 
 `make check` exécute aussi le vérificateur hors ligne des notices supplémentaires (`scripts/check-third-party-notices.py`), qui rejette les textes de licence amont manquants, corrompus ou dérivés de version, ainsi que les hashes du manifeste, sans rien télécharger. Les vérifications de paquets natifs vérifient aussi le hash du modèle Silero VAD groupé. Les vérifications de distribution comparent les déclarations de licence et les octets des notices dans les deux archives Python avec le checkout. Voir le [README des notices](https://github.com/iller7/type-as-you-speak/tree/master/packaging/third-party-notices) pour la disposition du manifeste et la revue de mise à niveau.
 

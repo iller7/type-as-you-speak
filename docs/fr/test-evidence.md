@@ -16,7 +16,7 @@ Les mesures et régressions derrière les affirmations de couverture de [Tests e
 
 Le job de la matrice Python 3.14 télécharge explicitement un modèle tiny.en public épinglé, vérifie chaque hash de fichier de modèle, puis exécute le marqueur de reconnaissance avec un chargement hors ligne et des gardes de sockets Python. La reconnaissance ne s'exécute que sur les jobs Linux — la politique est de tester les OS pour lesquels nous publions des releases — sans téléverser les poids/audio en tant qu'artefacts. Les téléchargements de modèles publics ne nécessitent aucun token ni compte d'inférence cloud.
 
-Exécutez les deux mêmes étapes localement sur Linux, Windows ou macOS, en utilisant un répertoire de modèle accessible en écriture :
+Exécutez les deux mêmes étapes localement sur Linux, en utilisant un répertoire de modèle accessible en écriture :
 
 ```sh
 uv run --locked python scripts/prepare-test-model.py --output PATH_TO_MODEL_DIRECTORY
