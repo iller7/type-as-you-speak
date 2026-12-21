@@ -48,7 +48,8 @@ def cmd_setup(_args) -> int:
                    "run this inside a desktop session (Wayland or X11)"))
     for name, exe, hint in (
         ("ffmpeg", "ffmpeg", "apt install ffmpeg / dnf install ffmpeg"),
-        ("PulseAudio (pactl)", "pactl", "pipewire-pulse or pulseaudio"),
+        ("PulseAudio (pactl)", "pactl",
+         "apt install pulseaudio-utils / dnf install pulseaudio-utils"),
     ):
         path = shutil.which(exe)
         checks.append((name, bool(path), hint if not path else ""))

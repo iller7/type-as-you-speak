@@ -41,7 +41,9 @@ def test_clipboard_args_picks_whichever_tool_is_installed(monkeypatch):
 def test_dry_run_types_without_a_display(monkeypatch):
     monkeypatch.setenv("DICTATE_DRY_RUN", "1")
     monkeypatch.setattr(runtime, "_log", lambda *a: None)
-    assert typing.make_type()("hello   world") is True
+    # Dry run reports "typed" — the pipeline ran end to end, nothing was
+    # merely copied (#418 result contract).
+    assert typing.make_type()("hello   world") == "typed"
 
 
 def test_type_text_rejects_blank_and_paren_only(monkeypatch):
@@ -73,7 +75,7 @@ def test_type_text_uses_ydotool_when_it_succeeds(monkeypatch, tmp_path):
         lambda cmd, **kw: calls.append(cmd) or SimpleNamespace(),
     )
     monkeypatch.setattr(runtime, "_log", lambda *a: None)
-    assert typing.make_type()("hi") is True
+    assert typing.make_type()("hi") == "typed"
     assert calls and calls[0][0] == "ydotool"
 
 
@@ -89,7 +91,9 @@ def test_type_text_falls_back_to_clipboard_when_ydotool_fails(monkeypatch, tmp_p
 
     monkeypatch.setattr(typing.subprocess, "run", _run)
     monkeypatch.setattr(runtime, "_log", lambda *a: None)
-    assert typing.make_type()("hi") is True  # clipboard fallback succeeded
+    # Clipboard fallback succeeded: reported as "copied", never as "typed"
+    # (#418) — the text sits on the clipboard, not in the focused window.
+    assert typing.make_type()("hi") == "copied"
 
 
 def test_type_text_is_false_when_every_injection_fails(monkeypatch, tmp_path):
