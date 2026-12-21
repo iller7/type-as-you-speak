@@ -1005,3 +1005,53 @@ def test_partial_prompt_echo_keeps_the_unconfirmed_onset(session, monkeypatch):
 
     assert session.run(chunks=np.split(speech, 4), decode=decode) == 0
     assert session.typed == ["we", " may try again"]
+
+
+# ---- honest delivery reporting and startup warnings (#418) ----------------------
+
+
+def test_copied_fallback_commits_as_copied_not_typed(session, monkeypatch, capsys):
+    # When ydotool fails and the clipboard fallback succeeds, the session
+    # must report "copied" — never "typed" — and still exit 0: clipboard
+    # delivery is legitimate, the summary just has to say which it was.
+    monkeypatch.setattr(engine.typing, "make_type", lambda: lambda t: "copied")
+    assert session.run() == 0
+    err = capsys.readouterr().err
+    assert "copied (+12 chars)" in err
+    assert "typed (+12 chars)" not in err
+    assert "typed_any=False copied_any=True" in err
+
+
+def test_warn_output_tools_names_both_missing_tools(monkeypatch):
+    # A session with neither ydotool nor pactl must say so at startup: the
+    # degradation is visible, not silent. Each line names the tool and
+    # points at `tays setup`, whose install hints match the packages the
+    # tools actually ship in.
+    monkeypatch.delenv("DICTATE_DRY_RUN", raising=False)
+    logs = []
+    monkeypatch.setattr(engine.runtime, "_log", logs.append)
+    monkeypatch.setattr(engine.session.shutil, "which", lambda name: None)
+    engine.session._warn_output_tools()
+    assert len(logs) == 2
+    assert any("ydotool" in line and "tays setup" in line for line in logs)
+    assert any("pactl" in line and "tays setup" in line for line in logs)
+
+
+def test_warn_output_tools_is_silent_when_both_tools_exist(monkeypatch):
+    monkeypatch.delenv("DICTATE_DRY_RUN", raising=False)
+    logs = []
+    monkeypatch.setattr(engine.runtime, "_log", logs.append)
+    monkeypatch.setattr(engine.session.shutil, "which", lambda name: f"/usr/bin/{name}")
+    engine.session._warn_output_tools()
+    assert logs == []
+
+
+def test_warn_output_tools_stays_silent_in_dry_run(monkeypatch):
+    # Dry run neither types nor ducks, so missing output tools are not a
+    # degradation worth reporting.
+    monkeypatch.setenv("DICTATE_DRY_RUN", "1")
+    logs = []
+    monkeypatch.setattr(engine.runtime, "_log", logs.append)
+    monkeypatch.setattr(engine.session.shutil, "which", lambda name: None)
+    engine.session._warn_output_tools()
+    assert logs == []

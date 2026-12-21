@@ -38,17 +38,22 @@ def make_type():
     def _run(args, text):
         if dry:
             runtime._log(f"dry-run type: {len(text)} chars")
-            return True
+            return "typed"
         try:
             subprocess.run(
                 args, input=text.encode(), timeout=30,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True,
             )
-            return True
+            return "typed"
         except Exception as e:
             runtime._log(f"ydotool failed: {type(e).__name__}")
             return False
 
+    # Result contract (#418): "typed" = keystrokes injected (or a dry run),
+    # "copied" = delivered via the clipboard fallback, False = nothing
+    # delivered. Truthiness is preserved — but callers must not report
+    # "copied" as typed: the text sits on the clipboard, not in the focused
+    # window.
     def _type(text, delay):
         # Collapse whitespace runs to single spaces — but PRESERVE a leading
         # space: commit() prepends one to separate this chunk from whatever
@@ -62,15 +67,15 @@ def make_type():
         if _run(
             ["ydotool", "type", "--key-delay", str(delay),
              "--key-hold", str(delay), "--file=-", "--escape=0"], text,
-        ):
-            return True
+        ) == "typed":
+            return "typed"
         try:
             subprocess.run(
                 _clipboard_args(), input=text.encode(), timeout=10,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True,
             )
             runtime._log("copied to clipboard instead")
-            return True
+            return "copied"
         except Exception as e2:
             runtime._log(f"clipboard fallback failed: {type(e2).__name__}")
             return False

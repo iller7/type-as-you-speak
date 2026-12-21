@@ -9,11 +9,12 @@ owning module (runtime / text / models / audio / typing) so tests can patch
 the owner.
 """
 import os
+import shutil
 import time
 
 import numpy as np
 
-from . import runtime, text, models, audio, typing, engines
+from . import runtime, text, models, audio, typing, engines, system
 
 
 _WHISPER_OVERLAP_S = 0.1
@@ -118,6 +119,24 @@ def _word_parts(stable_words):
     return parts
 
 
+def _warn_output_tools() -> None:
+    """Surface output-side degradation at session start (#418): one log line
+    per missing tool, naming it and pointing at `tays setup`, which checks
+    both. The session still runs — the clipboard fallback is legitimate —
+    but the degradation must be visible, not silent. Dry-run neither types
+    nor ducks, so it never warns. Ducking has no off switch (a zero
+    duck_volume_pct is the legacy hard mute), so a missing pactl always
+    means background output cannot be ducked."""
+    if system._dry():
+        return
+    if not shutil.which("ydotool"):
+        runtime._log("warning: ydotool not found - text will be copied to the "
+                     "clipboard instead of typed; install ydotool, then run tays setup")
+    if not shutil.which("pactl"):
+        runtime._log("warning: pactl not found - output will not be ducked while "
+                     "dictating; install pulseaudio-utils, then run tays setup")
+
+
 def run_session(reader, t0, prepared=None):
     runtime.RUNTIME["state"] = "preparing"
     runtime.RUNTIME["commit_lag_s"] = runtime.COMMIT_LAG_S
@@ -151,6 +170,7 @@ def run_session(reader, t0, prepared=None):
 
     warmup()
     type_text = typing.make_type()
+    _warn_output_tools()
 
     # ---- streaming state ----------------------------------------------------
     # pending: audio heard but not yet committed; re-transcribed each round.
@@ -164,6 +184,7 @@ def run_session(reader, t0, prepared=None):
     last_round_at = 0.0
     session_start = time.time()
     typed_any = False
+    copied_any = False
     _cpu_fallback = [None]
     prev_reading = []  # previous words for the audio still pending
     prev_blob_reading = [None]   # last round's blob reading — the wordless gate's baseline
@@ -267,21 +288,27 @@ def run_session(reader, t0, prepared=None):
 
     def commit(new_text):
         """Type brand-new words after everything committed so far."""
-        nonlocal committed, typed_any
+        nonlocal committed, typed_any, copied_any
         new_text = text.norm(new_text)
         if not new_text:
             return False
         lead = " " if committed else ""
-        if type_text(lead + new_text):
-            committed = text.norm(committed + lead + new_text)
+        result = type_text(lead + new_text)
+        if result == "copied":
+            mode = "copied"
+            copied_any = True
+        elif result:  # "typed" — a truthy result from a patched make_type stub
+            mode = "typed"
             typed_any = True
-            # Capture panel: publish the full committed text to the applet
-            # (amplitude-only level.json is the sibling). Amplitude/text is
-            # never logged — the log is diagnostics-only (char counts).
-            runtime._write_transcript(committed)
-            runtime._log(f"typed (+{len(new_text)} chars)")
-            return True
-        return False
+        else:
+            return False
+        committed = text.norm(committed + lead + new_text)
+        # Capture panel: publish the full committed text to the applet
+        # (amplitude-only level.json is the sibling). Amplitude/text is
+        # never logged — the log is diagnostics-only (char counts).
+        runtime._write_transcript(committed)
+        runtime._log(f"{mode} (+{len(new_text)} chars)")
+        return True
 
     def advance_words(samples, drop, consumed):
         """Advance audio and its confirmation baseline together, only after accepting or discarding a region."""
@@ -794,7 +821,6 @@ def run_session(reader, t0, prepared=None):
     # Freeze the buffer before deciding whether it is safe to finalise. Stop can arrive while a slow decode is still running.
     reader.close()
     if interrupted or getattr(reader, "overrun", False):
-        from . import system
         runtime._log("capture overrun: dictation stopped before the next commit")
         system._notify("Dictation interrupted", "Audio buffer full. Check the last sentence and repeat any missing words.")
         return 2
@@ -803,5 +829,7 @@ def run_session(reader, t0, prepared=None):
     do_round(0.0, time.time())
     if not runtime._stop["flag"]:
         typing.notify_done()
-    runtime._log(f"done in {time.time() - session_start:.1f}s typed_any={typed_any}")
-    return 0 if typed_any else 3  # 3 = session ended, nothing typed
+    runtime._log(f"done in {time.time() - session_start:.1f}s "
+                 f"typed_any={typed_any} copied_any={copied_any}")
+    # 3 = session ended, nothing delivered (neither typed nor copied)
+    return 0 if (typed_any or copied_any) else 3
