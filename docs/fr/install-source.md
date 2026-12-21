@@ -47,7 +47,7 @@ cd type-as-you-speak
 ./install.sh
 ```
 
-Installez d'abord uv 0.9 ou plus — par exemple `pipx install uv`, ou utilisez l'uv de votre distribution. L'installeur utilise votre Python 3.11–3.14 existant et ne remplace jamais le Python système ni ne télécharge un autre interprèteur. Il signale les prérequis système sans sudo. Arrêtez la dictation avant d'installer ou de mettre à jour.
+Installez d'abord uv 0.9 ou plus — par exemple `pipx install uv`, ou utilisez l'uv de votre distribution. L'installeur utilise votre Python 3.11–3.14 existant et ne remplace jamais le Python système ni ne télécharge un autre interprèteur. L'installeur vérifie les prérequis système ; lorsqu'un outil manque, il affiche la commande exacte du gestionnaire de paquets de votre distribution et propose de l'installer — sur un terminal, vous répondez y/N (par défaut non), et `--install-deps` donne votre consentement pour les exécutions sans surveillance. sudo ne pilote le gestionnaire de paquets que pour les paquets que vous approuvez, et une exécution non interactive se contente d'afficher la commande. Arrêtez la dictation avant d'installer ou de mettre à jour.
 
 L'installation ordinaire utilise `uv.lock` et installe un instantané de l'application avec son GUI dans un nouvel environnement privé. La construction, la cohérence des dépendances et les vérifications CLI doivent réussir avant que l'environnement actif ne change. Éditer ou faire pull le checkout laisse alors l'instantané installé inchangé. Les contributeurs qui veulent du code éditable doivent utiliser `make setup` ; voir [CONTRIBUTING.md](https://github.com/iller7/type-as-you-speak/blob/master/CONTRIBUTING.md).
 
@@ -55,7 +55,7 @@ Le profil par défaut détecte un pilote NVIDIA et sélectionne les bibliothèqu
 
 Le lanceur fournit leurs chemins de bibliothèques avant de démarrer Python, comme [faster-whisper l'exige](https://github.com/SYSTRAN/faster-whisper#gpu). Les pilotes compatibles et l'inférence GPU réelle nécessitent encore une vérification dans [#8](https://github.com/iller7/type-as-you-speak/issues/8) ; installer les roues d'exécution n'est pas une certification matérielle. Aucun modèle n'est téléchargé automatiquement.
 
-Utilisez `--no-daemon` pour laisser la configuration du démon à vos soins, `--applet` pour installer le widget KDE optionnel et `--gnome-extension` pour installer l'extension GNOME Shell optionnelle.
+Utilisez `--no-daemon` pour laisser la configuration du démon à vos soins, `--applet` pour installer le widget KDE optionnel, `--gnome-extension` pour installer l'extension GNOME Shell optionnelle et `--install-deps` pour installer les paquets système manquants sans invite.
 
 L’installation depuis les sources réserve `~/.local/bin/tays`. Si un autre programme occupe cet emplacement, l’installation s’arrête avant de modifier l’environnement actif. Vérifiez le chemin avec `ls -ld ~/.local/bin/tays` et résolvez le conflit avant de réessayer. Si vous personnalisez `TAYS_HOME`, utilisez le même chemin absolu à chaque exécution.
 

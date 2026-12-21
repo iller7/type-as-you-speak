@@ -9,6 +9,7 @@ import sys
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
+BASH = shutil.which("bash")
 
 
 @pytest.fixture(autouse=True)
@@ -27,9 +28,11 @@ def isolated_desktop(monkeypatch):
         ["--rollback", "--cpu"],
         ["--rollback", "--applet"],
         ["--rollback", "--gnome-extension"],
+        ["--rollback", "--install-deps"],
         ["--prune", "--cpu"],
         ["--prune", "--rollback"],
         ["--prune", "--no-daemon"],
+        ["--prune", "--install-deps"],
         ["--cpu", "--cuda"],
         ["--cuda", "--cpu"],
     ],
@@ -181,6 +184,138 @@ fi
 """)
     python.chmod(0o755)
     return commands
+
+
+def _dep_offer_environment(tmp_path, missing=("ffmpeg", "pactl")):
+    """The fake installer environment with some required tools absent and the
+    package managers stubbed: every manager/sudo call is logged, and a
+    successful manager run creates the missing tools (issue #17 consent offer)."""
+    commands = _fake_installer_environment(tmp_path)
+    for name in missing:
+        (commands / name).unlink()
+    uv = commands / "uv"
+    uv.write_text("#!/bin/sh\necho uv 0.9.0\n")
+    uv.chmod(0o755)
+    log = tmp_path / "pm-calls.log"
+    provide = "".join(
+        f"printf '#!/bin/sh\\necho Linux\\n' > '{commands}/{name}'\n"
+        f"chmod +x '{commands}/{name}'\n"
+        for name in missing
+    )
+    sudo = commands / "sudo"
+    sudo.write_text(f'#!/bin/sh\necho "sudo: $*" >> "{log}"\nexec "$@"\n')
+    sudo.chmod(0o755)
+    for name in ("dnf", "apt-get"):
+        manager = commands / name
+        manager.write_text(f'#!/bin/sh\necho "{name}: $*" >> "{log}"\n{provide}')
+        manager.chmod(0o755)
+    return commands, log
+
+
+def _installer_env(tmp_path, commands):
+    # Only the stubs plus the few core tools install.sh needs — a host
+    # ffmpeg/pactl must not leak into the synthetic environment.
+    core = tmp_path / "core"
+    core.mkdir()
+    for name in ("id", "awk", "readlink", "mkdir", "ln", "install", "chmod", "dirname"):
+        (core / name).symlink_to(shutil.which(name))
+    return {
+        **os.environ,
+        "HOME": str(tmp_path),
+        "TAYS_HOME": str(tmp_path / "installation"),
+        "PATH": f"{commands}:{core}",
+        "WAYLAND_DISPLAY": "synthetic",
+    }
+
+
+def test_missing_packages_print_the_exact_command_without_installing(tmp_path):
+    """A non-interactive run never installs: it reports the exact distro
+    command instead (issue #17 consent decision, 2026-12-21)."""
+    commands, log = _dep_offer_environment(tmp_path)
+    result = subprocess.run(
+        [BASH, str(ROOT / "install.sh"), "--no-daemon"],
+        env=_installer_env(tmp_path, commands),
+        capture_output=True,
+        text=True,
+        input="",
+        timeout=15,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "ffmpeg missing" in result.stdout
+    assert "dnf install -y ffmpeg-free pulseaudio-utils" in result.stdout
+    assert not log.exists()
+
+
+def test_install_deps_flag_runs_the_package_manager(tmp_path):
+    """--install-deps is explicit consent for unattended runs: the installer
+    drives the distro manager, then re-checks what the system offers."""
+    commands, log = _dep_offer_environment(tmp_path)
+    result = subprocess.run(
+        [BASH, str(ROOT / "install.sh"), "--no-daemon", "--install-deps"],
+        env=_installer_env(tmp_path, commands),
+        capture_output=True,
+        text=True,
+        input="",
+        timeout=15,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = log.read_text()
+    assert "dnf: install -y ffmpeg-free pulseaudio-utils" in calls
+    if os.geteuid() != 0:
+        assert "sudo: dnf install -y ffmpeg-free pulseaudio-utils" in calls
+    assert "ffmpeg is now available" in result.stdout
+    assert "pactl is now available" in result.stdout
+
+
+def _run_on_pty(argv, env, feed):
+    """Run argv attached to a pseudo-terminal and feed it `feed` once, so the
+    installer's y/N prompt reads the answer. Returns (output, exit code)."""
+    import pty
+
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execvpe(argv[0], argv, env)
+        os._exit(127)  # only reached when exec failed
+    try:
+        os.write(fd, feed)
+    except OSError:
+        pass
+    chunks = []
+    while True:
+        try:
+            data = os.read(fd, 65536)
+        except OSError:
+            break
+        if not data:
+            break
+        chunks.append(data)
+    _, status = os.waitpid(pid, 0)
+    return b"".join(chunks).decode("utf-8", "replace"), os.waitstatus_to_exitcode(
+        status
+    )
+
+
+@pytest.mark.parametrize(
+    ("answer", "installs"),
+    [(b"y\n", True), (b"n\n", False), (b"\n", False)],
+)
+def test_terminal_prompt_asks_before_installing(tmp_path, answer, installs):
+    """On a terminal the offer asks y/N and defaults to no: declining keeps
+    the install running and only prints the command (issue #17)."""
+    commands, log = _dep_offer_environment(tmp_path)
+    output, code = _run_on_pty(
+        [BASH, str(ROOT / "install.sh"), "--no-daemon"],
+        _installer_env(tmp_path, commands),
+        answer,
+    )
+    assert code == 0, output
+    assert "Install the missing system packages now?" in output
+    assert "dnf install -y ffmpeg-free pulseaudio-utils" in output
+    calls = log.read_text() if log.exists() else ""
+    if installs:
+        assert "dnf: install -y ffmpeg-free pulseaudio-utils" in calls
+    else:
+        assert calls == ""
 
 
 @pytest.mark.parametrize("complete", [True, False])

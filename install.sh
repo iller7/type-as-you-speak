@@ -2,7 +2,7 @@
 # type-as-you-speak — installer
 # -----------------------------
 # Sets up everything you need to run `tays` on this machine:
-#   1. checks the OS prerequisites (and prints the exact fix if one is missing)
+#   1. checks the OS prerequisites (and offers to install what's missing, with consent)
 #   2. creates a venv and installs the Python package (faster-whisper, …)
 #   3. puts `tays` on your PATH (~/.local/bin/tays)
 #   4. makes sure the ydotool daemon (a systemd *user* service) is running
@@ -13,13 +13,16 @@
 #   8. (optional, --gnome-extension) installs the GNOME Shell panel extension
 #
 # Re-run after fetching code to install a validated, non-editable source snapshot.
-# It does NOT use sudo: OS packages are reported, not installed.
+# sudo is used only to drive the distro package manager for missing OS packages
+# you approve: the y/N prompt, or --install-deps for unattended runs. Everything
+# else stays user-level.
 #
 # Usage:
 #   ./install.sh              # everything
 #   ./install.sh --no-daemon  # skip enabling the ydotool daemon (I'll do it myself)
 #   ./install.sh --applet     # also install the KDE Plasma panel applet (+ its icon)
 #   ./install.sh --gnome-extension  # also install the GNOME Shell panel extension
+#   ./install.sh --install-deps  # install missing OS packages without prompting
 #
 # One-step install (no checkout needed — installs the latest release):
 #   curl -fsSL https://github.com/iller7/type-as-you-speak/releases/latest/download/install.sh | bash
@@ -47,11 +50,13 @@ PROFILE=auto
 ROLLBACK=0
 PRUNE=0
 APPLY=0
+INSTALL_DEPS=0
 for argument in "$@"; do
   case "$argument" in
     --no-daemon) ENABLE_DAEMON=0 ;;
     --applet) ENABLE_APPLET=1 ;;
     --gnome-extension) ENABLE_GNOME_EXT=1 ;;
+    --install-deps) INSTALL_DEPS=1 ;;
     --cpu|--cuda)
       if [ "$PROFILE" != auto ]; then
         echo "Choose only one of --cpu or --cuda" >&2
@@ -68,9 +73,10 @@ for argument in "$@"; do
     --prune) PRUNE=1 ;;
     --apply) APPLY=1 ;;
     --help)
-      echo "Usage: ./install.sh [--cpu|--cuda] [--no-daemon] [--applet] [--gnome-extension]"
+      echo "Usage: ./install.sh [--cpu|--cuda] [--no-daemon] [--applet] [--gnome-extension] [--install-deps]"
       echo "       ./install.sh --rollback"
       echo "       ./install.sh --prune [--apply]  # preview old environments or remove them with --apply"
+      echo "Missing OS packages are offered for install (y/N prompt); --install-deps consents for unattended runs."
       echo "Requires Python 3.11–3.14 and uv 0.9 or later; rollback does not download dependencies."
       exit 0
       ;;
@@ -227,29 +233,99 @@ RT="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 if [ -n "${WAYLAND_DISPLAY:-}" ] || ls "$RT"/wayland-* >/dev/null 2>&1 \
    || [ "${XDG_SESSION_TYPE:-}" = "wayland" ]; then
   ok "Wayland session detected"
-  CLIP_EXE="wl-copy"; CLIP_PKG="wl-clipboard"
+  CLIP_EXE="wl-copy"
 elif [ -n "${DISPLAY:-}" ] || [ "${XDG_SESSION_TYPE:-}" = "x11" ]; then
   ok "X11 session detected"
-  CLIP_EXE="xclip"; CLIP_PKG="xclip"
+  CLIP_EXE="xclip"
 else
   warn "no GUI session found (Wayland or X11) — this types into the focused window,"
   warn "so run it from inside your desktop session."
-  CLIP_EXE="wl-copy"; CLIP_PKG="wl-clipboard"
+  CLIP_EXE="wl-copy"
 fi
 
-# Required commands
-for exe in ffmpeg pactl; do
+# Required commands. Anything missing is recorded together with the distro
+# package that provides it; after the checks the installer offers to install
+# the lot through the distro's own package manager (issue #17 decision,
+# 2026-12-21: the source path resolves OS dependencies with explicit consent).
+# Package names verified 2026-12-21 — Fedora: dnf repo metadata; Debian:
+# pactl ships in pulseaudio-utils, ydotool in ydotool (see the compatibility
+# notes in docs/install-source.md).
+MISSING_EXES=()
+MISSING_PACKAGES=()
+PM=""
+if have dnf; then PM=dnf
+elif have apt-get; then PM=apt-get
+fi
+
+dep_package() {
+  case "$1:$PM" in
+    ffmpeg:dnf) echo ffmpeg-free ;;
+    ffmpeg:apt-get) echo ffmpeg ;;
+    pactl:dnf|pactl:apt-get) echo pulseaudio-utils ;;
+    ydotool:dnf|ydotool:apt-get) echo ydotool ;;
+    wl-copy:dnf|wl-copy:apt-get) echo wl-clipboard ;;
+    xclip:dnf|xclip:apt-get) echo xclip ;;
+    *) echo "" ;;
+  esac
+}
+
+record_missing_dep() {
+  MISSING_EXES+=("$1")
+  local pkg
+  pkg="$(dep_package "$1")"
+  if [ -n "$pkg" ]; then MISSING_PACKAGES+=("$pkg"); fi
+}
+
+for exe in ffmpeg pactl ydotool; do
   if have "$exe"; then ok "$exe"
-  else fail "$exe missing"; case "$exe" in
-    ffmpeg) echo "         install:  apt install ffmpeg   |   dnf install ffmpeg";;
-    pactl)  echo "         install:  apt install pipewire-pulse   |   pulseaudio";;
-  esac; fi
+  else fail "$exe missing"; record_missing_dep "$exe"; fi
 done
 
 if have "$CLIP_EXE"; then ok "$CLIP_EXE (clipboard fallback)"
-else warn "$CLIP_EXE missing — clipboard fallback won't work (apt install $CLIP_PKG)"; fi
+else warn "$CLIP_EXE missing — clipboard fallback won't work"; record_missing_dep "$CLIP_EXE"; fi
 if have notify-send; then ok "notify-send (notifications)"
 else warn "notify-send missing — you just won't get notifications"; fi
+
+# Offer the missing OS packages to the distro package manager — with consent.
+# Never installs unprompted: --install-deps is explicit consent for unattended
+# runs, a terminal gets a y/N question (default no), and anything
+# non-interactive only learns the exact command. sudo drives the package
+# manager here and nowhere else in this script.
+if [ "${#MISSING_EXES[@]}" -gt 0 ]; then
+  if [ -z "$PM" ] || [ "${#MISSING_PACKAGES[@]}" -eq 0 ]; then
+    warn "No known package manager for ${MISSING_EXES[*]} — see docs/install-source.md for compatible packages."
+  else
+    install_argv=()
+    if [ "$(id -u)" -ne 0 ]; then install_argv+=(sudo); fi
+    install_argv+=("$PM" install -y "${MISSING_PACKAGES[@]}")
+    deps_attempted=0
+    if [ "$INSTALL_DEPS" -eq 1 ]; then
+      say "Installing with --install-deps: ${install_argv[*]}"
+      deps_attempted=1
+      "${install_argv[@]}" || warn "Package manager failed — rerun the command yourself: ${install_argv[*]}"
+    elif [ -t 0 ] && [ -t 1 ]; then
+      echo "Install the missing system packages now?"
+      echo "  ${install_argv[*]}"
+      reply=""
+      read -r -p "Install? [y/N] " reply || reply=""
+      case "$reply" in
+        [yY] | [yY][eE][sS])
+          deps_attempted=1
+          "${install_argv[@]}" || warn "Package manager failed — rerun the command yourself: ${install_argv[*]}" ;;
+        *) say "Skipped — install later with: ${install_argv[*]}" ;;
+      esac
+    else
+      warn "Install the missing packages with: ${install_argv[*]}"
+    fi
+    # Re-check what the system offers now, so the steps below see the real state.
+    if [ "$deps_attempted" -eq 1 ]; then
+      for exe in "${MISSING_EXES[@]}"; do
+        if have "$exe"; then ok "$exe is now available"
+        else warn "$exe is still missing — install it, then re-run ./install.sh"; fi
+      done
+    fi
+  fi
+fi
 
 # ---- 2. locked environment + installed snapshot -------------------------------
 if ! "$PY" -c 'import ctypes.util, sys; sys.exit(not ctypes.util.find_library("seccomp"))'; then
@@ -332,7 +408,7 @@ wait_for_input_socket() {
 }
 
 if ! have ydotool; then
-  warn "ydotool missing — see docs/install-source.md for compatible input tools."
+  warn "ydotool is missing — see the install command above, or docs/install-source.md for compatible input tools."
 elif ! check_input client; then
   warn "Could not verify ydotool type support for --file, --escape, --key-delay and --key-hold. Check docs/install-source.md."
 else
