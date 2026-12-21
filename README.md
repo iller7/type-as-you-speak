@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/iller7/type-as-you-speak/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/iller7/type-as-you-speak/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/iller7/type-as-you-speak)](https://github.com/iller7/type-as-you-speak/releases/latest) [![License](https://img.shields.io/github/license/iller7/type-as-you-speak)](LICENSE) [![Downloads](https://img.shields.io/github/downloads/iller7/type-as-you-speak/total)](https://github.com/iller7/type-as-you-speak/releases) [![Python](https://img.shields.io/badge/Python-3.11%E2%80%933.15-blue)](docs/testing.md) ![Platform](https://img.shields.io/badge/platform-Linux-blue)
 
-**Speak instead of typing.** Press a shortcut key, speak, and your words are typed into the app you are using. Recognition runs locally, with strict offline mode enabled by default.
+**Speak naturally, type as you speak.** Press a shortcut key, talk in the app you are using, and your words are typed where your cursor is. Recognition runs locally, with strict offline mode enabled by default.
 
 Linux packages and Python distributions are available in [the latest release](https://github.com/iller7/type-as-you-speak/releases/latest). Desktop/GPU acceptance remains in progress; the current source checkout includes later, unreleased changes.
 
