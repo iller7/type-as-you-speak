@@ -109,7 +109,7 @@ export default class TaysExtension extends Extension {
         });
 
         Main.panel.addToStatusArea(this.uuid, this._button);
-        this._statusTimer = GLib.timeout_add(STATUS_INTERVAL_MS, () => this._pollStatus());
+        this._statusTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, STATUS_INTERVAL_MS, () => this._pollStatus());
         this._updateUi();
     }
 
@@ -291,7 +291,7 @@ export default class TaysExtension extends Extension {
             return;
         }
         this._actionProc = proc;
-        this._watchdogTimer = GLib.timeout_add(ACTION_TIMEOUT_MS, () => {
+        this._watchdogTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ACTION_TIMEOUT_MS, () => {
             this._watchdogTimer = null;
             if (gen !== this._actionGen || !this._busy)
                 return false;
@@ -349,7 +349,7 @@ export default class TaysExtension extends Extension {
         const want = this._menuOpen && this._running && !this._destroyed;
         if (want) {
             if (this._meterTimer === null) {
-                this._meterTimer = GLib.timeout_add(METER_INTERVAL_MS, () => this._readLevel());
+                this._meterTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, METER_INTERVAL_MS, () => this._readLevel());
                 this._readLevel();
             }
         } else {
