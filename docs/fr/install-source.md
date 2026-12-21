@@ -55,7 +55,7 @@ Le profil par défaut détecte un pilote NVIDIA et sélectionne les bibliothèqu
 
 Le lanceur fournit leurs chemins de bibliothèques avant de démarrer Python, comme [faster-whisper l'exige](https://github.com/SYSTRAN/faster-whisper#gpu). Les pilotes compatibles et l'inférence GPU réelle nécessitent encore une vérification dans [#8](https://github.com/iller7/type-as-you-speak/issues/8) ; installer les roues d'exécution n'est pas une certification matérielle. Aucun modèle n'est téléchargé automatiquement.
 
-Utilisez `--no-daemon` pour laisser la configuration du démon à vos soins et `--applet` pour installer le widget KDE optionnel.
+Utilisez `--no-daemon` pour laisser la configuration du démon à vos soins, `--applet` pour installer le widget KDE optionnel et `--gnome-extension` pour installer l'extension GNOME Shell optionnelle.
 
 L’installation depuis les sources réserve `~/.local/bin/tays`. Si un autre programme occupe cet emplacement, l’installation s’arrête avant de modifier l’environnement actif. Vérifiez le chemin avec `ls -ld ~/.local/bin/tays` et résolvez le conflit avant de réessayer. Si vous personnalisez `TAYS_HOME`, utilisez le même chemin absolu à chaque exécution.
 

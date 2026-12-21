@@ -10,6 +10,7 @@
         {"path": "packaging/aur/PKGBUILD.in", "type": "generic"},
         {"path": "data/type-as-you-speak.metainfo.xml", "type": "generic"},
         {"path": "applet/metadata.json", "type": "json", "jsonpath": "$.KPlugin.Version"},
+        {"path": "gnome-extension/metadata.json", "type": "json", "jsonpath": "$.version"},
         {"path": "uv.lock", "type": "toml", "jsonpath": "$.package[?(@.source.editable)].version"}
       ]
     }

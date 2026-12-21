@@ -7,7 +7,7 @@ translated_from: desktop-integration.md
 
 # Intégration bureau
 
-Les surfaces bureau de l'application — la fenêtre Monitor, l'applet de panneau KDE et l'icône de la barre système — et ce qui varie par bureau.
+Les surfaces bureau de l'application — la fenêtre Monitor, l'applet de panneau KDE, l'extension de panneau GNOME Shell et l'icône de la barre système — et ce qui varie par bureau.
 
 {% include page-outline.md %}
 
@@ -49,9 +49,35 @@ Ensuite, faites un clic droit sur votre panneau → **Add Widgets…** → cherc
 
 **Mettre l'applet à jour :** retirez-la du panneau, relancez l'étape d'installation, rajoutez-la. Plasma garde en mémoire la version qu'il a chargée la première fois pendant toute la durée de la session — si l'applet se comporte toujours mal après retrait/ajout, c'est la session en cours elle-même qui retient l'ancien code, et une déconnexion du bureau (ou un redémarrage de `plasmashell`) est le correctif à appliquer une seule fois.
 
+<a id="panel-extension-gnome-shell"></a>
+
+## Extension de panneau (GNOME Shell)
+
+L'équivalent GNOME Shell de l'[applet de panneau](#panel-applet-kde-plasma) : une icône de micro toujours présente dans la barre supérieure. L'extension est un pur contrôle — elle tourne dans `gnome-shell` (aucun processus supplémentaire) et pilote `tays status --json` / `tays toggle` / `tays monitor` comme commandes éphémères :
+
+- **Icône de micro grise** à l'arrêt, **rouge** pendant que la session est en direct.
+- **Clic** — le menu affiche l'état (le modèle + où il tourne — nom du GPU, ou nom du CPU sur CPU), un indicateur de niveau vocal en direct pendant que la session est en direct, Start/Stop, **Monitor** et **Settings** ; si une action échoue, le menu dit pourquoi au lieu de ne rien faire.
+
+L'indicateur lit le fichier de niveau local que le moteur publie pendant qu'une session est en direct ; rien ne quitte la machine. L'extension déclare la prise en charge de GNOME Shell 45 à 51 dans ses métadonnées.
+
+Installez-la (nécessite l'application installée comme ci-dessus — l'extension trouve `tays` dans vos emplacements habituels) :
+
+```bash
+cd type-as-you-speak
+./install.sh --gnome-extension
+# ou, manuellement :
+#   mkdir -p ~/.local/share/gnome-shell/extensions
+#   cp -r gnome-extension ~/.local/share/gnome-shell/extensions/tays@iller7-github
+#   gnome-extensions enable tays@iller7-github
+```
+
+Le bouton apparaît dans la barre supérieure aussitôt ; sinon, déconnectez-vous et reconnectez-vous (le shell met la liste des extensions en cache).
+
+**Mettre l'extension à jour :** relancez l'étape d'installation — elle remplace les fichiers et réactive l'extension. Si le bouton du panneau se comporte toujours mal après cela, c'est le shell en cours qui retient l'ancien code, et une déconnexion du bureau est le correctif à appliquer une seule fois.
+
 ## Icône de la barre système
 
-L'**icône de la barre système** freedesktop standard est la même surface sur chaque bureau — la même paire grise/rouge de micros, la même ligne d'état, les mêmes commandes rapides — mais qu'elle *apparaisse* dépend de l'hôte de barre système de votre bureau ; voir [Compatibilité par bureau](#desktop-compatibility) ci-dessous. Sous KDE, vous pouvez aussi placer l'[applet de panneau](#panel-applet-kde-plasma) dans le panneau ; les deux peuvent coexister :
+L'**icône de la barre système** freedesktop standard est la même surface sur chaque bureau — la même paire grise/rouge de micros, la même ligne d'état, les mêmes commandes rapides — mais qu'elle *apparaisse* dépend de l'hôte de barre système de votre bureau ; voir [Compatibilité par bureau](#desktop-compatibility) ci-dessous. Sous KDE, vous pouvez aussi placer l'[applet de panneau](#panel-applet-kde-plasma), et sous GNOME Shell l'[extension de panneau](#panel-extension-gnome-shell), dans le panneau ; l'une comme l'autre peut coexister avec la barre système :
 
 ```bash
 tays tray
@@ -69,7 +95,7 @@ Elle est activée par défaut (`tray_visible = true`) :
 - **`tays setup`** écrit l'entrée d'auto-démarrage par utilisateur pour les installations pip/pipx.
 - **La fenêtre de paramètres** a l'interrupteur (Settings → **Desktop** → "Show the system tray icon (and at login)"). C'est une surface d'interface, pas un réglage du moteur : **Save** l'applique aussitôt — démarre ou arrête l'icône — et écrit/supprime l'entrée d'auto-démarrage par utilisateur (décocher la masque avec `Hidden=true`, ce qui masque aussi l'entrée système qu'un paquet a pu installer).
 
-Sous KDE, vous préférez peut-être l'[applet](#panel-applet-kde-plasma) seule — une icône dans le panneau plaçable n'importe où — et désactivez l'icône de la barre système dans la fenêtre de paramètres pour éviter une double icône. Sur un bureau sans hôte de barre système du tout, `tays tray` le dit et se termine au lieu de tourner invisiblement — utilisez `tays monitor` ou liez `tays toggle`.
+Sous KDE, vous préférez peut-être l'[applet](#panel-applet-kde-plasma) seule — une icône dans le panneau plaçable n'importe où — et désactivez l'icône de la barre système dans la fenêtre de paramètres pour éviter une double icône. Sous GNOME Shell, l'[extension de panneau](#panel-extension-gnome-shell) est l'équivalent dans le panneau. Sur un bureau sans hôte de barre système du tout, `tays tray` le dit et se termine au lieu de tourner invisiblement — utilisez `tays monitor` ou liez `tays toggle`.
 
 <a id="desktop-compatibility"></a>
 
@@ -80,7 +106,7 @@ La GUI est du Qt pur sur les standards freedesktop — des fenêtres ordinaires,
 | Bureau | Fenêtres Monitor / Settings | Icône de la barre système | Touche de dictée | Auto-démarrage à la connexion |
 | --- | --- | --- | --- | --- |
 | KDE Plasma | oui | oui — hôte de barre système natif (ou l'[applet de panneau](#panel-applet-kde-plasma)) | étapes guidées | oui |
-| GNOME | oui | nécessite l'extension AppIndicator¹ | étapes guidées (extension Custom Shortcut) | oui |
+| GNOME | oui | nécessite l'extension AppIndicator¹ (ou l'[extension de panneau](#panel-extension-gnome-shell)) | étapes guidées (extension Custom Shortcut) | oui |
 | XFCE | oui | oui — hôte de barre système natif | appliqué par l'application | oui |
 | Cinnamon | oui | barre système de l'ère X11 seulement² | orientation générique | oui |
 | MATE | oui | barre système de l'ère X11 seulement² | orientation générique | oui |

@@ -1,0 +1,16 @@
+/* The shell theme defines -barlevel-* only under .slider and .osd-window,
+   so the bar carries its own values here (the window-list extension does
+   the same for its bars). The active colour matches the icon's red. */
+.barlevel {
+    -barlevel-height: 6px;
+    -barlevel-overdrive-separator-width: 0;
+    -barlevel-background-color: rgba(255, 255, 255, 0.1);
+    -barlevel-active-background-color: #e2574c;
+    -barlevel-overdrive-color: #c01c28;
+}
+
+/* Line the meter up with the menu items' text (popup-menu-item padding is
+   9px 12px; the bar itself is thinner than a text row). */
+.tays-meter-row {
+    padding: 6px 12px;
+}

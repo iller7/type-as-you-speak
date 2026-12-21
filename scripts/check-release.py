@@ -43,6 +43,7 @@ def check_versions(root: Path, tag: str | None = None) -> str:
         (root / "packaging/flatpak/io.github.iller7.TypeAsYouSpeak.json").read_text()
     )
     applet = json.loads((root / "applet/metadata.json").read_text())
+    extension = json.loads((root / "gnome-extension/metadata.json").read_text())
     app_source = flatpak["modules"][-1]["sources"][0]
     if app_source.get("type") != "dir" or app_source.get("path") != "../..":
         raise ValueError("Flatpak prototype must build the current checkout")
@@ -65,6 +66,7 @@ def check_versions(root: Path, tag: str | None = None) -> str:
         "Fedora": re.search(r"^Version:\s+(\S+)", spec, re.M).group(1),
         "AUR": re.search(r"^pkgver=(\S+)", aur, re.M).group(1),
         "Applet": applet["KPlugin"]["Version"],
+        "GNOME extension": extension["version"],
     }
     if tag is not None:
         versions["tag"] = (
