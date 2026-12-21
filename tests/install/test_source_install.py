@@ -25,7 +25,7 @@ def _min_uv_version() -> str:
 
 
 def _version_tuple(text):
-    """Parse a dotted version like '0.13.15' into a comparable (major, minor, patch)."""
+    """Parse a dotted version like '0.14.0' into a comparable (major, minor, patch)."""
     parts = []
     for piece in str(text).split(".")[:3]:
         digits = "".join(ch for ch in piece if ch.isdigit())
@@ -71,7 +71,7 @@ def source(tmp_path, monkeypatch):
         """import json, os, pathlib, shutil, subprocess, sys, venv
 args = sys.argv[1:]
 if args == ['--version']:
-    print('uv 0.13.15')
+    print('uv 0.14.0')
     sys.exit(0)
 with open(os.environ['TAYS_INSTALL_LOG'], 'a') as log:
     log.write(json.dumps(args) + '\\n')
@@ -189,7 +189,7 @@ def _fake_uv(source, reported):
     """Rewrite the fake uv the fixture put on PATH so `uv --version` prints `reported`."""
     project, _ = source
     uv = project.parent / "uv"
-    uv.write_text(uv.read_text().replace("uv 0.13.15", f"uv {reported}"))
+    uv.write_text(uv.read_text().replace("uv 0.14.0", f"uv {reported}"))
     uv.chmod(0o755)
 
 
