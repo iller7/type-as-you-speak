@@ -12,8 +12,7 @@ venv/
 env/
 
 # Editors / OS
-.vscode/*
-!.vscode/settings.json
+.vscode/
 .idea/
 *.swp
 .DS_Store
