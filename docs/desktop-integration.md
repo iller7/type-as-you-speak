@@ -52,6 +52,7 @@ The GNOME Shell equivalent of the [panel applet](#panel-applet-kde-plasma): an a
 
 - **Grey mic icon** while stopped, **red** while the session is live.
 - **Click** — the menu shows the status (model + where it runs — GPU name, or the CPU name on CPU), a live voice-level meter while the session is live, Start/Stop, **Monitor** and **Settings**; if an action fails, the menu says why instead of doing nothing.
+- **Without the app installed** — the menu reads "● Not installed" and offers a single **Install type-as-you-speak…** entry that opens the [installation page](install.md) in your browser. Start/Stop, **Monitor** and **Settings** take their place again as soon as the app is installed — no logout needed; the panel re-checks on its own.
 
 The meter reads the local level file the runtime publishes while a session is live; nothing leaves the machine. The extension declares support for GNOME Shell 45 through 51 in its metadata.
 

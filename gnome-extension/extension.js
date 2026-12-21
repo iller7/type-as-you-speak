@@ -6,7 +6,10 @@
 // level meter reads the level.json the runtime publishes while a session is
 // live (the applet's meter instead consumes the Plasma-only meter_url the
 // status JSON exposes); the shell theme only styles BarLevel inside sliders,
-// so stylesheet.css gives the bar its own.
+// so stylesheet.css gives the bar its own. One deliberate divergence: the
+// standalone EGN route can carry this extension without the app installed,
+// so the menu distinguishes "not installed" from "stopped" and offers the
+// installation page instead of controls that cannot work (#420).
 
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
@@ -23,6 +26,12 @@ const STATUS_INTERVAL_MS = 2000;    // the applet's status poll timer
 const METER_INTERVAL_MS = 250;      // level.json is published at 4 Hz
 const LEVEL_STALE_S = 0.7;          // status.py's LEVEL_STALE_S
 const ACTION_TIMEOUT_MS = 20000;    // the applet's busy watchdog
+
+// Where the menu sends a user whose app is not installed: the docs site's
+// installation landing page, which lists every distro path and the planned
+// channels. Stable URL (the docs site serves flat .html pages); opening it
+// uses the shell's default-URI handler, never a spawned command (#420).
+const INSTALL_URL = 'https://iller7.github.io/type-as-you-speak/install.html';
 
 // The applet's i18n uses Qt's %1 placeholders; GJS gettext has no sprintf,
 // so substitute by position.
@@ -53,6 +62,9 @@ export default class TaysExtension extends Extension {
         this._meterTimer = null;
         this._watchdogTimer = null;
         this._actionProc = null;
+        // Provisional until the first presence probe below; the menu is
+        // built once and _updateUi() shows or hides entries per state.
+        this._installed = true;
 
         this._idleIcon = new Gio.FileIcon({
             file: Gio.File.new_for_path(`${this.path}/icons/type-as-you-speak-idle.svg`),
@@ -85,6 +97,11 @@ export default class TaysExtension extends Extension {
         this._monitorItem.connect('activate', () => this._runMonitor());
         this._settingsItem = new PopupMenu.PopupMenuItem(_('Settings'));
         this._settingsItem.connect('activate', () => this._runSettings());
+        // Shown only while no status candidate exists: the entry replaces
+        // the session controls the standalone route cannot serve yet (#420).
+        this._installItem = new PopupMenu.PopupMenuItem(_('Install type-as-you-speak…'));
+        this._installItem.connect('activate', () => this._openInstallPage());
+        this._installItem.visible = false;
 
         menu.addMenuItem(this._statusItem);
         menu.addMenuItem(this._errorItem);
@@ -94,6 +111,7 @@ export default class TaysExtension extends Extension {
         menu.box.add_child(this._meterRow);
         menu.addMenuItem(this._meterSeparator);
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        menu.addMenuItem(this._installItem);
         menu.addMenuItem(this._toggleItem);
         menu.addMenuItem(this._monitorItem);
         menu.addMenuItem(this._settingsItem);
@@ -110,6 +128,9 @@ export default class TaysExtension extends Extension {
 
         Main.panel.addToStatusArea(this.uuid, this._button);
         this._statusTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, STATUS_INTERVAL_MS, () => this._pollStatus());
+        // Correct the provisional state before the first paint: the
+        // standalone route can load the extension without the app.
+        this._probeInstalled();
         this._updateUi();
     }
 
@@ -153,10 +174,63 @@ export default class TaysExtension extends Extension {
         return list[this._cmdIndex % list.length];
     }
 
+    // ----- installation presence -----------------------------------------------
+    // The standalone EGN route can carry the extension without the app, and
+    // "no such command" must not read as "stopped". Probe the same candidates
+    // the poll rotates — a stat per absolute path, one PATH lookup for the
+    // bare name — and flip the menu shape only when the answer changes. Both
+    // probes are cheap local checks; no subprocess is spawned here.
+    _probeInstalled() {
+        let installed = false;
+        try {
+            for (const cmd of this._candidates()) {
+                const exe = cmd[0];
+                installed = exe.startsWith('/')
+                    ? Gio.File.new_for_path(exe).query_exists(null)
+                    : GLib.find_program_in_path(exe) !== null;
+                if (installed)
+                    break;
+            }
+        } catch (e) {
+            // A failing probe must not masquerade as "not installed": keep
+            // the previous state and let the status poll resolve it.
+            return false;
+        }
+        if (installed === this._installed)
+            return false;
+        if (!installed) {
+            // The app went away mid-session: drop the live state so the
+            // icon and meter stop reporting a session that cannot exist.
+            this._running = false;
+            this._phase = 'stopped';
+            this._detail = '';
+            this._statusOk = false;
+            this._lastError = '';
+            log('type-as-you-speak: no status candidate exists — menu offers the installation page');
+        } else {
+            // Coming back from "not installed": drop any stale install-page
+            // error so the menu starts clean.
+            this._lastError = '';
+            log('type-as-you-speak: installation detected — resuming status poll');
+        }
+        this._installed = installed;
+        this._updateUi();
+        this._updateMeterTimer();
+        return true;
+    }
+
     // ----- status polling ------------------------------------------------------
     _pollStatus() {
         if (this._destroyed || this._busy || this._statusRunning)
             return true;
+        // Re-probe every tick: the standalone route can load without the app,
+        // and installing it later must re-activate the menu with no restart.
+        // A flip already refreshes the UI inside _probeInstalled().
+        this._probeInstalled();
+        if (!this._installed) {
+            // Nothing to spawn — the menu shows the installation entry.
+            return true;
+        }
         this._statusRunning = true;
         const argv = [...this._baseCommand(), 'status', '--json'];
         let proc;
@@ -164,8 +238,8 @@ export default class TaysExtension extends Extension {
             proc = Gio.Subprocess.new(argv,
                 Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE);
         } catch (e) {
-            // No such command (no venv yet, no tays on PATH) — same failure
-            // shape as a poll that returns nothing: rotate the candidate.
+            // A candidate exists but cannot spawn (e.g. not executable) —
+            // same failure shape as a poll that returns nothing: rotate.
             this._statusRunning = false;
             this._handleStatus('');
             return true;
@@ -272,6 +346,22 @@ export default class TaysExtension extends Extension {
         if (this._busy)
             return;
         this._runAction(_('Settings'), ['monitor', '--settings', '--detach']);
+    }
+
+    // Hand the user off to their browser for the installation page. This is
+    // the shell's sanctioned default-URI launch — deliberately not a spawned
+    // helper command or a privileged spawn, which EGN review rejects inside
+    // the shell (#420).
+    _openInstallPage() {
+        try {
+            Gio.AppInfo.launch_default_for_uri(INSTALL_URL, null);
+        } catch (e) {
+            // No default handler for the URI (headless, broken mime setup):
+            // surface it in the menu instead of throwing inside the shell.
+            this._lastError = fmt(_('%1 failed (%2).'), _('Open installation page'), e.message ?? e);
+            log(`type-as-you-speak: ${this._lastError}`);
+            this._updateUi();
+        }
     }
 
     _runAction(what, args) {
@@ -395,6 +485,12 @@ export default class TaysExtension extends Extension {
         this._errorItem.label.text = this._lastError;
         this._errorItem.visible = this._lastError.length > 0;
         this._toggleItem.label.text = this._running ? _('Stop') : _('Start');
+        // While nothing is installed the session controls cannot work, so
+        // the menu offers the installation entry instead (#420).
+        this._toggleItem.visible = this._installed;
+        this._monitorItem.visible = this._installed;
+        this._settingsItem.visible = this._installed;
+        this._installItem.visible = !this._installed;
         this._icon.gicon = this._running ? this._activeIcon : this._idleIcon;
         this._meterRow.visible = this._running;
         this._meterSeparator.visible = this._running;
@@ -406,6 +502,8 @@ export default class TaysExtension extends Extension {
     }
 
     _popupStatus() {
+        if (!this._installed)
+            return _('● Not installed');
         if (this._running) {
             return this._phase === 'listening'
                 ? fmt(_('● Listening — %1'), this._detail)
@@ -417,6 +515,8 @@ export default class TaysExtension extends Extension {
     }
 
     _tooltipText() {
+        if (!this._installed)
+            return _('Not installed');
         if (this._running) {
             return this._phase === 'listening'
                 ? fmt(_('Listening — %1'), this._detail)

@@ -25,6 +25,20 @@ def _metadata():
     return json.loads((EXTENSION / "metadata.json").read_text(encoding="utf-8"))
 
 
+def _extension_js():
+    return (EXTENSION / "extension.js").read_text(encoding="utf-8")
+
+
+def _docs_install_url():
+    """The installation landing page the menu must open, derived from the
+    docs site config (url + baseurl) so the extension and the site cannot
+    drift to different pages silently."""
+    config = (ROOT / "docs" / "_config.yml").read_text(encoding="utf-8")
+    url = re.search(r"^url:\s*(\S+)", config, re.MULTILINE).group(1)
+    baseurl = re.search(r"^baseurl:\s*(\S+)", config, re.MULTILINE).group(1)
+    return f"{url.rstrip()}/{baseurl.strip('/')}/install.html"
+
+
 def test_metadata_satisfies_the_shell_load_requirements():
     meta = _metadata()
     # The shell only loads an extension whose directory name equals the
@@ -71,6 +85,32 @@ def test_extension_version_matches_the_project():
     gives the same drift a direct, local failure message."""
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
     assert _metadata()["version"] == project["version"]
+
+
+def test_install_entry_opens_the_docs_installation_page():
+    """The standalone route can carry the extension without the app; the
+    menu's install entry must open the site's Installation landing page so
+    the user gets a real install path instead of a dead Start button."""
+    js = _extension_js()
+    assert _docs_install_url() in js, _docs_install_url()
+
+
+def test_install_entry_uses_the_shell_sanctioned_uri_launch():
+    """EGN review rejects privileged or spawned-command handoffs inside the
+    shell (pkexec/xdg-open); the approved door is the default-URI launch.
+    Lock the pattern so a future edit cannot regress it into a rejection."""
+    js = _extension_js()
+    assert "launch_default_for_uri" in js
+    for forbidden in ("pkexec", "xdg-open", "spawn_command_line_sync", "spawn_sync"):
+        assert forbidden not in js, forbidden
+
+
+def test_not_installed_state_has_its_own_menu_wording():
+    """'No such command' must not read as 'stopped' (#420): the extension
+    needs a distinct not-installed label and an install entry."""
+    js = _extension_js()
+    assert "Not installed" in js
+    assert "Install type-as-you-speak" in js
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not available")
