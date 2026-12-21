@@ -399,8 +399,10 @@ export default class TaysExtension extends Extension {
         this._meterRow.visible = this._running;
         this._meterSeparator.visible = this._running;
         // PanelMenu.Button has no tooltip API in current shells; the
-        // accessible description carries the applet's tooltip text.
-        this._button.accessible_description = this._tooltipText();
+        // accessible name carries the applet's tooltip text. (St exposes
+        // accessible_name/accessible_role only — verified against the
+        // 45–51 St sources; there is no accessible_description.)
+        this._button.accessible_name = this._tooltipText();
     }
 
     _popupStatus() {
