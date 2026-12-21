@@ -72,7 +72,7 @@ Use a risk-based matrix rather than every distro × desktop × GPU × Python com
 
 ## Current gaps
 
-Automated coverage is not a full platform certification. [#4](https://github.com/iller7/type-as-you-speak/issues/4) records the completed automated-suite work, including GUI/save/download, model-cache and lifecycle regressions. Real compositor/input/microphone acceptance remains in [#7](https://github.com/iller7/type-as-you-speak/issues/7), hardware inference in [#8](https://github.com/iller7/type-as-you-speak/issues/8), source installation/migration in [#18](https://github.com/iller7/type-as-you-speak/issues/18), and platform ports in [#106](https://github.com/iller7/type-as-you-speak/issues/106). Keep each gap open until its own acceptance criteria are met; one hosted runner does not certify a desktop platform.
+Automated coverage is not a full platform certification. [#4](https://github.com/iller7/type-as-you-speak/issues/4) records the completed automated-suite work, including GUI/save/download, model-cache and lifecycle regressions. Real compositor/input/microphone acceptance remains in [#7](https://github.com/iller7/type-as-you-speak/issues/7), hardware inference in [#8](https://github.com/iller7/type-as-you-speak/issues/8), source installation/migration in [#18](https://github.com/iller7/type-as-you-speak/issues/18). Keep each gap open until its own acceptance criteria are met; one hosted runner does not certify a desktop platform.
 
 ## Where the detail lives
 

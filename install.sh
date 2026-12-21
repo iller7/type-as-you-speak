@@ -24,7 +24,7 @@
 set -euo pipefail
 
 if [ "$(uname -s)" != Linux ]; then
-  echo "This installer requires Linux. macOS and Windows desktop support is not available yet." >&2
+  echo "This installer requires Linux. macOS and Windows desktop support is not planned before v1." >&2
   exit 1
 fi
 

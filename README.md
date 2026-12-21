@@ -6,7 +6,7 @@ Real-time dictation with privacy built in. Speak into the app you are using: tex
 
 Linux packages and Python distributions are available in [the latest release](https://github.com/iller7/type-as-you-speak/releases/latest). Desktop/GPU acceptance remains in progress; the current source checkout includes later, unreleased changes.
 
-Linux desktop integration is available today. macOS and Windows are not current targets, and no cloud service is offered.
+Linux desktop integration is available today. macOS and Windows are not planned before v1, and no cloud service is offered.
 
 Audio stays on your machine. The first model download needs network access; recognition then runs locally. No cloud LLM provider or account is required.
 

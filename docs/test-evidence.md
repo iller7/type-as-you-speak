@@ -15,7 +15,7 @@ The measurements and regressions behind the coverage claims on [Testing and plat
 
 The Python 3.14 matrix job explicitly downloads a pinned public tiny.en model, verifies every model-file hash, then runs the recognition marker with offline loading and Python socket guards. Recognition runs only on Linux jobs — the policy is to test the OSes we ship releases for — without uploading weights/audio as artifacts. Public model downloads need no token or cloud inference account.
 
-Run the same two stages locally on Linux, Windows or macOS, using a writable model directory:
+Run the same two stages locally on Linux, using a writable model directory:
 
 ```sh
 uv run --locked python scripts/prepare-test-model.py --output PATH_TO_MODEL_DIRECTORY
