@@ -4,13 +4,16 @@ FROM ${BASE_IMAGE} AS toolchain
 ARG EXPECTED_FEDORA
 RUN test -z "$EXPECTED_FEDORA" || test "$(rpm -E %fedora)" = "$EXPECTED_FEDORA"
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 QT_QPA_PLATFORM=offscreen HF_HUB_DISABLE_TELEMETRY=1 HF_HUB_DISABLE_XET=1
-RUN dnf install -y python3-devel python3-pip rpm-build findutils gcc \
-    desktop-file-utils appstream && dnf clean all
-RUN if python3 -c 'import sys; sys.exit(sys.version_info < (3, 15))'; then \
-      dnf install -y python3-onnxruntime && printf 'export TAYS_NATIVE_ONNX=1\n' > /build-profile.env; \
-    else printf 'export TAYS_NATIVE_ONNX=0\n' > /build-profile.env; fi
 COPY packaging/fedora/type-as-you-speak.spec /tmp/type-as-you-speak.spec
-RUN python3 -c 'import subprocess; deps=subprocess.check_output(["rpmspec", "--query", "--buildrequires", "/tmp/type-as-you-speak.spec"], text=True).splitlines(); subprocess.run(["dnf", "install", "-y", *deps], check=True)' && \
+# All dnf transactions share one signed-metadata download: an intermediate
+# 'dnf clean all' wiped the metadata between installs and forced each later
+# install to re-fetch it (#396). Clean once, before this layer is committed.
+RUN dnf install -y python3-devel python3-pip rpm-build findutils gcc \
+    desktop-file-utils appstream && \
+    if python3 -c 'import sys; sys.exit(sys.version_info < (3, 15))'; then \
+      dnf install -y python3-onnxruntime && printf 'export TAYS_NATIVE_ONNX=1\n' > /build-profile.env; \
+    else printf 'export TAYS_NATIVE_ONNX=0\n' > /build-profile.env; fi && \
+    python3 -c 'import subprocess; deps=subprocess.check_output(["rpmspec", "--query", "--buildrequires", "/tmp/type-as-you-speak.spec"], text=True).splitlines(); subprocess.run(["dnf", "install", "-y", *deps], check=True)' && \
     rm /tmp/type-as-you-speak.spec && dnf clean all
 RUN python3 -m venv /tools
 ENV PATH="/tools/bin:${PATH}"
