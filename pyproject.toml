@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "type-as-you-speak"
 version = "0.11.0"
-description = "Privacy-first real-time dictation for focused desktop apps, with strict offline Linux integration."
+description = "Speak instead of type: privacy-first local dictation for Linux desktops."
 readme = "README.md"
 requires-python = ">=3.11,<3.16"
 license = "AGPL-3.0-only"
