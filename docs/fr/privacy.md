@@ -80,7 +80,7 @@ L’application classe les erreurs des moteurs sans copier les messages d’exce
 
 Des programmes et bibliothèques tiers peuvent écrire directement dans `live.log`, `tray.log` et `monitor.log`. L’application ne peut pas filtrer ces écritures. Gardez ces fichiers privés et vérifiez chaque extrait avant de le partager. `model-download.log` consigne un résultat prédéfini et un code de sortie.
 
-Les tests de régression épinglent le contrat de session limité aux comptages de caractères, les chargeurs de hotwords/tails/nettoyage silencieux et lisibles et un balayage de sentinelle de bout en bout à travers `live.log` et le stderr de session.
+Les tests de régression épinglent le contrat de session limité aux comptages de caractères, les chargeurs de hotwords/tails/nettoyage/substitutions silencieux et lisibles et un balayage de sentinelle de bout en bout à travers `live.log` et le stderr de session.
 
 ## Site de documentation
 

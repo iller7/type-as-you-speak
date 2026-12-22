@@ -179,3 +179,34 @@ def test_cleanup_env_list_empty_entries_are_dropped(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.setenv("DICTATE_CLEANUP_FILLERS", " um ,, uh ; ")
     assert config.load_config()["cleanup_fillers"] == ["um", "uh"]
+
+
+# ---- replacements (#457) ---------------------------------------------------------
+
+
+def test_replacement_defaults_are_empty(tmp_path, monkeypatch):
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    cfg = config.load_config()
+    # An empty table is off — there is no separate toggle.
+    assert cfg["replacements"] == []
+    assert cfg["replacements_file"] == ""
+
+
+def test_replacement_defaults_are_not_shared(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    config.load_config()["replacements"].append("test => sentinel")
+    fresh = config.load_config()
+    assert fresh["replacements"] == []
+
+
+def test_replacement_env_overrides(tmp_path, monkeypatch):
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("DICTATE_REPLACEMENTS", "js => JavaScript; node js => Node.js")
+    monkeypatch.setenv("DICTATE_REPLACEMENTS_FILE", "/tmp/sentinel-replacements.txt")
+    cfg = config.load_config()
+    assert cfg["replacements"] == ["js => JavaScript", "node js => Node.js"]
+    assert cfg["replacements_file"] == "/tmp/sentinel-replacements.txt"

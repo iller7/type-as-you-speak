@@ -303,6 +303,20 @@ def run_session(reader, t0, prepared=None):
                 runtime._log("cleanup dropped a segment (nothing typed)")
                 return True
             new_text = cleaned
+        if runtime.REPLACEMENTS:
+            # Replacements (#457): the user's substitution table acts on the
+            # segment after cleanup and before both the review diversion and
+            # the typing path, so typed and buffered text are substituted
+            # exactly once. Combined order: guards -> cleanup -> replacements
+            # -> commit.
+            replaced = text.apply_replacements(new_text, runtime.REPLACEMENTS)
+            if not replaced.strip():
+                # The table removed the whole segment (removals only). Same
+                # contract as a cleanup wipe: nothing to deliver, but the
+                # audio advances — False would mean "failed, keep and retry".
+                runtime._log("replacements dropped a segment (nothing typed)")
+                return True
+            new_text = replaced
         lead = " " if committed else ""
         if runtime.REVIEW_MODE:
             # Review mode (#459): nothing is typed into the target app during

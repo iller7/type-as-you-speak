@@ -362,16 +362,22 @@ def _privacy_seg(text):
 
 
 def _run_synthetic_session(
-    monkeypatch, segments, typed, transcribe_kwargs=None, cleanup=False
+    monkeypatch,
+    segments,
+    typed,
+    transcribe_kwargs=None,
+    cleanup=False,
+    replacements=None,
 ):
     """Run one synthetic dictation session; return the engine exit code.
 
     `segments` are emitted by the fake model exactly once; `typed` collects
     everything the session would type; `transcribe_kwargs` (optional dict)
     captures the keyword arguments the model actually received. `cleanup`
-    enables the tier-1 cleanup pass with synthetic fillers/rules (#454) —
-    off by default so the rest of the suite never depends on the
-    developer's config.
+    enables the tier-1 cleanup pass with synthetic fillers/rules (#454);
+    `replacements` sets the substitution table (#457). Both are pinned
+    here — off/empty by default — so the rest of the suite never depends on
+    the developer's config.
     """
     chunks = iter([np.ones(16000, dtype=np.float32), None])
     reader = SimpleNamespace(
@@ -411,6 +417,7 @@ def _run_synthetic_session(
             "CLEANUP_RULES",
             [("drop-after", "sentinel-phrase")],
         )
+    monkeypatch.setattr(engine.runtime, "REPLACEMENTS", replacements or [])
     return engine.run_session(reader, engine.time.time())
 
 
@@ -510,6 +517,88 @@ def test_cleanup_emptied_segment_logs_a_fact_only(monkeypatch, capsys):
     err = capsys.readouterr().err
     assert "cleanup dropped a segment" in err
     assert filler_secret not in err
+
+
+def test_replacement_table_feeds_without_logging(tmp_path, capsys):
+    # The replacements file holds the same kind of private content as the
+    # cleanup lists (#457): the loader parses it, and nothing — not an
+    # entry, not a comment, not a malformed line — reaches the log.
+    table = tmp_path / "replacements.txt"
+    table.write_text(
+        "sentinel-source => sentinel-target\n# sentinel-comment stays out\n"
+        "bogus sentinel-line\n"
+    )
+
+    pairs = engine.runtime.load_replacements(["inline-one => two"], str(table))
+
+    assert pairs == [("inline-one", "two"), ("sentinel-source", "sentinel-target")]
+    err = capsys.readouterr().err
+    # Positive control: the malformed line really was detected...
+    assert "malformed" in err
+    # ...and its content (or any file content) is never logged.
+    for sentinel in (
+        "sentinel-source",
+        "sentinel-target",
+        "sentinel-comment",
+        "bogus sentinel-line",
+        "inline-one",
+    ):
+        assert sentinel not in err
+
+
+def test_replacement_unreadable_file_warns_without_content(tmp_path, capsys):
+    # A directory where the table file should be: the warning names the
+    # exception type only, the inline entries still apply.
+    blocker = tmp_path / "block"
+    blocker.mkdir()
+    pairs = engine.runtime.load_replacements(["inline => two"], str(blocker))
+    assert pairs == [("inline", "two")]
+    err = capsys.readouterr().err
+    assert "unreadable" in err
+    assert str(blocker) not in err
+
+
+def test_replacements_drop_content_from_logs(monkeypatch, capsys):
+    # Synthetic segments whose substitution sources stand in for private
+    # dictation (#457): the pass must act on them, and no log channel may
+    # carry the content — the log stays char-counts-only.
+    source_secret = "sentinel-source-phrase"
+    typed = []
+    segments = [_privacy_seg(f"call the {source_secret} now")]
+    # 0 = session ended with something typed.
+    assert (
+        _run_synthetic_session(
+            monkeypatch,
+            segments,
+            typed,
+            replacements=[(source_secret, "HQ")],
+        )
+        == 0
+    )
+    # Positive control: the substitution really ran on the synthetic content...
+    assert typed == ["call the HQ now"]
+    err = capsys.readouterr().err
+    assert source_secret not in err
+
+
+def test_replacements_emptied_segment_logs_a_fact_only(monkeypatch, capsys):
+    # A removal-only table that empties the segment: the drop is logged as
+    # a fact only, the content never is, and nothing is typed (exit 3).
+    source_secret = "sentinel-filler-word"
+    typed = []
+    assert (
+        _run_synthetic_session(
+            monkeypatch,
+            [_privacy_seg(source_secret)],
+            typed,
+            replacements=[(source_secret, "")],
+        )
+        == 3
+    )
+    assert typed == []
+    err = capsys.readouterr().err
+    assert "replacements dropped a segment" in err
+    assert source_secret not in err
 
 
 def test_hotword_leak_logging_omits_content(monkeypatch, capsys):

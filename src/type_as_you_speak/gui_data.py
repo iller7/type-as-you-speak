@@ -371,6 +371,17 @@ TIPS = {
     "cleanup_rules_file": ("A text file that holds the cleanup rules, so it's "
                            "easy to share or keep out of the settings file. "
                            "Edit the box above and Save writes it there."),
+    "replacements": ("Words or phrases to always write a certain way - one "
+                     "'from => to' substitution per line. Hotwords help the "
+                     "app hear you; replacements fix the text afterwards "
+                     "(spellings, preferred wordings, jargon, names). "
+                     "Matching ignores case and honours word boundaries; the "
+                     "longest phrase applies first. An empty right-hand side "
+                     "removes the phrase."),
+    "replacements_file": ("A text file that holds the replacements list, so "
+                          "it's easy to share or keep out of the settings "
+                          "file. Edit the box above and Save writes it "
+                          "there."),
     "tray_visible": ("Keep an icon in your desktop's system tray - grey when "
                      "stopped, red while dictating - with the live voice-level "
                      "meter and Start/Stop, Monitor and Settings in a "

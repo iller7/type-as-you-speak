@@ -126,6 +126,19 @@ DEFAULTS = {
     # skipped. The built-in rules ("I mean", "never mind") always apply.
     "cleanup_rules": [],
     "cleanup_rules_file": "",
+    # ---- replacements (post-recognition substitutions, #457) ----------------
+    # A user-defined table applied to committed text after cleanup and before
+    # commit/injection: the hotwords complement (hotwords steer recognition,
+    # replacements fix the text after the fact). One "from => to" substitution
+    # per line; the first "=>" splits, '#' comments and blank lines are
+    # ignored. Matching is case-insensitive and word-boundary based; the
+    # longest source applies first. An empty target removes the phrase.
+    # Purely local and engine-agnostic; an empty table is off.
+    "replacements": [],
+    # Optional file with extra substitutions (same line format), combined
+    # with the inline list above. "" = no file; a missing/unreadable file is
+    # skipped with a warning (the inline list still applies).
+    "replacements_file": "",
 }
 
 # Per-engine commit-lag floors (#288 install-tools walk, 2026-12-15): a lag
@@ -177,6 +190,8 @@ _ENV_MAP = {
     "DICTATE_CLEANUP_FILLERS_FILE": ("cleanup_fillers_file", str),
     "DICTATE_CLEANUP_RULES": ("cleanup_rules", _env_list),
     "DICTATE_CLEANUP_RULES_FILE": ("cleanup_rules_file", str),
+    "DICTATE_REPLACEMENTS": ("replacements", _env_list),
+    "DICTATE_REPLACEMENTS_FILE": ("replacements_file", str),
     "DICTATE_DUCK_VOLUME_PCT": ("duck_volume_pct", int),
     "DICTATE_DUCK_RAMP_MS": ("duck_ramp_ms", int),
     "DICTATE_DEBUG_HEAD": ("debug_head", _env_bool),
@@ -237,6 +252,43 @@ def cleanup_rule_entries(inline, text: str) -> tuple[list[tuple[str, str]], int]
             continue
         rules.append((directive, phrase))
     return rules, bad
+
+
+def replacement_entries(inline, text: str) -> tuple[list[tuple[str, str]], int]:
+    """Parse substitution lines into ``(replacements, malformed_count)``.
+
+    Each line is ``from => to``: the first "=>" splits source from target,
+    the target may be empty (the phrase is then removed), and both sides are
+    stripped. A blank line or a line starting with '#' is ignored. Inline
+    entries come first, then file lines. Malformed lines (no separator or an
+    empty source) are only counted — their content is never logged (the
+    loaders' contract). A side may contain ',' (lines split on lines only).
+    """
+    if isinstance(inline, str):
+        inline_lines = inline.splitlines()
+    elif isinstance(inline, list):
+        inline_lines = [str(value) for value in inline]
+    else:
+        inline_lines = []
+    pairs: list[tuple[str, str]] = []
+    bad = 0
+    for line in inline_lines + text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        source, sep, target = line.partition("=>")
+        source = source.strip()
+        target = target.strip()
+        if not sep or not source:
+            bad += 1
+            continue
+        pairs.append((source, target))
+    # First rule wins for a repeated source (case-insensitive), the same
+    # contract correction_entries uses for plain words.
+    unique: dict[str, tuple[str, str]] = {}
+    for pair in pairs:
+        unique.setdefault(pair[0].casefold(), pair)
+    return list(unique.values()), bad
 
 
 def user_config_path() -> Path:
