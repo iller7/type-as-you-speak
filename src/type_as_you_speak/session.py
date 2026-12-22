@@ -217,6 +217,12 @@ def run_session(reader, t0, prepared=None):
         None
     ]  # last round's blob reading — the wordless gate's baseline
     blob_advance_at = [session_start]  # last pending-trim time (blob retention window)
+    # Boundary re-transcription (#448): after a whole commit the region tail
+    # (overlap_span samples) stays at the head of pending so the next round
+    # re-hears the boundary in full. overlap_ext is that round's gate baseline
+    # for the extension past the committed tail (empty = no baseline yet).
+    overlap_span = [0]
+    overlap_ext = [[]]
 
     def engage_cpu_fallback(reason):
         """Build the CPU fallback model once; every round after this uses it.
@@ -702,12 +708,14 @@ def run_session(reader, t0, prepared=None):
         reading whole — progress over purity, as in whisper.
 
         Audio bookkeeping (no timestamps to cover by): a whole-reading
-        commit drops everything up to the region's end — the rest is the
-        only audio whose text is not on screen. A gated commit keeps the
-        recent tail on a wall-time window — the uncommitted growth was
-        spoken since the last advance, so the window (at least since then)
-        covers it, plus re-transcribe context. Holds drop nothing, and the
-        max-pending guard force-commits, as in whisper.
+        commit drops everything up to the region's end but its overlap_s
+        tail, which the next round re-hears for boundary recovery (#448) —
+        the rest is the only audio whose text is not on screen. A gated
+        commit keeps the recent tail on a wall-time window — the
+        uncommitted growth was spoken since the last advance, so the
+        window (at least since then) covers it, plus re-transcribe
+        context. Holds drop nothing, and the max-pending guard
+        force-commits, as in whisper.
         """
         nonlocal pending, pending_dur, last_round_at, committed, typed_any
         if not pending:
@@ -763,6 +771,73 @@ def run_session(reader, t0, prepared=None):
         prev = prev_blob_reading[0]
         if commit_lag == 0.0 or force_commit:
             stable = reading  # settle on the current best reading
+        elif overlap_span[0]:
+            # Boundary re-transcription (#448): the last whole commit kept the
+            # region tail (overlap_span samples), so this reading covers
+            # already-committed audio plus fresh speech. Align it against the
+            # committed tail (strip_echo) and gate the extension exactly like
+            # the mid-utterance gate: it commits once it survives a re-decode.
+            # A drifted re-hearing of the committed span churns and is held —
+            # never typed (the walk's triple sentence, 2026-12-15, stays
+            # fixed; retention is bounded by overlap_s, unlike the wall-time
+            # window that caused it).
+            body = reading
+            if prompt:
+                body = text.norm(strip_echo(prompt, body))
+            if committed and body:
+                # Continuation fix, same as the stable chain below.
+                head = body[:1]
+                if head in ".!?":
+                    body = text.norm(body.lstrip(".!?"))
+                if body:
+                    last_char = committed.rstrip()[-1]
+                    if last_char not in ".!?'\"" and body[0].isupper():
+                        body = body[0].lower() + body[1:]
+            body = text.clean_hallucinations(body)
+            if body and already_on_screen(body):
+                body = ""
+            prev_blob_reading[0] = reading
+            if not body:
+                # Pure echo: the retained span added nothing — consume it
+                # (advance, don't loop on the same audio).
+                keep = audio[overlap_span[0] :]
+                if keep.size >= 1600:
+                    pending, pending_dur = [keep], keep.size / runtime.SR
+                else:
+                    pending, pending_dur = [], 0.0
+                overlap_span[0] = 0
+                overlap_ext[0] = []
+                blob_advance_at[0] = now
+                return
+            base = " ".join(overlap_ext[0]) if overlap_ext[0] else ""
+            if not base or not body.startswith(base):
+                # First extension or churn: hold — the extension must
+                # survive a re-decode before it commits.
+                overlap_ext[0] = body.split()
+                return
+            stable = base  # only the extension that survived a re-decode;
+            # growth past it waits for its own re-decode, same rule as the
+            # mid-utterance gate
+            if not commit(stable):
+                return  # typing failed — keep the audio and the state, retry
+            overlap_span[0] = 0
+            overlap_ext[0] = []
+            # Wall-time window advance, as a gated commit: the survived
+            # extension is committed; the held growth is not and its audio
+            # position is unknown.
+            keep_s = max(runtime.COMMIT_LAG_S, now - (blob_advance_at[0] or now))
+            keep_from = max(start, len(audio) - int(keep_s * runtime.SR))
+            keep = (
+                audio[keep_from:]
+                if keep_from < len(audio)
+                else np.zeros(0, dtype=np.float32)
+            )
+            if keep.size >= 1600:
+                pending, pending_dur = [keep], keep.size / runtime.SR
+            else:
+                pending, pending_dur = [], 0.0
+            blob_advance_at[0] = now
+            return
         elif prev is None or not reading.startswith(prev):
             # First reading, or the reading churned (boundary words revised
             # between rounds): nothing has survived a re-decode yet — hold.
@@ -804,18 +879,31 @@ def run_session(reader, t0, prepared=None):
             return  # typing failed — keep the audio, retry
         # Advance the buffer. A whole-reading commit (pause/final or the
         # max-pending guard) put the whole region on screen: keep only the
-        # audio spoken after the region. A wall-time window would keep the
-        # committed span too — the next round re-transcribes it, and a
-        # re-transcription that drifted (a hallucinated tail makes the
-        # reading LONGER than the committed text) slips past both echo
-        # guards and gets typed whole: the walk's triple sentence,
-        # 2026-12-15. A gated commit covers only the survived prefix; the
+        # audio spoken after the region — plus its tail (overlap_s), which
+        # the next round re-hears for boundary recovery (#448): a word
+        # truncated at the region edge is re-decoded in full there, gated by
+        # survival like every other reading. A wall-time window would keep
+        # the committed span without that gate — the next round
+        # re-transcribes it, and a re-transcription that drifted (a
+        # hallucinated tail makes the reading LONGER than the committed
+        # text) slips past both echo guards and gets typed whole: the walk's
+        # triple sentence, 2026-12-15. The retained tail is bounded
+        # (overlap_s) and survival-gated, which is the bounded form of the
+        # same idea. A gated commit covers only the survived prefix; the
         # fresh growth is uncommitted and its audio position is unknown, so
         # the wall-time window (recent tail + re-transcribe context) stands
         # there. Advances whether or not new words were typed, so a pure
         # echo can't loop on the same audio.
         if commit_lag == 0.0 or force_commit:
-            keep_from = min(len(audio), end)
+            region_end = min(len(audio), end)
+            overlap_samples = int(runtime.OVERLAP_S * runtime.SR)
+            keep_from = (
+                max(start, region_end - overlap_samples)
+                if overlap_samples
+                else region_end
+            )
+            overlap_span[0] = region_end - keep_from
+            overlap_ext[0] = []  # the boundary moved: any baseline is stale
         else:
             keep_s = max(runtime.COMMIT_LAG_S, now - (blob_advance_at[0] or now))
             keep_from = max(start, len(audio) - int(keep_s * runtime.SR))
