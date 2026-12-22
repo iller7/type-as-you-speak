@@ -313,6 +313,15 @@ TIPS = {
                           "paragraph is fine - the count restarts every time "
                           "it hears you. 0 = it never ends on its own; it "
                           "waits for the key."),
+    "review_mode": ("Review before anything is typed. With this on, nothing "
+                    "goes into your app while you talk - your words are "
+                    "held, and when dictation ends a review window shows "
+                    "the full text to edit. Insert delivers it exactly "
+                    "once: it types into your previous window where the "
+                    "desktop allows re-focusing (X11 with xdotool), and "
+                    "otherwise copies it to the clipboard so you can paste "
+                    "it yourself. Cancel throws the text away. Purely "
+                    "local, every engine; off by default."),
     "duck_volume_pct": ("How quiet the music and other sound get while you're "
                         "talking, as a percentage of the original volume: 100 = "
                         "don't touch it, 50 = half as loud, 0 = completely off. "

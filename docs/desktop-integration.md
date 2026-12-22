@@ -22,6 +22,14 @@ The window also hosts the settings — the tabs, the Help panel and **Save** are
 
 The transcript stays visible and copyable after Stop for up to one hour from its last update, or until the next session starts. It uses a `0600` local state file; Monitor removes expired data when it reads it. If the app is closed, those bytes remain on disk until Monitor next accesses them or a new session clears them. This is a last-session convenience, not secure erasure or a background deletion service; nothing leaves the machine.
 
+## Review mode
+
+With [review mode](configuration.md#review-mode) on, a finished session opens the review window above — the held transcript, editable, with **Insert** and **Cancel**. What Insert can do depends on the desktop's focus rules, and the window says which one applies before you commit:
+
+- **X11 — any window manager, KDE and GNOME in X11 sessions included** — best-effort: when the `xdotool` tool is installed (optional — the app adds no dependency on it), the session records the window you were dictating into at its end, and Insert re-focuses that window and types the text exactly once. Without `xdotool`, or when the re-focus fails (the window went away, or the display server refuses the request), Insert degrades to the clipboard rather than typing into an unknown focused window. One limit is inherent to X11 re-focus and stays best-effort: if the recorded window went away and its id was reused by another window, the re-focus "succeeds" — nothing can tell them apart — and the text lands there.
+- **Wayland — KDE Plasma, GNOME, Sway, Hyprland and other compositors** — the compositor owns focus and stacking, and no generic client-side re-focus request exists (the same boundary behind Pin-on-top above). Insert therefore copies the text to the clipboard: focus the target window and paste (Ctrl+V). This is the documented behaviour on every Wayland desktop, not a failure state.
+- **Cancel** discards the held text; nothing is typed or committed anywhere until you choose.
+
 ## Panel applet (KDE Plasma)
 
 For an always-present mic icon in your panel. The applet is a pure control — it runs inside `plasmashell` (no extra process) and drives `tays status --json` / `tays toggle` / `tays monitor` as short-lived commands:

@@ -33,6 +33,12 @@ DEFAULTS = {
     "cpu_threads": 2,               # CTranslate2 CPU-side threads (caps the per-round CPU spike)
     # typing
     "type_ms": 10,                  # ydotool ms per key (raise further if an app still drops chars)
+    # Optional review step (#459): when true, recognized text is held in the
+    # session for its whole duration — nothing is typed into the target app —
+    # and the complete transcript is offered for review on session end; one
+    # confirm inserts it, cancel discards it. Default off: words appear as
+    # you speak. Engine-agnostic; purely local.
+    "review_mode": False,
     # streaming (Mac-like) behaviour
     "chunk_s": 0.3,                 # audio chunk size (loop pacing)
     "vad_threshold": 0.5,           # mean Silero probability that counts as speech
@@ -156,6 +162,7 @@ _ENV_MAP = {
     "DICTATE_LANG": ("language", str),
     "DICTATE_DEVICE": ("device", str),
     "DICTATE_TYPE_MS": ("type_ms", int),
+    "DICTATE_REVIEW_MODE": ("review_mode", _env_bool),
     "DICTATE_CPU_THREADS": ("cpu_threads", int),
     "DICTATE_COMMIT_LAG_S": ("commit_lag_s", float),
     "DICTATE_TRANSCRIBE_EVERY_S": ("transcribe_every_s", float),

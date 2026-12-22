@@ -46,6 +46,14 @@ Les règles supplémentaires se trouvent dans `cleanup_rules` (inline) et `clean
 
 La fenêtre de paramètres expose les mêmes options dans **Corrections**. Remplacements par exécution : `DICTATE_CLEANUP`, `DICTATE_CLEANUP_FILLERS`, `DICTATE_CLEANUP_RULES` (et les variantes `_FILE`). Le nettoyage ne change rien à la journalisation : le journal de session reste limité aux comptages de caractères, et un segment vidé complètement par le nettoyage n'est journalisé que comme fait.
 
+<a id="review-mode"></a>
+
+## Mode revue
+
+`review_mode` change le moment où le texte arrive. Avec, rien n'est tapé dans l'application mise au focus pendant la dictation : chaque mot reconnu est retenu dans la session, et quand la session se termine une fenêtre de revue montre la transcription complète, modifiable. **Insert** le livre exactement une fois — sous X11 avec `xdotool` installé (facultatif ; l'application n'ajoute aucune dépendance), il remet au focus la fenêtre où vous dictiez et tape le texte ; partout ailleurs, il copie le texte dans le presse-papiers et le dit — une dégradation honnête : mettez la fenêtre cible au focus et collez. **Cancel** jette le texte. Le réglage est indépendant du moteur et purement local ; désactivé par défaut : les mots apparaissent au fur et à mesure que vous parlez.
+
+Le texte retenu n'ajoute jamais une seconde copie sur le disque : il s'accumule dans le tampon de texte validé de la session et voyage sur le contrat existant `transcript.json` réservé au propriétaire (rétention d'une heure, jamais journalisé — voir [Privacy](privacy.md)). Ce que « remet au focus » peut vouloir dire par bureau — KDE, GNOME, Sway, Hyprland, X11 générique — est documenté dans [Intégration bureau](desktop-integration.md#review-mode). Remplacement par exécution : `DICTATE_REVIEW_MODE`.
+
 ## Moteur
 
 `engine` sélectionne le moteur de reconnaissance : `"whisper"` (par défaut), `"granite"` (Granite Speech d'IBM) ou `"parakeet"` (Parakeet TDT de NVIDIA — extras optionnels, voir ci-dessous). Une valeur inconnue retombe sur `whisper`, et `DICTATE_ENGINE` la remplace pour une exécution. Le modèle de chaque moteur est un réglage séparé : `model_name` pour whisper, `granite_model` pour granite, `parakeet_model` pour parakeet (tout dans la référence).

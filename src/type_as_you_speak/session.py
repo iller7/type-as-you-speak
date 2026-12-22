@@ -304,6 +304,19 @@ def run_session(reader, t0, prepared=None):
                 return True
             new_text = cleaned
         lead = " " if committed else ""
+        if runtime.REVIEW_MODE:
+            # Review mode (#459): nothing is typed into the target app during
+            # the session — the committed words go to the buffer instead of
+            # the typing path. The buffer is this accumulator, published
+            # through the existing transcript contract below; the single
+            # injection happens after the user confirms on the review surface
+            # (session end writes the review request), and cancel discards it.
+            # The rest of the commit pipeline — norm, accumulation, guards —
+            # runs exactly as in type-as-you-speak mode.
+            committed = text.norm(committed + lead + new_text)
+            runtime._write_transcript(committed)
+            runtime._log(f"held (+{len(new_text)} chars)")
+            return True
         result = type_text(lead + new_text)
         if result == "copied":
             mode = "copied"
@@ -838,9 +851,37 @@ def run_session(reader, t0, prepared=None):
 
     # final commit of anything pending
     do_round(0.0, time.time())
+    # Review mode (#459): with held text, tell an open Monitor window to show
+    # the review surface — the same request protocol the first-run guidance
+    # uses (lifecycle._request_window_guidance). With no window open the
+    # request waits there until the next one opens; the held transcript is
+    # kept for Monitor until the existing one-hour retention expires it.
+    # The focused window is captured HERE, at session end — that window is
+    # by definition the one the review text belongs to, and capturing at
+    # consumption time would be wrong whenever the request waits (a late
+    # Monitor would capture whatever has focus then). Best-effort X11 via
+    # xdotool (optional tool, see typing.capture_focused_window); None means
+    # the review surface degrades to the clipboard. A stale window id fails
+    # reactivation and degrades the same way — never typing into an unknown
+    # focused window.
+    review_requested = False
+    if runtime.REVIEW_MODE and committed:
+        try:
+            winid = typing.capture_focused_window()
+            req = f"review:{os.getpid()}:{int(time.time() * 1000)}"
+            if winid:
+                req += f":{winid}"
+            (system._state_dir() / "window.request").write_text(req)
+            review_requested = True
+            runtime._log(f"review requested ({len(committed)} chars held)")
+        except OSError as exc:
+            runtime._log(f"review request not written ({type(exc).__name__}); "
+                         f"{len(committed)} chars held")
     if not runtime._stop["flag"]:
         typing.notify_done()
     runtime._log(f"done in {time.time() - session_start:.1f}s "
                  f"typed_any={typed_any} copied_any={copied_any}")
-    # 3 = session ended, nothing delivered (neither typed nor copied)
-    return 0 if (typed_any or copied_any) else 3
+    # 3 = session ended, nothing delivered (neither typed nor copied). A
+    # review request counts as delivered: the session's deliverable — the
+    # held text at the review surface — was produced.
+    return 0 if (typed_any or copied_any or review_requested) else 3

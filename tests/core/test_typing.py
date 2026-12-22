@@ -113,8 +113,98 @@ def test_notify_ready_announces_listening(monkeypatch):
     monkeypatch.setattr(
         "type_as_you_speak.cli._notify", lambda summary, body: events.append(summary)
     )
+    monkeypatch.setattr(runtime, "REVIEW_MODE", False)
     typing.notify_ready()
     assert events == ["Listening…"]
+
+
+def test_notify_ready_review_mode_says_held(monkeypatch):
+    # Review mode (#459) changes the promise: nothing is typed during the
+    # session — the words are held for review.
+    bodies: list = []
+    monkeypatch.setattr(
+        "type_as_you_speak.cli._notify", lambda summary, body: bodies.append(body)
+    )
+    monkeypatch.setattr(runtime, "REVIEW_MODE", True)
+    typing.notify_ready()
+    assert "held for review" in bodies[0]
+    monkeypatch.setattr(runtime, "REVIEW_MODE", False)
+    typing.notify_ready()
+    assert "types as you talk" in bodies[1]
+
+
+# ---- review-mode focus helpers (#459) -----------------------------------------
+
+
+def test_capture_focused_window_needs_x11_and_xdotool(monkeypatch):
+    # Wayland: the compositor owns focus — never even ask.
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setattr(typing.shutil, "which", lambda name: "/usr/bin/xdotool")
+    assert typing.capture_focused_window() is None
+    # X11 without the optional tool: None — the caller degrades to the
+    # clipboard, honestly.
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setattr(typing.shutil, "which", lambda name: None)
+    assert typing.capture_focused_window() is None
+
+
+def test_capture_focused_window_returns_the_id(monkeypatch):
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setattr(typing.shutil, "which", lambda name: "/usr/bin/xdotool")
+    monkeypatch.setattr(
+        typing.subprocess,
+        "run",
+        lambda cmd, **kw: SimpleNamespace(stdout="424242\n"),
+    )
+    assert typing.capture_focused_window() == "424242"
+
+
+def test_capture_focused_window_swallows_failures(monkeypatch):
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setattr(typing.shutil, "which", lambda name: "/usr/bin/xdotool")
+
+    def _run(cmd, **kw):
+        raise OSError("no xdotool")
+
+    monkeypatch.setattr(typing.subprocess, "run", _run)
+    assert typing.capture_focused_window() is None
+
+
+def test_reactivate_window_paths(monkeypatch):
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+    monkeypatch.setenv("DISPLAY", ":0")
+    # No window id, or Wayland: never attempted.
+    assert typing.reactivate_window("") is False
+    assert typing.reactivate_window("424242") is False
+
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    calls: list = []
+    monkeypatch.setattr(
+        typing.subprocess,
+        "run",
+        lambda cmd, **kw: calls.append(cmd) or SimpleNamespace(returncode=0),
+    )
+    assert typing.reactivate_window("424242") is True
+    assert calls == [["xdotool", "windowactivate", "424242"]]
+
+    # A gone window is detectable: xdotool exits non-zero, and the caller
+    # must hear about it — True here means typing into an unknown focused
+    # window (the review dialog itself, typically).
+    monkeypatch.setattr(
+        typing.subprocess,
+        "run",
+        lambda cmd, **kw: SimpleNamespace(returncode=1),
+    )
+    assert typing.reactivate_window("424242") is False
+
+    def _run(cmd, **kw):
+        raise subprocess.TimeoutExpired(cmd, 2)
+
+    monkeypatch.setattr(typing.subprocess, "run", _run)
+    assert typing.reactivate_window("424242") is False
 
 
 def test_notify_done_fires_and_swallows_errors(monkeypatch):
