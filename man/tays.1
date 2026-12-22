@@ -6,7 +6,7 @@ tays [\-\-version] [\-\-help]
 .br
 tays <command> [<args>]
 .SS Commands
-start, stop, toggle, status, setup, download, models, gui, monitor, tray, keybind
+start, stop, cancel, toggle, status, setup, download, models, gui, monitor, tray, keybind
 .SH DESCRIPTION
 type-as-you-speak is local, streaming speech-to-text dictation for Linux
 (Wayland and X11). Whisper is the default engine; Granite Speech is an
@@ -42,6 +42,19 @@ overriding your configuration.
 .TP
 \fBstop\fR [\-\-json]
 Stop the running session: commits pending text and restores the volume.
+.RS
+.TP
+\-\-json
+Print machine-readable JSON status on stdout.
+.RE
+.TP
+\fBcancel\fR [\-\-json]
+Cancel the running session: discard the pending audio and the held text
+without typing anything \- \fBstop\fR finalises the session, \fBcancel\fR
+throws it away. In review mode the held transcript is discarded with the
+same semantics as the review window's Cancel button. The tray menu, the
+KDE applet, the GNOME Shell extension and the session status bar all
+offer it while a session runs.
 .RS
 .TP
 \-\-json

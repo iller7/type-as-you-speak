@@ -70,6 +70,7 @@ def test_about_names_the_product_and_documents_the_cli(window):
     assert commands == {
         "tays start",
         "tays stop",
+        "tays cancel",
         "tays toggle",
         "tays status",
         "tays setup",

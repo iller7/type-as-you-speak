@@ -15,6 +15,7 @@ Download your selected model first with `tays download`, `tays setup --download-
 ```bash
 tays start     # run a live session in the foreground (ducks output; Ctrl-C stops)
 tays stop      # stop the running session (commits pending text, restores volume)
+tays cancel    # cancel the running session — discards pending audio and held text, types nothing
 tays toggle    # one-key: stop if running, else start — bind THIS to your Dictation key
 tays status    # show session state and the active model and device, without log contents
 tays setup     # check requirements and the daemon socket, write a sample config

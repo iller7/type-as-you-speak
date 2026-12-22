@@ -115,6 +115,9 @@ def main():
                            network_guard=_offline.active())
     signal.signal(signal.SIGTERM, session._on_signal)
     signal.signal(signal.SIGINT, session._on_signal)
+    # SIGUSR1 = cancel (#458): same handler, but it also flags the discard so
+    # the session throws pending audio and held text away instead of committing.
+    signal.signal(signal.SIGUSR1, session._on_signal)
 
     t0 = time.time()
     # Both paths prepare here (strict-offline and not): the model must load —

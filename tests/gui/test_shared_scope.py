@@ -66,6 +66,24 @@ def test_applet_feed_reassigns_samples_so_the_shared_scope_repaints():
     )
 
 
+def test_applet_cancel_action_is_labelled_cancel_and_drives_the_cli():
+    # Cancel (#458): the popup drives ``tays cancel`` like every other
+    # surface, and the result banner must name the action that ran. The
+    # banner's label is derived by substring-matching the source string, so
+    # the cancel branch must exist and resolve BEFORE the Monitor fallback —
+    # otherwise a failed cancel reports "Monitor failed (exit code N)".
+    text = APPLET_MAIN.read_text()
+    assert 'runOnce(root.baseCommand() + " cancel")' in text, (
+        "the popup's cancel action must drive the same tays cancel command "
+        "every other surface drives"
+    )
+    mapping = re.search(r"const what = ([\s\S]*?);", text)
+    assert mapping, "the one-shot label mapping is missing"
+    block = mapping.group(1)
+    assert 'src.indexOf(" cancel")' in block and 'i18n("Cancel")' in block
+    assert block.index("toggle") < block.index('" cancel"') < block.index("Monitor")
+
+
 def test_mutation_only_feed_leaves_the_popup_scope_blank(monkeypatch, tmp_path):
     # The user's bug, reproduced: a host that appends to its bound samples ring
     # with .push() (mutating, never reassigning) leaves the shared scope's frame

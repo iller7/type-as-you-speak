@@ -61,7 +61,9 @@ IDLE_STATUS = "Dictation: stopped"
 
 
 class StatusPanel(QWidget):
-    """The shared session bar: the live status line plus the Start/Stop button.
+    """The shared session bar: the live status line plus the Start/Stop button
+    and its Cancel twin (#458 — Cancel discards the session, Stop finalises
+    it; Cancel is only enabled while a session runs).
 
     One implementation, reused by both the standalone settings window and the
     combined main window (where it sits above every tab, so the bar is identical
@@ -91,8 +93,16 @@ class StatusPanel(QWidget):
         # toggled by the dictation that is itself being mirrored.
         self.session_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.session_btn.clicked.connect(self._session_clicked)
+        # Cancel (#458): the discard twin of Start/Stop — enabled only while a
+        # session runs. Same NoFocus guard as the toggle button: dictated
+        # spaces/enters must never re-fire it.
+        self.cancel_btn = QPushButton(self.tr("Cancel"))
+        self.cancel_btn.setEnabled(False)
+        self.cancel_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.cancel_btn.clicked.connect(self._cancel_clicked)
         lay.addWidget(self.status_label, 1)
         lay.addWidget(self.session_btn)
+        lay.addWidget(self.cancel_btn)
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
         self._reader = StatusReader(self)
@@ -113,6 +123,7 @@ class StatusPanel(QWidget):
 
     def _show_status(self, st: dict | None) -> None:
         self.session_btn.setEnabled(True)
+        self.cancel_btn.setEnabled(st is not None and st["running"])
         if st is None:
             self.session_btn.setText(self.tr("Toggle"))
             self.status_label.setText(self.tr("status: (unavailable)"))
@@ -149,6 +160,28 @@ class StatusPanel(QWidget):
         if refused and line:
             self.sessionFeedback.emit(line)
             self.startRefused.emit()
+        self._reader.refresh(force=True)
+
+    def _cancel_clicked(self) -> None:
+        # Cancel (#458): the CLI tells the session to discard pending audio
+        # and held text — nothing is typed. Unlike the toggle's deferred
+        # feedback, the result is announced right away: cancel never starts
+        # a new session, so there is no stale-line race to wait out.
+        self.cancel_btn.setEnabled(False)
+        line = ""
+        try:
+            p = self._owner._tays("cancel")
+            detail = (p.stdout or p.stderr).strip().splitlines()
+            if detail:
+                line = detail[-1]
+        except Exception as e:
+            QMessageBox.warning(self, self.tr("Session"),
+                                self.tr("cancel failed: {e!r}").format(e=e))
+        # The bar speaks the app's name, not the CLI's (the #288 relabel).
+        if line.startswith("type-as-you-speak: "):
+            line = "Dictation: " + line[len("type-as-you-speak: "):]
+        if line:
+            self.sessionFeedback.emit(line)
         self._reader.refresh(force=True)
 
 

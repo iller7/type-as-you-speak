@@ -59,7 +59,7 @@ flowchart TD
 
 `cli.py` analyse les commandes et les distribue aux modules propriétaires ci-dessous. `lifecycle.cmd_start` fixe la politique hors ligne, prépare l'environnement, acquiert le verrou de session et applique l'atténuation audio avant d'importer `engine`. `engine.main` installe la gestion des signaux et passe un lecteur audio à `session.run_session`. Les deux modes chargent le modèle sélectionné et le détecteur d'activité vocale avant d'ouvrir le lecteur. Un échec de préparation sort avec le code 2.
 
-Sous Linux, Toggle applique la politique hors ligne avant les contrôles préalables. Seule la session qui détient le verrou peut démarrer le service de saisie après validation. Stop vérifie le verrou exclusif dans /proc/locks et envoie le signal via un descripteur de processus. Un ancien PID ne suffit pas pour arrêter un processus. Seule la session restaure les modifications audio enregistrées. La simulation laisse la sortie audio intacte.
+Sous Linux, Toggle applique la politique hors ligne avant les contrôles préalables. Seule la session qui détient le verrou peut démarrer le service de saisie après validation. Stop vérifie le verrou exclusif dans /proc/locks et envoie le signal via un descripteur de processus — SIGTERM pour finaliser, et le SIGUSR1 de Cancel sur le même chemin épinglé pour jeter l'audio en attente et le texte retenu de la session sans rien taper. Un ancien PID ne suffit pas pour arrêter un processus. Seule la session restaure les modifications audio enregistrées. La simulation laisse la sortie audio intacte.
 
 Seuls les conseils de mise en place écrits par l'application et les types d'exception ont leur place dans les diagnostics de démarrage. La session coordonne la capture, la reconnaissance, les mots stables et la sortie ; elle ne possède pas la fenêtre de paramètres.
 
@@ -90,8 +90,8 @@ sequenceDiagram
 
     KEY->>CLI: tays stop (ou toggle)
     CLI->>CLI: vérifie le verrou (/proc/locks)
-    CLI->>PROC: envoie le signal via un descripteur
-    Note over CLI,PROC: keybind affiche la marche à suivre.<br/>Le démarrage et l'arrêt passent toujours<br/>par la CLI, jamais la GUI ni l'applet
+    CLI->>PROC: envoie le signal via un descripteur (SIGTERM ; cancel : SIGUSR1)
+    Note over CLI,PROC: keybind affiche la marche à suivre.<br/>Le démarrage, l'arrêt et l'annulation<br/>passent toujours par la CLI, jamais la GUI ni l'applet
 ```
 
 **Comment l'état atteint l'interface : fichiers d'état et de niveau**

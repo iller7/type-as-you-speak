@@ -1193,6 +1193,39 @@ def test_pending_status_prevents_accidental_second_toggle(standalone, monkeypatc
     panel.stop()
 
 
+def test_cancel_button_runs_only_while_a_session_is_live(standalone, monkeypatch):
+    # Cancel (#458): the discard twin of Start/Stop on the shared bar — the
+    # button exists always (a dead button explains the app better than a
+    # missing one) but is enabled only while a session runs, and drives the
+    # one ``tays cancel`` command every surface shares. Its result reaches
+    # the host's status bar through sessionFeedback, in the app's own words.
+    import subprocess
+    from type_as_you_speak.gui_settings import StatusPanel
+
+    calls = []
+
+    def tays(*args):
+        calls.append(args)
+        return subprocess.CompletedProcess([], 0, "type-as-you-speak: cancelled\n")
+
+    monkeypatch.setattr(standalone, "_tays", tays)
+    monkeypatch.setattr(
+        type(standalone._status._reader), "refresh", lambda self, **kw: None
+    )
+    panel = StatusPanel(standalone, standalone)
+    assert not panel.cancel_btn.isEnabled()
+    panel._reader.updated.emit({"running": True})
+    assert panel.cancel_btn.isEnabled()
+    feedback = []
+    panel.sessionFeedback.connect(feedback.append)
+    panel.cancel_btn.click()
+    assert calls == [("cancel",)]
+    assert feedback == ["Dictation: cancelled"]
+    panel._reader.updated.emit({"running": False})
+    assert not panel.cancel_btn.isEnabled()
+    panel.stop()
+
+
 def test_system_and_typing_pages_can_be_built_without_a_window(gui_env, monkeypatch):
     from type_as_you_speak import config, gui_pages
 

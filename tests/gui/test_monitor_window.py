@@ -622,6 +622,10 @@ def test_start_stop_button_cannot_take_focus(make_monitor):
         "a focusable Start/Stop would be re-triggered by the dictation it mirrors "
         "(the start/stop loop)"
     )
+    assert mon._status.cancel_btn.focusPolicy() == Qt.FocusPolicy.NoFocus, (
+        "a focusable Cancel would be re-triggered by the dictation it mirrors "
+        "(the same loop, one button over — #458)"
+    )
 
 
 def test_help_button_and_its_close_cannot_take_focus(make_monitor):
@@ -815,6 +819,28 @@ def test_a_refused_start_shows_why_in_the_bar(make_monitor, monkeypatch):
     monkeypatch.setattr(mon._settings, "_tays", fake_tays)
     mon._status._session_clicked()
     assert "not cached" in mon.statusBar().currentMessage()
+
+
+def test_cancel_puts_the_cli_feedback_line_on_the_bar(make_monitor, monkeypatch):
+    """Cancel (#458) speaks through the same bar as toggle — the CLI's
+    "cancelled" line, re-labelled in the app's own words (#288) — and the
+    button is dead until a session runs: there is nothing to discard when
+    nothing was dictated."""
+    import subprocess
+
+    mon = make_monitor()
+    assert not mon._status.cancel_btn.isEnabled()
+    mon._status._reader.updated.emit({"running": True})
+    assert mon._status.cancel_btn.isEnabled()
+
+    def fake_tays(*args):
+        assert args == ("cancel",)
+        return subprocess.CompletedProcess([], 0, "type-as-you-speak: cancelled\n")
+
+    monkeypatch.setattr(mon._settings, "_tays", fake_tays)
+    monkeypatch.setattr(mon._status._reader, "refresh", lambda **_: None)
+    mon._status.cancel_btn.click()
+    assert mon.statusBar().currentMessage() == "Dictation: cancelled"
 
 
 def test_a_first_open_with_nothing_cached_points_at_download(make_monitor):

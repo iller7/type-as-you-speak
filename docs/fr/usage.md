@@ -16,6 +16,7 @@ Téléchargez d'abord votre modèle choisi avec `tays download`, `tays setup --d
 ```bash
 tays start     # lancer une session en direct dans le premier plan (l'audio est atténué ; Ctrl-C arrête)
 tays stop      # arrêter la session en cours (valide le texte en attente, rétablit le volume)
+tays cancel    # annuler la session en cours (jette l'audio en attente et le texte retenu ; ne tape rien)
 tays toggle    # une touche : arrêter si la session tourne, sinon démarrer — LIEZ CELLE-CI à votre touche Dictée
 tays status    # afficher l'état, le modèle et le périphérique actifs sans le contenu du journal
 tays setup     # vérifier les prérequis et le socket du démon, écrire une config d'exemple

@@ -29,9 +29,12 @@ CFG = _cfgmod.load_config()
 # so `tays status --json` (GUI, applet) can report the EXACT runtime device.
 RUNTIME: dict = {}
 
-# Session stop flag: set by the SIGINT/SIGTERM handler so the read loop can
-# break out cleanly.
-_stop = {"flag": False}
+# Session stop flags: set by the SIGINT/SIGTERM handler so the read loop can
+# break out cleanly. ``cancel`` is set in addition by SIGUSR1 (``tays cancel``,
+# #458): the loop still breaks, but the session discards its pending audio and
+# held text instead of finalising them, and injects nothing. Reads go through
+# ``.get("cancel")`` so a bare ``{"flag": False}`` (tests) stays compatible.
+_stop = {"flag": False, "cancel": False}
 
 
 def _log(msg):

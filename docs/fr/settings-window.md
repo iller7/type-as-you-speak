@@ -22,7 +22,7 @@ Les paquets publiés et l'installateur de sources par défaut incluent l'interfa
 
 ## Les onglets
 
-Au-dessus des paramètres se trouvent un panneau start/stop en direct et une barre d'état partagée. La barre nomme le modèle et l'appareil d'exécution exact — par ex. "● Listening - small.en on NVIDIA GeForce RTX 5090 (CUDA)" — et n'ajoute une queue que sur un véritable désaccord avec la configuration enregistrée : la queue de confidentialité quand la politique active diffère ("privacy setting changed; stop and restart to apply"), ou "(configured: … - applies to the next session)" quand l'appareil configuré n'est pas celui sur lequel la session tourne. "auto" se résout toujours à l'appareil en cours d'exécution, donc cela ne compte jamais comme une dérive.
+Au-dessus des paramètres se trouvent un panneau start/stop en direct et une barre d'état partagée. À côté de Start/Stop se trouve **Cancel** — activé seulement pendant qu'une session tourne ; il jette la session (audio en attente et texte retenu, rien n'est tapé) là où Stop la finalise. La barre nomme le modèle et l'appareil d'exécution exact — par ex. "● Listening - small.en on NVIDIA GeForce RTX 5090 (CUDA)" — et n'ajoute une queue que sur un véritable désaccord avec la configuration enregistrée : la queue de confidentialité quand la politique active diffère ("privacy setting changed; stop and restart to apply"), ou "(configured: … - applies to the next session)" quand l'appareil configuré n'est pas celui sur lequel la session tourne. "auto" se résout toujours à l'appareil en cours d'exécution, donc cela ne compte jamais comme une dérive.
 
 Toutes les options de configuration se trouvent dans une seule bande d'onglets plate — pas d'onglets dans les onglets :
 

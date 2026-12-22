@@ -17,7 +17,7 @@ La surface de capture en direct est une fenêtre distincte et passive : `tays mo
 
 Monitor actualise la forme d’onde et la transcription dès que l’onglet Live redevient visible. Changer d’onglet, réduire ou masquer la fenêtre suspend ces mises à jour et efface le texte de la vue masquée. Monitor continue de vérifier l’âge du fichier pour gérer son expiration. Les commandes de session restent disponibles dans tous les onglets.
 
-**Copy** récupère la transcription quand vous avez terminé (explicite — rien n'est copié automatiquement) ; Start/Stop et Pin-on-top se trouvent dans la fenêtre elle-même. Pin-on-top est un comportement X11 : sous Wayland, le bureau possède l'empilement (il n'existe pas de requête "stay on top" côté client), donc le bouton explique plutôt le contrôle propre à votre bureau — sous KDE, faites un clic droit sur la barre de titre et choisissez **Keep Above Others**.
+**Copy** récupère la transcription quand vous avez terminé (explicite — rien n'est copié automatiquement) ; Start/Stop, Cancel et Pin-on-top se trouvent dans la fenêtre elle-même — le bouton Cancel n'est activé que pendant qu'une session tourne, et jette la session (rien n'est tapé) là où Stop la finalise. Pin-on-top est un comportement X11 : sous Wayland, le bureau possède l'empilement (il n'existe pas de requête "stay on top" côté client), donc le bouton explique plutôt le contrôle propre à votre bureau — sous KDE, faites un clic droit sur la barre de titre et choisissez **Keep Above Others**.
 
 La fenêtre héberge aussi les paramètres — les onglets, le panneau Help et **Save** sont documentés dans [Fenêtre de paramètres](settings-window.md) — avec la barre d'état partagée au-dessus de chaque onglet. Elle sert à dicter tout en regardant ce qu'il a entendu, ou à revoir ce que vous avez dicté dans un champ.
 
@@ -31,17 +31,17 @@ Avec le [mode revue](configuration.md#mode-revue), une session terminée ouvre l
 
 - **X11 — n'importe quel gestionnaire de fenêtres, sessions KDE et GNOME en X11 inclus** — au mieux : quand l'outil `xdotool` est installé (facultatif — l'application n'ajoute aucune dépendance), la session enregistre la fenêtre où vous dictiez à sa fin, et Insert remet cette fenêtre au focus et tape le texte exactement une fois. Sans `xdotool`, ou quand la remise au focus échoue (la fenêtre a disparu, ou le serveur d'affichage refuse la requête), Insert se dégrade vers le presse-papiers plutôt que de taper dans une fenêtre au focus inconnue. Une limite est inhérente à la remise au focus X11 et reste au mieux : si la fenêtre enregistrée a disparu et que son identifiant a été réutilisé par une autre fenêtre, la remise au focus « réussit » — rien ne peut les distinguer — et le texte y atterrit.
 - **Wayland — KDE Plasma, GNOME, Sway, Hyprland et autres compositeurs** — le compositeur possède le focus et l'empilement, et il n'existe pas de requête générique de remise au focus côté client (la même frontière qui fait de Pin-on-top un contrôle côté bureau ci-dessus). Insert copie donc le texte dans le presse-papiers : mettez la fenêtre cible au focus et collez (Ctrl+V). C'est le comportement documenté sur chaque bureau Wayland, pas un état d'échec.
-- **Cancel** jette le texte retenu ; rien n'est tapé ni confirmé nulle part tant que vous ne choisissez pas.
+- **Cancel** jette le texte retenu ; rien n'est tapé ni confirmé nulle part tant que vous ne choisissez pas. Une session en cours dispose de la même annulation avant même que la fenêtre de revue ne s'ouvre : `tays cancel` (offerte par le menu de la barre système, l'applet, l'extension et la barre d'état pendant qu'une session tourne) jette le tampon retenu de la session avec cette même sémantique.
 
 <a id="panel-applet-kde-plasma"></a>
 
 ## Applet de panneau (KDE Plasma)
 
-Pour une icône de micro toujours présente dans votre panneau. L'applet est un pur contrôle — elle tourne dans `plasmashell` (aucun processus supplémentaire) et pilote `tays status --json` / `tays toggle` / `tays monitor` comme commandes éphémères :
+Pour une icône de micro toujours présente dans votre panneau. L'applet est un pur contrôle — elle tourne dans `plasmashell` (aucun processus supplémentaire) et pilote `tays status --json` / `tays toggle` / `tays cancel` / `tays monitor` comme commandes éphémères :
 
 - **Icône de micro grise** à l'arrêt, **rouge** pendant que la session est en direct.
-- **Clic gauche** — une commande compacte : l'état (le modèle + où il tourne — nom du GPU, ou nom du CPU sur CPU), Start/Stop, un bouton **Monitor** et une roue dentée Settings (la version de l'application est dans le coin) ; si une action échoue, la fenêtre contextuelle dit pourquoi au lieu de ne rien faire.
-- **Clic droit** — Start/Stop (s'inverse selon l'état en direct), Monitor, Settings.
+- **Clic gauche** — une commande compacte : l'état (le modèle + où il tourne — nom du GPU, ou nom du CPU sur CPU), Start/Stop plus **Cancel** pendant que la session est en direct, un bouton **Monitor** et une roue dentée Settings (la version de l'application est dans le coin) ; si une action échoue, la fenêtre contextuelle dit pourquoi au lieu de ne rien faire.
+- **Clic droit** — Start/Stop (s'inverse selon l'état en direct), Cancel dictation (seulement pendant qu'une session tourne — elle jette la session là où Stop la finalise), Monitor, Settings.
 
 Installez-la (nécessite l'application installée comme ci-dessus — l'applet trouve `tays` dans vos emplacements habituels ; les icônes de micro vont dans votre thème d'icônes, là où Plasma cherche les icônes d'applet) :
 
@@ -63,10 +63,10 @@ Ensuite, faites un clic droit sur votre panneau → **Add Widgets…** → cherc
 
 ## Extension de panneau (GNOME Shell)
 
-L'équivalent GNOME Shell de l'[applet de panneau](#panel-applet-kde-plasma) : une icône de micro toujours présente dans la barre supérieure. L'extension est un pur contrôle — elle tourne dans `gnome-shell` (aucun processus supplémentaire) et pilote `tays status --json` / `tays toggle` / `tays monitor` comme commandes éphémères :
+L'équivalent GNOME Shell de l'[applet de panneau](#panel-applet-kde-plasma) : une icône de micro toujours présente dans la barre supérieure. L'extension est un pur contrôle — elle tourne dans `gnome-shell` (aucun processus supplémentaire) et pilote `tays status --json` / `tays toggle` / `tays cancel` / `tays monitor` comme commandes éphémères :
 
 - **Icône de micro grise** à l'arrêt, **rouge** pendant que la session est en direct.
-- **Clic** — le menu affiche l'état (le modèle + où il tourne — nom du GPU, ou nom du CPU sur CPU), un indicateur de niveau vocal en direct pendant que la session est en direct, Start/Stop, **Monitor** et **Settings** ; si une action échoue, le menu dit pourquoi au lieu de ne rien faire.
+- **Clic** — le menu affiche l'état (le modèle + où il tourne — nom du GPU, ou nom du CPU sur CPU), un indicateur de niveau vocal en direct pendant que la session est en direct, Start/Stop, Cancel dictation (seulement pendant que la session est en direct), **Monitor** et **Settings** ; si une action échoue, le menu dit pourquoi au lieu de ne rien faire.
 - **Sans l'application installée** — le menu affiche "● Not installed" et une seule entrée **Install type-as-you-speak…** qui ouvre la [page d'installation](install.md) dans votre navigateur. Start/Stop, **Monitor** et **Settings** reprennent leur place dès que l'application est installée — aucune déconnexion nécessaire ; le panneau se revérifie de lui-même.
 
 L'indicateur lit le fichier de niveau local que le moteur publie pendant qu'une session est en direct ; rien ne quitte la machine. L'extension déclare la prise en charge de GNOME Shell 45 à 51 dans ses métadonnées.
@@ -96,9 +96,9 @@ tays tray
 
 - **Icône de micro grise** à l'arrêt, **rouge** pendant que la session est en direct — la même paire et la même ligne d'état que l'applet affiche, lue chaque seconde en interne via `gui_status.py` (les mêmes données que `tays status --json` ; la ligne est aussi l'info-bulle de l'icône).
 - **Clic gauche** — la commande de dictée rapide : à l'arrêt, elle **démarre la dictation et ouvre la fenêtre Monitor** ; pendant l'enregistrement, elle **arrête la dictation** et laisse la fenêtre Monitor ouverte (elle conserve la transcription après la fin de la session). Un double-clic compte comme un seul clic. Il n'y a volontairement pas de fenêtre contextuelle : une appli de barre système ne peut pas en dessiner une placée à côté de l'icône — sous Wayland, c'est le bureau, pas l'application, qui place les fenêtres — et un seul comportement sur chaque bureau vaut mieux que deux. La fenêtre Monitor est la surface visuelle partout.
-- **Clic droit** — Start/Stop, Monitor, Settings et **Quit tray icon**.
+- **Clic droit** — Start/Stop, Cancel dictation (seulement pendant qu'une session tourne — elle jette la session là où Stop la finalise), Monitor, Settings et **Quit tray icon**.
 
-C'est une surface passive exactement comme l'applet : elle lit l'état que le moteur publie déjà et pilote la CLI (`tays toggle`, `tays monitor --detach`) — elle ne touche jamais le micro ni le clavier, et une seule instance tourne à la fois (un second `tays tray` est un no-op propre).
+C'est une surface passive exactement comme l'applet : elle lit l'état que le moteur publie déjà et pilote la CLI (`tays toggle`, `tays cancel`, `tays monitor --detach`) — elle ne touche jamais le micro ni le clavier, et une seule instance tourne à la fois (un second `tays tray` est un no-op propre).
 
 Elle est activée par défaut (`tray_visible = true`) :
 

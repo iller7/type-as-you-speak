@@ -93,6 +93,11 @@ export default class TaysExtension extends Extension {
 
         this._toggleItem = new PopupMenu.PopupMenuItem(_('Start'));
         this._toggleItem.connect('activate', () => this._toggle());
+        // Cancel (#458) sits beside Stop and shows only while a session runs:
+        // Stop finalises the session, Cancel discards it (nothing typed).
+        this._cancelItem = new PopupMenu.PopupMenuItem(_('Cancel dictation'));
+        this._cancelItem.connect('activate', () => this._cancel());
+        this._cancelItem.visible = false;
         this._monitorItem = new PopupMenu.PopupMenuItem(_('Monitor'));
         this._monitorItem.connect('activate', () => this._runMonitor());
         this._settingsItem = new PopupMenu.PopupMenuItem(_('Settings'));
@@ -113,6 +118,7 @@ export default class TaysExtension extends Extension {
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         menu.addMenuItem(this._installItem);
         menu.addMenuItem(this._toggleItem);
+        menu.addMenuItem(this._cancelItem);
         menu.addMenuItem(this._monitorItem);
         menu.addMenuItem(this._settingsItem);
 
@@ -335,6 +341,14 @@ export default class TaysExtension extends Extension {
         this._runAction(_('Start/Stop'), ['toggle']);
     }
 
+    _cancel() {
+        // Cancel (#458): the discard twin of Stop — the session drops pending
+        // audio and held text, nothing is typed. The CLI owns the semantics.
+        if (this._busy)
+            return;
+        this._runAction(_('Cancel dictation'), ['cancel']);
+    }
+
     _runMonitor() {
         if (this._busy)
             return;
@@ -488,6 +502,9 @@ export default class TaysExtension extends Extension {
         // While nothing is installed the session controls cannot work, so
         // the menu offers the installation entry instead (#420).
         this._toggleItem.visible = this._installed;
+        // Cancel (#458) only while a session runs — beside Stop, whose words
+        // it must not be confused with.
+        this._cancelItem.visible = this._installed && this._running;
         this._monitorItem.visible = this._installed;
         this._settingsItem.visible = this._installed;
         this._installItem.visible = !this._installed;
