@@ -164,6 +164,16 @@ def test_cleanup_defaults_are_not_shared(tmp_path, monkeypatch):
     assert fresh["cleanup_rules"] == []
 
 
+def test_cleanup_model_defaults_off_and_env_overrides(tmp_path, monkeypatch):
+    # #455: the session-end model pass is opt-in like the rest of cleanup.
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert config.load_config()["cleanup_model"] is False
+    monkeypatch.setenv("DICTATE_CLEANUP_MODEL", "yes")
+    assert config.load_config()["cleanup_model"] is True
+
+
 def test_cleanup_env_overrides(tmp_path, monkeypatch):
     for name in config._ENV_MAP:
         monkeypatch.delenv(name, raising=False)

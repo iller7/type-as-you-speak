@@ -19,7 +19,7 @@ tays cancel    # cancel the running session — discards pending audio and held 
 tays toggle    # one-key: stop if running, else start — bind THIS to your Dictation key
 tays status    # show session state and the active model and device, without log contents
 tays setup     # check requirements and the daemon socket, write a sample config
-tays download  # fetch a model for offline dictation (your configured engine's model)
+tays download  # fetch a model for offline dictation (your configured engine's model; --cleanup fetches the optional session-end cleanup model)
 tays keybind   # print copy-paste steps to bind a Dictation key for your desktop
 tays models    # list the models and sizes for your engine, and your current choice
 tays gui       # alias: opens the main window on the settings pages (optional extra)

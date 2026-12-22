@@ -17,6 +17,7 @@ import time
 import numpy as np
 
 from . import atspi, runtime, text, models, audio, typing, engines, system
+from . import cleanup_model
 
 
 _WHISPER_OVERLAP_S = 0.1
@@ -1113,6 +1114,23 @@ def run_session(reader, t0, prepared=None):
         )
         committed = finalised
         runtime._write_transcript(finalised)
+    # Cleanup-model pass (#455): the opt-in tier-2 rewrite of the finalised
+    # transcript, once the session is over and before the swap below. The
+    # pass never blocks live typing (it runs after the last commit) and never
+    # raises into the session: clean_transcript returns (None, reason) on any
+    # rejection or failure and the finalised text stands. Logs carry char
+    # counts and reason categories only — never transcript content.
+    if runtime.CLEANUP_MODEL:
+        cleaned, reason = cleanup_model.clean_transcript(committed)
+        if cleaned is not None and cleaned != committed:
+            runtime._log(
+                f"cleanup-model: session-end pass changed the transcript "
+                f"({len(committed)} -> {len(cleaned)} chars)"
+            )
+            committed = cleaned
+            runtime._write_transcript(cleaned)
+        elif reason:
+            runtime._log(f"cleanup-model: kept finalised transcript ({reason})")
     # Replace-at-end (#468): swap the finalised span before the done signal —
     # the swap is part of delivery, and a failed swap must notify (D4).
     _replace_at_end(typed_span, committed, typed_any, copied_any)

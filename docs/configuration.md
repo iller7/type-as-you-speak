@@ -45,6 +45,14 @@ Extra rules live in `cleanup_rules` (inline) and `cleanup_rules_file`, one per l
 
 The settings window exposes the same options in **Corrections**. Per-run overrides: `DICTATE_CLEANUP`, `DICTATE_CLEANUP_FILLERS`, `DICTATE_CLEANUP_RULES` (and the `_FILE` variants). Cleanup changes nothing about logging: the session log stays char-counts-only, and a segment cleanup empties completely is logged as a fact only.
 
+### Cleanup model (session end)
+
+`cleanup_model` is an optional second stage. When a session ends, a small local model rewrites the committed transcript one last time — grammar, punctuation, capitalisation, never content — and the replace-at-end swap delivers the rewritten text. Live typing is untouched: the pass runs after the last commit, so on a long transcript the final text can arrive a few seconds after you stop speaking.
+
+The model is not bundled. Fetch it once with `tays download --cleanup` (about 1 GB), then enable it with `cleanup_model = true`. The one-time conversion to the local inference format needs the torch toolchain — install it through Settings or the `[granite]` extra — and the download then measures generation speed on your machine and validates the result before it is usable. Inference is entirely local and runs inside the restricted dictation process; the session log carries char counts and rejection categories, never transcript content. English only for now.
+
+The pass is conservative by design and its output is gated: a rewrite is adopted only when it passes validation (length sanity, no model meta-commentary, no repeated phrases) — anything else keeps the finalised transcript untouched. The underlying model can still drop or change a fact in rare cases; where exactness matters, treat the dictation as a draft. Per-run override: `DICTATE_CLEANUP_MODEL`.
+
 ## Replacements
 
 Where hotwords steer recognition — transcribe a term correctly — `replacements` fixes the text after the fact: every occurrence of a phrase is written the way you prefer (spellings, preferred wordings, jargon, names). The table is purely local and engine-agnostic (like cleanup, it acts on committed text), and an empty table is off — there is no separate toggle. Each entry is one `from => to` substitution: in the inline list `replacements` or in `replacements_file`, the first `=>` splits, `#` comments and blank lines are ignored, and malformed lines are skipped with a count, never their content. An empty right-hand side removes the phrase.

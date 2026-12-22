@@ -190,6 +190,14 @@ cleanup_rules = []
 # Optional: a text file of the same rule shape. "" = no file.
 cleanup_rules_file = ""
 
+# ---- cleanup model (tier 2: opt-in session-end model pass) -----------------------
+# A small LOCAL model rewrites the committed transcript once the session ends
+# (grammar, punctuation, capitalisation — never content), before the final
+# replace-at-end swap. Off by default; live typing is untouched. Needs an
+# explicit one-time download first: `tays download --cleanup`. English-only
+# for now. Any rejection or failure keeps the finalised transcript.
+cleanup_model = false
+
 # ---- replacements (post-recognition substitutions) ----------------------------
 # A user-defined table applied to committed text after the cleanup pass and
 # before commit/injection — the hotwords complement: hotwords steer

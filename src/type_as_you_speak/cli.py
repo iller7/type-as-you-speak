@@ -436,6 +436,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="redownload Hub model files to repair a corrupt cache",
     )
+    download.add_argument(
+        "--cleanup",
+        action="store_true",
+        help="download the optional session-end cleanup model (#455) instead "
+        "of an engine model; enable it with cleanup_model in the config",
+    )
     download.set_defaults(func=cmd_download)
     md = sub.add_parser(
         "models", help="list the available models and sizes for an engine"

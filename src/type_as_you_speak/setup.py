@@ -275,9 +275,18 @@ def _sample_config_text() -> str:
 
 def cmd_download(_args) -> int:
     """Fetch a model for offline dictation — for the configured engine, or
-    `--engine` when given. The engine registry owns the per-engine download
+    `--engine` when given. `--cleanup` fetches the optional session-end
+    cleanup model instead (#455 — not an engine; its own download path).
+    The engine registry owns the per-engine download
     path (issue #274 step 5); the exit codes are the shared contract
     (0 ok, 1 failed, 2 disk full, 3 unavailable, 4 validation failed)."""
+    if getattr(_args, "cleanup", False):
+        from .cleanup_model import download_command
+        from .model_cache import CLI_STATUS
+
+        result = download_command(force=getattr(_args, "force", False))
+        return CLI_STATUS.get(result, result)
+
     from . import engines
 
     cfg = system._config.load_config()

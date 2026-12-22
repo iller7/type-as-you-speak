@@ -342,6 +342,41 @@ def test_cmd_download_rejects_an_unknown_engine(monkeypatch, capsys):
     assert "unknown engine" in capsys.readouterr().err
 
 
+# ---- cleanup-model download (#455): not an engine, its own path ------------------
+
+
+def test_cmd_download_cleanup_bypasses_the_engine_registry(monkeypatch):
+    from type_as_you_speak import cleanup_model
+
+    calls = []
+    monkeypatch.setattr(
+        cleanup_model,
+        "download_command",
+        lambda force=False: calls.append(force) or 0,
+    )
+    # The cleanup branch must not touch the config or the engine registry.
+    rc = setup.cmd_download(
+        SimpleNamespace(model=None, engine=None, force=True, cleanup=True)
+    )
+    assert rc == 0
+    assert calls == [True]
+
+
+def test_cmd_download_cleanup_maps_the_shared_exit_codes(monkeypatch):
+    from type_as_you_speak import cleanup_model, model_cache
+
+    monkeypatch.setattr(
+        cleanup_model,
+        "download_command",
+        lambda force=False: model_cache.TOOLS_FAILED,
+    )
+    rc = setup.cmd_download(
+        SimpleNamespace(model=None, engine=None, force=False, cleanup=True)
+    )
+    # The engine path folds TOOLS_FAILED (6) into the public 4; cleanup too.
+    assert rc == 4
+
+
 def test_models_lists_the_granite_sizes(monkeypatch, capsys):
     monkeypatch.setattr(setup.system, "_config", _granite_config())
     rc = setup.cmd_models(SimpleNamespace(engine=None))

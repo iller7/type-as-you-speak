@@ -47,6 +47,9 @@ def session(monkeypatch, tmp_path):
     monkeypatch.setattr(engine.runtime, "CLEANUP_TEXT", False)
     monkeypatch.setattr(engine.runtime, "CLEANUP_FILLERS", ["um", "uh", "erm"])
     monkeypatch.setattr(engine.runtime, "CLEANUP_RULES", [])
+    # The cleanup model (#455) is likewise off by default: the pass must
+    # never run — and never depend on the developer's config — in the suite.
+    monkeypatch.setattr(engine.runtime, "CLEANUP_MODEL", False)
     # Same for the substitution table (#457): empty by default, tests opt in.
     monkeypatch.setattr(engine.runtime, "REPLACEMENTS", [])
     # The real stop-flag shape (#458): "cancel" rides alongside "flag" and is
@@ -248,6 +251,81 @@ def test_session_end_finalise_pass_feeds_replace_at_end(session, monkeypatch, tm
     assert payload["text"] == "that is all"
     assert any("finalise" in m for m in logs)
     assert not any("watching" in m or "thanks" in m for m in logs)
+
+
+# ---- cleanup-model pass (#455): session-end, opt-in, fail-safe -------------------
+
+
+def _cleanup_model_session(session, monkeypatch, reply):
+    """Common wiring: the pass enabled, replace-at-end on, the model's
+    clean_transcript stubbed to `reply`, and the log captured."""
+    monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 0.5)
+    monkeypatch.setattr(engine.runtime, "COMMIT_LAG_S", 0.1)
+    monkeypatch.setattr(engine.runtime, "REPLACE_AT_END", True)
+    monkeypatch.setattr(engine.runtime, "CLEANUP_MODEL", True)
+    monkeypatch.setattr(
+        engine.session.cleanup_model, "clean_transcript", lambda t: reply
+    )
+    recorded = []
+    monkeypatch.setattr(
+        engine.session.atspi,
+        "replace_span",
+        lambda e, f, sender: recorded.append((e, f)) or "replaced",
+    )
+    logs = []
+    monkeypatch.setattr(engine.runtime, "_log", lambda msg: logs.append(msg))
+    return recorded, logs
+
+
+def test_session_end_cleanup_model_pass_feeds_replace_at_end(
+    session, monkeypatch, tmp_path
+):
+    # #455: the opt-in pass rewrites the finalised transcript after the
+    # session ends and before the swap — the cleaned text is what
+    # replace-at-end delivers, and the capture panel is republished with it.
+    recorded, logs = _cleanup_model_session(
+        session, monkeypatch, ("Hello world!", None)
+    )
+    assert session.run() == 0
+    assert len(recorded) == 1
+    expected, final = recorded[0]
+    assert expected == "Hello world."  # what was typed live
+    assert final == "Hello world!"  # what the pass delivered
+    payload = json.loads(
+        (tmp_path / "type-as-you-speak" / "transcript.json").read_text()
+    )
+    assert payload["text"] == "Hello world!"
+    # Privacy: the change is logged by char count only — never content.
+    assert any("cleanup-model" in m for m in logs)
+    assert not any("Hello" in m for m in logs)
+
+
+def test_session_end_cleanup_model_failure_keeps_the_finalised_text(
+    session, monkeypatch
+):
+    # Fail-safe: any rejection or failure (here: a length-ratio rejection)
+    # keeps the finalised transcript — the typed text stands, no swap
+    # divergence, and the log names the reason category only.
+    recorded, logs = _cleanup_model_session(
+        session, monkeypatch, (None, "length-ratio")
+    )
+    assert session.run() == 0
+    assert session.typed == ["Hello world."]
+    assert recorded == []  # no divergence: nothing to swap
+    assert any("cleanup-model" in m and "length-ratio" in m for m in logs)
+    assert not any("Hello" in m for m in logs)
+
+
+def test_session_end_cleanup_model_stays_out_when_disabled(session, monkeypatch):
+    # Default off: the pass never runs, whatever the transcript looks like.
+    calls = []
+    monkeypatch.setattr(
+        engine.session.cleanup_model,
+        "clean_transcript",
+        lambda t: calls.append(t) or (None, None),
+    )
+    assert session.run() == 0
+    assert calls == []
 
 
 def test_silence_never_decodes_or_types(session):
