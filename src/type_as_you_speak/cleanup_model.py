@@ -3,6 +3,10 @@
 """The opt-in cleanup-model pass (#455): a local model rewrite of the
 committed transcript at session end.
 
+Status (2026-12-22): temporarily disabled — ``FEATURE_ENABLED`` is False,
+the pass never runs and the ``cleanup_model`` config key is ignored. The
+code is kept for a future redesign; see the flag's comment below.
+
 Scope and posture (decision record on #455, 2026-12-22):
 
 - Opt-in (``cleanup_model`` config key, default off) and session-end only —
@@ -40,6 +44,16 @@ import sys
 import time
 
 from . import text
+
+# ---- feature switch -----------------------------------------------------------
+# Temporarily disabled (2026-12-22 decision): delivering the rewritten
+# transcript rides replace-at-end (#468), which needs the target app to
+# expose its text through AT-SPI — not the case on a default desktop
+# without assistive technology — and the capture-panel fallback is not
+# actionable in the moment. The pass, its config key and the download stay
+# in the codebase for a future redesign; setting this flag back to True
+# re-enables the pass (still subject to the ``cleanup_model`` config key).
+FEATURE_ENABLED = False
 
 # ---- the model ---------------------------------------------------------------
 # Apache-2.0 task-tuned normalizer (community model, published dataset and
