@@ -18,17 +18,26 @@ install — and the CPU-only store builds — never touch them (like `tays gui`
 with the [gui] extra: it degrades with an install hint instead of failing
 to import).
 """
+
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
 from . import engines, runtime, torch_backend
-from .torch_backend import cpu_torch_build as cpu_torch_build, missing_deps as missing_deps
+from .torch_backend import (
+    cpu_torch_build as cpu_torch_build,
+    missing_deps as missing_deps,
+)
 from .model_cache import (
-    PREFETCHED, VALIDATED_MESSAGE, ModelValidationError, cache_root,
-    download_progress, has_json_object,
-    native_tools_dir, report_download_error,
+    PREFETCHED,
+    VALIDATED_MESSAGE,
+    ModelValidationError,
+    cache_root,
+    download_progress,
+    has_json_object,
+    native_tools_dir,
+    report_download_error,
 )
 
 
@@ -45,8 +54,11 @@ GRANITE_SIZES = {
 # and the settings window. A size missing here still lists with a generic
 # note, so a new granite release needs no code change.
 GRANITE_INFO = {
-    "470m": ("946 MB", "granite-speech-5.0 TurboCTC - native punctuation; "
-                       "needs the [granite] extra (torch)"),
+    "470m": (
+        "946 MB",
+        "granite-speech-5.0 TurboCTC - native punctuation; "
+        "needs the [granite] extra (torch)",
+    ),
 }
 
 
@@ -54,6 +66,7 @@ GRANITE_INFO = {
 class GraniteModel:
     """The bundle the session's `model` seam carries: torch (for no_grad),
     the processor, and the CTC model."""
+
     torch: object
     processor: object
     model: object
@@ -87,20 +100,26 @@ def tools_missing_message() -> str:
     target = native_tools_dir()
     if target and target.is_dir():
         return "Incomplete Granite tools. Retry Install system tools in Settings."
-    return ("engine=granite needs the optional [granite] extra. "
-            f"{tools_hint()} Whisper is unaffected — "
-            'set engine = "whisper" to keep the default.')
+    return (
+        "engine=granite needs the optional [granite] extra. "
+        f"{tools_hint()} Whisper is unaffected — "
+        'set engine = "whisper" to keep the default.'
+    )
 
 
 def not_cached_message() -> str:
     """The one cache-miss hint, shared by the load path and the start
     preflight (lifecycle)."""
-    return ("Granite model is not cached. Run `tays download --engine granite` "
-            "before starting strict offline dictation.")
+    return (
+        "Granite model is not cached. Run `tays download --engine granite` "
+        "before starting strict offline dictation."
+    )
 
 
 def _packages():
-    with torch_backend.import_tools(GraniteToolsMissing, tools_missing_message) as torch:
+    with torch_backend.import_tools(
+        GraniteToolsMissing, tools_missing_message
+    ) as torch:
         from transformers import AutoModelForCTC, AutoProcessor
 
         return torch, AutoModelForCTC, AutoProcessor
@@ -149,12 +168,17 @@ def transcribe_granite(model, audio, prompt=None):
     API. No word timestamps: the wordless commit gate in session.do_round_blob
     settles the reading across rounds instead of per word.
     """
-    inputs = model.processor([np.asarray(audio, dtype=np.float32)],
-                             sampling_rate=runtime.SR, device=model.model.device)
+    inputs = model.processor(
+        [np.asarray(audio, dtype=np.float32)],
+        sampling_rate=runtime.SR,
+        device=model.model.device,
+    )
     inputs.to(model.model.device, dtype=model.model.dtype)
     with model.torch.no_grad():
         outputs = model.model.generate(**inputs)
-    return str(model.processor.batch_decode(outputs, skip_special_tokens=True)[0]).strip()
+    return str(
+        model.processor.batch_decode(outputs, skip_special_tokens=True)[0]
+    ).strip()
 
 
 def warmup_granite(model):
@@ -170,7 +194,8 @@ def _has_granite_files(directory: Path) -> bool:
     try:
         return any(
             f.suffix == ".safetensors" and f.is_file() and f.stat().st_size > 0
-            for f in directory.glob("*.safetensors"))
+            for f in directory.glob("*.safetensors")
+        )
     except OSError:
         return False
 
@@ -182,12 +207,14 @@ def cached_granite(name) -> Path | None:
     try:
         from huggingface_hub import snapshot_download
 
-        directory = Path(snapshot_download(
-            repo_for(name),
-            cache_dir=str(cache_root()),
-            local_files_only=True,
-            token=False,
-        ))
+        directory = Path(
+            snapshot_download(
+                repo_for(name),
+                cache_dir=str(cache_root()),
+                local_files_only=True,
+                token=False,
+            )
+        )
         return directory if _has_granite_files(directory) else None
     except Exception:
         return None
@@ -199,16 +226,22 @@ def download_granite(name, *, force: bool = False) -> int:
         from huggingface_hub import snapshot_download
 
         with download_progress():
-            directory = Path(snapshot_download(
-                repo_for(name),
-                cache_dir=str(cache_root()),
-                force_download=force,
-                token=False,
-            ))
+            directory = Path(
+                snapshot_download(
+                    repo_for(name),
+                    cache_dir=str(cache_root()),
+                    force_download=force,
+                    token=False,
+                )
+            )
         if not _has_granite_files(directory):
             raise ModelValidationError
-        if not torch_backend.validate_snapshot(directory, _packages, GraniteToolsMissing):
-            print("Granite model downloaded (file check only). Install the [granite] extra and repeat tays download with the same engine and model to verify it.")
+        if not torch_backend.validate_snapshot(
+            directory, _packages, GraniteToolsMissing
+        ):
+            print(
+                "Granite model downloaded (file check only). Install the [granite] extra and repeat tays download with the same engine and model to verify it."
+            )
             return PREFETCHED
     except Exception as error:
         return report_download_error(error)
@@ -219,17 +252,20 @@ def download_granite(name, *, force: bool = False) -> int:
 def _register() -> None:
     def download(model=None, force=False):
         return download_granite(
-            str(model or runtime.CFG.get("granite_model", "470m")), force=force)
+            str(model or runtime.CFG.get("granite_model", "470m")), force=force
+        )
 
-    engines.register(engines.EngineProvider(
-        name="granite",
-        has_word_timestamps=False,
-        build=build_granite_model,
-        warmup=warmup_granite,
-        transcribe=transcribe_granite,
-        label=lambda: "Granite Speech",
-        download=download,
-    ))
+    engines.register(
+        engines.EngineProvider(
+            name="granite",
+            has_word_timestamps=False,
+            build=build_granite_model,
+            warmup=warmup_granite,
+            transcribe=transcribe_granite,
+            label=lambda: "Granite Speech",
+            download=download,
+        )
+    )
 
 
 _register()

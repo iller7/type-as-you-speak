@@ -23,39 +23,76 @@ This module is now a thin facade over the focused submodules:
 All of those names are re-exported here so ``import type_as_you_speak.engine``
 and ``engine.<name>`` keep working (tests, tooling, back-compat).
 """
+
 import os
 import signal
-import subprocess      # noqa: F401  (re-exported for engine.subprocess)
+import subprocess  # noqa: F401  (re-exported for engine.subprocess)
 import sys
-import threading      # noqa: F401  (re-exported for engine.threading)
+import threading  # noqa: F401  (re-exported for engine.threading)
 import time
 
 try:
     from . import config as _cfgmod
     from . import privacy as _privacy
     from . import offline as _offline
-except ImportError:      # also allow running the file directly
+except ImportError:  # also allow running the file directly
     import config as _cfgmod
     import privacy as _privacy
     import offline as _offline
 
 from . import runtime, text, models, audio, typing, session, engines, system
 from .runtime import (
-    CFG, RUNTIME, _stop, _log,
-    _live_state_file, _write_live_state, _clear_live_state, _detect_gpu_name,
-    _level_file, _write_level, _clear_level,
-    _transcript_file, _write_transcript, _clear_transcript,
-    load_tail_lines, load_hotwords,
-    MODEL_NAME, ENGINE, LANG, TYPE_MS, CHUNK_S, VAD_THRESHOLD, PREROLL_S,
-    TRANSCRIBE_EVERY_S, COMMIT_LAG_S, SILENCE_COMMIT_S,
-    SILENCE_TIMEOUT_S, MIN_PENDING_S, MAX_PENDING_S, PROMPT_TAIL_WORDS,
-    MAX_SESSION_S, PREBUF_CAP_S, NO_REPEAT_NGRAM_SIZE, CONDITION_ON_PREVIOUS_TEXT,
-    HOTWORDS, HOTWORD_ENTRIES, SR, CHUNK_SAMPLES, CHUNK_BYTES,
-    WHISPER_HALLUCINATION_TAILS, TAIL_SPEECH_FRACTION,
+    CFG,
+    RUNTIME,
+    _stop,
+    _log,
+    _live_state_file,
+    _write_live_state,
+    _clear_live_state,
+    _detect_gpu_name,
+    _level_file,
+    _write_level,
+    _clear_level,
+    _transcript_file,
+    _write_transcript,
+    _clear_transcript,
+    load_tail_lines,
+    load_hotwords,
+    MODEL_NAME,
+    ENGINE,
+    LANG,
+    TYPE_MS,
+    CHUNK_S,
+    VAD_THRESHOLD,
+    PREROLL_S,
+    TRANSCRIBE_EVERY_S,
+    COMMIT_LAG_S,
+    SILENCE_COMMIT_S,
+    SILENCE_TIMEOUT_S,
+    MIN_PENDING_S,
+    MAX_PENDING_S,
+    PROMPT_TAIL_WORDS,
+    MAX_SESSION_S,
+    PREBUF_CAP_S,
+    NO_REPEAT_NGRAM_SIZE,
+    CONDITION_ON_PREVIOUS_TEXT,
+    HOTWORDS,
+    HOTWORD_ENTRIES,
+    SR,
+    CHUNK_SAMPLES,
+    CHUNK_BYTES,
+    WHISPER_HALLUCINATION_TAILS,
+    TAIL_SPEECH_FRACTION,
 )
 from .text import (
-    norm, _wordkey, clean_hallucinations, has_repetition_loop,
-    trim_fast_tail, span_has_speech, guard_trailing, speech_fraction,
+    norm,
+    _wordkey,
+    clean_hallucinations,
+    has_repetition_loop,
+    trim_fast_tail,
+    span_has_speech,
+    guard_trailing,
+    speech_fraction,
     hotword_leak,
 )
 from .models import _preload_nvidia, _load_model, build_model, get_vad
@@ -68,38 +105,90 @@ from .session import _on_signal, run_session
 # treat these as intentional re-exports, not unused imports.
 __all__ = [
     # owner modules
-    "runtime", "text", "models", "audio", "typing", "session", "engines",
+    "runtime",
+    "text",
+    "models",
+    "audio",
+    "typing",
+    "session",
+    "engines",
     # shared config / state (runtime)
-    "CFG", "RUNTIME", "_stop", "_log",
-    "_live_state_file", "_write_live_state", "_clear_live_state",
-    "_level_file", "_write_level", "_clear_level",
-    "_transcript_file", "_write_transcript", "_clear_transcript",
-    "_detect_gpu_name", "load_tail_lines", "load_hotwords",
-    "MODEL_NAME", "ENGINE", "LANG", "TYPE_MS", "CHUNK_S", "VAD_THRESHOLD", "PREROLL_S",
-    "TRANSCRIBE_EVERY_S", "COMMIT_LAG_S", "SILENCE_COMMIT_S",
-    "SILENCE_TIMEOUT_S", "MIN_PENDING_S", "MAX_PENDING_S",
-    "PROMPT_TAIL_WORDS", "MAX_SESSION_S", "PREBUF_CAP_S",
-    "NO_REPEAT_NGRAM_SIZE", "CONDITION_ON_PREVIOUS_TEXT",
-    "HOTWORDS", "HOTWORD_ENTRIES", "SR", "CHUNK_SAMPLES", "CHUNK_BYTES",
-    "WHISPER_HALLUCINATION_TAILS", "TAIL_SPEECH_FRACTION",
+    "CFG",
+    "RUNTIME",
+    "_stop",
+    "_log",
+    "_live_state_file",
+    "_write_live_state",
+    "_clear_live_state",
+    "_level_file",
+    "_write_level",
+    "_clear_level",
+    "_transcript_file",
+    "_write_transcript",
+    "_clear_transcript",
+    "_detect_gpu_name",
+    "load_tail_lines",
+    "load_hotwords",
+    "MODEL_NAME",
+    "ENGINE",
+    "LANG",
+    "TYPE_MS",
+    "CHUNK_S",
+    "VAD_THRESHOLD",
+    "PREROLL_S",
+    "TRANSCRIBE_EVERY_S",
+    "COMMIT_LAG_S",
+    "SILENCE_COMMIT_S",
+    "SILENCE_TIMEOUT_S",
+    "MIN_PENDING_S",
+    "MAX_PENDING_S",
+    "PROMPT_TAIL_WORDS",
+    "MAX_SESSION_S",
+    "PREBUF_CAP_S",
+    "NO_REPEAT_NGRAM_SIZE",
+    "CONDITION_ON_PREVIOUS_TEXT",
+    "HOTWORDS",
+    "HOTWORD_ENTRIES",
+    "SR",
+    "CHUNK_SAMPLES",
+    "CHUNK_BYTES",
+    "WHISPER_HALLUCINATION_TAILS",
+    "TAIL_SPEECH_FRACTION",
     # text
-    "norm", "_wordkey", "clean_hallucinations",
-    "has_repetition_loop", "trim_fast_tail", "span_has_speech",
-    "guard_trailing", "speech_fraction", "hotword_leak",
+    "norm",
+    "_wordkey",
+    "clean_hallucinations",
+    "has_repetition_loop",
+    "trim_fast_tail",
+    "span_has_speech",
+    "guard_trailing",
+    "speech_fraction",
+    "hotword_leak",
     # models
-    "_preload_nvidia", "_load_model", "build_model", "get_vad",
+    "_preload_nvidia",
+    "_load_model",
+    "build_model",
+    "get_vad",
     # audio
-    "Preroll", "AudioReader", "_rms_to_level",
+    "Preroll",
+    "AudioReader",
+    "_rms_to_level",
     # typing
-    "_clipboard_args", "make_type", "notify_ready",
+    "_clipboard_args",
+    "make_type",
+    "notify_ready",
     "notify_done",
     # session
-    "_on_signal", "run_session",
+    "_on_signal",
+    "run_session",
     # facade
     "main",
     # re-exported modules / stdlib
-    "_cfgmod", "_privacy", "_offline",
-    "subprocess", "threading",
+    "_cfgmod",
+    "_privacy",
+    "_offline",
+    "subprocess",
+    "threading",
 ]
 
 
@@ -110,9 +199,11 @@ def main():
         except RuntimeError as error:
             runtime._log(str(error))
             return 2
-    runtime.RUNTIME.update(state="preparing",
-                           strict_offline=bool(runtime.CFG.get("strict_offline", True)),
-                           network_guard=_offline.active())
+    runtime.RUNTIME.update(
+        state="preparing",
+        strict_offline=bool(runtime.CFG.get("strict_offline", True)),
+        network_guard=_offline.active(),
+    )
     signal.signal(signal.SIGTERM, session._on_signal)
     signal.signal(signal.SIGINT, session._on_signal)
     # SIGUSR1 = cancel (#458): same handler, but it also flags the discard so
@@ -144,7 +235,9 @@ def main():
     if runtime._stop["flag"]:
         return 3
     reader = audio.AudioReader()
-    runtime._log("audio source: file" if os.environ.get("DICTATE_WAV") else "audio source: mic")
+    runtime._log(
+        "audio source: file" if os.environ.get("DICTATE_WAV") else "audio source: mic"
+    )
     exit_code = 3
     try:
         exit_code = session.run_session(reader, t0, prepared=prepared)

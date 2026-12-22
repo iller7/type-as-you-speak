@@ -8,6 +8,7 @@ package reads them as patchable globals (tests monkeypatch ``runtime.X``). This
 is the single source of truth for the values that used to be scattered across
 the top of ``engine.py``.
 """
+
 import os
 import stat
 import sys
@@ -17,7 +18,7 @@ from pathlib import Path
 
 try:
     from . import config as _cfgmod
-except ImportError:      # also allow running the file directly
+except ImportError:  # also allow running the file directly
     import config as _cfgmod
 
 # All tunables live in config.py (defaults in config/default.toml), overridable
@@ -131,7 +132,9 @@ def _write_level(level: float, *, plasma: bool = False) -> None:
         ) as stream:
             temporary = Path(stream.name)
             if plasma:
-                stream.write(f"[General]\nlevel={payload['level']}\nts={payload['ts']}\n")
+                stream.write(
+                    f"[General]\nlevel={payload['level']}\nts={payload['ts']}\n"
+                )
             else:
                 json.dump(payload, stream)
         os.replace(temporary, p)
@@ -178,7 +181,11 @@ def _write_transcript(text: str) -> None:
         p.parent.chmod(0o700)
         payload = {"text": str(text), "ts": round(time.time(), 3)}
         with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=p.parent, prefix=".transcript-", delete=False
+            mode="w",
+            encoding="utf-8",
+            dir=p.parent,
+            prefix=".transcript-",
+            delete=False,
         ) as stream:
             temporary = Path(stream.name)
             json.dump(payload, stream)
@@ -239,9 +246,16 @@ def _detect_gpu_name() -> str | None:
     import subprocess
 
     try:
-        out = subprocess.run(
-            ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
-            capture_output=True, text=True, timeout=5).stdout.strip().splitlines()
+        out = (
+            subprocess.run(
+                ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            .stdout.strip()
+            .splitlines()
+        )
         if out and out[0].strip():
             return out[0].strip()
     except Exception:
@@ -276,7 +290,9 @@ def load_cleanup_rules(inline, path):
         try:
             text = _cfgmod.read_corrections(Path(path).expanduser())
         except (OSError, UnicodeError, RuntimeError) as exc:
-            _log(f"cleanup rules file unreadable ({type(exc).__name__}) — inline rules only")
+            _log(
+                f"cleanup rules file unreadable ({type(exc).__name__}) — inline rules only"
+            )
     rules, bad = _cfgmod.cleanup_rule_entries(inline or [], text)
     if bad:
         _log(f"cleanup rules: {bad} malformed line(s) skipped")
@@ -292,40 +308,49 @@ def load_replacements(inline, path):
         try:
             text = _cfgmod.read_corrections(Path(path).expanduser())
         except (OSError, UnicodeError, RuntimeError) as exc:
-            _log(f"replacements file unreadable ({type(exc).__name__}) — inline list only")
+            _log(
+                f"replacements file unreadable ({type(exc).__name__}) — inline list only"
+            )
     pairs, bad = _cfgmod.replacement_entries(inline or [], text)
     if bad:
         _log(f"replacements: {bad} malformed line(s) skipped")
     return pairs
 
 
-MODEL_NAME = CFG["model_name"]                  # any faster-whisper model
-GRANITE_MODEL = str(CFG.get("granite_model", "470m"))  # granite: size name or full repo id
-ENGINE = str(CFG.get("engine", "whisper")).lower()  # recognition engine (config `engine`)
+MODEL_NAME = CFG["model_name"]  # any faster-whisper model
+GRANITE_MODEL = str(
+    CFG.get("granite_model", "470m")
+)  # granite: size name or full repo id
+ENGINE = str(
+    CFG.get("engine", "whisper")
+).lower()  # recognition engine (config `engine`)
 LANG = CFG["language"]
-TYPE_MS = int(CFG["type_ms"])                   # ydotool ms per key
-REVIEW_MODE = bool(CFG["review_mode"])          # hold text for review instead of typing (#459)
-CHUNK_S = float(CFG["chunk_s"])                 # audio chunk size (loop pacing)
-VAD_THRESHOLD = float(CFG["vad_threshold"])     # mean Silero prob that is speech
-PREROLL_S = float(CFG["preroll_s"])             # pre-speech audio retained (onset margin)
+TYPE_MS = int(CFG["type_ms"])  # ydotool ms per key
+REVIEW_MODE = bool(CFG["review_mode"])  # hold text for review instead of typing (#459)
+CHUNK_S = float(CFG["chunk_s"])  # audio chunk size (loop pacing)
+VAD_THRESHOLD = float(CFG["vad_threshold"])  # mean Silero prob that is speech
+PREROLL_S = float(CFG["preroll_s"])  # pre-speech audio retained (onset margin)
 TRANSCRIBE_EVERY_S = float(CFG["transcribe_every_s"])  # re-transcribe cadence
 # Per-engine commit-lag floors live in config (the settings window needs the
 # same numbers to constrain its spin); runtime applies them here.
 COMMIT_LAG_FLOORS_S = _cfgmod.COMMIT_LAG_FLOORS_S
 commit_lag_for = _cfgmod.commit_lag_for
-COMMIT_LAG_S = commit_lag_for(float(CFG["commit_lag_s"]), ENGINE)  # words finalise with sentence context
+COMMIT_LAG_S = commit_lag_for(
+    float(CFG["commit_lag_s"]), ENGINE
+)  # words finalise with sentence context
 SILENCE_COMMIT_S = float(CFG["silence_commit_s"])
 SILENCE_TIMEOUT_S = float(CFG["silence_timeout_s"])  # 0 = off (stay open until the key)
 MIN_PENDING_S = float(CFG["min_pending_s"])
 MAX_PENDING_S = float(CFG["max_pending_s"])
 PROMPT_TAIL_WORDS = int(CFG["prompt_tail_words"])
-MAX_SESSION_S = float(CFG["max_session_s"])     # safety cap only (10 min)
+MAX_SESSION_S = float(CFG["max_session_s"])  # safety cap only (10 min)
 PREBUF_CAP_S = float(CFG["prebuf_cap_s"])
 NO_REPEAT_NGRAM_SIZE = int(CFG["no_repeat_ngram_size"])
 CONDITION_ON_PREVIOUS_TEXT = bool(CFG["condition_on_previous_text"])
-DEBUG_HEAD = bool(CFG["debug_head"])            # log the head-trim's decision (diagnostic)
-HOTWORDS = load_hotwords(str(CFG["hotwords"]).strip(),
-                         str(CFG.get("hotwords_file", "")).strip())
+DEBUG_HEAD = bool(CFG["debug_head"])  # log the head-trim's decision (diagnostic)
+HOTWORDS = load_hotwords(
+    str(CFG["hotwords"]).strip(), str(CFG.get("hotwords_file", "")).strip()
+)
 HOTWORD_ENTRIES = [e.strip() for e in HOTWORDS.split(",") if e.strip()]
 
 # Text cleanup (tier 1 — local rules, #454): loaded once at startup like the
@@ -336,18 +361,20 @@ CLEANUP_TEXT = bool(CFG.get("cleanup_text", False))
 CLEANUP_FILLERS = _load_corrections(
     CFG.get("cleanup_fillers", []),
     str(CFG.get("cleanup_fillers_file", "")).strip(),
-    "cleanup-fillers")
+    "cleanup-fillers",
+)
 CLEANUP_RULES = load_cleanup_rules(
-    CFG.get("cleanup_rules", []),
-    str(CFG.get("cleanup_rules_file", "")).strip())
+    CFG.get("cleanup_rules", []), str(CFG.get("cleanup_rules_file", "")).strip()
+)
 
 # Replacements (#457): the user's substitution table, loaded once at startup
 # like the hotwords; a config change applies to the next session. An empty
 # table is off — there is no separate toggle. Nothing here logs list content.
 REPLACEMENTS = load_replacements(
-    CFG.get("replacements", []), str(CFG.get("replacements_file", "")).strip())
+    CFG.get("replacements", []), str(CFG.get("replacements_file", "")).strip()
+)
 
-SR = 16000                                       # Whisper requires 16 kHz mono
+SR = 16000  # Whisper requires 16 kHz mono
 CHUNK_SAMPLES = SR * CHUNK_S
 CHUNK_BYTES = int(CHUNK_SAMPLES) * 4
 
@@ -356,7 +383,8 @@ CHUNK_BYTES = int(CHUNK_SAMPLES) * 4
 # stripped before typing (see clean_hallucinations). Edit in your config file.
 WHISPER_HALLUCINATION_TAILS = load_tail_lines(
     list(CFG["hallucination_tails"]),
-    str(CFG.get("hallucination_tails_file", "")).strip())
+    str(CFG.get("hallucination_tails_file", "")).strip(),
+)
 
 # A tail is only worth re-decoding if at least this much of it is speech —
 # re-decoding a silent tail is exactly how whisper hallucinates a closing

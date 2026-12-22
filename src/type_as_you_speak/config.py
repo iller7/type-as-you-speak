@@ -10,6 +10,7 @@ Precedence (highest wins):
 
 The engine reads a flat dict of keys from load_config(); see the keys below.
 """
+
 import os
 import re
 import stat
@@ -17,22 +18,22 @@ from pathlib import Path
 
 try:
     from . import engines as _engines
-except ImportError:      # also allow running the file directly
+except ImportError:  # also allow running the file directly
     import engines as _engines
 
 # Built-in defaults (identical to the original hard-coded values).
 DEFAULTS = {
     "strict_offline": True,
     # model / device
-    "engine": "whisper",             # recognition engine: whisper | granite | parakeet
-    "model_name": "small.en",       # whisper: good everyday balance (tiny/base/small.en, medium.en, large-v3, …)
-    "granite_model": "470m",        # granite: the 470M TurboCTC (the only release); a full owner/repo id works too
-    "parakeet_model": "0.6b-v3",    # parakeet: the 0.6B TDT v3 (25 European languages, CC-BY-4.0); a full owner/repo id works too
+    "engine": "whisper",  # recognition engine: whisper | granite | parakeet
+    "model_name": "small.en",  # whisper: good everyday balance (tiny/base/small.en, medium.en, large-v3, …)
+    "granite_model": "470m",  # granite: the 470M TurboCTC (the only release); a full owner/repo id works too
+    "parakeet_model": "0.6b-v3",  # parakeet: the 0.6B TDT v3 (25 European languages, CC-BY-4.0); a full owner/repo id works too
     "language": "en",
-    "device": "auto",               # auto | cuda | rocm | cpu   (auto = GPU if present, else CPU)
-    "cpu_threads": 2,               # CTranslate2 CPU-side threads (caps the per-round CPU spike)
+    "device": "auto",  # auto | cuda | rocm | cpu   (auto = GPU if present, else CPU)
+    "cpu_threads": 2,  # CTranslate2 CPU-side threads (caps the per-round CPU spike)
     # typing
-    "type_ms": 10,                  # ydotool ms per key (raise further if an app still drops chars)
+    "type_ms": 10,  # ydotool ms per key (raise further if an app still drops chars)
     # Optional review step (#459): when true, recognized text is held in the
     # session for its whole duration — nothing is typed into the target app —
     # and the complete transcript is offered for review on session end; one
@@ -40,22 +41,22 @@ DEFAULTS = {
     # you speak. Engine-agnostic; purely local.
     "review_mode": False,
     # streaming (Mac-like) behaviour
-    "chunk_s": 0.3,                 # audio chunk size (loop pacing)
-    "vad_threshold": 0.5,           # mean Silero probability that counts as speech
-    "preroll_s": 2.0,              # pre-speech audio retained so a soft sentence onset isn't clipped
-    "transcribe_every_s": 0.9,      # re-transcribe the pending audio this often while talking
-    "commit_lag_s": 1.2,            # hold this much recent audio uncommitted (words finalise with context); per-engine floors clamp it — see COMMIT_LAG_FLOORS_S below
-    "silence_commit_s": 1.0,        # after this much silence, commit the remaining tail
-    "silence_timeout_s": 20.0,      # auto-end the session after this much silence (0 = off)
-    "min_pending_s": 0.7,           # don't transcribe less than this of pending audio
-    "max_pending_s": 8.0,           # safety cap: force progress if pending keeps growing
-    "prompt_tail_words": 12,        # committed words used as context for the next chunk
-    "max_session_s": 600.0,         # safety cap only (10 min) so a forgotten session can't run forever
-    "prebuf_cap_s": 15.0,           # bound on audio recorded but not yet consumed — during model load and live capture; a full live buffer stops dictation
+    "chunk_s": 0.3,  # audio chunk size (loop pacing)
+    "vad_threshold": 0.5,  # mean Silero probability that counts as speech
+    "preroll_s": 2.0,  # pre-speech audio retained so a soft sentence onset isn't clipped
+    "transcribe_every_s": 0.9,  # re-transcribe the pending audio this often while talking
+    "commit_lag_s": 1.2,  # hold this much recent audio uncommitted (words finalise with context); per-engine floors clamp it — see COMMIT_LAG_FLOORS_S below
+    "silence_commit_s": 1.0,  # after this much silence, commit the remaining tail
+    "silence_timeout_s": 20.0,  # auto-end the session after this much silence (0 = off)
+    "min_pending_s": 0.7,  # don't transcribe less than this of pending audio
+    "max_pending_s": 8.0,  # safety cap: force progress if pending keeps growing
+    "prompt_tail_words": 12,  # committed words used as context for the next chunk
+    "max_session_s": 600.0,  # safety cap only (10 min) so a forgotten session can't run forever
+    "prebuf_cap_s": 15.0,  # bound on audio recorded but not yet consumed — during model load and live capture; a full live buffer stops dictation
     # Decode stability (matters when the GPU is busy — e.g. Ollama on the same card):
     # under contention the beam search degenerates into repetition loops
     # ("Cl- Cl- Cl-") and re-emitted phrases. These two suppress that at the source.
-    "no_repeat_ngram_size": 2,      # 0 = off; block repeated N-grams (kills the repetition loops)
+    "no_repeat_ngram_size": 2,  # 0 = off; block repeated N-grams (kills the repetition loops)
     "condition_on_previous_text": False,  # don't let whisper re-emit earlier segments in a call
     # Diagnostic (default off): log the head-trim's exact decision each round —
     # first VAD-speech frame, noise floor/threshold, onset boundary, and the RMS
@@ -154,7 +155,9 @@ COMMIT_LAG_FLOORS_S = {"whisper": 2.5, "granite": 0.5, "parakeet": 2.5}
 
 def commit_lag_for(configured: float, engine: str) -> float:
     """Apply the engine minimum, using Whisper for unknown engines."""
-    return max(configured, COMMIT_LAG_FLOORS_S.get(engine, COMMIT_LAG_FLOORS_S["whisper"]))
+    return max(
+        configured, COMMIT_LAG_FLOORS_S.get(engine, COMMIT_LAG_FLOORS_S["whisper"])
+    )
 
 
 def _env_bool(raw: str) -> bool:
@@ -167,7 +170,10 @@ def _env_list(raw: str) -> list[str]:
 
 # Environment variable -> config key (quick overrides).
 _ENV_MAP = {
-    "DICTATE_STRICT_OFFLINE": ("strict_offline", lambda raw: raw.strip().lower() not in ("0", "false", "no", "off")),
+    "DICTATE_STRICT_OFFLINE": (
+        "strict_offline",
+        lambda raw: raw.strip().lower() not in ("0", "false", "no", "off"),
+    ),
     "DICTATE_ENGINE": ("engine", str),
     "DICTATE_MODEL": ("model_name", str),
     "DICTATE_GRANITE_MODEL": ("granite_model", str),
@@ -211,8 +217,9 @@ def read_corrections(target: Path, *, missing_ok: bool = False) -> str:
     return target.read_text(encoding="utf-8")
 
 
-def correction_entries(inline: str | list[str], text: str, *,
-                       full_lines: bool = False) -> list[str]:
+def correction_entries(
+    inline: str | list[str], text: str, *, full_lines: bool = False
+) -> list[str]:
     """Merge inline entries and file lines, preserving the first spelling and order.
 
     The default comment rule (the hotwords contract, shared by tails and
@@ -232,8 +239,11 @@ def correction_entries(inline: str | list[str], text: str, *,
         # The parsers treat inline entries and file lines identically: skip
         # blanks and leading-# lines, keep the rest verbatim.
         entries = [e for e in entries if not e.startswith("#")]
-        entries.extend(line.strip() for line in text.splitlines()
-                       if line.strip() and not line.strip().startswith("#"))
+        entries.extend(
+            line.strip()
+            for line in text.splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        )
     else:
         entries.extend(line.partition("#")[0].strip() for line in text.splitlines())
     unique = {}
@@ -322,13 +332,14 @@ def _load_user_config() -> dict:
         return {}
     try:
         import tomllib
+
         with open(p, "rb") as f:
             data = tomllib.load(f)
     except Exception:
         return {}
     flat = {}
     for k, v in data.items():
-        if isinstance(v, dict):          # allow [model] name = … style grouping
+        if isinstance(v, dict):  # allow [model] name = … style grouping
             flat.update(v)
         else:
             flat[k] = v

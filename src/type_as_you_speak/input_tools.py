@@ -21,7 +21,11 @@ def client_supported() -> bool:
             sink.bind(path)
             result = subprocess.run(
                 ["ydotool", "type"],
-                env={**os.environ, "YDOTOOL_SOCKET": path, "XDG_RUNTIME_DIR": directory},
+                env={
+                    **os.environ,
+                    "YDOTOOL_SOCKET": path,
+                    "XDG_RUNTIME_DIR": directory,
+                },
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,

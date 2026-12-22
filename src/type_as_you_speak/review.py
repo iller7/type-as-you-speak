@@ -22,12 +22,18 @@ against the desktop's focus rules:
 
 Requires the optional ``gui`` extra (PySide6); the core stays lean.
 """
+
 import threading
 import time
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
-    QDialog, QHBoxLayout, QLabel, QPushButton, QPlainTextEdit, QVBoxLayout,
+    QDialog,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QPlainTextEdit,
+    QVBoxLayout,
 )
 
 from . import typing as _typing
@@ -53,6 +59,7 @@ def type_once(text: str) -> str:
 def _set_clipboard(text: str) -> bool:
     """Qt clipboard set — GUI thread only (QClipboard is not thread-safe)."""
     from PySide6.QtWidgets import QApplication
+
     try:
         QApplication.clipboard().setText(text)
         return True
@@ -72,7 +79,7 @@ class ReviewDialog(QDialog):
     mid-flight still wins."""
 
     delivered = Signal(str)
-    _worker_result = Signal(str)   # worker thread -> GUI thread hand-off
+    _worker_result = Signal(str)  # worker thread -> GUI thread hand-off
 
     def __init__(self, text: str, winid: str | None, parent=None) -> None:
         super().__init__(parent)
@@ -98,10 +105,12 @@ class ReviewDialog(QDialog):
         # it copies and the user pastes.
         hint = QLabel(
             self.tr("Insert re-focuses your previous window and types the text once.")
-            if winid is not None else
-            self.tr("Re-focusing your previous window is not available on this "
-                    "desktop — Insert copies the text to the clipboard; focus "
-                    "the target window and paste (Ctrl+V).")
+            if winid is not None
+            else self.tr(
+                "Re-focusing your previous window is not available on this "
+                "desktop — Insert copies the text to the clipboard; focus "
+                "the target window and paste (Ctrl+V)."
+            )
         )
         hint.setWordWrap(True)
         layout = QVBoxLayout(self)
@@ -123,7 +132,7 @@ class ReviewDialog(QDialog):
     def _on_insert(self) -> None:
         text = self._edit.toPlainText()
         if not text.strip():
-            self.accept()          # nothing to deliver — close as confirmed
+            self.accept()  # nothing to deliver — close as confirmed
             return
         if self._winid is None:
             # Honest degradation (#459): no reactivation available. The
@@ -131,8 +140,7 @@ class ReviewDialog(QDialog):
             self._on_delivered("copied" if _set_clipboard(text) else "failed")
             return
         self._insert_btn.setEnabled(False)
-        threading.Thread(target=self._deliver_typed, args=(text,),
-                         daemon=True).start()
+        threading.Thread(target=self._deliver_typed, args=(text,), daemon=True).start()
 
     def _deliver_typed(self, text: str) -> None:
         # Worker thread: reactivation and typing are subprocesses — never
@@ -166,8 +174,11 @@ class ReviewDialog(QDialog):
             key = "copied" if _set_clipboard(self._edit.toPlainText()) else "failed"
         if key == "failed":
             self._note.setText(
-                self.tr("Could not deliver the text — copy it from the box "
-                        "above, or try Insert again."))
+                self.tr(
+                    "Could not deliver the text — copy it from the box "
+                    "above, or try Insert again."
+                )
+            )
             self._note.setVisible(True)
             self._insert_btn.setEnabled(True)
             return

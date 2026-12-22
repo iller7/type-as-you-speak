@@ -18,6 +18,7 @@ The window reads the data tables (gui_data) and the system probing
 The shared modules it calls into directly (privacy, cli, config) are patch
 targets by identity, as before.
 """
+
 import importlib
 import os
 import re
@@ -29,13 +30,29 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, QSettings, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QKeySequence, Qt
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QCheckBox, QComboBox,
-    QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
-    QLabel, QLineEdit, QMainWindow, QMessageBox,
-    QProgressBar, QPushButton, QPlainTextEdit, QRadioButton, QSizePolicy,
-    QSpinBox, QSlider,
+    QApplication,
+    QButtonGroup,
+    QCheckBox,
+    QComboBox,
+    QDoubleSpinBox,
+    QFileDialog,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QPlainTextEdit,
+    QRadioButton,
+    QSizePolicy,
+    QSpinBox,
+    QSlider,
     QTabWidget,
-    QVBoxLayout, QWidget,
+    QVBoxLayout,
+    QWidget,
 )
 
 import tomlkit
@@ -47,7 +64,10 @@ from .gui_pages import SystemPage, TypingPage, spin_box
 from .gui_status import StatusReader
 from .gui_help import AboutView, HelpPanel as HelpPanel
 from .config import (
-    COMMIT_LAG_FLOORS_S, correction_entries, load_config, read_corrections,
+    COMMIT_LAG_FLOORS_S,
+    correction_entries,
+    load_config,
+    read_corrections,
     user_config_path,
 )
 from . import gui_data, gui_system
@@ -120,7 +140,6 @@ class StatusPanel(QWidget):
     def stop(self) -> None:
         self._timer.stop()
 
-
     def _show_status(self, st: dict | None) -> None:
         self.session_btn.setEnabled(True)
         self.cancel_btn.setEnabled(st is not None and st["running"])
@@ -129,7 +148,9 @@ class StatusPanel(QWidget):
             self.status_label.setText(self.tr("status: (unavailable)"))
         else:
             self.status_label.setText(self._owner._status_line(st))
-            self.session_btn.setText(self.tr("Stop") if st["running"] else self.tr("Start"))
+            self.session_btn.setText(
+                self.tr("Stop") if st["running"] else self.tr("Start")
+            )
         if self._feedback is not None:
             line, self._feedback = self._feedback, None
             if st is not None and not st["running"]:
@@ -148,13 +169,14 @@ class StatusPanel(QWidget):
                 line = detail[-1]
             refused = p.returncode != 0
         except Exception as e:
-            QMessageBox.warning(self, self.tr("Session"),
-                                self.tr("toggle failed: {e!r}").format(e=e))
+            QMessageBox.warning(
+                self, self.tr("Session"), self.tr("toggle failed: {e!r}").format(e=e)
+            )
         # The bar speaks the app's name, not the CLI's (#288 walk): a
         # toggle line arrives as "type-as-you-speak: ..." and the status
         # bar re-labels it "Dictation: ...".
         if line.startswith("type-as-you-speak: "):
-            line = "Dictation: " + line[len("type-as-you-speak: "):]
+            line = "Dictation: " + line[len("type-as-you-speak: ") :]
         # A refusal must remain visible. For successful toggles, wait for a fresh snapshot before choosing the launch line or idle message.
         self._feedback = None if refused else line
         if refused and line:
@@ -175,11 +197,12 @@ class StatusPanel(QWidget):
             if detail:
                 line = detail[-1]
         except Exception as e:
-            QMessageBox.warning(self, self.tr("Session"),
-                                self.tr("cancel failed: {e!r}").format(e=e))
+            QMessageBox.warning(
+                self, self.tr("Session"), self.tr("cancel failed: {e!r}").format(e=e)
+            )
         # The bar speaks the app's name, not the CLI's (the #288 relabel).
         if line.startswith("type-as-you-speak: "):
-            line = "Dictation: " + line[len("type-as-you-speak: "):]
+            line = "Dictation: " + line[len("type-as-you-speak: ") :]
         if line:
             self.sessionFeedback.emit(line)
         self._reader.refresh(force=True)
@@ -564,11 +587,13 @@ class SettingsWindow(QMainWindow):
             name = self._torch_engine_selected()
             if engine == "granite":
                 from . import granite_asr
+
                 base = granite_asr.model_label({"granite_model": name})
                 size = gui_data._granite_size(name)
                 cached = gui_system._granite_available(name)
             else:
                 from . import parakeet_asr
+
                 base = parakeet_asr.model_label({"parakeet_model": name})
                 size = gui_data._parakeet_size(name)
                 cached = gui_system._parakeet_available(name)
@@ -578,12 +603,16 @@ class SettingsWindow(QMainWindow):
                 self.model_label.setText(base + " - " + self.tr("cached locally ✓"))
             else:
                 self.model_label.setText(
-                    base + " - " + self.tr("not downloaded (press Download)"))
+                    base + " - " + self.tr("not downloaded (press Download)")
+                )
             return
         if self.model_custom is not None:
-            self.model_label.setText(self.tr(
-                "Currently set to '{m}' (not on this slider - moving the slider "
-                "switches to the standard models).").format(m=self.model_custom))
+            self.model_label.setText(
+                self.tr(
+                    "Currently set to '{m}' (not on this slider - moving the slider "
+                    "switches to the standard models)."
+                ).format(m=self.model_custom)
+            )
             return
         name = gui_data._model_name_at(self.model_slider.value(), self._selected_lang())
         size = gui_data._model_size(name)
@@ -592,7 +621,8 @@ class SettingsWindow(QMainWindow):
             self.model_label.setText(base + " - " + self.tr("cached locally ✓"))
         else:
             self.model_label.setText(
-                base + " - " + self.tr("not downloaded (press Download)"))
+                base + " - " + self.tr("not downloaded (press Download)")
+            )
 
     def _model_lang_sync(self) -> None:
         """Language changed: the current notch now stands for its
@@ -602,11 +632,16 @@ class SettingsWindow(QMainWindow):
         en, ml = gui_data.MODEL_RANKS[self.model_slider.value()]
         if self.model_custom is None and lang not in ("auto", "en", "") and en != ml:
             native = next((n for c, n, _f in gui_data.LANGUAGES if c == lang), lang)
-            state = self.tr("downloaded") if gui_system._model_available(ml) \
+            state = (
+                self.tr("downloaded")
+                if gui_system._model_available(ml)
                 else self.tr("not downloaded yet - press Download")
-            self._say(self.tr(
-                "{e} is English-only - using {m} for {n} ({state}).").format(
-                e=en, m=ml, n=native, state=state))
+            )
+            self._say(
+                self.tr("{e} is English-only - using {m} for {n} ({state}).").format(
+                    e=en, m=ml, n=native, state=state
+                )
+            )
         self._refresh_model_label()
         self._update_download_btn()
 
@@ -643,7 +678,7 @@ class SettingsWindow(QMainWindow):
         # engine + model cross into the download child via argv — it only
         # ever sees saved config on disk, never unsaved window state.
         job.start(engine, name, force=force)
-        self._update_model_status()   # after start: running is set
+        self._update_model_status()  # after start: running is set
 
     def _download_phase(self, text: str) -> None:
         """The hub's piped output as a rolling three-line tail — the
@@ -673,7 +708,9 @@ class SettingsWindow(QMainWindow):
             self.model_status.setText("")
             self._refresh_model_label()
             self._say(
-                self.tr("Model files downloaded. Select Install system tools, then Download / verify to check the model.")
+                self.tr(
+                    "Model files downloaded. Select Install system tools, then Download / verify to check the model."
+                )
                 if outcome == "prefetched"
                 else self.tr("Model downloaded and validated for offline use.")
             )
@@ -753,7 +790,8 @@ class SettingsWindow(QMainWindow):
         # the output area appears for the install (running) or stays for
         # a failure's manual command — never blank reserved space
         self.install_status.setVisible(
-            tools and (running or bool(self.install_status.text())))
+            tools and (running or bool(self.install_status.text()))
+        )
         if not tools:
             return
         if running:
@@ -803,22 +841,37 @@ class SettingsWindow(QMainWindow):
         if outcome == "installed":
             importlib.invalidate_caches()
             if self._tools_missing() or self._gpu_tools_gap():
-                self.install_status.setText(self.tr(
-                    "Required tools are still missing for this device. Retry Install system tools."))
+                self.install_status.setText(
+                    self.tr(
+                        "Required tools are still missing for this device. Retry Install system tools."
+                    )
+                )
             else:
                 self.install_status.setText("")
-                self._say(self.tr("Tools installed. Select Download / verify to check the model."))
+                self._say(
+                    self.tr(
+                        "Tools installed. Select Download / verify to check the model."
+                    )
+                )
         elif outcome == "launch-failed" and command[:1] == ["uv"]:
-            self.install_status.setText(self.tr(
-                "Install uv or add it to your desktop PATH, then retry Install system tools."))
+            self.install_status.setText(
+                self.tr(
+                    "Install uv or add it to your desktop PATH, then retry Install system tools."
+                )
+            )
         else:
             quoted = " ".join(shlex.quote(part) for part in command)
-            self.install_status.setText(self.tr(
-                "Install failed ({o}, exit {c}). Run it manually: {q}").format(
-                o=outcome, c=exit_code, q=quoted))
-            self._say(self.tr(
-                "Install system tools failed - the manual command is shown on the "
-                "Model & device page."))
+            self.install_status.setText(
+                self.tr("Install failed ({o}, exit {c}). Run it manually: {q}").format(
+                    o=outcome, c=exit_code, q=quoted
+                )
+            )
+            self._say(
+                self.tr(
+                    "Install system tools failed - the manual command is shown on the "
+                    "Model & device page."
+                )
+            )
         self._update_install_btn()
 
     def _log_download(self, outcome: str, exit_code: int) -> None:
@@ -872,8 +925,11 @@ class SettingsWindow(QMainWindow):
     def _tays(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run(
             [sys.executable, "-m", "type_as_you_speak", *args],
-            capture_output=True, text=True, timeout=30,
-            env=privacy.python_environment())
+            capture_output=True,
+            text=True,
+            timeout=30,
+            env=privacy.python_environment(),
+        )
 
     def _status_line(self, st: dict) -> str:
         model = st.get("model", "?")
@@ -887,9 +943,11 @@ class SettingsWindow(QMainWindow):
                 on = f"{cpu} (CPU)" if cpu else self.tr("CPU (int8)")
             else:
                 on = dev.upper()
-            caption = (self.tr("● Listening - {m} on {d}")
-                       if st.get("state") == "listening"
-                       else self.tr("● Preparing - {m} on {d}"))
+            caption = (
+                self.tr("● Listening - {m} on {d}")
+                if st.get("state") == "listening"
+                else self.tr("● Preparing - {m} on {d}")
+            )
             line = caption.format(m=model, d=on)
             # The bar states what runs and stays quiet otherwise (#226): the
             # always-on privacy and device tails were noise, and a config
@@ -899,15 +957,23 @@ class SettingsWindow(QMainWindow):
             # policy until it is up (Preparing), so only a known bool
             # counts; the bar never claims protection it does not have.
             policy = st.get("strict_offline")
-            if isinstance(policy, bool) and policy != st.get("configured_offline", policy):
-                line += " - " + self.tr("privacy setting changed; stop and restart to apply")
+            if isinstance(policy, bool) and policy != st.get(
+                "configured_offline", policy
+            ):
+                line += " - " + self.tr(
+                    "privacy setting changed; stop and restart to apply"
+                )
             cfg_dev = str(st.get("configured_device", "auto"))
             if cfg_dev != "auto" and cfg_dev != dev:
-                line += "  " + self.tr("(configured: {c} - applies to the next session)").format(c=cfg_dev)
+                line += "  " + self.tr(
+                    "(configured: {c} - applies to the next session)"
+                ).format(c=cfg_dev)
             return line
         cpu = st.get("cpu")
         extra = f" - {cpu}" if cpu and dev in ("cpu", "auto") else ""
-        return self.tr("● Stopped - {m} (device: {d}{x})").format(m=model, d=dev, x=extra)
+        return self.tr("● Stopped - {m} (device: {d}{x})").format(
+            m=model, d=dev, x=extra
+        )
 
     def _model_rows(self, f: QFormLayout) -> None:
         # The model page's form rows — the page has no group box: the tab
@@ -926,12 +992,11 @@ class SettingsWindow(QMainWindow):
         # "what an engine is" instead - registered explicitly below, so
         # the wire pass skips it rather than lending it the first radio's
         # tip (labels already in _tips are left alone)
-        for name, text, tip_key in (("whisper", self.tr("Whisper"),
-                                     "engine_whisper"),
-                                    ("granite", self.tr("Granite Speech"),
-                                     "engine_granite"),
-                                    ("parakeet", self.tr("Parakeet"),
-                                     "engine_parakeet")):
+        for name, text, tip_key in (
+            ("whisper", self.tr("Whisper"), "engine_whisper"),
+            ("granite", self.tr("Granite Speech"), "engine_granite"),
+            ("parakeet", self.tr("Parakeet"), "engine_parakeet"),
+        ):
             rb = QRadioButton(text)
             self._register(rb, gui_data.TIPS[tip_key])
             self._eng_group.addButton(rb)
@@ -939,8 +1004,7 @@ class SettingsWindow(QMainWindow):
             eng_row.addWidget(rb)
         self._set_engine(str(load_config().get("engine", "whisper")))
         eng_label = QLabel(self.tr("Engine:"))
-        self._register(eng_label, gui_data.TIPS["engine"],
-                       title=self.tr("Engine"))
+        self._register(eng_label, gui_data.TIPS["engine"], title=self.tr("Engine"))
         f.addRow(eng_label, eng_row)
         # (The reason row that used to live here is gone: what granite
         # handles itself, and the extra it needs, is the granite radio's
@@ -953,8 +1017,11 @@ class SettingsWindow(QMainWindow):
         self.lang_combo.setEditable(True)
         self._register(self.lang_combo, gui_data.TIPS["language"])
         self.lang_combo.addItems(
-            ["🌐 Auto-detect" if c == "auto" else f"{flag} {native} ({c})"
-             for c, native, flag in gui_data.LANGUAGES])
+            [
+                "🌐 Auto-detect" if c == "auto" else f"{flag} {native} ({c})"
+                for c, native, flag in gui_data.LANGUAGES
+            ]
+        )
         self.lang_combo.currentTextChanged.connect(self._model_lang_sync)
         self._fields["language"] = self.lang_combo
         self._whisper_only.append(self.lang_combo)
@@ -973,11 +1040,14 @@ class SettingsWindow(QMainWindow):
         # explain WHY the extra is required (walk feedback, issue #274
         # step 5) — and per issue #230 a registered widget's panel is its
         # only help surface, so no setToolTip here
-        self._register(self.install_btn, gui_data.TIPS["install_tools"],
-                       title=self.tr("Install system tools"))
+        self._register(
+            self.install_btn,
+            gui_data.TIPS["install_tools"],
+            title=self.tr("Install system tools"),
+        )
         self.install_btn.clicked.connect(self._install_clicked)
         self.install_progress = QProgressBar()
-        self.install_progress.setRange(0, 0)   # indeterminate: busy, no percentages
+        self.install_progress.setRange(0, 0)  # indeterminate: busy, no percentages
         self.install_progress.setTextVisible(False)
         self.install_progress.setVisible(False)
         self.install_status = QLabel("")
@@ -985,7 +1055,8 @@ class SettingsWindow(QMainWindow):
         self.install_status.setWordWrap(True)
         # the manual command must be copyable when an install fails
         self.install_status.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse)
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
         # a FIXED height of three lines, shown only while an install runs
         # (or a failure asks it to stay): phase lines arrive one after
         # another, and a row that grows with each of them resizes the
@@ -1001,7 +1072,8 @@ class SettingsWindow(QMainWindow):
         # the window. Ignored horizontally: the label takes the space
         # the row gives it and clips what overflows.
         self.install_status.setSizePolicy(
-            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed
+        )
         self._install_lines: list[str] = []
         iw = QHBoxLayout()
         iw.addWidget(self.install_btn)
@@ -1018,11 +1090,12 @@ class SettingsWindow(QMainWindow):
         self.model_slider.setTickPosition(QSlider.TickPosition.TicksBelow)
         self.model_slider.setTracking(False)
         self.model_slider.valueChanged.connect(self._slider_moved)
-        self.model_custom: str | None = None   # set: a model not on the slider
+        self.model_custom: str | None = None  # set: a model not on the slider
         # the slider shares its form row with the Download button, so the
         # label can't be found by walking the layout — name it explicitly
-        self._register(self.model_slider, gui_data.TIPS["model_name"],
-                       title=self.tr("Model size"))
+        self._register(
+            self.model_slider, gui_data.TIPS["model_name"], title=self.tr("Model size")
+        )
         self._fields["model_name"] = self.model_slider
 
         # granite: text, not a control (walk feedback, issue #274 step 5) -
@@ -1039,8 +1112,11 @@ class SettingsWindow(QMainWindow):
         # there is no control; the explicit title, like the picker's used
         # to carry: the label sits in the row's sub-layout, so the heading
         # can't resolve through a form row label
-        self._register(self.granite_size_label, gui_data.TIPS["granite_model"],
-                       title=self.tr("Model size"))
+        self._register(
+            self.granite_size_label,
+            gui_data.TIPS["granite_model"],
+            title=self.tr("Model size"),
+        )
         self.granite_size_label.setVisible(False)
         self._fields["granite_model"] = self.granite_size_label
 
@@ -1050,15 +1126,21 @@ class SettingsWindow(QMainWindow):
         self.parakeet_size_label = QLabel(", ".join(gui_data._parakeet_sizes()))
         self.parakeet_size_label.setTextFormat(Qt.TextFormat.PlainText)
         self.parakeet_size_label.setWordWrap(True)
-        self._register(self.parakeet_size_label, gui_data.TIPS["parakeet_model"],
-                       title=self.tr("Model size"))
+        self._register(
+            self.parakeet_size_label,
+            gui_data.TIPS["parakeet_model"],
+            title=self.tr("Model size"),
+        )
         self.parakeet_size_label.setVisible(False)
         self._fields["parakeet_model"] = self.parakeet_size_label
 
         self.dl_btn = QPushButton(self.tr("Download"))
-        self.dl_btn.setToolTip(self.tr(
-            "Download the model at the current notch (stored in the Hugging "
-            "Face cache). Download before starting strict offline dictation."))
+        self.dl_btn.setToolTip(
+            self.tr(
+                "Download the model at the current notch (stored in the Hugging "
+                "Face cache). Download before starting strict offline dictation."
+            )
+        )
         self.dl_btn.clicked.connect(self._download_clicked)
         self.model_label = QLabel("")
         self.model_label.setTextFormat(Qt.TextFormat.PlainText)
@@ -1079,11 +1161,13 @@ class SettingsWindow(QMainWindow):
         self.model_status.setWordWrap(True)
         # the failure texts must stay copyable, like the install area's
         self.model_status.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse)
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
         _fm = self.model_status.fontMetrics()
         self.model_status.setFixedHeight(3 * _fm.height() + 4)
         self.model_status.setSizePolicy(
-            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed
+        )
         self.model_status.setVisible(False)
         self._model_lines: list[str] = []
         f.addRow("", self.model_status)
@@ -1100,14 +1184,18 @@ class SettingsWindow(QMainWindow):
         cuda_ok = bool(nv) and (count is None or count > 0)
         rocm_ok = bool(amd) and (count is None or count > 0) and not nv
         if count == 0:
-            cuda_tip = self.tr("No usable GPU with the installed CTranslate2 "
-                               "build (it's a CPU-only wheel).")
+            cuda_tip = self.tr(
+                "No usable GPU with the installed CTranslate2 "
+                "build (it's a CPU-only wheel)."
+            )
             rocm_tip = cuda_tip
         elif nv and amd:
             cuda_tip = gui_data.TIPS["device"]
-            rocm_tip = self.tr("A CUDA build is active on this machine - "
-                               "install CTranslate2's ROCm wheel to use the "
-                               "AMD GPU.")
+            rocm_tip = self.tr(
+                "A CUDA build is active on this machine - "
+                "install CTranslate2's ROCm wheel to use the "
+                "AMD GPU."
+            )
         else:
             cuda_tip = gui_data.TIPS["device"]
             rocm_tip = gui_data.TIPS["device_rocm"]
@@ -1128,13 +1216,17 @@ class SettingsWindow(QMainWindow):
         for key, label, tip, ok in options:
             rb = QRadioButton(label)
             rb.setEnabled(ok)
-            self._register(rb, tip if ok else tip + " "
-                           + self.tr("Unavailable on this machine."))
+            self._register(
+                rb, tip if ok else tip + " " + self.tr("Unavailable on this machine.")
+            )
             self._dev_group.addButton(rb)
             self._dev_btns[key] = rb
             dev_row.addWidget(rb)
-        target = (dev_cfg if dev_cfg in self._dev_btns
-                  and self._dev_btns[dev_cfg].isEnabled() else "auto")
+        target = (
+            dev_cfg
+            if dev_cfg in self._dev_btns and self._dev_btns[dev_cfg].isEnabled()
+            else "auto"
+        )
         self._dev_btns[target].setChecked(True)
         f.addRow(self.tr("Device:"), dev_row)
         # the device choice decides which torch wheels the install takes
@@ -1157,7 +1249,11 @@ class SettingsWindow(QMainWindow):
         f.addRow(offline)
         if "DICTATE_STRICT_OFFLINE" in os.environ:
             offline.setEnabled(False)
-            override = QLabel(self.tr("Privacy is controlled by DICTATE_STRICT_OFFLINE for this process."))
+            override = QLabel(
+                self.tr(
+                    "Privacy is controlled by DICTATE_STRICT_OFFLINE for this process."
+                )
+            )
             override.setWordWrap(True)
             f.addRow(override)
 
@@ -1175,16 +1271,16 @@ class SettingsWindow(QMainWindow):
         """The natural home for a list file (next to the settings file) —
         offered in the field when the config has no entry yet, so there is
         always a visible, sensible path; saving with it creates the file."""
-        name = {"hotwords_file": "hotwords.txt",
-                "hallucination_tails_file": "hallucination-tails.txt",
-                "cleanup_fillers_file": "cleanup-fillers.txt",
-                "cleanup_rules_file": "cleanup-rules.txt",
-                "replacements_file": "replacements.txt"}.get(
-            key, key + ".txt")
+        name = {
+            "hotwords_file": "hotwords.txt",
+            "hallucination_tails_file": "hallucination-tails.txt",
+            "cleanup_fillers_file": "cleanup-fillers.txt",
+            "cleanup_rules_file": "cleanup-rules.txt",
+            "replacements_file": "replacements.txt",
+        }.get(key, key + ".txt")
         return str(user_config_path().parent / name)
 
-    def _file_row(self, key: str, browse_title: str,
-                  row_title: str) -> QHBoxLayout:
+    def _file_row(self, key: str, browse_title: str, row_title: str) -> QHBoxLayout:
         """[path] [Browse…] [Open in editor] — where the list is kept.
         ``row_title`` names the row for the Help panel heading (the field
         sits in a sub-layout, so its form label can't be found by walking)."""
@@ -1199,21 +1295,25 @@ class SettingsWindow(QMainWindow):
         browse.setAccessibleName(self.tr("Browse for {file}").format(file=row_title))
         browse.clicked.connect(lambda: self._browse_file(key, browse_title))
         editor = QPushButton(self.tr("Open in editor"))
-        editor.setAccessibleName(self.tr("Open in editor — {file}").format(file=row_title))
+        editor.setAccessibleName(
+            self.tr("Open in editor — {file}").format(file=row_title)
+        )
         editor.clicked.connect(lambda: self._open_file(w.text()))
         hf.addWidget(browse)
         hf.addWidget(editor)
         return hf
 
-    def _effective_list(self, inline: str | list[str], file_key: str, *,
-                        full_lines: bool = False) -> str:
+    def _effective_list(
+        self, inline: str | list[str], file_key: str, *, full_lines: bool = False
+    ) -> str:
         # Reload has already resolved the default location in the path field.
         try:
             target = Path(self._fields[file_key].text().strip()).expanduser()
             text = read_corrections(target, missing_ok=True)
         except (OSError, UnicodeError, RuntimeError):
             self._corrections_error = self.tr(
-                "Could not read corrections. Check the file path, permissions and UTF-8 encoding, then click Revert.")
+                "Could not read corrections. Check the file path, permissions and UTF-8 encoding, then click Revert."
+            )
             text = ""
         return "\n".join(correction_entries(inline, text, full_lines=full_lines))
 
@@ -1225,8 +1325,10 @@ class SettingsWindow(QMainWindow):
         self._register(self.hw_area, gui_data.TIPS["hotwords"])
         f.addRow(self.tr("Hotwords\nwords it should hear right:"), self.hw_area)
         hw_row = self._file_row(
-            "hotwords_file", self.tr("Choose a hotwords file"),
-            row_title=self.tr("Hotwords file"))
+            "hotwords_file",
+            self.tr("Choose a hotwords file"),
+            row_title=self.tr("Hotwords file"),
+        )
         f.addRow(self.tr("Hotwords file:"), hw_row)
         # Neither granite nor parakeet feeds hotwords into the decode (no
         # prompt API), so the whole row — editor and file pickers — greys
@@ -1240,47 +1342,69 @@ class SettingsWindow(QMainWindow):
         self.tails_area = self._listarea(self.tr("One phrase per line…"))
         self._register(self.tails_area, gui_data.TIPS["hallucination_tails"])
         f.addRow(self.tr("Tails\nphrases to strip off the end:"), self.tails_area)
-        f.addRow(self.tr("Tails file:"), self._file_row(
-            "hallucination_tails_file", self.tr("Choose a tails file"),
-            row_title=self.tr("Tails file")))
+        f.addRow(
+            self.tr("Tails file:"),
+            self._file_row(
+                "hallucination_tails_file",
+                self.tr("Choose a tails file"),
+                row_title=self.tr("Tails file"),
+            ),
+        )
 
         # Text cleanup (#454): an opt-in local rules pass. Engine-agnostic —
         # the rules act on committed text, so unlike the hotwords row nothing
         # here greys out under granite/parakeet.
         cleanup = QCheckBox(
-            self.tr("Clean up dictation text (fillers and self-corrections)"))
+            self.tr("Clean up dictation text (fillers and self-corrections)")
+        )
         self._register(cleanup, gui_data.TIPS["cleanup_text"])
         self._fields["cleanup_text"] = cleanup
         f.addRow(cleanup)
 
         self.fillers_area = self._listarea(self.tr("One filler per line…"))
         self._register(self.fillers_area, gui_data.TIPS["cleanup_fillers"])
-        f.addRow(self.tr("Fillers\nto drop when they stand alone:"),
-                 self.fillers_area)
-        f.addRow(self.tr("Fillers file:"), self._file_row(
-            "cleanup_fillers_file", self.tr("Choose a fillers file"),
-            row_title=self.tr("Fillers file")))
+        f.addRow(self.tr("Fillers\nto drop when they stand alone:"), self.fillers_area)
+        f.addRow(
+            self.tr("Fillers file:"),
+            self._file_row(
+                "cleanup_fillers_file",
+                self.tr("Choose a fillers file"),
+                row_title=self.tr("Fillers file"),
+            ),
+        )
 
         self.rules_area = self._listarea(
-            self.tr("drop-after: <phrase>  /  keep-after: <phrase>"))
+            self.tr("drop-after: <phrase>  /  keep-after: <phrase>")
+        )
         self._register(self.rules_area, gui_data.TIPS["cleanup_rules"])
-        f.addRow(self.tr("Cleanup rules\nextra self-corrections:"),
-                 self.rules_area)
-        f.addRow(self.tr("Rules file:"), self._file_row(
-            "cleanup_rules_file", self.tr("Choose a cleanup rules file"),
-            row_title=self.tr("Cleanup rules file")))
+        f.addRow(self.tr("Cleanup rules\nextra self-corrections:"), self.rules_area)
+        f.addRow(
+            self.tr("Rules file:"),
+            self._file_row(
+                "cleanup_rules_file",
+                self.tr("Choose a cleanup rules file"),
+                row_title=self.tr("Cleanup rules file"),
+            ),
+        )
 
         # Replacements (#457): the user's substitution table, applied after
         # the cleanup pass. Engine-agnostic like the rest of the corrections —
         # it acts on committed text, so nothing greys out under any engine.
         self.replacements_area = self._listarea(
-            self.tr("from => to  (one substitution per line)"))
+            self.tr("from => to  (one substitution per line)")
+        )
         self._register(self.replacements_area, gui_data.TIPS["replacements"])
-        f.addRow(self.tr("Replacements\nalways written this way:"),
-                 self.replacements_area)
-        f.addRow(self.tr("Replacements file:"), self._file_row(
-            "replacements_file", self.tr("Choose a replacements file"),
-            row_title=self.tr("Replacements file")))
+        f.addRow(
+            self.tr("Replacements\nalways written this way:"), self.replacements_area
+        )
+        f.addRow(
+            self.tr("Replacements file:"),
+            self._file_row(
+                "replacements_file",
+                self.tr("Choose a replacements file"),
+                row_title=self.tr("Replacements file"),
+            ),
+        )
         return g
 
     @staticmethod
@@ -1332,7 +1456,9 @@ class SettingsWindow(QMainWindow):
             return
         if isinstance(widget, QSlider):
             rank = gui_data._rank_of(str(value))
-            widget.setValue(rank if rank is not None else len(gui_data.MODEL_RANKS) // 2)
+            widget.setValue(
+                rank if rank is not None else len(gui_data.MODEL_RANKS) // 2
+            )
             # set AFTER setValue: the valueChanged handler clears model_custom,
             # so the custom note would be wiped immediately otherwise
             self.model_custom = None if rank is not None else str(value)
@@ -1423,9 +1549,13 @@ class SettingsWindow(QMainWindow):
     def reload(self) -> None:
         """Refresh every widget from the current config (file + defaults)."""
         cfg = load_config()
-        file_keys = ("hotwords_file", "hallucination_tails_file",
-                     "cleanup_fillers_file", "cleanup_rules_file",
-                     "replacements_file")
+        file_keys = (
+            "hotwords_file",
+            "hallucination_tails_file",
+            "cleanup_fillers_file",
+            "cleanup_rules_file",
+            "replacements_file",
+        )
         for key, widget in self._fields.items():
             if key in cfg:
                 value = cfg[key]
@@ -1438,20 +1568,30 @@ class SettingsWindow(QMainWindow):
         self._set_engine(str(cfg.get("engine", "whisper")))
         self._apply_engine_state()
         self._corrections_error = ""
-        self.hw_area.setPlainText(self._effective_list(cfg["hotwords"], "hotwords_file"))
-        self.tails_area.setPlainText(self._effective_list(
-            cfg["hallucination_tails"], "hallucination_tails_file"))
-        self.fillers_area.setPlainText(self._effective_list(
-            cfg["cleanup_fillers"], "cleanup_fillers_file"))
+        self.hw_area.setPlainText(
+            self._effective_list(cfg["hotwords"], "hotwords_file")
+        )
+        self.tails_area.setPlainText(
+            self._effective_list(cfg["hallucination_tails"], "hallucination_tails_file")
+        )
+        self.fillers_area.setPlainText(
+            self._effective_list(cfg["cleanup_fillers"], "cleanup_fillers_file")
+        )
         # These two parsers treat only a leading '#' as a comment, so their
         # editors show whole lines (#463) — otherwise a phrase containing '#'
         # is displayed truncated and a reopen-and-save round trip corrupts
         # the file. The hotwords/tails/fillers contract is unchanged: those
         # lists cut at the first '#' anywhere.
-        self.rules_area.setPlainText(self._effective_list(
-            cfg["cleanup_rules"], "cleanup_rules_file", full_lines=True))
-        self.replacements_area.setPlainText(self._effective_list(
-            cfg["replacements"], "replacements_file", full_lines=True))
+        self.rules_area.setPlainText(
+            self._effective_list(
+                cfg["cleanup_rules"], "cleanup_rules_file", full_lines=True
+            )
+        )
+        self.replacements_area.setPlainText(
+            self._effective_list(
+                cfg["replacements"], "replacements_file", full_lines=True
+            )
+        )
         self._refresh_model_label()
         self._load_dictation_key()
         self._say(self._corrections_error or self.tr("Settings reloaded from config."))
@@ -1461,7 +1601,9 @@ class SettingsWindow(QMainWindow):
         path = user_config_path()
 
         if self._corrections_error:
-            QMessageBox.critical(self.window(), self.tr("Save failed"), self._corrections_error)
+            QMessageBox.critical(
+                self.window(), self.tr("Save failed"), self._corrections_error
+            )
             return
 
         try:
@@ -1469,17 +1611,21 @@ class SettingsWindow(QMainWindow):
             inline = {}
             # Rule and substitution lines carry free-form phrases — a comma
             # inside one is content, so those split on lines only.
-            lists = (("hotwords", "hotwords_file", self.hw_area, r"[,;]"),
-                     ("tails", "hallucination_tails_file", self.tails_area, r"[,;]"),
-                     ("fillers", "cleanup_fillers_file", self.fillers_area, r"[,;]"),
-                     ("rules", "cleanup_rules_file", self.rules_area, None),
-                     ("replacements", "replacements_file", self.replacements_area, None))
+            lists = (
+                ("hotwords", "hotwords_file", self.hw_area, r"[,;]"),
+                ("tails", "hallucination_tails_file", self.tails_area, r"[,;]"),
+                ("fillers", "cleanup_fillers_file", self.fillers_area, r"[,;]"),
+                ("rules", "cleanup_rules_file", self.rules_area, None),
+                ("replacements", "replacements_file", self.replacements_area, None),
+            )
             for name, key, area, splitter in lists:
                 p = self._fields[key].text().strip()
-                lines = [e.strip()
-                         for line in area.toPlainText().splitlines()
-                         for e in (re.split(splitter, line) if splitter else [line])
-                         if e.strip()]
+                lines = [
+                    e.strip()
+                    for line in area.toPlainText().splitlines()
+                    for e in (re.split(splitter, line) if splitter else [line])
+                    if e.strip()
+                ]
                 if p:
                     target = Path(p).expanduser()
                     files.append((name, target, self._corrections_body(target, lines)))
@@ -1506,21 +1652,32 @@ class SettingsWindow(QMainWindow):
             warnings = settings_store.save_settings(files, path.parent)
         except settings_store.SaveError as exc:
             if exc.recovery:
-                message = self.tr("Could not restore all files. Check these before retrying:")
+                message = self.tr(
+                    "Could not restore all files. Check these before retrying:"
+                )
                 message += "\n" + "\n".join(exc.recovery)
             else:
                 message = self.tr("No changes saved.")
-            QMessageBox.critical(self.window(), self.tr("Save failed"),
-                                 "\n".join([message, str(exc), *exc.warnings]))
+            QMessageBox.critical(
+                self.window(),
+                self.tr("Save failed"),
+                "\n".join([message, str(exc), *exc.warnings]),
+            )
             return
         except Exception as exc:
-            QMessageBox.critical(self.window(), self.tr("Save failed"),
-                                 self.tr("Could not prepare settings.") + f"\n{exc}")
+            QMessageBox.critical(
+                self.window(),
+                self.tr("Save failed"),
+                self.tr("Could not prepare settings.") + f"\n{exc}",
+            )
             return
         if warnings:
-            QMessageBox.warning(self.window(), self.tr("Settings saved"), "\n".join(warnings))
+            QMessageBox.warning(
+                self.window(), self.tr("Settings saved"), "\n".join(warnings)
+            )
         self._say(
-            self.tr("Saved to {p} - applies to the next session.").format(p=str(path)))
+            self.tr("Saved to {p} - applies to the next session.").format(p=str(path))
+        )
         self._apply_tray_visible()
         self._apply_dictation_key()
 
@@ -1530,8 +1687,10 @@ class SettingsWindow(QMainWindow):
         cleanly), so this is safe to call unconditionally."""
         subprocess.run(
             [sys.executable, "-m", "type_as_you_speak", "tray", "--detach"],
-            capture_output=True, timeout=30,
-            env=privacy.python_environment())
+            capture_output=True,
+            timeout=30,
+            env=privacy.python_environment(),
+        )
 
     def _apply_tray_visible(self) -> None:
         """The tray icon is a UI surface, not an engine setting: apply the
@@ -1540,6 +1699,7 @@ class SettingsWindow(QMainWindow):
         undoes the config write — the saved value is the source of truth and
         the next save (or `tays tray`) retries the effect."""
         from . import autostart, lifecycle
+
         visible = bool(self._fields["tray_visible"].isChecked())
         try:
             if visible:
@@ -1550,13 +1710,20 @@ class SettingsWindow(QMainWindow):
                 autostart.disable()
         except Exception as e:
             QMessageBox.warning(
-                self.window(), self.tr("Tray icon"),
-                self.tr("Saved to config, but the tray icon could not be "
-                        "started/stopped: {e}").format(e=e))
+                self.window(),
+                self.tr("Tray icon"),
+                self.tr(
+                    "Saved to config, but the tray icon could not be "
+                    "started/stopped: {e}"
+                ).format(e=e),
+            )
             return
         self._say(
             self.tr("Tray icon: {s} (applied now)").format(
-                s="on" if visible else "off"), 4000)
+                s="on" if visible else "off"
+            ),
+            4000,
+        )
 
     # ---- dictation key (issue #241) -------------------------------------------
     def _monitor_settings(self) -> QSettings:
@@ -1575,7 +1742,12 @@ class SettingsWindow(QMainWindow):
         seq = QKeySequence(combo) if combo else QKeySequence()
         if seq.count() > 1:
             self._dictation_edit.clear()
-            self._say(self.tr("Record a single key combination to replace the unsupported sequence."), 8000)
+            self._say(
+                self.tr(
+                    "Record a single key combination to replace the unsupported sequence."
+                ),
+                8000,
+            )
             return
         self._dictation_edit.setKeySequence(seq)
 
@@ -1584,8 +1756,9 @@ class SettingsWindow(QMainWindow):
         """True when the recorded sequence carries Ctrl/Shift/Alt/Super. The
         recorder accepts bare keys; a bare key as a global binding would fire
         while typing, so save() refuses it (issue #241)."""
-        return any(item.keyboardModifiers() != Qt.KeyboardModifier.NoModifier
-                   for item in seq)
+        return any(
+            item.keyboardModifiers() != Qt.KeyboardModifier.NoModifier for item in seq
+        )
 
     @staticmethod
     def _plain(text: str) -> str:
@@ -1610,26 +1783,37 @@ class SettingsWindow(QMainWindow):
             return
         combo = seq.toString() if seq.count() else ""
         if combo and not self._combo_has_modifier(seq):
-            self._say(self.tr("Dictation key: pick a combo with at least one "
-                              "modifier (Ctrl, Shift, Alt or Super) - a bare "
-                              "key would fire while typing."), 8000)
+            self._say(
+                self.tr(
+                    "Dictation key: pick a combo with at least one "
+                    "modifier (Ctrl, Shift, Alt or Super) - a bare "
+                    "key would fire while typing."
+                ),
+                8000,
+            )
             return
         de = keybind._detect_de()
         cmd = keybind._toggle_command()
         s = self._monitor_settings()
         applied = s.value("dictation/applied", "", str)
         target = f"{de}:{cmd}:{combo}"
-        if combo == self._dictation_saved and (not combo or de not in keybind.APPLY_DES or applied == target):
+        if combo == self._dictation_saved and (
+            not combo or de not in keybind.APPLY_DES or applied == target
+        ):
             return
         s.setValue("dictation/key", combo)
-        s.sync()          # on disk before a window-close can race app-quit
+        s.sync()  # on disk before a window-close can race app-quit
         self._dictation_saved = combo
         if not combo:
             s.remove("dictation/applied")
             s.sync()
-            self._say(self.tr("Dictation key cleared - the desktop keeps its "
-                              "existing binding until you remove it there."),
-                      8000)
+            self._say(
+                self.tr(
+                    "Dictation key cleared - the desktop keeps its "
+                    "existing binding until you remove it there."
+                ),
+                8000,
+            )
             return
         if de in keybind.APPLY_DES:
             s.remove("dictation/applied")
@@ -1641,17 +1825,23 @@ class SettingsWindow(QMainWindow):
                 self._say(msg, 8000)
             else:
                 QMessageBox.warning(
-                    self.window(), self.tr("Dictation key"),
-                    msg + "\n\n"
-                    + self._plain(keybind.steps_for(de=de, combo=combo, cmd=cmd)))
+                    self.window(),
+                    self.tr("Dictation key"),
+                    msg
+                    + "\n\n"
+                    + self._plain(keybind.steps_for(de=de, combo=combo, cmd=cmd)),
+                )
             return
-        box = QMessageBox(QMessageBox.Icon.Information,
-                          self.tr("Dictation key"),
-                          self._plain(keybind.steps_for(de=de, combo=combo,
-                                                        cmd=cmd)),
-                          QMessageBox.StandardButton.Ok, self.window())
-        copy_btn = box.addButton(self.tr("Copy command"),
-                                 QMessageBox.ButtonRole.ActionRole)
+        box = QMessageBox(
+            QMessageBox.Icon.Information,
+            self.tr("Dictation key"),
+            self._plain(keybind.steps_for(de=de, combo=combo, cmd=cmd)),
+            QMessageBox.StandardButton.Ok,
+            self.window(),
+        )
+        copy_btn = box.addButton(
+            self.tr("Copy command"), QMessageBox.ButtonRole.ActionRole
+        )
         box.exec()
         if box.clickedButton() is copy_btn:
             QApplication.clipboard().setText(cmd)
@@ -1668,7 +1858,9 @@ class SettingsWindow(QMainWindow):
                 return
         except (OSError, RuntimeError):
             pass
-        QMessageBox.information(self.window(), self.tr("Open"), self.tr("No such file."))
+        QMessageBox.information(
+            self.window(), self.tr("Open"), self.tr("No such file.")
+        )
 
 
 def main() -> int:

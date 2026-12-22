@@ -7,6 +7,7 @@ command, and the model/GPU/CPU lookups behind them.
 Liveness and the shared config alias are read through the base layer
 (system), so a patch on ``cli.system.<name>`` reaches this module too.
 """
+
 import json
 import math
 import os
@@ -27,18 +28,28 @@ def _gpu_name() -> str | None:
     """Human-readable GPU name, if a driver exposes one (NVIDIA first, then
     AMD via lspci) — for the descriptive status line."""
     try:
-        out = subprocess.run(
-            ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
-            capture_output=True, text=True, timeout=5).stdout.strip().splitlines()
+        out = (
+            subprocess.run(
+                ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            .stdout.strip()
+            .splitlines()
+        )
         if out and out[0].strip():
             return out[0].strip()
     except Exception:
         pass
     try:
-        out = subprocess.run(["lspci"], capture_output=True, text=True, timeout=5).stdout
+        out = subprocess.run(
+            ["lspci"], capture_output=True, text=True, timeout=5
+        ).stdout
         for line in out.splitlines():
-            if re.search(r"VGA|3D controller|Display controller", line) \
-                    and re.search(r"AMD|ATI", line):
+            if re.search(r"VGA|3D controller|Display controller", line) and re.search(
+                r"AMD|ATI", line
+            ):
                 return line.split(":", 2)[-1].strip()
     except Exception:
         pass
@@ -59,8 +70,9 @@ def _cpu_name() -> str | None:
     except OSError:
         pass
     try:
-        out = subprocess.run(["lscpu"], capture_output=True, text=True,
-                             timeout=5).stdout
+        out = subprocess.run(
+            ["lscpu"], capture_output=True, text=True, timeout=5
+        ).stdout
         for line in out.splitlines():
             if line.lower().startswith("model name"):
                 name = line.split(":", 1)[1].strip()
@@ -91,8 +103,10 @@ def _read_level() -> dict | None:
         if isinstance(d, dict):
             level, ts = d.get("level"), d.get("ts")
             if (
-                type(level) in (int, float) and 0 <= level <= 1
-                and type(ts) in (int, float) and math.isfinite(ts)
+                type(level) in (int, float)
+                and 0 <= level <= 1
+                and type(ts) in (int, float)
+                and math.isfinite(ts)
             ):
                 return d
     except (OSError, ValueError, OverflowError):
@@ -107,9 +121,11 @@ def _model_label(cfg: dict, engine: str) -> str:
     (below), so this is the pre-launch / stopped-state value."""
     if engine == "granite":
         from . import granite_asr
+
         return granite_asr.model_label(cfg)
     if engine == "parakeet":
         from . import parakeet_asr
+
         return parakeet_asr.model_label(cfg)
     return str(cfg["model_name"])
 

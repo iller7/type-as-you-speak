@@ -62,8 +62,7 @@ def failure_cause_line(error: BaseException) -> str:
     if isinstance(cause, ImportError):
         match = _MISSING_LIB.search(str(cause))
         if match:
-            return (f"Missing dependency: {match.group(1)} "
-                    f"({type(cause).__name__})")
+            return f"Missing dependency: {match.group(1)} ({type(cause).__name__})"
     return f"Cause: {type(cause).__name__}"
 
 
@@ -107,8 +106,9 @@ def heartbeat_line(grown_bytes: int, elapsed_s: float) -> str:
     """One heartbeat: bytes downloaded since the child started, and how
     long ago. The settings window's phase parser matches this shape."""
     minutes, seconds = divmod(int(elapsed_s), 60)
-    return (f"Downloaded {_human_bytes(grown_bytes)} — "
-            f"{minutes:02d}:{seconds:02d} elapsed")
+    return (
+        f"Downloaded {_human_bytes(grown_bytes)} — {minutes:02d}:{seconds:02d} elapsed"
+    )
 
 
 @contextlib.contextmanager
@@ -124,8 +124,7 @@ def download_progress(interval: float = _PROGRESS_INTERVAL_S):
     def report():
         while not stop.wait(interval):
             grown = _cache_bytes(root) - base
-            print(heartbeat_line(max(grown, 0), time.monotonic() - started),
-                  flush=True)
+            print(heartbeat_line(max(grown, 0), time.monotonic() - started), flush=True)
 
     thread = threading.Thread(target=report, daemon=True)
     thread.start()

@@ -10,6 +10,7 @@ test that patches ``cli.system.<name>`` reaches every caller. The
 ``_config`` / ``_privacy`` aliases live here too, as the single import point
 the other modules share.
 """
+
 import json
 import os
 import re
@@ -41,7 +42,9 @@ def _state_dir() -> Path:
 def request_meter(path: Path) -> None:
     """Renew a private, empty marker. A closed or crashed viewer stops renewing it."""
     try:
-        fd = os.open(path, os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        fd = os.open(
+            path, os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600
+        )
         try:
             os.utime(fd)
         finally:
@@ -93,9 +96,15 @@ def _ensure_path() -> None:
     keys, background agents) may hand us a stripped or absent PATH in which
     case ydotool, wl-copy and friends would not be found. Existing entries
     keep their priority; only missing directories are added."""
-    dirs = (os.path.expanduser("~/.local/bin"),
-            "/usr/local/sbin", "/usr/local/bin", "/usr/sbin",
-            "/usr/bin", "/sbin", "/bin")
+    dirs = (
+        os.path.expanduser("~/.local/bin"),
+        "/usr/local/sbin",
+        "/usr/local/bin",
+        "/usr/sbin",
+        "/usr/bin",
+        "/sbin",
+        "/bin",
+    )
     have = [d for d in os.environ.get("PATH", "").split(os.pathsep) if d]
     missing = [d for d in dirs if d not in have]
     if missing:
@@ -121,7 +130,8 @@ def _prepare_env() -> None:
         if name:
             os.environ["WAYLAND_DISPLAY"] = name
     os.environ.setdefault(
-        "YDOTOOL_SOCKET", f"{os.environ['XDG_RUNTIME_DIR']}/.ydotool_socket")
+        "YDOTOOL_SOCKET", f"{os.environ['XDG_RUNTIME_DIR']}/.ydotool_socket"
+    )
 
 
 def _ensure_ydotool_daemon() -> None:
@@ -133,8 +143,10 @@ def _ensure_ydotool_daemon() -> None:
         return
     if not shutil.which("ydotool"):
         return  # typing unavailable anyway; nothing to start
-    sock = Path(os.environ.get("YDOTOOL_SOCKET") or
-                str(Path(os.environ["XDG_RUNTIME_DIR"]) / ".ydotool_socket"))
+    sock = Path(
+        os.environ.get("YDOTOOL_SOCKET")
+        or str(Path(os.environ["XDG_RUNTIME_DIR"]) / ".ydotool_socket")
+    )
     if sock.is_socket():
         return
     exe = shutil.which("ydotoold")
@@ -143,9 +155,13 @@ def _ensure_ydotool_daemon() -> None:
         return
     try:
         with open(_logfile(), "ab") as log:
-            subprocess.Popen([exe, "--socket-path", str(sock), "--socket-perm", "0600"],
-                             stdout=log, stderr=subprocess.STDOUT,
-                             stdin=subprocess.DEVNULL, start_new_session=True)
+            subprocess.Popen(
+                [exe, "--socket-path", str(sock), "--socket-perm", "0600"],
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL,
+                start_new_session=True,
+            )
         for _ in range(50):
             if sock.is_socket():
                 _log_line("started ydotoold daemon (detached)")
@@ -165,9 +181,13 @@ def _pactl(*args: str) -> str | None:
     """An empty reply is a successful write. None means the command failed."""
     try:
         return subprocess.run(
-            ["pactl", *args], env={**os.environ, "LC_ALL": "C"},
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
-            timeout=5, check=True,
+            ["pactl", *args],
+            env={**os.environ, "LC_ALL": "C"},
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=5,
+            check=True,
         ).stdout.strip()
     except (OSError, subprocess.SubprocessError, UnicodeError):
         return None
@@ -175,7 +195,9 @@ def _pactl(*args: str) -> str | None:
 
 def _mute(mute: bool, sink: str = "@DEFAULT_SINK@") -> bool:
     """Legacy hard mute — only used when duck_volume_pct = 0."""
-    return not _dry() and _pactl("set-sink-mute", sink, "1" if mute else "0") is not None
+    return (
+        not _dry() and _pactl("set-sink-mute", sink, "1" if mute else "0") is not None
+    )
 
 
 def _duck_state_file() -> Path:
@@ -191,7 +213,9 @@ def _read_duck_state() -> dict | None:
         state = json.loads(_duck_state_file().read_text())
         if not isinstance(state, dict):
             return None
-        if "pid" in state and (type(state["pid"]) is not int or not 0 < state["pid"] < 2**31):
+        if "pid" in state and (
+            type(state["pid"]) is not int or not 0 < state["pid"] < 2**31
+        ):
             return None
         if "sink" in state and not _valid_sink(state["sink"]):
             return None
@@ -232,8 +256,11 @@ def _clear_duck_state() -> None:
 
 def _valid_sink(name: object) -> bool:
     # Only accept concrete names. A default alias could point to another device later.
-    return (isinstance(name, str) and not name.isdecimal()
-            and re.fullmatch(r"[a-zA-Z0-9_.][a-zA-Z0-9_.-]*", name) is not None)
+    return (
+        isinstance(name, str)
+        and not name.isdecimal()
+        and re.fullmatch(r"[a-zA-Z0-9_.][a-zA-Z0-9_.-]*", name) is not None
+    )
 
 
 def _sink_volume_pct(sink: str = "@DEFAULT_SINK@") -> int | None:
@@ -271,8 +298,7 @@ def _ramp_volume(target_pct: int, ramp_ms: int, sink: str = "@DEFAULT_SINK@") ->
 
 def _duck_cfg() -> tuple[int, int]:
     cfg = _config.load_config()
-    return (int(cfg.get("duck_volume_pct", 5)),
-            int(cfg.get("duck_ramp_ms", 400)))
+    return (int(cfg.get("duck_volume_pct", 5)), int(cfg.get("duck_ramp_ms", 400)))
 
 
 def _duck_on(pid: int) -> None:
@@ -291,7 +317,9 @@ def _duck_on(pid: int) -> None:
     if not _valid_sink(sink) or _sink_muted(sink) is not False:
         return  # Preserve an existing mute or an unknown prior state.
     if target <= 0:
-        if _write_duck_state({"legacy_mute": True, "pid": pid, "sink": sink}) and not _mute(True, sink):
+        if _write_duck_state(
+            {"legacy_mute": True, "pid": pid, "sink": sink}
+        ) and not _mute(True, sink):
             _clear_duck_state()
         return
     cur = _sink_volume_pct(sink)
@@ -418,9 +446,19 @@ def _notify(summary: str, body: str) -> None:
     if _dry() or not shutil.which("notify-send"):
         return
     try:
-        subprocess.run(["notify-send", "-a", "type-as-you-speak",
-                        "-i", "audio-microphone", summary, body],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                       timeout=5)
+        subprocess.run(
+            [
+                "notify-send",
+                "-a",
+                "type-as-you-speak",
+                "-i",
+                "audio-microphone",
+                summary,
+                body,
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+        )
     except Exception:
         pass

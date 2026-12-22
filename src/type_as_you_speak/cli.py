@@ -30,12 +30,13 @@ This module is now a thin facade over the focused submodules:
 All of those names are re-exported here so ``import type_as_you_speak.cli``
 and ``cli.<name>`` keep working (tests, tooling, the gui module).
 """
+
 import argparse
 import os
 import subprocess
 import sys
-import shutil      # noqa: F401  (re-exported for cli.shutil)
-import time        # noqa: F401  (re-exported for cli.time)
+import shutil  # noqa: F401  (re-exported for cli.shutil)
+import time  # noqa: F401  (re-exported for cli.time)
 
 from . import __version__
 from . import config as _config
@@ -43,26 +44,68 @@ from . import privacy as _privacy
 
 from . import engines, system, lifecycle, status, setup, keybind
 from .system import (
-    _state_dir, _pidfile, _logfile, MAX_LOG_BYTES, _bounded_log, _log_line,
-    _ensure_path, _detect_wayland_display, _prepare_env, _ensure_ydotool_daemon,
-    _dry, _mute, _duck_state_file, _read_duck_state, _write_duck_state,
-    _clear_duck_state, _sink_volume_pct, _sink_muted, _sink_set_volume,
-    _ramp_volume, _duck_cfg, _duck_on, _restore_duck, _duck_off,
-    _duck_restore_stale, _notify, _read_pid, _alive, _is_running, _remove_pid,
+    _state_dir,
+    _pidfile,
+    _logfile,
+    MAX_LOG_BYTES,
+    _bounded_log,
+    _log_line,
+    _ensure_path,
+    _detect_wayland_display,
+    _prepare_env,
+    _ensure_ydotool_daemon,
+    _dry,
+    _mute,
+    _duck_state_file,
+    _read_duck_state,
+    _write_duck_state,
+    _clear_duck_state,
+    _sink_volume_pct,
+    _sink_muted,
+    _sink_set_volume,
+    _ramp_volume,
+    _duck_cfg,
+    _duck_on,
+    _restore_duck,
+    _duck_off,
+    _duck_restore_stale,
+    _notify,
+    _read_pid,
+    _alive,
+    _is_running,
+    _remove_pid,
 )
 from .lifecycle import (
-    _NullLock, _read_pid_file, _acquire_lock, _release_lock,
-    cmd_start, cmd_stop, cmd_cancel, cmd_toggle,
+    _NullLock,
+    _read_pid_file,
+    _acquire_lock,
+    _release_lock,
+    cmd_start,
+    cmd_stop,
+    cmd_cancel,
+    cmd_toggle,
 )
 from .status import (
-    _gpu_name, _cpu_name, _read_live_state, _status_dict,
+    _gpu_name,
+    _cpu_name,
+    _read_live_state,
+    _status_dict,
     cmd_status,
 )
 from .setup import (
-    _session, cmd_setup, _sample_config_text, cmd_download, _MODELS, cmd_models,
+    _session,
+    cmd_setup,
+    _sample_config_text,
+    cmd_download,
+    _MODELS,
+    cmd_models,
 )
 from .keybind import (
-    _DE_ALIASES, _detect_de, _toggle_command, _KEYBIND_STEPS, cmd_keybind,
+    _DE_ALIASES,
+    _detect_de,
+    _toggle_command,
+    _KEYBIND_STEPS,
+    cmd_keybind,
 )
 
 # Public surface re-exported for back-compat (tests, tooling, `cli.<name>`).
@@ -70,33 +113,84 @@ from .keybind import (
 # treat these as intentional re-exports, not unused imports.
 __all__ = [
     # owner modules
-    "system", "lifecycle", "status", "setup", "keybind",
+    "system",
+    "lifecycle",
+    "status",
+    "setup",
+    "keybind",
     # shared aliases
-    "_config", "_privacy", "__version__",
+    "_config",
+    "_privacy",
+    "__version__",
     # system (locations, logs, env, ducking, liveness, notify)
-    "_state_dir", "_pidfile", "_logfile", "MAX_LOG_BYTES", "_bounded_log",
-    "_log_line", "_ensure_path", "_detect_wayland_display", "_prepare_env",
-    "_ensure_ydotool_daemon", "_dry", "_mute", "_duck_state_file",
-    "_read_duck_state", "_write_duck_state", "_clear_duck_state",
-    "_sink_volume_pct", "_sink_muted", "_sink_set_volume", "_ramp_volume",
-    "_duck_cfg", "_duck_on", "_restore_duck", "_duck_off", "_duck_restore_stale",
-    "_notify", "_read_pid", "_alive", "_is_running", "_remove_pid",
+    "_state_dir",
+    "_pidfile",
+    "_logfile",
+    "MAX_LOG_BYTES",
+    "_bounded_log",
+    "_log_line",
+    "_ensure_path",
+    "_detect_wayland_display",
+    "_prepare_env",
+    "_ensure_ydotool_daemon",
+    "_dry",
+    "_mute",
+    "_duck_state_file",
+    "_read_duck_state",
+    "_write_duck_state",
+    "_clear_duck_state",
+    "_sink_volume_pct",
+    "_sink_muted",
+    "_sink_set_volume",
+    "_ramp_volume",
+    "_duck_cfg",
+    "_duck_on",
+    "_restore_duck",
+    "_duck_off",
+    "_duck_restore_stale",
+    "_notify",
+    "_read_pid",
+    "_alive",
+    "_is_running",
+    "_remove_pid",
     # lifecycle (lock + session commands)
-    "_NullLock", "_read_pid_file", "_acquire_lock", "_release_lock",
-    "cmd_start", "cmd_stop", "cmd_cancel", "cmd_toggle",
+    "_NullLock",
+    "_read_pid_file",
+    "_acquire_lock",
+    "_release_lock",
+    "cmd_start",
+    "cmd_stop",
+    "cmd_cancel",
+    "cmd_toggle",
     # status (reporting + commands)
-    "_gpu_name", "_cpu_name", "_read_live_state", "_status_dict",
+    "_gpu_name",
+    "_cpu_name",
+    "_read_live_state",
+    "_status_dict",
     "cmd_status",
     # setup (setup/download/models)
-    "_session", "cmd_setup", "_sample_config_text", "cmd_download",
-    "_MODELS", "cmd_models",
+    "_session",
+    "cmd_setup",
+    "_sample_config_text",
+    "cmd_download",
+    "_MODELS",
+    "cmd_models",
     # keybind
-    "_DE_ALIASES", "_detect_de", "_toggle_command", "_KEYBIND_STEPS",
+    "_DE_ALIASES",
+    "_detect_de",
+    "_toggle_command",
+    "_KEYBIND_STEPS",
     "cmd_keybind",
     # facade
-    "cmd_gui", "cmd_monitor", "cmd_tray", "build_parser", "main",
+    "cmd_gui",
+    "cmd_monitor",
+    "cmd_tray",
+    "build_parser",
+    "main",
     # re-exported stdlib
-    "subprocess", "shutil", "time",
+    "subprocess",
+    "shutil",
+    "time",
 ]
 
 
@@ -142,12 +236,16 @@ def cmd_monitor(_args) -> int:
             if tab == "settings":
                 cmd.append("--settings")
             subprocess.Popen(
-                cmd, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                start_new_session=True, env=system._privacy.python_environment())
+                cmd,
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL,
+                start_new_session=True,
+                env=system._privacy.python_environment(),
+            )
             return 0
         except Exception as e:
-            print(f"type-as-you-speak: failed to launch window: {e!r}",
-                  file=sys.stderr)
+            print(f"type-as-you-speak: failed to launch window: {e!r}", file=sys.stderr)
             return 1
     # Single instance: one window. Checked before the window is imported so the
     # already-open path works even where the 'gui' extra is missing.
@@ -161,18 +259,24 @@ def cmd_monitor(_args) -> int:
             (system._state_dir() / "window.request").write_text(req)
         except OSError:
             pass
-        print(f"type-as-you-speak: window already open (pid {holder}) - "
-              f"bringing it to the {tab} tab")
+        print(
+            f"type-as-you-speak: window already open (pid {holder}) - "
+            f"bringing it to the {tab} tab"
+        )
         return 0
     try:
         try:
             from . import monitor
         except ImportError as e:
             missing = e.name or "PySide6"
-            print(f"The window needs the 'gui' extra (missing: {missing}).",
-                  file=sys.stderr)
-            print("Install it with:  pip install 'type-as-you-speak[gui]'",
-                  file=sys.stderr)
+            print(
+                f"The window needs the 'gui' extra (missing: {missing}).",
+                file=sys.stderr,
+            )
+            print(
+                "Install it with:  pip install 'type-as-you-speak[gui]'",
+                file=sys.stderr,
+            )
             return 1
         return monitor.main(1 if tab == "settings" else 0)
     finally:
@@ -201,12 +305,18 @@ def cmd_tray(_args) -> int:
             out = open(tray_log, "ab")
             subprocess.Popen(
                 [sys.executable, "-m", "type_as_you_speak", "tray"],
-                stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                start_new_session=True, env=system._privacy.python_environment())
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL,
+                start_new_session=True,
+                env=system._privacy.python_environment(),
+            )
             return 0
         except Exception as e:
-            print(f"type-as-you-speak: failed to launch the tray icon: {e!r}",
-                  file=sys.stderr)
+            print(
+                f"type-as-you-speak: failed to launch the tray icon: {e!r}",
+                file=sys.stderr,
+            )
             return 1
     lock = lifecycle._acquire_lock("tray.pid", os.getpid())
     if lock is None:
@@ -218,10 +328,14 @@ def cmd_tray(_args) -> int:
             from . import tray
         except ImportError as e:
             missing = e.name or "PySide6"
-            print(f"The tray icon needs the 'gui' extra (missing: {missing}).",
-                  file=sys.stderr)
-            print("Install it with:  pip install 'type-as-you-speak[gui]'",
-                  file=sys.stderr)
+            print(
+                f"The tray icon needs the 'gui' extra (missing: {missing}).",
+                file=sys.stderr,
+            )
+            print(
+                "Install it with:  pip install 'type-as-you-speak[gui]'",
+                file=sys.stderr,
+            )
             return 1
         return tray.main()
     finally:
@@ -232,74 +346,147 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="tays",
         description="type-as-you-speak - Mac-like type-as-you-speak dictation "
-                    "for Linux (Wayland & X11).",
+        "for Linux (Wayland & X11).",
     )
-    p.add_argument("--version", action="version",
-                   version=f"type-as-you-speak {__version__}")
+    p.add_argument(
+        "--version", action="version", version=f"type-as-you-speak {__version__}"
+    )
     sub = p.add_subparsers(dest="cmd")
     st = sub.add_parser("start", help="run a live session in the foreground")
-    st.add_argument("--model", default=None, metavar="NAME",
-                    help="model for this run (e.g. small.en, medium.en) - overrides your config")
-    st.add_argument("--engine", default=None, choices=engines.names(),
-                    help="recognition engine for this run - overrides your config")
+    st.add_argument(
+        "--model",
+        default=None,
+        metavar="NAME",
+        help="model for this run (e.g. small.en, medium.en) - overrides your config",
+    )
+    st.add_argument(
+        "--engine",
+        default=None,
+        choices=engines.names(),
+        help="recognition engine for this run - overrides your config",
+    )
     st.set_defaults(func=cmd_start)
     sp = sub.add_parser("stop", help="stop the running session")
-    sp.add_argument("--json", action="store_true",
-                    help="print machine-readable JSON status on stdout")
+    sp.add_argument(
+        "--json",
+        action="store_true",
+        help="print machine-readable JSON status on stdout",
+    )
     sp.set_defaults(func=cmd_stop)
     ca = sub.add_parser(
         "cancel",
         help="abort the running session, discarding pending audio and held "
-             "text - nothing is typed (stop instead finalises what was said)",
+        "text - nothing is typed (stop instead finalises what was said)",
     )
-    ca.add_argument("--json", action="store_true",
-                    help="print machine-readable JSON status on stdout")
+    ca.add_argument(
+        "--json",
+        action="store_true",
+        help="print machine-readable JSON status on stdout",
+    )
     ca.set_defaults(func=cmd_cancel)
     tg = sub.add_parser("toggle", help="stop if running, else start (bind to a key)")
-    tg.add_argument("--model", default=None, metavar="NAME",
-                    help="model for the session you start (ignored when stopping)")
-    tg.add_argument("--engine", default=None, choices=engines.names(),
-                    help="engine for the session you start (ignored when stopping)")
-    tg.add_argument("--json", action="store_true",
-                    help="print machine-readable JSON status on stdout")
+    tg.add_argument(
+        "--model",
+        default=None,
+        metavar="NAME",
+        help="model for the session you start (ignored when stopping)",
+    )
+    tg.add_argument(
+        "--engine",
+        default=None,
+        choices=engines.names(),
+        help="engine for the session you start (ignored when stopping)",
+    )
+    tg.add_argument(
+        "--json",
+        action="store_true",
+        help="print machine-readable JSON status on stdout",
+    )
     tg.set_defaults(func=cmd_toggle)
     spst = sub.add_parser("status", help="show session state and the model in use")
-    spst.add_argument("--json", action="store_true",
-                      help="print machine-readable JSON status on stdout")
+    spst.add_argument(
+        "--json",
+        action="store_true",
+        help="print machine-readable JSON status on stdout",
+    )
     spst.set_defaults(func=cmd_status)
-    setup_cmd = sub.add_parser("setup", help="check requirements and write sample config")
-    setup_cmd.add_argument("--download-model", action="store_true", help="download the configured model during setup")
+    setup_cmd = sub.add_parser(
+        "setup", help="check requirements and write sample config"
+    )
+    setup_cmd.add_argument(
+        "--download-model",
+        action="store_true",
+        help="download the configured model during setup",
+    )
     setup_cmd.set_defaults(func=cmd_setup)
-    download = sub.add_parser("download", help="explicitly download a model for offline dictation")
-    download.add_argument("model", nargs="?", help="model name; defaults to your configured model")
-    download.add_argument("--engine", default=None, choices=engines.names(),
-                          help="engine whose model to download (default: your configured engine)")
-    download.add_argument("--force", action="store_true", help="redownload Hub model files to repair a corrupt cache")
+    download = sub.add_parser(
+        "download", help="explicitly download a model for offline dictation"
+    )
+    download.add_argument(
+        "model", nargs="?", help="model name; defaults to your configured model"
+    )
+    download.add_argument(
+        "--engine",
+        default=None,
+        choices=engines.names(),
+        help="engine whose model to download (default: your configured engine)",
+    )
+    download.add_argument(
+        "--force",
+        action="store_true",
+        help="redownload Hub model files to repair a corrupt cache",
+    )
     download.set_defaults(func=cmd_download)
-    md = sub.add_parser("models", help="list the available models and sizes for an engine")
-    md.add_argument("--engine", default=None, choices=engines.names(),
-                    help="engine to list (default: your configured engine)")
+    md = sub.add_parser(
+        "models", help="list the available models and sizes for an engine"
+    )
+    md.add_argument(
+        "--engine",
+        default=None,
+        choices=engines.names(),
+        help="engine to list (default: your configured engine)",
+    )
     md.set_defaults(func=cmd_models)
-    gp = sub.add_parser("gui",
-                        help="alias: open the Monitor window on the Settings tab (optional 'gui' extra)")
-    gp.add_argument("--detach", action="store_true",
-                    help="launch the window in its own session and return immediately")
+    gp = sub.add_parser(
+        "gui",
+        help="alias: open the Monitor window on the Settings tab (optional 'gui' extra)",
+    )
+    gp.add_argument(
+        "--detach",
+        action="store_true",
+        help="launch the window in its own session and return immediately",
+    )
     gp.set_defaults(func=cmd_gui)
-    mo = sub.add_parser("monitor",
-                        help="open the main window (Monitor + Settings tabs, optional 'gui' extra)")
-    mo.add_argument("--detach", action="store_true",
-                    help="launch in its own session and return immediately (used by the panel applet)")
-    mo.add_argument("--settings", action="store_true",
-                    help="open on the Settings tab")
+    mo = sub.add_parser(
+        "monitor",
+        help="open the main window (Monitor + Settings tabs, optional 'gui' extra)",
+    )
+    mo.add_argument(
+        "--detach",
+        action="store_true",
+        help="launch in its own session and return immediately (used by the panel applet)",
+    )
+    mo.add_argument("--settings", action="store_true", help="open on the Settings tab")
     mo.set_defaults(func=cmd_monitor)
-    tp = sub.add_parser("tray",
-                        help="show the system tray icon for GNOME, XFCE, … (optional 'gui' extra)")
-    tp.add_argument("--detach", action="store_true",
-                    help="launch the icon in its own session and return immediately (used by the autostart entry)")
+    tp = sub.add_parser(
+        "tray",
+        help="show the system tray icon for GNOME, XFCE, … (optional 'gui' extra)",
+    )
+    tp.add_argument(
+        "--detach",
+        action="store_true",
+        help="launch the icon in its own session and return immediately (used by the autostart entry)",
+    )
     tp.set_defaults(func=cmd_tray)
-    kb = sub.add_parser("keybind", help="print the steps to bind a Dictation key for your desktop")
-    kb.add_argument("--de", default=None, metavar="DE",
-                    help="target desktop: kde|gnome|sway|hyprland|xfce|generic (default: auto-detect)")
+    kb = sub.add_parser(
+        "keybind", help="print the steps to bind a Dictation key for your desktop"
+    )
+    kb.add_argument(
+        "--de",
+        default=None,
+        metavar="DE",
+        help="target desktop: kde|gnome|sway|hyprland|xfce|generic (default: auto-detect)",
+    )
     kb.set_defaults(func=cmd_keybind)
     return p
 
@@ -345,13 +532,27 @@ def main(argv: list[str] | None = None) -> int:
     if not getattr(args, "func", None):
         build_parser().print_help()
         return 0
-    if sys.platform != "linux" and args.cmd in {"start", "stop", "cancel", "toggle", "status", "setup", "keybind"}:
-        print("Desktop integration currently requires Linux. macOS and Windows are not supported yet.", file=sys.stderr)
+    if sys.platform != "linux" and args.cmd in {
+        "start",
+        "stop",
+        "cancel",
+        "toggle",
+        "status",
+        "setup",
+        "keybind",
+    }:
+        print(
+            "Desktop integration currently requires Linux. macOS and Windows are not supported yet.",
+            file=sys.stderr,
+        )
         return 2
     try:
         environment = lifecycle.source_environment_lock()
     except OSError:
-        print("Cannot lock the source environment. Retry with the current tays launcher.", file=sys.stderr)
+        print(
+            "Cannot lock the source environment. Retry with the current tays launcher.",
+            file=sys.stderr,
+        )
         return 1
     try:
         with environment:

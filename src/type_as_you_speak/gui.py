@@ -33,6 +33,7 @@ This module is now a thin facade over the focused submodules:
 All of those names are re-exported here so ``import type_as_you_speak.gui``
 and ``gui.<name>`` keep working (tests, tooling, back-compat).
 """
+
 import json
 import os
 import re
@@ -44,10 +45,27 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QIcon, Qt
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox,
-    QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
-    QMainWindow, QMessageBox, QPushButton, QPlainTextEdit, QRadioButton,
-    QSpinBox, QSlider, QTabWidget, QVBoxLayout, QWidget,
+    QApplication,
+    QButtonGroup,
+    QCheckBox,
+    QComboBox,
+    QDoubleSpinBox,
+    QFileDialog,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QPlainTextEdit,
+    QRadioButton,
+    QSpinBox,
+    QSlider,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
 )
 
 import tomlkit
@@ -59,12 +77,25 @@ from .config import load_config, user_config_path
 
 from . import gui_data, gui_system, gui_settings
 from .gui_data import (
-    _SPIN_INT, _SPIN_FLOAT, MODEL_RANKS, _rank_of, _model_name_at, _model_size,
-    LANGUAGES, _lang_display, _lang_code, TIPS,
+    _SPIN_INT,
+    _SPIN_FLOAT,
+    MODEL_RANKS,
+    _rank_of,
+    _model_name_at,
+    _model_size,
+    LANGUAGES,
+    _lang_display,
+    _lang_code,
+    TIPS,
 )
 from .gui_system import (
-    _icon, _hf_hub_dir, _model_repo, _model_available,
-    _nvidia_gpu, _amd_gpu, _gpu_count,
+    _icon,
+    _hf_hub_dir,
+    _model_repo,
+    _model_available,
+    _nvidia_gpu,
+    _amd_gpu,
+    _gpu_count,
 )
 from .gui_settings import SettingsWindow, main
 
@@ -73,24 +104,71 @@ from .gui_settings import SettingsWindow, main
 # treat these as intentional re-exports, not unused imports.
 __all__ = [
     # owner modules
-    "gui_data", "gui_system", "gui_settings",
+    "gui_data",
+    "gui_system",
+    "gui_settings",
     # shared aliases
-    "__version__", "cli", "privacy", "load_config", "user_config_path",
+    "__version__",
+    "cli",
+    "privacy",
+    "load_config",
+    "user_config_path",
     # gui_data
-    "_SPIN_INT", "_SPIN_FLOAT", "MODEL_RANKS", "_rank_of", "_model_name_at",
-    "_model_size", "LANGUAGES", "_lang_display", "_lang_code", "TIPS",
+    "_SPIN_INT",
+    "_SPIN_FLOAT",
+    "MODEL_RANKS",
+    "_rank_of",
+    "_model_name_at",
+    "_model_size",
+    "LANGUAGES",
+    "_lang_display",
+    "_lang_code",
+    "TIPS",
     # gui_system
-    "_icon", "_hf_hub_dir", "_model_repo", "_model_available",
-    "_nvidia_gpu", "_amd_gpu", "_gpu_count",
+    "_icon",
+    "_hf_hub_dir",
+    "_model_repo",
+    "_model_available",
+    "_nvidia_gpu",
+    "_amd_gpu",
+    "_gpu_count",
     # gui_settings
-    "SettingsWindow", "main",
+    "SettingsWindow",
+    "main",
     # re-exported third-party / stdlib (back-compat surface)
-    "QEvent", "QTimer", "QUrl", "QDesktopServices", "QIcon", "Qt",
-    "QApplication", "QButtonGroup", "QCheckBox", "QComboBox",
-    "QDoubleSpinBox", "QFileDialog", "QFormLayout", "QGroupBox", "QHBoxLayout",
-    "QLabel", "QLineEdit", "QMainWindow", "QMessageBox", "QPushButton",
-    "QPlainTextEdit", "QRadioButton", "QSpinBox", "QSlider", "QTabWidget",
-    "QVBoxLayout", "QWidget",
+    "QEvent",
+    "QTimer",
+    "QUrl",
+    "QDesktopServices",
+    "QIcon",
+    "Qt",
+    "QApplication",
+    "QButtonGroup",
+    "QCheckBox",
+    "QComboBox",
+    "QDoubleSpinBox",
+    "QFileDialog",
+    "QFormLayout",
+    "QGroupBox",
+    "QHBoxLayout",
+    "QLabel",
+    "QLineEdit",
+    "QMainWindow",
+    "QMessageBox",
+    "QPushButton",
+    "QPlainTextEdit",
+    "QRadioButton",
+    "QSpinBox",
+    "QSlider",
+    "QTabWidget",
+    "QVBoxLayout",
+    "QWidget",
     "tomlkit",
-    "json", "os", "re", "subprocess", "sys", "threading", "Path",
+    "json",
+    "os",
+    "re",
+    "subprocess",
+    "sys",
+    "threading",
+    "Path",
 ]

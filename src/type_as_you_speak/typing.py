@@ -4,6 +4,7 @@
 fallback), restore output volume, fire the ready/done desktop
 notifications, and — for review mode (#459) — the best-effort focus
 capture/reactivation the review surface needs."""
+
 import os
 import re
 import shutil
@@ -42,8 +43,12 @@ def make_type():
             return "typed"
         try:
             subprocess.run(
-                args, input=text.encode(), timeout=30,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True,
+                args,
+                input=text.encode(),
+                timeout=30,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=True,
             )
             return "typed"
         except Exception as e:
@@ -65,15 +70,31 @@ def make_type():
         if not core or re.fullmatch(r"\(.*\)", core):
             return False
         # Keep speech off argv and prevent backslashes from becoming key escapes.
-        if _run(
-            ["ydotool", "type", "--key-delay", str(delay),
-             "--key-hold", str(delay), "--file=-", "--escape=0"], text,
-        ) == "typed":
+        if (
+            _run(
+                [
+                    "ydotool",
+                    "type",
+                    "--key-delay",
+                    str(delay),
+                    "--key-hold",
+                    str(delay),
+                    "--file=-",
+                    "--escape=0",
+                ],
+                text,
+            )
+            == "typed"
+        ):
             return "typed"
         try:
             subprocess.run(
-                _clipboard_args(), input=text.encode(), timeout=10,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True,
+                _clipboard_args(),
+                input=text.encode(),
+                timeout=10,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=True,
             )
             runtime._log("copied to clipboard instead")
             return "copied"
@@ -93,21 +114,33 @@ def notify_ready():
     if runtime.REVIEW_MODE:
         # Review mode (#459): the promise is different — nothing is typed
         # during the session; the words are held for review.
-        _notify("Listening…",
-                "Speak now — your words are held for review; "
-                "press the key again to stop.")
+        _notify(
+            "Listening…",
+            "Speak now — your words are held for review; press the key again to stop.",
+        )
     else:
-        _notify("Listening…",
-                "Speak now — it types as you talk; press the key again to stop.")
+        _notify(
+            "Listening…",
+            "Speak now — it types as you talk; press the key again to stop.",
+        )
 
 
 def notify_done():
     try:
-        subprocess.run(["notify-send", "-a", "type-as-you-speak",
-                        "-i", "audio-microphone", "Dictation",
-                        "Dictation finished."],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                       timeout=5)
+        subprocess.run(
+            [
+                "notify-send",
+                "-a",
+                "type-as-you-speak",
+                "-i",
+                "audio-microphone",
+                "Dictation",
+                "Dictation finished.",
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+        )
     except Exception:
         pass
 
@@ -141,7 +174,9 @@ def capture_focused_window() -> str | None:
     try:
         proc = subprocess.run(
             ["xdotool", "getactivewindow"],
-            capture_output=True, text=True, timeout=_FOCUS_TIMEOUT_S,
+            capture_output=True,
+            text=True,
+            timeout=_FOCUS_TIMEOUT_S,
         )
         return proc.stdout.strip() or None
     except (OSError, subprocess.SubprocessError):
@@ -163,7 +198,8 @@ def reactivate_window(winid: str) -> bool:
     try:
         proc = subprocess.run(
             ["xdotool", "windowactivate", winid],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
             timeout=_FOCUS_TIMEOUT_S,
         )
         return proc.returncode == 0

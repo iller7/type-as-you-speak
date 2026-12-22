@@ -5,6 +5,7 @@ binding the Dictation key to `tays toggle` (KDE/GNOME/Sway/Hyprland/Xfce/
 generic), and - on the desktops that let an app configure global shortcuts -
 apply the binding the GUI recorded (issue #241). Self-contained — no other
 cli module is needed."""
+
 import os
 import shutil
 import subprocess
@@ -12,18 +13,19 @@ from pathlib import Path
 
 # ---- keybind helper -----------------------------------------------------------
 _DE_ALIASES = {
-    "kde":      ("kde", "plasma"),
-    "gnome":    ("gnome",),
-    "sway":     ("sway",),
+    "kde": ("kde", "plasma"),
+    "gnome": ("gnome",),
+    "sway": ("sway",),
     "hyprland": ("hyprland",),
-    "xfce":     ("xfce",),
+    "xfce": ("xfce",),
 }
 
 
 def _detect_de() -> str:
     """Best-guess desktop environment from the standard env vars."""
-    raw = (os.environ.get("XDG_CURRENT_DESKTOP")
-           or os.environ.get("DESKTOP_SESSION") or "").lower()
+    raw = (
+        os.environ.get("XDG_CURRENT_DESKTOP") or os.environ.get("DESKTOP_SESSION") or ""
+    ).lower()
     raw = raw.replace("-", "").replace("_", "").replace(".", "")
     for de, names in _DE_ALIASES.items():
         if any(n in raw for n in names):
@@ -35,9 +37,11 @@ def _toggle_command() -> str:
     """The single command to bind to a key. `tays toggle` is self-sufficient
     — it restores a stripped environment itself — so bind the CLI directly.
     Lookup order: explicit TAYS override, PATH, the install.sh default."""
-    exe = (os.environ.get("TAYS")
-           or shutil.which("tays")
-           or os.path.expanduser("~/.local/bin/tays"))
+    exe = (
+        os.environ.get("TAYS")
+        or shutil.which("tays")
+        or os.path.expanduser("~/.local/bin/tays")
+    )
     return f"{exe} toggle"
 
 
@@ -121,8 +125,7 @@ def combo_to_xfce(combo: str) -> str:
     """Qt combo -> XFCE keyspec: '<Primary><Shift>m' (channel
     xfce4-keyboard-shortcuts, property /commands/custom/<keyspec>)."""
     mods, key = _split_combo(combo)
-    table = {"Ctrl": "<Primary>", "Shift": "<Shift>", "Alt": "<Alt>",
-             "Meta": "<Super>"}
+    table = {"Ctrl": "<Primary>", "Shift": "<Shift>", "Alt": "<Alt>", "Meta": "<Super>"}
     prefix = "".join(table[m] for m in _known_mods(mods))
     return prefix + _xfce_key(key)
 
@@ -166,8 +169,9 @@ def combo_to_hyprland(combo: str, lua: bool) -> str:
 def _hypr_key(token: str) -> str:
     if len(token) == 1:
         return token.upper()
-    return {"Del": "Delete", "Space": "space", "Return": "Return",
-            "Tab": "Tab"}.get(token, token)
+    return {"Del": "Delete", "Space": "space", "Return": "Return", "Tab": "Tab"}.get(
+        token, token
+    )
 
 
 def _lua_escape(text: str) -> str:
@@ -180,13 +184,16 @@ def _hypr_example_line(combo: str, cmd: str) -> str:
     (hyprland.conf)."""
     base = Path.home() / ".config" / "hypr"
     if (base / "hyprland.lua").is_file():
-        return (f'hl.bind("{combo_to_hyprland(combo, lua=True)}", '
-                f'hl.dsp.exec_cmd("{_lua_escape(cmd)}"))')
+        return (
+            f'hl.bind("{combo_to_hyprland(combo, lua=True)}", '
+            f'hl.dsp.exec_cmd("{_lua_escape(cmd)}"))'
+        )
     return f"bind = {combo_to_hyprland(combo, lua=False)}, exec, {cmd}"
 
 
-def steps_for(de: str | None = None, combo: str | None = None,
-              cmd: str | None = None) -> str:
+def steps_for(
+    de: str | None = None, combo: str | None = None, cmd: str | None = None
+) -> str:
     """The copy-paste steps, personalised with the recorded combo when one
     is known (issue #241): the GUI's guidance dialog and `tays keybind`
     print the same text, so the words never drift between the surfaces."""
@@ -197,10 +204,12 @@ def steps_for(de: str | None = None, combo: str | None = None,
     example = combo or "Ctrl+M"
     return _KEYBIND_STEPS[de].format(
         cmd=cmd,
-        combo_press=(f"**{combo}**" if combo
-                     else "your key or combo (e.g. `Ctrl+M`, or a single key)"),
-        combo_short=(f"`{combo}`" if combo
-                     else "your key/combo (e.g. `Ctrl+M`)"),
+        combo_press=(
+            f"**{combo}**"
+            if combo
+            else "your key or combo (e.g. `Ctrl+M`, or a single key)"
+        ),
+        combo_short=(f"`{combo}`" if combo else "your key/combo (e.g. `Ctrl+M`)"),
         bindsym_line=f"bindsym {combo_to_sway(example)} exec {cmd}",
         hypr_line=_hypr_example_line(example, cmd),
     )
@@ -216,7 +225,9 @@ def cmd_keybind(args) -> int:
     print(f"    {cmd}\n")
     print(f"### {de.upper()} ###\n")
     print(steps_for(de=de, cmd=cmd))
-    print("\n(Use `tays keybind --de <kde|gnome|sway|hyprland|xfce|generic>` to target a specific one.)")
+    print(
+        "\n(Use `tays keybind --de <kde|gnome|sway|hyprland|xfce|generic>` to target a specific one.)"
+    )
     return 0
 
 
@@ -228,8 +239,9 @@ def cmd_keybind(args) -> int:
 # or config file is a user-facing message, never an exception.
 
 
-def apply_binding(combo: str, de: str | None = None,
-                  cmd: str | None = None) -> tuple[bool, str]:
+def apply_binding(
+    combo: str, de: str | None = None, cmd: str | None = None
+) -> tuple[bool, str]:
     """Bind the recorded combo on the desktop that supports app-written
     shortcuts. Returns (ok, message) - the message is user-facing feedback."""
     de = (de or _detect_de()).lower()
@@ -250,9 +262,20 @@ def _run(argv: list[str]) -> subprocess.CompletedProcess:
 def _apply_xfce(combo: str, cmd: str) -> tuple[bool, str]:
     keyspec = combo_to_xfce(combo)
     try:
-        proc = _run(["xfconf-query", "-c", "xfce4-keyboard-shortcuts",
-                     "-p", f"/commands/custom/{keyspec}",
-                     "-s", cmd, "--create", "--type", "string"])
+        proc = _run(
+            [
+                "xfconf-query",
+                "-c",
+                "xfce4-keyboard-shortcuts",
+                "-p",
+                f"/commands/custom/{keyspec}",
+                "-s",
+                cmd,
+                "--create",
+                "--type",
+                "string",
+            ]
+        )
     except (OSError, subprocess.TimeoutExpired) as e:
         return False, f"Could not run xfconf-query: {e}"
     if proc.returncode != 0:
@@ -275,10 +298,11 @@ def _replace_block(path: Path, comment: str, line: str) -> None:
     start = next((i for i, ln in enumerate(lines) if ln.strip() == begin), None)
     stop = None
     if start is not None:
-        stop = next((i for i, ln in enumerate(lines)
-                     if i > start and ln.strip() == end), None)
+        stop = next(
+            (i for i, ln in enumerate(lines) if i > start and ln.strip() == end), None
+        )
     if start is not None and stop is not None:
-        lines[start:stop + 1] = [begin, line, end]
+        lines[start : stop + 1] = [begin, line, end]
     else:
         if lines and lines[-1].strip():
             lines.append("")
@@ -289,8 +313,10 @@ def _replace_block(path: Path, comment: str, line: str) -> None:
 def _apply_sway(combo: str, cmd: str) -> tuple[bool, str]:
     path = Path.home() / ".config" / "sway" / "config"
     if not path.is_file():
-        return False, (f"No Sway config at {path} - the app won't create one. "
-                       "Use the steps (tays keybind).")
+        return False, (
+            f"No Sway config at {path} - the app won't create one. "
+            "Use the steps (tays keybind)."
+        )
     try:
         _replace_block(path, "#", f"bindsym {combo_to_sway(combo)} exec {cmd}")
         proc = _run(["swaymsg", "reload"])
@@ -298,8 +324,10 @@ def _apply_sway(combo: str, cmd: str) -> tuple[bool, str]:
         return False, f"Config updated, but reloading Sway failed: {e}"
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "").strip()
-        return False, (f"Config updated, but `swaymsg reload` failed: {detail}"
-                       " - run it yourself or log in again.")
+        return False, (
+            f"Config updated, but `swaymsg reload` failed: {detail}"
+            " - run it yourself or log in again."
+        )
     return True, f"Dictation key {combo} bound on Sway - applied now."
 
 
@@ -308,14 +336,18 @@ def _apply_hyprland(combo: str, cmd: str) -> tuple[bool, str]:
     lua, conf = base / "hyprland.lua", base / "hyprland.conf"
     if lua.is_file():
         path, comment = lua, "--"
-        line = (f'hl.bind("{combo_to_hyprland(combo, lua=True)}", '
-                f'hl.dsp.exec_cmd("{_lua_escape(cmd)}"))')
+        line = (
+            f'hl.bind("{combo_to_hyprland(combo, lua=True)}", '
+            f'hl.dsp.exec_cmd("{_lua_escape(cmd)}"))'
+        )
     elif conf.is_file():
         path, comment = conf, "#"
         line = f"bind = {combo_to_hyprland(combo, lua=False)}, exec, {cmd}"
     else:
-        return False, ("No Hyprland config (~/.config/hypr/hyprland.lua or "
-                       ".conf) - the app won't create one. Use the steps.")
+        return False, (
+            "No Hyprland config (~/.config/hypr/hyprland.lua or "
+            ".conf) - the app won't create one. Use the steps."
+        )
     try:
         _replace_block(path, comment, line)
         proc = _run(["hyprctl", "reload"])
@@ -323,6 +355,8 @@ def _apply_hyprland(combo: str, cmd: str) -> tuple[bool, str]:
         return False, f"Config updated, but reloading Hyprland failed: {e}"
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "").strip()
-        return False, (f"Config updated, but `hyprctl reload` failed: {detail}"
-                       " - run it yourself or log in again.")
+        return False, (
+            f"Config updated, but `hyprctl reload` failed: {detail}"
+            " - run it yourself or log in again."
+        )
     return True, f"Dictation key {combo} bound on Hyprland - applied now."

@@ -8,6 +8,7 @@ only its *home* changes. Every tunable and helper it uses is read through the
 owning module (runtime / text / models / audio / typing) so tests can patch
 the owner.
 """
+
 import os
 import shutil
 import signal
@@ -30,8 +31,9 @@ def _on_signal(signum, frame):
         runtime._stop["cancel"] = True
 
 
-def _onset_head(arr, probs, sr=16000, max_keep_s=0.6, floor_mult=2.0,
-                floor_abs=5e-4, log=None):
+def _onset_head(
+    arr, probs, sr=16000, max_keep_s=0.6, floor_mult=2.0, floor_abs=5e-4, log=None
+):
     """Sample index of the speech-region head, backed off through the soft
     onset of the first word.
 
@@ -84,13 +86,18 @@ def _log_onset_head(log, first, n, rms, floor, thr, j, start, capped, sr):
     fr = max(0, start // 512)
     lead_in_s = (first * 512 - start) / sr
     pre = rms[:first]
-    pre_desc = (f"pre max={pre.max():.1e} med={float(np.median(pre)):.1e} "
-                f"({pre.size} frames)" if pre.size else "pre none")
+    pre_desc = (
+        f"pre max={pre.max():.1e} med={float(np.median(pre)):.1e} ({pre.size} frames)"
+        if pre.size
+        else "pre none"
+    )
     lo, hi = fr, min(first + 6, n)
     trace = " ".join(f"{v:.1e}" for v in rms[lo:hi])
-    log(f"head-trim: first=frame {first} ({first * 512 / sr:.2f}s) floor={floor:.1e} "
+    log(
+        f"head-trim: first=frame {first} ({first * 512 / sr:.2f}s) floor={floor:.1e} "
         f"thr={thr:.1e} onset=frame {j} ({j * 512 / sr:.2f}s) lead_in={lead_in_s:.2f}s "
-        f"capped={capped}")
+        f"capped={capped}"
+    )
     log(f"head-trim: {pre_desc}; lead-in rms[{lo}..{hi - 1}]: {trace}")
 
 
@@ -103,7 +110,10 @@ def _gated_words(all_words, limit, prev_reading_words, commit_lag, force_commit)
         return all_words
     count = 0
     for word, previous in zip(all_words, prev_reading_words or ()):
-        if not (0.0 <= word.end <= limit and word.word.strip().casefold() == previous.strip().casefold()):
+        if not (
+            0.0 <= word.end <= limit
+            and word.word.strip().casefold() == previous.strip().casefold()
+        ):
             break
         count += 1
     return all_words[:count]
@@ -119,7 +129,7 @@ def _word_parts(stable_words):
         if not p:
             continue
         if p.startswith("-") and parts:
-            parts[-1] += p          # "open" + "-source" -> "open-source"
+            parts[-1] += p  # "open" + "-source" -> "open-source"
         else:
             parts.append(p)
     return parts
@@ -136,17 +146,23 @@ def _warn_output_tools() -> None:
     if system._dry():
         return
     if not shutil.which("ydotool"):
-        runtime._log("warning: ydotool not found - text will be copied to the "
-                     "clipboard instead of typed; install ydotool, then run tays setup")
+        runtime._log(
+            "warning: ydotool not found - text will be copied to the "
+            "clipboard instead of typed; install ydotool, then run tays setup"
+        )
     if not shutil.which("pactl"):
-        runtime._log("warning: pactl not found - output will not be ducked while "
-                     "dictating; install pulseaudio-utils, then run tays setup")
+        runtime._log(
+            "warning: pactl not found - output will not be ducked while "
+            "dictating; install pulseaudio-utils, then run tays setup"
+        )
 
 
 def run_session(reader, t0, prepared=None):
     runtime.RUNTIME["state"] = "preparing"
     runtime.RUNTIME["commit_lag_s"] = runtime.COMMIT_LAG_S
-    runtime.RUNTIME["engine"] = runtime.ENGINE   # status/GUI/applet report which engine this session runs
+    runtime.RUNTIME["engine"] = (
+        runtime.ENGINE
+    )  # status/GUI/applet report which engine this session runs
     runtime._write_live_state()
 
     provider = engines.get(runtime.ENGINE)
@@ -156,12 +172,14 @@ def run_session(reader, t0, prepared=None):
         vad = models.get_vad()
     else:
         model, vad = prepared
-    runtime._write_live_state()   # status/GUI/applet can now report the exact device
+    runtime._write_live_state()  # status/GUI/applet can now report the exact device
     runtime._log(f"engine pid={os.getpid()}")
     configured_lag = float(runtime.CFG["commit_lag_s"])
     if runtime.COMMIT_LAG_S > configured_lag:
-        runtime._log(f"commit_lag_s={configured_lag:.1f} is below the "
-                     f"{runtime.ENGINE} floor - using {runtime.COMMIT_LAG_S:.1f}s")
+        runtime._log(
+            f"commit_lag_s={configured_lag:.1f} is below the "
+            f"{runtime.ENGINE} floor - using {runtime.COMMIT_LAG_S:.1f}s"
+        )
 
     def warmup():
         try:
@@ -184,7 +202,9 @@ def run_session(reader, t0, prepared=None):
     # context so Whisper continues your sentence instead of restarting it.
     pending = []
     pending_dur = 0.0
-    preroll = audio.Preroll(int(runtime.PREROLL_S * runtime.SR))   # pre-speech onset margin (#116)
+    preroll = audio.Preroll(
+        int(runtime.PREROLL_S * runtime.SR)
+    )  # pre-speech onset margin (#116)
     committed = ""
     last_speech = None
     last_round_at = 0.0
@@ -193,7 +213,9 @@ def run_session(reader, t0, prepared=None):
     copied_any = False
     _cpu_fallback = [None]
     prev_reading = []  # previous words for the audio still pending
-    prev_blob_reading = [None]   # last round's blob reading — the wordless gate's baseline
+    prev_blob_reading = [
+        None
+    ]  # last round's blob reading — the wordless gate's baseline
     blob_advance_at = [session_start]  # last pending-trim time (blob retention window)
 
     def engage_cpu_fallback(reason):
@@ -203,8 +225,9 @@ def run_session(reader, t0, prepared=None):
         Ollama serving on the same GPU). small.en int8: good quality, and the
         CPU isn't the scarce resource here."""
         if _cpu_fallback[0] is None:
-            _cpu_fallback[0] = models._load_model("small.en", device="cpu",
-                                                   compute_type="int8")
+            _cpu_fallback[0] = models._load_model(
+                "small.en", device="cpu", compute_type="int8"
+            )
             runtime.RUNTIME.update(model="small.en", device="cpu")
             runtime._write_live_state()
             runtime._log(f"{reason} — cpu small.en for the rest of this session")
@@ -217,9 +240,13 @@ def run_session(reader, t0, prepared=None):
         condition_on_previous_text keep the decode from looping/re-emitting
         under GPU contention (config `no_repeat_ngram_size`,
         `condition_on_previous_text`)."""
-        kwargs = dict(language=runtime.LANG, vad_filter=False, word_timestamps=True,
-                      no_repeat_ngram_size=runtime.NO_REPEAT_NGRAM_SIZE,
-                      condition_on_previous_text=runtime.CONDITION_ON_PREVIOUS_TEXT)
+        kwargs = dict(
+            language=runtime.LANG,
+            vad_filter=False,
+            word_timestamps=True,
+            no_repeat_ngram_size=runtime.NO_REPEAT_NGRAM_SIZE,
+            condition_on_previous_text=runtime.CONDITION_ON_PREVIOUS_TEXT,
+        )
         if runtime.HOTWORDS:
             kwargs["hotwords"] = runtime.HOTWORDS
         if prompt:
@@ -264,14 +291,18 @@ def run_session(reader, t0, prepared=None):
     def silence_bounds(segment, min_speech_s=0.5):
         """Return the speech range before decoder-context padding, or None for silence and short regions."""
         rem = len(segment) % 512
-        arr = segment if not rem else np.concatenate(
-            [segment, np.zeros(512 - rem, dtype=np.float32)])
+        arr = (
+            segment
+            if not rem
+            else np.concatenate([segment, np.zeros(512 - rem, dtype=np.float32)])
+        )
         probs = np.asarray(vad(arr))
         speech = np.where(probs >= 0.5)[0]
         if len(speech) == 0:
             return None
-        start = _onset_head(arr, probs, runtime.SR,
-                            log=runtime._log if runtime.DEBUG_HEAD else None)
+        start = _onset_head(
+            arr, probs, runtime.SR, log=runtime._log if runtime.DEBUG_HEAD else None
+        )
         end = min(len(segment), int(speech[-1]) * 512 + 768)
         if end - start < runtime.SR * min_speech_s:
             return None
@@ -289,8 +320,7 @@ def run_session(reader, t0, prepared=None):
         sw = [text._wordkey(w) for w in candidate.split()]
         if len(sw) > len(cw):
             return False
-        return any(cw[i:i + len(sw)] == sw
-                   for i in range(len(cw) - len(sw) + 1))
+        return any(cw[i : i + len(sw)] == sw for i in range(len(cw) - len(sw) + 1))
 
     def commit(new_text):
         """Type brand-new words after everything committed so far."""
@@ -305,8 +335,9 @@ def run_session(reader, t0, prepared=None):
         if not new_text:
             return False
         if runtime.CLEANUP_TEXT:
-            cleaned = text.cleanup_dictation(new_text, runtime.CLEANUP_FILLERS,
-                                             runtime.CLEANUP_RULES)
+            cleaned = text.cleanup_dictation(
+                new_text, runtime.CLEANUP_FILLERS, runtime.CLEANUP_RULES
+            )
             if not cleaned:
                 # Cleanup dropped the whole segment (a filler-only chunk, a
                 # pure retraction). Nothing to type — but return True: False
@@ -407,18 +438,20 @@ def run_session(reader, t0, prepared=None):
         # continues the sentence instead of re-emitting it.
         prompt = None
         if committed:
-            tail = committed.split()[-runtime.PROMPT_TAIL_WORDS:]
+            tail = committed.split()[-runtime.PROMPT_TAIL_WORDS :]
             if tail:
                 prompt = " ".join(tail)
         # Echo-strip anchor: the committed text — the decode was primed with it,
         # so the model may re-emit a committed word at the head; don't repeat it.
         commit_prompt = None
         if committed:
-            tail = committed.split()[-runtime.PROMPT_TAIL_WORDS:]
+            tail = committed.split()[-runtime.PROMPT_TAIL_WORDS :]
             if tail:
                 commit_prompt = " ".join(tail)
-        runtime._log(f"round: lag={commit_lag:.1f}s region={start/runtime.SR:.2f}-{end/runtime.SR:.2f}s "
-              f"dur={dur:.2f}s prompt={bool(prompt)}")
+        runtime._log(
+            f"round: lag={commit_lag:.1f}s region={start / runtime.SR:.2f}-{end / runtime.SR:.2f}s "
+            f"dur={dur:.2f}s prompt={bool(prompt)}"
+        )
         try:
             segs, _ = transcribe(segment, prompt)
             segs = list(segs)
@@ -442,7 +475,9 @@ def run_session(reader, t0, prepared=None):
                 segs = [s for s in segs if not text.hotword_leak(s.text)]
         last_round_at = now
         for s in segs:
-            runtime._log(f"segment [{s.start:5.2f} -> {s.end:5.2f}]: {len(s.text.strip())} chars")
+            runtime._log(
+                f"segment [{s.start:5.2f} -> {s.end:5.2f}]: {len(s.text.strip())} chars"
+            )
         words = [w for s in segs for w in (s.words or [])]
         if not words:
             prev_reading = []
@@ -459,9 +494,10 @@ def run_session(reader, t0, prepared=None):
         all_words = text.guard_trailing(words, segment, vad)
         if not all_words:
             prev_reading = []
-            return                    # hallucination-only round — re-try next
-        stable_words = _gated_words(all_words, limit, prev_reading,
-                                    commit_lag, force_commit)
+            return  # hallucination-only round — re-try next
+        stable_words = _gated_words(
+            all_words, limit, prev_reading, commit_lag, force_commit
+        )
         prev_reading = [w.word for w in all_words]
         parts = _word_parts(stable_words)
         # Degenerate-decode tripwire: the GPU is looping the same word (this
@@ -487,7 +523,7 @@ def run_session(reader, t0, prepared=None):
         # closing word over your pause ("Hi." after "So be it." — observed
         # in the log). A silent tail is VAD-certified, so it is consumed.
         if commit_lag == 0.0 and dur - covered > 0.7:
-            tail = segment[max(0, int(covered * runtime.SR)):]
+            tail = segment[max(0, int(covered * runtime.SR)) :]
             # Log the measured speech fraction either way: it is the
             # near-silence evidence for the stray-word investigation (#118)
             # — a fraction just over the 0.10 gate means we re-decoded a
@@ -495,18 +531,22 @@ def run_session(reader, t0, prepared=None):
             fraction = text.speech_fraction(vad, tail)
             if fraction >= runtime.TAIL_SPEECH_FRACTION:
                 base = text.norm(committed + " " + stable_text)
-                tail_prompt = " ".join(base.split()[-runtime.PROMPT_TAIL_WORDS:])
-                runtime._log(f"tail recovery: {dur - covered:.2f}s untranscribed "
-                      f"(speech {fraction:.2f})")
+                tail_prompt = " ".join(base.split()[-runtime.PROMPT_TAIL_WORDS :])
+                runtime._log(
+                    f"tail recovery: {dur - covered:.2f}s untranscribed "
+                    f"(speech {fraction:.2f})"
+                )
                 try:
                     segs2 = list(transcribe(tail, tail_prompt)[0])
                 except Exception as e:
                     segs2 = []
                     runtime._log(f"tail transcribe error: {type(e).__name__}")
-                tw = text.guard_trailing([w for s in segs2 for w in (s.words or [])],
-                                       tail, vad)
-                t2 = text.norm(strip_echo(tail_prompt,
-                                      " ".join(w.word.strip() for w in tw)))
+                tw = text.guard_trailing(
+                    [w for s in segs2 for w in (s.words or [])], tail, vad
+                )
+                t2 = text.norm(
+                    strip_echo(tail_prompt, " ".join(w.word.strip() for w in tw))
+                )
                 if t2:
                     stable_text = text.norm((stable_text + " " + t2).strip())
                     covered = dur
@@ -514,8 +554,9 @@ def run_session(reader, t0, prepared=None):
             else:
                 skipped = dur - covered
                 covered = dur
-                runtime._log(f"tail silent ({skipped:.2f}s, VAD {fraction:.2f}) — "
-                      f"not re-decoded")
+                runtime._log(
+                    f"tail silent ({skipped:.2f}s, VAD {fraction:.2f}) — not re-decoded"
+                )
 
         # Echo-strip: the decode was primed with the committed tail, so the
         # model may re-emit a committed word at the head — don't repeat it.
@@ -558,7 +599,9 @@ def run_session(reader, t0, prepared=None):
             return
         if len(stable_words) < len(all_words):
             # The next word can start before Whisper’s estimated boundary. Keep a short acoustic lead-in only while words remain uncommitted.
-            drop = start + max(0, int(covered * runtime.SR) - int(_WHISPER_OVERLAP_S * runtime.SR))
+            drop = start + max(
+                0, int(covered * runtime.SR) - int(_WHISPER_OVERLAP_S * runtime.SR)
+            )
         else:
             drop = start + int(min(dur, covered) * runtime.SR) + 80
         advance_words(audio, drop, len(stable_words))
@@ -593,8 +636,10 @@ def run_session(reader, t0, prepared=None):
         start, end = max(0, start - pad), min(len(audio), end + pad)
         segment = audio[start:end]
         dur = (end - start) / runtime.SR
-        runtime._log(f"round[{runtime.ENGINE}]: lag={commit_lag:.1f}s region={start/runtime.SR:.2f}-{end/runtime.SR:.2f}s "
-              f"dur={dur:.2f}s")
+        runtime._log(
+            f"round[{runtime.ENGINE}]: lag={commit_lag:.1f}s region={start / runtime.SR:.2f}-{end / runtime.SR:.2f}s "
+            f"dur={dur:.2f}s"
+        )
         try:
             words = provider.transcribe_words(model, segment, None)
         except Exception as e:
@@ -612,9 +657,10 @@ def run_session(reader, t0, prepared=None):
         all_words = text.guard_trailing(words, segment, vad)
         if not all_words:
             prev_reading = []
-            return                    # hallucination-only round — re-try next
-        stable_words = _gated_words(all_words, limit, prev_reading,
-                                    commit_lag, force_commit)
+            return  # hallucination-only round — re-try next
+        stable_words = _gated_words(
+            all_words, limit, prev_reading, commit_lag, force_commit
+        )
         prev_reading = [w.word for w in all_words]
         stable_text = text.norm(" ".join(_word_parts(stable_words)))
         covered = stable_words[-1].end if stable_words else 0.0
@@ -683,11 +729,13 @@ def run_session(reader, t0, prepared=None):
         segment = audio[start:end]
         prompt = None
         if committed:
-            tail = committed.split()[-runtime.PROMPT_TAIL_WORDS:]
+            tail = committed.split()[-runtime.PROMPT_TAIL_WORDS :]
             if tail:
                 prompt = " ".join(tail)
-        runtime._log(f"round[{runtime.ENGINE}]: lag={commit_lag:.1f}s "
-              f"region={start/runtime.SR:.2f}-{end/runtime.SR:.2f}s prompt={bool(prompt)}")
+        runtime._log(
+            f"round[{runtime.ENGINE}]: lag={commit_lag:.1f}s "
+            f"region={start / runtime.SR:.2f}-{end / runtime.SR:.2f}s prompt={bool(prompt)}"
+        )
         try:
             raw = provider.transcribe(model, segment, prompt)
         except Exception as e:
@@ -714,14 +762,14 @@ def run_session(reader, t0, prepared=None):
             return
         prev = prev_blob_reading[0]
         if commit_lag == 0.0 or force_commit:
-            stable = reading             # settle on the current best reading
+            stable = reading  # settle on the current best reading
         elif prev is None or not reading.startswith(prev):
             # First reading, or the reading churned (boundary words revised
             # between rounds): nothing has survived a re-decode yet — hold.
             prev_blob_reading[0] = reading
             return
         else:
-            stable = reading[:len(prev)]  # the part that survived the re-decode
+            stable = reading[: len(prev)]  # the part that survived the re-decode
         prev_blob_reading[0] = reading
         # Settle the text — the whisper path's chain, word-free:
         stable = text.norm(stable)
@@ -751,9 +799,9 @@ def run_session(reader, t0, prepared=None):
             while stable and stable[-1] in ".!?":
                 stable = stable[:-1]
         if stable and already_on_screen(stable):
-            stable = ""        # pure echo of on-screen text — advance, don't retype
+            stable = ""  # pure echo of on-screen text — advance, don't retype
         if stable and not commit(stable):
-            return                # typing failed — keep the audio, retry
+            return  # typing failed — keep the audio, retry
         # Advance the buffer. A whole-reading commit (pause/final or the
         # max-pending guard) put the whole region on screen: keep only the
         # audio spoken after the region. A wall-time window would keep the
@@ -771,7 +819,11 @@ def run_session(reader, t0, prepared=None):
         else:
             keep_s = max(runtime.COMMIT_LAG_S, now - (blob_advance_at[0] or now))
             keep_from = max(start, len(audio) - int(keep_s * runtime.SR))
-        keep = audio[keep_from:] if keep_from < len(audio) else np.zeros(0, dtype=np.float32)
+        keep = (
+            audio[keep_from:]
+            if keep_from < len(audio)
+            else np.zeros(0, dtype=np.float32)
+        )
         if keep.size >= 1600:
             pending, pending_dur = [keep], keep.size / runtime.SR
         else:
@@ -780,11 +832,11 @@ def run_session(reader, t0, prepared=None):
 
     # The loop below calls do_round(...) either way; only the engine differs.
     if provider.transcribe_words is not None:
-        do_round = do_round_words        # adapter engines with word timestamps (#288)
+        do_round = do_round_words  # adapter engines with word timestamps (#288)
     elif provider.has_word_timestamps:
-        do_round = do_round_whisper      # whisper's faster-whisper path
+        do_round = do_round_whisper  # whisper's faster-whisper path
     else:
-        do_round = do_round_blob         # wordless engines
+        do_round = do_round_blob  # wordless engines
 
     interrupted = False
     while not runtime._stop["flag"]:
@@ -798,8 +850,10 @@ def run_session(reader, t0, prepared=None):
             interrupted = True
             break
         if chunk is None:
-            runtime._log(f"audio source ended: drain={getattr(reader, '_drain_exit', '?')}, "
-                  f"buf={len(reader._buf)}b, thread_alive={reader._thread.is_alive()}")
+            runtime._log(
+                f"audio source ended: drain={getattr(reader, '_drain_exit', '?')}, "
+                f"buf={len(reader._buf)}b, thread_alive={reader._thread.is_alive()}"
+            )
             break
         if chunk.size == 0:
             continue
@@ -825,9 +879,11 @@ def run_session(reader, t0, prepared=None):
                 # pre-roll so a soft sentence onset isn't lost (#116), and log
                 # the window so any residual clip is measurable.
                 kept, kept_dur = preroll.pop()
-                runtime._log(f"first speech after {now - session_start:.2f}s "
-                      f"(pre-roll kept {len(kept)} chunks / {kept_dur:.2f}s "
-                      f"of a {runtime.PREROLL_S:.1f}s ring, chunk VAD {prob:.2f})")
+                runtime._log(
+                    f"first speech after {now - session_start:.2f}s "
+                    f"(pre-roll kept {len(kept)} chunks / {kept_dur:.2f}s "
+                    f"of a {runtime.PREROLL_S:.1f}s ring, chunk VAD {prob:.2f})"
+                )
                 pending.extend(kept)
                 pending_dur = kept_dur
             last_speech = now
@@ -838,7 +894,10 @@ def run_session(reader, t0, prepared=None):
         # same teardown as a key-press stop: final commit below, then the
         # parent restores the ducked volume and clears state.
         since_speech = last_speech if last_speech is not None else session_start
-        if runtime.SILENCE_TIMEOUT_S > 0 and now - since_speech >= runtime.SILENCE_TIMEOUT_S:
+        if (
+            runtime.SILENCE_TIMEOUT_S > 0
+            and now - since_speech >= runtime.SILENCE_TIMEOUT_S
+        ):
             runtime._log(f"auto-stop: {now - since_speech:.0f}s of silence")
             break
 
@@ -882,8 +941,11 @@ def run_session(reader, t0, prepared=None):
         # user's explicit intent, not a capture failure to announce.
         runtime._log(
             f"cancel: discarding pending audio ({pending_dur:.1f}s)"
-            + (f" and held text ({len(committed)} chars)" if runtime.REVIEW_MODE
-               else "")
+            + (
+                f" and held text ({len(committed)} chars)"
+                if runtime.REVIEW_MODE
+                else ""
+            )
         )
         if runtime.REVIEW_MODE:
             # The held transcript is this session's buffer: throw it away. In
@@ -897,7 +959,10 @@ def run_session(reader, t0, prepared=None):
         return 3
     if interrupted or getattr(reader, "overrun", False):
         runtime._log("capture overrun: dictation stopped before the next commit")
-        system._notify("Dictation interrupted", "Audio buffer full. Check the last sentence and repeat any missing words.")
+        system._notify(
+            "Dictation interrupted",
+            "Audio buffer full. Check the last sentence and repeat any missing words.",
+        )
         return 2
 
     # final commit of anything pending
@@ -933,12 +998,16 @@ def run_session(reader, t0, prepared=None):
             review_requested = True
             runtime._log(f"review requested ({len(committed)} chars held)")
         except OSError as exc:
-            runtime._log(f"review request not written ({type(exc).__name__}); "
-                         f"{len(committed)} chars held")
+            runtime._log(
+                f"review request not written ({type(exc).__name__}); "
+                f"{len(committed)} chars held"
+            )
     if not runtime._stop["flag"]:
         typing.notify_done()
-    runtime._log(f"done in {time.time() - session_start:.1f}s "
-                 f"typed_any={typed_any} copied_any={copied_any}")
+    runtime._log(
+        f"done in {time.time() - session_start:.1f}s "
+        f"typed_any={typed_any} copied_any={copied_any}"
+    )
     # 3 = session ended, nothing delivered (neither typed nor copied). A
     # review request counts as delivered: the session's deliverable — the
     # held text at the review surface — was produced.

@@ -5,6 +5,7 @@ application menu entry, and the icon the menu entry resolves through the theme.
 
 A user entry shadows the native package's system entry. Preserve the native import path and source CUDA environment by selecting their launcher rather than invoking the interpreter directly. Hidden=true disables either tray entry.
 """
+
 import os
 import shutil
 import subprocess
@@ -22,7 +23,9 @@ def entry_path() -> Path:
     return Path(xdg) / "autostart" / f"{APP_ID}.desktop"
 
 
-def _command(executable: str, args: tuple[str, ...] = ("tray", "--detach")) -> list[str]:
+def _command(
+    executable: str, args: tuple[str, ...] = ("tray", "--detach")
+) -> list[str]:
     """The launcher to run ``args`` with: the installation-aware launcher next
     to the interpreter when there is one, else the interpreter itself (the
     package is importable wherever the user installed it)."""
@@ -44,7 +47,7 @@ def _exec_arg(value: str) -> str:
     for character in value:
         if character == "\\":
             escaped += "\\" * 4
-        elif character in '\"`$':
+        elif character in '"`$':
             escaped += "\\" * 2 + character
         elif character == "%":
             escaped += "%%"
@@ -110,7 +113,9 @@ def app_entry_path() -> Path:
 
 def app_icon_path() -> Path:
     xdg = os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))
-    return Path(xdg) / "icons" / "hicolor" / "scalable" / "apps" / f"{APP_ICON_NAME}.svg"
+    return (
+        Path(xdg) / "icons" / "hicolor" / "scalable" / "apps" / f"{APP_ICON_NAME}.svg"
+    )
 
 
 def install_app_entry(executable: str | None = None) -> tuple[Path, Path | None]:

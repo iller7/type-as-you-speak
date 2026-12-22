@@ -4,6 +4,7 @@
 model-availability checks, and GPU detection (NVIDIA / AMD / the installed
 CTranslate2 build's device count). The settings window (gui_settings) reads
 these through this module so tests can patch ``gui.gui_system.<name>``."""
+
 import re
 import subprocess
 from pathlib import Path
@@ -32,6 +33,7 @@ def _model_repo(name: str) -> str:
     correctly. A full 'owner/repo' entered by the user passes through."""
     try:
         from faster_whisper.utils import _MODELS
+
         if name in _MODELS:
             return _MODELS[name]
     except Exception:
@@ -49,20 +51,29 @@ def _granite_available(name: str) -> bool:
     it is a core-install module (numpy only), but only load it when the
     granite rows are actually shown."""
     from . import granite_asr
+
     return granite_asr.cached_granite(name) is not None
 
 
 def _parakeet_available(name: str) -> bool:
     """The parakeet twin (#288): same lazy-import contract as granite's."""
     from . import parakeet_asr
+
     return parakeet_asr.cached_parakeet(name) is not None
 
 
 def _nvidia_gpu() -> str | None:
     try:
-        out = subprocess.run(
-            ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
-            capture_output=True, text=True, timeout=5).stdout.strip().splitlines()
+        out = (
+            subprocess.run(
+                ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            .stdout.strip()
+            .splitlines()
+        )
         return out[0].strip() if out and out[0].strip() else None
     except Exception:
         return None
@@ -71,19 +82,22 @@ def _nvidia_gpu() -> str | None:
 def _amd_gpu() -> str | None:
     """A short name for an AMD GPU, if one is present (rocm-smi, then lspci)."""
     try:
-        out = subprocess.run(["rocm-smi", "--showproductname"],
-                             capture_output=True, text=True, timeout=8).stdout
+        out = subprocess.run(
+            ["rocm-smi", "--showproductname"], capture_output=True, text=True, timeout=8
+        ).stdout
         m = re.search(r"Card\[\d+\]\s*-\s*(.+)", out)
         if m:
             return m.group(1).strip()
     except Exception:
         pass
     try:
-        out = subprocess.run(["lspci"], capture_output=True, text=True,
-                             timeout=5).stdout
+        out = subprocess.run(
+            ["lspci"], capture_output=True, text=True, timeout=5
+        ).stdout
         for line in out.splitlines():
-            if re.search(r"VGA|3D controller|Display controller", line) \
-                    and re.search(r"AMD|ATI", line):
+            if re.search(r"VGA|3D controller|Display controller", line) and re.search(
+                r"AMD|ATI", line
+            ):
                 name = line.split(":", 2)[-1].strip()
                 brackets = re.findall(r"\[([^\]]+)\]", name)
                 return brackets[-1] if brackets else name
@@ -99,6 +113,7 @@ def _gpu_count() -> int | None:
     hardware-only detection)."""
     try:
         import ctranslate2
+
         return int(ctranslate2.get_cuda_device_count())
     except Exception:
         return None

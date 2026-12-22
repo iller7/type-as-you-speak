@@ -7,6 +7,7 @@ The commands orchestrate the shared base layer (system) and the status
 reporting (status), and read those names through the owning module so tests
 can patch the owner (``cli.system.<name>`` / ``cli.status.<name>``).
 """
+
 from contextlib import nullcontext
 import json
 import os
@@ -28,7 +29,9 @@ def source_environment_lock():
     if os.name != "posix":
         return nullcontext()
     environment = Path(sys.prefix).resolve()
-    if environment.parent.name != "environments" or not environment.name.startswith("source-"):
+    if environment.parent.name != "environments" or not environment.name.startswith(
+        "source-"
+    ):
         return nullcontext()
     marker = environment / ".tays-source-v1"
     if not marker.is_file() or marker.is_symlink():
@@ -108,8 +111,10 @@ def _owns_guard(path: Path, pid: int) -> bool:
         info = path.with_suffix(".lock").stat()
         key = f"{os.major(info.st_dev):02x}:{os.minor(info.st_dev):02x}:{info.st_ino}"
         with open("/proc/locks", encoding="ascii") as locks:
-            return any(line.split()[1:6] == ["FLOCK", "ADVISORY", "WRITE", str(pid), key]
-                       for line in locks)
+            return any(
+                line.split()[1:6] == ["FLOCK", "ADVISORY", "WRITE", str(pid), key]
+                for line in locks
+            )
     except OSError:
         return False
 
@@ -120,8 +125,9 @@ def _wait_for_exit(fd: int, seconds: int) -> bool:
     return bool(poller.poll(seconds * 1000))
 
 
-def _stop_owner(path: Path, pid: int, *, escalate: bool,
-                sig: int = signal.SIGTERM) -> bool:
+def _stop_owner(
+    path: Path, pid: int, *, escalate: bool, sig: int = signal.SIGTERM
+) -> bool:
     """Pin one process across both signals. Never fall back to a bare PID.
 
     ``sig`` is the first signal sent: SIGTERM for stop, SIGUSR1 for cancel
@@ -129,8 +135,12 @@ def _stop_owner(path: Path, pid: int, *, escalate: bool,
     first signal is killed rather than left half-stopped. A killed session
     commits nothing either, which is exactly what cancel wants.
     """
-    if (pid <= 0 or pid == os.getpid() or not hasattr(os, "pidfd_open")
-            or not hasattr(signal, "pidfd_send_signal")):
+    if (
+        pid <= 0
+        or pid == os.getpid()
+        or not hasattr(os, "pidfd_open")
+        or not hasattr(signal, "pidfd_send_signal")
+    ):
         return False
     try:
         fd = os.pidfd_open(pid)
@@ -175,32 +185,37 @@ def _start_blocked_hint(engine: str, model: str | None) -> str:
     cfg = system._config.load_config()
     if engine == "granite":
         from . import granite_asr
+
         if granite_asr.missing_deps():
             return granite_asr.tools_missing_message()
         if cfg.get("strict_offline", True) and not granite_asr.cached_granite(
-                cfg.get("granite_model", "470m")):
+            cfg.get("granite_model", "470m")
+        ):
             return granite_asr.not_cached_message()
         return ""
     if engine == "parakeet":
         from . import parakeet_asr
+
         if parakeet_asr.missing_deps():
             return parakeet_asr.tools_missing_message()
         if cfg.get("strict_offline", True) and not parakeet_asr.cached_parakeet(
-                cfg.get("parakeet_model", "0.6b-v3")):
+            cfg.get("parakeet_model", "0.6b-v3")
+        ):
             return parakeet_asr.not_cached_message()
         return ""
     # whisper (and anything unknown — the engines fail on their own later)
     if not cfg.get("strict_offline", True):
         return ""
     from . import model_cache
+
     name = model or cfg.get("model_name", "small.en")
     if cfg.get("device", "auto") == "cpu":
         ladder = [name]
     else:
-        ladder = [name] + [n for n in ("medium.en", "small.en", "base.en")
-                           if n != name]
+        ladder = [name] + [n for n in ("medium.en", "small.en", "base.en") if n != name]
     if not any(model_cache.cached_model_path(c) for c in ladder):
         from . import models
+
         return models.NOT_CACHED_HINT
     return ""
 
@@ -229,6 +244,7 @@ def _request_window_guidance() -> None:
 def _allow_start(strict_offline: bool) -> bool:
     if strict_offline:
         from . import offline
+
         try:
             offline.enforce()
         except RuntimeError as error:
@@ -254,8 +270,10 @@ def cmd_start(_args) -> int:
         if getattr(_args, "json", False):
             print(json.dumps(status._status_dict()))
         else:
-            print(f"type-as-you-speak: already running (pid {running_pid}) "
-                  f"— use 'tays stop' first")
+            print(
+                f"type-as-you-speak: already running (pid {running_pid}) "
+                f"— use 'tays stop' first"
+            )
         return 0
     restore_audio = False
     try:
@@ -280,12 +298,15 @@ def cmd_start(_args) -> int:
             print(f"type-as-you-speak: {hint}", file=sys.stderr)
             return 2
         system._ensure_ydotool_daemon()
-        system._bounded_log(system._logfile())   # cap the previous sessions' log before appending
+        system._bounded_log(
+            system._logfile()
+        )  # cap the previous sessions' log before appending
         system._log_line(f"START (foreground) pid={os.getpid()}")
-        system._duck_restore_stale()   # a hard-killed session may have left output ducked
+        system._duck_restore_stale()  # a hard-killed session may have left output ducked
         restore_audio = True
         system._duck_on(os.getpid())
         from . import engine
+
         # Use the policy chosen at startup even if the settings file changes.
         engine.CFG["strict_offline"] = strict_offline
         try:
@@ -293,9 +314,12 @@ def cmd_start(_args) -> int:
         except Exception as error:
             # Detached stderr is the session log. A backend traceback can contain its inputs.
             from .engines import crash_fingerprint, error_detail
+
             system._log_line(f"session crash: {crash_fingerprint(error)}")
-            print(f"Dictation interrupted: {error_detail(error)}. Check the audio device and model.",
-                  file=sys.stderr)
+            print(
+                f"Dictation interrupted: {error_detail(error)}. Check the audio device and model.",
+                file=sys.stderr,
+            )
             return 2
     finally:
         try:
@@ -377,8 +401,7 @@ def _cancel_session(pid: int, as_json: bool) -> int:
     # of committing them (session._on_signal / run_session's cancel path).
     # Escalate to SIGKILL if the session is wedged in a decode and never sees
     # the signal — a killed session commits nothing either.
-    cancelled = _stop_owner(system._pidfile(), pid, escalate=True,
-                            sig=signal.SIGUSR1)
+    cancelled = _stop_owner(system._pidfile(), pid, escalate=True, sig=signal.SIGUSR1)
     if not cancelled and system._is_running() == (True, pid):
         print("type-as-you-speak: cannot confirm session shutdown", file=sys.stderr)
         if as_json:
@@ -430,27 +453,38 @@ def cmd_toggle(_args) -> int:
     if cfg["strict_offline"]:
         env["DICTATE_STRICT_OFFLINE"] = "1"
     if getattr(_args, "model", None):
-        env["DICTATE_MODEL"] = _args.model   # the engine picks this up via DICTATE_MODEL
+        env["DICTATE_MODEL"] = _args.model  # the engine picks this up via DICTATE_MODEL
     if getattr(_args, "engine", None):
         env["DICTATE_ENGINE"] = _args.engine
-    system._bounded_log(system._logfile())   # cap the previous sessions' log before appending
+    system._bounded_log(
+        system._logfile()
+    )  # cap the previous sessions' log before appending
     try:
         out = open(system._logfile(), "ab")
     except OSError as e:
-        print(f"type-as-you-speak: cannot open log: {type(e).__name__}", file=sys.stderr)
+        print(
+            f"type-as-you-speak: cannot open log: {type(e).__name__}", file=sys.stderr
+        )
         return 1
     if not getattr(_args, "json", False):
-        system._notify("Preparing dictation…", "Wait for the Listening notification before speaking.")
+        system._notify(
+            "Preparing dictation…",
+            "Wait for the Listening notification before speaking.",
+        )
     try:
         child = subprocess.Popen(
             [sys.executable, "-m", "type_as_you_speak", "start"],
-            stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+            stdout=out,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
             start_new_session=True,
             env=env,
         )
     except Exception as e:
-        print(f"type-as-you-speak: failed to launch session: {type(e).__name__}",
-              file=sys.stderr)
+        print(
+            f"type-as-you-speak: failed to launch session: {type(e).__name__}",
+            file=sys.stderr,
+        )
         return 1
     finally:
         out.close()
@@ -458,8 +492,11 @@ def cmd_toggle(_args) -> int:
     time.sleep(1.2)
     if child.poll() is not None:
         _cleanup_session(child.pid)
-        print(f"type-as-you-speak: session failed to start "
-              f"(exit {child.returncode}); see {system._logfile()}", file=sys.stderr)
+        print(
+            f"type-as-you-speak: session failed to start "
+            f"(exit {child.returncode}); see {system._logfile()}",
+            file=sys.stderr,
+        )
         if getattr(_args, "json", False):
             print(json.dumps(status._status_dict()))
         return 1
@@ -467,6 +504,8 @@ def cmd_toggle(_args) -> int:
     if getattr(_args, "json", False):
         print(json.dumps(status._status_dict()))
         return 0
-    print("Dictation session launched. Wait for the Listening notification before speaking. "
-          "Press the key again to stop.")
+    print(
+        "Dictation session launched. Wait for the Listening notification before speaking. "
+        "Press the key again to stop."
+    )
     return 0
