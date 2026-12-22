@@ -39,11 +39,11 @@ Follow the [system requirements](install-source.md#requirements) for ffmpeg, `pa
 
 ```sh
 uv run --locked tays setup
-uv run --locked tays download tiny.en
-DICTATE_STRICT_OFFLINE=1 DICTATE_DEVICE=cpu DICTATE_MODEL=tiny.en uv run --locked tays start
+uv run --locked tays download
+uv run --locked tays start
 ```
 
-The download command deliberately accesses the public model service and validates the local model. The start command then captures your microphone and types into the focused window: use a disposable text editor and synthetic test phrases. Stop with Ctrl+C. Strict offline processing remains enabled; keep it enabled while developing the dictation path. See [privacy](privacy.md) for the process guard and [configuration](configuration.md) for override precedence and file locations.
+The download command fetches the model your configuration selects — `small.en` by default, the same model `tays setup` reports as missing — deliberately accesses the public model service and validates the local model. No environment overrides are needed: strict offline processing and the automatic device choice are already the configuration defaults; pass a model name to `tays download` only to fetch an extra model without changing the selection. The start command then captures your microphone and types into the focused window: use a disposable text editor and synthetic test phrases. Stop with Ctrl+C. Strict offline processing remains enabled; keep it enabled while developing the dictation path. See [privacy](privacy.md) for the process guard and [configuration](configuration.md) for override precedence and file locations.
 
 To inspect the settings UI, run `uv run --locked tays gui` (an alias that opens the Monitor window on the Settings tab). Use the GUI tests for automated checks; do not let ordinary tests capture a microphone or send input to the desktop. GPU development additionally needs a compatible backend and real hardware validation, described under [explicit GPU recognition](test-evidence.md#explicit-gpu-recognition).
 
