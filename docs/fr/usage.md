@@ -20,7 +20,7 @@ tays cancel    # annuler la session en cours (jette l'audio en attente et le tex
 tays toggle    # une touche : arrêter si la session tourne, sinon démarrer — LIEZ CELLE-CI à votre touche Dictée
 tays status    # afficher l'état, le modèle et le périphérique actifs sans le contenu du journal
 tays setup     # vérifier les prérequis et le socket du démon, écrire une config d'exemple
-tays download  # télécharger un modèle pour la dictation hors ligne (le modèle de votre moteur configuré)
+tays download  # télécharger un modèle pour la dictation hors ligne (le modèle de votre moteur configuré ; --cleanup télécharge le modèle de nettoyage optionnel de fin de session)
 tays keybind   # afficher les étapes à copier-coller pour lier une touche Dictée à votre bureau
 tays models    # lister les modèles et leur taille pour votre moteur, et votre choix actuel
 tays gui       # alias : ouvre la fenêtre principale sur les pages de paramètres (extra optionnel)

@@ -36,5 +36,5 @@ WORKDIR /tmp
 RUN --network=none test "$(uname -m)" = x86_64 && \
     test "$(tays --version)" = "type-as-you-speak $(pacman -Q type-as-you-speak | cut -d' ' -f2 | cut -d- -f1)" && \
     tays --help && \
-    python -I -c 'import type_as_you_speak.gui, faster_whisper, numpy, onnxruntime, tomlkit; from PySide6.QtWidgets import QApplication; from type_as_you_speak import tray; app=QApplication([]); assert all(not icon.pixmap(24, 24).isNull() for icon in tray._tray_icons()); print(type_as_you_speak.__file__)' && \
+    python -I -c 'import type_as_you_speak.gui, faster_whisper, ctranslate2, tokenizers, numpy, onnxruntime, tomlkit; from PySide6.QtWidgets import QApplication; from type_as_you_speak import tray; app=QApplication([]); assert all(not icon.pixmap(24, 24).isNull() for icon in tray._tray_icons()); print(type_as_you_speak.__file__)' && \
     python -I /home/builder/source/scripts/check-autostart.py

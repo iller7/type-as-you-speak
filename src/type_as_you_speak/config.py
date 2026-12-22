@@ -131,6 +131,13 @@ DEFAULTS = {
     # skipped. The built-in rules ("I mean", "never mind") always apply.
     "cleanup_rules": [],
     "cleanup_rules_file": "",
+    # ---- cleanup model (tier 2: opt-in session-end model pass, #455) --------
+    # A small LOCAL model rewrites the committed transcript once the session
+    # ends (grammar, punctuation, capitalisation — never content), before the
+    # final replace-at-end swap. Off by default; live typing is untouched.
+    # Needs an explicit one-time download first: `tays download --cleanup`.
+    # English-only in v1. Any rejection or failure keeps the finalised text.
+    "cleanup_model": False,
     # ---- replacements (post-recognition substitutions, #457) ----------------
     # A user-defined table applied to committed text after cleanup and before
     # commit/injection: the hotwords complement (hotwords steer recognition,
@@ -200,6 +207,7 @@ _ENV_MAP = {
     "DICTATE_CLEANUP_FILLERS_FILE": ("cleanup_fillers_file", str),
     "DICTATE_CLEANUP_RULES": ("cleanup_rules", _env_list),
     "DICTATE_CLEANUP_RULES_FILE": ("cleanup_rules_file", str),
+    "DICTATE_CLEANUP_MODEL": ("cleanup_model", _env_bool),
     "DICTATE_REPLACEMENTS": ("replacements", _env_list),
     "DICTATE_REPLACEMENTS_FILE": ("replacements_file", str),
     "DICTATE_DUCK_VOLUME_PCT": ("duck_volume_pct", int),

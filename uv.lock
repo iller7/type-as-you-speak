@@ -2837,11 +2837,13 @@ name = "type-as-you-speak"
 version = "0.11.1"
 source = { editable = "." }
 dependencies = [
+    { name = "ctranslate2" },
     { name = "dbus-next" },
     { name = "faster-whisper" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "onnxruntime" },
+    { name = "tokenizers" },
 ]
 
 [package.optional-dependencies]
@@ -2882,6 +2884,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "ctranslate2", specifier = ">=4.0,<5" },
     { name = "dbus-next", specifier = ">=0.2.3,<0.3" },
     { name = "faster-whisper", specifier = ">=1.2.1,<2" },
     { name = "numpy", specifier = ">=2.3,<3" },
@@ -2891,6 +2894,7 @@ requires-dist = [
     { name = "nvidia-cudnn-cu12", marker = "platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'cuda'", specifier = ">=9,<10" },
     { name = "onnxruntime", specifier = ">=1.26,<2" },
     { name = "pyside6-essentials", marker = "extra == 'gui'", specifier = ">=6.12,<7" },
+    { name = "tokenizers", specifier = ">=0.13,<1" },
     { name = "tomlkit", marker = "extra == 'gui'", specifier = ">=0.15.3,<1" },
     { name = "torch", marker = "extra == 'granite'", specifier = ">=2.15,<3" },
     { name = "torch", marker = "extra == 'parakeet'", specifier = ">=2.15,<3" },

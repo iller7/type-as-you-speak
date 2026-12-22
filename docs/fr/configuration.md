@@ -46,6 +46,14 @@ Les règles supplémentaires se trouvent dans `cleanup_rules` (inline) et `clean
 
 La fenêtre de paramètres expose les mêmes options dans **Corrections**. Remplacements par exécution : `DICTATE_CLEANUP`, `DICTATE_CLEANUP_FILLERS`, `DICTATE_CLEANUP_RULES` (et les variantes `_FILE`). Le nettoyage ne change rien à la journalisation : le journal de session reste limité aux comptages de caractères, et un segment vidé complètement par le nettoyage n'est journalisé que comme fait.
 
+### Modèle de nettoyage (fin de session)
+
+`cleanup_model` est un étage optionnel supplémentaire. À la fin d'une session, un petit modèle local réécrit une dernière fois la transcription validée — grammaire, ponctuation, capitalisation, jamais le contenu — et le remplacement en fin de session livre le texte réécrit. La frappe en direct reste inchangée : la passe s'exécute après le dernier commit, donc sur une transcription longue, le texte final peut arriver quelques secondes après avoir arrêté de parler.
+
+Le modèle n'est pas inclus. Récupérez-le une fois avec `tays download --cleanup` (environ 1 Go), puis activez-le avec `cleanup_model = true`. La conversion ponctuelle vers le format d'inférence locale nécessite la chaîne d'outils torch — installez-la depuis les Paramètres ou l'extra `[granite]` — puis le téléchargement mesure la vitesse de génération sur votre machine et valide le résultat avant de le rendre utilisable. L'inférence est entièrement locale et s'exécute dans le processus de dictée restreint ; le journal de session ne porte que des comptages de caractères et des catégories de rejet, jamais le contenu de la transcription. Anglais uniquement pour l'instant.
+
+La passe est conservatrice par conception et sa sortie est soumise à un contrôle : une réécriture n'est adoptée que si elle passe la validation (sanité de la longueur, pas de commentaire méta du modèle, pas de phrases répétées) — sinon la transcription finalisée reste intacte. Le modèle sous-jacent peut encore omettre ou modifier un fait dans de rares cas ; quand l'exactitude compte, considérez la dictée comme un brouillon. Remplacement par exécution : `DICTATE_CLEANUP_MODEL`.
+
 ## Substitutions
 
 Les hotwords orientent la reconnaissance — transcrire correctement un terme — tandis que `replacements` rectifie le texte après coup : chaque occurrence d'une phrase est écrite comme vous le préférez (orthographe, formulations préférées, jargon, noms). La table est purement locale et indépendante du moteur (comme le nettoyage, elle agit sur le texte validé), et une table vide est désactivée — aucun commutateur séparé n'est nécessaire. Chaque entrée est une substitution `de => vers` : dans la liste inline `replacements` ou dans `replacements_file`, le premier « => » sépare, les commentaires `#` et les lignes vides sont ignorés, et les lignes malformées sont sautées avec un comptage, jamais leur contenu. Une droite vide supprime la phrase.

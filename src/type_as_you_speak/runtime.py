@@ -370,6 +370,10 @@ CLEANUP_FILLERS = _load_corrections(
 CLEANUP_RULES = load_cleanup_rules(
     CFG.get("cleanup_rules", []), str(CFG.get("cleanup_rules_file", "")).strip()
 )
+# Cleanup model (tier 2 — #455): the session-end opt-in pass flag. The model
+# itself loads lazily at session end (cleanup_model.clean_transcript); nothing
+# heavy happens at startup. A config change applies to the next session.
+CLEANUP_MODEL = bool(CFG.get("cleanup_model", False))
 
 # Replacements (#457): the user's substitution table, loaded once at startup
 # like the hotwords; a config change applies to the next session. An empty
