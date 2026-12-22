@@ -60,6 +60,10 @@ FEATURE_ENABLED = False
 # write-up; card: synthetic training data, English utterances, greedy
 # decoding, max_new_tokens cap 192, "can still drop or change a fact").
 MODEL_REPO = "hemlo231/halo-dictation-cleanup-qwen2.5-0.5b"
+# Short identity for UI lines that name the model (the settings row's
+# name/state line, the engine rows' pattern); MODEL_REPO stays the
+# download contract and the envelope's provenance.
+MODEL_LABEL = "Qwen2.5 0.5B"
 # int8 weights with float32 leftovers (#488): the source checkpoint is
 # bfloat16, and a plain "int8" conversion leaves the non-quantizable
 # leftovers (biases, norms) in bfloat16 — CTranslate2 then infers the
