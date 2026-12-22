@@ -49,12 +49,10 @@ Print machine-readable JSON status on stdout.
 .RE
 .TP
 \fBcancel\fR [\-\-json]
-Cancel the running session: discard the pending audio and the held text
-without typing anything \- \fBstop\fR finalises the session, \fBcancel\fR
-throws it away. In review mode the held transcript is discarded with the
-same semantics as the review window's Cancel button. The tray menu, the
-KDE applet, the GNOME Shell extension and the session status bar all
-offer it while a session runs.
+Cancel the running session: discard the pending audio and the uncommitted
+words without typing anything \- \fBstop\fR finalises the session, \fBcancel\fR
+throws it away. The tray menu, the KDE applet, the GNOME Shell extension
+and the session status bar all offer it while a session runs.
 .RS
 .TP
 \-\-json

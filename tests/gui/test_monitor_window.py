@@ -292,54 +292,6 @@ def test_poll_request_ignores_an_empty_file_but_consumes_it(make_monitor):
     assert not mon._req_file.exists()
 
 
-# ---- the review surface (#459) -------------------------------------------------
-
-
-def _write_transcript(path, text):
-    path.write_text(json.dumps({"text": text, "ts": time.time()}))
-
-
-def test_review_request_opens_the_dialog_with_text_and_window(make_monitor):
-    mon = make_monitor()
-    _write_transcript(mon._transcript_file, "held words")
-    mon._req_file.write_text("review:99:1000:424242")
-
-    mon._poll_request()
-    dlg = mon._review_dialog
-    assert dlg is not None
-    assert dlg._edit.toPlainText() == "held words"
-    assert dlg._winid == "424242"
-    assert not mon._req_file.exists(), "the request must be consumed once applied"
-
-
-def test_review_request_without_held_text_says_nothing_to_review(make_monitor):
-    # The transcript expired (or a newer session cleared it): nothing to
-    # review — no dialog, and the request is still consumed.
-    mon = make_monitor()
-    mon._req_file.write_text("review:99:1000")
-
-    mon._poll_request()
-    assert mon._review_dialog is None
-    assert not mon._req_file.exists()
-
-
-def test_review_request_replaces_an_open_dialog(make_monitor):
-    # The newest dictation wins — like the transcript file it comes from.
-    mon = make_monitor()
-    _write_transcript(mon._transcript_file, "first")
-    mon._req_file.write_text("review:99:1000")
-    mon._poll_request()
-    first = mon._review_dialog
-    assert first is not None
-
-    _write_transcript(mon._transcript_file, "second")
-    mon._req_file.write_text("review:99:2000")
-    mon._poll_request()
-    assert mon._review_dialog is not first
-    assert not first.isVisible()
-    assert mon._review_dialog._edit.toPlainText() == "second"
-
-
 # ---- actions -----------------------------------------------------------------
 
 
