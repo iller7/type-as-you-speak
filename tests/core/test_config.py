@@ -7,12 +7,17 @@ def test_config_precedence_and_unknown_keys(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     path = config.user_config_path()
     path.parent.mkdir()
-    path.write_text('model_name = "base.en"\nunknown = "ignored"\n')
+    path.write_text(
+        'model_name = "base.en"\nunknown = "ignored"\nreview_mode = false\n'
+    )
     assert config.load_config()["model_name"] == "base.en"
     monkeypatch.setenv("DICTATE_MODEL", "tiny.en")
     loaded = config.load_config()
     assert loaded["model_name"] == "tiny.en"
     assert "unknown" not in loaded
+    # review_mode was removed (#471): a config written by an older version
+    # still loads — the stale key is ignored, never fatal.
+    assert "review_mode" not in loaded
 
 
 def test_invalid_environment_value_keeps_default(tmp_path, monkeypatch):
@@ -70,19 +75,6 @@ def test_invalid_silence_timeout_keeps_default(tmp_path, monkeypatch):
         config.load_config()["silence_timeout_s"]
         == config.DEFAULTS["silence_timeout_s"]
     )
-
-
-def test_review_mode_default_environment_and_off(tmp_path, monkeypatch):
-    # Review mode (#459) ships off: words appear as you speak unless the
-    # user opts in — in the file or per run.
-    for name in config._ENV_MAP:
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
-    assert config.load_config()["review_mode"] is False
-    monkeypatch.setenv("DICTATE_REVIEW_MODE", "1")
-    assert config.load_config()["review_mode"] is True
-    monkeypatch.setenv("DICTATE_REVIEW_MODE", "off")
-    assert config.load_config()["review_mode"] is False
 
 
 def test_malformed_toml_does_not_prevent_environment_recovery(tmp_path, monkeypatch):

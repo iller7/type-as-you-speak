@@ -25,7 +25,7 @@ _WHISPER_OVERLAP_S = 0.1
 def _on_signal(signum, frame):
     # SIGINT/SIGTERM stop the session (finalise what was said); SIGUSR1 cancels
     # it (#458): break the loop as well, but flag the discard so the session
-    # throws pending audio and held text away instead of committing them.
+    # throws pending audio away instead of committing it.
     runtime._stop["flag"] = True
     if signum == signal.SIGUSR1:
         runtime._stop["cancel"] = True
@@ -354,10 +354,9 @@ def run_session(reader, t0, prepared=None):
             new_text = cleaned
         if runtime.REPLACEMENTS:
             # Replacements (#457): the user's substitution table acts on the
-            # segment after cleanup and before both the review diversion and
-            # the typing path, so typed and buffered text are substituted
-            # exactly once. Combined order: guards -> cleanup -> replacements
-            # -> commit.
+            # segment after cleanup and before the typing path, so each word
+            # is substituted exactly once. Combined order: guards -> cleanup
+            # -> replacements -> commit.
             replaced = text.apply_replacements(new_text, runtime.REPLACEMENTS)
             if not replaced.strip():
                 # The table removed the whole segment (removals only). Same
@@ -367,19 +366,6 @@ def run_session(reader, t0, prepared=None):
                 return True
             new_text = replaced
         lead = " " if committed else ""
-        if runtime.REVIEW_MODE:
-            # Review mode (#459): nothing is typed into the target app during
-            # the session — the committed words go to the buffer instead of
-            # the typing path. The buffer is this accumulator, published
-            # through the existing transcript contract below; the single
-            # injection happens after the user confirms on the review surface
-            # (session end writes the review request), and cancel discards it.
-            # The rest of the commit pipeline — norm, accumulation, guards —
-            # runs exactly as in type-as-you-speak mode.
-            committed = text.norm(committed + lead + new_text)
-            runtime._write_transcript(committed)
-            runtime._log(f"held (+{len(new_text)} chars)")
-            return True
         result = type_text(lead + new_text)
         if result == "copied":
             mode = "copied"
@@ -1020,27 +1006,14 @@ def run_session(reader, t0, prepared=None):
 
     def _cancel_discard():
         # Cancel (#458): discard everything held for this session — the pending
-        # audio (the final commit below is skipped), the uncommitted words, and
-        # in review mode the held transcript — and deliver nothing. The parent
-        # (``tays cancel``) removes the pid and clears the live/level state
-        # under the lock; engine.main's finally clears live.json. Fact-only log
-        # (char counts, never content); exit 3 = session ended, nothing
-        # delivered. Cancel outranks the overrun check: the discard is the
-        # user's explicit intent, not a capture failure to announce.
-        runtime._log(
-            f"cancel: discarding pending audio ({pending_dur:.1f}s)"
-            + (
-                f" and held text ({len(committed)} chars)"
-                if runtime.REVIEW_MODE
-                else ""
-            )
-        )
-        if runtime.REVIEW_MODE:
-            # The held transcript is this session's buffer: throw it away. In
-            # type-as-you-speak mode transcript.json records what was already
-            # typed, so it stays — the next session clears it and readers
-            # expire it (see system._remove_pid).
-            runtime._clear_transcript()
+        # audio (the final commit below is skipped) and the uncommitted words —
+        # and deliver nothing. The parent (``tays cancel``) removes the pid and
+        # clears the live/level state under the lock; engine.main's finally
+        # clears live.json. Fact-only log (char counts, never content); exit 3
+        # = session ended, nothing delivered. Cancel outranks the overrun
+        # check: the discard is the user's explicit intent, not a capture
+        # failure to announce.
+        runtime._log(f"cancel: discarding pending audio ({pending_dur:.1f}s)")
 
     if runtime._stop.get("cancel"):
         _cancel_discard()
@@ -1057,46 +1030,15 @@ def run_session(reader, t0, prepared=None):
     do_round(0.0, time.time())
     # Cancel can land while the final decode runs — stop asked to finalise and
     # cancel arrived mid-flight. The commit guard above already refused the
-    # injection; the held buffer must not reach the review surface either, so
-    # re-check and discard with the same semantics.
+    # injection, so re-check and discard with the same semantics.
     if runtime._stop.get("cancel"):
         _cancel_discard()
         return 3
-    # Review mode (#459): with held text, tell an open Monitor window to show
-    # the review surface — the same request protocol the first-run guidance
-    # uses (lifecycle._request_window_guidance). With no window open the
-    # request waits there until the next one opens; the held transcript is
-    # kept for Monitor until the existing one-hour retention expires it.
-    # The focused window is captured HERE, at session end — that window is
-    # by definition the one the review text belongs to, and capturing at
-    # consumption time would be wrong whenever the request waits (a late
-    # Monitor would capture whatever has focus then). Best-effort X11 via
-    # xdotool (optional tool, see typing.capture_focused_window); None means
-    # the review surface degrades to the clipboard. A stale window id fails
-    # reactivation and degrades the same way — never typing into an unknown
-    # focused window.
-    review_requested = False
-    if runtime.REVIEW_MODE and committed:
-        try:
-            winid = typing.capture_focused_window()
-            req = f"review:{os.getpid()}:{int(time.time() * 1000)}"
-            if winid:
-                req += f":{winid}"
-            (system._state_dir() / "window.request").write_text(req)
-            review_requested = True
-            runtime._log(f"review requested ({len(committed)} chars held)")
-        except OSError as exc:
-            runtime._log(
-                f"review request not written ({type(exc).__name__}); "
-                f"{len(committed)} chars held"
-            )
     if not runtime._stop["flag"]:
         typing.notify_done()
     runtime._log(
         f"done in {time.time() - session_start:.1f}s "
         f"typed_any={typed_any} copied_any={copied_any}"
     )
-    # 3 = session ended, nothing delivered (neither typed nor copied). A
-    # review request counts as delivered: the session's deliverable — the
-    # held text at the review surface — was produced.
-    return 0 if (typed_any or copied_any or review_requested) else 3
+    # 3 = session ended, nothing delivered (neither typed nor copied).
+    return 0 if (typed_any or copied_any) else 3

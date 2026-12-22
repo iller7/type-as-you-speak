@@ -376,10 +376,9 @@ def cmd_cancel(_args) -> int:
     """Abort the running session and discard everything held for it (#458).
 
     Stop finalises and commits what was said; cancel throws it away — pending
-    audio, uncommitted words and (with review mode) the buffered transcript —
-    without injecting anything. The session is told via SIGUSR1 (see
-    ``_cancel_session``); the surfaces (tray, applet, extension, Monitor) all
-    drive this one command.
+    audio and uncommitted words — without injecting anything. The session is
+    told via SIGUSR1 (see ``_cancel_session``); the surfaces (tray, applet,
+    extension, Monitor) all drive this one command.
     """
     as_json = getattr(_args, "json", False)
     running, pid = system._is_running()
@@ -409,10 +408,9 @@ def _cancel_session(pid: int, as_json: bool) -> int:
         return 1
     # _remove_pid clears live.pid / live.json / level.json / level.ini under
     # the lock and keeps the final transcript. On the graceful path the
-    # session discarded its own review-mode buffer before exiting; a session
-    # wedged past SIGUSR1 is killed instead, so its buffer can linger —
-    # owner-only (0600), undeliverable (the killed session wrote no review
-    # request), and cleared by the next session's _reset_capture_state, the
+    # session discarded its pending audio before exiting; a session wedged
+    # past SIGUSR1 is killed instead, so its buffer can linger — owner-only
+    # (0600) and cleared by the next session's _reset_capture_state, the
     # same as any crash. A stale live.json cannot confuse a surface: readers
     # only trust it when its pid matches the live one.
     _cleanup_session(pid)

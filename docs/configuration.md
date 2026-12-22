@@ -53,12 +53,6 @@ Matching is conservative: case-insensitive (dictated casing is unreliable), word
 
 The full text pipeline, in order: guards (hyphen re-joining, capitalisation, hallucination tails) → cleanup rules → replacements → commit; the optional text hook (#456) will slot between replacements and commit when it lands. Per-run overrides: `DICTATE_REPLACEMENTS`, `DICTATE_REPLACEMENTS_FILE`. Replacements change nothing about logging: the session log stays char-counts-only, and a segment replacements empties completely is logged as a fact only.
 
-## Review mode
-
-`review_mode` changes when text arrives. With it on, nothing is typed into the focused app during dictation: every recognized word is held in the session, and when the session ends a review window shows the complete transcript for editing. **Insert** delivers it exactly once — on X11 with `xdotool` installed (optional; the app adds no dependency on it) it re-focuses the window you were dictating into and types the text; everywhere else it copies the text to the clipboard and says so — an honest degradation: focus the target window and paste. **Cancel** throws the text away. The setting is engine-agnostic and purely local; off by default: words appear as you speak.
-
-The held text never adds a second copy on disk: it accumulates in the session's committed-text buffer and rides the existing owner-only `transcript.json` contract (one-hour retention, never logged — see [Privacy](privacy.md)). What "re-focus" can mean per desktop — KDE, GNOME, Sway, Hyprland, generic X11 — is documented in [Desktop integration](desktop-integration.md#review-mode). Per-run override: `DICTATE_REVIEW_MODE`.
-
 ## Engine
 
 `engine` selects the recognition engine: `"whisper"` (the default), `"granite"` (IBM's Granite Speech) or `"parakeet"` (NVIDIA's Parakeet TDT — optional extras, see below). An unknown value falls back to `whisper`, and `DICTATE_ENGINE` overrides it per run. Each engine's model is a separate setting: `model_name` for whisper, `granite_model` for granite, `parakeet_model` for parakeet (all in the reference).

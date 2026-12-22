@@ -248,21 +248,6 @@ def test_hovering_a_form_label_streams_the_field_help(embedded):
         assert tips[-1] == (heading, gui_data.TIPS[key]), text
 
 
-def test_review_mode_checkbox_is_registered_engine_agnostic_and_saved(standalone):
-    """Review mode (#459): the checkbox sits on the Typing/Stability page,
-    carries its own tip, ships unchecked (the default — words appear as you
-    speak), and is engine-agnostic: nothing greys out, it works with every
-    engine. Save collects its state like any other checkbox."""
-    from type_as_you_speak import gui_data
-
-    box = standalone._fields["review_mode"]
-    assert standalone._tips[box] == gui_data.TIPS["review_mode"]
-    assert box not in standalone._whisper_only
-    assert not box.isChecked(), "off by default"
-    box.setChecked(True)
-    assert standalone._value_for("review_mode", box) is True
-
-
 # ---- dictation key recorder (issue #241) -----------------------------------------
 
 

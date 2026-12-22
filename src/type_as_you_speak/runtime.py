@@ -326,7 +326,6 @@ ENGINE = str(
 ).lower()  # recognition engine (config `engine`)
 LANG = CFG["language"]
 TYPE_MS = int(CFG["type_ms"])  # ydotool ms per key
-REVIEW_MODE = bool(CFG["review_mode"])  # hold text for review instead of typing (#459)
 CHUNK_S = float(CFG["chunk_s"])  # audio chunk size (loop pacing)
 VAD_THRESHOLD = float(CFG["vad_threshold"])  # mean Silero prob that is speech
 PREROLL_S = float(CFG["preroll_s"])  # pre-speech audio retained (onset margin)

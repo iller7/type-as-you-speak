@@ -80,12 +80,6 @@ class TypingPage(QWidget):
             self.fields[key] = spin_box(key)
             form.addRow(label, self.fields[key])
 
-        delivery = QGroupBox(self.tr("Delivery"))
-        form = QFormLayout(delivery)
-        review = QCheckBox(self.tr("Review mode"))
-        form.addRow(review)
-        self.fields["review_mode"] = review
-
         decode = QGroupBox(self.tr("Decode stability"))
         form = QFormLayout(decode)
         ngram = spin_box("no_repeat_ngram_size")
@@ -99,6 +93,5 @@ class TypingPage(QWidget):
 
         layout = QVBoxLayout(self)
         layout.addWidget(timing)
-        layout.addWidget(delivery)
         layout.addWidget(decode)
         layout.addStretch(1)

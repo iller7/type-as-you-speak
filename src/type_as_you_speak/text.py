@@ -199,7 +199,8 @@ def hotword_leak(text, min_distinct=3):
 # conservative: a kept filler is better than a removed word the user meant.
 # The built-in phrases are English; the filler list is user-editable for any
 # language. A full-text pass (the natural home for cross-segment corrections)
-# arrives with the review-step issue — this pass is per committed segment.
+# arrives with the whole-dictation finalisation (#468) — this pass is per
+# committed segment.
 
 
 def _phrase_pattern(phrase):
