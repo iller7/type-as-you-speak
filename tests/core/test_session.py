@@ -46,6 +46,9 @@ def session(monkeypatch, tmp_path):
     monkeypatch.setattr(engine.runtime, "CLEANUP_TEXT", False)
     monkeypatch.setattr(engine.runtime, "CLEANUP_FILLERS", ["um", "uh", "erm"])
     monkeypatch.setattr(engine.runtime, "CLEANUP_RULES", [])
+    # Review mode (#459) too: the developer's config must not decide whether
+    # a session types or holds — the default is off, tests opt in explicitly.
+    monkeypatch.setattr(engine.runtime, "REVIEW_MODE", False)
     monkeypatch.setattr(engine.runtime, "_stop", {"flag": False})
     monkeypatch.setattr(
         engine.runtime, "RUNTIME", {"model": "base.en", "device": "cuda"}
@@ -1112,3 +1115,83 @@ def test_cleanup_emptied_segment_advances_the_audio(session, monkeypatch):
     assert session.typed == []
     # The chunk was decoded exactly once — no retry loop.
     assert len(session.decoded) == 1
+
+
+# ---- review mode (#459) --------------------------------------------------------
+
+
+def test_review_mode_holds_the_text_and_never_types(session, tmp_path, monkeypatch):
+    monkeypatch.setattr(engine.runtime, "REVIEW_MODE", True)
+    monkeypatch.setattr(engine.typing, "capture_focused_window", lambda: None)
+    assert session.run() == 0
+    # Nothing is typed into the target app during the session...
+    assert session.typed == []
+    # ...the words are held and published through the existing transcript
+    # contract (the buffer rides the state file, never a second disk copy)...
+    payload = json.loads(
+        (tmp_path / "type-as-you-speak" / "transcript.json").read_text()
+    )
+    assert payload["text"] == "Hello world."
+    # ...and the session end asks for the review surface.
+    req = (tmp_path / "type-as-you-speak" / "window.request").read_text()
+    assert req.startswith("review:")
+
+
+def test_review_mode_request_carries_the_captured_window(
+    session, tmp_path, monkeypatch
+):
+    # The window is captured at session end — the moment that defines
+    # "the window the text belongs to" — and rides the request.
+    import os
+
+    monkeypatch.setattr(engine.runtime, "REVIEW_MODE", True)
+    monkeypatch.setattr(engine.typing, "capture_focused_window", lambda: "424242")
+    session.run()
+    parts = (tmp_path / "type-as-you-speak" / "window.request").read_text().split(":")
+    assert parts[0] == "review"
+    assert parts[1] == str(os.getpid())
+    assert parts[3] == "424242"
+
+
+def test_review_mode_without_held_text_delivers_nothing(session, tmp_path, monkeypatch):
+    # Silence decodes nothing: no held text, no review request, exit 3 as
+    # in type-as-you-speak mode.
+    monkeypatch.setattr(engine.runtime, "REVIEW_MODE", True)
+    monkeypatch.setattr(engine.typing, "capture_focused_window", lambda: None)
+    assert session.run(chunks=[np.zeros(16000, dtype=np.float32)]) == 3
+    assert not (tmp_path / "type-as-you-speak" / "window.request").exists()
+
+
+def test_review_mode_interrupt_stays_two_and_requests_no_review(
+    session, tmp_path, monkeypatch
+):
+    # The recorded #459 contract: an interrupted session exits 2 and never
+    # asks for review — the review surface is for a finished session. Text
+    # committed before the interrupt stays copyable from the transcript as
+    # always.
+    monkeypatch.setattr(engine.runtime, "REVIEW_MODE", True)
+    monkeypatch.setattr(engine.typing, "capture_focused_window", lambda: None)
+    assert session.run(stop=True, overrun=True) == 2
+    assert not (tmp_path / "type-as-you-speak" / "window.request").exists()
+
+
+def test_review_mode_request_failure_is_logged_not_raised(
+    session, tmp_path, monkeypatch
+):
+    # An unwritable state dir must not crash the session end: the request
+    # is logged as missing and the exit code stays honest (nothing was
+    # delivered).
+    monkeypatch.setattr(engine.runtime, "REVIEW_MODE", True)
+    monkeypatch.setattr(engine.typing, "capture_focused_window", lambda: None)
+    logs = []
+    monkeypatch.setattr(engine.runtime, "_log", logs.append)
+
+    class _BoomDir:
+        # Dunder methods are looked up on the type, never the instance —
+        # hence a class, not a SimpleNamespace.
+        def __truediv__(self, name):
+            raise OSError("read-only")
+
+    monkeypatch.setattr(engine.system, "_state_dir", lambda: _BoomDir())
+    assert session.run() == 3
+    assert any("review request not written" in line for line in logs)

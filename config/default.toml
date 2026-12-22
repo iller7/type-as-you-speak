@@ -57,6 +57,13 @@ cpu_threads = 2
 # (e.g. 15 to 20) if an app still drops or doubles keys.
 type_ms = 10
 
+# Optional review step: hold recognized text in the session for its whole
+# duration (nothing is typed into the target app); on session end the
+# complete transcript is offered for review and one confirm inserts it —
+# cancel discards it. Purely local, engine-agnostic. Off by default: words
+# appear as you speak.
+review_mode = false
+
 # ---- streaming (Mac-like) behaviour -------------------------------------------
 # Audio chunk size (loop pacing). Leave at 0.3.
 chunk_s = 0.3

@@ -23,6 +23,16 @@ La fenêtre héberge aussi les paramètres — les onglets, le panneau Help et *
 
 La transcription reste visible et copiable après Stop pendant jusqu'à une heure à compter de sa dernière mise à jour, ou jusqu'au démarrage de la session suivante. Elle utilise un fichier d'état local `0600` ; Monitor supprime les données expirées quand il les lit. Si l'application est fermée, ces octets restent sur le disque jusqu'au prochain accès de Monitor ou jusqu'à ce qu'une nouvelle session les efface. C'est une commodité pour la dernière session, pas un effacement sécurisé ni un service de suppression en arrière-plan ; rien ne quitte la machine.
 
+<a id="review-mode"></a>
+
+## Mode revue
+
+Avec le [mode revue](configuration.md#mode-revue), une session terminée ouvre la fenêtre de revue au-dessus — le texte retenu, modifiable, avec **Insert** et **Cancel**. Ce qu'Insert peut faire dépend des règles de focus du bureau, et la fenêtre indique laquelle s'applique avant que vous vous engagiez :
+
+- **X11 — n'importe quel gestionnaire de fenêtres, sessions KDE et GNOME en X11 inclus** — au mieux : quand l'outil `xdotool` est installé (facultatif — l'application n'ajoute aucune dépendance), la session enregistre la fenêtre où vous dictiez à sa fin, et Insert remet cette fenêtre au focus et tape le texte exactement une fois. Sans `xdotool`, ou quand la remise au focus échoue (la fenêtre a disparu, ou le serveur d'affichage refuse la requête), Insert se dégrade vers le presse-papiers plutôt que de taper dans une fenêtre au focus inconnue. Une limite est inhérente à la remise au focus X11 et reste au mieux : si la fenêtre enregistrée a disparu et que son identifiant a été réutilisé par une autre fenêtre, la remise au focus « réussit » — rien ne peut les distinguer — et le texte y atterrit.
+- **Wayland — KDE Plasma, GNOME, Sway, Hyprland et autres compositeurs** — le compositeur possède le focus et l'empilement, et il n'existe pas de requête générique de remise au focus côté client (la même frontière qui fait de Pin-on-top un contrôle côté bureau ci-dessus). Insert copie donc le texte dans le presse-papiers : mettez la fenêtre cible au focus et collez (Ctrl+V). C'est le comportement documenté sur chaque bureau Wayland, pas un état d'échec.
+- **Cancel** jette le texte retenu ; rien n'est tapé ni confirmé nulle part tant que vous ne choisissez pas.
+
 <a id="panel-applet-kde-plasma"></a>
 
 ## Applet de panneau (KDE Plasma)

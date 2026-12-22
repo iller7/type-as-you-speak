@@ -72,6 +72,19 @@ def test_invalid_silence_timeout_keeps_default(tmp_path, monkeypatch):
     )
 
 
+def test_review_mode_default_environment_and_off(tmp_path, monkeypatch):
+    # Review mode (#459) ships off: words appear as you speak unless the
+    # user opts in — in the file or per run.
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert config.load_config()["review_mode"] is False
+    monkeypatch.setenv("DICTATE_REVIEW_MODE", "1")
+    assert config.load_config()["review_mode"] is True
+    monkeypatch.setenv("DICTATE_REVIEW_MODE", "off")
+    assert config.load_config()["review_mode"] is False
+
+
 def test_malformed_toml_does_not_prevent_environment_recovery(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     path = config.user_config_path()

@@ -129,6 +129,7 @@ class MonitorWindow(QMainWindow):
         self._transcript_file = state_dir / "transcript.json"
         self._req_file = state_dir / "window.request"
         self._last_req = None
+        self._review_dialog = None
         self._last_text = ""
         self._first_shown = False
         # Live scope (the shared QML file): its path + the ring of samples it draws.
@@ -631,6 +632,15 @@ class MonitorWindow(QMainWindow):
                         # rule — the button that fixes the blocker
                         # flashes — and raise, as every request does.
                         self._first_run_guidance()
+                    elif tab == "review":
+                        # Review mode (#459): a session held its text and
+                        # asks for the review surface. The window id (when
+                        # present) was captured by the session at ITS end —
+                        # never here, or a request that waited (Monitor
+                        # opened late) would capture whatever has focus
+                        # now. Format: review:{pid}:{ts}[:{winid}].
+                        parts = content.split(":")
+                        self._open_review(parts[3] if len(parts) > 3 else None)
                     else:
                         # Old names keep working: "settings" opens the
                         # first settings page (Model & device),
@@ -648,6 +658,51 @@ class MonitorWindow(QMainWindow):
                     pass
         except OSError:
             pass
+
+    # ---- review surface (#459) ------------------------------------------------
+    def _open_review(self, winid: str | None) -> None:
+        """Show the held transcript for review — the surface review mode's
+        session end asks for. The text rides the existing transcript
+        contract (owner-only, one-hour retention); a missing or expired
+        transcript means there is nothing to review. A second request
+        replaces an open dialog: the newest dictation wins, like the
+        transcript file it comes from."""
+        text = runtime._read_transcript(self._transcript_file)
+        if not text.strip():
+            self.statusBar().showMessage(
+                self.tr("Nothing to review — the held dictation is no "
+                        "longer available."), 5000)
+            return
+        if self._review_dialog is not None:
+            self._review_dialog.close()
+        from .review import ReviewDialog
+        dlg = ReviewDialog(text, winid, self)
+        dlg.delivered.connect(self._review_delivered)
+        # Guarded cleanup: a replaced dialog's (possibly queued) finished
+        # must not clear the NEW dialog's reference. The replaced dialog
+        # stays parented to this window — no deleteLater, a delivery
+        # worker may still hold it mid-flight.
+        dlg.finished.connect(
+            lambda _r, d=dlg: self._review_forgot(d))
+        self._review_dialog = dlg
+        self.raise_()
+        self.activateWindow()
+        dlg.show()
+
+    def _review_forgot(self, dlg) -> None:
+        if self._review_dialog is dlg:
+            self._review_dialog = None
+
+    def _review_delivered(self, key: str) -> None:
+        # typed and copied are never conflated (#418 contract): the copied
+        # line says what the user must do next.
+        if key == "copied":
+            self.statusBar().showMessage(
+                self.tr("Dictation copied — focus the target window and "
+                        "paste (Ctrl+V)."), 6000)
+        else:
+            self.statusBar().showMessage(
+                self.tr("Dictation inserted."), 4000)
 
     # ---- actions -------------------------------------------------------------
     def _copy(self) -> None:

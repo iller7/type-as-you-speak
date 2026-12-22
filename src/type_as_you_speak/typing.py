@@ -1,8 +1,9 @@
 # SPDX-FileCopyrightText: 2026 Faizal Sahebdin
 # SPDX-License-Identifier: AGPL-3.0-only
 """Output: type text into the focused window (ydotool with a clipboard
-fallback), restore output volume, and fire the ready/done desktop
-notifications."""
+fallback), restore output volume, fire the ready/done desktop
+notifications, and — for review mode (#459) — the best-effort focus
+capture/reactivation the review surface needs."""
 import os
 import re
 import shutil
@@ -89,7 +90,15 @@ def make_type():
 def notify_ready():
     from .cli import _notify
 
-    _notify("Listening…", "Speak now — it types as you talk; press the key again to stop.")
+    if runtime.REVIEW_MODE:
+        # Review mode (#459): the promise is different — nothing is typed
+        # during the session; the words are held for review.
+        _notify("Listening…",
+                "Speak now — your words are held for review; "
+                "press the key again to stop.")
+    else:
+        _notify("Listening…",
+                "Speak now — it types as you talk; press the key again to stop.")
 
 
 def notify_done():
@@ -101,3 +110,62 @@ def notify_done():
                        timeout=5)
     except Exception:
         pass
+
+
+# ---- review-mode focus helpers (#459) ----------------------------------------
+# Best-effort window query/control on X11 via xdotool — an optional tool,
+# picked the same way as the clipboard tool above (no new hard dependency).
+# On Wayland the compositor owns stacking and focus and no generic query or
+# control exists, so these return None/False and the review surface degrades
+# honestly to the clipboard. The session captures the focused window at its
+# end (that is the window the review text belongs to); the id is a number,
+# never content, and is not logged.
+
+_FOCUS_TIMEOUT_S = 2
+
+
+def _on_x11() -> bool:
+    """True for a plain X11 session. Mirrors _clipboard_args: WAYLAND_DISPLAY
+    wins (under XWayland focus control is still the compositor's), then
+    DISPLAY."""
+    return bool(os.environ.get("DISPLAY")) and not os.environ.get("WAYLAND_DISPLAY")
+
+
+def capture_focused_window() -> str | None:
+    """Best-effort id of the window that has focus right now.
+
+    None means reactivation is not possible (Wayland, or X11 without
+    xdotool) and the caller must degrade to the clipboard."""
+    if not _on_x11() or not shutil.which("xdotool"):
+        return None
+    try:
+        proc = subprocess.run(
+            ["xdotool", "getactivewindow"],
+            capture_output=True, text=True, timeout=_FOCUS_TIMEOUT_S,
+        )
+        return proc.stdout.strip() or None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def reactivate_window(winid: str) -> bool:
+    """Give focus back to `winid` (X11 best-effort via xdotool). False when
+    reactivation is not available or failed — the caller degrades to the
+    clipboard rather than typing into an unknown focused window.
+
+    The exit status is what tells a gone window from a reactivated one:
+    xdotool fails on a window id the server no longer knows. One limit is
+    inherent to the tool and stays best-effort: an id *reused* by another
+    live window still activates successfully — nothing can tell them
+    apart."""
+    if not winid or not _on_x11():
+        return False
+    try:
+        proc = subprocess.run(
+            ["xdotool", "windowactivate", winid],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=_FOCUS_TIMEOUT_S,
+        )
+        return proc.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
