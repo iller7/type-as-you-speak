@@ -368,6 +368,17 @@ TIPS = {
         "itself when the GPU is overloaded. Leave it on "
         "(2); 0 turns it off."
     ),
+    "replace_at_end": (
+        "Words are typed as you speak. When dictation ends, "
+        "the app can silently replace the dictated text with "
+        "the final version - the one with punctuation and "
+        "clean-up applied. Only the text this session typed is "
+        "replaced; anything already in the window is never "
+        "touched, and the window is checked first. If the "
+        "check cannot run, nothing changes and the final text "
+        "stays in the capture panel. Off = the words stay "
+        "exactly as typed."
+    ),
     "condition_on_previous_text": (
         "Let the model use your earlier words as "
         "context. Off is safer: it stops the model "

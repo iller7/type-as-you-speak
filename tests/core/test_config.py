@@ -20,6 +20,16 @@ def test_config_precedence_and_unknown_keys(tmp_path, monkeypatch):
     assert "review_mode" not in loaded
 
 
+def test_replace_at_end_default_and_env(tmp_path, monkeypatch):
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    # Default ON (#468): the final transcript replaces the dictated span.
+    assert config.load_config()["replace_at_end"] is True
+    monkeypatch.setenv("DICTATE_REPLACE_AT_END", "0")
+    assert config.load_config()["replace_at_end"] is False
+
+
 def test_invalid_environment_value_keeps_default(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.setenv("DICTATE_CPU_THREADS", "invalid")

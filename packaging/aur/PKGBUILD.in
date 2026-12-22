@@ -22,6 +22,7 @@ depends=(
   python-tomlkit
   python-faster-whisper
   python-onnxruntime
+  python-dbus-next  # AT-SPI field access for replace-at-end (issue #468)
   # Runtime tools:
   ydotool        # keystroke injection (daemon: ydotoold)
   wl-clipboard   # clipboard fallback on Wayland

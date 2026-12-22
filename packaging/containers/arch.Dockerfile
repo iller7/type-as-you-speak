@@ -1,6 +1,6 @@
 FROM archlinux:base@sha256:375a401bb3c6376b37f40b6dfa25067db37ec78d0b7af67ae6315f43a0184a9d AS build
 RUN pacman-key --init && pacman -Syu --noconfirm --needed base-devel python-build python-installer python-setuptools python-wheel uv \
-    pyside6 qt6-svg python-tomlkit python-numpy python-onnxruntime-cpu python-av python-huggingface-hub python-tqdm python-yaml \
+    pyside6 qt6-svg python-tomlkit python-numpy python-onnxruntime-cpu python-av python-huggingface-hub python-tqdm python-yaml python-dbus-next \
     ydotool wl-clipboard xclip ffmpeg libpulse libnotify libseccomp && \
     useradd --create-home builder
 ENV UV_PYTHON_DOWNLOADS=never HF_HUB_DISABLE_TELEMETRY=1 HF_HUB_OFFLINE=1 QT_QPA_PLATFORM=offscreen
@@ -8,7 +8,7 @@ WORKDIR /home/builder
 COPY pyproject.toml uv.lock ./
 # Keep the system Qt, PyAV and ONNX packages. Build a disposable provider for the AUR-only dependencies.
 RUN uv export --locked --no-dev --no-emit-project --prune av --prune onnxruntime --prune numpy \
-      --prune huggingface-hub --prune pyyaml --prune tqdm --prune setuptools > /tmp/inference.txt && \
+      --prune huggingface-hub --prune pyyaml --prune tqdm --prune setuptools --prune dbus-next > /tmp/inference.txt && \
     uv pip install --python /usr/bin/python --target /opt/inference --require-hashes --only-binary=:all: \
       --no-deps -r /tmp/inference.txt
 COPY --chown=builder:builder packaging/containers/arch-inference/PKGBUILD ./PKGBUILD

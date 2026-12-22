@@ -34,6 +34,12 @@ DEFAULTS = {
     "cpu_threads": 2,  # CTranslate2 CPU-side threads (caps the per-round CPU spike)
     # typing
     "type_ms": 10,  # ydotool ms per key (raise further if an app still drops chars)
+    # Replace-at-end (#468): at session end, silently replace the dictated
+    # span with the finalised transcript — span-only, verified against the
+    # field first, fail-safe (anything else leaves the field untouched and
+    # tells the user where the final text is). Off = words stay exactly as
+    # typed live.
+    "replace_at_end": True,
     # streaming (Mac-like) behaviour
     "chunk_s": 0.3,  # audio chunk size (loop pacing)
     "vad_threshold": 0.5,  # mean Silero probability that counts as speech
@@ -179,6 +185,7 @@ _ENV_MAP = {
     "DICTATE_LANG": ("language", str),
     "DICTATE_DEVICE": ("device", str),
     "DICTATE_TYPE_MS": ("type_ms", int),
+    "DICTATE_REPLACE_AT_END": ("replace_at_end", _env_bool),
     "DICTATE_CPU_THREADS": ("cpu_threads", int),
     "DICTATE_COMMIT_LAG_S": ("commit_lag_s", float),
     "DICTATE_TRANSCRIBE_EVERY_S": ("transcribe_every_s", float),

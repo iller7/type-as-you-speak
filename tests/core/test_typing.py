@@ -108,6 +108,66 @@ def test_type_text_is_false_when_every_injection_fails(monkeypatch, tmp_path):
     assert typing.make_type()("hi") is False
 
 
+# ---- replace-at-end helpers (#468) -------------------------------------------
+
+
+def test_collapse_ws_preserves_leading_space():
+    # The exact transform the keystroke path applies (and the typed-span
+    # record goes through): runs collapse, trailing strips, a LEADING space
+    # survives — commit() prepends one to separate chunks.
+    assert typing.collapse_ws("  hello   world  ") == " hello world"
+    assert typing.collapse_ws("plain") == "plain"
+
+
+def test_type_exact_types_verbatim_without_collapse(monkeypatch, tmp_path):
+    monkeypatch.delenv("DICTATE_DRY_RUN", raising=False)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    calls = []
+    monkeypatch.setattr(
+        typing.subprocess,
+        "run",
+        lambda cmd, **kw: calls.append((cmd, kw)) or SimpleNamespace(),
+    )
+    monkeypatch.setattr(runtime, "_log", lambda *a: None)
+    assert typing.type_exact("hi   there") is True
+    cmd, kw = calls[0]
+    assert cmd[:2] == ["ydotool", "type"]
+    assert kw["input"] == b"hi   there"  # verbatim — no whitespace collapse
+    assert "--escape=0" in cmd  # backslashes stay literal, never key escapes
+
+
+def test_type_exact_empty_text_is_one_backspace(monkeypatch, tmp_path):
+    # The empty final transcript deletes the selection the replace path
+    # landed — one Backspace press+release, never a no-op.
+    monkeypatch.delenv("DICTATE_DRY_RUN", raising=False)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    calls = []
+    monkeypatch.setattr(
+        typing.subprocess,
+        "run",
+        lambda cmd, **kw: calls.append(cmd) or SimpleNamespace(),
+    )
+    monkeypatch.setattr(runtime, "_log", lambda *a: None)
+    assert typing.type_exact("") is True
+    assert calls == [["ydotool", "key", "14:1", "14:0"]]
+
+
+def test_type_exact_never_falls_back_to_clipboard(monkeypatch, tmp_path):
+    # After the replace path deleted the span, clipboard text is NOT in the
+    # field: a failure is a failure (the caller notifies), never a clipboard
+    # write — the clipboard route is catastrophic here.
+    monkeypatch.delenv("DICTATE_DRY_RUN", raising=False)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("DISPLAY", ":0")
+
+    def _run(cmd, **kw):
+        raise subprocess.CalledProcessError(1, cmd)
+
+    monkeypatch.setattr(typing.subprocess, "run", _run)
+    monkeypatch.setattr(runtime, "_log", lambda *a: None)
+    assert typing.type_exact("hi") is False
+
+
 def test_notify_ready_announces_listening(monkeypatch):
     events: list = []
     monkeypatch.setattr(

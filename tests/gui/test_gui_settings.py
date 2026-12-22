@@ -1226,6 +1226,7 @@ def test_system_and_typing_pages_can_be_built_without_a_window(gui_env, monkeypa
         assert system.dictation_edit.maximumSequenceLength() == 1
         assert typing.fields["type_ms"].minimum() == 1
         assert typing.fields["commit_lag_s"].decimals() == 2
+        assert "replace_at_end" in typing.fields  # the Delivery group (#468)
         assert typing.whisper_only == (
             typing.fields["no_repeat_ngram_size"],
             typing.fields["condition_on_previous_text"],
@@ -1233,6 +1234,20 @@ def test_system_and_typing_pages_can_be_built_without_a_window(gui_env, monkeypa
     finally:
         system.deleteLater()
         typing.deleteLater()
+
+
+# ---- delivery controls (#468) ----------------------------------------------------
+
+
+def test_replace_at_end_control_exists_on_by_default_with_tip(standalone):
+    from type_as_you_speak import gui_data
+
+    standalone.reload()
+    # The end-of-session replacement is on by default (D3): the final
+    # transcript silently replaces the dictated span.
+    replace = standalone._fields["replace_at_end"]
+    assert replace.isChecked() is True
+    assert standalone._tips.get(replace) == gui_data.TIPS["replace_at_end"]
 
 
 # ---- text cleanup controls (#454) ------------------------------------------------

@@ -80,6 +80,16 @@ class TypingPage(QWidget):
             self.fields[key] = spin_box(key)
             form.addRow(label, self.fields[key])
 
+        # Delivery (#468): the end-of-session behaviour. Wording describes
+        # what happens, never a "review" surface — there is none (#471).
+        delivery = QGroupBox(self.tr("Delivery"))
+        form = QFormLayout(delivery)
+        replace = QCheckBox(
+            self.tr("Replace the typed text with the final version when dictation ends")
+        )
+        form.addRow(replace)
+        self.fields["replace_at_end"] = replace
+
         decode = QGroupBox(self.tr("Decode stability"))
         form = QFormLayout(decode)
         ngram = spin_box("no_repeat_ngram_size")
@@ -93,5 +103,6 @@ class TypingPage(QWidget):
 
         layout = QVBoxLayout(self)
         layout.addWidget(timing)
+        layout.addWidget(delivery)
         layout.addWidget(decode)
         layout.addStretch(1)

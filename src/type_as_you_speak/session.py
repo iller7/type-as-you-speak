@@ -16,7 +16,7 @@ import time
 
 import numpy as np
 
-from . import runtime, text, models, audio, typing, engines, system
+from . import atspi, runtime, text, models, audio, typing, engines, system
 
 
 _WHISPER_OVERLAP_S = 0.1
@@ -29,6 +29,43 @@ def _on_signal(signum, frame):
     runtime._stop["flag"] = True
     if signum == signal.SIGUSR1:
         runtime._stop["cancel"] = True
+
+
+def _replace_at_end(typed_span, committed, typed_any, copied_any):
+    """Replace-at-end (#468): swap the span typed live for the finalised
+    transcript, silently — no window, no user action. Span-only and
+    verified against the field before anything is touched; on anything but
+    a clean replace the field stays exactly as typed and the user is told
+    where the final text is (D4). Skips: toggle off, nothing typed,
+    clipboard delivery (the copied text never entered the field), dry run,
+    or no divergence — the typed stream and the committed transcript are
+    the same text in the common case, and re-typing it would be redundant
+    (design point 3). The no-divergence skip is logged (reason only, never
+    content) so a session that ended without a replace is attributable in
+    live.log."""
+    if not (
+        runtime.REPLACE_AT_END
+        and typed_any
+        and not copied_any
+        and not system._dry()
+        and typed_span
+    ):
+        return
+    if typed_span == committed:
+        runtime._log(
+            "replace-at-end: skipped — final transcript matches the typed span"
+        )
+        return
+    outcome = atspi.replace_span(typed_span, committed, typing.type_exact)
+    if outcome == "replaced":
+        runtime._log("replace-at-end: final transcript replaced the typed span")
+    else:
+        runtime._log(f"replace-at-end: {outcome} — field left as typed")
+        system._notify(
+            "Dictation",
+            "The final text could not be placed automatically — it is in "
+            "the capture panel.",
+        )
 
 
 def _onset_head(
@@ -206,6 +243,10 @@ def run_session(reader, t0, prepared=None):
         int(runtime.PREROLL_S * runtime.SR)
     )  # pre-speech onset margin (#116)
     committed = ""
+    # The exact strings the keystroke path injected (collapsed like
+    # typing.collapse_ws) — the dictated span replace-at-end (#468) verifies
+    # against the field. Refused/clipboard chunks never enter it.
+    typed_span = ""
     last_speech = None
     last_round_at = 0.0
     session_start = time.time()
@@ -330,7 +371,7 @@ def run_session(reader, t0, prepared=None):
 
     def commit(new_text):
         """Type brand-new words after everything committed so far."""
-        nonlocal committed, typed_any, copied_any
+        nonlocal committed, typed_span, typed_any, copied_any
         if runtime._stop.get("cancel"):
             # Cancel (#458) landed while a round was still decoding and this
             # commit is reached after the signal: inject nothing — the segment
@@ -373,6 +414,9 @@ def run_session(reader, t0, prepared=None):
         elif result:  # "typed" — a truthy result from a patched make_type stub
             mode = "typed"
             typed_any = True
+            # Record the dictated span exactly as the keystroke path saw it
+            # (#468): same collapse _type applies before injection.
+            typed_span += typing.collapse_ws(lead + new_text)
         else:
             return False
         committed = text.norm(committed + lead + new_text)
@@ -1034,6 +1078,9 @@ def run_session(reader, t0, prepared=None):
     if runtime._stop.get("cancel"):
         _cancel_discard()
         return 3
+    # Replace-at-end (#468): finalise the typed span before the done signal —
+    # the swap is part of delivery, and a failed swap must notify (D4).
+    _replace_at_end(typed_span, committed, typed_any, copied_any)
     if not runtime._stop["flag"]:
         typing.notify_done()
     runtime._log(
