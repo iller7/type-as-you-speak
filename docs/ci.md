@@ -41,7 +41,32 @@ On Ubuntu 24.04 runners, `scripts/ci-apt.sh` uses only the image’s `ubuntu.sou
 
 ## Change selection and merge gates
 
-{% include diagrams/ci.html %}
+**PR validation: selected work must succeed before the aggregate gate passes**
+
+```mermaid
+flowchart TD
+    PR["Pull request"] --> CLASSIFY["Classify changes<br/>scripts/ci-policy.py validates the event/merge<br/>identities, then selects application work and<br/>site validation independently"]
+    CLASSIFY --> APP{"Application selection"}
+    CLASSIFY --> DOC{"Documentation selection"}
+
+    APP -->|"known static docs only"| REDUCED["reduced work"]
+    APP -->|"other or uncertain changes"| FULL["full work"]
+
+    REDUCED --> PARALLEL
+    FULL --> PARALLEL["run selected checks in parallel<br/>quality / security / distribution checks"]
+    FULL -->|"when full"| MATRIX["Python / recognition matrix<br/>native DEB / RPM / Arch qualification"]
+    MATRIX --> PARALLEL
+
+    DOC -->|"site sources or generated inputs changed"| SITE["generate references,<br/>build Jekyll and verify links"]
+    DOC -->|"uncertain selection"| SITE
+    DOC -->|"unrelated changes"| SKIP["skip"]
+
+    PARALLEL --> GATE["required passed gate<br/>reject failed, cancelled or<br/>unexpectedly skipped selected work"]
+    SITE --> GATE
+    class APP,DOC decision
+```
+
+CodeQL runs separately and is also required for merging. Weekly/manual CI runs full work; release tags use the separate publication flow.
 
 [`scripts/ci-policy.py`](https://github.com/iller7/type-as-you-speak/blob/master/scripts/ci-policy.py) inspects the PR merge and its event-provided base/head identities, including both sides of renames. A recognised static-documentation-only change skips the Python platform/recognition matrix and native package jobs. Quality/security lint, policy regressions and distribution metadata checks still run; site validation follows the separate docs-input flag. Unknown paths, executable or symlink changes, invalid metadata and selection errors select full validation. The selection decision from [#13](https://github.com/iller7/type-as-you-speak/issues/13) is deliberately conservative.
 

@@ -61,6 +61,65 @@
     background: #6ed4b74d;
   }
 }
+/* Mermaid diagrams follow the site palette through mermaid 13's host-page
+   hook: every rendered SVG references --mermaid-<name> custom properties,
+   and assets/site.css maps them to the palette variables above. Because the
+   references resolve against the active palette on :root, diagrams track the
+   light/dark toggle with no re-render. Keep in sync with docs/_includes/
+   mermaid_config.js and the variable names emitted by the vendored mermaid
+   bundle (the docs use flowchart and sequence diagrams). */
+:root {
+  --mermaid-background: var(--code);
+  /* mainBkg fills flowchart nodes (sequence actors use actorBkg below). */
+  --mermaid-mainBkg: var(--panel);
+  /* Flowchart nodes, edges and clusters. */
+  --mermaid-primaryColor: var(--panel);
+  --mermaid-primaryBorderColor: var(--stroke);
+  --mermaid-primaryTextColor: var(--ink);
+  --mermaid-nodeBorder: var(--stroke);
+  --mermaid-nodeTextColor: var(--ink);
+  --mermaid-lineColor: var(--muted);
+  --mermaid-arrowheadColor: var(--muted);
+  --mermaid-titleColor: var(--ink);
+  --mermaid-clusterBkg: var(--tint);
+  --mermaid-clusterBorder: var(--stroke);
+  --mermaid-edgeLabelBackground: var(--panel);
+  --mermaid-flowchartEdgeLabelBackground: var(--panel);
+  --mermaid-flowchartEdgeLabelColor: var(--muted);
+  --mermaid-tertiaryColor: var(--tint);
+  --mermaid-tertiaryBorderColor: var(--stroke);
+  /* Sequence diagram actors, messages and notes. */
+  --mermaid-actorBkg: var(--panel);
+  --mermaid-actorBorder: var(--stroke);
+  --mermaid-actorLineColor: var(--stroke);
+  --mermaid-actorTextColor: var(--ink);
+  --mermaid-signalColor: var(--muted);
+  --mermaid-signalTextColor: var(--ink);
+  --mermaid-noteBkgColor: var(--tint);
+  --mermaid-noteBorderColor: var(--stroke);
+  --mermaid-noteTextColor: var(--ink);
+  --mermaid-loopTextColor: var(--accent-ink);
+  --mermaid-labelBoxBkgColor: var(--tint);
+  --mermaid-labelBoxBorderColor: var(--stroke);
+  --mermaid-labelTextColor: var(--ink);
+  --mermaid-textColor: var(--ink);
+  --mermaid-sequenceNumberColor: var(--muted);
+  /* Typography matches the site body stack. */
+  --mermaid-fontFamily: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+/* Human decision gates in flowcharts keep the standard node shape but get
+   an understated accent: border and label in the accent palette, so a
+   reader can see at a glance which steps wait for a person. Mermaid
+   injects its own rules at render time, after this stylesheet. */
+.language-mermaid svg .node.decision rect,
+.language-mermaid svg .node.decision polygon {
+  stroke: var(--accent) !important;
+  stroke-width: 1.5px !important;
+}
+.language-mermaid svg .node.decision text,
+.language-mermaid svg .node.decision tspan {
+  fill: var(--accent-ink) !important;
+}
 html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 body {
   background: var(--panel);
@@ -240,74 +299,7 @@ div.opaque,
 .guide-navigation span {
   color: var(--muted);
 }
-.flow-diagram {
-  margin: 1.5rem 0 2rem;
-  padding: 1rem;
-  border: 1px solid var(--stroke);
-  border-radius: 10px;
-  background: var(--surface);
-}
-.flow-diagram figcaption {
-  margin-bottom: 1rem;
-  color: var(--ink);
-  font-weight: 650;
-}
-.main-content .flow-steps {
-  display: grid;
-  gap: 1.5rem;
-  padding: 0;
-  list-style: none;
-}
-.main-content .flow-steps > li,
-.flow-boundary {
-  border: 1px solid var(--stroke);
-  border-radius: 6px;
-  background: var(--panel);
-}
-.main-content .flow-steps > li {
-  position: relative;
-  margin: 0;
-  padding: 0.75rem 1rem;
-}
-.main-content .flow-steps > li::before {
-  content: none;
-}
-.flow-steps > li + li::after {
-  content: "";
-  position: absolute;
-  top: -1.1rem;
-  left: 50%;
-  width: 0.5rem;
-  height: 0.5rem;
-  border-right: 2px solid var(--accent-ink);
-  border-bottom: 2px solid var(--accent-ink);
-  transform: translateX(-50%) rotate(45deg);
-}
-.flow-steps strong,
-.flow-steps span {
-  display: block;
-}
-.flow-diagram strong {
-  color: var(--ink);
-}
-.flow-boundary {
-  padding: 1rem;
-  margin-top: 1rem;
-}
-.flow-boundary p,
-.flow-note {
-  margin: 0.5rem 0 0;
-}
-.flow-branches {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.75rem;
-}
-.flow-gate {
-  border-color: var(--accent);
-}
 @media (max-width: 50rem) {
-  .flow-branches,
   .guide-navigation {
     grid-template-columns: 1fr;
   }

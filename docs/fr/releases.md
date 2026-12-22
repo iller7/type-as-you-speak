@@ -14,7 +14,33 @@ Le mainteneur décide quand publier en mergant la PR de publication générée. 
 
 ## La publication en un coup d'œil
 
-{% include diagrams/fr/release.html %}
+**Deux décisions humaines de fusion séparent une fonctionnalité d'une release immuable**
+
+```mermaid
+flowchart LR
+    subgraph MERGE["Fusion vers master"]
+        direction TB
+        F1["PR de fonctionnalité<br/>vérifications,<br/>fusion autorisée"]
+        F2["PR de release<br/>versions + notes ;<br/>décision humaine"]
+        F1 --> F2
+    end
+    subgraph DRAFT["Tag et brouillon"]
+        direction TB
+        F3["Fusion de la PR<br/>→ tag et brouillon<br/>créés"]
+        F4["Qualifier la source :<br/>vérifications,<br/>paquets, artefacts"]
+        F3 --> F4
+    end
+    subgraph PUBLISH["Publier et vérifier"]
+        direction TB
+        F5["Sceller la release :<br/>sommes, signés,<br/>publication"]
+        F6["Vérifier les octets ;<br/>Pages reconstruit<br/>master"]
+        F5 --> F6
+    end
+    MERGE --> DRAFT --> PUBLISH
+    class F2 decision
+```
+
+Une vérification publique échouée laisse la release publiée. Relancez la vérification échouée pour les erreurs transitoires ; publiez un nouveau correctif pour un artefact défectueux confirmé.
 
 ## De la PR de fonctionnalité à la version candidate
 

@@ -17,7 +17,44 @@ The decisions in [#21](https://github.com/iller7/type-as-you-speak/issues/21) an
 
 The installable package is `src/type_as_you_speak`, using the `src` layout declared in `pyproject.toml`. The installed `tays` command calls `cli.main`; `python -m type_as_you_speak` reaches the same parser through `__main__.py`. Run through the editable environment (`uv run tays …`) so imports resolve to this checkout. Files in `scripts/` support development, installation and releases; they are not a second application package.
 
-{% include diagrams/source-boundaries.html %}
+**Python package and process boundaries**
+
+```mermaid
+flowchart TD
+    subgraph ENTRY["Entry points → cli.main"]
+        TAYS["tays"] --> CLI["cli.main<br/>shared command parser"]
+        PYMOD["python -m type_as_you_speak"] --> CLI
+    end
+
+    subgraph DICTATION["Dictation process"]
+        LIFE["lifecycle.py<br/>offline guard, session lock, audio ducking"]
+        ENGINE["engine.py → session.py<br/>prepare models, capture audio,<br/>recognise and commit stable words"]
+        INPUT["typing.py / system.py<br/>desktop input helpers and cleanup"]
+        STATUS["status.py<br/>exposes runtime state"]
+        LIFE --> ENGINE --> INPUT
+    end
+
+    subgraph SETTINGS["Settings process and setup children"]
+        GUI["gui.py — owns Qt"]
+        FOCUSED["focused GUI modules<br/>edit configuration and drive<br/>CLI commands / status JSON"]
+        DOWNLOAD["gui_download.py<br/>owns the download child"]
+        CACHE["model_cache.py"]
+        GUI --> FOCUSED
+        GUI --> DOWNLOAD --> CACHE
+    end
+
+    CFG["config.py<br/>loads preferences for each process"]
+    CONTRACT["Shared contracts: configuration files, locks,<br/>status JSON and model cache —<br/>not shared Python memory"]
+    APPLET["Plasma applet"]
+
+    CLI -->|"start / toggle"| LIFE
+    FOCUSED -.->|"drive CLI commands / status JSON"| CLI
+    APPLET -.->|"can drive dictation<br/>without the settings window"| CLI
+    DICTATION -.-> CONTRACT
+    SETTINGS -.-> CONTRACT
+```
+
+`config.py` loads preferences for each process; configuration files, locks, status JSON and model cache are shared contracts, not shared Python memory. CLI start/toggle and the Plasma applet can drive dictation without the settings window.
 
 `cli.py` parses commands and dispatches to the owner modules below. `lifecycle.cmd_start` fixes the offline policy, prepares the environment, acquires the session lock and applies audio ducking before importing `engine`. `engine.main` installs signal handling and passes an audio reader to `session.run_session`. Both modes load the selected model and voice activity detector before opening the reader. A preparation failure exits with code 2.
 
@@ -28,6 +65,53 @@ Only application-authored setup hints and exception types belong in startup diag
 `tays toggle` launches a detached `python -m type_as_you_speak start` process when idle, or requests a stop when a session already exists. `tays monitor` (`tays gui` is an alias that opens it on the Settings tab) owns the Qt event loop in a separate process from dictation. The tray and Settings read session state once per second through `gui_status.py`. A Qt worker reads the same snapshot as `tays status --json`. Hardware names load separately and stay cached until the session or device changes. A failed lookup retries after a minute. Start and stop still use the CLI. Model downloads use a Qt-owned `QProcess` with explicit cancellation and completion states; they remain outside the restricted dictation process. The Plasma applet still uses the CLI and status JSON.
 
 The input meter keeps only amplitude and time in private snapshots under `$XDG_STATE_HOME/type-as-you-speak` (default `~/.local/state/type-as-you-speak`). The engine updates `level.json` at most four times per second for status clients and about 33 times per second while Monitor displays Live. An open Plasma popup requests `level.ini` through its existing two-second status poll. Qt reads it directly every 50 ms. An empty marker for each viewer expires after five seconds without renewal, so a crashed viewer cannot keep fast writes running. Session cleanup removes both snapshots.
+
+**Control plane: how commands drive the session**
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor KEY as Dictation key / user
+    participant CLI as tays CLI
+    participant PROC as Dictation process
+
+    KEY->>CLI: tays toggle (or keybind)
+    alt session idle
+        CLI->>PROC: spawn a detached session
+    else session running
+        CLI->>PROC: request a stop
+    end
+
+    PROC->>PROC: offline policy prep
+    PROC->>PROC: acquire the session lock
+    PROC->>PROC: duck audio
+    PROC->>PROC: engine / session
+
+    KEY->>CLI: tays stop (or toggle)
+    CLI->>CLI: verify lock (/proc/locks)
+    CLI->>PROC: signal the owner via fd
+    Note over CLI,PROC: keybind prints the setup steps.<br/>Start and stop always go through<br/>the CLI, never the GUI or applet
+```
+
+**How state reaches the UI: status and level files**
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant PROC as Dictation process
+    participant FILES as Status / level files
+    participant UI as Qt monitor / GUI / tray / applet
+
+    loop while the session runs
+        PROC->>FILES: status JSON: readiness, device
+        PROC->>FILES: level.json (≤4/s, 33/s Live)
+        PROC->>FILES: level.ini (Plasma popup)
+        UI->>FILES: status ~1/s via gui_status.py
+        UI->>FILES: level read directly (50 ms)
+    end
+
+    PROC->>FILES: cleanup removes snapshots
+```
 
 ## Reading and changing the source
 
@@ -46,7 +130,26 @@ Keep pure configuration/text transformations independent of Qt and device access
 
 ## Dictation pipeline
 
-{% include diagrams/architecture.html %}
+**A dictation session: explicit setup downloads the model before the offline processing path**
+
+```mermaid
+flowchart TD
+    subgraph SETUP["Setup — network access is explicit"]
+        SRC["CLI or settings UI"] --> DL["model download / validation"] --> CACHE["local model cache"]
+    end
+
+    subgraph OFFLINE["Strict offline dictation — Linux process network guard active"]
+        CAP["Capture<br/>microphone → ffmpeg → audio drainer and pre-roll"]
+        REC["Recognise<br/>Silero VAD + locally loaded faster-whisper model"]
+        STAB["Stabilise<br/>pending audio → re-decode → word commit gates"]
+        OUT["Output<br/>ydotool stdin → focused app; clipboard fallback"]
+        CAP --> REC --> STAB --> OUT
+    end
+
+    CACHE -->|"model loaded locally only"| REC
+    SURROUND["Lifecycle and configuration surround the session"] -.-> OFFLINE
+    OFFLINE -.->|"status JSON: readiness and resolved device"| UI["UI and Plasma applet"]
+```
 
 1. **Capture** — the microphone produces 16 kHz mono audio in chunks of about 0.3 seconds. If recognition falls behind and the buffer fills, dictation stops with a warning. Check the last sentence and repeat any missing words. File playback waits for space instead.
 2. **Listen** — each chunk is scored by Silero VAD (speech vs silence).
@@ -64,6 +167,57 @@ Recognition uses a compatible GPU when available or the CPU. Measure latency and
 ## Find the responsible module
 
 Application code lives under [`src/type_as_you_speak/`](https://github.com/iller7/type-as-you-speak/tree/master/src/type_as_you_speak). `cli.py` and `engine.py` retain compatibility re-exports, but their focused modules own most behaviour:
+
+**The `src/type_as_you_speak` package, grouped by responsibility**
+
+```mermaid
+flowchart TD
+    subgraph ENTRY["Entry and dispatch"]
+        MAIN["__main__.py"] --> CLI["cli.py<br/>dispatch to owner modules"]
+        CLI ~~~ FACADE["engine.py<br/>compatibility re-exports"]
+    end
+
+    subgraph CONTROL["Control and lifecycle"]
+        CTL["lifecycle.py, system.py,<br/>status.py, keybind.py,<br/>autostart.py, tray.py"]
+    end
+
+    subgraph CAPREC["Capture and recognition"]
+        AUDIO["audio.py, file_audio.py"]
+        ENGINES["torch_backend.py,<br/>granite_asr.py,<br/>parakeet_asr.py"]
+        AUDIO ~~~ ENGINES
+        CORE["session.py, models.py,<br/>engines.py, runtime.py,<br/>text.py"]
+        AUDIO --> CORE
+        ENGINES -.-> CORE
+    end
+
+    subgraph OUTPUT["Output"]
+        TYPE["typing.py<br/>with the system.py helpers"]
+    end
+
+    subgraph SETUPCFG["Setup and configuration"]
+        SETUPM["setup.py,<br/>model_cache.py,<br/>input_tools.py"]
+        SETUPM ~~~ CFGM["config.py,<br/>settings_store.py,<br/>config/default.toml"]
+    end
+
+    subgraph SETTINGSUI["Settings UI and monitor"]
+        GUIF["gui.py family:<br/>settings, pages,<br/>downloads, status"]
+        GUIF ~~~ MONITOR["monitor.py,<br/>monitor_state.py"]
+    end
+
+    subgraph PRIVACY["Privacy and offline"]
+        PRIV["privacy.py, offline.py"]
+    end
+
+    CLI --> CONTROL
+    CLI --> SETUPCFG
+    CLI --> SETTINGSUI
+    CONTROL --> CAPREC
+    CONTROL --> PRIVACY
+    PRIV -.->|"guard before inference<br/>and capture"| CAPREC
+    CAPREC --> OUTPUT
+```
+
+Inference imports and microphone capture stay after offline enforcement. Configuration files, locks, status JSON and the model cache are shared contracts between processes, not shared Python memory. `applet/` and `gnome-extension/` are separately installed first-party integrations outside this package.
 
 | Boundary | Modules | Important contract |
 | --- | --- | --- |

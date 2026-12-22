@@ -13,7 +13,33 @@ The maintainer decides when to release by merging the generated release PR. CI q
 
 ## Release at a glance
 
-{% include diagrams/release.html %}
+**Two human merge decisions separate a feature from an immutable release**
+
+```mermaid
+flowchart LR
+    subgraph MERGE["Merge to master"]
+        direction TB
+        F1["Feature PR<br/>required checks<br/>→ authorised merge"]
+        F2["Release PR<br/>versions + notes;<br/>human decision"]
+        F1 --> F2
+    end
+    subgraph DRAFT["Tag and draft"]
+        direction TB
+        F3["Release-PR merge<br/>→ tag and draft<br/>created"]
+        F4["Qualify exact<br/>source: checks,<br/>packages, assets"]
+        F3 --> F4
+    end
+    subgraph PUBLISH["Publish and verify"]
+        direction TB
+        F5["Seal release:<br/>checksums, signed<br/>assets, published"]
+        F6["Verify public<br/>bytes; Pages<br/>rebuilds master"]
+        F5 --> F6
+    end
+    MERGE --> DRAFT --> PUBLISH
+    class F2 decision
+```
+
+A failed public verification leaves the release published. Retry failed verification for transient errors; ship a new patch for a confirmed bad artifact.
 
 ## From feature PR to release candidate
 

@@ -29,7 +29,32 @@ The five DEB/RPM profiles share trusted master toolchains under `tays-toolchain-
 
 Application environments, source, tests, audits, model files, installed qualification systems and package outputs remain beyond that target. Docker exports only the toolchain with `mode=max` and a ten-minute timeout — the full chain, so restores never miss an unchanged middle layer; build-record artifact uploads remain disabled.
 
-{% include diagrams/toolchain-cache.html %}
+**Shared toolchains: trusted master writes, PRs and releases read**
+
+```mermaid
+flowchart TD
+    subgraph WRITE["Trusted master writes"]
+        PUSH["Master pushes<br/>refresh affected profiles"]
+        WEEKLY["Weekly CI and manual cache<br/>refreshes rebuild all five profiles"]
+        PUSH ~~~ WEEKLY
+    end
+
+    CACHE[("Shared cache<br/>full toolchain, mode=max<br/>application environments and<br/>test results stay outside")]
+
+    subgraph READ["PR or release build"]
+        RESTORE["Restore matching master layers"]
+        BUILD["Build current source; run fresh<br/>tests, audits and install/upgrade<br/>checks. No Docker cache export."]
+        RESTORE --> BUILD
+    end
+
+    PUSH --> CACHE
+    WEEKLY --> CACHE
+    CACHE --> RESTORE
+    CACHE -.->|"missing cache"| REBUILD["Rebuild the required tools"]
+    REBUILD --> BUILD
+```
+
+A missing cache rebuilds the required tools. Toolchain-only refresh does not qualify the application; Arch remains outside this cache.
 
 | Event | Cache behaviour | Qualification |
 | --- | --- | --- |

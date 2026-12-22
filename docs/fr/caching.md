@@ -30,7 +30,32 @@ Les cinq profils DEB/RPM partagent des toolchains master de confiance sous `tays
 
 Les environnements d'application, la source, les tests, les audits, les fichiers de modèle, les systèmes de qualification installés et les sorties de paquets restent au-delà de cette cible. Docker n'exporte que la toolchain avec `mode=max` et un délai de dix minutes — la chaîne complète, pour que les restaurations ne manquent jamais une couche intermédiaire inchangée ; les envois d'artefacts d'enregistrements de build restent désactivés.
 
-{% include diagrams/fr/toolchain-cache.html %}
+**Toolchains partagées : master de confiance écrit, les PR et les releases lisent**
+
+```mermaid
+flowchart TD
+    subgraph WRITE["Écritures sur master de confiance"]
+        PUSH["Push sur master<br/>actualisent les profils concernés"]
+        WEEKLY["La CI hebdomadaire et les<br/>actualisations manuelles reconstruisent<br/>les cinq profils"]
+        PUSH ~~~ WEEKLY
+    end
+
+    CACHE[("Cache partagé<br/>chaîne de compilation complète,<br/>mode=max ; environnements<br/>applicatifs et tests hors cache")]
+
+    subgraph READ["Build de PR ou de release"]
+        RESTORE["Restaurer les couches master"]
+        BUILD["Construire la source courante ; tests,<br/>audits et vérifications d'installation<br/>ou mise à jour frais. Pas d'export Docker."]
+        RESTORE --> BUILD
+    end
+
+    PUSH --> CACHE
+    WEEKLY --> CACHE
+    CACHE --> RESTORE
+    CACHE -.->|"cache manquant"| REBUILD["Reconstruire les outils requis"]
+    REBUILD --> BUILD
+```
+
+Un cache manquant reconstruit les outils requis. Un rafraîchissement limité aux toolchains ne qualifie pas l'application ; Arch reste hors de ce cache.
 
 | Événement | Comportement du cache | Qualification |
 | --- | --- | --- |
