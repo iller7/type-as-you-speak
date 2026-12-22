@@ -36,6 +36,77 @@ def test_has_repetition_loop_needs_three_back_to_back():
     assert text.has_repetition_loop(["cl", ",", "cl", "cl"]) is False
 
 
+# ---- the on-screen echo prefix (#474) ----------------------------------------
+
+
+def test_split_on_screen_prefix_drops_a_mid_phrase_echo():
+    # A primed decode re-echoed a middle chunk of its prompt (not aligned at
+    # the prompt tail, so strip_echo cannot catch it): the whole recovery is
+    # already on screen.
+    assert text.split_on_screen_prefix("alpha beta gamma delta", "beta gamma") == (
+        "beta gamma",
+        "",
+    )
+
+
+def test_split_on_screen_prefix_keeps_words_after_the_echo():
+    # Mixed recovery: echo prefix plus a genuinely new word — only the new
+    # word survives to be typed.
+    assert text.split_on_screen_prefix(
+        "alpha beta gamma delta", "beta gamma omega"
+    ) == ("beta gamma", "omega")
+
+
+def test_split_on_screen_prefix_leaves_unrelated_text_alone():
+    assert text.split_on_screen_prefix("alpha beta", "gamma delta") == (
+        "",
+        "gamma delta",
+    )
+
+
+def test_split_on_screen_prefix_never_strips_a_single_word():
+    # A one-word coincidence with earlier text is more likely genuine
+    # speech than echo — dropping a real word is the worse failure.
+    assert text.split_on_screen_prefix("alpha beta gamma", "beta omega") == (
+        "",
+        "beta omega",
+    )
+    assert text.split_on_screen_prefix("alpha beta gamma", "beta") == (
+        "",
+        "beta",
+    )
+
+
+def test_split_on_screen_prefix_is_case_and_punctuation_insensitive():
+    # Word keys normalise case and punctuation, so the echo is found even
+    # when the re-emit is not character-identical to the committed text.
+    assert text.split_on_screen_prefix("Hello, world! Again", "hello world") == (
+        "hello world",
+        "",
+    )
+
+
+def test_split_on_screen_prefix_strips_the_longest_run():
+    # k descends from the longest prefix: the whole three-word run wins
+    # over its two-word prefix.
+    assert text.split_on_screen_prefix(
+        "alpha beta gamma delta", "beta gamma delta"
+    ) == ("beta gamma delta", "")
+    # An echo longer than needed still leaves genuinely new words.
+    assert text.split_on_screen_prefix("alpha beta", "alpha beta gamma") == (
+        "alpha beta",
+        "gamma",
+    )
+
+
+def test_split_on_screen_prefix_skips_punctuation_only_runs():
+    # A punctuation-only token has no reliable word key: never match it.
+    assert text.split_on_screen_prefix("alpha beta", "... beta") == (
+        "",
+        "... beta",
+    )
+
+
 # ---- the fast tail ------------------------------------------------------------
 
 

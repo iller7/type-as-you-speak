@@ -21,6 +21,29 @@ def _wordkey(x):
     return re.sub(r"[^a-z0-9']", "", x.lower())
 
 
+def split_on_screen_prefix(source, candidate):
+    """Split `candidate` into (echo, remainder) at its longest leading run of
+    words that already appears as one contiguous run in `source`.
+
+    A context-primed decode can re-emit a middle chunk of its priming text
+    instead of the audio it was given; strip_echo only catches echoes
+    aligned at the prompt tail, so a mid-phrase echo slips through and
+    would type a duplicate of words already on screen (#474). Runs shorter
+    than two words are never treated as echo: a single-word coincidence
+    with earlier text is far more likely genuine speech, and dropping a
+    real word is the worse failure."""
+    cw = [_wordkey(w) for w in source.split()]
+    words = candidate.split()
+    sw = [_wordkey(w) for w in words]
+    for k in range(min(len(sw), len(cw)), 1, -1):
+        run = sw[:k]
+        if not all(run):  # punctuation-only token: no reliable match
+            continue
+        if any(cw[i : i + k] == run for i in range(len(cw) - k + 1)):
+            return " ".join(words[:k]), " ".join(words[k:])
+    return "", candidate
+
+
 def clean_hallucinations(text):
     """Strip Whisper hallucinations before typing:
 
