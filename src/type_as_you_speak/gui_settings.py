@@ -1205,7 +1205,8 @@ class SettingsWindow(QMainWindow):
         hf.addWidget(editor)
         return hf
 
-    def _effective_list(self, inline: str | list[str], file_key: str) -> str:
+    def _effective_list(self, inline: str | list[str], file_key: str, *,
+                        full_lines: bool = False) -> str:
         # Reload has already resolved the default location in the path field.
         try:
             target = Path(self._fields[file_key].text().strip()).expanduser()
@@ -1214,7 +1215,7 @@ class SettingsWindow(QMainWindow):
             self._corrections_error = self.tr(
                 "Could not read corrections. Check the file path, permissions and UTF-8 encoding, then click Revert.")
             text = ""
-        return "\n".join(correction_entries(inline, text))
+        return "\n".join(correction_entries(inline, text, full_lines=full_lines))
 
     def _corrections_group(self) -> QGroupBox:
         g = QGroupBox(self.tr("Corrections"))
@@ -1442,10 +1443,15 @@ class SettingsWindow(QMainWindow):
             cfg["hallucination_tails"], "hallucination_tails_file"))
         self.fillers_area.setPlainText(self._effective_list(
             cfg["cleanup_fillers"], "cleanup_fillers_file"))
+        # These two parsers treat only a leading '#' as a comment, so their
+        # editors show whole lines (#463) — otherwise a phrase containing '#'
+        # is displayed truncated and a reopen-and-save round trip corrupts
+        # the file. The hotwords/tails/fillers contract is unchanged: those
+        # lists cut at the first '#' anywhere.
         self.rules_area.setPlainText(self._effective_list(
-            cfg["cleanup_rules"], "cleanup_rules_file"))
+            cfg["cleanup_rules"], "cleanup_rules_file", full_lines=True))
         self.replacements_area.setPlainText(self._effective_list(
-            cfg["replacements"], "replacements_file"))
+            cfg["replacements"], "replacements_file", full_lines=True))
         self._refresh_model_label()
         self._load_dictation_key()
         self._say(self._corrections_error or self.tr("Settings reloaded from config."))
