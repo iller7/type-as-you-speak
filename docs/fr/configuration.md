@@ -24,7 +24,7 @@ Utilisez la fenêtre de paramètres pour les options de modèle, d'appareil, de 
 
 Changer la langue Whisper sélectionne le modèle multilingue correspondant pour une position standard du curseur. Un modèle personnalisé reste sélectionné jusqu'à ce que vous bougiez le curseur.
 
-Dans **Corrections**, utilisez des fichiers texte UTF-8 avec une entrée par ligne. Les Paramètres combinent les entrées inline avec les entrées du fichier, ignorent les commentaires commençant par `#` et gardent la première orthographe de chaque entrée. Annuler **Browse** laisse le chemin actuel en place. **Open in editor** accepte les chemins commençant par `~/`.
+Dans **Corrections**, utilisez des fichiers texte UTF-8 avec une entrée par ligne. Les Paramètres combinent les entrées inline avec les entrées du fichier, ignorent les commentaires commençant par `#` et gardent la première orthographe de chaque entrée. Dans les listes de règles de nettoyage et de substitutions, une phrase peut contenir `#` : seul un `#` en début de ligne y est un commentaire. Les listes de hotwords, de tails et de remplissages coupent en revanche l'entrée au premier `#` où qu'il se trouve dans la ligne — évitez `#` dans ces listes. Annuler **Browse** laisse le chemin actuel en place. **Open in editor** accepte les chemins commençant par `~/`.
 
 Si les Paramètres ne peuvent pas charger un fichier de corrections, ils bloquent **Save** pour protéger les entrées d'origine. Vérifiez le chemin, les permissions et l'encodage, puis cliquez sur **Revert** pour recharger tous les paramètres. Revert annule les modifications non enregistrées. La dictation peut quand même utiliser les entrées inline quand un fichier est illisible.
 

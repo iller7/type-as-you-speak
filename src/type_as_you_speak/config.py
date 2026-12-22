@@ -211,11 +211,31 @@ def read_corrections(target: Path, *, missing_ok: bool = False) -> str:
     return target.read_text(encoding="utf-8")
 
 
-def correction_entries(inline: str | list[str], text: str) -> list[str]:
-    """Merge inline entries and file lines, preserving the first spelling and order."""
-    values = re.split(r"[,;]", inline) if isinstance(inline, str) else inline
+def correction_entries(inline: str | list[str], text: str, *,
+                       full_lines: bool = False) -> list[str]:
+    """Merge inline entries and file lines, preserving the first spelling and order.
+
+    The default comment rule (the hotwords contract, shared by tails and
+    fillers) cuts each FILE line at the first '#' anywhere in it, while inline
+    values are stripped only. With ``full_lines`` the line contract of
+    ``cleanup_rule_entries`` and ``replacement_entries`` applies instead
+    (#463): inline entries and file lines are treated identically — a '#' at
+    the start of a stripped line starts a comment, the rest is verbatim — and
+    a string inline splits on lines rather than commas.
+    """
+    if isinstance(inline, str):
+        values = inline.splitlines() if full_lines else re.split(r"[,;]", inline)
+    else:
+        values = inline
     entries = [str(value).strip() for value in values]
-    entries.extend(line.partition("#")[0].strip() for line in text.splitlines())
+    if full_lines:
+        # The parsers treat inline entries and file lines identically: skip
+        # blanks and leading-# lines, keep the rest verbatim.
+        entries = [e for e in entries if not e.startswith("#")]
+        entries.extend(line.strip() for line in text.splitlines()
+                       if line.strip() and not line.strip().startswith("#"))
+    else:
+        entries.extend(line.partition("#")[0].strip() for line in text.splitlines())
     unique = {}
     for entry in entries:
         if entry:

@@ -23,7 +23,7 @@ Use the settings window for model, device, language and privacy options. Set `st
 
 Changing the Whisper language selects the matching multilingual model for a standard slider position. A custom model stays selected until you move the slider.
 
-In **Corrections**, use UTF-8 text files with one entry per line. Settings combines inline entries with file entries, ignores comments starting with `#` and keeps the first spelling of each entry. Cancelling **Browse** leaves the current path in place. **Open in editor** accepts paths starting with `~/`.
+In **Corrections**, use UTF-8 text files with one entry per line. Settings combines inline entries with file entries, ignores comments starting with `#` and keeps the first spelling of each entry. For the cleanup rules and substitutions lists a phrase may contain `#` — only a line starting with `#` is a comment there. The hotwords, tails and fillers lists instead cut an entry at the first `#` anywhere in the line, so keep `#` out of those lists. Cancelling **Browse** leaves the current path in place. **Open in editor** accepts paths starting with `~/`.
 
 If Settings cannot load a corrections file, it blocks **Save** to protect the original entries. Check the path, permissions and encoding, then click **Revert** to reload all settings. Revert discards unsaved edits. Dictation can still use the inline entries when a file is unreadable.
 

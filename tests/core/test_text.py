@@ -325,6 +325,34 @@ def test_rule_dsl_accepts_a_string_inline_blob():
     assert bad == 0
 
 
+def test_correction_entries_full_lines_mode_matches_the_dsl_contract():
+    # #463: the settings editors show the rules/replacements lines through
+    # correction_entries with full_lines — it must follow the parsers' comment
+    # rule, or a phrase containing '#' is displayed truncated and a
+    # reopen-then-save round trip corrupts the file.
+    from type_as_you_speak import config
+
+    # Only a leading '#' (after stripping) starts a comment; the rest is
+    # verbatim — the very lines the two parsers above accept.
+    assert config.correction_entries(
+        [], "# a comment\n  # indented\nC# => C Sharp\n", full_lines=True
+    ) == ["C# => C Sharp"]
+    # A string inline splits on lines, not commas (the parsers' contract).
+    assert config.correction_entries(
+        "drop-after: a, b\nkeep-after: c#d\n", "", full_lines=True
+    ) == ["drop-after: a, b", "keep-after: c#d"]
+    # An inline entry starting with '#' is a comment too, and the first
+    # spelling of a repeated entry wins, as always.
+    assert config.correction_entries(
+        ["# gone", "JS => JavaScript", "js => JavaScript"], "", full_lines=True
+    ) == ["JS => JavaScript"]
+    # The default mode is unchanged: file lines are cut at the first '#'
+    # anywhere, while inline values are stripped only (no cut) — exactly as
+    # before the full_lines mode existed.
+    assert config.correction_entries([], "C# => C Sharp\n") == ["C"]
+    assert config.correction_entries(["foo#bar"], "") == ["foo#bar"]
+
+
 # ---- the orchestrator ----------------------------------------------------------
 
 

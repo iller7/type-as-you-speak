@@ -1317,3 +1317,90 @@ def test_replacement_controls_stay_live_under_the_torch_engines(standalone):
     ):
         assert widget.isEnabled()
     standalone._eng_btns["whisper"].setChecked(True)
+
+
+# ---- corrections line contracts (#463) -----------------------------------------
+
+
+def _stub_corrections_config(monkeypatch, updates):
+    """Point reload() at a deterministic config: DEFAULTS plus the updates (a
+    real load would read the environment and any user file)."""
+    from type_as_you_speak import config, gui_settings
+
+    base = {
+        k: (list(v) if isinstance(v, list) else v) for k, v in config.DEFAULTS.items()
+    }
+    base.update(updates)
+    monkeypatch.setattr(gui_settings, "load_config", lambda: dict(base))
+
+
+def test_rules_and_replacements_editors_keep_mid_line_hashes(
+    standalone, monkeypatch, tmp_path
+):
+    # #463: the cleanup-rule and replacement parsers treat only a leading '#'
+    # as a comment; the editors must show whole lines, or merely displaying
+    # the list truncates a phrase like 'C# => C Sharp'.
+    rules_file = tmp_path / "cleanup-rules.txt"
+    repl_file = tmp_path / "replacements.txt"
+    hw_file = tmp_path / "hotwords.txt"
+    rules_file.write_text("# a comment\nkeep-after: C# and F#\n", encoding="utf-8")
+    repl_file.write_text("# a comment\nC# => C Sharp\n", encoding="utf-8")
+    hw_file.write_text("C#\n", encoding="utf-8")
+    _stub_corrections_config(
+        monkeypatch,
+        {
+            "cleanup_rules": ["drop-after: inline"],
+            "cleanup_rules_file": str(rules_file),
+            "replacements": [],
+            "replacements_file": str(repl_file),
+            "hotwords": "",
+            "hotwords_file": str(hw_file),
+        },
+    )
+    standalone.reload()
+
+    # Inline entries come first; file lines stay whole; comments stay out.
+    assert standalone.rules_area.toPlainText() == (
+        "drop-after: inline\nkeep-after: C# and F#"
+    )
+    assert standalone.replacements_area.toPlainText() == "C# => C Sharp"
+    # The hotwords contract is deliberately unchanged: the runtime cuts at
+    # ANY '#', and the editor shows what the runtime actually uses.
+    assert standalone.hw_area.toPlainText() == "C"
+
+
+def test_reopen_then_save_round_trip_keeps_mid_line_hash_lines(
+    standalone, monkeypatch, tmp_path
+):
+    # #463: reopening Settings and pressing Save without editing anything must
+    # not corrupt a corrections file whose phrase contains '#'.
+    repl_file = tmp_path / "replacements.txt"
+    original = "# a comment\nC# => C Sharp\num =>\n"
+    repl_file.write_text(original, encoding="utf-8")
+    _stub_corrections_config(
+        monkeypatch,
+        {
+            "replacements": [],
+            "replacements_file": str(repl_file),
+        },
+    )
+    # The tray/key side effects are orthogonal to the file round trip.
+    monkeypatch.setattr(standalone, "_apply_tray_visible", lambda: None)
+    monkeypatch.setattr(standalone, "_apply_dictation_key", lambda: None)
+    standalone.reload()
+    assert standalone.replacements_area.toPlainText() == "C# => C Sharp\num =>"
+
+    standalone.save()
+
+    # The file keeps its header and every whole line — unchanged here, since
+    # nothing was edited.
+    assert repl_file.read_text(encoding="utf-8") == original
+    # The parsers see the same rules the editor showed.
+    from type_as_you_speak import config
+
+    pairs, bad = config.replacement_entries([], original)
+    assert pairs == [("C#", "C Sharp"), ("um", "")]
+    assert bad == 0
+    # Reopening shows the same fixed point.
+    standalone.reload()
+    assert standalone.replacements_area.toPlainText() == "C# => C Sharp\num =>"
