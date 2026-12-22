@@ -52,8 +52,10 @@ device = "auto"
 cpu_threads = 2
 
 # ---- typing -------------------------------------------------------------------
-# ydotool milliseconds per key. Raise to 10 if some apps drop characters.
-type_ms = 5
+# ydotool milliseconds per key. 10 keeps typing fast (~100 keys/s) while
+# surviving apps that drop characters at higher rates; raise it further
+# (e.g. 15 to 20) if an app still drops or doubles keys.
+type_ms = 10
 
 # ---- streaming (Mac-like) behaviour -------------------------------------------
 # Audio chunk size (loop pacing). Leave at 0.3.

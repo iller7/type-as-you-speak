@@ -294,8 +294,9 @@ TIPS = {
                     "cores = faster, but a bigger short CPU spike. Leave it at "
                     "the default unless transcription feels slow."),
     "type_ms": ("How quickly words are typed into your window (milliseconds "
-                "per key). If an app sometimes drops letters, raise this - 10 "
-                "is a good test value."),
+                "per key). The default of 10 suits most apps; if letters "
+                "still drop or double, raise it further - 15 to 20 is a good "
+                "test range."),
     "commit_lag_s": ("How long a word waits before it's typed. This little "
                      "pause is what lets it phrase things with the full "
                      "sentence in mind, so words land and then never change - "
