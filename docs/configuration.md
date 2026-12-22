@@ -47,11 +47,11 @@ The settings window exposes the same options in **Corrections**. Per-run overrid
 
 ### Cleanup model (session end)
 
-`cleanup_model` is an optional second stage. When a session ends, a small local model rewrites the committed transcript one last time — grammar, punctuation, capitalisation, never content — and the replace-at-end swap delivers the rewritten text. Live typing is untouched: the pass runs after the last commit, so on a long transcript the final text can arrive a few seconds after you stop speaking.
+**Temporarily disabled.** The cleanup-model pass cannot be enabled right now: the `cleanup_model` setting and the `DICTATE_CLEANUP_MODEL` override are ignored, and the Settings window has no control for it. The implementation stays in the codebase and may return in a future release once the end-to-end behaviour — rewriting the final transcript and delivering it into the field you typed in — is redesigned.
 
-The model is not bundled. Fetch it once with `tays download --cleanup` (about 1 GB), then enable it with `cleanup_model = true`. The one-time conversion to the local inference format needs the torch toolchain — install it through Settings or the `[granite]` extra — and the download then measures generation speed on your machine and validates the result before it is usable. Inference is entirely local and runs inside the restricted dictation process; the session log carries char counts and rejection categories, never transcript content. English only for now.
+The pass is an optional second stage: at the end of a session, a small local model rewrites the committed transcript one last time — grammar, punctuation, capitalisation, never content — and the replace-at-end swap delivers the rewritten text. Live typing is untouched: the pass runs after the last commit. The model is not bundled; it would be fetched once with `tays download --cleanup` (about 1 GB) and converted one time to the local inference format. Inference is entirely local and runs inside the restricted dictation process; the session log carries char counts and rejection categories, never transcript content. English only for now.
 
-The pass is conservative by design and its output is gated: a rewrite is adopted only when it passes validation (length sanity, no model meta-commentary, no repeated phrases) — anything else keeps the finalised transcript untouched. The underlying model can still drop or change a fact in rare cases; where exactness matters, treat the dictation as a draft. Per-run override: `DICTATE_CLEANUP_MODEL`.
+The pass is conservative by design and its output is gated: a rewrite is adopted only when it passes validation (length sanity, no model meta-commentary, no repeated phrases) — anything else keeps the finalised transcript untouched. The underlying model can still drop or change a fact in rare cases; where exactness matters, treat the dictation as a draft.
 
 ## Replacements
 

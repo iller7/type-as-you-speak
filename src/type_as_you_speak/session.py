@@ -1119,8 +1119,14 @@ def run_session(reader, t0, prepared=None):
     # pass never blocks live typing (it runs after the last commit) and never
     # raises into the session: clean_transcript returns (None, reason) on any
     # rejection or failure and the finalised text stands. Logs carry char
-    # counts and reason categories only — never transcript content.
-    if runtime.CLEANUP_MODEL:
+    # counts and reason categories only — never transcript content. The pass
+    # sits behind cleanup_model.FEATURE_ENABLED (temporarily off — see the
+    # flag's comment there).
+    if runtime.CLEANUP_MODEL and not cleanup_model.FEATURE_ENABLED:
+        runtime._log(
+            "cleanup-model: temporarily disabled — cleanup_model config ignored"
+        )
+    elif cleanup_model.FEATURE_ENABLED and runtime.CLEANUP_MODEL:
         cleaned, reason = cleanup_model.clean_transcript(committed)
         if cleaned is not None and cleaned != committed:
             runtime._log(

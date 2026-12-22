@@ -263,6 +263,7 @@ def _cleanup_model_session(session, monkeypatch, reply):
     monkeypatch.setattr(engine.runtime, "COMMIT_LAG_S", 0.1)
     monkeypatch.setattr(engine.runtime, "REPLACE_AT_END", True)
     monkeypatch.setattr(engine.runtime, "CLEANUP_MODEL", True)
+    monkeypatch.setattr(engine.session.cleanup_model, "FEATURE_ENABLED", True)
     monkeypatch.setattr(
         engine.session.cleanup_model, "clean_transcript", lambda t: reply
     )
@@ -326,6 +327,27 @@ def test_session_end_cleanup_model_stays_out_when_disabled(session, monkeypatch)
     )
     assert session.run() == 0
     assert calls == []
+
+
+def test_session_end_cleanup_model_disabled_flag_ignores_the_config(
+    session, monkeypatch
+):
+    # Temporarily disabled (FEATURE_ENABLED ships as False): even with the
+    # config key on, the pass must never run, and the log says the config
+    # value was ignored. This pins the shipped disabled state — the future
+    # revisit that re-enables the feature flips the flag, not this test.
+    calls = []
+    monkeypatch.setattr(
+        engine.session.cleanup_model,
+        "clean_transcript",
+        lambda t: calls.append(t) or (None, None),
+    )
+    monkeypatch.setattr(engine.runtime, "CLEANUP_MODEL", True)
+    logs = []
+    monkeypatch.setattr(engine.runtime, "_log", lambda msg: logs.append(msg))
+    assert session.run() == 0
+    assert calls == []
+    assert any("cleanup-model" in m and "ignored" in m for m in logs)
 
 
 def test_silence_never_decodes_or_types(session):
