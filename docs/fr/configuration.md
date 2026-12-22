@@ -38,6 +38,14 @@ Fenêtre de paramètres réelle avec la configuration par défaut, rendue sur un
 
 La [référence générée](reference.md#configuration-defaults) liste chaque option et sa valeur par défaut livrée. Téléchargez l'exemple complet depuis là plutôt que de maintenir une seconde copie des valeurs par défaut dans ce guide.
 
+## Nettoyage du texte
+
+`cleanup_text` active une passe locale optionnelle qui range le texte reconnu avant qu'il ne soit tapé. Les mots de remplissage parlés (`cleanup_fillers`, par défaut « um », « uh », « erm ») sont supprimés, et les autocomrections sans ambiguïté sont résolues : « the red one — I mean the blue one » garde the blue one, et « never mind ... » supprime la rétraction. Une reprise marquée par une virgule (« never mind, let's do Y instead ») est conservée — dans le doute, les deux moitiés survivent. La passe est faite de règles uniquement : ni modèle, ni réseau, et elle fonctionne avec tous les moteurs. Elle est désactivée par défaut : les mots apparaissent au fil de votre parole.
+
+Les règles supplémentaires se trouvent dans `cleanup_rules` (inline) et `cleanup_rules_file`, une par ligne : `drop-after: <phrase>` supprime la phrase et tout ce qui suit, `keep-after: <phrase>` ne garde que ce qui la suit. Les lignes commençant par `#` et les lignes vides sont ignorées ; les lignes malformées sont sautées avec un comptage, jamais leur contenu. La correspondance des remplissages est basée sur les limites de mots, donc « uh-oh » et « dumb » sont épargnés. Les corrections intégrées sont en anglais ; la liste de remplissages est à votre guise pour toute langue. Les deux agissent par segment validé.
+
+La fenêtre de paramètres expose les mêmes options dans **Corrections**. Remplacements par exécution : `DICTATE_CLEANUP`, `DICTATE_CLEANUP_FILLERS`, `DICTATE_CLEANUP_RULES` (et les variantes `_FILE`). Le nettoyage ne change rien à la journalisation : le journal de session reste limité aux comptages de caractères, et un segment vidé complètement par le nettoyage n'est journalisé que comme fait.
+
 ## Moteur
 
 `engine` sélectionne le moteur de reconnaissance : `"whisper"` (par défaut), `"granite"` (Granite Speech d'IBM) ou `"parakeet"` (Parakeet TDT de NVIDIA — extras optionnels, voir ci-dessous). Une valeur inconnue retombe sur `whisper`, et `DICTATE_ENGINE` la remplace pour une exécution. Le modèle de chaque moteur est un réglage séparé : `model_name` pour whisper, `granite_model` pour granite, `parakeet_model` pour parakeet (tout dans la référence).

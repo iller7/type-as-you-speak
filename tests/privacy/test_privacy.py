@@ -355,12 +355,23 @@ def test_failed_live_metadata_replace_preserves_previous_state(monkeypatch, tmp_
 # session helper touches no microphone, model download or GPU.
 
 
-def _run_synthetic_session(monkeypatch, segments, typed, transcribe_kwargs=None):
+def _privacy_seg(text):
+    """One synthetic transcript segment (a single stamped word)."""
+    word = SimpleNamespace(word=text, start=0.0, end=0.8)
+    return SimpleNamespace(text=text, start=0.0, end=0.8, words=[word])
+
+
+def _run_synthetic_session(
+    monkeypatch, segments, typed, transcribe_kwargs=None, cleanup=False
+):
     """Run one synthetic dictation session; return the engine exit code.
 
     `segments` are emitted by the fake model exactly once; `typed` collects
     everything the session would type; `transcribe_kwargs` (optional dict)
-    captures the keyword arguments the model actually received.
+    captures the keyword arguments the model actually received. `cleanup`
+    enables the tier-1 cleanup pass with synthetic fillers/rules (#454) —
+    off by default so the rest of the suite never depends on the
+    developer's config.
     """
     chunks = iter([np.ones(16000, dtype=np.float32), None])
     reader = SimpleNamespace(
@@ -392,6 +403,14 @@ def _run_synthetic_session(monkeypatch, segments, typed, transcribe_kwargs=None)
     monkeypatch.setattr(engine.typing, "notify_done", lambda: None)
     monkeypatch.setattr(engine.typing, "notify_ready", lambda: None)
     monkeypatch.setattr(engine.runtime, "_stop", {"flag": False})
+    monkeypatch.setattr(engine.runtime, "CLEANUP_TEXT", cleanup)
+    if cleanup:
+        monkeypatch.setattr(engine.runtime, "CLEANUP_FILLERS", ["sentinel-filler-word"])
+        monkeypatch.setattr(
+            engine.runtime,
+            "CLEANUP_RULES",
+            [("drop-after", "sentinel-phrase")],
+        )
     return engine.run_session(reader, engine.time.time())
 
 
@@ -410,6 +429,87 @@ def test_readable_private_word_files_feed_inference_without_logging(tmp_path, ca
     # ...and reading them logs nothing — not even the comment line.
     err = capsys.readouterr().err
     assert err == ""
+
+
+def test_cleanup_list_files_feed_without_logging(tmp_path, capsys):
+    # The cleanup fillers/rules files hold the same kind of private content
+    # as hotwords (#454): the loaders parse them, and nothing — not the
+    # entries, not a comment, not a malformed line — reaches the log.
+    fillers = tmp_path / "fillers.txt"
+    fillers.write_text("sentinel-filler-word\n# sentinel-comment stays out\n")
+    rules = tmp_path / "rules.txt"
+    rules.write_text("drop-after: sentinel-phrase\nbogus sentinel-line\n")
+
+    entries = engine.runtime._load_corrections([], str(fillers), "cleanup-fillers")
+    parsed = engine.runtime.load_cleanup_rules([], str(rules))
+
+    assert entries == ["sentinel-filler-word"]
+    assert parsed == [("drop-after", "sentinel-phrase")]
+    err = capsys.readouterr().err
+    # Positive control: the malformed line really was detected...
+    assert "malformed" in err
+    # ...and its content (or any file content) is never logged.
+    for sentinel in (
+        "sentinel-filler-word",
+        "sentinel-comment",
+        "sentinel-phrase",
+        "bogus sentinel-line",
+    ):
+        assert sentinel not in err
+
+
+def test_cleanup_unreadable_file_warns_without_content(tmp_path, capsys):
+    # A directory where the rules file should be: the warning names the
+    # exception type only, the inline rules still apply.
+    blocker = tmp_path / "block"
+    blocker.mkdir()
+    rules = engine.runtime.load_cleanup_rules(
+        ["drop-after: inline-phrase"], str(blocker)
+    )
+    assert rules == [("drop-after", "inline-phrase")]
+    err = capsys.readouterr().err
+    assert "unreadable" in err
+    assert str(blocker) not in err
+
+
+def test_cleanup_drops_content_from_logs(monkeypatch, capsys):
+    # Synthetic segments whose fillers and rule phrases stand in for private
+    # dictation (#454): cleanup must act on them, and no log channel may
+    # carry the content — the log stays char-counts-only. One round decodes
+    # both segments into a single committed blob, so the filler and the
+    # rule act on the joined text.
+    filler_secret = "sentinel-filler-word"
+    rule_secret = "sentinel-phrase"
+
+    typed = []
+    segments = [
+        _privacy_seg(f"hello {filler_secret} world"),
+        _privacy_seg(f"keep this {rule_secret} more"),
+    ]
+    # 0 = session ended with something typed.
+    assert _run_synthetic_session(monkeypatch, segments, typed, cleanup=True) == 0
+    # Positive controls: cleanup really ran on the synthetic content...
+    assert typed == ["hello world keep this"]
+    err = capsys.readouterr().err
+    for secret in (filler_secret, rule_secret):
+        assert secret not in err
+
+
+def test_cleanup_emptied_segment_logs_a_fact_only(monkeypatch, capsys):
+    # A segment cleanup empties completely: the drop is logged as a fact
+    # only, the content never is, and nothing is typed (exit 3).
+    filler_secret = "sentinel-filler-word"
+    typed = []
+    assert (
+        _run_synthetic_session(
+            monkeypatch, [_privacy_seg(f"{filler_secret}.")], typed, cleanup=True
+        )
+        == 3
+    )
+    assert typed == []
+    err = capsys.readouterr().err
+    assert "cleanup dropped a segment" in err
+    assert filler_secret not in err
 
 
 def test_hotword_leak_logging_omits_content(monkeypatch, capsys):

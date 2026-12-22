@@ -102,6 +102,24 @@ DEFAULTS = {
     # "" = no file; a missing/unreadable file is skipped with a warning (the
     # inline list still applies).
     "hallucination_tails_file": "",
+    # ---- text cleanup (tier 1: local rules — no model, no network) ----------
+    # Opt-in pass over recognized text before it is typed: spoken fillers are
+    # dropped and unambiguous self-corrections are resolved ("X — I mean Y"
+    # keeps Y; "never mind ..." drops the retraction). Rules only, engine-
+    # agnostic, off by default — words appear as you speak unless you ask.
+    "cleanup_text": False,
+    # Filler words/phrases dropped when they stand alone (word-boundary
+    # matched, so "uh-oh" and "dumb" are safe). Editable like hotwords:
+    # inline list + optional file; a missing file is skipped with a warning.
+    "cleanup_fillers": ["um", "uh", "erm"],
+    "cleanup_fillers_file": "",
+    # Extra self-correction rules (one per line):
+    #   drop-after: <phrase>   — drop the phrase and everything after it
+    #   keep-after: <phrase>   — keep only what follows the phrase
+    # '#' comments and blank lines ignored; malformed lines are counted and
+    # skipped. The built-in rules ("I mean", "never mind") always apply.
+    "cleanup_rules": [],
+    "cleanup_rules_file": "",
 }
 
 # Per-engine commit-lag floors (#288 install-tools walk, 2026-12-15): a lag
@@ -124,6 +142,10 @@ def _env_bool(raw: str) -> bool:
     return raw.strip().lower() in ("1", "true", "yes", "on")
 
 
+def _env_list(raw: str) -> list[str]:
+    return [e.strip() for e in re.split(r"[,;]", raw) if e.strip()]
+
+
 # Environment variable -> config key (quick overrides).
 _ENV_MAP = {
     "DICTATE_STRICT_OFFLINE": ("strict_offline", lambda raw: raw.strip().lower() not in ("0", "false", "no", "off")),
@@ -143,6 +165,11 @@ _ENV_MAP = {
     "DICTATE_HOTWORDS": ("hotwords", str),
     "DICTATE_HOTWORDS_FILE": ("hotwords_file", str),
     "DICTATE_TAILS_FILE": ("hallucination_tails_file", str),
+    "DICTATE_CLEANUP": ("cleanup_text", _env_bool),
+    "DICTATE_CLEANUP_FILLERS": ("cleanup_fillers", _env_list),
+    "DICTATE_CLEANUP_FILLERS_FILE": ("cleanup_fillers_file", str),
+    "DICTATE_CLEANUP_RULES": ("cleanup_rules", _env_list),
+    "DICTATE_CLEANUP_RULES_FILE": ("cleanup_rules_file", str),
     "DICTATE_DUCK_VOLUME_PCT": ("duck_volume_pct", int),
     "DICTATE_DUCK_RAMP_MS": ("duck_ramp_ms", int),
     "DICTATE_DEBUG_HEAD": ("debug_head", _env_bool),
@@ -172,6 +199,37 @@ def correction_entries(inline: str | list[str], text: str) -> list[str]:
         if entry:
             unique.setdefault(entry.casefold(), entry)
     return list(unique.values())
+
+
+def cleanup_rule_entries(inline, text: str) -> tuple[list[tuple[str, str]], int]:
+    """Parse cleanup rule lines into ``(rules, malformed_count)``.
+
+    Each line is ``drop-after: <phrase>`` or ``keep-after: <phrase>`` (the
+    directive is case-insensitive; a blank line or a line starting with '#'
+    is ignored). Inline entries come first, then file lines. Malformed lines
+    are only counted — their content is never logged (the loaders' contract).
+    A phrase may contain ':' (only the first one splits the directive).
+    """
+    if isinstance(inline, str):
+        inline_lines = inline.splitlines()
+    elif isinstance(inline, list):
+        inline_lines = [str(value) for value in inline]
+    else:
+        inline_lines = []
+    rules: list[tuple[str, str]] = []
+    bad = 0
+    for line in inline_lines + text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        directive, sep, phrase = line.partition(":")
+        directive = directive.strip().lower()
+        phrase = phrase.strip()
+        if not sep or directive not in ("drop-after", "keep-after") or not phrase:
+            bad += 1
+            continue
+        rules.append((directive, phrase))
+    return rules, bad
 
 
 def user_config_path() -> Path:

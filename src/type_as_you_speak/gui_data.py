@@ -341,6 +341,27 @@ TIPS = {
                                  "it's easy to share or keep out of the "
                                  "settings file. Edit the box above and Save "
                                  "writes it there."),
+    "cleanup_text": ("Runs a local tidy-up pass over what you dictated before "
+                     "it's typed: drops filler words ('um', 'uh') and fixes "
+                     "clear self-corrections ('the red one - I mean the blue "
+                     "one', 'never mind that'). Rules only - no model, no "
+                     "network - and it works with every engine. Off by "
+                     "default."),
+    "cleanup_fillers": ("Words to drop when they stand on their own - 'um', "
+                        "'uh', 'erm'. One per line. Matching is word-boundary "
+                        "based, so 'uh-oh' and 'dumb' are left alone."),
+    "cleanup_fillers_file": ("A text file that holds the fillers list, so "
+                             "it's easy to share or keep out of the settings "
+                             "file. Edit the box above and Save writes it "
+                             "there."),
+    "cleanup_rules": ("Extra self-correction rules, one per line: "
+                      "'drop-after: <phrase>' drops the phrase and everything "
+                      "after it; 'keep-after: <phrase>' keeps only what comes "
+                      "after it. The built-in rules ('I mean', 'never mind') "
+                      "always apply."),
+    "cleanup_rules_file": ("A text file that holds the cleanup rules, so it's "
+                           "easy to share or keep out of the settings file. "
+                           "Edit the box above and Save writes it there."),
     "tray_visible": ("Keep an icon in your desktop's system tray - grey when "
                      "stopped, red while dictating - with the live voice-level "
                      "meter and Start/Stop, Monitor and Settings in a "
