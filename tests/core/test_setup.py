@@ -414,6 +414,55 @@ def test_setup_reports_a_missing_granite_cache(monkeypatch, tmp_path, capsys):
     assert "`tays download`" in out
 
 
+def test_setup_reports_missing_granite_engine_tools(monkeypatch, tmp_path, capsys):
+    """A configured engine whose optional tools are absent is a MISS with the
+    start preflight's shared hint — setup never all-clears it (#446). The
+    cache report still prints alongside, and setup stays a report (rc 0)."""
+    from type_as_you_speak import granite_asr
+
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    monkeypatch.setattr(
+        setup.system,
+        "_config",
+        SimpleNamespace(
+            load_config=_granite_config().load_config,
+            user_config_path=lambda: tmp_path / "config.toml",
+            DEFAULTS={"model_name": "small.en"},
+        ),
+    )
+    monkeypatch.setattr(granite_asr, "missing_deps", lambda: ["torch"])
+    monkeypatch.setattr(granite_asr, "tools_missing_message", lambda: "INSTALL-HINT")
+    monkeypatch.setattr(granite_asr, "cached_granite", lambda name: tmp_path / "snap")
+    rc = setup.cmd_setup(SimpleNamespace(download_model=False))
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "[MISS] Granite engine tools  -  INSTALL-HINT" in out
+    assert "Granite model 'granite-speech-470m' is cached" in out
+
+
+def test_setup_silent_about_installed_granite_engine_tools(
+    monkeypatch, tmp_path, capsys
+):
+    from type_as_you_speak import granite_asr
+
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    monkeypatch.setattr(
+        setup.system,
+        "_config",
+        SimpleNamespace(
+            load_config=_granite_config().load_config,
+            user_config_path=lambda: tmp_path / "config.toml",
+            DEFAULTS={"model_name": "small.en"},
+        ),
+    )
+    monkeypatch.setattr(granite_asr, "missing_deps", lambda: [])
+    monkeypatch.setattr(granite_asr, "cached_granite", lambda name: tmp_path / "snap")
+    setup.cmd_setup(SimpleNamespace(download_model=False))
+    out = capsys.readouterr().out
+    assert "engine tools" not in out
+    assert "Granite model 'granite-speech-470m' is cached" in out
+
+
 # ---- the parakeet twin of the engine-aware surface (#288) ---------------------
 
 
@@ -497,6 +546,53 @@ def test_setup_reports_a_missing_parakeet_cache(monkeypatch, tmp_path, capsys):
     out = capsys.readouterr().out
     assert "Parakeet model 'parakeet-tdt-0.6b-v3' not cached yet" in out
     assert "`tays download`" in out
+
+
+def test_setup_reports_missing_parakeet_engine_tools(monkeypatch, tmp_path, capsys):
+    """The parakeet twin of the tools MISS (#446)."""
+    from type_as_you_speak import parakeet_asr
+
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    monkeypatch.setattr(
+        setup.system,
+        "_config",
+        SimpleNamespace(
+            load_config=_parakeet_config().load_config,
+            user_config_path=lambda: tmp_path / "config.toml",
+            DEFAULTS={"model_name": "small.en"},
+        ),
+    )
+    monkeypatch.setattr(parakeet_asr, "missing_deps", lambda: ["torch"])
+    monkeypatch.setattr(parakeet_asr, "tools_missing_message", lambda: "INSTALL-HINT")
+    monkeypatch.setattr(parakeet_asr, "cached_parakeet", lambda name: tmp_path / "snap")
+    rc = setup.cmd_setup(SimpleNamespace(download_model=False))
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "[MISS] Parakeet engine tools  -  INSTALL-HINT" in out
+    assert "Parakeet model 'parakeet-tdt-0.6b-v3' is cached" in out
+
+
+def test_setup_silent_about_installed_parakeet_engine_tools(
+    monkeypatch, tmp_path, capsys
+):
+    from type_as_you_speak import parakeet_asr
+
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    monkeypatch.setattr(
+        setup.system,
+        "_config",
+        SimpleNamespace(
+            load_config=_parakeet_config().load_config,
+            user_config_path=lambda: tmp_path / "config.toml",
+            DEFAULTS={"model_name": "small.en"},
+        ),
+    )
+    monkeypatch.setattr(parakeet_asr, "missing_deps", lambda: [])
+    monkeypatch.setattr(parakeet_asr, "cached_parakeet", lambda name: tmp_path / "snap")
+    setup.cmd_setup(SimpleNamespace(download_model=False))
+    out = capsys.readouterr().out
+    assert "engine tools" not in out
+    assert "Parakeet model 'parakeet-tdt-0.6b-v3' is cached" in out
 
 
 def test_sample_config_text_serializes_the_defaults(monkeypatch):

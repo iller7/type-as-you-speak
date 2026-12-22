@@ -83,12 +83,18 @@ def cmd_setup(_args) -> int:
             line += f"  -  {hint}"
         print(line)
 
-    # GPU / model info (informational) — for the configured engine
+    # Configured-engine readiness: the optional torch-chain tools are a real
+    # requirement — report them with the same shared hint the start preflight
+    # uses (#288, #446), so setup never all-clears an engine that cannot run.
+    # The model cache stays informational.
     print()
     cfg = system._config.load_config()
     engine = cfg.get("engine", "whisper")
     if engine == "granite":
         from . import granite_asr
+        if granite_asr.missing_deps():
+            print("  [MISS] Granite engine tools  -  "
+                  + granite_asr.tools_missing_message())
         label = granite_asr.model_label(cfg)
         cached = granite_asr.cached_granite(cfg.get("granite_model", "470m"))
         if cached is not None:
@@ -98,6 +104,9 @@ def cmd_setup(_args) -> int:
                   f"(use `tays download` or the GUI Download button)")
     elif engine == "parakeet":
         from . import parakeet_asr
+        if parakeet_asr.missing_deps():
+            print("  [MISS] Parakeet engine tools  -  "
+                  + parakeet_asr.tools_missing_message())
         label = parakeet_asr.model_label(cfg)
         cached = parakeet_asr.cached_parakeet(cfg.get("parakeet_model", "0.6b-v3"))
         if cached is not None:
