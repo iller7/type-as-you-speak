@@ -32,7 +32,7 @@ DEFAULTS = {
     "device": "auto",               # auto | cuda | rocm | cpu   (auto = GPU if present, else CPU)
     "cpu_threads": 2,               # CTranslate2 CPU-side threads (caps the per-round CPU spike)
     # typing
-    "type_ms": 5,                   # ydotool ms per key (raise to 10 if an app drops chars)
+    "type_ms": 10,                  # ydotool ms per key (raise further if an app still drops chars)
     # streaming (Mac-like) behaviour
     "chunk_s": 0.3,                 # audio chunk size (loop pacing)
     "vad_threshold": 0.5,           # mean Silero probability that counts as speech
