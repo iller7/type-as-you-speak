@@ -61,6 +61,52 @@
     background: #6ed4b74d;
   }
 }
+/* Mermaid diagrams follow the site palette through mermaid 13's host-page
+   hook: every rendered SVG references --mermaid-<name> custom properties,
+   and assets/site.css maps them to the palette variables above. Because the
+   references resolve against the active palette on :root, diagrams track the
+   light/dark toggle with no re-render. Keep in sync with docs/_includes/
+   mermaid_config.js and the variable names emitted by the vendored mermaid
+   bundle (the docs use flowchart and sequence diagrams). */
+:root {
+  --mermaid-background: var(--code);
+  /* mainBkg fills flowchart nodes (sequence actors use actorBkg below). */
+  --mermaid-mainBkg: var(--panel);
+  /* Flowchart nodes, edges and clusters. */
+  --mermaid-primaryColor: var(--panel);
+  --mermaid-primaryBorderColor: var(--stroke);
+  --mermaid-primaryTextColor: var(--ink);
+  --mermaid-nodeBorder: var(--stroke);
+  --mermaid-nodeTextColor: var(--ink);
+  --mermaid-lineColor: var(--muted);
+  --mermaid-arrowheadColor: var(--muted);
+  --mermaid-titleColor: var(--ink);
+  --mermaid-clusterBkg: var(--tint);
+  --mermaid-clusterBorder: var(--stroke);
+  --mermaid-edgeLabelBackground: var(--panel);
+  --mermaid-flowchartEdgeLabelBackground: var(--panel);
+  --mermaid-flowchartEdgeLabelColor: var(--muted);
+  --mermaid-tertiaryColor: var(--tint);
+  --mermaid-tertiaryBorderColor: var(--stroke);
+  /* Sequence diagram actors, messages and notes. */
+  --mermaid-actorBkg: var(--panel);
+  --mermaid-actorBorder: var(--stroke);
+  --mermaid-actorLineColor: var(--stroke);
+  --mermaid-actorTextColor: var(--ink);
+  --mermaid-signalColor: var(--muted);
+  --mermaid-signalTextColor: var(--ink);
+  --mermaid-noteBkgColor: var(--tint);
+  --mermaid-noteBorderColor: var(--stroke);
+  --mermaid-noteTextColor: var(--ink);
+  --mermaid-loopTextColor: var(--accent-ink);
+  --mermaid-labelBoxBkgColor: var(--tint);
+  --mermaid-labelBoxBorderColor: var(--stroke);
+  --mermaid-labelTextColor: var(--ink);
+  --mermaid-textColor: var(--ink);
+  --mermaid-sequenceNumberColor: var(--muted);
+  /* Typography matches the site body stack. */
+  --mermaid-fontFamily: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
 html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 body {
   background: var(--panel);
