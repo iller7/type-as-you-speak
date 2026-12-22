@@ -67,6 +67,8 @@ The held text never adds a second copy on disk: it accumulates in the session's 
 
 Check `commit_lag_s` in `tays status --json`. While stopped, it shows the effective value for the next session. During dictation it shows the current session’s value, or `null` if unavailable. Changing settings mid-session only affects the next launch.
 
+**Boundary overlap.** After a whole commit — forced progress or a pause — the committed region's `overlap_s` tail (default 1.5 seconds) stays decodable, so the next round re-hears the boundary in full: a word truncated at the region edge is recovered there instead of dropped. The re-hearing is gated like every other reading — it commits once it survives a re-decode, and a drifted re-hearing is held, never typed. Wordless engines only (Granite); Whisper and Parakeet commit with word timestamps and are unaffected. `0` turns retention off.
+
 ### Granite Speech
 
 ```toml

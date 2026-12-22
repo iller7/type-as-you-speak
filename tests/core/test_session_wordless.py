@@ -22,19 +22,23 @@ def blob_session(
     prompt_tail_words=12,
     max_pending_s=8.0,
     injects_hotwords=False,
+    overlap_s=1.5,
+    silence_commit_s=100.0,
+    chunk_s=1.0,
 ):
     clock = SimpleNamespace(now=1000.0)
     step = 0.5  # a speech chunk arrives every half second (continuous talking)
     monkeypatch.setattr(engine.session, "time", SimpleNamespace(time=lambda: clock.now))
     monkeypatch.setattr(engine.runtime, "ENGINE", "test-blob")
-    monkeypatch.setattr(engine.runtime, "CHUNK_S", 1.0)
+    monkeypatch.setattr(engine.runtime, "CHUNK_S", chunk_s)
     monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 0.5)
     monkeypatch.setattr(engine.runtime, "MIN_PENDING_S", 0.7)
     monkeypatch.setattr(engine.runtime, "MAX_PENDING_S", max_pending_s)
     monkeypatch.setattr(engine.runtime, "COMMIT_LAG_S", 1.2)
     monkeypatch.setattr(
-        engine.runtime, "SILENCE_COMMIT_S", 100.0
-    )  # force the gate branch
+        engine.runtime, "SILENCE_COMMIT_S", silence_commit_s
+    )  # default: force the gate branch
+    monkeypatch.setattr(engine.runtime, "OVERLAP_S", overlap_s)
     monkeypatch.setattr(engine.runtime, "SILENCE_TIMEOUT_S", 0.0)  # no auto-stop
     monkeypatch.setattr(engine.runtime, "MAX_SESSION_S", 600.0)
     monkeypatch.setattr(engine.runtime, "VAD_THRESHOLD", 0.5)
@@ -167,26 +171,122 @@ def test_max_pending_guard_forces_progress_under_churn(monkeypatch, tmp_path):
     assert s.typed and s.typed[0] == "alpha beta"
 
 
-def test_whole_commit_drops_the_committed_region(monkeypatch, tmp_path):
-    # the walk's triple sentence (2026-12-15): the max-pending guard
-    # force-commits the whole reading, and a wall-time retention window
-    # kept the committed region too — the next round re-transcribed it,
-    # and a drifted re-transcription (a hallucinated tail makes the
-    # reading LONGER than the committed text) slips past both echo guards
-    # and is typed whole. The region is on screen, so the advance must
-    # drop it: the second round sees only audio spoken after the commit.
+def test_whole_commit_retains_the_boundary_tail(monkeypatch, tmp_path):
+    # #448: a whole commit consumes the region EXCEPT its tail (overlap_s),
+    # so the next round re-hears the boundary in full — a word truncated at
+    # the region edge is recovered there. The retention is bounded: the
+    # walk's triple sentence (2026-12-15) was an unbounded wall-time window
+    # re-transcribing the whole committed region; a faithful re-hearing of
+    # the retained tail strips to nothing and is never re-typed.
     s = blob_session(
         monkeypatch,
         tmp_path,
         ["alpha beta gamma delta", "epsilon"],
         max_pending_s=0.5,
+        overlap_s=0.5,
     )
     assert s.run(speech(4)) == 0
     assert s.typed[0] == "alpha beta gamma delta"
-    # round 1's audio was the 1.0s first chunk; round 2 must get the
-    # post-commit tail (≈1.0s of new speech), not the whole buffer again
-    assert s.calls[1]["audio_s"] <= 1.1
+    # round 2 decodes the retained 0.5s tail + the 1.0s new chunk (the old
+    # consume-everything advance would have decoded just the new chunk)
+    assert s.calls[1]["audio_s"] == 1.5
     assert all("alpha" not in t for t in s.typed[1:])
+
+
+def test_boundary_word_dropped_by_whole_commit_is_recovered(monkeypatch, tmp_path):
+    # #448 recovery: the force commit's reading truncates the region edge and
+    # drops the word there ("delta"); the retained tail is re-heard in full
+    # by the next round, and the extension commits once it survives a
+    # re-decode. The word is typed exactly once, after the boundary.
+    # Pacing: 0.3s of pending bookkeeping per 1.0s chunk (the first round
+    # needs pending_dur >= MIN_PENDING_S, so it fires on chunk 3); the force
+    # guard fires on round 3 (2.0 + 0.3 > 1.4) and rounds 4-5 stay gated
+    # (0.5 + 0.3, +0.3 <= 1.4) — the re-decode rounds the recovery needs.
+    s = blob_session(
+        monkeypatch,
+        tmp_path,
+        [
+            "alpha beta",  # 1: hold (first reading)
+            "alpha beta gamma",  # 2: survived -> "alpha beta" typed
+            "alpha beta gamma",  # 3: FORCE — edge truncated, "delta" dropped
+            "alpha beta gamma delta",  # 4: re-decode — boundary in full
+            "alpha beta gamma delta epsilon",  # 5: extension survived
+            "alpha beta gamma delta epsilon zeta",  # 6: final commit
+        ],
+        max_pending_s=1.4,
+        overlap_s=0.5,
+        chunk_s=0.3,
+    )
+    assert s.run(speech(7)) == 0
+    joined = " ".join(s.typed)
+    # "delta" was in the audio and in round 3's window, dropped by the force
+    # reading, and recovered by the gated re-decode — typed exactly once
+    assert joined.count("delta") == 1
+    assert s.typed[1] == " gamma"  # the force commit itself typed no "delta"
+    assert s.typed[2] == " delta"  # the survival-gated extension, verbatim
+    assert " epsilon" in joined  # the growth rode along after surviving
+
+
+def test_drifted_boundary_retranscription_is_held_not_typed(monkeypatch, tmp_path):
+    # the walk's triple sentence (2026-12-15), bounded form: the retained
+    # tail is re-heard, but the re-hearing DRIFTS ("delta" -> "vet") — the
+    # drifted extension churns against the gate baseline and is never typed;
+    # only the stabilised extension commits. (The pre-#448 fix consumed the
+    # region entirely; retention re-opens the re-hearing, the survival gate
+    # is what keeps it from re-typing drift.)
+    # Pacing: 0.3s of pending bookkeeping per 1.0s chunk; the force guard
+    # fires on round 3 (2.0 + 0.3 > 2.0) and rounds 4-6 stay gated
+    # (0.5 + 0.3 per round: 0.8, 1.1, 1.4 <= 2.0) — the drift needs two
+    # held rounds before the extension can survive one.
+    s = blob_session(
+        monkeypatch,
+        tmp_path,
+        [
+            "alpha beta",  # 1: hold
+            "alpha beta gamma",  # 2: survived -> "alpha beta"
+            "alpha beta gamma",  # 3: FORCE — "delta" dropped at the edge
+            "alpha beta gamma vet",  # 4: re-decode DRIFTS ("vet")
+            "alpha beta gamma delta",  # 5: churns against "vet" — held
+            "alpha beta gamma delta epsilon",  # 6: "delta" survived — typed
+            "alpha beta gamma delta epsilon zeta",  # 7: final commit
+        ],
+        max_pending_s=2.0,
+        overlap_s=0.5,
+        chunk_s=0.3,
+    )
+    assert s.run(speech(8)) == 0
+    joined = " ".join(s.typed)
+    assert "vet" not in joined  # the drifted re-hearing never reaches screen
+    assert s.typed[2] == " delta"  # the stabilised extension typed once
+    assert joined.count("delta") == 1
+    assert " epsilon" in joined
+
+
+def test_pure_echo_of_retained_tail_advances_without_typing(monkeypatch, tmp_path):
+    # the retained tail re-hears as exactly the committed text: nothing new —
+    # the span is consumed (advance, don't loop on the same audio) and the
+    # next round decodes only the audio after it.
+    s = blob_session(
+        monkeypatch,
+        tmp_path,
+        [
+            "alpha beta",  # 1: hold
+            "alpha beta gamma",  # 2: survived -> "alpha beta"
+            "alpha beta gamma",  # 3: FORCE — retains the 0.5s tail
+            "alpha beta gamma",  # 4: pure echo — consumed, nothing typed
+            "alpha beta gamma delta",  # 5: growth held (baseline)
+            "alpha beta gamma delta",  # 6: final commit — "delta" typed
+        ],
+        max_pending_s=1.4,
+        overlap_s=0.5,
+        chunk_s=0.3,
+    )
+    assert s.run(speech(7)) == 0
+    assert s.typed == ["alpha beta", " gamma", " delta"]
+    # round 5 decodes only what is left after the consumed span: the echo
+    # round consumed its 0.5s retention, so its buffer was 0.5 + 1.0 = 1.5s
+    # and round 5 sees the 1.0s left + its own chunk — not the retention again
+    assert s.calls[4]["audio_s"] <= 2.0
 
 
 def test_force_commit_drops_truncation_punctuation(monkeypatch, tmp_path):

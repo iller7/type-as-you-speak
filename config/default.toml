@@ -98,6 +98,13 @@ min_pending_s = 0.7
 # Safety cap: if pending audio keeps growing past this, force progress.
 max_pending_s = 8.0
 
+# After a whole-commit (forced progress or a pause), keep this much of the
+# committed region's tail decodable so the next round re-hears the boundary in
+# full — a word truncated at the region edge is recovered there instead of
+# dropping (0 = off). Wordless engines only; the recovery is gated like every
+# other reading (it commits once it survives a re-decode).
+overlap_s = 1.5
+
 # How many already-committed words to feed back as context, so Whisper continues
 # your sentence instead of restarting it.
 prompt_tail_words = 12

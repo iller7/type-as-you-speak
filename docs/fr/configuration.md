@@ -70,6 +70,8 @@ Le texte retenu n'ajoute jamais une seconde copie sur le disque : il s'accumule 
 
 Consultez `commit_lag_s` dans `tays status --json`. Au repos, la commande indique la valeur effective pour la prochaine session. Pendant la dictée, elle affiche la valeur de la session active ou `null` si elle est indisponible. Les modifications en cours de session prennent effet au prochain lancement.
 
+**Chevauchement de frontière.** Après une validation complète — progression forcée ou pause — la queue de la région validée (`overlap_s`, 1,5 seconde par défaut) reste décodable, afin que le tour suivant réécoute intégralement la frontière : un mot tronqué au bord de la région y est récupéré au lieu d'être perdu. Cette réécoute est soumise à la même validation que toute autre lecture — elle est validée une fois qu'elle survit à un second décodage, et une réécoute dévoyée est retenue, jamais tapée. Moteurs sans mots uniquement (Granite) ; Whisper et Parakeet valident avec des minuteries de mots et ne sont pas affectés. `0` désactive la rétention.
+
 ### Granite Speech
 
 ```toml

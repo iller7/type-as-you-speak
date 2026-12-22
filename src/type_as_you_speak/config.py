@@ -50,6 +50,10 @@ DEFAULTS = {
     "silence_timeout_s": 20.0,  # auto-end the session after this much silence (0 = off)
     "min_pending_s": 0.7,  # don't transcribe less than this of pending audio
     "max_pending_s": 8.0,  # safety cap: force progress if pending keeps growing
+    # After a whole-commit (force/pause) the region tail this long stays
+    # decodable, so the next round re-hears the boundary in full and a word
+    # truncated at the region edge is recovered there (#448). 0 = off.
+    "overlap_s": 1.5,
     "prompt_tail_words": 12,  # committed words used as context for the next chunk
     "max_session_s": 600.0,  # safety cap only (10 min) so a forgotten session can't run forever
     "prebuf_cap_s": 15.0,  # bound on audio recorded but not yet consumed — during model load and live capture; a full live buffer stops dictation
