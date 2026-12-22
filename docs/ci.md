@@ -63,6 +63,7 @@ flowchart TD
 
     PARALLEL --> GATE["required passed gate<br/>reject failed, cancelled or<br/>unexpectedly skipped selected work"]
     SITE --> GATE
+    class APP,DOC decision
 ```
 
 CodeQL runs separately and is also required for merging. Weekly/manual CI runs full work; release tags use the separate publication flow.

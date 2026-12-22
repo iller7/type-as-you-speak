@@ -33,17 +33,18 @@ Les environnements d'application, la source, les tests, les audits, les fichiers
 **Toolchains partagées : master de confiance écrit, les PR et les releases lisent**
 
 ```mermaid
-flowchart LR
+flowchart TD
     subgraph WRITE["Écritures sur master de confiance"]
         PUSH["Push sur master<br/>actualisent les profils concernés"]
-        WEEKLY["La CI hebdomadaire et les actualisations manuelles<br/>du cache reconstruisent les cinq profils"]
+        WEEKLY["La CI hebdomadaire et les<br/>actualisations manuelles reconstruisent<br/>les cinq profils"]
+        PUSH ~~~ WEEKLY
     end
 
-    CACHE[("Cache partagé<br/>chaîne de compilation complète, mode=max<br/>les environnements applicatifs et les résultats des tests<br/>restent hors du cache")]
+    CACHE[("Cache partagé<br/>chaîne de compilation complète,<br/>mode=max ; environnements<br/>applicatifs et tests hors cache")]
 
     subgraph READ["Build de PR ou de release"]
-        RESTORE["Restaurer les couches master correspondantes"]
-        BUILD["Construire la source courante ; exécuter des tests,<br/>audits et vérifications d'installation/mise à jour frais.<br/>Pas d'export de cache Docker."]
+        RESTORE["Restaurer les couches master"]
+        BUILD["Construire la source courante ; tests,<br/>audits et vérifications d'installation<br/>ou mise à jour frais. Pas d'export Docker."]
         RESTORE --> BUILD
     end
 

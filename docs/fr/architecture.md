@@ -67,7 +67,7 @@ Seuls les conseils de mise en place écrits par l'application et les types d'exc
 
 Le vumètre conserve uniquement l’amplitude et l’heure dans des fichiers privés sous `$XDG_STATE_HOME/type-as-you-speak` (par défaut `~/.local/state/type-as-you-speak`). Le moteur actualise `level.json` au plus quatre fois par seconde pour les clients d’état et environ 33 fois par seconde quand le moniteur affiche l’onglet Live. Le panneau Plasma ouvert demande `level.ini` lors de sa vérification d’état toutes les deux secondes. Qt lit ce fichier directement toutes les 50 ms. Un fichier vide par lecteur signale sa présence pendant cinq secondes après le dernier renouvellement. Les écritures rapides cessent donc aussi en cas de plantage. La fin de session supprime les deux fichiers de mesure.
 
-**Plan de contrôle : comment les commandes pilotent la session et comment l'état atteint l'interface**
+**Plan de contrôle : comment les commandes pilotent la session**
 
 ```mermaid
 sequenceDiagram
@@ -75,39 +75,43 @@ sequenceDiagram
     actor KEY as Touche Dictée / utilisateur
     participant CLI as CLI tays
     participant PROC as Processus de dictation
-    participant LOCK as Verrou de session
-    participant FILES as Fichiers d'état et de niveau
-    participant UI as Moniteur Qt / GUI / icône / applet
 
-    Note over CLI: tays toggle : au repos → lance une session start détachée,<br/>en cours → demande un arrêt. tays monitor (gui est un alias) possède<br/>un processus Qt séparé. Tray, keybind, status, setup, download<br/>et models sont ponctuels ou en lecture seule.
-
-    KEY->>CLI: tays toggle (tays keybind affiche les étapes)
+    KEY->>CLI: tays toggle (ou keybind)
     alt session au repos
-        CLI->>PROC: lance une session start détachée
+        CLI->>PROC: lance une session détachée
     else session en cours
-        CLI->>PROC: demande un arrêt (suivez le chemin tays stop ci-dessous)
+        CLI->>PROC: demande un arrêt
     end
 
-    Note over PROC: tays start exécute la session au premier plan
-    PROC->>PROC: politique hors ligne → préparation de l'environnement
-    PROC->>LOCK: acquiert le verrou de session
+    PROC->>PROC: préparation hors ligne
+    PROC->>PROC: acquiert le verrou de session
     PROC->>PROC: atténuation audio
-    PROC->>PROC: moteur / session (voir le pipeline de dictation)
+    PROC->>PROC: moteur / session
+
+    KEY->>CLI: tays stop (ou toggle)
+    CLI->>CLI: vérifie le verrou (/proc/locks)
+    CLI->>PROC: envoie le signal via un descripteur
+    Note over CLI,PROC: keybind affiche la marche à suivre.<br/>Le démarrage et l'arrêt passent toujours<br/>par la CLI, jamais la GUI ni l'applet
+```
+
+**Comment l'état atteint l'interface : fichiers d'état et de niveau**
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant PROC as Processus de dictation
+    participant FILES as Fichiers d'état / de niveau
+    participant UI as Moniteur Qt / GUI / applet
 
     loop pendant que la session tourne
-        PROC->>FILES: JSON d'état — disponibilité et appareil résolu
-        PROC->>FILES: level.json — au plus 4/s, environ 33/s quand le moniteur affiche Live
-        PROC->>FILES: level.ini — le panneau Plasma ouvert
-        UI->>FILES: état environ une fois par seconde via gui_status.py — un thread Qt reflète tays status --json
-        UI->>FILES: niveau lu directement toutes les 50 ms par le moniteur Qt
-        Note over FILES: un fichier vide par lecteur expire après cinq secondes sans renouvellement, donc un lecteur planté ne peut pas maintenir les écritures rapides
+        PROC->>FILES: JSON d'état : disponibilité, appareil
+        PROC->>FILES: level.json (≤4/s, 33/s Live)
+        PROC->>FILES: level.ini (panneau Plasma)
+        UI->>FILES: état ~1/s via gui_status.py
+        UI->>FILES: niveau lu directement (50 ms)
     end
 
-    KEY->>CLI: tays stop (ou toggle en cours)
-    CLI->>LOCK: vérifie le verrou exclusif dans /proc/locks
-    CLI->>PROC: envoie le signal via un descripteur de processus — un ancien PID ne suffit pas à l'arrêter
-    PROC->>FILES: la fin de session supprime les deux instantanés de niveau
-    Note over CLI,UI: le démarrage et l'arrêt passent toujours par la CLI. La fenêtre de paramètres et l'applet ne pilotent jamais directement la dictée
+    PROC->>FILES: le nettoyage supprime les instantanés
 ```
 
 ## Lire et modifier le code source
@@ -170,44 +174,47 @@ Le code de l'application vit sous [`src/type_as_you_speak/`](https://github.com/
 ```mermaid
 flowchart TD
     subgraph ENTRY["Point d'entrée et distribution"]
-        MAIN["__main__.py"] --> CLI["cli.py<br/>analyse les commandes tays et les distribue<br/>aux modules propriétaires ci-dessous"]
-        FACADE["engine.py<br/>réexportations de compatibilité<br/>pour les appelants existants"]
+        MAIN["__main__.py"] --> CLI["cli.py<br/>distribution vers les modules"]
+        CLI ~~~ FACADE["engine.py<br/>réexportations de compatibilité"]
     end
 
     subgraph CONTROL["Contrôle et cycle de vie"]
-        CTL["lifecycle.py, system.py, status.py,<br/>keybind.py, autostart.py, tray.py<br/>verrou d'instance unique, démarrage/arrêt/toggle,<br/>contrat JSON d'état, conseils de touche de dictée,<br/>présence de l'icône et de l'auto-démarrage, restauration audio"]
+        CTL["lifecycle.py, system.py,<br/>status.py, keybind.py,<br/>autostart.py, tray.py"]
     end
 
     subgraph CAPREC["Capture et reconnaissance"]
-        AUDIO["audio.py, file_audio.py<br/>fournissent des blocs audio bornés"]
-        CORE["session.py, models.py, engines.py,<br/>runtime.py, text.py<br/>VAD, décodage et validation des mots stables"]
-        ENGINES["torch_backend.py, granite_asr.py,<br/>parakeet_asr.py<br/>adaptent les moteurs optionnels"]
+        AUDIO["audio.py, file_audio.py"]
+        ENGINES["torch_backend.py,<br/>granite_asr.py,<br/>parakeet_asr.py"]
+        AUDIO ~~~ ENGINES
+        CORE["session.py, models.py,<br/>engines.py, runtime.py,<br/>text.py"]
         AUDIO --> CORE
         ENGINES -.-> CORE
     end
 
     subgraph OUTPUT["Sortie"]
-        TYPE["typing.py avec les assistants Linux de system.py<br/>stdin de ydotool, repli presse-papiers,<br/>signalant honnêtement tapé vs copié"]
+        TYPE["typing.py<br/>avec les assistants system.py"]
     end
 
     subgraph SETUPCFG["Installation et configuration"]
-        SETUPM["setup.py, model_cache.py, input_tools.py<br/>vérification des prérequis et téléchargements<br/>de modèles explicites et validés"]
-        CFGM["config.py, settings_store.py,<br/>config/default.toml<br/>résolvent et enregistrent les paramètres"]
+        SETUPM["setup.py,<br/>model_cache.py,<br/>input_tools.py"]
+        SETUPM ~~~ CFGM["config.py,<br/>settings_store.py,<br/>config/default.toml"]
     end
 
-    subgraph SETTINGSUI["Interface de paramètres et moniteur"]
-        GUIF["famille gui.py : gui_settings.py, gui_pages.py,<br/>gui_download.py, gui_status.py, …<br/>fenêtre de paramètres Qt et téléchargements"]
-        MONITOR["monitor.py, monitor_state.py<br/>affichage du niveau, indépendant de Qt"]
+    subgraph SETTINGSUI["Interface et moniteur"]
+        GUIF["famille gui.py :<br/>paramètres, pages,<br/>téléchargements, état"]
+        GUIF ~~~ MONITOR["monitor.py,<br/>monitor_state.py"]
     end
 
-    subgraph PRIVACY["Confidentialité et application hors ligne"]
-        PRIV["privacy.py, offline.py<br/>désactivent la télémétrie des dépendances et installent<br/>la garde réseau locale au processus"]
+    subgraph PRIVACY["Confidentialité et hors ligne"]
+        PRIV["privacy.py, offline.py"]
     end
 
     CLI --> CONTROL
     CLI --> SETUPCFG
     CLI --> SETTINGSUI
-    PRIV -.->|"garde avant les imports d'inférence<br/>et la capture micro"| CAPREC
+    CONTROL --> CAPREC
+    CONTROL --> PRIVACY
+    PRIV -.->|"garde avant l'inférence<br/>et la capture"| CAPREC
     CAPREC --> OUTPUT
 ```
 

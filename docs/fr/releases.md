@@ -17,14 +17,27 @@ Le mainteneur décide quand publier en mergant la PR de publication générée. 
 **Deux décisions humaines de fusion séparent une fonctionnalité d'une release immuable**
 
 ```mermaid
-flowchart TD
-    F1(["PR de fonctionnalité<br/>vérifications requises → fusion squash autorisée vers master"])
-    F2["PR de release<br/>release-please met à jour versions et notes ;<br/>attendre la décision humaine de release"]
-    F3(["Tag et brouillon<br/>fusion autorisée de la PR de release →<br/>release-please crée le tag et le brouillon"])
-    F4["Qualifier la source exacte<br/>vérifier tag/SHA → vérifications complètes et paquets natifs<br/>→ assembler les artefacts"]
-    F5["Sceller la release<br/>sommes de contrôle + attestations → téléversement<br/>et comparaison de l'inventaire → publication immuable"]
-    F6["Vérifier et rafraîchir<br/>vérifier les octets publics et la provenance →<br/>Pages reconstruit master de confiance"]
-    F1 --> F2 --> F3 --> F4 --> F5 --> F6
+flowchart LR
+    subgraph MERGE["Fusion vers master"]
+        direction TB
+        F1["PR de fonctionnalité<br/>vérifications,<br/>fusion autorisée"]
+        F2["PR de release<br/>versions + notes ;<br/>décision humaine"]
+        F1 --> F2
+    end
+    subgraph DRAFT["Tag et brouillon"]
+        direction TB
+        F3["Fusion de la PR<br/>→ tag et brouillon<br/>créés"]
+        F4["Qualifier la source :<br/>vérifications,<br/>paquets, artefacts"]
+        F3 --> F4
+    end
+    subgraph PUBLISH["Publier et vérifier"]
+        direction TB
+        F5["Sceller la release :<br/>sommes, signés,<br/>publication"]
+        F6["Vérifier les octets ;<br/>Pages reconstruit<br/>master"]
+        F5 --> F6
+    end
+    MERGE --> DRAFT --> PUBLISH
+    class F2 decision
 ```
 
 Une vérification publique échouée laisse la release publiée. Relancez la vérification échouée pour les erreurs transitoires ; publiez un nouveau correctif pour un artefact défectueux confirmé.

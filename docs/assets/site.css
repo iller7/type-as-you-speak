@@ -107,6 +107,19 @@
   /* Typography matches the site body stack. */
   --mermaid-fontFamily: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
+/* Human decision gates in flowcharts keep the standard node shape but get
+   an understated accent: border and label in the accent palette, so a
+   reader can see at a glance which steps wait for a person. Mermaid
+   injects its own rules at render time, after this stylesheet. */
+.language-mermaid svg .node.decision rect,
+.language-mermaid svg .node.decision polygon {
+  stroke: var(--accent) !important;
+  stroke-width: 1.5px !important;
+}
+.language-mermaid svg .node.decision text,
+.language-mermaid svg .node.decision tspan {
+  fill: var(--accent-ink) !important;
+}
 html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 body {
   background: var(--panel);

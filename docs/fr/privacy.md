@@ -42,6 +42,7 @@ flowchart TD
     subgraph DOWNLOADS["Exception explicite : les téléchargements"]
         CMD["tays setup --download-model, tays download<br/>ou le bouton Download de la GUI"] --> DL["Le setup et les téléchargements de modèles peuvent utiliser le réseau —<br/>anonymement pour les modèles publics standards, sans dictée —<br/>dans un processus séparé, hors du processus<br/>de dictation restreint"]
     end
+    class STRICT,MODEL decision
 ```
 
 La restriction couvre le processus de dictée et ses enfants. Les services bureau existants, les pilotes privilégiés, le système d'exploitation et les applications recevant le texte saisi restent des frontières de confiance distinctes. L'IPC Unix autorisé pourrait être utilisé par du code volontairement hostile pour demander à un autre service d'effectuer des connexions ; ceci n'est pas une sandbox anti-logiciels. Les ports bureau macOS et Windows sont hors périmètre avant la v1.

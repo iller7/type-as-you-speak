@@ -66,7 +66,7 @@ Only application-authored setup hints and exception types belong in startup diag
 
 The input meter keeps only amplitude and time in private snapshots under `$XDG_STATE_HOME/type-as-you-speak` (default `~/.local/state/type-as-you-speak`). The engine updates `level.json` at most four times per second for status clients and about 33 times per second while Monitor displays Live. An open Plasma popup requests `level.ini` through its existing two-second status poll. Qt reads it directly every 50 ms. An empty marker for each viewer expires after five seconds without renewal, so a crashed viewer cannot keep fast writes running. Session cleanup removes both snapshots.
 
-**Control plane: how commands drive the session and how state reaches the UI**
+**Control plane: how commands drive the session**
 
 ```mermaid
 sequenceDiagram
@@ -74,39 +74,43 @@ sequenceDiagram
     actor KEY as Dictation key / user
     participant CLI as tays CLI
     participant PROC as Dictation process
-    participant LOCK as Session lock
-    participant FILES as Status and level files
+
+    KEY->>CLI: tays toggle (or keybind)
+    alt session idle
+        CLI->>PROC: spawn a detached session
+    else session running
+        CLI->>PROC: request a stop
+    end
+
+    PROC->>PROC: offline policy prep
+    PROC->>PROC: acquire the session lock
+    PROC->>PROC: duck audio
+    PROC->>PROC: engine / session
+
+    KEY->>CLI: tays stop (or toggle)
+    CLI->>CLI: verify lock (/proc/locks)
+    CLI->>PROC: signal the owner via fd
+    Note over CLI,PROC: keybind prints the setup steps.<br/>Start and stop always go through<br/>the CLI, never the GUI or applet
+```
+
+**How state reaches the UI: status and level files**
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant PROC as Dictation process
+    participant FILES as Status / level files
     participant UI as Qt monitor / GUI / tray / applet
 
-    Note over CLI: tays toggle: idle → spawns a detached start session,<br/>running → requests a stop. tays monitor (gui is an alias) owns a<br/>separate Qt process. Tray, keybind, status, setup, download and<br/>models are one-shot or read-only.
-
-    KEY->>CLI: tays toggle (tays keybind prints the steps)
-    alt session idle
-        CLI->>PROC: spawn a detached start session
-    else session running
-        CLI->>PROC: request a stop (follow the tays stop path below)
-    end
-
-    Note over PROC: tays start runs the session in the foreground
-    PROC->>PROC: offline policy → environment prep
-    PROC->>LOCK: acquire the session lock
-    PROC->>PROC: duck audio
-    PROC->>PROC: engine / session (see the dictation pipeline)
-
     loop while the session runs
-        PROC->>FILES: status JSON — readiness and resolved device
-        PROC->>FILES: level.json — at most 4/s, about 33/s while Monitor shows Live
-        PROC->>FILES: level.ini — the open Plasma popup
-        UI->>FILES: status about once per second via gui_status.py — a Qt worker mirrors tays status --json
-        UI->>FILES: level read directly every 50 ms by the Qt monitor
-        Note over FILES: per-viewer markers expire after five seconds without renewal, so a crashed viewer cannot keep fast writes running
+        PROC->>FILES: status JSON: readiness, device
+        PROC->>FILES: level.json (≤4/s, 33/s Live)
+        PROC->>FILES: level.ini (Plasma popup)
+        UI->>FILES: status ~1/s via gui_status.py
+        UI->>FILES: level read directly (50 ms)
     end
 
-    KEY->>CLI: tays stop (or toggle while running)
-    CLI->>LOCK: verify the exclusive lock against /proc/locks
-    CLI->>PROC: signal the owner through a process file descriptor — a stale PID alone cannot stop it
-    PROC->>FILES: session cleanup removes both level snapshots
-    Note over CLI,UI: start and stop always go through the CLI. The settings window and the applet never drive dictation directly
+    PROC->>FILES: cleanup removes snapshots
 ```
 
 ## Reading and changing the source
@@ -169,44 +173,47 @@ Application code lives under [`src/type_as_you_speak/`](https://github.com/iller
 ```mermaid
 flowchart TD
     subgraph ENTRY["Entry and dispatch"]
-        MAIN["__main__.py"] --> CLI["cli.py<br/>parse the tays commands and dispatch<br/>to the owner modules below"]
-        FACADE["engine.py<br/>compatibility re-exports<br/>for existing callers"]
+        MAIN["__main__.py"] --> CLI["cli.py<br/>dispatch to owner modules"]
+        CLI ~~~ FACADE["engine.py<br/>compatibility re-exports"]
     end
 
     subgraph CONTROL["Control and lifecycle"]
-        CTL["lifecycle.py, system.py, status.py,<br/>keybind.py, autostart.py, tray.py<br/>single-instance lock, start/stop/toggle,<br/>status JSON contract, dictation-key guidance,<br/>tray and autostart presence, audio restoration"]
+        CTL["lifecycle.py, system.py,<br/>status.py, keybind.py,<br/>autostart.py, tray.py"]
     end
 
     subgraph CAPREC["Capture and recognition"]
-        AUDIO["audio.py, file_audio.py<br/>bounded audio in"]
-        CORE["session.py, models.py, engines.py,<br/>runtime.py, text.py<br/>VAD, decode and commit stable words"]
-        ENGINES["torch_backend.py, granite_asr.py,<br/>parakeet_asr.py<br/>adapt the optional engines"]
+        AUDIO["audio.py, file_audio.py"]
+        ENGINES["torch_backend.py,<br/>granite_asr.py,<br/>parakeet_asr.py"]
+        AUDIO ~~~ ENGINES
+        CORE["session.py, models.py,<br/>engines.py, runtime.py,<br/>text.py"]
         AUDIO --> CORE
         ENGINES -.-> CORE
     end
 
     subgraph OUTPUT["Output"]
-        TYPE["typing.py with the Linux helpers in system.py<br/>ydotool stdin, clipboard fallback,<br/>honest typed vs copied"]
+        TYPE["typing.py<br/>with the system.py helpers"]
     end
 
     subgraph SETUPCFG["Setup and configuration"]
-        SETUPM["setup.py, model_cache.py, input_tools.py<br/>requirements checks and explicit, validated<br/>model downloads"]
-        CFGM["config.py, settings_store.py,<br/>config/default.toml<br/>resolve and persist settings"]
+        SETUPM["setup.py,<br/>model_cache.py,<br/>input_tools.py"]
+        SETUPM ~~~ CFGM["config.py,<br/>settings_store.py,<br/>config/default.toml"]
     end
 
     subgraph SETTINGSUI["Settings UI and monitor"]
-        GUIF["gui.py family: gui_settings.py, gui_pages.py,<br/>gui_download.py, gui_status.py, …<br/>Qt settings window and downloads"]
-        MONITOR["monitor.py, monitor_state.py<br/>level display, independent of Qt"]
+        GUIF["gui.py family:<br/>settings, pages,<br/>downloads, status"]
+        GUIF ~~~ MONITOR["monitor.py,<br/>monitor_state.py"]
     end
 
-    subgraph PRIVACY["Privacy and offline enforcement"]
-        PRIV["privacy.py, offline.py<br/>disable dependency telemetry and install<br/>the process-local network guard"]
+    subgraph PRIVACY["Privacy and offline"]
+        PRIV["privacy.py, offline.py"]
     end
 
     CLI --> CONTROL
     CLI --> SETUPCFG
     CLI --> SETTINGSUI
-    PRIV -.->|"guard before inference imports<br/>and microphone capture"| CAPREC
+    CONTROL --> CAPREC
+    CONTROL --> PRIVACY
+    PRIV -.->|"guard before inference<br/>and capture"| CAPREC
     CAPREC --> OUTPUT
 ```
 

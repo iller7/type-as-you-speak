@@ -41,6 +41,7 @@ flowchart TD
     subgraph DOWNLOADS["Explicit exception: downloads"]
         CMD["tays setup --download-model, tays download<br/>or the GUI Download button"] --> DL["Setup and model downloads may use the network —<br/>anonymously for standard public models, with no dictation —<br/>in a separate process outside the restricted<br/>dictation process"]
     end
+    class STRICT,MODEL decision
 ```
 
 The restriction covers the dictation process and its children. Existing desktop services, privileged drivers, the OS and applications receiving typed text remain separate trust boundaries. Allowed Unix IPC could be used by deliberately hostile code to ask another service to make connections; this is not a malware sandbox. macOS and Windows desktop ports are out of scope before v1.

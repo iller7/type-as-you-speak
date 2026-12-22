@@ -64,6 +64,7 @@ flowchart TD
 
     PARALLEL --> GATE["porte passed requise<br/>rejeter le travail sélectionné échoué, annulé<br/>ou ignoré de façon inattendue"]
     SITE --> GATE
+    class APP,DOC decision
 ```
 
 CodeQL s'exécute séparément et est également requis pour la fusion. La CI hebdomadaire/manuelle exécute le travail complet ; les tags de release utilisent le flux de publication séparé.

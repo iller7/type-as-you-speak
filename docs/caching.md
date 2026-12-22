@@ -32,17 +32,18 @@ Application environments, source, tests, audits, model files, installed qualific
 **Shared toolchains: trusted master writes, PRs and releases read**
 
 ```mermaid
-flowchart LR
+flowchart TD
     subgraph WRITE["Trusted master writes"]
         PUSH["Master pushes<br/>refresh affected profiles"]
-        WEEKLY["Weekly CI and manual cache refreshes<br/>rebuild all five profiles"]
+        WEEKLY["Weekly CI and manual cache<br/>refreshes rebuild all five profiles"]
+        PUSH ~~~ WEEKLY
     end
 
-    CACHE[("Shared cache<br/>full toolchain, mode=max<br/>application environments and test results<br/>stay outside the cache")]
+    CACHE[("Shared cache<br/>full toolchain, mode=max<br/>application environments and<br/>test results stay outside")]
 
     subgraph READ["PR or release build"]
         RESTORE["Restore matching master layers"]
-        BUILD["Build current source; run fresh tests,<br/>audits and install/upgrade checks.<br/>No Docker cache export."]
+        BUILD["Build current source; run fresh<br/>tests, audits and install/upgrade<br/>checks. No Docker cache export."]
         RESTORE --> BUILD
     end
 
