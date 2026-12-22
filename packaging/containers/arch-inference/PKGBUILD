@@ -1,10 +1,18 @@
 # CI only. Use the real locked wheels for the three modules outside Arch's signed repositories.
 # This disposable provider never ships in the app package or goes to the AUR.
 pkgname=tays-ci-inference
-pkgver=$(PYTHONPATH=/opt/inference python -c 'from importlib.metadata import version; print(version("faster-whisper"))')
+_aur_ver() { PYTHONPATH=/opt/inference python -c "from importlib.metadata import version; print(version('$1'))"; }
+pkgver=$(_aur_ver faster-whisper)
 pkgrel=1
 arch=(x86_64)
-provides=("python-faster-whisper=$pkgver")
+# The app package depends on all three by their AUR names; the AUR helper
+# resolves python-faster-whisper onto the other two for real users, so CI
+# must provide them under those names for makepkg's dependency check.
+provides=(
+  "python-faster-whisper=$pkgver"
+  "python-ctranslate2=$(_aur_ver ctranslate2)"
+  "python-tokenizers=$(_aur_ver tokenizers)"
+)
 depends=(python python-av python-huggingface-hub python-numpy python-onnxruntime python-tqdm python-yaml)
 options=(!strip !debug)
 
