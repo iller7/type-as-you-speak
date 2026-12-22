@@ -309,7 +309,13 @@ def test_download_command_maps_a_toolchain_failure(monkeypatch, capsys):
 
     monkeypatch.setattr(cm, "_conversion_toolchain", no_tools)
     assert cm.download_command() == TOOLS_FAILED
-    capsys.readouterr()  # the shared error texts went to stderr; not asserted here
+    err = capsys.readouterr().err
+    # #487: the cleanup path carries its own guidance, not the engine-tools text.
+    assert "one-time conversion" in err
+    assert "Install system tools" in err
+    assert "[granite]" in err
+    assert "Engine tools" not in err
+    assert "Cause: ModelToolsError" in err
 
 
 def test_download_command_maps_a_validation_failure(monkeypatch, capsys):

@@ -486,6 +486,19 @@ def _calibrate(target_dir):
     print("Enable it with cleanup_model = true in the config file.")
 
 
+# The one-time conversion needs the torch chain, which a fresh environment or
+# a distro install may not carry yet. Point at the documented product paths
+# instead of the engine-tools text, which names the wrong packages and stage
+# (#487 — the cleanup model is not an engine).
+CLEANUP_TOOLCHAIN_HELP = (
+    "The cleanup model's one-time conversion needs the torch toolchain "
+    "(torch + transformers). Install it through the settings window "
+    "(Install system tools) or, in a source install or virtual environment, "
+    "the `[granite]` extra, then retry `tays download --cleanup`. The "
+    "converted model runs without the toolchain afterwards."
+)
+
+
 def download_command(*, force=False):
     """`tays download --cleanup`: benchmark probe, fetch, convert, verify.
 
@@ -511,7 +524,18 @@ def download_command(*, force=False):
         _write_envelope(source, target)
         _calibrate(target)
     except Exception as error:
-        from .model_cache import report_download_error
+        from .model_cache import (
+            TOOLS_FAILED,
+            ModelToolsError,
+            failure_cause_line,
+            report_download_error,
+        )
 
+        if isinstance(error, ModelToolsError):
+            # #487: the cleanup model is not an engine — point at the
+            # documented conversion paths instead of the engine-tools text.
+            print(CLEANUP_TOOLCHAIN_HELP, file=sys.stderr)
+            print(failure_cause_line(error), file=sys.stderr)
+            return TOOLS_FAILED
         return report_download_error(error)
     return 0
