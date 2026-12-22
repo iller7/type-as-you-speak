@@ -115,6 +115,26 @@ def clean_hallucinations(text):
     return " ".join(words)
 
 
+def finalise_transcript(text_):
+    """Whole-dictation finalisation (#468): the full-text pass that per-segment
+    cleaning cannot do.
+
+    Per-segment cleaning runs clean_hallucinations on each committed chunk in
+    isolation, so it is blind to artifacts that span a commit boundary: a
+    repetition loop whose halves landed in two commits, a stock closing phrase
+    split mid-phrase, a trailing repeat broken across the boundary. This runs
+    the same trusted cleaner over the whole committed transcript, so those are
+    caught too, and replace-at-end swaps the result into the field.
+
+    Returns the finalised text — identical to the input when there is nothing
+    to clean (the common case), so replace-at-end correctly does nothing.
+    Deliberately narrow: it only removes what clean_hallucinations already
+    trusts. It does not guess at invented words — that evidence-based class
+    (#470) needs speech-presence evidence, not a text pass.
+    """
+    return clean_hallucinations(text_)
+
+
 def has_repetition_loop(words, min_run=3):
     """True if the same word occurs back-to-back `min_run` or more times —
     the signature of a degenerate beam-search decode ("Cl- Cl- Cl-").
@@ -221,9 +241,12 @@ def hotword_leak(text, min_distinct=3):
 # Everything here is pure and local, and the rules are deliberately
 # conservative: a kept filler is better than a removed word the user meant.
 # The built-in phrases are English; the filler list is user-editable for any
-# language. A full-text pass (the natural home for cross-segment corrections)
-# arrives with the whole-dictation finalisation (#468) — this pass is per
-# committed segment.
+# language. This pass is per committed segment, and deliberately stays that
+# way: the whole-dictation finalisation (#468, ``finalise_transcript``) is
+# narrow on purpose — it re-runs the hallucination cleaner over the full
+# transcript (every removal there is local and safe whole-text), but NOT
+# these rules: "never mind" and the drop-after rule cut everything after the
+# match, which is only safe within one segment.
 
 
 def _phrase_pattern(phrase):

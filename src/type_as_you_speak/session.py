@@ -1095,7 +1095,25 @@ def run_session(reader, t0, prepared=None):
     if runtime._stop.get("cancel"):
         _cancel_discard()
         return 3
-    # Replace-at-end (#468): finalise the typed span before the done signal —
+    # Whole-dictation finalisation (#468): one last pass over the committed
+    # transcript before the swap decision. Per-segment cleaning runs on each
+    # decode in isolation, so it cannot see artifacts that span a commit
+    # boundary — a repetition loop split across two commits, a stock closing
+    # phrase cut mid-phrase, a trailing repeat broken at the boundary. The
+    # full transcript is where they become visible. When the pass changes
+    # the text, the capture panel is republished (a failed swap's D4 notice
+    # points there) and replace-at-end below swaps the finalised version
+    # into the field. Identical to `committed` in the common case, so an
+    # ordinary session changes nothing.
+    finalised = text.finalise_transcript(committed)
+    if finalised != committed:
+        runtime._log(
+            f"finalise: whole-text pass changed the transcript "
+            f"({len(committed)} -> {len(finalised)} chars)"
+        )
+        committed = finalised
+        runtime._write_transcript(finalised)
+    # Replace-at-end (#468): swap the finalised span before the done signal —
     # the swap is part of delivery, and a failed swap must notify (D4).
     _replace_at_end(typed_span, committed, typed_any, copied_any)
     if not runtime._stop["flag"]:

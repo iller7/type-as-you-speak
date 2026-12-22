@@ -29,6 +29,54 @@ def test_clean_hallucinations_of_punctuation_only_is_empty():
     assert text.clean_hallucinations("... !!!") == ""
 
 
+# ---- whole-dictation finalisation (#468) ---------------------------------------
+
+
+def test_finalise_transcript_is_identity_on_clean_text():
+    # The common case: an ordinary transcript passes through unchanged, so
+    # replace-at-end correctly finds nothing to swap.
+    clean = "The quick brown fox jumps over the lazy dog. Hello world!"
+    assert text.finalise_transcript(clean) == clean
+    assert text.finalise_transcript("") == ""
+
+
+def test_finalise_catches_a_stock_phrase_split_across_commits(monkeypatch):
+    # Per-segment cleaning cannot see it: "thanks for" is clean on its own,
+    # "watching" is clean on its own. Joined at session end, the whole stock
+    # phrase is visible — and removed.
+    monkeypatch.setattr(runtime, "WHISPER_HALLUCINATION_TAILS", ["thanks for watching"])
+    assert (
+        text.clean_hallucinations("that is all thanks for") == "that is all thanks for"
+    )
+    assert text.clean_hallucinations("watching") == "watching"
+    assert text.finalise_transcript("that is all thanks for watching") == "that is all"
+
+
+def test_finalise_catches_a_trailing_repeat_split_across_commits():
+    # "a b" committed twice: each half is clean alone, the join is the repeat.
+    assert text.finalise_transcript("a b a b") == "a b"
+
+
+def test_finalise_catches_a_repetition_loop_split_across_commits():
+    # "cl" committed twice: a lone "cl" is clean, the join is the loop.
+    assert text.finalise_transcript("cl cl") == ""
+
+
+def test_finalise_transcript_is_idempotent(monkeypatch):
+    monkeypatch.setattr(runtime, "WHISPER_HALLUCINATION_TAILS", ["thanks for watching"])
+    once = text.finalise_transcript("that is all thanks for watching everyone")
+    assert once == "that is all everyone"
+    assert text.finalise_transcript(once) == once
+
+
+def test_finalise_transcript_keeps_words_it_cannot_prove_are_artifacts():
+    # Narrow by design: no repetition, no stock phrase, no trailing repeat —
+    # nothing to remove. Invented stray words (#470) are an evidence-based
+    # class, not a text-pass class, and stay out of scope here.
+    s = "She said maybe tomorrow works better for the review"
+    assert text.finalise_transcript(s) == s
+
+
 def test_has_repetition_loop_needs_three_back_to_back():
     assert text.has_repetition_loop(["cl", "cl", "cl"]) is True
     assert text.has_repetition_loop(["cl", "cl"]) is False

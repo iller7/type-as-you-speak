@@ -180,9 +180,12 @@ def test_session_end_replace_fires_on_divergence(session, monkeypatch):
     # span with the final text. Today's pipeline keeps the two identical —
     # force divergence by marking every norm() result (norm also runs on
     # the committed line after the typed chunk is recorded, so the
-    # committed side carries one more marker than the typed side).
+    # committed side carries one more marker than the typed side). The
+    # finalise pass is pinned out: it has its own test below, and the
+    # forced divergence would otherwise run through its norm call too.
     monkeypatch.setattr(engine.runtime, "REPLACE_AT_END", True)
     monkeypatch.setattr(engine.session.text, "norm", lambda s: s + "!")
+    monkeypatch.setattr(engine.session.text, "finalise_transcript", lambda t: t)
     recorded = []
     monkeypatch.setattr(
         engine.session.atspi,
@@ -196,6 +199,55 @@ def test_session_end_replace_fires_on_divergence(session, monkeypatch):
     assert expected == session.typed[-1]
     # …and the committed side diverged by exactly one norm marker.
     assert final == expected + "!"
+
+
+def test_session_end_finalise_pass_feeds_replace_at_end(session, monkeypatch, tmp_path):
+    # #468: per-segment cleaning runs on each decode in isolation, so a stock
+    # phrase split across two commits ("thanks for" | "watching") is clean in
+    # every chunk yet present in the joined transcript. The whole-text
+    # finalise pass at session end catches it, republishes the capture panel,
+    # and replace-at-end swaps the finalised text into the field.
+    monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 0.5)
+    monkeypatch.setattr(engine.runtime, "COMMIT_LAG_S", 0.1)
+    monkeypatch.setattr(engine.runtime, "REPLACE_AT_END", True)
+    recorded = []
+    monkeypatch.setattr(
+        engine.session.atspi,
+        "replace_span",
+        lambda e, f, sender: recorded.append((e, f)) or "replaced",
+    )
+    logs = []
+    monkeypatch.setattr(engine.runtime, "_log", lambda msg: logs.append(msg))
+    results = iter(
+        [
+            segment("that is all thanks for"),
+            segment("that is all thanks for", end=0.9),
+            segment("watching", end=1.3),
+        ]
+    )
+    assert (
+        session.run(
+            chunks=[np.ones(16000, dtype=np.float32)] * 2,
+            decode=lambda *_: iter([next(results)]),
+        )
+        == 0
+    )
+    # The live typing carried the stock phrase (each chunk looked clean on
+    # its own); the finalised transcript does not — that divergence is the
+    # swap replace-at-end delivers.
+    assert len(recorded) == 1
+    expected, final = recorded[0]
+    assert expected == "that is all thanks for watching"
+    assert final == "that is all"
+    # The capture panel is republished with the finalised text (the D4
+    # notification for a failed swap points there), and the log records the
+    # change by char count only — never content.
+    payload = json.loads(
+        (tmp_path / "type-as-you-speak" / "transcript.json").read_text()
+    )
+    assert payload["text"] == "that is all"
+    assert any("finalise" in m for m in logs)
+    assert not any("watching" in m or "thanks" in m for m in logs)
 
 
 def test_silence_never_decodes_or_types(session):
