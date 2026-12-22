@@ -326,6 +326,10 @@ ENGINE = str(
 ).lower()  # recognition engine (config `engine`)
 LANG = CFG["language"]
 TYPE_MS = int(CFG["type_ms"])  # ydotool ms per key
+# Replace-at-end (#468): finalise the typed span at session end (config
+# `replace_at_end`; default on). Loaded once at startup like the other
+# knobs — a config change applies to the next session.
+REPLACE_AT_END = bool(CFG.get("replace_at_end", True))
 CHUNK_S = float(CFG["chunk_s"])  # audio chunk size (loop pacing)
 VAD_THRESHOLD = float(CFG["vad_threshold"])  # mean Silero prob that is speech
 PREROLL_S = float(CFG["preroll_s"])  # pre-speech audio retained (onset margin)

@@ -63,6 +63,9 @@ def session(monkeypatch, tmp_path):
     monkeypatch.setattr(
         engine.runtime, "WHISPER_HALLUCINATION_TAILS", ["thanks for watching"]
     )
+    # Replace-at-end (#468) talks to the desktop a11y bus: keep it out of the
+    # suite by default — dedicated tests opt in.
+    monkeypatch.setattr(engine.runtime, "REPLACE_AT_END", False)
     notified, typed, decoded, ready, phases = [], [], [], [], []
     monkeypatch.setattr(
         engine.typing,
@@ -153,6 +156,46 @@ def test_commit_also_buffers_the_transcript(session, tmp_path):
     payload = json.loads(transcript.read_text())
     assert payload["text"] == "Hello world."
     assert "ts" in payload
+
+
+def test_session_end_replace_is_a_no_op_when_nothing_diverged(session, monkeypatch):
+    # #468: the typed stream and the committed transcript stay identical in
+    # today's pipeline (refused chunks are never typed; cleanup runs before
+    # typing), so an ordinary session's replace-at-end hook must be a no-op —
+    # no bus access, no re-typing (design point 3).
+    monkeypatch.setattr(engine.runtime, "REPLACE_AT_END", True)
+    recorded = []
+    monkeypatch.setattr(
+        engine.session.atspi,
+        "replace_span",
+        lambda e, f, sender: recorded.append((e, f)) or "replaced",
+    )
+    assert session.run() == 0
+    assert recorded == []
+
+
+def test_session_end_replace_fires_on_divergence(session, monkeypatch):
+    # The guarantee lives in the wiring: if the committed transcript ever
+    # diverges from what was typed, the hook replaces the recorded typed
+    # span with the final text. Today's pipeline keeps the two identical —
+    # force divergence by marking every norm() result (norm also runs on
+    # the committed line after the typed chunk is recorded, so the
+    # committed side carries one more marker than the typed side).
+    monkeypatch.setattr(engine.runtime, "REPLACE_AT_END", True)
+    monkeypatch.setattr(engine.session.text, "norm", lambda s: s + "!")
+    recorded = []
+    monkeypatch.setattr(
+        engine.session.atspi,
+        "replace_span",
+        lambda e, f, sender: recorded.append((e, f)) or "replaced",
+    )
+    assert session.run() == 0
+    assert len(recorded) == 1
+    expected, final = recorded[0]
+    # The recorded span is exactly what the keystroke path received…
+    assert expected == session.typed[-1]
+    # …and the committed side diverged by exactly one norm marker.
+    assert final == expected + "!"
 
 
 def test_silence_never_decodes_or_types(session):

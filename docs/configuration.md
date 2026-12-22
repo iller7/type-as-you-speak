@@ -53,6 +53,14 @@ Matching is conservative: case-insensitive (dictated casing is unreliable), word
 
 The full text pipeline, in order: guards (hyphen re-joining, capitalisation, hallucination tails) → cleanup rules → replacements → commit; the optional text hook (#456) will slot between replacements and commit when it lands. Per-run overrides: `DICTATE_REPLACEMENTS`, `DICTATE_REPLACEMENTS_FILE`. Replacements change nothing about logging: the session log stays char-counts-only, and a segment replacements empties completely is logged as a fact only.
 
+## Replace at end
+
+Words are typed as you speak. When dictation ends, the app can silently replace the dictated text with the final version — the one with punctuation and clean-up applied. No window opens and no extra step is added: the replacement happens where your cursor is, and text that was already in the document is never touched — only the span this session typed.
+
+The app records exactly what it typed and compares it with the final transcript. When the two match — the common case — nothing happens. When they differ, it selects the recorded span, reads the field back, and types the final text only if the selection landed where expected; a read-back after typing confirms the result. If the check cannot run — the field is not readable, the span is missing or ambiguous, or the target app does not expose its text to the desktop accessibility interface (AT-SPI) — nothing changes and the final text stays in the capture panel with a notification.
+
+The mechanism is a verified selection plus plain keystrokes, over the desktop accessibility interface on a local Unix socket: no network, no clipboard on this path, and the same behaviour on Wayland and X11 — no X11-only tools required. Applications that keep their text private to the accessibility interface keep the typed words as-is. Toggle: `replace_at_end` (on by default), shown in the settings window under **Typing** (Delivery). Per-run override: `DICTATE_REPLACE_AT_END`.
+
 ## Engine
 
 `engine` selects the recognition engine: `"whisper"` (the default), `"granite"` (IBM's Granite Speech) or `"parakeet"` (NVIDIA's Parakeet TDT — optional extras, see below). An unknown value falls back to `whisper`, and `DICTATE_ENGINE` overrides it per run. Each engine's model is a separate setting: `model_name` for whisper, `granite_model` for granite, `parakeet_model` for parakeet (all in the reference).

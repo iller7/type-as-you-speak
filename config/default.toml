@@ -57,6 +57,13 @@ cpu_threads = 2
 # (e.g. 15 to 20) if an app still drops or doubles keys.
 type_ms = 10
 
+# Replace-at-end: when dictation ends, silently replace the dictated span
+# with the finalised transcript (punctuation and clean-up applied). Only the
+# text this session typed is replaced — the window is verified first, and if
+# the check cannot run, nothing changes and the final text stays in the
+# capture panel. Off = the words stay exactly as typed.
+replace_at_end = true
+
 # ---- streaming (Mac-like) behaviour -------------------------------------------
 # Audio chunk size (loop pacing). Leave at 0.3.
 chunk_s = 0.3

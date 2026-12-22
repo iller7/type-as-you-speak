@@ -65,6 +65,9 @@ def adapter_session(
     monkeypatch.setattr(
         engine.runtime, "WHISPER_HALLUCINATION_TAILS", ["thanks for watching"]
     )
+    # Replace-at-end (#468) talks to the desktop a11y bus: keep it out of the
+    # suite by default — dedicated tests opt in.
+    monkeypatch.setattr(engine.runtime, "REPLACE_AT_END", False)
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
 
     typed, calls = [], []

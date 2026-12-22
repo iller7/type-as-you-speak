@@ -32,6 +32,7 @@ The user interface and state reporting of this app target **WCAG 2.2 Level AA** 
 ## Known limitations
 
 - **The target application is out of scope.** Dictation types into whatever window you have focused; whether *that* app announces the incoming text, or is otherwise accessible, is that app's responsibility, not this one's.
+- **Replace-at-end rides on the target app's accessibility.** The end-of-session replacement ([configuration](configuration.md#replace-at-end)) locates and verifies the dictated span through the desktop accessibility interface (AT-SPI). It works only where the target app exposes its text there — the same interface assistive technologies use. Where it cannot read or verify the field, nothing is replaced: the typed words stay and a desktop notification says the final text is in the capture panel, so the outcome is announced rather than silent. The app itself adds no barrier — it consumes the platform's accessibility infrastructure and fails safe.
 - **The transcript is visual-only.** The monitor window (and the applet's **Monitor** button) shows what was heard as a visual transcript plus a waveform, but that transcript is not announced to a screen reader. A user who cannot watch the window still gets the state — start, stop, and errors — through the desktop notifications and the activity log, not a read-aloud transcript.
 
 ## Documentation website

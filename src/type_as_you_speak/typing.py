@@ -12,6 +12,72 @@ import subprocess
 from . import runtime
 
 
+def collapse_ws(text):
+    """Collapse whitespace runs to single spaces and strip trailing space —
+    the exact transform the keystroke path applies before injection. A
+    LEADING space is preserved: commit() prepends one to separate this chunk
+    from whatever was already typed. (" ".join(text.split()) would strip it
+    and glue the chunks together — the 2026-11-22 "missing spaces" bug.)
+    Replace-at-end (#468) records the typed span through this same function,
+    so the expected span is byte-exact what the field received."""
+    return re.sub(r"\s+", " ", text).rstrip()
+
+
+def _inject(args, text=None, timeout=30):
+    """Run a ydotool command (optionally feeding `text` on stdin). True on
+    success; the failure log carries the exception type only — never the
+    text (the logging contract: counts, never content)."""
+    try:
+        subprocess.run(
+            args,
+            input=text.encode() if text is not None else None,
+            timeout=timeout,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=True,
+        )
+        return True
+    except Exception as e:
+        runtime._log(f"ydotool failed: {type(e).__name__}")
+        return False
+
+
+def type_exact(text):
+    """Type `text` verbatim for the replace-at-end path (#468): no whitespace
+    collapse, no paren-only refusal and — above all — NO clipboard fallback.
+    Text that lands on the clipboard instead of the field is catastrophic
+    after the replace path deleted the span. Empty text is one Backspace
+    (KEY_BACKSPACE press+release): the gesture that deletes the AT-SPI
+    selection the replace path just landed. Returns True on injection."""
+    if os.environ.get("DICTATE_DRY_RUN") == "1":
+        runtime._log(f"dry-run exact type: {len(text)} chars")
+        return True
+    runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    os.environ.setdefault("YDOTOOL_SOCKET", f"{runtime_dir}/.ydotool_socket")
+    if not text:
+        return _inject(["ydotool", "key", "14:1", "14:0"])
+    delay = str(runtime.TYPE_MS)
+    # Typing the whole final transcript can legitimately run for minutes (a
+    # long session at the default pacing); scale the timeout with the text
+    # and keep a generous floor. A kill mid-type leaves a partial field —
+    # the replace path's post-verify catches that (D4).
+    timeout = max(30.0, 4 * len(text) * runtime.TYPE_MS / 1000)
+    return _inject(
+        [
+            "ydotool",
+            "type",
+            "--key-delay",
+            delay,
+            "--key-hold",
+            delay,
+            "--file=-",
+            "--escape=0",
+        ],
+        text,
+        timeout=timeout,
+    )
+
+
 def _clipboard_args():
     """Command to place text on the system clipboard, chosen per desktop.
 
@@ -60,11 +126,8 @@ def make_type():
     # "copied" as typed: the text sits on the clipboard, not in the focused
     # window.
     def _type(text, delay):
-        # Collapse whitespace runs to single spaces — but PRESERVE a leading
-        # space: commit() prepends one to separate this chunk from whatever
-        # was already typed. (" ".join(text.split()) would strip it and glue
-        # the chunks together — the 2026-11-22 "missing spaces" bug.)
-        text = re.sub(r"\s+", " ", text).rstrip()
+        # The collapse preserves a leading space (see collapse_ws).
+        text = collapse_ws(text)
         core = text.lstrip()
         if not core or re.fullmatch(r"\(.*\)", core):
             return False

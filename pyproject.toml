@@ -24,6 +24,11 @@ classifiers = [
   "Topic :: Text Processing :: Linguistic",
 ]
 dependencies = [
+  # AT-SPI D-Bus client for the replace-at-end verification (#468): a single
+  # pure-Python package with no transitive deps. No usable AT-SPI binding
+  # exists in the locked env (pyatspi is not on PyPI; a system-python+gi
+  # helper would be a per-distro dep), so the client lives in-tree.
+  "dbus-next>=0.2.3,<0.3",
   "faster-whisper>=1.2.1,<2",
   "numpy>=2.3,<3",
   "onnxruntime>=1.26,<2",
