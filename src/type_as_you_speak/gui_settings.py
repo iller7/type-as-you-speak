@@ -1143,7 +1143,9 @@ class SettingsWindow(QMainWindow):
         offered in the field when the config has no entry yet, so there is
         always a visible, sensible path; saving with it creates the file."""
         name = {"hotwords_file": "hotwords.txt",
-                "hallucination_tails_file": "hallucination-tails.txt"}.get(
+                "hallucination_tails_file": "hallucination-tails.txt",
+                "cleanup_fillers_file": "cleanup-fillers.txt",
+                "cleanup_rules_file": "cleanup-rules.txt"}.get(
             key, key + ".txt")
         return str(user_config_path().parent / name)
 
@@ -1206,6 +1208,32 @@ class SettingsWindow(QMainWindow):
         f.addRow(self.tr("Tails file:"), self._file_row(
             "hallucination_tails_file", self.tr("Choose a tails file"),
             row_title=self.tr("Tails file")))
+
+        # Text cleanup (#454): an opt-in local rules pass. Engine-agnostic —
+        # the rules act on committed text, so unlike the hotwords row nothing
+        # here greys out under granite/parakeet.
+        cleanup = QCheckBox(
+            self.tr("Clean up dictation text (fillers and self-corrections)"))
+        self._register(cleanup, gui_data.TIPS["cleanup_text"])
+        self._fields["cleanup_text"] = cleanup
+        f.addRow(cleanup)
+
+        self.fillers_area = self._listarea(self.tr("One filler per line…"))
+        self._register(self.fillers_area, gui_data.TIPS["cleanup_fillers"])
+        f.addRow(self.tr("Fillers\nto drop when they stand alone:"),
+                 self.fillers_area)
+        f.addRow(self.tr("Fillers file:"), self._file_row(
+            "cleanup_fillers_file", self.tr("Choose a fillers file"),
+            row_title=self.tr("Fillers file")))
+
+        self.rules_area = self._listarea(
+            self.tr("drop-after: <phrase>  /  keep-after: <phrase>"))
+        self._register(self.rules_area, gui_data.TIPS["cleanup_rules"])
+        f.addRow(self.tr("Cleanup rules\nextra self-corrections:"),
+                 self.rules_area)
+        f.addRow(self.tr("Rules file:"), self._file_row(
+            "cleanup_rules_file", self.tr("Choose a cleanup rules file"),
+            row_title=self.tr("Cleanup rules file")))
         return g
 
     @staticmethod
@@ -1348,7 +1376,8 @@ class SettingsWindow(QMainWindow):
     def reload(self) -> None:
         """Refresh every widget from the current config (file + defaults)."""
         cfg = load_config()
-        file_keys = ("hotwords_file", "hallucination_tails_file")
+        file_keys = ("hotwords_file", "hallucination_tails_file",
+                     "cleanup_fillers_file", "cleanup_rules_file")
         for key, widget in self._fields.items():
             if key in cfg:
                 value = cfg[key]
@@ -1364,6 +1393,10 @@ class SettingsWindow(QMainWindow):
         self.hw_area.setPlainText(self._effective_list(cfg["hotwords"], "hotwords_file"))
         self.tails_area.setPlainText(self._effective_list(
             cfg["hallucination_tails"], "hallucination_tails_file"))
+        self.fillers_area.setPlainText(self._effective_list(
+            cfg["cleanup_fillers"], "cleanup_fillers_file"))
+        self.rules_area.setPlainText(self._effective_list(
+            cfg["cleanup_rules"], "cleanup_rules_file"))
         self._refresh_model_label()
         self._load_dictation_key()
         self._say(self._corrections_error or self.tr("Settings reloaded from config."))
@@ -1379,11 +1412,18 @@ class SettingsWindow(QMainWindow):
         try:
             files = []
             inline = {}
-            for name, key, area in (("hotwords", "hotwords_file", self.hw_area),
-                                    ("tails", "hallucination_tails_file", self.tails_area)):
+            # Rule lines carry their phrase after the directive — a comma
+            # inside a phrase is content, so rules split on lines only.
+            lists = (("hotwords", "hotwords_file", self.hw_area, r"[,;]"),
+                     ("tails", "hallucination_tails_file", self.tails_area, r"[,;]"),
+                     ("fillers", "cleanup_fillers_file", self.fillers_area, r"[,;]"),
+                     ("rules", "cleanup_rules_file", self.rules_area, None))
+            for name, key, area, splitter in lists:
                 p = self._fields[key].text().strip()
-                lines = [e.strip() for line in area.toPlainText().splitlines()
-                         for e in re.split(r"[,;]", line) if e.strip()]
+                lines = [e.strip()
+                         for line in area.toPlainText().splitlines()
+                         for e in (re.split(splitter, line) if splitter else [line])
+                         if e.strip()]
                 if p:
                     target = Path(p).expanduser()
                     files.append((name, target, self._corrections_body(target, lines)))
@@ -1403,6 +1443,8 @@ class SettingsWindow(QMainWindow):
             doc["engine"] = self._engine_value()
             doc["hotwords"] = ",".join(inline["hotwords"])
             doc["hallucination_tails"] = inline["tails"]
+            doc["cleanup_fillers"] = inline["fillers"]
+            doc["cleanup_rules"] = inline["rules"]
             files.append(("config", path, tomlkit.dumps(doc)))
             warnings = settings_store.save_settings(files, path.parent)
         except settings_store.SaveError as exc:

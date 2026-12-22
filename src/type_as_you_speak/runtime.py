@@ -264,6 +264,22 @@ def load_hotwords(inline, path):
     return ", ".join(_load_corrections(inline or "", path, "hotwords"))
 
 
+def load_cleanup_rules(inline, path):
+    """Parse the cleanup rules (inline entries + file lines). Malformed lines
+    are counted for the warning only — line content is never logged, the same
+    contract as the hotwords/tails loaders."""
+    text = ""
+    if path:
+        try:
+            text = _cfgmod.read_corrections(Path(path).expanduser())
+        except (OSError, UnicodeError, RuntimeError) as exc:
+            _log(f"cleanup rules file unreadable ({type(exc).__name__}) — inline rules only")
+    rules, bad = _cfgmod.cleanup_rule_entries(inline or [], text)
+    if bad:
+        _log(f"cleanup rules: {bad} malformed line(s) skipped")
+    return rules
+
+
 MODEL_NAME = CFG["model_name"]                  # any faster-whisper model
 GRANITE_MODEL = str(CFG.get("granite_model", "470m"))  # granite: size name or full repo id
 ENGINE = str(CFG.get("engine", "whisper")).lower()  # recognition engine (config `engine`)
@@ -291,6 +307,19 @@ DEBUG_HEAD = bool(CFG["debug_head"])            # log the head-trim's decision (
 HOTWORDS = load_hotwords(str(CFG["hotwords"]).strip(),
                          str(CFG.get("hotwords_file", "")).strip())
 HOTWORD_ENTRIES = [e.strip() for e in HOTWORDS.split(",") if e.strip()]
+
+# Text cleanup (tier 1 — local rules, #454): loaded once at startup like the
+# hotwords; a config change applies to the next session. The fillers merge
+# the inline list with the file (correction_entries); the rules parse the
+# drop-after/keep-after DSL. Nothing here logs list content.
+CLEANUP_TEXT = bool(CFG.get("cleanup_text", False))
+CLEANUP_FILLERS = _load_corrections(
+    CFG.get("cleanup_fillers", []),
+    str(CFG.get("cleanup_fillers_file", "")).strip(),
+    "cleanup-fillers")
+CLEANUP_RULES = load_cleanup_rules(
+    CFG.get("cleanup_rules", []),
+    str(CFG.get("cleanup_rules_file", "")).strip())
 
 SR = 16000                                       # Whisper requires 16 kHz mono
 CHUNK_SAMPLES = SR * CHUNK_S

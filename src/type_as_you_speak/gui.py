@@ -12,14 +12,14 @@ A single window to pick the model and every other option instead of editing conf
   * session panel — live status (read from local session state, showing the EXACT runtime device, e.g. "medium.en on NVIDIA GeForce RTX 5090 (CUDA)") and a start/stop button (drives ``tays toggle`` as a subprocess, so the engine always runs in its own process, exactly like the CLI);
   * Model & device tab — the engine radios, the model picker (downloaded marks + Download button), Auto / GPU-CUDA / GPU-ROCm / CPU radios gated on what the installed CTranslate2 build can actually use;
   * System tab — Background audio ducking, and Desktop (the system tray icon + the dictation key recorder);
-  * Corrections tab — hotwords (inline + file, with the file's contents shown in an editable area below), hallucination tails (inline + file, same treatment);
+  * Corrections tab — hotwords (inline + file, with the file's contents shown in an editable area below), hallucination tails (inline + file, same treatment), and the opt-in text-cleanup pass (fillers list + extra self-correction rules, same treatment);
   * Typing/Stability tab — Typing & pacing, Decode stability.
 
 Every field carries a hover tooltip, and hovering (or tabbing to it) shows the same explanation in the window's Help panel. Language is a dropdown of flags + native names; picking a non-English language warns about English-only (.en) models and switches to their multilingual twin when that is already downloaded.
 
 User-facing strings go through QObject.tr() so the window is translatable once .ts/.qm files are added.
 
-Saving writes ``~/.config/type-as-you-speak/config.toml`` with ``tomlkit`` in a way that preserves the file's existing comments and layout, and writes the hotwords / tails files when their contents have been edited. Requires the optional ``gui`` extra (PySide6 + tomlkit); the core stays lean.
+Saving writes ``~/.config/type-as-you-speak/config.toml`` with ``tomlkit`` in a way that preserves the file's existing comments and layout, and writes the hotwords / tails / cleanup files when their contents have been edited. Requires the optional ``gui`` extra (PySide6 + tomlkit); the core stays lean.
 
 This module is now a thin facade over the focused submodules:
 

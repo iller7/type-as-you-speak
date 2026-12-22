@@ -188,3 +188,148 @@ def hotword_leak(text, min_distinct=3):
         return False
     t = text.casefold()
     return sum(1 for h in runtime.HOTWORD_ENTRIES if h.casefold() in t) >= min_distinct
+
+
+# ---- dictation cleanup (tier 1: local rules — no model, no network) ----------
+# Applied to committed text before typing when cleanup_text is on (#454).
+# Everything here is pure and local, and the rules are deliberately
+# conservative: a kept filler is better than a removed word the user meant.
+# The built-in phrases are English; the filler list is user-editable for any
+# language. A full-text pass (the natural home for cross-segment corrections)
+# arrives with the review-step issue — this pass is per committed segment.
+
+
+def _phrase_pattern(phrase):
+    """Word-boundary pattern for a filler/rule phrase, or None if unusable.
+
+    Boundaries exclude letters, digits and apostrophes (so "dumb" never
+    matches "um"), and a following hyphen+letter (so "uh-oh" never matches
+    "uh"). Whitespace inside the phrase matches any run of spaces/tabs.
+    """
+    words = phrase.split()
+    if not words:
+        return None
+    body = r"\s+".join(re.escape(word) for word in words)
+    return re.compile(
+        r"(?<![A-Za-z0-9'])" + body + r"(?![A-Za-z0-9']|-(?=[A-Za-z]))",
+        re.IGNORECASE,
+    )
+
+
+def _tidy_gaps(s):
+    """Repair punctuation artefacts a removal can leave behind.
+
+    "go, um, to" -> "go, to"; "Hello um." -> "Hello."; a dangling leading
+    mark ("Um. Hello" -> ". Hello") loses it. Whitespace is normalised; no
+    other re-punctuation is attempted.
+    """
+    s = re.sub(r"([.,;:])\s+\1", r"\1", s)      # ", ," -> ","
+    s = re.sub(r"\s+([.,;:!?])", r"\1", s)       # " ." -> "."
+    s = norm(s)
+    return re.sub(r"^[.,;:!?—–\s]+", "", s)      # dangling leading mark
+
+
+def clean_fillers(text_, fillers):
+    """Drop filler words/phrases that stand alone, then tidy the gaps.
+
+    Returns the cleaned text — possibly empty (a filler-only segment), in
+    which case there is nothing to type.
+    """
+    s = text_
+    for entry in fillers or ():
+        entry = str(entry).strip()
+        if not entry:
+            continue
+        pattern = _phrase_pattern(entry)
+        if pattern is None:
+            continue
+        s = pattern.sub(" ", s)
+    return _tidy_gaps(s)
+
+
+# Built-in self-corrections (always on when cleanup is enabled). Both are
+# deliberately narrow: the discourse marker "I mean," (comma after) is NOT a
+# correction and is left alone, a comma-only "X, I mean Y" is left alone (the
+# dash is what marks a correction), and "never mind, ..." with a restart is
+# kept — when in doubt, keep both halves.
+_MEAN_RE = re.compile(
+    r"^(.+?)\s+(?:[—–]|-(?=\s))\s+[Ii]\s+[Mm]ean\s+(?!,)(.+)$"
+)
+
+
+def _apply_mean_correction(s):
+    """Resolve "X — I mean Y" to Y (dash-delimited only). Chained
+    corrections ("A — I mean B — I mean C") resolve innermost-first."""
+    for _ in range(3):
+        new = _MEAN_RE.sub(lambda m: m.group(2), s, count=1)
+        if new == s:
+            break
+        s = new
+    return s
+
+
+_NEVERMIND_RE = re.compile(
+    r"^(.*?)(?:[Aa]ctually,?\s+)?[Nn]ever mind\b(?!-)(.*)$"
+)
+
+
+def _apply_nevermind(s):
+    """Drop a "never mind" retraction and everything after it in the segment.
+
+    The cluster ("actually,") goes too. A restart — "never mind, let's ..."
+    — is kept whole: the comma marks a change of course, not a retraction.
+    "never mind-blowing" never matches (the hyphen guard).
+    """
+    m = _NEVERMIND_RE.match(s)
+    if not m:
+        return s
+    prefix, rest = m.group(1), m.group(2)
+    if rest.lstrip().startswith(","):
+        return s
+    prefix = re.sub(r"\s+[Aa]ctually$", "", prefix)
+    return re.sub(r"[,;:\s]+$", "", prefix)
+
+
+def apply_user_rules(s, rules):
+    """Apply the user's ``drop-after:`` / ``keep-after:`` rules, in order.
+
+    First match per rule; ``keep-after`` needs something before the phrase
+    (nothing to correct otherwise). A phrase never matches inside a word —
+    the same boundaries as fillers.
+    """
+    for directive, phrase in rules or ():
+        pattern = _phrase_pattern(phrase)
+        if pattern is None:
+            continue
+        m = pattern.search(s)
+        if not m:
+            continue
+        if directive == "drop-after":
+            s = s[:m.start()]
+            s = re.sub(r"[,;:\s]+$", "", s)   # the cut clause's joiner dangles
+        else:
+            if not s[:m.start()].strip():
+                continue
+            s = s[m.end():]
+        s = _tidy_gaps(s)
+        if not s:
+            break
+    return s
+
+
+def cleanup_dictation(text_, fillers=(), rules=()):
+    """The tier-1 cleanup pass over one committed segment (#454).
+
+    Order: fillers -> built-in self-corrections -> user rules -> tidy.
+    Returns the cleaned text; "" means the segment carries nothing worth
+    typing (the caller still advances the audio — see session.commit).
+    """
+    s = clean_fillers(text_, fillers)
+    if not s:
+        return ""
+    s = _apply_nevermind(_apply_mean_correction(s))
+    s = apply_user_rules(s, rules)
+    s = norm(s)
+    if not any(ch.isalnum() for ch in s):
+        return ""
+    return s

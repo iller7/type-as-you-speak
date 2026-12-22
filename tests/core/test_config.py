@@ -123,3 +123,46 @@ def test_commit_lag_floors_per_engine():
     assert runtime.COMMIT_LAG_S == runtime.commit_lag_for(
         float(runtime.CFG["commit_lag_s"]), runtime.ENGINE
     )
+
+
+# ---- text cleanup (tier 1, #454) ------------------------------------------------
+
+
+def test_cleanup_defaults_are_off_and_conservative(tmp_path, monkeypatch):
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    cfg = config.load_config()
+    assert cfg["cleanup_text"] is False, "cleanup must be opt-in"
+    assert cfg["cleanup_fillers"] == ["um", "uh", "erm"]
+    assert cfg["cleanup_rules"] == []
+    assert cfg["cleanup_fillers_file"] == ""
+    assert cfg["cleanup_rules_file"] == ""
+
+
+def test_cleanup_defaults_are_not_shared(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    config.load_config()["cleanup_fillers"].append("test filler")
+    config.load_config()["cleanup_rules"].append("drop-after: test")
+    fresh = config.load_config()
+    assert "test filler" not in fresh["cleanup_fillers"]
+    assert fresh["cleanup_rules"] == []
+
+
+def test_cleanup_env_overrides(tmp_path, monkeypatch):
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("DICTATE_CLEANUP", "yes")
+    monkeypatch.setenv("DICTATE_CLEANUP_FILLERS", "euh, bah;hmm")
+    monkeypatch.setenv("DICTATE_CLEANUP_RULES_FILE", "/tmp/sentinel-rules.txt")
+    cfg = config.load_config()
+    assert cfg["cleanup_text"] is True
+    assert cfg["cleanup_fillers"] == ["euh", "bah", "hmm"]
+    assert cfg["cleanup_rules_file"] == "/tmp/sentinel-rules.txt"
+
+
+def test_cleanup_env_list_empty_entries_are_dropped(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("DICTATE_CLEANUP_FILLERS", " um ,, uh ; ")
+    assert config.load_config()["cleanup_fillers"] == ["um", "uh"]

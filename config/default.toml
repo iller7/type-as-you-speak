@@ -149,6 +149,31 @@ hallucination_tails = [
 # lines ignored), combined with the list above. "" = no file.
 hallucination_tails_file = ""
 
+# ---- text cleanup (tier 1: local rules — no model, no network) ----------------
+# Opt-in tidy-up pass over recognized text before it is typed: spoken fillers
+# are dropped and unambiguous self-corrections are resolved ("X — I mean Y"
+# keeps Y; "never mind ..." drops the retraction). Rules only — no model, no
+# network — and engine-agnostic. Off by default: words appear as you speak.
+cleanup_text = false
+
+# Filler words/phrases dropped when they stand alone (word-boundary matched,
+# so "uh-oh" and "dumb" are safe). Combined with the optional file below.
+cleanup_fillers = ["um", "uh", "erm"]
+
+# Optional: a text file of fillers (one per line, '#' comments and blank
+# lines ignored) — shareable like the hotwords list. "" = no file.
+cleanup_fillers_file = ""
+
+# Extra self-correction rules, one per line:
+#   drop-after: <phrase>   — drop the phrase and everything after it
+#   keep-after: <phrase>   — keep only what follows the phrase
+# '#' comments and blank lines ignored; malformed lines are skipped. The
+# built-in rules ("I mean", "never mind") always apply. Inline list first.
+cleanup_rules = []
+
+# Optional: a text file of the same rule shape. "" = no file.
+cleanup_rules_file = ""
+
 # ---- output audio while dictating ----------------------------------------------
 # While the mic is live, background audio is *ducked* (lowered) instead of
 # hard-muted, then ramped back up when you stop — music keeps playing quietly

@@ -211,6 +211,51 @@ def test_save_then_reload_roundtrips(settings, tmp_path):
     assert str(settings._fields["hotwords_file"].text()).strip() == str(target)
 
 
+def test_cleanup_lists_roundtrip_inline(settings):
+    """Fillers split like hotwords (comma/semicolon free list); rules are
+    one per line — a comma inside a rule phrase is content, not a separator
+    (#454). With no file target the lists live inline in config.toml."""
+    settings._fields["cleanup_fillers_file"].setText("")
+    settings._fields["cleanup_rules_file"].setText("")
+    settings._fields["cleanup_text"].setChecked(True)
+    settings.fillers_area.setPlainText("euh, bah\nhmm")
+    settings.rules_area.setPlainText("drop-after: note, the real\nkeep-after: oops")
+    settings.save()
+    cfg = _cfg()
+    assert cfg["cleanup_text"] is True
+    assert cfg["cleanup_fillers"] == ["euh", "bah", "hmm"]
+    assert cfg["cleanup_rules"] == ["drop-after: note, the real", "keep-after: oops"]
+
+    settings.reload()
+    assert settings._fields["cleanup_text"].isChecked() is True
+    assert settings.fillers_area.toPlainText() == "euh\nbah\nhmm"
+    assert settings.rules_area.toPlainText() == (
+        "drop-after: note, the real\nkeep-after: oops"
+    )
+
+
+def test_cleanup_file_targets_write_files_and_clear_inline(settings, tmp_path):
+    fillers_target = tmp_path / "fillers.txt"
+    rules_target = tmp_path / "rules.txt"
+    settings._fields["cleanup_fillers_file"].setText(str(fillers_target))
+    settings._fields["cleanup_rules_file"].setText(str(rules_target))
+    settings.fillers_area.setPlainText("euh")
+    settings.rules_area.setPlainText("drop-after: the bold")
+    settings.save()
+
+    assert fillers_target.read_text(encoding="utf-8") == "euh\n"
+    assert rules_target.read_text(encoding="utf-8") == "drop-after: the bold\n"
+    cfg = _cfg()
+    assert cfg["cleanup_fillers"] == []
+    assert cfg["cleanup_rules"] == []
+    assert str(cfg["cleanup_fillers_file"]).strip() == str(fillers_target)
+    assert str(cfg["cleanup_rules_file"]).strip() == str(rules_target)
+
+    settings.reload()
+    assert settings.fillers_area.toPlainText() == "euh"
+    assert settings.rules_area.toPlainText() == "drop-after: the bold"
+
+
 def test_save_writes_the_selected_engine(settings):
     """The engine radios are a first-class saved setting (issue #274 step
     5): picking granite and saving writes engine + granite_model, and a

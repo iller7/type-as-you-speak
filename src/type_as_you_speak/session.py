@@ -292,6 +292,17 @@ def run_session(reader, t0, prepared=None):
         new_text = text.norm(new_text)
         if not new_text:
             return False
+        if runtime.CLEANUP_TEXT:
+            cleaned = text.cleanup_dictation(new_text, runtime.CLEANUP_FILLERS,
+                                             runtime.CLEANUP_RULES)
+            if not cleaned:
+                # Cleanup dropped the whole segment (a filler-only chunk, a
+                # pure retraction). Nothing to type — but return True: False
+                # means "typing failed, keep the audio and retry", and the
+                # same chunk would be re-read forever. The audio advances.
+                runtime._log("cleanup dropped a segment (nothing typed)")
+                return True
+            new_text = cleaned
         lead = " " if committed else ""
         result = type_text(lead + new_text)
         if result == "copied":

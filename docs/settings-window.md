@@ -27,7 +27,7 @@ Every config option sits on one flat tab strip — no tabs within tabs:
 
 - **Model & device** — the engine radios, the Tools row (one-click install of the shared torch chain), the model size + **Download** button, and the device radios.
 - **System** — Background audio ducking, and **Desktop** (the system tray icon + the dictation key; unlike the engine settings it applies the moment you Save).
-- **Corrections** — Hotwords and Hallucination tails. Each list has **one editor** (the words/phrases that are actually in effect — inline and file combined, one per line) and **one file entry** (where the list is kept; it comes pre-filled with the natural home next to your settings, and saving creates the file if it doesn't exist yet). Save writes the list to exactly one place — the file when a path is set (the inline copy is cleared so the list isn't in two places), or the settings when no path.
+- **Corrections** — Hotwords, Hallucination tails, and the optional text-cleanup pass (fillers list + extra self-correction rules, same treatment). Each list has **one editor** (the words/phrases that are actually in effect — inline and file combined, one per line) and **one file entry** (where the list is kept; it comes pre-filled with the natural home next to your settings, and saving creates the file if it doesn't exist yet). Save writes the list to exactly one place — the file when a path is set (the inline copy is cleared so the list isn't in two places), or the settings when no path. The cleanup rules are one per line — a comma inside a rule phrase is content, not a separator.
 - **Typing/Stability** — Typing & pacing, Decode stability.
 - **About** — the product name, the app version, a table of every `tays` command and what it does — hover or select a row to read the command's full reference, parameters included — its license (AGPL-3.0-only), and links that open in your browser: the repository, the issue tracker, and the sponsors/donation page. No config, no network of its own.
 
@@ -46,6 +46,6 @@ Hover any field or its label (or **Tab** to the field) and the **Help** panel ex
 
 ## Saving
 
-**Save** writes your `config.toml` preserving its comments, and writes the hotwords / tails files when their contents were edited; **Revert** reloads; **Open config file** opens it in your editor. Changes apply to the next session.
+**Save** writes your `config.toml` preserving its comments, and writes the hotwords / tails / cleanup files when their contents were edited; **Revert** reloads; **Open config file** opens it in your editor. Changes apply to the next session.
 
 The config file itself — paths, engines and per-run overrides — is documented in [Configuration](configuration.md).

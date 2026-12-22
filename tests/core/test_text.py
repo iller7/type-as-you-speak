@@ -1,6 +1,7 @@
 """Text-level decode guards (text.py): hallucination stripping, repetition
-loop detection, the fast-tail and silent-tail guards, and the hotword-leak
-check. Pure functions — no session, no audio hardware, no network."""
+loop detection, the fast-tail and silent-tail guards, the hotword-leak
+check, and the tier-1 dictation cleanup (#454). Pure functions — no session,
+no audio hardware, no network."""
 
 import numpy as np
 from types import SimpleNamespace
@@ -120,3 +121,229 @@ def test_hotword_leak_is_case_insensitive(monkeypatch):
 def test_hotword_leak_false_when_too_few_hotwords_configured(monkeypatch):
     monkeypatch.setattr(runtime, "HOTWORD_ENTRIES", ["alpha"])
     assert text.hotword_leak("alpha alpha alpha") is False
+
+
+# ---- tier-1 dictation cleanup (#454) ------------------------------------------
+# All strings are synthetic; the point is the rule boundaries, not real speech.
+
+_FILLERS = ["um", "uh", "erm"]
+
+
+# ---- filler removal -----------------------------------------------------------
+
+
+def test_clean_fillers_drops_standalone_fillers():
+    assert (
+        text.clean_fillers("I want to go um to the store", _FILLERS)
+        == "I want to go to the store"
+    )
+    # The dangling sentence period of a removed filler-only utterance goes too.
+    assert text.clean_fillers("Um. Hello", _FILLERS) == "Hello"
+
+
+def test_clean_fillers_tidies_the_gaps():
+    assert text.clean_fillers("go, um, to the store", _FILLERS) == "go, to the store"
+    assert text.clean_fillers("Hello um.", _FILLERS) == "Hello."
+    assert text.clean_fillers("Um.", _FILLERS) == ""
+
+
+def test_clean_fillers_is_case_insensitive():
+    assert text.clean_fillers("UM, the answer", _FILLERS) == "the answer"
+
+
+def test_clean_fillers_leaves_words_containing_fillers_alone():
+    # Word-boundary matching: the fillers never break real words ...
+    assert (
+        text.clean_fillers("uh-oh and dumb and album and them", _FILLERS)
+        == "uh-oh and dumb and album and them"
+    )
+    # ... nor hyphenated compounds built on a filler.
+    assert text.clean_fillers("uh-oh, uh-huh", _FILLERS) == "uh-oh, uh-huh"
+
+
+def test_clean_fillers_with_no_list_changes_nothing():
+    assert text.clean_fillers("um hello", []) == "um hello"
+
+
+def test_clean_fillers_multi_word_phrase():
+    fillers = _FILLERS + ["you know"]
+    assert (
+        text.clean_fillers("we can go, you know, tomorrow", fillers)
+        == "we can go, tomorrow"
+    )
+
+
+# ---- built-in: "X — I mean Y" --------------------------------------------------
+
+
+def test_mean_correction_keeps_the_replacement():
+    assert (
+        text.cleanup_dictation("the red one — I mean the blue one", _FILLERS)
+        == "the blue one"
+    )
+    assert (
+        text.cleanup_dictation("the red one - I mean the blue one", _FILLERS)
+        == "the blue one"
+    )
+
+
+def test_mean_correction_chains_resolve_innermost_first():
+    assert text.cleanup_dictation("A — I mean B — I mean C", _FILLERS) == "C"
+
+
+def test_mean_discourse_marker_is_kept():
+    # "I mean," with a comma is a discourse marker, not a correction.
+    assert text.cleanup_dictation("I mean, it's fine", _FILLERS) == "I mean, it's fine"
+    # A comma-only separator is not the dash that marks a correction.
+    assert (
+        text.cleanup_dictation("He left, I mean suddenly", _FILLERS)
+        == "He left, I mean suddenly"
+    )
+    # A hyphen glued to the preceding word (no space) is not a separator.
+    assert (
+        text.cleanup_dictation("it was well-I mean fine", _FILLERS)
+        == "it was well-I mean fine"
+    )
+
+
+def test_mean_correction_without_replacement_is_kept():
+    assert (
+        text.cleanup_dictation("the red one — I mean", _FILLERS)
+        == "the red one — I mean"
+    )
+
+
+# ---- built-in: "never mind" ----------------------------------------------------
+
+
+def test_nevermind_drops_the_retraction():
+    assert (
+        text.cleanup_dictation("let's meet at 5 never mind the restaurant", _FILLERS)
+        == "let's meet at 5"
+    )
+    assert (
+        text.cleanup_dictation(
+            "let's meet at 5 actually never mind the restaurant", _FILLERS
+        )
+        == "let's meet at 5"
+    )
+
+
+def test_nevermind_alone_empties_the_segment():
+    assert text.cleanup_dictation("Never mind that", _FILLERS) == ""
+    assert text.cleanup_dictation("never mind", _FILLERS) == ""
+
+
+def test_nevermind_restart_is_kept():
+    # A comma after "mind" marks a change of course, not a retraction:
+    # when in doubt, keep both halves.
+    src = "let's meet at 5, actually never mind, let's do Y"
+    assert text.cleanup_dictation(src, _FILLERS) == src
+
+
+def test_nevermind_hyphen_guard():
+    assert (
+        text.cleanup_dictation("that's never mind-blowing", _FILLERS)
+        == "that's never mind-blowing"
+    )
+
+
+# ---- user rules ----------------------------------------------------------------
+
+
+def test_user_drop_after_rule():
+    rules = [("drop-after", "the bold")]
+    assert (
+        text.cleanup_dictation("let's go the bold part", _FILLERS, rules) == "let's go"
+    )
+    # The cut clause's joiner does not dangle.
+    assert (
+        text.cleanup_dictation("let's go, the bold part", _FILLERS, rules) == "let's go"
+    )
+    # Sentence punctuation before the cut survives.
+    assert (
+        text.cleanup_dictation("let's go. the bold part", _FILLERS, rules)
+        == "let's go."
+    )
+
+
+def test_user_keep_after_rule():
+    rules = [("keep-after", "I mean")]
+    assert (
+        text.cleanup_dictation("the red one, I mean the blue", _FILLERS, rules)
+        == "the blue"
+    )
+    # Nothing before the phrase: nothing to correct, keep the segment.
+    assert (
+        text.cleanup_dictation("I mean at the start", _FILLERS, rules)
+        == "I mean at the start"
+    )
+
+
+def test_user_rules_respect_word_boundaries():
+    rules = [("drop-after", "cat")]
+    assert (
+        text.cleanup_dictation("concatenate the list", _FILLERS, rules)
+        == "concatenate the list"
+    )
+
+
+def test_user_rules_apply_in_order():
+    rules = [("drop-after", "one"), ("drop-after", "two")]
+    assert text.cleanup_dictation("one two three", _FILLERS, rules) == ""
+
+
+# ---- the DSL parser (config.cleanup_rule_entries) ------------------------------
+
+
+def test_rule_dsl_parses_inline_and_file(tmp_path):
+    from type_as_you_speak import config
+
+    rules, bad = config.cleanup_rule_entries(
+        ["drop-after: foo"],
+        "# a comment\n\nkeep-after: bar, baz\nbogus line\ndrop-after:\n",
+    )
+    assert rules == [("drop-after", "foo"), ("keep-after", "bar, baz")]
+    assert bad == 2
+    # The malformed content is never returned.
+    assert "bogus" not in repr(rules)
+
+
+def test_rule_dsl_is_case_insensitive_and_keeps_inner_colons():
+    from type_as_you_speak import config
+
+    rules, bad = config.cleanup_rule_entries([], "DROP-AFTER: note: the real phrase\n")
+    assert rules == [("drop-after", "note: the real phrase")]
+    assert bad == 0
+
+
+def test_rule_dsl_accepts_a_string_inline_blob():
+    from type_as_you_speak import config
+
+    rules, bad = config.cleanup_rule_entries("drop-after: one\nkeep-after: two\n", "")
+    assert rules == [("drop-after", "one"), ("keep-after", "two")]
+    assert bad == 0
+
+
+# ---- the orchestrator ----------------------------------------------------------
+
+
+def test_cleanup_order_fillers_then_corrections_then_rules():
+    # A segment exercising all three stages at once.
+    out = text.cleanup_dictation(
+        "um the red one - I mean the blue, and the green too",
+        _FILLERS,
+        [("drop-after", "and the green")],
+    )
+    assert out == "the blue"
+
+
+def test_cleanup_punctuation_only_result_is_empty():
+    assert text.cleanup_dictation("Um. Uh.", _FILLERS) == ""
+    assert text.cleanup_dictation("... - —", _FILLERS) == ""
+
+
+def test_cleanup_never_modifies_text_when_nothing_matches():
+    src = "The quick brown fox jumps over the lazy dog."
+    assert text.cleanup_dictation(src, _FILLERS) == src
+    assert text.cleanup_dictation(src, _FILLERS, [("drop-after", "zebra")]) == src

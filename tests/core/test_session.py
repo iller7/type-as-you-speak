@@ -41,6 +41,11 @@ def session(monkeypatch, tmp_path):
     monkeypatch.setattr(engine.runtime, "LANG", "en")
     monkeypatch.setattr(engine.runtime, "HOTWORDS", "")
     monkeypatch.setattr(engine.runtime, "HOTWORD_ENTRIES", [])
+    # Same story for the cleanup globals (#454): default off, so the suite
+    # never depends on the developer's config.
+    monkeypatch.setattr(engine.runtime, "CLEANUP_TEXT", False)
+    monkeypatch.setattr(engine.runtime, "CLEANUP_FILLERS", ["um", "uh", "erm"])
+    monkeypatch.setattr(engine.runtime, "CLEANUP_RULES", [])
     monkeypatch.setattr(engine.runtime, "_stop", {"flag": False})
     monkeypatch.setattr(
         engine.runtime, "RUNTIME", {"model": "base.en", "device": "cuda"}
@@ -1055,3 +1060,55 @@ def test_warn_output_tools_stays_silent_in_dry_run(monkeypatch):
     monkeypatch.setattr(engine.session.shutil, "which", lambda name: None)
     engine.session._warn_output_tools()
     assert logs == []
+
+
+# ---- tier-1 cleanup hook in commit() (#454) -------------------------------------
+
+
+def _enable_cleanup(monkeypatch, fillers=None, rules=None):
+    monkeypatch.setattr(engine.runtime, "CLEANUP_TEXT", True)
+    monkeypatch.setattr(
+        engine.runtime,
+        "CLEANUP_FILLERS",
+        ["um", "uh", "erm"] if fillers is None else fillers,
+    )
+    monkeypatch.setattr(engine.runtime, "CLEANUP_RULES", [] if rules is None else rules)
+
+
+def test_cleanup_off_types_text_as_spoken(session):
+    # The fixture pins CLEANUP_TEXT=False: the developer's config must not
+    # decide whether the suite passes. (end=2.5s: realistic word pacing —
+    # trim_fast_tail drops stamps under 0.1s/word before commit ever sees
+    # them, and an 8-word segment needs the room.)
+    session.run(
+        decode=lambda *_: iter([segment("I want to go um to the store", end=2.5)])
+    )
+    assert session.typed == ["I want to go um to the store"]
+
+
+def test_cleanup_on_drops_fillers_before_typing(session, monkeypatch):
+    _enable_cleanup(monkeypatch)
+    session.run(
+        decode=lambda *_: iter([segment("I want to go um to the store", end=2.5)])
+    )
+    assert session.typed == ["I want to go to the store"]
+
+
+def test_cleanup_resolves_self_correction_before_typing(session, monkeypatch):
+    _enable_cleanup(monkeypatch)
+    session.run(
+        decode=lambda *_: iter([segment("the red one — I mean the blue one", end=2.5)])
+    )
+    assert session.typed == ["the blue one"]
+
+
+def test_cleanup_emptied_segment_advances_the_audio(session, monkeypatch):
+    # commit() returning False means "typing failed — keep the audio and
+    # retry": a cleanup-emptied segment must NOT take that path, or the same
+    # chunk would be re-read forever. The contract: audio advances, nothing
+    # typed (exit 3 = "nothing typed", the same as a silent session).
+    _enable_cleanup(monkeypatch)
+    assert session.run(decode=lambda *_: iter([segment("Um.", end=2.5)])) == 3
+    assert session.typed == []
+    # The chunk was decoded exactly once — no retry loop.
+    assert len(session.decoded) == 1

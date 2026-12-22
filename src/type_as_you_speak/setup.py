@@ -192,8 +192,8 @@ def cmd_setup(_args) -> int:
 def _sample_config_text() -> str:
     lines = ["# type-as-you-speak — sample config", ""]
     for key, val in system._config.DEFAULTS.items():
-        if key == "hallucination_tails":
-            lines.append("hallucination_tails = [")
+        if isinstance(val, list):
+            lines.append(f"{key} = [")
             lines += [f"    {v!r}," for v in val]
             lines.append("]")
         elif isinstance(val, bool):

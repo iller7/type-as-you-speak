@@ -1200,3 +1200,42 @@ def test_system_and_typing_pages_can_be_built_without_a_window(gui_env, monkeypa
     finally:
         system.deleteLater()
         typing.deleteLater()
+
+
+# ---- text cleanup controls (#454) ------------------------------------------------
+
+
+def test_cleanup_controls_exist_off_by_default_with_tips(standalone):
+    from type_as_you_speak import gui_data
+
+    standalone.reload()
+    # The master switch is opt-in: off until the user asks for cleanup.
+    assert standalone._fields["cleanup_text"].isChecked() is False
+    # The fillers area shows the conservative defaults; rules start empty.
+    assert standalone.fillers_area.toPlainText() == "um\nuh\nerm"
+    assert standalone.rules_area.toPlainText() == ""
+    # Every new control carries its help tip, like the rest of the page.
+    widgets = {
+        "cleanup_text": standalone._fields["cleanup_text"],
+        "cleanup_fillers": standalone.fillers_area,
+        "cleanup_fillers_file": standalone._fields["cleanup_fillers_file"],
+        "cleanup_rules": standalone.rules_area,
+        "cleanup_rules_file": standalone._fields["cleanup_rules_file"],
+    }
+    for key, widget in widgets.items():
+        assert standalone._tips.get(widget) == gui_data.TIPS[key], key
+
+
+def test_cleanup_controls_stay_live_under_the_torch_engines(standalone):
+    # Cleanup acts on committed text, not on the decode: engine-agnostic,
+    # so unlike the hotwords row nothing here greys out (#454).
+    standalone._eng_btns["granite"].setChecked(True)
+    for widget in (
+        standalone._fields["cleanup_text"],
+        standalone.fillers_area,
+        standalone._fields["cleanup_fillers_file"],
+        standalone.rules_area,
+        standalone._fields["cleanup_rules_file"],
+    ):
+        assert widget.isEnabled()
+    standalone._eng_btns["whisper"].setChecked(True)

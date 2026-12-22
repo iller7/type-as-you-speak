@@ -37,6 +37,14 @@ Actual settings window with the default configuration, rendered on a Linux offsc
 
 The [generated reference](reference.md#configuration-defaults) lists every option and its shipped default. Download the complete sample there instead of maintaining a second copy of the defaults in this guide.
 
+## Text cleanup
+
+`cleanup_text` turns on an optional local pass that tidies recognized text before it is typed. Spoken fillers (`cleanup_fillers`, default "um", "uh", "erm") are dropped, and unambiguous self-corrections are resolved: "the red one — I mean the blue one" keeps the blue one, and "never mind ..." drops the retraction. A restart marked by a comma ("never mind, let's do Y instead") is kept — when in doubt, both halves survive. The pass is rules only: no model, no network, and it works with every engine. It is off by default: words appear as you speak.
+
+Extra rules live in `cleanup_rules` (inline) and `cleanup_rules_file`, one per line: `drop-after: <phrase>` drops the phrase and everything after it, `keep-after: <phrase>` keeps only what follows it. Lines starting with `#` and blank lines are ignored; malformed lines are skipped with a count, never their content. Filler matching is word-boundary based, so "uh-oh" and "dumb" are safe. The built-in corrections are English; the filler list is yours to edit for any language. Both act per committed segment.
+
+The settings window exposes the same options in **Corrections**. Per-run overrides: `DICTATE_CLEANUP`, `DICTATE_CLEANUP_FILLERS`, `DICTATE_CLEANUP_RULES` (and the `_FILE` variants). Cleanup changes nothing about logging: the session log stays char-counts-only, and a segment cleanup empties completely is logged as a fact only.
+
 ## Engine
 
 `engine` selects the recognition engine: `"whisper"` (the default), `"granite"` (IBM's Granite Speech) or `"parakeet"` (NVIDIA's Parakeet TDT — optional extras, see below). An unknown value falls back to `whisper`, and `DICTATE_ENGINE` overrides it per run. Each engine's model is a separate setting: `model_name` for whisper, `granite_model` for granite, `parakeet_model` for parakeet (all in the reference).
