@@ -800,6 +800,62 @@ def test_silent_tail_is_consumed_without_redecoding(session, capsys):
     assert "tail silent" in capsys.readouterr().err
 
 
+def test_tail_recovery_drops_a_mid_phrase_echo(session, capsys):
+    # A primed decode over a near-silent tail can re-emit a middle chunk of
+    # the committed text (#474). strip_echo misses it — the echo is not
+    # aligned at the prompt tail — so typing it would duplicate words
+    # already on screen. The re-echo must be dropped, nothing extra typed.
+    def decode(audio, kwargs):
+        if kwargs.get("initial_prompt"):
+            return iter([segment("beta gamma delta", end=0.36)])
+        return iter([segment("alpha beta gamma delta epsilon", end=0.6)])
+
+    ones = np.ones(16000, dtype=np.float32)
+    assert session.run(chunks=[ones, ones], decode=decode) == 0
+    assert session.typed == ["alpha beta gamma delta epsilon"]
+    assert "tail re-echo dropped" in capsys.readouterr().err
+
+
+def test_tail_recovery_keeps_genuine_words_after_a_dropped_echo(session, capsys):
+    # Mixed recovery: the decode re-echoed a committed run and then produced
+    # a genuinely new word — only the new word may be typed.
+    def decode(audio, kwargs):
+        if kwargs.get("initial_prompt"):
+            return iter([segment("beta gamma omega", end=0.36)])
+        return iter([segment("alpha beta gamma delta epsilon", end=0.6)])
+
+    ones = np.ones(16000, dtype=np.float32)
+    assert session.run(chunks=[ones, ones], decode=decode) == 0
+    assert session.typed == ["alpha beta gamma delta epsilon omega"]
+    err = capsys.readouterr().err
+    assert "tail re-echo dropped" in err
+    assert "tail recovered: 5 chars" in err
+
+
+def test_gpu_fallback_reason_names_the_exception_class(session, monkeypatch, capsys):
+    # Diagnosability (#474): the fallback log names the exception class —
+    # never its message, which could carry user data.
+    def fail_gpu(*_):
+        raise ValueError("cuda error detail")
+
+    def cpu_transcribe(audio, **kwargs):
+        return iter([segment("Hello world.", end=0.8)]), None
+
+    monkeypatch.setitem(
+        sys.modules,
+        "faster_whisper",
+        SimpleNamespace(
+            WhisperModel=lambda *a, **kw: SimpleNamespace(transcribe=cpu_transcribe)
+        ),
+    )
+    assert (
+        session.run(chunks=[np.ones(16000, dtype=np.float32)] * 2, decode=fail_gpu) == 0
+    )
+    err = capsys.readouterr().err
+    assert "GPU transcribe failed (ValueError)" in err
+    assert "cuda error detail" not in err
+
+
 def test_max_session_time_ends_the_session(session, monkeypatch, capsys):
     # The hard session cap must end the session even while audio keeps
     # arriving, and say why in the log.

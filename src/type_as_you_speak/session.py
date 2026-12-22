@@ -267,8 +267,10 @@ def run_session(reader, t0, prepared=None):
             return _decode(_cpu_fallback[0])
         try:
             return _decode(model)
-        except Exception:
-            engage_cpu_fallback("GPU transcribe failed")
+        except Exception as e:
+            # Log the exception class only — never its message, which could
+            # carry user data (strict-offline policy).
+            engage_cpu_fallback(f"GPU transcribe failed ({type(e).__name__})")
             return _decode(_cpu_fallback[0])
 
     def speech_prob(chunk):
@@ -539,6 +541,21 @@ def run_session(reader, t0, prepared=None):
                 t2 = text.norm(
                     strip_echo(tail_prompt, " ".join(w.word.strip() for w in tw))
                 )
+                if t2:
+                    # A primed decode can re-emit a middle chunk of the
+                    # priming text over the near-silent tail; strip_echo
+                    # only catches echoes aligned at the prompt tail, so a
+                    # mid-phrase re-echo would type a duplicate of words
+                    # already on screen (#474). Drop the leading run that is
+                    # already there — a pure echo consumes the tail like the
+                    # silent branch does.
+                    echo, t2 = text.split_on_screen_prefix(base, t2)
+                    if echo:
+                        runtime._log(
+                            f"tail re-echo dropped "
+                            f"({len(echo)} chars already on screen)"
+                        )
+                        covered = dur
                 if t2:
                     stable_text = text.norm((stable_text + " " + t2).strip())
                     covered = dur
