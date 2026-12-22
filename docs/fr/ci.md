@@ -42,7 +42,31 @@ Sur les runners Ubuntu 24.04, `scripts/ci-apt.sh` utilise uniquement le fichier 
 
 ## Sélection des modifications et gates de merge
 
-{% include diagrams/fr/ci.html %}
+**Validation des PR : le travail sélectionné doit réussir avant que la porte agrégée ne passe**
+
+```mermaid
+flowchart TD
+    PR["Pull request"] --> CLASSIFY["Classer les changements<br/>scripts/ci-policy.py valide les identités événement/fusion,<br/>puis sélectionne indépendamment le travail applicatif<br/>et la validation du site"]
+    CLASSIFY --> APP{"Sélection applicative"}
+    CLASSIFY --> DOC{"Sélection documentation"}
+
+    APP -->|"docs statiques connues seulement"| REDUCED["travail réduit"]
+    APP -->|"autres changements ou incertains"| FULL["travail complet"]
+
+    REDUCED --> PARALLEL
+    FULL --> PARALLEL["exécuter les vérifications sélectionnées en parallèle<br/>vérifications qualité / sécurité / distribution"]
+    FULL -->|"en mode complet"| MATRIX["matrice Python / reconnaissance<br/>qualification native DEB / RPM / Arch"]
+    MATRIX --> PARALLEL
+
+    DOC -->|"sources du site ou entrées générées modifiées"| SITE["générer les références,<br/>construire Jekyll et vérifier les liens"]
+    DOC -->|"sélection incertaine"| SITE
+    DOC -->|"changements sans rapport"| SKIP["ignorer"]
+
+    PARALLEL --> GATE["porte passed requise<br/>rejeter le travail sélectionné échoué, annulé<br/>ou ignoré de façon inattendue"]
+    SITE --> GATE
+```
+
+CodeQL s'exécute séparément et est également requis pour la fusion. La CI hebdomadaire/manuelle exécute le travail complet ; les tags de release utilisent le flux de publication séparé.
 
 [`scripts/ci-policy.py`](https://github.com/iller7/type-as-you-speak/blob/master/scripts/ci-policy.py) inspecte le merge de la PR et ses identités base/tête fournies par l'événement, y compris les deux côtés des renommages. Une modification reconnue comme documentation statique seule omet la matrice de plateformes/reconnaissance Python et les jobs de paquets natifs. Le lint qualité/sécurité, les régressions de politique et les vérifications des métadonnées de distribution s'exécutent quand même ; la validation du site suit le flag d'input docs distinct. Les chemins inconnus, les modifications de fichiers exécutables ou de symlinks, les métadonnées invalides et les erreurs de sélection déclenchent la validation complète. La décision de sélection de [#13](https://github.com/iller7/type-as-you-speak/issues/13) est délibérément conservatrice.
 

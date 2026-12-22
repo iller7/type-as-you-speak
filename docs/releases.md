@@ -13,7 +13,20 @@ The maintainer decides when to release by merging the generated release PR. CI q
 
 ## Release at a glance
 
-{% include diagrams/release.html %}
+**Two human merge decisions separate a feature from an immutable release**
+
+```mermaid
+flowchart TD
+    F1(["Feature PR<br/>required checks → authorised squash merge to master"])
+    F2["Release PR<br/>release-please updates versions and notes;<br/>wait for the human release decision"]
+    F3(["Tag and draft<br/>authorised release-PR merge →<br/>release-please creates the tag and draft"])
+    F4["Qualify exact source<br/>verify tag/SHA → full checks and native packages<br/>→ assemble assets"]
+    F5["Seal release<br/>checksums + attestations → upload and compare<br/>inventory → immutable publication"]
+    F6["Verify and refresh<br/>verify public bytes and provenance →<br/>Pages rebuilds trusted master"]
+    F1 --> F2 --> F3 --> F4 --> F5 --> F6
+```
+
+A failed public verification leaves the release published. Retry failed verification for transient errors; ship a new patch for a confirmed bad artifact.
 
 ## From feature PR to release candidate
 

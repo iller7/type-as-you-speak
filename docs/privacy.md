@@ -24,6 +24,25 @@ Strict dictation uses cached/local model files only, including GPU and CPU fallb
 
 Linux applies a process-local seccomp filter before starting session helpers or importing inference code. Only Unix-domain sockets are allowed, preserving local audio/input/desktop IPC. Other socket families and io_uring are blocked; the restriction covers existing threads and inherited child processes. Inherited non-Unix sockets and io_uring descriptors cause startup to fail. This needs `libseccomp2` on Debian/Ubuntu or `libseccomp` on Fedora/Arch; native DEB/RPM packages declare it. No root access or system firewall changes are needed.
 
+**Strict dictation enforces privacy before the first inference import**
+
+```mermaid
+flowchart TD
+    BOOT["Dictation process startup"] --> TEL["Telemetry opt-outs<br/>privacy.configure_environment() sets the ORT, Hub, Xet<br/>and DO_NOT_TRACK overrides before inference imports;<br/>ONNX events are disabled via its API.<br/>Enforced even when strict mode is off."]
+    TEL --> STRICT{"strict_offline enabled?<br/>(strict is the default)"}
+    STRICT -->|"on"| GUARD["offline.enforce() installs a<br/>process-local seccomp filter before<br/>session helpers or inference imports"]
+    GUARD --> SOCK["Only Unix-domain sockets are allowed;<br/>other socket families and io_uring are blocked;<br/>inherited non-Unix/io_uring descriptors fail startup"]
+    STRICT -->|"off"| MODEL
+    SOCK --> MODEL{"Model available from<br/>cached/local files?"}
+    MODEL -->|"yes"| INIT["Models initialize from cached/local files<br/>before microphone capture"]
+    MODEL -->|"no"| ERR["Stop dictation with an error —<br/>never a silent online downgrade"]
+    INIT --> DICTATE["Microphone capture begins; dictation<br/>stays in the restricted process"]
+
+    subgraph DOWNLOADS["Explicit exception: downloads"]
+        CMD["tays setup --download-model, tays download<br/>or the GUI Download button"] --> DL["Setup and model downloads may use the network —<br/>anonymously for standard public models, with no dictation —<br/>in a separate process outside the restricted<br/>dictation process"]
+    end
+```
+
 The restriction covers the dictation process and its children. Existing desktop services, privileged drivers, the OS and applications receiving typed text remain separate trust boundaries. Allowed Unix IPC could be used by deliberately hostile code to ask another service to make connections; this is not a malware sandbox. macOS and Windows desktop ports are out of scope before v1.
 
 Disabling strict mode permits automatic model retrieval again; it does not enable a cloud transcription service or telemetry. No cloud dictation service exists today. Future cloud features must be rejected in strict mode and require their own explicit opt-in otherwise.

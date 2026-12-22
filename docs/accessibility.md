@@ -36,7 +36,7 @@ The user interface and state reporting of this app target **WCAG 2.2 Level AA** 
 
 ## Documentation website
 
-The site targets WCAG 2.2 AA with keyboard navigation, a skip link, labelled theme/search controls, underlined links within text, focusable scrolling tables and diagrams expressed as readable HTML. Reading text and code inherit the browser's base font size; headings retain a separate hierarchy. Use the Developing page outlines and previous/next links to navigate longer guides.
+The site targets WCAG 2.2 AA with keyboard navigation, a skip link, labelled theme/search controls, underlined links within text, focusable scrolling tables and diagrams expressed as Mermaid code blocks that the site renders to SVG. Reading text and code inherit the browser's base font size; headings retain a separate hierarchy. Use the Developing page outlines and previous/next links to navigate longer guides.
 
 Check built pages in both themes at desktop and narrow widths using an accessibility engine such as axe-core. Also exercise keyboard navigation, search, theme switching, enlarged text, table scrolling and diagram reading order. An automated pass is useful evidence, but [W3C explains that tools alone cannot determine accessibility conformance](https://www.w3.org/WAI/test-evaluate/). Screen-reader/assistive-technology acceptance and recorded evaluation limits remain tracked in [#30](https://github.com/iller7/type-as-you-speak/issues/30). Site translations and a language selector are tracked in [#182](https://github.com/iller7/type-as-you-speak/issues/182).
 
