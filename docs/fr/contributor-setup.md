@@ -40,11 +40,11 @@ Suivez les [exigences système](install-source.md) pour ffmpeg, `pactl`, un acc�
 
 ```sh
 uv run --locked tays setup
-uv run --locked tays download tiny.en
-DICTATE_STRICT_OFFLINE=1 DICTATE_DEVICE=cpu DICTATE_MODEL=tiny.en uv run --locked tays start
+uv run --locked tays download
+uv run --locked tays start
 ```
 
-La commande de téléchargement accède délibérément au service public de modèles et valide le modèle local. La commande de démarrage capture ensuite votre micro et tape dans la fenêtre active : utilisez un éditeur de texte jetable et des phrases de test synthétiques. Arrêtez avec Ctrl+C. Le traitement strictement hors ligne reste activé ; gardez-le activé pendant le développement du chemin de dictation. Voir [Confidentialité et sécurité](privacy.md) pour la garde du processus et [configuration](configuration.md) pour la précédence des remplacements et l'emplacement des fichiers.
+La commande de téléchargement récupère le modèle sélectionné par votre configuration — `small.en` par défaut, le même modèle que `tays setup` signale comme manquant —, accède délibérément au service public de modèles et valide le modèle local. Aucun remplacement d'environnement n'est nécessaire : le traitement strictement hors ligne et le choix automatique du périphérique sont déjà les valeurs par défaut de la configuration ; ne passez un nom de modèle à `tays download` que pour récupérer un modèle supplémentaire sans changer la sélection. La commande de démarrage capture ensuite votre micro et tape dans la fenêtre active : utilisez un éditeur de texte jetable et des phrases de test synthétiques. Arrêtez avec Ctrl+C. Le traitement strictement hors ligne reste activé ; gardez-le activé pendant le développement du chemin de dictation. Voir [Confidentialité et sécurité](privacy.md) pour la garde du processus et [configuration](configuration.md) pour la précédence des remplacements et l'emplacement des fichiers.
 
 Pour inspecter l'interface des paramètres, exécutez `uv run --locked tays gui` (un alias qui ouvre la fenêtre Monitor sur l'onglet Settings). Utilisez les tests GUI pour les vérifications automatisées ; ne laissez pas les tests ordinaires capturer un micro ni envoyer de la saisie au bureau. Le développement GPU nécessite en plus un backend compatible et une validation matérielle réelle, décrite dans [reconnaissance GPU explicite](test-evidence.md).
 
