@@ -125,6 +125,11 @@ class TrayIcon(QObject):
         m = self._menu = QMenu()
         self.act_session = m.addAction(self.tr("Start dictation"))
         self.act_session.triggered.connect(lambda: self._run("toggle"))
+        # Cancel (#458) sits beside Start/Stop and only while a session runs:
+        # it discards the session (nothing typed) where Stop finalises it.
+        self.act_cancel = m.addAction(self.tr("Cancel dictation"))
+        self.act_cancel.triggered.connect(lambda: self._run("cancel"))
+        self.act_cancel.setVisible(False)
         self.act_monitor = m.addAction(self.tr("Monitor"))
         self.act_monitor.triggered.connect(lambda: self._run("monitor", "--detach"))
         self.act_settings = m.addAction(self.tr("Settings"))
@@ -191,6 +196,7 @@ class TrayIcon(QObject):
             self.tray_icon.setIcon(self._icon_active if running else self._icon_idle)
             self.act_session.setText(
                 self.tr("Stop dictation") if running else self.tr("Start dictation"))
+            self.act_cancel.setVisible(running)
 
 
 def main() -> int:

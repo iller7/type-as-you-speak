@@ -1,3 +1,4 @@
+import signal
 from types import SimpleNamespace
 import json
 import sys
@@ -51,7 +52,9 @@ def session(monkeypatch, tmp_path):
     monkeypatch.setattr(engine.runtime, "REVIEW_MODE", False)
     # Same for the substitution table (#457): empty by default, tests opt in.
     monkeypatch.setattr(engine.runtime, "REPLACEMENTS", [])
-    monkeypatch.setattr(engine.runtime, "_stop", {"flag": False})
+    # The real stop-flag shape (#458): "cancel" rides alongside "flag" and is
+    # set by SIGUSR1 (``tays cancel``).
+    monkeypatch.setattr(engine.runtime, "_stop", {"flag": False, "cancel": False})
     monkeypatch.setattr(
         engine.runtime, "RUNTIME", {"model": "base.en", "device": "cuda"}
     )
@@ -83,16 +86,22 @@ def session(monkeypatch, tmp_path):
 
     monkeypatch.setattr(engine.models, "get_vad", lambda: vad)
 
-    def run(chunks=None, decode=None, stop=False, src="", overrun=False):
+    def run(chunks=None, decode=None, stop=False, cancel=0, src="", overrun=False):
         chunks = iter(
             chunks if chunks is not None else [np.ones(16000, dtype=np.float32)]
         )
+        reads = 0
 
         def read_chunk(**kwargs):
+            nonlocal reads
+            reads += 1
             phases.append(engine.runtime.RUNTIME.get("state"))
             clock.now += 1
             if stop:
                 engine._on_signal(None, None)
+            if cancel and reads >= cancel:
+                # ``tays cancel`` (#458) delivers SIGUSR1 to the session.
+                engine._on_signal(signal.SIGUSR1, None)
             return next(chunks, None)
 
         reader = SimpleNamespace(
@@ -344,7 +353,7 @@ def test_stop_during_model_preparation_does_not_open_capture(monkeypatch):
     monkeypatch.setattr(
         engine.runtime, "CFG", {**engine.runtime.CFG, "strict_offline": True}
     )
-    monkeypatch.setattr(engine.runtime, "_stop", {"flag": False})
+    monkeypatch.setattr(engine.runtime, "_stop", {"flag": False, "cancel": False})
     monkeypatch.setattr(engine._offline, "enforce", lambda: None)
     monkeypatch.setattr(engine.signal, "signal", lambda *a: None)
     monkeypatch.setattr(engine.models, "_preload_nvidia", lambda: None)
@@ -1245,3 +1254,112 @@ def test_replacements_emptied_segment_advances_the_audio(session, monkeypatch):
     assert session.run(decode=lambda *_: iter([segment("hm", end=2.5)])) == 3
     assert session.typed == []
     assert len(session.decoded) == 1
+
+
+# ---- cancel (#458): abort and discard, never inject --------------------------------
+
+
+def test_cancel_discards_pending_audio_and_types_nothing(
+    session, tmp_path, monkeypatch
+):
+    # Cancel mid-flight: the loop breaks, the final commit is skipped, nothing
+    # is typed and no completion notification goes out. Exit 3 = session
+    # ended, nothing delivered (the stop twin still flushes — issue #458).
+    logs = []
+    monkeypatch.setattr(engine.runtime, "_log", logs.append)
+    assert session.run(cancel=1) == 3
+    assert session.typed == []
+    assert session.notified == []
+    assert not (tmp_path / "type-as-you-speak" / "window.request").exists()
+    assert not (tmp_path / "type-as-you-speak" / "transcript.json").exists()
+    # Fact-only discard line — counts, never content.
+    cancel_lines = [line for line in logs if line.startswith("cancel:")]
+    assert len(cancel_lines) == 1
+    assert "Hello" not in cancel_lines[0]
+
+
+def test_cancel_during_decode_injects_nothing(session, monkeypatch):
+    # The race the commit guard exists for: cancel lands while the session is
+    # still processing a chunk, and the round that follows decodes and reaches
+    # commit() after the signal. It must inject nothing — not just skip the
+    # final flush. (Without the guard this types "Hello world." — the session
+    # still exits 3, so the typed-list assertion is what catches it.)
+    monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 0.5)
+    assert session.run(chunks=[np.ones(16000, dtype=np.float32)] * 2, cancel=2) == 3
+    assert session.typed == []
+
+
+def test_cancel_keeps_the_typed_record_in_type_as_you_speak_mode(
+    session, tmp_path, monkeypatch
+):
+    # One round commits "Hello world." — typed into the document, which
+    # cancel cannot un-type — then cancel lands: nothing further is injected
+    # and transcript.json keeps the record of what was typed (the same
+    # contract system._remove_pid keeps for the Monitor).
+    monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 0.5)
+    chunks = [np.ones(16000, dtype=np.float32)] * 3
+    assert session.run(chunks=chunks, cancel=3) == 3
+    assert session.typed == ["Hello world."]
+    transcript = json.loads(
+        (tmp_path / "type-as-you-speak" / "transcript.json").read_text()
+    )
+    assert transcript["text"] == "Hello world."
+
+
+def test_cancel_discards_the_held_transcript_in_review_mode(
+    session, tmp_path, monkeypatch
+):
+    # Review mode: the committed words are the held buffer (transcript.json),
+    # never typed. Cancel throws that buffer away — the same discard
+    # semantics as the review dialog's own Cancel button — and asks for no
+    # review surface.
+    monkeypatch.setattr(engine.runtime, "REVIEW_MODE", True)
+    monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 0.5)
+    monkeypatch.setattr(engine.typing, "capture_focused_window", lambda: None)
+    chunks = [np.ones(16000, dtype=np.float32)] * 3
+    assert session.run(chunks=chunks, cancel=3) == 3
+    assert session.typed == []
+    assert not (tmp_path / "type-as-you-speak" / "transcript.json").exists()
+    assert not (tmp_path / "type-as-you-speak" / "window.request").exists()
+
+
+def test_cancel_during_the_final_round_discards_too(session, tmp_path, monkeypatch):
+    # The narrow stop→cancel race (#458 review): the loop ends (audio source
+    # exhausted) while cancel has NOT landed yet, and SIGUSR1 arrives during
+    # the final decode. The commit guard refuses the injection — and the held
+    # buffer must not reach the review surface either: the re-check after the
+    # final round discards with the same semantics (no review request, no
+    # held transcript, exit 3).
+    #
+    # Deterministic choreography on the fixture clock (cadence 0.5, +1/read,
+    # COMMIT_LAG_S 1.2): decode 1 is the first round — no previous reading to
+    # confirm against, so nothing commits; decode 2's limit is 0.8s (2.0s
+    # buffered − 1.2 lag) and the words end at 0.8 and match the first
+    # reading, so "Hello world." is HELD; the source then ends, so decode 3
+    # is the final round (lag 0.0) — the only decode left, and the one
+    # cancel lands in. Its uncovered tail (0.4s) stays under the 0.7s
+    # tail-recovery threshold, so no fourth decode competes.
+    monkeypatch.setattr(engine.runtime, "REVIEW_MODE", True)
+    monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 0.5)
+    monkeypatch.setattr(engine.typing, "capture_focused_window", lambda: None)
+    logs = []
+    monkeypatch.setattr(engine.runtime, "_log", logs.append)
+    decodes = []
+
+    def decode(audio, kwargs):
+        decodes.append(1)
+        if len(decodes) == 3:
+            # The final round's decode is in flight: cancel lands here.
+            engine._on_signal(signal.SIGUSR1, None)
+        return iter([segment()])
+
+    chunks = [np.ones(16000, dtype=np.float32)] * 2
+    assert session.run(chunks=chunks, decode=decode) == 3
+    assert len(decodes) == 3  # two held rounds, then the final (cancelled)
+    assert session.typed == []
+    assert not (tmp_path / "type-as-you-speak" / "window.request").exists()
+    assert not (tmp_path / "type-as-you-speak" / "transcript.json").exists()
+    cancel_lines = [line for line in logs if line.startswith("cancel:")]
+    assert len(cancel_lines) == 1
+    assert "held text" in cancel_lines[0]  # the review-mode clause fired
+    assert "Hello" not in cancel_lines[0]  # fact-only: counts, never content

@@ -52,7 +52,7 @@ from .system import (
 )
 from .lifecycle import (
     _NullLock, _read_pid_file, _acquire_lock, _release_lock,
-    cmd_start, cmd_stop, cmd_toggle,
+    cmd_start, cmd_stop, cmd_cancel, cmd_toggle,
 )
 from .status import (
     _gpu_name, _cpu_name, _read_live_state, _status_dict,
@@ -83,7 +83,7 @@ __all__ = [
     "_notify", "_read_pid", "_alive", "_is_running", "_remove_pid",
     # lifecycle (lock + session commands)
     "_NullLock", "_read_pid_file", "_acquire_lock", "_release_lock",
-    "cmd_start", "cmd_stop", "cmd_toggle",
+    "cmd_start", "cmd_stop", "cmd_cancel", "cmd_toggle",
     # status (reporting + commands)
     "_gpu_name", "_cpu_name", "_read_live_state", "_status_dict",
     "cmd_status",
@@ -247,6 +247,14 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--json", action="store_true",
                     help="print machine-readable JSON status on stdout")
     sp.set_defaults(func=cmd_stop)
+    ca = sub.add_parser(
+        "cancel",
+        help="abort the running session, discarding pending audio and held "
+             "text - nothing is typed (stop instead finalises what was said)",
+    )
+    ca.add_argument("--json", action="store_true",
+                    help="print machine-readable JSON status on stdout")
+    ca.set_defaults(func=cmd_cancel)
     tg = sub.add_parser("toggle", help="stop if running, else start (bind to a key)")
     tg.add_argument("--model", default=None, metavar="NAME",
                     help="model for the session you start (ignored when stopping)")
@@ -337,7 +345,7 @@ def main(argv: list[str] | None = None) -> int:
     if not getattr(args, "func", None):
         build_parser().print_help()
         return 0
-    if sys.platform != "linux" and args.cmd in {"start", "stop", "toggle", "status", "setup", "keybind"}:
+    if sys.platform != "linux" and args.cmd in {"start", "stop", "cancel", "toggle", "status", "setup", "keybind"}:
         print("Desktop integration currently requires Linux. macOS and Windows are not supported yet.", file=sys.stderr)
         return 2
     try:

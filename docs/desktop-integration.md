@@ -16,7 +16,7 @@ The live capture surface is a separate, passive window: `tays monitor`, or the M
 
 Monitor refreshes the waveform and transcript as soon as Live becomes visible. Switching tabs, minimising or hiding the window pauses those updates and clears the text from the hidden view. Monitor still checks the transcript file’s age for expiry. Session controls stay available on every tab.
 
-**Copy** grabs the transcript when you're done (explicit — nothing is copied automatically); Start/Stop and Pin-on-top live on the window itself. Pin-on-top is an X11 behaviour: on Wayland the desktop owns stacking (there is no client-side "stay on top" request), so there the button explains your desktop's own control instead — on KDE, right-click the title bar and choose **Keep Above Others**.
+**Copy** grabs the transcript when you're done (explicit — nothing is copied automatically); Start/Stop, Cancel and Pin-on-top live on the window itself — the Cancel button is enabled only while a session runs, and discards it (nothing typed) where Stop finalises it. Pin-on-top is an X11 behaviour: on Wayland the desktop owns stacking (there is no client-side "stay on top" request), so there the button explains your desktop's own control instead — on KDE, right-click the title bar and choose **Keep Above Others**.
 
 The window also hosts the settings — the tabs, the Help panel and **Save** are documented in [Settings window](settings-window.md) — with the shared status bar above every tab. It's for dictating while you watch what it heard, or reviewing what you dictated into a field.
 
@@ -28,15 +28,15 @@ With [review mode](configuration.md#review-mode) on, a finished session opens th
 
 - **X11 — any window manager, KDE and GNOME in X11 sessions included** — best-effort: when the `xdotool` tool is installed (optional — the app adds no dependency on it), the session records the window you were dictating into at its end, and Insert re-focuses that window and types the text exactly once. Without `xdotool`, or when the re-focus fails (the window went away, or the display server refuses the request), Insert degrades to the clipboard rather than typing into an unknown focused window. One limit is inherent to X11 re-focus and stays best-effort: if the recorded window went away and its id was reused by another window, the re-focus "succeeds" — nothing can tell them apart — and the text lands there.
 - **Wayland — KDE Plasma, GNOME, Sway, Hyprland and other compositors** — the compositor owns focus and stacking, and no generic client-side re-focus request exists (the same boundary behind Pin-on-top above). Insert therefore copies the text to the clipboard: focus the target window and paste (Ctrl+V). This is the documented behaviour on every Wayland desktop, not a failure state.
-- **Cancel** discards the held text; nothing is typed or committed anywhere until you choose.
+- **Cancel** discards the held text; nothing is typed or committed anywhere until you choose. A running session has the same discard available before the review window ever opens: `tays cancel` (offered by the tray menu, the applet, the extension and the status bar while a session runs) throws the session's held buffer away with these same semantics.
 
 ## Panel applet (KDE Plasma)
 
-For an always-present mic icon in your panel. The applet is a pure control — it runs inside `plasmashell` (no extra process) and drives `tays status --json` / `tays toggle` / `tays monitor` as short-lived commands:
+For an always-present mic icon in your panel. The applet is a pure control — it runs inside `plasmashell` (no extra process) and drives `tays status --json` / `tays toggle` / `tays cancel` / `tays monitor` as short-lived commands:
 
 - **Grey mic icon** while stopped, **red** while the session is live.
-- **Left-click** — a compact control: the status (model + where it runs — GPU name, or the CPU name on CPU), Start/Stop, a **Monitor** button, and a Settings gear (the app version is in the corner); if an action fails, the popup says why instead of doing nothing.
-- **Right-click** — Start/Stop (flips with the live state), Monitor, Settings.
+- **Left-click** — a compact control: the status (model + where it runs — GPU name, or the CPU name on CPU), Start/Stop plus **Cancel** while the session is live, a **Monitor** button, and a Settings gear (the app version is in the corner); if an action fails, the popup says why instead of doing nothing.
+- **Right-click** — Start/Stop (flips with the live state), Cancel dictation (only while a session runs — it discards the session where Stop finalises it), Monitor, Settings.
 
 Install it (needs the app installed as above — the applet finds `tays` in your usual locations; the mic icons go into your icon theme, where Plasma looks for applet icons):
 
@@ -56,10 +56,10 @@ Then right-click your panel → **Add Widgets…** → search "type-as-you-speak
 
 ## Panel extension (GNOME Shell)
 
-The GNOME Shell equivalent of the [panel applet](#panel-applet-kde-plasma): an always-present mic icon in the top bar. The extension is a pure control — it runs inside `gnome-shell` (no extra process) and drives `tays status --json` / `tays toggle` / `tays monitor` as short-lived commands:
+The GNOME Shell equivalent of the [panel applet](#panel-applet-kde-plasma): an always-present mic icon in the top bar. The extension is a pure control — it runs inside `gnome-shell` (no extra process) and drives `tays status --json` / `tays toggle` / `tays cancel` / `tays monitor` as short-lived commands:
 
 - **Grey mic icon** while stopped, **red** while the session is live.
-- **Click** — the menu shows the status (model + where it runs — GPU name, or the CPU name on CPU), a live voice-level meter while the session is live, Start/Stop, **Monitor** and **Settings**; if an action fails, the menu says why instead of doing nothing.
+- **Click** — the menu shows the status (model + where it runs — GPU name, or the CPU name on CPU), a live voice-level meter while the session is live, Start/Stop, Cancel dictation (only while the session is live), **Monitor** and **Settings**; if an action fails, the menu says why instead of doing nothing.
 - **Without the app installed** — the menu reads "● Not installed" and offers a single **Install type-as-you-speak…** entry that opens the [installation page](install.md) in your browser. Start/Stop, **Monitor** and **Settings** take their place again as soon as the app is installed — no logout needed; the panel re-checks on its own.
 
 The meter reads the local level file the runtime publishes while a session is live; nothing leaves the machine. The extension declares support for GNOME Shell 45 through 51 in its metadata.
@@ -89,9 +89,9 @@ tays tray
 
 - **Grey mic icon** while stopped, **red** while the session is live — the same pair and the same status line the applet shows, read once per second in-process through `gui_status.py` (the same snapshot `tays status --json` reports; the line is also the icon's tooltip).
 - **Left-click** — the quick dictate control: while stopped it **starts dictation and opens the Monitor window**; while recording it **stops the dictation** and leaves the Monitor window open (it keeps the transcript after the session ends). A double-click counts as one click. There is deliberately no popup: a tray app cannot draw one that sits next to the icon — on Wayland the desktop, not the app, places windows — and one behaviour on every desktop beats two. The Monitor window is the visual surface everywhere.
-- **Right-click** — Start/Stop, Monitor, Settings, and **Quit tray icon**.
+- **Right-click** — Start/Stop, Cancel dictation (only while a session runs — it discards the session where Stop finalises it), Monitor, Settings, and **Quit tray icon**.
 
-It is a passive surface exactly like the applet: it reads the state the engine already publishes and drives the CLI (`tays toggle`, `tays monitor --detach`) — it never touches the microphone or the keyboard, and one instance runs at a time (a second `tays tray` is a clean no-op).
+It is a passive surface exactly like the applet: it reads the state the engine already publishes and drives the CLI (`tays toggle`, `tays cancel`, `tays monitor --detach`) — it never touches the microphone or the keyboard, and one instance runs at a time (a second `tays tray` is a clean no-op).
 
 It is on by default (`tray_visible = true`):
 

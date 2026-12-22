@@ -113,6 +113,20 @@ def test_not_installed_state_has_its_own_menu_wording():
     assert "Install type-as-you-speak" in js
 
 
+def test_cancel_item_sits_beside_stop_and_drives_the_cli():
+    """Cancel (#458) is Stop's discard twin: the menu must expose it beside
+    Stop with wording that tells the two apart, only while a session runs,
+    and drive the same ``tays cancel`` command every other surface drives —
+    the semantics live in the CLI, not in the shell extension."""
+    js = _extension_js()
+    assert "Cancel dictation" in js
+    assert "['cancel']" in js
+    assert re.search(
+        r"this\._cancelItem\.visible = this\._installed && this\._running",
+        js,
+    ), "Cancel must show only while installed and a session runs"
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not available")
 def test_extension_javascript_parses(tmp_path):
     """GNOME Shell loads the extension as an ES module; node --check on a

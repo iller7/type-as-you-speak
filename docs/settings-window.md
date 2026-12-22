@@ -21,7 +21,7 @@ Published packages and the default source installer include the settings UI. For
 
 ## The tabs
 
-Above the settings sit a live start/stop panel and a shared status bar. The bar names the model and the exact runtime device — e.g. "● Listening - small.en on NVIDIA GeForce RTX 5090 (CUDA)" — and adds a tail only on a genuine disagreement with the saved config: the privacy tail when the running policy differs ("privacy setting changed; stop and restart to apply"), or "(configured: … - applies to the next session)" when the configured device is not what the session runs on. "auto" always resolves to the running device, so it never counts as drift.
+Above the settings sit a live start/stop panel and a shared status bar. Beside Start/Stop sits **Cancel** — enabled only while a session runs; it discards the session (pending audio and held text, nothing typed) where Stop finalises it. The bar names the model and the exact runtime device — e.g. "● Listening - small.en on NVIDIA GeForce RTX 5090 (CUDA)" — and adds a tail only on a genuine disagreement with the saved config: the privacy tail when the running policy differs ("privacy setting changed; stop and restart to apply"), or "(configured: … - applies to the next session)" when the configured device is not what the session runs on. "auto" always resolves to the running device, so it never counts as drift.
 
 Every config option sits on one flat tab strip — no tabs within tabs:
 

@@ -10,6 +10,7 @@ the owner.
 """
 import os
 import shutil
+import signal
 import time
 
 import numpy as np
@@ -21,7 +22,12 @@ _WHISPER_OVERLAP_S = 0.1
 
 
 def _on_signal(signum, frame):
+    # SIGINT/SIGTERM stop the session (finalise what was said); SIGUSR1 cancels
+    # it (#458): break the loop as well, but flag the discard so the session
+    # throws pending audio and held text away instead of committing them.
     runtime._stop["flag"] = True
+    if signum == signal.SIGUSR1:
+        runtime._stop["cancel"] = True
 
 
 def _onset_head(arr, probs, sr=16000, max_keep_s=0.6, floor_mult=2.0,
@@ -289,6 +295,12 @@ def run_session(reader, t0, prepared=None):
     def commit(new_text):
         """Type brand-new words after everything committed so far."""
         nonlocal committed, typed_any, copied_any
+        if runtime._stop.get("cancel"):
+            # Cancel (#458) landed while a round was still decoding and this
+            # commit is reached after the signal: inject nothing — the segment
+            # is discarded with the rest of the pending audio. True (not False)
+            # so the discard is not read as a failure that keeps and retries.
+            return True
         new_text = text.norm(new_text)
         if not new_text:
             return False
@@ -858,6 +870,31 @@ def run_session(reader, t0, prepared=None):
 
     # Freeze the buffer before deciding whether it is safe to finalise. Stop can arrive while a slow decode is still running.
     reader.close()
+
+    def _cancel_discard():
+        # Cancel (#458): discard everything held for this session — the pending
+        # audio (the final commit below is skipped), the uncommitted words, and
+        # in review mode the held transcript — and deliver nothing. The parent
+        # (``tays cancel``) removes the pid and clears the live/level state
+        # under the lock; engine.main's finally clears live.json. Fact-only log
+        # (char counts, never content); exit 3 = session ended, nothing
+        # delivered. Cancel outranks the overrun check: the discard is the
+        # user's explicit intent, not a capture failure to announce.
+        runtime._log(
+            f"cancel: discarding pending audio ({pending_dur:.1f}s)"
+            + (f" and held text ({len(committed)} chars)" if runtime.REVIEW_MODE
+               else "")
+        )
+        if runtime.REVIEW_MODE:
+            # The held transcript is this session's buffer: throw it away. In
+            # type-as-you-speak mode transcript.json records what was already
+            # typed, so it stays — the next session clears it and readers
+            # expire it (see system._remove_pid).
+            runtime._clear_transcript()
+
+    if runtime._stop.get("cancel"):
+        _cancel_discard()
+        return 3
     if interrupted or getattr(reader, "overrun", False):
         runtime._log("capture overrun: dictation stopped before the next commit")
         system._notify("Dictation interrupted", "Audio buffer full. Check the last sentence and repeat any missing words.")
@@ -865,6 +902,13 @@ def run_session(reader, t0, prepared=None):
 
     # final commit of anything pending
     do_round(0.0, time.time())
+    # Cancel can land while the final decode runs — stop asked to finalise and
+    # cancel arrived mid-flight. The commit guard above already refused the
+    # injection; the held buffer must not reach the review surface either, so
+    # re-check and discard with the same semantics.
+    if runtime._stop.get("cancel"):
+        _cancel_discard()
+        return 3
     # Review mode (#459): with held text, tell an open Monitor window to show
     # the review surface — the same request protocol the first-run guidance
     # uses (lifecycle._request_window_guidance). With no window open the

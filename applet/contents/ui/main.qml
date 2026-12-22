@@ -118,10 +118,11 @@ PlasmoidItem {
                 return;
             }
 
-            // One-shot actions (toggle / monitor / gui).
+            // One-shot actions (toggle / cancel / monitor / gui).
             const src = String(source);
             const exit = data["exit code"] === undefined ? -1 : parseInt(data["exit code"], 10);
             const what = src.indexOf(" toggle") !== -1 ? i18n("Start/Stop")
+                         : src.indexOf(" cancel") !== -1 ? i18n("Cancel")
                          : src.indexOf("--settings") !== -1 ? i18n("Settings")
                          : i18n("Monitor");
             if (exit === 0) {
@@ -242,6 +243,14 @@ PlasmoidItem {
         runOnce(root.baseCommand() + " toggle");
     }
 
+    function cancel() {
+        // Cancel (#458): discard the session — pending audio and held text
+        // are thrown away, nothing is typed (Stop finalises what was said).
+        if (root.busy) return;
+        root.busy = true;
+        runOnce(root.baseCommand() + " cancel");
+    }
+
     function runMonitor() {
         if (root.busy) return;
         root.busy = true;
@@ -279,6 +288,14 @@ PlasmoidItem {
             text: root.running ? i18n("Stop dictation") : i18n("Start dictation")
             icon.name: root.running ? "media-playback-stop" : "media-record"
             onTriggered: root.toggle()
+        },
+        PlasmaCore.Action {
+            // Cancel (#458) only while a session runs — beside Stop, whose
+            // words it must not be confused with.
+            visible: root.running
+            text: i18n("Cancel dictation")
+            icon.name: "process-stop"
+            onTriggered: root.cancel()
         },
         PlasmaCore.Action {
             text: i18n("Monitor")
@@ -357,7 +374,9 @@ PlasmoidItem {
                 opacity: root.running ? 1.0 : 0.8
             }
 
-            // 3 — the three controls, equal width (balanced, no "massive Start")
+            // 3 — the controls, equal width (balanced, no "massive Start"):
+            // three while stopped, four while a session runs — Cancel (#458)
+            // sits beside Stop and leaves when the session ends.
             RowLayout {
                 Layout.fillWidth: true
                 spacing: Kirigami.Units.smallSpacing
@@ -366,6 +385,13 @@ PlasmoidItem {
                     focusPolicy: Qt.NoFocus
                     text: root.running ? i18n("Stop") : i18n("Start")
                     onClicked: root.toggle()
+                }
+                PlasmaComponents3.Button {
+                    Layout.fillWidth: true
+                    focusPolicy: Qt.NoFocus
+                    visible: root.running
+                    text: i18n("Cancel")
+                    onClicked: root.cancel()
                 }
                 PlasmaComponents3.Button {
                     Layout.fillWidth: true

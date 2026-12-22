@@ -58,7 +58,7 @@ flowchart TD
 
 `cli.py` parses commands and dispatches to the owner modules below. `lifecycle.cmd_start` fixes the offline policy, prepares the environment, acquires the session lock and applies audio ducking before importing `engine`. `engine.main` installs signal handling and passes an audio reader to `session.run_session`. Both modes load the selected model and voice activity detector before opening the reader. A preparation failure exits with code 2.
 
-On Linux, Toggle applies the offline policy before preflight. Only the session holding the lock can start the typing helper after preflight succeeds. Stop verifies the exclusive lock against /proc/locks and signals the owner through a process file descriptor. A stale PID alone cannot stop a process. Only the session lifecycle restores audio changes it recorded. Dry runs leave the sink alone.
+On Linux, Toggle applies the offline policy before preflight. Only the session holding the lock can start the typing helper after preflight succeeds. Stop verifies the exclusive lock against /proc/locks and signals the owner through a process file descriptor — SIGTERM to finalise, and Cancel's SIGUSR1 over the same pinned path to discard the session's pending audio and held text without typing anything. A stale PID alone cannot stop a process. Only the session lifecycle restores audio changes it recorded. Dry runs leave the sink alone.
 
 Only application-authored setup hints and exception types belong in startup diagnostics. The session coordinates capture, recognition, stable words and output; it does not own the settings window.
 
@@ -89,8 +89,8 @@ sequenceDiagram
 
     KEY->>CLI: tays stop (or toggle)
     CLI->>CLI: verify lock (/proc/locks)
-    CLI->>PROC: signal the owner via fd
-    Note over CLI,PROC: keybind prints the setup steps.<br/>Start and stop always go through<br/>the CLI, never the GUI or applet
+    CLI->>PROC: signal the owner via fd (SIGTERM; cancel: SIGUSR1)
+    Note over CLI,PROC: keybind prints the setup steps.<br/>Start, stop and cancel always go<br/>through the CLI, never the GUI or applet
 ```
 
 **How state reaches the UI: status and level files**

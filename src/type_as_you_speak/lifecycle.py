@@ -120,8 +120,15 @@ def _wait_for_exit(fd: int, seconds: int) -> bool:
     return bool(poller.poll(seconds * 1000))
 
 
-def _stop_owner(path: Path, pid: int, *, escalate: bool) -> bool:
-    """Pin one process across both signals. Never fall back to a bare PID."""
+def _stop_owner(path: Path, pid: int, *, escalate: bool,
+                sig: int = signal.SIGTERM) -> bool:
+    """Pin one process across both signals. Never fall back to a bare PID.
+
+    ``sig`` is the first signal sent: SIGTERM for stop, SIGUSR1 for cancel
+    (#458). Escalation is always SIGKILL — a session too wedged to see the
+    first signal is killed rather than left half-stopped. A killed session
+    commits nothing either, which is exactly what cancel wants.
+    """
     if (pid <= 0 or pid == os.getpid() or not hasattr(os, "pidfd_open")
             or not hasattr(signal, "pidfd_send_signal")):
         return False
@@ -130,7 +137,7 @@ def _stop_owner(path: Path, pid: int, *, escalate: bool) -> bool:
         try:
             if not _owns_guard(path, pid):
                 return False
-            signal.pidfd_send_signal(fd, signal.SIGTERM)
+            signal.pidfd_send_signal(fd, sig)
             if escalate and not _wait_for_exit(fd, 6):
                 if not _owns_guard(path, pid):
                     return False
@@ -338,6 +345,59 @@ def _stop_session(args, pid: int) -> int:
         return 0
     system._notify("Dictation", "Stopped.")
     print("type-as-you-speak: stopped")
+    return 0
+
+
+def cmd_cancel(_args) -> int:
+    """Abort the running session and discard everything held for it (#458).
+
+    Stop finalises and commits what was said; cancel throws it away — pending
+    audio, uncommitted words and (with review mode) the buffered transcript —
+    without injecting anything. The session is told via SIGUSR1 (see
+    ``_cancel_session``); the surfaces (tray, applet, extension, Monitor) all
+    drive this one command.
+    """
+    as_json = getattr(_args, "json", False)
+    running, pid = system._is_running()
+    if not running:
+        # Same stale-state sweep as stop: clear a leftover pid/level if the
+        # session is already gone, then report honestly.
+        _cleanup_session()
+        if as_json:
+            print(json.dumps(status._status_dict()))
+        else:
+            print("type-as-you-speak: not running")
+        return 0
+    return _cancel_session(pid, as_json)
+
+
+def _cancel_session(pid: int, as_json: bool) -> int:
+    system._log_line(f"CANCEL (manual) session_pid={pid}")
+    # SIGUSR1 makes the session discard its pending audio and held text instead
+    # of committing them (session._on_signal / run_session's cancel path).
+    # Escalate to SIGKILL if the session is wedged in a decode and never sees
+    # the signal — a killed session commits nothing either.
+    cancelled = _stop_owner(system._pidfile(), pid, escalate=True,
+                            sig=signal.SIGUSR1)
+    if not cancelled and system._is_running() == (True, pid):
+        print("type-as-you-speak: cannot confirm session shutdown", file=sys.stderr)
+        if as_json:
+            print(json.dumps(status._status_dict()))
+        return 1
+    # _remove_pid clears live.pid / live.json / level.json / level.ini under
+    # the lock and keeps the final transcript. On the graceful path the
+    # session discarded its own review-mode buffer before exiting; a session
+    # wedged past SIGUSR1 is killed instead, so its buffer can linger —
+    # owner-only (0600), undeliverable (the killed session wrote no review
+    # request), and cleared by the next session's _reset_capture_state, the
+    # same as any crash. A stale live.json cannot confuse a surface: readers
+    # only trust it when its pid matches the live one.
+    _cleanup_session(pid)
+    if as_json:
+        print(json.dumps(status._status_dict()))
+        return 0
+    system._notify("Dictation", "Cancelled.")
+    print("type-as-you-speak: cancelled")
     return 0
 
 

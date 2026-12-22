@@ -577,7 +577,10 @@ def _fake_handle(monkeypatch, send, pid=111):
         cli.lifecycle,
         "signal",
         SimpleNamespace(
-            SIGTERM=signal.SIGTERM, SIGKILL=signal.SIGKILL, pidfd_send_signal=send
+            SIGTERM=signal.SIGTERM,
+            SIGKILL=signal.SIGKILL,
+            SIGUSR1=signal.SIGUSR1,  # cancel (#458)
+            pidfd_send_signal=send,
         ),
     )
     monkeypatch.setattr(cli.lifecycle, "_owns_guard", lambda path, owner: owner == pid)
@@ -665,6 +668,75 @@ def test_toggle_stops_a_running_session(isolated_start, monkeypatch, capsys):
     assert cli.cmd_toggle(SimpleNamespace()) == 0
     assert signals == [signal.SIGTERM]
     assert "stopped" in capsys.readouterr().out
+
+
+# ---- cancel (#458): the discard twin of stop ----------------------------------------
+
+
+@pytest.mark.parametrize("as_json", [False, True], ids=["plain", "json"])
+def test_cancel_when_not_running_cleans_stale_state_and_reports(
+    isolated_start, monkeypatch, capsys, as_json
+):
+    # Cancel with nothing running is not an error (the stop contract): sweep
+    # stale session state and report honestly.
+    _stop_env(monkeypatch, isolated_start, (False, None))
+    monkeypatch.setattr(cli.status, "_status_dict", lambda: {"running": False})
+    assert cli.cmd_cancel(SimpleNamespace(json=as_json)) == 0
+    out = capsys.readouterr().out
+    if as_json:
+        assert json.loads(out)["running"] is False
+    else:
+        assert "not running" in out
+
+
+def test_cancel_signals_the_session_with_sigusr1(isolated_start, monkeypatch, capsys):
+    # Cancel differs from stop in exactly one process-level respect: the
+    # session is told to discard via SIGUSR1 — still pidfd-pinned with lock
+    # ownership (never a bare PID), the fd closed on the way out. The
+    # announcement follows the _notify pattern: "Cancelled." beside "Stopped."
+    signals = []
+    notifications = []
+    _stop_env(monkeypatch, isolated_start, (True, 111))
+    monkeypatch.setattr(cli.system, "_notify", lambda *args: notifications.append(args))
+    closed = _fake_handle(monkeypatch, lambda fd, sig: signals.append(sig))
+    assert cli.cmd_cancel(SimpleNamespace()) == 0
+    assert signals == [signal.SIGUSR1]
+    assert closed == [112]
+    assert notifications == [("Dictation", "Cancelled.")]
+    assert "cancelled" in capsys.readouterr().out
+
+
+def test_cancel_reports_failure_when_holder_survives_both_signals(
+    isolated_start, monkeypatch
+):
+    # A session wedged past SIGUSR1 is escalated to SIGKILL — a killed
+    # session commits nothing either — and an unconfirmed shutdown is a
+    # failure, never a silent success.
+    signals = []
+    _stop_env(monkeypatch, isolated_start, (True, 111))
+    closed = _fake_handle(monkeypatch, lambda fd, sig: signals.append(sig))
+    monkeypatch.setattr(cli.lifecycle, "_wait_for_exit", lambda *args: False)
+    assert cli.cmd_cancel(SimpleNamespace()) == 1
+    assert signals == [signal.SIGUSR1, signal.SIGKILL]
+    assert closed == [112]
+
+
+def test_cancel_reports_json_when_asked(isolated_start, monkeypatch, capsys):
+    _stop_env(monkeypatch, isolated_start, (True, 111))
+    monkeypatch.setattr(cli.system, "_alive", lambda pid: False)
+    _fake_handle(monkeypatch, lambda fd, sig: None)
+    monkeypatch.setattr(cli.status, "_status_dict", lambda: {"running": False})
+    assert cli.cmd_cancel(SimpleNamespace(json=True)) == 0
+    assert json.loads(capsys.readouterr().out)["running"] is False
+
+
+def test_parser_wires_cancel_to_the_command():
+    # The surfaces drive ``tays cancel``; the parser must route it to
+    # cmd_cancel with the same --json contract stop carries (#458).
+    args = cli.build_parser().parse_args(["cancel", "--json"])
+    assert args.cmd == "cancel"
+    assert args.json is True
+    assert args.func is cli.cmd_cancel
 
 
 def _toggle_launch_env(monkeypatch, state, child):

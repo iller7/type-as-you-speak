@@ -174,6 +174,30 @@ def test_status_tick_keeps_last_state_when_the_poll_fails(tray):
     assert tray.tray_icon.toolTip() == tip
 
 
+def test_cancel_menu_item_shows_only_while_a_session_runs(tray):
+    # Cancel (#458) sits beside Start/Stop in the right-click menu and shows
+    # only while a session runs: Stop finalises the session, Cancel discards
+    # it — the two must be visible side by side while live, and Cancel must
+    # never offer to discard a session that does not exist.
+    assert not tray.act_cancel.isVisible()
+    tray._reader.updated.emit(
+        {"running": True, "state": "listening", "model": "m", "device": "cpu"}
+    )
+    assert tray.act_cancel.isVisible()
+    assert "Cancel" in tray.act_cancel.text()
+    tray._reader.updated.emit({"running": False, "model": "m", "device": "cpu"})
+    assert not tray.act_cancel.isVisible()
+
+
+def test_cancel_menu_item_drives_the_cancel_command(tray, monkeypatch):
+    # Every surface drives the one CLI command — the tray launches
+    # ``tays cancel`` as its one-shot, like toggle and monitor.
+    runs = []
+    monkeypatch.setattr(tray, "_run", lambda *args: runs.append(args))
+    tray.act_cancel.trigger()
+    assert runs == [("cancel",)]
+
+
 # ---- the left-click: the quick dictate control (issue #221) ---------------------
 
 
