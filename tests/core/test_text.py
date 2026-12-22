@@ -347,3 +347,100 @@ def test_cleanup_never_modifies_text_when_nothing_matches():
     src = "The quick brown fox jumps over the lazy dog."
     assert text.cleanup_dictation(src, _FILLERS) == src
     assert text.cleanup_dictation(src, _FILLERS, [("drop-after", "zebra")]) == src
+
+
+# ---- substitutions (#457) ------------------------------------------------------
+
+
+def test_replacement_dsl_parses_inline_and_file(tmp_path):
+    from type_as_you_speak import config
+
+    pairs, bad = config.replacement_entries(
+        ["js => JavaScript"],
+        "# a comment\n\nnode js => Node.js\nbogus line\n=> orphan target\n",
+    )
+    assert pairs == [("js", "JavaScript"), ("node js", "Node.js")]
+    assert bad == 2
+    # The malformed content is never returned.
+    assert "bogus" not in repr(pairs)
+
+
+def test_replacement_dsl_keeps_commas_and_first_separator_only():
+    from type_as_you_speak import config
+
+    # A comma inside a phrase is content; only the FIRST "=>" splits, so the
+    # target may itself contain "=>" (kept verbatim).
+    pairs, bad = config.replacement_entries([], "a, b => c, d => e\n")
+    assert pairs == [("a, b", "c, d => e")]
+    assert bad == 0
+
+
+def test_replacement_dsl_allows_empty_target():
+    from type_as_you_speak import config
+
+    pairs, bad = config.replacement_entries([], "um =>\n")
+    assert pairs == [("um", "")]
+    assert bad == 0
+
+
+def test_replacement_dsl_dedupes_repeated_source_first_wins():
+    from type_as_you_speak import config
+
+    pairs, bad = config.replacement_entries(["JS => JavaScript"], "js => javscript\n")
+    assert pairs == [("JS", "JavaScript")]
+    assert bad == 0
+
+
+def test_replacements_apply_case_insensitively():
+    # Dictated text has unreliable casing: 'js' must catch 'JS'/'Js'/'jS'.
+    out = text.apply_replacements("Use JS, Js and jS", [("js", "JavaScript")])
+    assert out == "Use JavaScript, JavaScript and JavaScript"
+
+
+def test_replacements_respect_word_boundaries():
+    # The filler pattern's boundaries: 'doc' never matches inside 'doctor',
+    # and the hyphen guard keeps 'uh-oh' safe from 'uh'.
+    out = text.apply_replacements("the doctor said uh-oh", [("doc", "DOC")])
+    assert out == "the doctor said uh-oh"
+    out = text.apply_replacements("the doctor said uh-oh", [("uh", "uh-hum")])
+    assert out == "the doctor said uh-oh"
+
+
+def test_replacements_longest_source_wins_at_the_same_start():
+    # Both sources genuinely match at the same start here ('node js' and
+    # 'node js app'), so the length sort decides: the longer one applies and
+    # the shorter overlap is skipped. (A doc/doctor pair would NOT test this —
+    # the word-boundary lookahead already keeps 'doc' out of 'doctor'.)
+    out = text.apply_replacements(
+        "node js app", [("node js", "A"), ("node js app", "B")]
+    )
+    assert out == "B"  # without the length sort this yields "A app"
+
+
+def test_replacements_output_is_never_re_substituted():
+    # A target containing another rule's source stays intact: 'Node.js'
+    # holds 'js', but the substitution pass never rewrites it.
+    out = text.apply_replacements(
+        "run node js", [("node js", "Node.js"), ("js", "JavaScript")]
+    )
+    assert out == "run Node.js"
+
+
+def test_replacements_empty_target_removes_and_tidies():
+    # A removal-only rule drops the phrase and tidies the gap, exactly like
+    # the cleanup pass does.
+    assert (
+        text.apply_replacements("go um to the store", [("um", "")]) == "go to the store"
+    )
+    assert text.apply_replacements("Hello um.", [("um", "")]) == "Hello."
+
+
+def test_replacements_empty_table_and_no_match_leave_text_untouched():
+    src = "The quick brown fox jumps over the lazy dog."
+    assert text.apply_replacements(src, []) == src
+    assert text.apply_replacements(src, [("zebra", "horse")]) == src
+
+
+def test_replacements_every_occurrence_is_replaced():
+    out = text.apply_replacements("js now and js later", [("js", "JavaScript")])
+    assert out == "JavaScript now and JavaScript later"

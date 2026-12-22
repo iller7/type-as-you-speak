@@ -49,6 +49,8 @@ def session(monkeypatch, tmp_path):
     # Review mode (#459) too: the developer's config must not decide whether
     # a session types or holds — the default is off, tests opt in explicitly.
     monkeypatch.setattr(engine.runtime, "REVIEW_MODE", False)
+    # Same for the substitution table (#457): empty by default, tests opt in.
+    monkeypatch.setattr(engine.runtime, "REPLACEMENTS", [])
     monkeypatch.setattr(engine.runtime, "_stop", {"flag": False})
     monkeypatch.setattr(
         engine.runtime, "RUNTIME", {"model": "base.en", "device": "cuda"}
@@ -1195,3 +1197,51 @@ def test_review_mode_request_failure_is_logged_not_raised(
     monkeypatch.setattr(engine.system, "_state_dir", lambda: _BoomDir())
     assert session.run() == 3
     assert any("review request not written" in line for line in logs)
+
+
+# ---- substitutions (#457) -------------------------------------------------------
+
+
+def test_replacements_apply_to_typed_text(session, monkeypatch):
+    monkeypatch.setattr(
+        engine.runtime, "REPLACEMENTS", [("js", "JavaScript"), ("node js", "Node.js")]
+    )
+    session.run(
+        decode=lambda *_: iter([segment("use js for the node js app", end=2.5)])
+    )
+    assert session.typed == ["use JavaScript for the Node.js app"]
+
+
+def test_replacements_run_after_cleanup(session, monkeypatch):
+    # The recorded pipeline order: guards -> cleanup -> replacements ->
+    # commit. The fillers go first; the substitution then acts on the
+    # cleaned text ("js" survives cleanup, "um" does not).
+    _enable_cleanup(monkeypatch)
+    monkeypatch.setattr(engine.runtime, "REPLACEMENTS", [("js", "JavaScript")])
+    session.run(decode=lambda *_: iter([segment("use um js", end=2.5)]))
+    assert session.typed == ["use JavaScript"]
+
+
+def test_replacements_apply_in_review_mode(session, tmp_path, monkeypatch):
+    # Substitution happens before the review diversion, so the held buffer
+    # carries the substituted text — Insert delivers it exactly once, with
+    # no second substitution at injection time.
+    monkeypatch.setattr(engine.runtime, "REVIEW_MODE", True)
+    monkeypatch.setattr(engine.typing, "capture_focused_window", lambda: None)
+    monkeypatch.setattr(engine.runtime, "REPLACEMENTS", [("js", "JavaScript")])
+    assert session.run(decode=lambda *_: iter([segment("use js", end=2.5)])) == 0
+    payload = json.loads(
+        (tmp_path / "type-as-you-speak" / "transcript.json").read_text()
+    )
+    assert payload["text"] == "use JavaScript"
+    assert session.typed == []
+
+
+def test_replacements_emptied_segment_advances_the_audio(session, monkeypatch):
+    # Same contract as a cleanup wipe: a removal-only table that empties the
+    # segment advances the audio (commit returns True, no retry loop) and
+    # types nothing — exit 3, like a silent session.
+    monkeypatch.setattr(engine.runtime, "REPLACEMENTS", [("hm", "")])
+    assert session.run(decode=lambda *_: iter([segment("hm", end=2.5)])) == 3
+    assert session.typed == []
+    assert len(session.decoded) == 1

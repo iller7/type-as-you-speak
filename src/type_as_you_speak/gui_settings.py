@@ -1145,7 +1145,8 @@ class SettingsWindow(QMainWindow):
         name = {"hotwords_file": "hotwords.txt",
                 "hallucination_tails_file": "hallucination-tails.txt",
                 "cleanup_fillers_file": "cleanup-fillers.txt",
-                "cleanup_rules_file": "cleanup-rules.txt"}.get(
+                "cleanup_rules_file": "cleanup-rules.txt",
+                "replacements_file": "replacements.txt"}.get(
             key, key + ".txt")
         return str(user_config_path().parent / name)
 
@@ -1234,6 +1235,18 @@ class SettingsWindow(QMainWindow):
         f.addRow(self.tr("Rules file:"), self._file_row(
             "cleanup_rules_file", self.tr("Choose a cleanup rules file"),
             row_title=self.tr("Cleanup rules file")))
+
+        # Replacements (#457): the user's substitution table, applied after
+        # the cleanup pass. Engine-agnostic like the rest of the corrections —
+        # it acts on committed text, so nothing greys out under any engine.
+        self.replacements_area = self._listarea(
+            self.tr("from => to  (one substitution per line)"))
+        self._register(self.replacements_area, gui_data.TIPS["replacements"])
+        f.addRow(self.tr("Replacements\nalways written this way:"),
+                 self.replacements_area)
+        f.addRow(self.tr("Replacements file:"), self._file_row(
+            "replacements_file", self.tr("Choose a replacements file"),
+            row_title=self.tr("Replacements file")))
         return g
 
     @staticmethod
@@ -1377,7 +1390,8 @@ class SettingsWindow(QMainWindow):
         """Refresh every widget from the current config (file + defaults)."""
         cfg = load_config()
         file_keys = ("hotwords_file", "hallucination_tails_file",
-                     "cleanup_fillers_file", "cleanup_rules_file")
+                     "cleanup_fillers_file", "cleanup_rules_file",
+                     "replacements_file")
         for key, widget in self._fields.items():
             if key in cfg:
                 value = cfg[key]
@@ -1397,6 +1411,8 @@ class SettingsWindow(QMainWindow):
             cfg["cleanup_fillers"], "cleanup_fillers_file"))
         self.rules_area.setPlainText(self._effective_list(
             cfg["cleanup_rules"], "cleanup_rules_file"))
+        self.replacements_area.setPlainText(self._effective_list(
+            cfg["replacements"], "replacements_file"))
         self._refresh_model_label()
         self._load_dictation_key()
         self._say(self._corrections_error or self.tr("Settings reloaded from config."))
@@ -1412,12 +1428,13 @@ class SettingsWindow(QMainWindow):
         try:
             files = []
             inline = {}
-            # Rule lines carry their phrase after the directive — a comma
-            # inside a phrase is content, so rules split on lines only.
+            # Rule and substitution lines carry free-form phrases — a comma
+            # inside one is content, so those split on lines only.
             lists = (("hotwords", "hotwords_file", self.hw_area, r"[,;]"),
                      ("tails", "hallucination_tails_file", self.tails_area, r"[,;]"),
                      ("fillers", "cleanup_fillers_file", self.fillers_area, r"[,;]"),
-                     ("rules", "cleanup_rules_file", self.rules_area, None))
+                     ("rules", "cleanup_rules_file", self.rules_area, None),
+                     ("replacements", "replacements_file", self.replacements_area, None))
             for name, key, area, splitter in lists:
                 p = self._fields[key].text().strip()
                 lines = [e.strip()
@@ -1445,6 +1462,7 @@ class SettingsWindow(QMainWindow):
             doc["hallucination_tails"] = inline["tails"]
             doc["cleanup_fillers"] = inline["fillers"]
             doc["cleanup_rules"] = inline["rules"]
+            doc["replacements"] = inline["replacements"]
             files.append(("config", path, tomlkit.dumps(doc)))
             warnings = settings_store.save_settings(files, path.parent)
         except settings_store.SaveError as exc:

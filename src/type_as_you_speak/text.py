@@ -333,3 +333,54 @@ def cleanup_dictation(text_, fillers=(), rules=()):
     if not any(ch.isalnum() for ch in s):
         return ""
     return s
+
+
+def apply_replacements(s, replacements):
+    """Apply the user's substitution table to one committed segment (#457).
+
+    Each entry is a (source, target) pair: every occurrence of the source
+    in the segment is written as the target, exactly as written. Matching
+    is case-insensitive and word-boundary based (the same pattern as the
+    fillers — dictated text has unreliable casing, and 'doc' must never
+    match 'doctor').
+
+    Conservative semantics: matches are found on the text entering this
+    pass only, so a substitution's output is never re-substituted (a target
+    containing another rule's source — "Node.js" holding "js" — stays
+    intact). Overlapping matches resolve earliest start first, then longest
+    source (the table is length-sorted, so input order breaks ties). An
+    empty target removes the phrase, and the gaps a removal leaves behind
+    are tidied the same way the cleanup pass tidies them.
+    """
+    ordered = sorted(replacements or (), key=lambda pair: -len(str(pair[0])))
+    matches = []
+    for index, (source, target) in enumerate(ordered):
+        source = str(source).strip()
+        target = str(target)
+        if not source:
+            continue
+        pattern = _phrase_pattern(source)
+        if pattern is None:
+            continue
+        for m in pattern.finditer(s):
+            matches.append((m.start(), m.end(), index, target))
+    if not matches:
+        return s
+    # Non-overlapping picks: earliest start first; at the same start the
+    # longer source wins (ordered is length-sorted, so the index is it).
+    matches.sort(key=lambda hit: (hit[0], hit[2]))
+    pieces = []
+    cursor = 0
+    removed = False
+    for start, end, _index, target in matches:
+        if start < cursor:
+            continue  # overlaps an earlier pick
+        pieces.append(s[cursor:start])
+        pieces.append(target if target else " ")
+        cursor = end
+        removed = removed or not target
+    pieces.append(s[cursor:])
+    s = "".join(pieces)
+    if removed:
+        s = _tidy_gaps(s)
+    return s

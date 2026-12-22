@@ -1254,3 +1254,33 @@ def test_cleanup_controls_stay_live_under_the_torch_engines(standalone):
     ):
         assert widget.isEnabled()
     standalone._eng_btns["whisper"].setChecked(True)
+
+
+def test_replacement_controls_exist_empty_by_default_with_tips(standalone):
+    from type_as_you_speak import gui_data
+
+    standalone.reload()
+    # An empty table is off — the area starts empty.
+    assert standalone.replacements_area.toPlainText() == ""
+    # The file entry comes pre-filled with the natural home next to settings.
+    assert standalone._fields["replacements_file"].text().endswith("replacements.txt")
+    # Both new controls carry their help tip, like the rest of the page.
+    widgets = {
+        "replacements": standalone.replacements_area,
+        "replacements_file": standalone._fields["replacements_file"],
+    }
+    for key, widget in widgets.items():
+        assert standalone._tips.get(widget) == gui_data.TIPS[key], key
+
+
+def test_replacement_controls_stay_live_under_the_torch_engines(standalone):
+    # Replacements act on committed text like the rest of the corrections —
+    # engine-agnostic, so nothing here greys out under granite/parakeet
+    # (#457).
+    standalone._eng_btns["granite"].setChecked(True)
+    for widget in (
+        standalone.replacements_area,
+        standalone._fields["replacements_file"],
+    ):
+        assert widget.isEnabled()
+    standalone._eng_btns["whisper"].setChecked(True)

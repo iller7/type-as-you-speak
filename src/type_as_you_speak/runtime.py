@@ -280,6 +280,22 @@ def load_cleanup_rules(inline, path):
     return rules
 
 
+def load_replacements(inline, path):
+    """Parse the substitution table (inline entries + file lines). Same
+    contract as the cleanup-rules loader: malformed lines are counted for the
+    warning only — line content is never logged."""
+    text = ""
+    if path:
+        try:
+            text = _cfgmod.read_corrections(Path(path).expanduser())
+        except (OSError, UnicodeError, RuntimeError) as exc:
+            _log(f"replacements file unreadable ({type(exc).__name__}) — inline list only")
+    pairs, bad = _cfgmod.replacement_entries(inline or [], text)
+    if bad:
+        _log(f"replacements: {bad} malformed line(s) skipped")
+    return pairs
+
+
 MODEL_NAME = CFG["model_name"]                  # any faster-whisper model
 GRANITE_MODEL = str(CFG.get("granite_model", "470m"))  # granite: size name or full repo id
 ENGINE = str(CFG.get("engine", "whisper")).lower()  # recognition engine (config `engine`)
@@ -321,6 +337,12 @@ CLEANUP_FILLERS = _load_corrections(
 CLEANUP_RULES = load_cleanup_rules(
     CFG.get("cleanup_rules", []),
     str(CFG.get("cleanup_rules_file", "")).strip())
+
+# Replacements (#457): the user's substitution table, loaded once at startup
+# like the hotwords; a config change applies to the next session. An empty
+# table is off — there is no separate toggle. Nothing here logs list content.
+REPLACEMENTS = load_replacements(
+    CFG.get("replacements", []), str(CFG.get("replacements_file", "")).strip())
 
 SR = 16000                                       # Whisper requires 16 kHz mono
 CHUNK_SAMPLES = SR * CHUNK_S

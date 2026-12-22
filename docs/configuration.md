@@ -45,6 +45,14 @@ Extra rules live in `cleanup_rules` (inline) and `cleanup_rules_file`, one per l
 
 The settings window exposes the same options in **Corrections**. Per-run overrides: `DICTATE_CLEANUP`, `DICTATE_CLEANUP_FILLERS`, `DICTATE_CLEANUP_RULES` (and the `_FILE` variants). Cleanup changes nothing about logging: the session log stays char-counts-only, and a segment cleanup empties completely is logged as a fact only.
 
+## Replacements
+
+Where hotwords steer recognition — transcribe a term correctly — `replacements` fixes the text after the fact: every occurrence of a phrase is written the way you prefer (spellings, preferred wordings, jargon, names). The table is purely local and engine-agnostic (like cleanup, it acts on committed text), and an empty table is off — there is no separate toggle. Each entry is one `from => to` substitution: in the inline list `replacements` or in `replacements_file`, the first `=>` splits, `#` comments and blank lines are ignored, and malformed lines are skipped with a count, never their content. An empty right-hand side removes the phrase.
+
+Matching is conservative: case-insensitive (dictated casing is unreliable), word-boundary based — the same pattern as the fillers, so "doc" never matches "doctor" — and the longest source applies first. A substitution's output is never re-substituted: a target containing another rule's source ("Node.js" holding "js") stays as written. The settings window exposes the same options in **Corrections**.
+
+The full text pipeline, in order: guards (hyphen re-joining, capitalisation, hallucination tails) → cleanup rules → replacements → commit; the optional text hook (#456) will slot between replacements and commit when it lands. Per-run overrides: `DICTATE_REPLACEMENTS`, `DICTATE_REPLACEMENTS_FILE`. Replacements change nothing about logging: the session log stays char-counts-only, and a segment replacements empties completely is logged as a fact only.
+
 ## Review mode
 
 `review_mode` changes when text arrives. With it on, nothing is typed into the focused app during dictation: every recognized word is held in the session, and when the session ends a review window shows the complete transcript for editing. **Insert** delivers it exactly once — on X11 with `xdotool` installed (optional; the app adds no dependency on it) it re-focuses the window you were dictating into and types the text; everywhere else it copies the text to the clipboard and says so — an honest degradation: focus the target window and paste. **Cancel** throws the text away. The setting is engine-agnostic and purely local; off by default: words appear as you speak.

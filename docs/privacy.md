@@ -79,7 +79,7 @@ The app classifies backend failures without copying exception messages into diag
 
 Third-party programs and libraries can write directly to `live.log`, `tray.log` and `monitor.log`. The app cannot sanitise those writes. Treat the files as private and share only reviewed excerpts. `model-download.log` records a fixed outcome and an exit code.
 
-Regression tests pin the char-count-only session contract, the silent readable hotword/tail/cleanup loaders and an end-to-end sentinel sweep across `live.log` and session stderr.
+Regression tests pin the char-count-only session contract, the silent readable hotword/tail/cleanup/replacement loaders and an end-to-end sentinel sweep across `live.log` and session stderr.
 
 ## Documentation website
 
