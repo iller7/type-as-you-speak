@@ -35,6 +35,7 @@ Single instance via the ``tray.pid`` lock (see ``cmd_tray`` in cli.py): a
 second launch is a clean no-op, which is also how "ensure it is running"
 works from the settings window.
 """
+
 import subprocess
 import sys
 import time
@@ -61,7 +62,9 @@ def _tray_icons() -> tuple[QIcon | None, QIcon | None]:
     """(idle, active) — the grey and red mic pair. The packaged SVGs are the
     primary source; a theme icon is only a fallback for a stripped install."""
     idle = _icon_file("type-as-you-speak-idle.svg") or QIcon.fromTheme("microphone")
-    active = _icon_file("type-as-you-speak-active.svg") or QIcon.fromTheme("media-recorder")
+    active = _icon_file("type-as-you-speak-active.svg") or QIcon.fromTheme(
+        "media-recorder"
+    )
     return idle, active
 
 
@@ -98,7 +101,7 @@ class TrayIcon(QObject):
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._icon_idle, self._icon_active = _tray_icons()
-        self._running: bool | None = None   # None = not polled yet
+        self._running: bool | None = None  # None = not polled yet
         self._last_trigger: float | None = None  # monotonic — double-click dedup
 
         # ---- the tray icon itself ------------------------------------------
@@ -133,7 +136,9 @@ class TrayIcon(QObject):
         self.act_monitor = m.addAction(self.tr("Monitor"))
         self.act_monitor.triggered.connect(lambda: self._run("monitor", "--detach"))
         self.act_settings = m.addAction(self.tr("Settings"))
-        self.act_settings.triggered.connect(lambda: self._run("monitor", "--settings", "--detach"))
+        self.act_settings.triggered.connect(
+            lambda: self._run("monitor", "--settings", "--detach")
+        )
         m.addSeparator()
         quit_action = m.addAction(self.tr("Quit tray icon"))
         quit_action.triggered.connect(lambda: QApplication.instance().quit())
@@ -145,9 +150,12 @@ class TrayIcon(QObject):
         own session so the icon is never held open for the child."""
         subprocess.Popen(
             [sys.executable, "-m", "type_as_you_speak", *args],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            stdin=subprocess.DEVNULL, start_new_session=True,
-            env=privacy.python_environment())
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL,
+            start_new_session=True,
+            env=privacy.python_environment(),
+        )
 
     # ---- left-click: the quick dictate control ------------------------------
     def _activated(self, reason) -> None:
@@ -191,11 +199,12 @@ class TrayIcon(QObject):
         if tooltip != self.tray_icon.toolTip():
             self.tray_icon.setToolTip(tooltip)
         running = bool(st.get("running"))
-        if running != self._running:    # update only on a state change
+        if running != self._running:  # update only on a state change
             self._running = running
             self.tray_icon.setIcon(self._icon_active if running else self._icon_idle)
             self.act_session.setText(
-                self.tr("Stop dictation") if running else self.tr("Start dictation"))
+                self.tr("Stop dictation") if running else self.tr("Start dictation")
+            )
             self.act_cancel.setVisible(running)
 
 
@@ -207,7 +216,8 @@ def main() -> int:
         print(
             "type-as-you-speak: no system tray is available on this desktop "
             "(no StatusNotifier host) - use `tays monitor` or bind `tays toggle`.",
-            file=sys.stderr)
+            file=sys.stderr,
+        )
         icon.tray_icon.hide()
         return 1
     return app.exec()

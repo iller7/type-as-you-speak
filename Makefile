@@ -10,7 +10,7 @@ check: lint test
 
 lint:
 	uv run --locked ruff check src scripts tests
-	uv run --locked ruff format --check scripts/*.py tests
+	uv run --locked ruff format --check scripts/*.py src tests
 	actionlint
 	shellcheck install.sh scripts/*.sh packaging/*.sh packaging/deb/*.sh
 	uv run --locked zizmor --offline .github/workflows

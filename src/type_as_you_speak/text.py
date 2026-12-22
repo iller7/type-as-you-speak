@@ -3,6 +3,7 @@
 """Text and decoded-word helpers: normalisation, Whisper hallucination
 stripping and word-level sanity guards. Pure functions over text / word
 lists / VAD audio — no session state."""
+
 import re
 
 import numpy as np
@@ -47,7 +48,7 @@ def clean_hallucinations(text):
     kept, prev = [], None
     for w in words:
         k = _wordkey(w)
-        if not k:                       # punctuation-only token: keep, no loop
+        if not k:  # punctuation-only token: keep, no loop
             kept.append(w)
             continue
         if k == prev:
@@ -59,7 +60,9 @@ def clean_hallucinations(text):
     words = kept
 
     # (1) remove stock hallucination phrases wherever they occur.
-    tails = [[_wordkey(w) for w in p.split()] for p in runtime.WHISPER_HALLUCINATION_TAILS]
+    tails = [
+        [_wordkey(w) for w in p.split()] for p in runtime.WHISPER_HALLUCINATION_TAILS
+    ]
     tails.sort(key=len, reverse=True)
     changed = True
     while changed and words:
@@ -69,8 +72,8 @@ def clean_hallucinations(text):
             if not t or len(t) > len(keys):
                 continue
             for i in range(len(keys) - len(t) + 1):
-                if keys[i:i + len(t)] == t:
-                    words = words[:i] + words[i + len(t):]
+                if keys[i : i + len(t)] == t:
+                    words = words[:i] + words[i + len(t) :]
                     changed = True
                     break
             if changed:
@@ -81,11 +84,11 @@ def clean_hallucinations(text):
     if n:
         keys = [_wordkey(w) for w in words]
         for k in range(n // 2, 1, -1):
-            if keys[-k:] == keys[-2 * k:-k]:
+            if keys[-k:] == keys[-2 * k : -k]:
                 words = words[:-k]
                 break
     if not any(_wordkey(w) for w in words):
-        return ""      # nothing but punctuation survived the stripping
+        return ""  # nothing but punctuation survived the stripping
     return " ".join(words)
 
 
@@ -133,7 +136,7 @@ def span_has_speech(vad, audio, start_s, end_s, min_prob=0.5):
     s = max(0, int(start_s * runtime.SR))
     e = min(len(audio), int(end_s * runtime.SR))
     span = np.ascontiguousarray(audio[s:e], dtype=np.float32)
-    if span.size < 512:          # too short to judge — keep the word
+    if span.size < 512:  # too short to judge — keep the word
         return True
     rem = span.size % 512
     if rem:
@@ -223,10 +226,10 @@ def _tidy_gaps(s):
     mark ("Um. Hello" -> ". Hello") loses it. Whitespace is normalised; no
     other re-punctuation is attempted.
     """
-    s = re.sub(r"([.,;:])\s+\1", r"\1", s)      # ", ," -> ","
-    s = re.sub(r"\s+([.,;:!?])", r"\1", s)       # " ." -> "."
+    s = re.sub(r"([.,;:])\s+\1", r"\1", s)  # ", ," -> ","
+    s = re.sub(r"\s+([.,;:!?])", r"\1", s)  # " ." -> "."
     s = norm(s)
-    return re.sub(r"^[.,;:!?—–\s]+", "", s)      # dangling leading mark
+    return re.sub(r"^[.,;:!?—–\s]+", "", s)  # dangling leading mark
 
 
 def clean_fillers(text_, fillers):
@@ -252,9 +255,7 @@ def clean_fillers(text_, fillers):
 # correction and is left alone, a comma-only "X, I mean Y" is left alone (the
 # dash is what marks a correction), and "never mind, ..." with a restart is
 # kept — when in doubt, keep both halves.
-_MEAN_RE = re.compile(
-    r"^(.+?)\s+(?:[—–]|-(?=\s))\s+[Ii]\s+[Mm]ean\s+(?!,)(.+)$"
-)
+_MEAN_RE = re.compile(r"^(.+?)\s+(?:[—–]|-(?=\s))\s+[Ii]\s+[Mm]ean\s+(?!,)(.+)$")
 
 
 def _apply_mean_correction(s):
@@ -268,9 +269,7 @@ def _apply_mean_correction(s):
     return s
 
 
-_NEVERMIND_RE = re.compile(
-    r"^(.*?)(?:[Aa]ctually,?\s+)?[Nn]ever mind\b(?!-)(.*)$"
-)
+_NEVERMIND_RE = re.compile(r"^(.*?)(?:[Aa]ctually,?\s+)?[Nn]ever mind\b(?!-)(.*)$")
 
 
 def _apply_nevermind(s):
@@ -305,12 +304,12 @@ def apply_user_rules(s, rules):
         if not m:
             continue
         if directive == "drop-after":
-            s = s[:m.start()]
-            s = re.sub(r"[,;:\s]+$", "", s)   # the cut clause's joiner dangles
+            s = s[: m.start()]
+            s = re.sub(r"[,;:\s]+$", "", s)  # the cut clause's joiner dangles
         else:
-            if not s[:m.start()].strip():
+            if not s[: m.start()].strip():
                 continue
-            s = s[m.end():]
+            s = s[m.end() :]
         s = _tidy_gaps(s)
         if not s:
             break

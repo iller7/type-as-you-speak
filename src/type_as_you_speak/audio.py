@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Audio capture: the pre-speech ring buffer (onset margin, #116) and the
 16 kHz mono float32 reader (mic via ffmpeg, or a DICTATE_WAV file). A bounded buffer connects capture to recognition."""
+
 import math
 import os
 import subprocess
@@ -72,6 +73,7 @@ class AudioReader:
 
     def __init__(self):
         import numpy as np
+
         self._np = np
         self._buf = bytearray()
         self._ready = threading.Condition()
@@ -93,16 +95,47 @@ class AudioReader:
         input_dev = os.environ.get("DICTATE_INPUT", "default")
         if self._src:
             self._proc = subprocess.Popen(
-                ["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", self._src,
-                 "-ar", str(runtime.SR), "-ac", "1", "-f", "f32le", "-"],
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                [
+                    "ffmpeg",
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-i",
+                    self._src,
+                    "-ar",
+                    str(runtime.SR),
+                    "-ac",
+                    "1",
+                    "-f",
+                    "f32le",
+                    "-",
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+            )
             self._fh = self._proc.stdout
         else:
             self._proc = subprocess.Popen(
-                ["ffmpeg", "-hide_banner", "-loglevel", "error",
-                 "-f", "pulse", "-i", input_dev,
-                 "-ar", str(runtime.SR), "-ac", "1", "-f", "f32le", "-"],
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                [
+                    "ffmpeg",
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "pulse",
+                    "-i",
+                    input_dev,
+                    "-ar",
+                    str(runtime.SR),
+                    "-ac",
+                    "1",
+                    "-f",
+                    "f32le",
+                    "-",
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+            )
             # IMPORTANT: _drain() reads the raw fd (os.read), bypassing the
             # BufferedReader — that blocks read(n) until n full bytes arrive,
             # delivering audio in 1 s quanta and starving the session.
@@ -176,7 +209,9 @@ class AudioReader:
                     return  # never feed a partial float32 frame to the meter
                 # Convert directly into an independent window so a meter failure cannot stall capture or replay old samples.
                 samples = self._np.frombuffer(
-                    self._lvl_acc, dtype=self._np.float32, count=self._lvl_pub_bytes // 4
+                    self._lvl_acc,
+                    dtype=self._np.float32,
+                    count=self._lvl_pub_bytes // 4,
                 ).astype(self._np.float64)
                 del self._lvl_acc[: self._lvl_pub_bytes]
                 self._level_output(_rms_to_level(samples))
@@ -187,7 +222,9 @@ class AudioReader:
         """Return the next float32 chunk, None on timeout or EOF, or raise AudioOverrun on a gap."""
         with self._ready:
             available = self._ready.wait_for(
-                lambda: self._closed or self._eof or len(self._buf) >= runtime.CHUNK_BYTES,
+                lambda: (
+                    self._closed or self._eof or len(self._buf) >= runtime.CHUNK_BYTES
+                ),
                 timeout=timeout_s,
             )
             if self.overrun:

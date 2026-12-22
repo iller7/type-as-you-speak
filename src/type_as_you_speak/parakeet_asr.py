@@ -27,17 +27,26 @@ The `torch`/`transformers` packages are imported lazily so the core install
 — and the CPU-only store builds — never touch them (like granite: a missing
 extra degrades with an install hint instead of failing to import).
 """
+
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
 from . import engines, runtime, torch_backend
-from .torch_backend import cpu_torch_build as cpu_torch_build, missing_deps as missing_deps
+from .torch_backend import (
+    cpu_torch_build as cpu_torch_build,
+    missing_deps as missing_deps,
+)
 from .model_cache import (
-    PREFETCHED, VALIDATED_MESSAGE, ModelValidationError, cache_root,
-    download_progress, has_json_object,
-    native_tools_dir, report_download_error,
+    PREFETCHED,
+    VALIDATED_MESSAGE,
+    ModelValidationError,
+    cache_root,
+    download_progress,
+    has_json_object,
+    native_tools_dir,
+    report_download_error,
 )
 
 
@@ -54,9 +63,12 @@ PARAKEET_MODELS = {
 # safetensors + config files the transformers path loads — the repo's .nemo
 # and .gguf files are for other runtimes and are not downloaded (#288).
 PARAKEET_INFO = {
-    "0.6b-v3": ("2.5 GB", "parakeet TDT 0.6B v3 - 25 European languages; "
-                          "native punctuation; CC-BY-4.0 (attribution); "
-                          "needs the [parakeet] extra (torch)"),
+    "0.6b-v3": (
+        "2.5 GB",
+        "parakeet TDT 0.6B v3 - 25 European languages; "
+        "native punctuation; CC-BY-4.0 (attribution); "
+        "needs the [parakeet] extra (torch)",
+    ),
 }
 
 # The files the transformers path loads (verified against the Hub tree,
@@ -70,6 +82,7 @@ PARAKEET_FILES = ["*.json", "*.safetensors"]
 class ParakeetModel:
     """The bundle the session's `model` seam carries: torch (for no_grad),
     the processor, and the TDT model."""
+
     torch: object
     processor: object
     model: object
@@ -79,6 +92,7 @@ class ParakeetModel:
 class ParakeetWord:
     """One word with timestamps in seconds — the shape the session's word
     gate consumes (the same attributes faster-whisper's Word carries)."""
+
     word: str
     start: float
     end: float
@@ -105,20 +119,26 @@ def tools_missing_message() -> str:
     target = native_tools_dir()
     if target and target.is_dir():
         return "Incomplete Parakeet tools. Retry Install system tools in Settings."
-    return ("engine=parakeet needs the optional [parakeet] extra. "
-            f"{tools_hint()} Whisper is unaffected — "
-            'set engine = "whisper" to keep the default.')
+    return (
+        "engine=parakeet needs the optional [parakeet] extra. "
+        f"{tools_hint()} Whisper is unaffected — "
+        'set engine = "whisper" to keep the default.'
+    )
 
 
 def not_cached_message() -> str:
     """The one cache-miss hint, shared by the load path and the start
     preflight (lifecycle)."""
-    return ("Parakeet model is not cached. Run `tays download --engine parakeet` "
-            "before starting strict offline dictation.")
+    return (
+        "Parakeet model is not cached. Run `tays download --engine parakeet` "
+        "before starting strict offline dictation."
+    )
 
 
 def _packages():
-    with torch_backend.import_tools(ParakeetToolsMissing, tools_missing_message) as torch:
+    with torch_backend.import_tools(
+        ParakeetToolsMissing, tools_missing_message
+    ) as torch:
         from transformers import AutoModelForTDT, AutoProcessor
 
         return torch, AutoModelForTDT, AutoProcessor
@@ -206,8 +226,9 @@ def transcribe_words(model, audio, prompt=None):
     # and torch.stft rejects the mismatch (live-verified 2026-12-15, #288
     # pre-walk probe — CPU machines were unaffected). Extraction runs on
     # CPU — one 16 kHz buffer — and inputs.to() moves everything after.
-    inputs = model.processor([np.asarray(audio, dtype=np.float32)],
-                             sampling_rate=runtime.SR)
+    inputs = model.processor(
+        [np.asarray(audio, dtype=np.float32)], sampling_rate=runtime.SR
+    )
     inputs.to(model.model.device, dtype=model.model.dtype)
     with model.torch.no_grad():
         output = model.model.generate(**inputs, return_dict_in_generate=True)
@@ -215,7 +236,8 @@ def transcribe_words(model, audio, prompt=None):
     if durations is None:
         return []
     _, timestamps = model.processor.decode(
-        output.sequences, durations=durations, skip_special_tokens=True)
+        output.sequences, durations=durations, skip_special_tokens=True
+    )
     # Batched input -> batched output: one list of token dicts per sample.
     # Normalise the single-sample call to that sample's list.
     if isinstance(timestamps, list) and timestamps and isinstance(timestamps[0], list):
@@ -236,7 +258,8 @@ def _has_parakeet_files(directory: Path) -> bool:
     try:
         return any(
             f.suffix == ".safetensors" and f.is_file() and f.stat().st_size > 0
-            for f in directory.glob("*.safetensors"))
+            for f in directory.glob("*.safetensors")
+        )
     except OSError:
         return False
 
@@ -249,13 +272,15 @@ def cached_parakeet(name) -> Path | None:
     try:
         from huggingface_hub import snapshot_download
 
-        directory = Path(snapshot_download(
-            repo_for(name),
-            cache_dir=str(cache_root()),
-            local_files_only=True,
-            allow_patterns=PARAKEET_FILES,
-            token=False,
-        ))
+        directory = Path(
+            snapshot_download(
+                repo_for(name),
+                cache_dir=str(cache_root()),
+                local_files_only=True,
+                allow_patterns=PARAKEET_FILES,
+                token=False,
+            )
+        )
         return directory if _has_parakeet_files(directory) else None
     except Exception:
         return None
@@ -267,17 +292,23 @@ def download_parakeet(name, *, force: bool = False) -> int:
         from huggingface_hub import snapshot_download
 
         with download_progress():
-            directory = Path(snapshot_download(
-                repo_for(name),
-                cache_dir=str(cache_root()),
-                force_download=force,
-                allow_patterns=PARAKEET_FILES,
-                token=False,
-            ))
+            directory = Path(
+                snapshot_download(
+                    repo_for(name),
+                    cache_dir=str(cache_root()),
+                    force_download=force,
+                    allow_patterns=PARAKEET_FILES,
+                    token=False,
+                )
+            )
         if not _has_parakeet_files(directory):
             raise ModelValidationError
-        if not torch_backend.validate_snapshot(directory, _packages, ParakeetToolsMissing):
-            print("Parakeet model downloaded (file check only). Install the [parakeet] extra and repeat tays download with the same engine and model to verify it.")
+        if not torch_backend.validate_snapshot(
+            directory, _packages, ParakeetToolsMissing
+        ):
+            print(
+                "Parakeet model downloaded (file check only). Install the [parakeet] extra and repeat tays download with the same engine and model to verify it."
+            )
             return PREFETCHED
     except Exception as error:
         return report_download_error(error)
@@ -288,17 +319,20 @@ def download_parakeet(name, *, force: bool = False) -> int:
 def _register() -> None:
     def download(model=None, force=False):
         return download_parakeet(
-            str(model or runtime.CFG.get("parakeet_model", "0.6b-v3")), force=force)
+            str(model or runtime.CFG.get("parakeet_model", "0.6b-v3")), force=force
+        )
 
-    engines.register(engines.EngineProvider(
-        name="parakeet",
-        has_word_timestamps=True,
-        build=build_parakeet_model,
-        warmup=warmup_parakeet,
-        transcribe_words=transcribe_words,
-        label=lambda: "Parakeet",
-        download=download,
-    ))
+    engines.register(
+        engines.EngineProvider(
+            name="parakeet",
+            has_word_timestamps=True,
+            build=build_parakeet_model,
+            warmup=warmup_parakeet,
+            transcribe_words=transcribe_words,
+            label=lambda: "Parakeet",
+            download=download,
+        )
+    )
 
 
 _register()

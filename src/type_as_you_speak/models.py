@@ -13,8 +13,10 @@ from .engines import ModelSetupError, diagnostic_model, error_detail
 
 # The one cache-miss hint, shared by the load path below and the start
 # preflight in lifecycle (#288 first-load walk).
-NOT_CACHED_HINT = ("Model is not cached. Use the GUI Download button or "
-                   "`tays download` before strict offline dictation.")
+NOT_CACHED_HINT = (
+    "Model is not cached. Use the GUI Download button or "
+    "`tays download` before strict offline dictation."
+)
 
 
 def _preload_nvidia():
@@ -101,7 +103,9 @@ def build_model():
             # "unavailable" and masked by the device-failure error below.
             raise
         except Exception as e:
-            runtime._log(f"{gpu_label} {diagnostic_model(cand)} unavailable ({type(e).__name__})")
+            runtime._log(
+                f"{gpu_label} {diagnostic_model(cand)} unavailable ({type(e).__name__})"
+            )
             system._log_line(f"{gpu_label} model failure: {error_detail(e)}")
 
     # No GPU model loaded.

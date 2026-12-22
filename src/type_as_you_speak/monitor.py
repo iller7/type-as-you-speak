@@ -37,6 +37,7 @@ The last transcript remains copyable for up to one hour or until the next sessio
 
 Requires the optional ``gui`` extra (PySide6); the core stays lean.
 """
+
 import os
 import time
 
@@ -44,9 +45,20 @@ from PySide6.QtCore import QEvent, QPropertyAnimation, QSettings, QUrl, Qt, QTim
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import (
-    QApplication, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QMainWindow,
-    QPushButton, QPlainTextEdit, QScrollArea, QSplitter, QStyle, QStyleOption,
-    QTabWidget, QVBoxLayout, QWidget,
+    QApplication,
+    QFrame,
+    QGraphicsOpacityEffect,
+    QHBoxLayout,
+    QMainWindow,
+    QPushButton,
+    QPlainTextEdit,
+    QScrollArea,
+    QSplitter,
+    QStyle,
+    QStyleOption,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
 )
 
 from . import __version__
@@ -79,8 +91,10 @@ def _pin_advice() -> str:
     """Desktop-specific keep-above guidance for Wayland sessions (issue
     #267): the compositor owns stacking there, so the answer lives with the
     desktop. Detection is keybind's — the standard env vars."""
-    return (gui_data.PIN_WAYLAND_ADVICE.get(keybind._detect_de())
-            or gui_data.PIN_WAYLAND_ADVICE_DEFAULT)
+    return (
+        gui_data.PIN_WAYLAND_ADVICE.get(keybind._detect_de())
+        or gui_data.PIN_WAYLAND_ADVICE_DEFAULT
+    )
 
 
 class _ScopeView(QQuickWidget):
@@ -134,7 +148,8 @@ class MonitorWindow(QMainWindow):
         self._first_shown = False
         # Live scope (the shared QML file): its path + the ring of samples it draws.
         self._wave_qml_path = os.path.join(
-            os.path.dirname(os.path.abspath(__file__)), "waveform.qml")
+            os.path.dirname(os.path.abspath(__file__)), "waveform.qml"
+        )
         self._history = WaveHistory()
 
         # One embedded settings window, reused three ways (no duplication):
@@ -196,12 +211,21 @@ class MonitorWindow(QMainWindow):
         # cropped. Their heights no longer set the window's floor (see
         # ``_scrollable``). About joins the wrap: its command table is the
         # tallest content of the lot and must not prop the window up either.
-        self.tabs.addTab(self._scrollable(self._settings.page("model")), self.tr("Model && device"))           # 1
-        self.tabs.addTab(self._scrollable(self._settings.page("system")), self.tr("System"))                    # 2
-        self.tabs.addTab(self._scrollable(self._settings.page("corrections")), self.tr("Corrections"))         # 3
-        self.tabs.addTab(self._scrollable(self._settings.page("typing_stability")), self.tr("Typing/Stability"))  # 4
+        self.tabs.addTab(
+            self._scrollable(self._settings.page("model")), self.tr("Model && device")
+        )  # 1
+        self.tabs.addTab(
+            self._scrollable(self._settings.page("system")), self.tr("System")
+        )  # 2
+        self.tabs.addTab(
+            self._scrollable(self._settings.page("corrections")), self.tr("Corrections")
+        )  # 3
+        self.tabs.addTab(
+            self._scrollable(self._settings.page("typing_stability")),
+            self.tr("Typing/Stability"),
+        )  # 4
         self._about = AboutView(self, detail_box=False)
-        self.tabs.addTab(self._scrollable(self._about), self.tr("About"))                                    # 5
+        self.tabs.addTab(self._scrollable(self._about), self.tr("About"))  # 5
 
         # The settings action row (Save / Revert / Open config + hint) lives
         # below the strip and shows only on the settings-family tabs — the
@@ -233,8 +257,8 @@ class MonitorWindow(QMainWindow):
         self._status.add_end_widget(self._help_btn)
         self._help = HelpPanel(self)
         self._middle.addWidget(self._help)
-        self._help_open = False          # the panel's intent, single source
-        self._help_pending_width = 0     # saved width, applied on first show
+        self._help_open = False  # the panel's intent, single source
+        self._help_pending_width = 0  # saved width, applied on first show
         self._help_btn.clicked.connect(self._help_toggled)
         self._help.closeRequested.connect(self._help_closed)
         # F1 toggles the panel (issue #243): F1 is never part of dictated
@@ -270,6 +294,7 @@ class MonitorWindow(QMainWindow):
     def _icon(self):
         try:
             from . import gui_system
+
             return gui_system._icon()
         except Exception:
             return None
@@ -304,7 +329,8 @@ class MonitorWindow(QMainWindow):
         opt = QStyleOption()
         opt.initFrom(area)
         extent = area.style().pixelMetric(
-            QStyle.PixelMetric.PM_ScrollBarExtent, opt, area)
+            QStyle.PixelMetric.PM_ScrollBarExtent, opt, area
+        )
         area.setMinimumWidth(page.minimumSizeHint().width() + extent)
         return area
 
@@ -323,17 +349,18 @@ class MonitorWindow(QMainWindow):
         # The scope leads the split and the transcript follows (issue #224 —
         # it used to be the other way round and the transcript dominated).
         root.addWidget(self.wave, 3)
-        self._help_register(self.wave, gui_data.TIPS["waveform"],
-                            self.tr("Waveform"))
+        self._help_register(self.wave, gui_data.TIPS["waveform"], self.tr("Waveform"))
 
         self.transcript = QPlainTextEdit()
         self.transcript.setAccessibleName(self.tr("Transcript"))
         self.transcript.setReadOnly(True)
         self.transcript.setPlaceholderText(
-            "Start a session - the words you dictate appear here as they commit.")
+            "Start a session - the words you dictate appear here as they commit."
+        )
         root.addWidget(self.transcript, 2)
-        self._help_register(self.transcript, gui_data.TIPS["transcript"],
-                            self.tr("Transcript"))
+        self._help_register(
+            self.transcript, gui_data.TIPS["transcript"], self.tr("Transcript")
+        )
 
         # No Start/Stop here: the shared bar above the tabs owns it. Both
         # buttons carry context help like every other view on this tab.
@@ -341,8 +368,7 @@ class MonitorWindow(QMainWindow):
         actions.addStretch(1)
         self.copy_btn = QPushButton(self.tr("Copy"))
         self.copy_btn.clicked.connect(self._copy)
-        self._help_register(self.copy_btn, gui_data.TIPS["copy"],
-                            self.tr("Copy"))
+        self._help_register(self.copy_btn, gui_data.TIPS["copy"], self.tr("Copy"))
         self.pin_btn = QPushButton(self.tr("Pin on top"))
         if _on_wayland():
             # xdg-shell has no keep-above request: the flag would be ignored,
@@ -443,7 +469,9 @@ class MonitorWindow(QMainWindow):
 
     def eventFilter(self, obj, ev) -> bool:
         if ev.type() in (QEvent.Type.Show, QEvent.Type.Hide) and obj is self._live_tab:
-            self._set_live_visible(ev.type() == QEvent.Type.Show and not self.isMinimized())
+            self._set_live_visible(
+                ev.type() == QEvent.Type.Show and not self.isMinimized()
+            )
         if ev.type() in (QEvent.Type.Enter, QEvent.Type.FocusIn):
             hit = self._help_targets.get(obj)
             if hit:
@@ -499,8 +527,7 @@ class MonitorWindow(QMainWindow):
             return
         sizes = self._middle.sizes()
         avail = sum(sizes) or self._middle.width()
-        width = min(self._help_pending_width,
-                    max(avail - 100, HelpPanel.MIN_WIDTH))
+        width = min(self._help_pending_width, max(avail - 100, HelpPanel.MIN_WIDTH))
         if avail > width:
             self._middle.setSizes([avail - width, width])
         self._help_pending_width = 0
@@ -512,7 +539,7 @@ class MonitorWindow(QMainWindow):
             sizes = self._middle.sizes()
             if len(sizes) == 2 and sizes[1] > 0:
                 s.setValue("help/width", sizes[1])
-        s.sync()          # on disk before a window-close can race app-quit
+        s.sync()  # on disk before a window-close can race app-quit
 
     def _restore_help_state(self) -> None:
         s = self._help_settings()
@@ -554,7 +581,8 @@ class MonitorWindow(QMainWindow):
         s = self._settings
         engine = s._engine_value()
         if engine in ("granite", "parakeet") and (
-                s._tools_missing() or s._gpu_tools_gap()):
+            s._tools_missing() or s._gpu_tools_gap()
+        ):
             return s.install_btn, "the Install system tools button"
         _engine, name = s._selected_download()
         if not name or not s._model_cached(name):
@@ -573,8 +601,7 @@ class MonitorWindow(QMainWindow):
         try:
             btn, what = self._guidance_target()
         except Exception as e:
-            print(f"monitor: first-run guidance check failed "
-                  f"({type(e).__name__})")
+            print(f"monitor: first-run guidance check failed ({type(e).__name__})")
             return
         if btn is None:
             return
@@ -645,10 +672,16 @@ class MonitorWindow(QMainWindow):
                         # Old names keep working: "settings" opens the
                         # first settings page (Model & device),
                         # "advanced" the renamed Typing/Stability page.
-                        index = {"monitor": 0, "settings": 1, "model": 1,
-                                 "system": 2, "corrections": 3,
-                                 "typing_stability": 4, "advanced": 4,
-                                 "about": 5}.get(tab, 0)
+                        index = {
+                            "monitor": 0,
+                            "settings": 1,
+                            "model": 1,
+                            "system": 2,
+                            "corrections": 3,
+                            "typing_stability": 4,
+                            "advanced": 4,
+                            "about": 5,
+                        }.get(tab, 0)
                         self.tabs.setCurrentIndex(index)
                     self.raise_()
                     self.activateWindow()
@@ -670,20 +703,23 @@ class MonitorWindow(QMainWindow):
         text = runtime._read_transcript(self._transcript_file)
         if not text.strip():
             self.statusBar().showMessage(
-                self.tr("Nothing to review — the held dictation is no "
-                        "longer available."), 5000)
+                self.tr(
+                    "Nothing to review — the held dictation is no longer available."
+                ),
+                5000,
+            )
             return
         if self._review_dialog is not None:
             self._review_dialog.close()
         from .review import ReviewDialog
+
         dlg = ReviewDialog(text, winid, self)
         dlg.delivered.connect(self._review_delivered)
         # Guarded cleanup: a replaced dialog's (possibly queued) finished
         # must not clear the NEW dialog's reference. The replaced dialog
         # stays parented to this window — no deleteLater, a delivery
         # worker may still hold it mid-flight.
-        dlg.finished.connect(
-            lambda _r, d=dlg: self._review_forgot(d))
+        dlg.finished.connect(lambda _r, d=dlg: self._review_forgot(d))
         self._review_dialog = dlg
         self.raise_()
         self.activateWindow()
@@ -698,11 +734,13 @@ class MonitorWindow(QMainWindow):
         # line says what the user must do next.
         if key == "copied":
             self.statusBar().showMessage(
-                self.tr("Dictation copied — focus the target window and "
-                        "paste (Ctrl+V)."), 6000)
+                self.tr(
+                    "Dictation copied — focus the target window and paste (Ctrl+V)."
+                ),
+                6000,
+            )
         else:
-            self.statusBar().showMessage(
-                self.tr("Dictation inserted."), 4000)
+            self.statusBar().showMessage(self.tr("Dictation inserted."), 4000)
 
     # ---- actions -------------------------------------------------------------
     def _copy(self) -> None:
@@ -727,14 +765,14 @@ class MonitorWindow(QMainWindow):
         stacking — xdg-shell has no keep-above request — so there is no flag
         to set here. Point at the detected desktop's own control instead."""
         self.statusBar().showMessage(
-            self.tr("Pinning is up to the desktop on Wayland. ")
-            + _pin_advice(), 5000)
+            self.tr("Pinning is up to the desktop on Wayland. ") + _pin_advice(), 5000
+        )
 
     def closeEvent(self, event) -> None:
-        self._save_help_state()          # persist the panel's last width
+        self._save_help_state()  # persist the panel's last width
         for t in (self._t_wave, self._t_text, self._t_req):
             t.stop()
-        self._status.stop()                      # shared bar's status timer
+        self._status.stop()  # shared bar's status timer
         # Clean up the embedded settings window (any in-flight download) — we
         # own its lifetime here.
         try:
@@ -755,4 +793,5 @@ def main(initial_tab: int = 0) -> int:
 
 def sys_argv() -> list[str]:
     import sys
+
     return sys.argv

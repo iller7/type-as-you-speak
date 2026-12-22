@@ -31,6 +31,7 @@ The module imports nothing from the package at module level — engine
 modules load lazily inside the methods below — so config.py can validate
 the `engine` key against it without an import cycle.
 """
+
 from dataclasses import dataclass
 from pathlib import Path
 import re
@@ -125,6 +126,7 @@ def get(name: str) -> EngineProvider:
         module = _LAZY_MODULES.get(name)
         if module is not None:
             import importlib
+
             # The engine module is a SIBLING of this registry inside the
             # package, so resolve the relative import against the package
             # (__package__), not the registry module itself — __name__ is
@@ -159,30 +161,38 @@ def download(engine: str, model: str | None = None, *, force: bool = False) -> i
 def _register_whisper() -> None:
     """Whisper wraps the existing models.py functions — models.py itself is
     untouched; the registry is the only new seam."""
+
     def build():
         from . import models
+
         return models.build_model()
 
     def warmup(model):
         import numpy as np
         from . import runtime
-        model.transcribe(np.zeros(runtime.SR * 2, dtype=np.float32),
-                         language=runtime.LANG)
+
+        model.transcribe(
+            np.zeros(runtime.SR * 2, dtype=np.float32), language=runtime.LANG
+        )
 
     def download(model=None, force=False):
         from . import model_cache, runtime
-        return model_cache.download_command(
-            str(model or runtime.CFG["model_name"]), force=force)
 
-    register(EngineProvider(
-        name="whisper",
-        has_word_timestamps=True,
-        build=build,
-        warmup=warmup,
-        label=lambda: "Whisper",
-        download=download,
-        injects_hotwords=True,   # the session feeds config hotwords into the decode
-    ))
+        return model_cache.download_command(
+            str(model or runtime.CFG["model_name"]), force=force
+        )
+
+    register(
+        EngineProvider(
+            name="whisper",
+            has_word_timestamps=True,
+            build=build,
+            warmup=warmup,
+            label=lambda: "Whisper",
+            download=download,
+            injects_hotwords=True,  # the session feeds config hotwords into the decode
+        )
+    )
 
 
 _register_whisper()

@@ -11,6 +11,7 @@ The shared config / privacy aliases are read through the base layer
 (system), so a patch on ``cli.system._config`` / ``cli.system._privacy``
 reaches every command here.
 """
+
 import argparse
 import os
 import shutil
@@ -26,7 +27,10 @@ def _session() -> str:
 
     ydotool types into the focused window on both, so this only drives the
     clipboard-fallback tool (wl-copy vs xclip) and the wording of the check."""
-    if os.environ.get("WAYLAND_DISPLAY") or os.environ.get("XDG_SESSION_TYPE") == "wayland":
+    if (
+        os.environ.get("WAYLAND_DISPLAY")
+        or os.environ.get("XDG_SESSION_TYPE") == "wayland"
+    ):
         return "wayland"
     rt = os.environ.get("XDG_RUNTIME_DIR", "")
     if rt and any(p.is_socket() for p in Path(rt).glob("wayland-*")):
@@ -42,39 +46,79 @@ def cmd_setup(_args) -> int:
     sess = _session()
     checks: list[tuple[str, bool, str]] = []
     import ctypes.util
-    checks.append(("Strict offline protection (libseccomp)", bool(ctypes.util.find_library("seccomp")),
-                   "libseccomp2 on Debian/Ubuntu; libseccomp on Fedora/Arch"))
-    checks.append(("GUI session (Wayland or X11)", sess != "none",
-                   "run this inside a desktop session (Wayland or X11)"))
+
+    checks.append(
+        (
+            "Strict offline protection (libseccomp)",
+            bool(ctypes.util.find_library("seccomp")),
+            "libseccomp2 on Debian/Ubuntu; libseccomp on Fedora/Arch",
+        )
+    )
+    checks.append(
+        (
+            "GUI session (Wayland or X11)",
+            sess != "none",
+            "run this inside a desktop session (Wayland or X11)",
+        )
+    )
     for name, exe, hint in (
         ("ffmpeg", "ffmpeg", "apt install ffmpeg / dnf install ffmpeg"),
-        ("PulseAudio (pactl)", "pactl",
-         "apt install pulseaudio-utils / dnf install pulseaudio-utils"),
+        (
+            "PulseAudio (pactl)",
+            "pactl",
+            "apt install pulseaudio-utils / dnf install pulseaudio-utils",
+        ),
     ):
         path = shutil.which(exe)
         checks.append((name, bool(path), hint if not path else ""))
     installed = bool(shutil.which("ydotool"))
     supported = installed and input_tools.client_supported()
-    hint = ("need ydotool type with --file, --escape, --key-delay and --key-hold"
-            if installed else "install a compatible ydotool client and daemon for your distro")
+    hint = (
+        "need ydotool type with --file, --escape, --key-delay and --key-hold"
+        if installed
+        else "install a compatible ydotool client and daemon for your distro"
+    )
     checks.append(("ydotool client", supported, "" if supported else hint))
     reachable = input_tools.daemon_reachable()
-    checks.append(("ydotool daemon socket", reachable, "" if reachable else
-                   "check YDOTOOL_SOCKET, your user service and /dev/uinput permissions (see SECURITY.md)"))
+    checks.append(
+        (
+            "ydotool daemon socket",
+            reachable,
+            ""
+            if reachable
+            else "check YDOTOOL_SOCKET, your user service and /dev/uinput permissions (see SECURITY.md)",
+        )
+    )
     # The clipboard-fallback tool depends on the desktop session.
     if sess == "wayland":
-        clip_name, clip_exe, clip_hint = ("wl-copy (clipboard fallback)", "wl-copy",
-                                          "apt install wl-clipboard")
+        clip_name, clip_exe, clip_hint = (
+            "wl-copy (clipboard fallback)",
+            "wl-copy",
+            "apt install wl-clipboard",
+        )
     elif sess == "x11":
-        clip_name, clip_exe, clip_hint = ("xclip (clipboard fallback)", "xclip",
-                                          "apt install xclip")
+        clip_name, clip_exe, clip_hint = (
+            "xclip (clipboard fallback)",
+            "xclip",
+            "apt install xclip",
+        )
     else:
-        clip_name, clip_exe, clip_hint = ("clipboard (wl-copy or xclip)", "wl-copy",
-                                          "wl-clipboard (Wayland) or xclip (X11)")
-    clip_ok = bool(shutil.which(clip_exe)) or (sess == "none" and bool(shutil.which("xclip")))
+        clip_name, clip_exe, clip_hint = (
+            "clipboard (wl-copy or xclip)",
+            "wl-copy",
+            "wl-clipboard (Wayland) or xclip (X11)",
+        )
+    clip_ok = bool(shutil.which(clip_exe)) or (
+        sess == "none" and bool(shutil.which("xclip"))
+    )
     checks.append((clip_name, clip_ok, clip_hint if not clip_ok else ""))
-    checks.append(("notify-send (desktop notifications)", bool(shutil.which("notify-send")),
-                   "part of most desktops (libnotify)"))
+    checks.append(
+        (
+            "notify-send (desktop notifications)",
+            bool(shutil.which("notify-send")),
+            "part of most desktops (libnotify)",
+        )
+    )
 
     for label, ok, hint in checks:
         mark = "ok  " if ok else "MISS"
@@ -92,36 +136,49 @@ def cmd_setup(_args) -> int:
     engine = cfg.get("engine", "whisper")
     if engine == "granite":
         from . import granite_asr
+
         if granite_asr.missing_deps():
-            print("  [MISS] Granite engine tools  -  "
-                  + granite_asr.tools_missing_message())
+            print(
+                "  [MISS] Granite engine tools  -  "
+                + granite_asr.tools_missing_message()
+            )
         label = granite_asr.model_label(cfg)
         cached = granite_asr.cached_granite(cfg.get("granite_model", "470m"))
         if cached is not None:
             print(f"  [ok  ] Granite model '{label}' is cached")
         else:
-            print(f"  [--  ] Granite model '{label}' not cached yet "
-                  f"(use `tays download` or the GUI Download button)")
+            print(
+                f"  [--  ] Granite model '{label}' not cached yet "
+                f"(use `tays download` or the GUI Download button)"
+            )
     elif engine == "parakeet":
         from . import parakeet_asr
+
         if parakeet_asr.missing_deps():
-            print("  [MISS] Parakeet engine tools  -  "
-                  + parakeet_asr.tools_missing_message())
+            print(
+                "  [MISS] Parakeet engine tools  -  "
+                + parakeet_asr.tools_missing_message()
+            )
         label = parakeet_asr.model_label(cfg)
         cached = parakeet_asr.cached_parakeet(cfg.get("parakeet_model", "0.6b-v3"))
         if cached is not None:
             print(f"  [ok  ] Parakeet model '{label}' is cached")
         else:
-            print(f"  [--  ] Parakeet model '{label}' not cached yet "
-                  f"(use `tays download` or the GUI Download button)")
+            print(
+                f"  [--  ] Parakeet model '{label}' not cached yet "
+                f"(use `tays download` or the GUI Download button)"
+            )
     else:
         model = cfg["model_name"]
         from .model_cache import cached_model_path
+
         if cached_model_path(model) is not None:
             print(f"  [ok  ] Whisper model '{model}' is cached")
         else:
-            print(f"  [--  ] Whisper model '{model}' not cached yet "
-                  f"(use `tays download` or the GUI Download button)")
+            print(
+                f"  [--  ] Whisper model '{model}' not cached yet "
+                f"(use `tays download` or the GUI Download button)"
+            )
 
     # Drop a sample config file if the user doesn't have one yet
     ucfg = system._config.user_config_path()
@@ -129,10 +186,16 @@ def cmd_setup(_args) -> int:
         sample = Path(__file__).resolve().parents[2] / "config" / "default.toml"
         try:
             ucfg.parent.mkdir(parents=True, exist_ok=True)
-            ucfg.write_text(sample.read_text(encoding="utf-8") if sample.is_file()
-                            else _sample_config_text(), encoding="utf-8")
-            print(f"\n  [ok  ] wrote sample config -> {ucfg}\n"
-                  f"          (edit it to change model, device, lag, phrases, …)")
+            ucfg.write_text(
+                sample.read_text(encoding="utf-8")
+                if sample.is_file()
+                else _sample_config_text(),
+                encoding="utf-8",
+            )
+            print(
+                f"\n  [ok  ] wrote sample config -> {ucfg}\n"
+                f"          (edit it to change model, device, lag, phrases, …)"
+            )
         except OSError as e:
             print(f"\n  [--  ] could not write sample config: {e}")
     else:
@@ -158,6 +221,7 @@ def cmd_setup(_args) -> int:
     # hides the entry (Hidden=true), which also shadows a system-wide
     # entry a package shipped.
     from . import autostart
+
     try:
         if system._config.load_config().get("tray_visible", True):
             p = autostart.enable(sys.executable)
@@ -176,13 +240,19 @@ def cmd_setup(_args) -> int:
         entry, icon = autostart.install_app_entry()
         print(f"  [ok  ] desktop menu entry -> {entry}")
         if icon is None:
-            print("          (the app icon could not be installed; the menu"
-                  " shows a generic icon)")
+            print(
+                "          (the app icon could not be installed; the menu"
+                " shows a generic icon)"
+            )
     except OSError as e:
         print(f"  [--  ] could not write the desktop menu entry: {e}")
 
-    print("\nKeybind: bind your Dictation key to a *toggle* (press to start, press again to stop).")
-    print("  Run `tays keybind` for copy-paste steps for your desktop (KDE/GNOME/Sway/…).")
+    print(
+        "\nKeybind: bind your Dictation key to a *toggle* (press to start, press again to stop)."
+    )
+    print(
+        "  Run `tays keybind` for copy-paste steps for your desktop (KDE/GNOME/Sway/…)."
+    )
     print("\nThen just try:  tays start   (or:  tays status)")
     if getattr(_args, "download_model", False):
         return cmd_download(argparse.Namespace(model=None))
@@ -209,11 +279,15 @@ def cmd_download(_args) -> int:
     path (issue #274 step 5); the exit codes are the shared contract
     (0 ok, 1 failed, 2 disk full, 3 unavailable, 4 validation failed)."""
     from . import engines
+
     cfg = system._config.load_config()
     engine = getattr(_args, "engine", None) or cfg.get("engine", "whisper")
     if engine not in engines.names():
-        print(f"type-as-you-speak: unknown engine {engine!r} "
-              f"(available: {', '.join(engines.names())})", file=sys.stderr)
+        print(
+            f"type-as-you-speak: unknown engine {engine!r} "
+            f"(available: {', '.join(engines.names())})",
+            file=sys.stderr,
+        )
         return 2
     model = getattr(_args, "model", None)
     if model is None:
@@ -227,21 +301,19 @@ def cmd_download(_args) -> int:
         else:
             model = cfg["model_name"]
     from .model_cache import CLI_STATUS
+
     result = engines.download(engine, model, force=getattr(_args, "force", False))
     return CLI_STATUS.get(result, result)
 
 
 _MODELS = [
-    ("tiny.en",        "75 MB",  "fastest, weakest - quick drafts or very low power"),
-    ("base.en",        "145 MB", "light and fast, noticeably rougher accuracy"),
-    ("small.en",       "484 MB", "good everyday balance - the default for most people"),
-    ("medium.en",      "1.5 GB", "very good accuracy; best quality-per-size for English"),
+    ("tiny.en", "75 MB", "fastest, weakest - quick drafts or very low power"),
+    ("base.en", "145 MB", "light and fast, noticeably rougher accuracy"),
+    ("small.en", "484 MB", "good everyday balance - the default for most people"),
+    ("medium.en", "1.5 GB", "very good accuracy; best quality-per-size for English"),
     ("large-v3-turbo", "1.6 GB", "top-tier accuracy and still fast; needs more VRAM"),
-    ("large-v3",       "3 GB",   "highest accuracy, slowest and heaviest"),
+    ("large-v3", "3 GB", "highest accuracy, slowest and heaviest"),
 ]
-
-
-
 
 
 def _print_models_whisper(cfg) -> int:
@@ -253,46 +325,52 @@ def _print_models_whisper(cfg) -> int:
         mark = "   * (current)" if name == cur else ""
         print(f"  {name:16} {size:>8}   {note}{mark}")
     print("\n  Change it:")
-    print('    per run:     tays start --model <name>')
-    print('    permanently: model_name = "<name>"   in   ~/.config/type-as-you-speak/config.toml')
+    print("    per run:     tays start --model <name>")
+    print(
+        '    permanently: model_name = "<name>"   in   ~/.config/type-as-you-speak/config.toml'
+    )
     print("  (The .en models are English-only: fastest and most accurate for English.)")
     return 0
 
 
 def _print_models_granite(cfg) -> int:
     from . import granite_asr
+
     cur = str(cfg.get("granite_model", "470m")).strip().lower()
     print(f"Engine: granite - current model: {cur}\n")
     print(f"  {'SIZE':8} {'MODEL':<48} notes")
     print("  " + "-" * 76)
     for name, repo in granite_asr.GRANITE_SIZES.items():
         size, note = granite_asr.GRANITE_INFO.get(
-            name.lower(), ("-", "see the model card on huggingface.co"))
+            name.lower(), ("-", "see the model card on huggingface.co")
+        )
         mark = "   * (current)" if name.lower() == cur else ""
         print(f"  {name:8} {repo:<48} {note}{mark}")
     print("\n  Change it:")
-    print('    per run:     tays start --engine granite')
+    print("    per run:     tays start --engine granite")
     print('    permanently: engine = "granite"  +  granite_model = "<size>"')
-    print('                 in   ~/.config/type-as-you-speak/config.toml')
+    print("                 in   ~/.config/type-as-you-speak/config.toml")
     print(f"  Granite needs the [granite] extra. {granite_asr.tools_hint()}")
     return 0
 
 
 def _print_models_parakeet(cfg) -> int:
     from . import parakeet_asr
+
     cur = str(cfg.get("parakeet_model", "0.6b-v3")).strip().lower()
     print(f"Engine: parakeet - current model: {cur}\n")
     print(f"  {'SIZE':8} {'MODEL':<48} notes")
     print("  " + "-" * 76)
     for name, repo in parakeet_asr.PARAKEET_MODELS.items():
         size, note = parakeet_asr.PARAKEET_INFO.get(
-            name.lower(), ("-", "see the model card on huggingface.co"))
+            name.lower(), ("-", "see the model card on huggingface.co")
+        )
         mark = "   * (current)" if name.lower() == cur else ""
         print(f"  {name:8} {repo:<48} {note}{mark}")
     print("\n  Change it:")
-    print('    per run:     tays start --engine parakeet')
+    print("    per run:     tays start --engine parakeet")
     print('    permanently: engine = "parakeet"  +  parakeet_model = "<size>"')
-    print('                 in   ~/.config/type-as-you-speak/config.toml')
+    print("                 in   ~/.config/type-as-you-speak/config.toml")
     print(f"  Parakeet needs the [parakeet] extra. {parakeet_asr.tools_hint()}")
     return 0
 
@@ -301,11 +379,15 @@ def cmd_models(_args) -> int:
     """List the models for an engine — the configured one, or `--engine`.
     A pointer to the other engines keeps the switch discoverable."""
     from . import engines
+
     cfg = system._config.load_config()
     engine = getattr(_args, "engine", None) or cfg.get("engine", "whisper")
     if engine not in engines.names():
-        print(f"type-as-you-speak: unknown engine {engine!r} "
-              f"(available: {', '.join(engines.names())})", file=sys.stderr)
+        print(
+            f"type-as-you-speak: unknown engine {engine!r} "
+            f"(available: {', '.join(engines.names())})",
+            file=sys.stderr,
+        )
         return 2
     if engine == "granite":
         rc = _print_models_granite(cfg)
@@ -315,6 +397,8 @@ def cmd_models(_args) -> int:
         rc = _print_models_whisper(cfg)
     others = [n for n in engines.names() if n != engine]
     if others:
-        print(f"\n  Other engines: {', '.join(others)} - "
-              f"list their models with 'tays models --engine <name>'")
+        print(
+            f"\n  Other engines: {', '.join(others)} - "
+            f"list their models with 'tays models --engine <name>'"
+        )
     return rc

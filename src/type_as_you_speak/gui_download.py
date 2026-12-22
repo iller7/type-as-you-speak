@@ -35,8 +35,9 @@ OUTCOMES = {
 }
 
 
-def download_process_command(engine: str, model: str,
-                             force: bool = False) -> tuple[list[str], dict]:
+def download_process_command(
+    engine: str, model: str, force: bool = False
+) -> tuple[list[str], dict]:
     privacy.configure_environment()
     return [
         sys.executable,
@@ -57,10 +58,10 @@ def _drain(chunks: list[bytes], buf: str, parser):
     text = buf
     for chunk in chunks:
         text += chunk.decode("utf-8", "replace")
-    if len(text) > 65536:      # pathological: no terminator for KBs
+    if len(text) > 65536:  # pathological: no terminator for KBs
         text = text[-4096:]
     segments = re.split(r"[\r\n]", text)
-    buf = segments.pop()         # the incomplete tail stays buffered
+    buf = segments.pop()  # the incomplete tail stays buffered
     phases = []
     for segment in segments:
         phase = parser(segment)
@@ -96,11 +97,14 @@ def download_phase(segment: str) -> str:
     text = segment.strip()
     match = _BAR_SEGMENT.match(text)
     if match:
-        return (f"{match['desc']} — {match['i']}/{match['n']} "
-                f"({match['pct']}%)")
+        return f"{match['desc']} — {match['i']}/{match['n']} ({match['pct']}%)"
     if _HEARTBEAT.match(text):
         return text
-    if text == VALIDATED_MESSAGE or text in DOWNLOAD_ERRORS.values() or _DIAGNOSTIC.fullmatch(text):
+    if (
+        text == VALIDATED_MESSAGE
+        or text in DOWNLOAD_ERRORS.values()
+        or _DIAGNOSTIC.fullmatch(text)
+    ):
         return text
     return ""
 
@@ -144,9 +148,13 @@ class _SetupProcess(QObject):
         self.process.start(command[0], command[1:])
 
     def _read_output(self):
-        self._stdout = self._read_channel(self.process.readAllStandardOutput(), self._stdout)
+        self._stdout = self._read_channel(
+            self.process.readAllStandardOutput(), self._stdout
+        )
         if self.read_stderr:
-            self._stderr = self._read_channel(self.process.readAllStandardError(), self._stderr)
+            self._stderr = self._read_channel(
+                self.process.readAllStandardError(), self._stderr
+            )
 
     def _read_channel(self, chunk, tail):
         phases, tail = _drain([bytes(chunk)], tail, self.parse_phase)
@@ -257,8 +265,9 @@ def _takes_cpu_index(device: str) -> bool:
     return _nvidia_card_absent()
 
 
-def install_tools_command(device: str = "auto", *,
-                          force_torch: bool = False) -> tuple[list[str], dict]:
+def install_tools_command(
+    device: str = "auto", *, force_torch: bool = False
+) -> tuple[list[str], dict]:
     """Use a private target with distro Python and the app's own environment in a venv."""
     from .model_cache import native_tools_dir
 
@@ -267,19 +276,33 @@ def install_tools_command(device: str = "auto", *,
     use_uv = target is not None or importlib.util.find_spec("pip") is None
     if use_uv:
         command = [
-            "uv", "pip", "install", "--no-config", "--python", sys.executable,
-            "--only-binary", ":all:",
+            "uv",
+            "pip",
+            "install",
+            "--no-config",
+            "--python",
+            sys.executable,
+            "--only-binary",
+            ":all:",
         ]
     else:
         command = [sys.executable, "-m", "pip", "install"]
     if target is not None:
         # A fresh --target cannot resolve the installed app's extra. Tests check these against pyproject.
         command += [
-            "--target", str(target), "transformers[torch]>=5.27,<6",
-            "torch>=2.15,<3", "torchaudio>=2.11.1,<3",
+            "--target",
+            str(target),
+            "transformers[torch]>=5.27,<6",
+            "torch>=2.15,<3",
+            "torchaudio>=2.11.1,<3",
         ]
         if force_torch:
-            command += ["--reinstall-package", "torch", "--reinstall-package", "torchaudio"]
+            command += [
+                "--reinstall-package",
+                "torch",
+                "--reinstall-package",
+                "torchaudio",
+            ]
         elif _takes_cpu_index(device):
             command += ["--torch-backend", "cpu"]
     elif force_torch:
@@ -312,7 +335,7 @@ def phase_of_line(line: str) -> str:
     if text.startswith("Installing collected packages"):
         return "Installing collected packages…"
     if ".whl.metadata" in text:
-        return ""   # cache bookkeeping, not a phase
+        return ""  # cache bookkeeping, not a phase
     if _PIP_PROGRESS.fullmatch(text):
         return text
     return ""
@@ -333,5 +356,7 @@ class ToolInstall(_SetupProcess):
 
     def start(self, device: str = "auto", *, force_torch: bool = False) -> None:
         if not self.running:
-            self.command, environment = install_tools_command(device, force_torch=force_torch)
+            self.command, environment = install_tools_command(
+                device, force_torch=force_torch
+            )
             self._launch(self.command, environment)
