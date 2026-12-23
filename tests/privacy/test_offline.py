@@ -44,6 +44,54 @@ def test_guard_failure_stops_start_before_helpers_or_microphone(
     assert "network protection unavailable" in capsys.readouterr().err
 
 
+def test_guard_failure_refuses_the_session_before_preparation_or_capture(
+    monkeypatch, capsys
+):
+    """The session-side twin of the CLI guard test above: strict-offline
+    enforcement gates engine.main() itself, and a guard failure refuses the
+    session with exit 2 before any session machinery runs.
+
+    The stub mirrors the real guard's failure shape: a system-diagnostic
+    cause embedded into the RuntimeError message and chained `from error`.
+    What the session logs is the guard's own composed message — never the
+    cause chain: no traceback, no cause type name. The real causes are
+    always system-level diagnostics (seccomp library/errno/operation
+    labels — enforce() never touches audio, config or user data), so the
+    line carries no dictated text or hotwords."""
+    from type_as_you_speak import engine
+
+    def fail():
+        try:
+            raise OSError("libseccomp.so.2: cannot open shared object file")
+        except OSError as cause:
+            raise RuntimeError(
+                f"Strict offline protection unavailable: {cause}"
+            ) from cause
+
+    monkeypatch.setattr(engine._offline, "enforce", fail)
+    monkeypatch.setattr(engine.runtime, "CFG", {"strict_offline": True})
+    monkeypatch.setattr(
+        engine.signal, "signal", lambda *a: pytest.fail("signal handlers installed")
+    )
+    monkeypatch.setattr(
+        engine.models,
+        "_preload_nvidia",
+        lambda: pytest.fail("model preparation started"),
+    )
+    monkeypatch.setattr(
+        engine.audio, "AudioReader", lambda *a, **kw: pytest.fail("capture opened")
+    )
+    assert engine.main() == 2
+    err = capsys.readouterr().err
+    # The guard's composed message surfaces verbatim — the same `str(error)`
+    # convention as `tays start` — and nothing else: no traceback, no cause
+    # type name, the cause chain stays behind `from error`.
+    assert "Strict offline protection unavailable" in err
+    assert "libseccomp.so.2" in err
+    assert "Traceback" not in err
+    assert "OSError" not in err
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux seccomp process enforcement")
 def test_network_guard_blocks_native_threads_and_exec_but_preserves_unix_ipc():
     code = r"""
