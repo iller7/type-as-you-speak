@@ -305,6 +305,14 @@ TIPS = {
         "machine - the installed build is for NVIDIA (CUDA) cards. "
         "For an AMD GPU you'd need CTranslate2's ROCm build."
     ),
+    "input_device": (
+        'The microphone dictation listens to. "Default" follows your '
+        "system's default capture source; pick a named source to pin a "
+        "specific mic (a webcam, a headset, …). tays devices lists the "
+        "sources, and DICTATE_INPUT overrides the choice for one run. "
+        "A name the audio server no longer knows warns at the next "
+        "session start and falls back to the default."
+    ),
     "language": (
         "The language you'll be speaking. Whisper only: Granite Speech "
         "and Parakeet detect the language themselves, so there is "

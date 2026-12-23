@@ -445,3 +445,68 @@ def test_failed_meter_window_does_not_block_following_audio(monkeypatch):
         reader._publish_level(bytes(64))
     reader._publish_level(np.ones(16, dtype=np.float32).tobytes())
     assert levels == [1.0]
+
+
+# ---- the configured input device (#431): env > config > default ---------------
+
+
+def test_mic_source_uses_the_config_input_device(monkeypatch):
+    from type_as_you_speak import runtime
+
+    monkeypatch.setattr(
+        runtime, "CFG", {**runtime.CFG, "input_device": "alsa_input.webcam"}
+    )
+    with _pipe_env(monkeypatch) as (_reader, _write_fd, spawned):
+        argv = spawned[0].argv
+        assert argv[argv.index("-i") + 1] == "alsa_input.webcam"
+
+
+def test_env_still_wins_over_the_config_input_device(monkeypatch):
+    from type_as_you_speak import runtime
+
+    monkeypatch.setattr(
+        runtime, "CFG", {**runtime.CFG, "input_device": "alsa_input.webcam"}
+    )
+    monkeypatch.setenv("DICTATE_INPUT", "env.Mic")
+    with _pipe_env(monkeypatch) as (_reader, _write_fd, spawned):
+        argv = spawned[0].argv
+        assert argv[argv.index("-i") + 1] == "env.Mic"
+
+
+def test_explicit_device_wins_over_env_and_config(monkeypatch):
+    # The session entry point validates and passes the effective device;
+    # an explicit argument outranks every indirect source.
+    read_fd, write_fd = os.pipe()
+    spawned = []
+
+    class FakeProc:
+        def __init__(self, argv, **kwargs):
+            spawned.append(argv)
+            self.stdout = os.fdopen(read_fd, "rb")
+
+        def poll(self):
+            return None
+
+        def terminate(self):
+            pass
+
+        def wait(self, timeout=None):
+            return 0
+
+        def kill(self):
+            pass
+
+    monkeypatch.setattr(audio.subprocess, "Popen", FakeProc)
+    monkeypatch.setattr(
+        audio.runtime, "CFG", {**audio.runtime.CFG, "input_device": "cfg.Mic"}
+    )
+    monkeypatch.setenv("DICTATE_INPUT", "env.Mic")
+    reader = audio.AudioReader(input_device="explicit.Mic")
+    try:
+        assert spawned[0][spawned[0].index("-i") + 1] == "explicit.Mic"
+    finally:
+        try:
+            os.close(write_fd)
+        except OSError:
+            pass
+        reader.close()

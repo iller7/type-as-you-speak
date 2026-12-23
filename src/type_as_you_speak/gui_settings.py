@@ -27,7 +27,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QSettings, QTimer, QUrl, Signal
+from PySide6.QtCore import QObject, QEvent, QSettings, QTimer, QThreadPool, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QKeySequence, Qt
 from PySide6.QtWidgets import (
     QApplication,
@@ -70,7 +70,7 @@ from .config import (
     read_corrections,
     user_config_path,
 )
-from . import gui_data, gui_system
+from . import devices, gui_data, gui_system
 from .gui_download import ModelDownload, ToolInstall, OUTCOMES
 
 
@@ -78,6 +78,14 @@ from .gui_download import ModelDownload, ToolInstall, OUTCOMES
 # and shows them again after a session ends, so one state never carries two
 # names. The CLI's own stop line stays terminal copy.
 IDLE_STATUS = "Dictation: stopped"
+
+
+class _DevicesResult(QObject):
+    """Carrier for the off-thread capture-source listing (#431). Outlives a
+    closed window until the worker finishes — Qt disconnects deleted
+    receivers, so a late listing can never touch a destroyed picker."""
+
+    ready = Signal(object)
 
 
 class StatusPanel(QWidget):
@@ -1238,6 +1246,17 @@ class SettingsWindow(QMainWindow):
         for rb in self._dev_btns.values():
             rb.toggled.connect(lambda _checked: self._update_install_btn())
 
+        # input device (#431): WHICH capture source dictation listens to —
+        # a different choice from the compute Device row above. The
+        # listing comes from pactl, a subprocess: it is enumerated off the
+        # UI thread (the gui_status pattern) and never through the CLI.
+        self.input_combo = QComboBox()
+        self.input_combo.addItem("default")
+        self._register(self.input_combo, gui_data.TIPS["input_device"])
+        self._fields["input_device"] = self.input_combo
+        f.addRow(self.tr("Input device:"), self.input_combo)
+        self._load_input_devices()
+
         threads = spin_box("cpu_threads")
         self._fields["cpu_threads"] = threads
         self._register(threads, gui_data.TIPS["cpu_threads"])
@@ -1438,6 +1457,10 @@ class SettingsWindow(QMainWindow):
             # The combo's display text is prose; the stored value is the
             # item's data ("off" | "7d" | "30d").
             return widget.currentData()
+        if key == "input_device":
+            # The picker's text IS the stored source name (#431) — items
+            # are device names, so no data/text mapping is needed.
+            return widget.currentText().strip() or "default"
         if isinstance(widget, QSlider):
             return self._selected_model()
         if key == "language":
@@ -1466,6 +1489,15 @@ class SettingsWindow(QMainWindow):
             # An unknown saved value shows "keep everything" — the same
             # safe direction the purge itself takes.
             widget.setCurrentIndex(index if index >= 0 else 0)
+            return
+        if key == "input_device":
+            name = str(value).strip() or "default"
+            if widget.findText(name) < 0:
+                # Keep an unlisted saved value visible — the session-start
+                # validator warns about it and falls back, but silently
+                # dropping it here would hide the problem (#431).
+                widget.addItem(name)
+            widget.setCurrentText(name)
             return
         if isinstance(widget, QSlider):
             rank = gui_data._rank_of(str(value))
@@ -1502,6 +1534,42 @@ class SettingsWindow(QMainWindow):
             self._dev_btns[value].setChecked(True)
         else:
             self._dev_btns["auto"].setChecked(True)
+
+    # ---- input-device picker (#431) -------------------------------------------
+    def _load_input_devices(self) -> None:
+        """Fill the picker from the capture-source listing, off the UI
+        thread: pactl is a subprocess and the settings window must never
+        block on it. The same discovery feeds `tays devices`. The carrier
+        lives on the window until the next enumeration — a closed window
+        simply loses the connection, so a late listing never lands on a
+        destroyed picker."""
+        result = self._devices_result = _DevicesResult()
+        result.ready.connect(self._input_devices_ready)
+
+        def probe() -> None:
+            try:
+                sources = devices.list_sources()
+            except Exception:
+                sources = None
+            result.ready.emit(sources)
+
+        QThreadPool.globalInstance().start(probe)
+
+    def _input_devices_ready(self, sources) -> None:
+        """Rebuild the picker from a finished listing, keeping the current
+        selection. An unlisted saved value stays visible so the user can
+        fix it — the session-start validator warns about it and falls back,
+        but dropping it here would be silent."""
+        current = self.input_combo.currentText().strip() or "default"
+        self.input_combo.clear()
+        self.input_combo.addItem("default")
+        for name in sources or []:
+            name = str(name).strip()
+            if name and name != "default" and self.input_combo.findText(name) < 0:
+                self.input_combo.addItem(name)
+        if current != "default" and self.input_combo.findText(current) < 0:
+            self.input_combo.addItem(current)
+        self.input_combo.setCurrentText(current)
 
     # ---- engine state (issue #274 step 5) ------------------------------------
     def _engine_value(self) -> str:

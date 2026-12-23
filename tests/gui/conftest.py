@@ -17,3 +17,9 @@ def idle_status(monkeypatch, tmp_path):
     monkeypatch.setattr(
         SettingsWindow, "_tays", lambda *args: pytest.fail("unexpected CLI call")
     )
+    # The input-device picker (#431) enumerates capture sources through
+    # pactl, in-process — never via the CLI above. A synthetic listing
+    # keeps the picker deterministic and off the real audio server.
+    from type_as_you_speak import devices
+
+    monkeypatch.setattr(devices, "list_sources", lambda: ["SyntheticMic", "WebcamMic"])

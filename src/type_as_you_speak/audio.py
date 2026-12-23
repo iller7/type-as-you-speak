@@ -8,7 +8,7 @@ import os
 import subprocess
 import threading
 
-from . import runtime
+from . import devices, runtime
 
 
 def _rms_to_level(samples, floor_db: float = -60.0) -> float:
@@ -69,9 +69,15 @@ class AudioOverrun(RuntimeError):
 
 
 class AudioReader:
-    """Read float32 chunks from a microphone or a replayable file."""
+    """Read float32 chunks from a microphone or a replayable file.
 
-    def __init__(self):
+    ``input_device`` names the capture source explicitly (the session
+    entry point validates it first); without it the reader resolves
+    DICTATE_INPUT, then the config's ``input_device``, then "default"
+    (#431). DICTATE_WAV still replaces the microphone entirely.
+    """
+
+    def __init__(self, input_device: str | None = None):
         import numpy as np
 
         self._np = np
@@ -92,7 +98,10 @@ class AudioReader:
         # frame guard in _publish_level is a safety net for other rates only.
         self._lvl_pub_bytes = max(64, int(runtime.SR * 0.030 * 4))
         self._src = os.environ.get("DICTATE_WAV", "")
-        input_dev = os.environ.get("DICTATE_INPUT", "default")
+        if input_device is not None:
+            input_dev = input_device
+        else:
+            input_dev = devices.resolve_input(runtime.CFG)
         if self._src:
             self._proc = subprocess.Popen(
                 [

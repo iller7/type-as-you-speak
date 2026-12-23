@@ -32,6 +32,11 @@ DEFAULTS = {
     "language": "en",
     "device": "auto",  # auto | cuda | rocm | cpu   (auto = GPU if present, else CPU)
     "cpu_threads": 2,  # CTranslate2 CPU-side threads (caps the per-round CPU spike)
+    # Capture device dictation listens to (#431): "default" follows the audio
+    # server's default source, or a source name from `tays devices`
+    # (PulseAudio / PipeWire). An unknown name warns at session start and
+    # falls back to the default. DICTATE_INPUT overrides it for one run.
+    "input_device": "default",
     # typing
     "type_ms": 10,  # ydotool ms per key (raise further if an app still drops chars)
     # Clipboard fallback (#429): when ydotool is unavailable, dictated text
@@ -214,6 +219,7 @@ _ENV_MAP = {
     "DICTATE_PARAKEET_MODEL": ("parakeet_model", str),
     "DICTATE_LANG": ("language", str),
     "DICTATE_DEVICE": ("device", str),
+    "DICTATE_INPUT": ("input_device", str),
     "DICTATE_TYPE_MS": ("type_ms", int),
     "DICTATE_CLIPBOARD_RESTORE_S": ("clipboard_restore_s", float),
     "DICTATE_REPLACE_AT_END": ("replace_at_end", _env_bool),
