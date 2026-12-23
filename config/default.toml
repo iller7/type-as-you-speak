@@ -57,6 +57,14 @@ cpu_threads = 2
 # (e.g. 15 to 20) if an app still drops or doubles keys.
 type_ms = 10
 
+# Clipboard fallback: when ydotool is unavailable, dictated text is copied
+# to the clipboard instead of typed (you paste it yourself). The previous
+# clipboard is snapshotted before the first overwrite and restored this many
+# seconds after the session ends — but only while the clipboard still holds
+# the dictation text; anything you copy meanwhile wins. Set 0 to never
+# restore (the clipboard keeps the dictation text, as before).
+clipboard_restore_s = 30.0
+
 # Replace-at-end: when dictation ends, silently replace the dictated span
 # with the finalised transcript (punctuation and clean-up applied). Only the
 # text this session typed is replaced — the window is verified first, and if

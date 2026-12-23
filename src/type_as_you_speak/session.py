@@ -1176,6 +1176,11 @@ def run_session(reader, t0, prepared=None):
     _replace_at_end(typed_span, committed, typed_any, copied_any)
     if not runtime._stop["flag"]:
         typing.notify_done()
+    if copied_any:
+        # #429: hand the snapshot to the detached restore helper — it fires
+        # after this process exits, so the session never lingers on its
+        # lock. The notify_done() above reads the fallback state first.
+        typing.schedule_clipboard_restore()
     runtime._log(
         f"done in {time.time() - session_start:.1f}s "
         f"typed_any={typed_any} copied_any={copied_any}"

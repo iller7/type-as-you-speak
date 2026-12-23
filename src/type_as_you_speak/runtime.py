@@ -326,6 +326,10 @@ ENGINE = str(
 ).lower()  # recognition engine (config `engine`)
 LANG = CFG["language"]
 TYPE_MS = int(CFG["type_ms"])  # ydotool ms per key
+# Clipboard fallback (#429): snapshot the previous clipboard before the
+# fallback overwrites it, and restore it this many seconds after the
+# session ends (config `clipboard_restore_s`; 0 = never restore).
+CLIPBOARD_RESTORE_S = float(CFG.get("clipboard_restore_s", 30.0))
 # Replace-at-end (#468): finalise the typed span at session end (config
 # `replace_at_end`; default on). Loaded once at startup like the other
 # knobs — a config change applies to the next session.

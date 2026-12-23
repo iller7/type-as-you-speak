@@ -53,6 +53,15 @@ Désactiver le mode strict permet de nouveau la récupération automatique de mo
 
 Le texte dicté n'est pas conservé sauf si vous activez l'historique local facultatif. Quand `transcript_history` est activé, le texte final de chaque session de dictation terminée est ajouté à un fichier JSONL en texte clair qui vous appartient, dans `$XDG_DATA_HOME/type-as-you-speak/history.jsonl` (fichier `0600`, répertoire `0700`) : un horodatage et le texte, rien d'autre — jamais d'audio, jamais l'application qui a reçu le texte, et rien ne quitte votre machine. L'onglet History des paramètres liste les entrées, supprime une entrée ou toutes, et définit une période de conservation automatique (aucune / 7 jours / 30 jours) ; la purge a lieu la prochaine fois que l'historique est lu ou écrit — sans minuterie, sans processus d'arrière-plan. La fonctionnalité est désactivée par défaut, purement locale, et le mode strictement hors ligne n'est pas affecté.
 
+## Recours au presse-papiers
+
+Quand ydotool est indisponible, le texte dicté est livré sur le presse-papiers au lieu d'être tapé. Le presse-papiers est une surface sensible du point de vue de la confidentialité : les gestionnaires de presse-papiers conservent l'historique de tout ce qui y passe, et d'autres applications peuvent le lire. Le recours traite donc le texte dicté comme quelque chose à rendre, pas à garder :
+
+- Le presse-papiers précédent est lu une seule fois, avant le premier écrasement de la session, et uniquement lorsqu'une restauration est planifiée (`clipboard_restore_s` > 0). La copie vit dans la mémoire de la session pendant toute sa durée — jamais écrite sur le disque.
+- À la fin de la session, la copie est remise à un assistant de restauration détaché éphémère par un pipe — jamais dans les arguments, l'environnement, un fichier ou les journaux. Les journaux portent uniquement des types d'exception, jamais le contenu du presse-papiers.
+- L'assistant ne restaure la copie que tant que le presse-papiers contient encore le texte dicté ; tout ce que l'utilisateur (ou une autre application) a copié entre-temps prime. Il se déclenche `clipboard_restore_s` secondes (30 par défaut) après la fin de la session ; `0` désactive la restauration et le texte dicté reste sur le presse-papiers, comme avant.
+- L'assistant hérite de la garde strictement hors ligne et ne touche jamais au réseau. Rien sur ce chemin ne quitte la machine.
+
 ## Contrôles de télémétrie
 
 L'application les applique avant les imports d'inférence, y compris dans les enfants de setup/téléchargement de modèle et l'outil public de préparation des modèles de test :

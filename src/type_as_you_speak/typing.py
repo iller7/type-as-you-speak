@@ -7,7 +7,9 @@ notifications."""
 import os
 import re
 import shutil
+import struct
 import subprocess
+import sys
 
 from . import runtime
 
@@ -93,6 +95,50 @@ def _clipboard_args():
     return ["wl-copy"]
 
 
+def _clipboard_read_args():
+    """Command that reads the current clipboard text — the read-side mirror
+    of ``_clipboard_args()`` (#429 snapshot and restore guard)."""
+    if os.environ.get("WAYLAND_DISPLAY"):
+        return ["wl-paste", "--no-newline"]
+    if os.environ.get("DISPLAY"):
+        return ["xclip", "-selection", "clipboard", "-o"]
+    if shutil.which("xclip"):
+        return ["xclip", "-selection", "clipboard", "-o"]
+    return ["wl-paste", "--no-newline"]
+
+
+# Clipboard-fallback state (#429): the fallback overwrites the user's
+# clipboard with dictated text, so before the session's first overwrite the
+# previous clipboard is snapshotted and handed to a detached restore helper
+# at session end. Module-level because the snapshot is taken inside
+# make_type()'s closure while the handoff is driven from session.py;
+# make_type() resets it once per session.
+_clip_saved = None  # bytes of the previous clipboard; None = none taken
+_clip_snapshot_done = False  # snapshot attempted this session (read or fail)
+_clip_last = None  # last text the fallback placed on the clipboard
+
+
+def _read_clipboard():
+    """The current clipboard as bytes, or None when unreadable (#429
+    snapshot). Best-effort by contract: the fallback copy must never fail
+    because the snapshot read did — a missing tool, no display or a
+    blocking reader on an empty clipboard (the short timeout bounds it)
+    all mean "no snapshot, deliver anyway". The log carries the exception
+    type only, never the content."""
+    try:
+        result = subprocess.run(
+            _clipboard_read_args(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=2,
+            check=True,
+        )
+        return result.stdout
+    except Exception as e:
+        runtime._log(f"clipboard snapshot read failed: {type(e).__name__}")
+        return None
+
+
 def make_type():
     # DICTATE_DRY_RUN=1: run the whole pipeline (VAD, transcribe, commit,
     # hallucination filter) but log character counts instead of injecting
@@ -101,6 +147,13 @@ def make_type():
     if not dry:
         runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
         os.environ.setdefault("YDOTOOL_SOCKET", f"{runtime_dir}/.ydotool_socket")
+
+    # One clipboard-fallback state per session (#429): a new make_type()
+    # starts from no snapshot, so state can never leak between sessions.
+    global _clip_saved, _clip_snapshot_done, _clip_last
+    _clip_saved = None
+    _clip_snapshot_done = False
+    _clip_last = None
 
     def _run(args, text):
         if dry:
@@ -126,6 +179,7 @@ def make_type():
     # "copied" as typed: the text sits on the clipboard, not in the focused
     # window.
     def _type(text, delay):
+        global _clip_saved, _clip_snapshot_done, _clip_last
         # The collapse preserves a leading space (see collapse_ws).
         text = collapse_ws(text)
         core = text.lstrip()
@@ -150,6 +204,12 @@ def make_type():
         ):
             return "typed"
         try:
+            if runtime.CLIPBOARD_RESTORE_S > 0 and not _clip_snapshot_done:
+                # Snapshot the user's clipboard before the session's first
+                # overwrite (#429) — and only while a restore is actually
+                # scheduled, so the read never happens for nothing.
+                _clip_snapshot_done = True
+                _clip_saved = _read_clipboard()
             subprocess.run(
                 _clipboard_args(),
                 input=text.encode(),
@@ -159,6 +219,7 @@ def make_type():
                 check=True,
             )
             runtime._log("copied to clipboard instead")
+            _clip_last = text
             return "copied"
         except Exception as e2:
             runtime._log(f"clipboard fallback failed: {type(e2).__name__}")
@@ -179,7 +240,66 @@ def notify_ready():
     )
 
 
+def schedule_clipboard_restore():
+    """Hand this session's clipboard fallback to the detached restore
+    helper (#429), to run after the session process exits.
+
+    The restore must fire a timeout after the last dictation, so it cannot
+    run in the session process — which must not linger either (its
+    live.pid flock blocks the next start). The helper is a short-lived
+    detached child, the same pattern as `tays toggle`, never a thread.
+    The snapshot travels on the child's stdin pipe — never in argv, the
+    environment or a file (privacy contract: clipboard content never
+    touches arguments or logs). The child inherits the strict-offline
+    guard and does nothing when the clipboard no longer holds the
+    dictation text by the time it fires. Calling this is best-effort and
+    idempotent: a launch or handoff failure is logged (exception type
+    only) and never fails the session.
+    """
+    global _clip_saved, _clip_last
+    saved, _clip_saved = _clip_saved, None
+    last, _clip_last = _clip_last, None
+    if saved is None or not last or runtime.CLIPBOARD_RESTORE_S <= 0:
+        return
+    payload = (
+        struct.pack(">Q", len(saved))
+        + saved
+        + struct.pack(">Q", len(last.encode()))
+        + last.encode()
+    )
+    try:
+        child = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "type_as_you_speak._cliprestore",
+                str(runtime.CLIPBOARD_RESTORE_S),
+            ],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except Exception as e:
+        runtime._log(f"clipboard restore helper launch failed: {type(e).__name__}")
+        return
+    try:
+        child.stdin.write(payload)
+        child.stdin.close()
+    except Exception as e:
+        runtime._log(f"clipboard restore helper handoff failed: {type(e).__name__}")
+
+
 def notify_done():
+    """Session-end notification. When this session delivered via the
+    clipboard fallback (#429), the body must say so — the text is on the
+    clipboard, not in the focused window — and mention that the previous
+    clipboard comes back afterwards."""
+    body = "Dictation finished."
+    if _clip_last:
+        body = "The text is on the clipboard — paste it where you need it."
+        if runtime.CLIPBOARD_RESTORE_S > 0:
+            body += " Your previous clipboard is restored afterwards."
     try:
         subprocess.run(
             [
@@ -189,7 +309,7 @@ def notify_done():
                 "-i",
                 "audio-microphone",
                 "Dictation",
-                "Dictation finished.",
+                body,
             ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,

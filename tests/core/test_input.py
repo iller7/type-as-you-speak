@@ -120,7 +120,14 @@ def test_missing_or_timed_out_helper_uses_stdin_clipboard(
 
     monkeypatch.setattr(engine.subprocess, "run", run)
     assert engine.make_type()("PUBLIC_CANARY")
-    assert len(input_commands) == 2
+    # ydotool fails -> snapshot read -> clipboard copy (#429): the fallback
+    # reads the previous clipboard before the first overwrite.
+    assert len(input_commands) == 3
+    assert [args[0] for args, _ in input_commands] == [
+        "ydotool",
+        "wl-paste",
+        "wl-copy",
+    ]
     assert input_commands[-1][0] == ["wl-copy"]
     assert input_commands[-1][1]["input"] == b"PUBLIC_CANARY"
     assert all("PUBLIC_CANARY" not in arg for args, _ in input_commands for arg in args)
