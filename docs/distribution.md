@@ -53,3 +53,29 @@ gh attestation verify ./EXACT_ASSET_FILENAME --repo iller7/type-as-you-speak --s
 `sha256sum` is available on the Linux verification host; use an equivalent SHA-256 checker on other hosts. Replace placeholders with an actual stable release and asset. Check the attestation's source SHA/tag as well as the workflow name; an attestation from another commit is not the desired release. The [automated public verifier](releases.md#recover-a-failed-run) adds exact source identity, full asset membership and installed-wheel checks, and avoids leaving release downloads in the checkout.
 
 Future channel automation must consume the verified immutable release inputs, retain per-channel receipts/hashes and permit independent retries. It must not rebuild unidentified bytes and present them as the verified upstream asset. Follow #15/#16 for channel status and [#10](https://github.com/iller7/type-as-you-speak/issues/10) for component rights/source/notices; do not infer those approvals from a green package job.
+
+## Cleanup model artifact
+
+The optional session-end cleanup model (#455) is a runtime fetch, not a release asset: `tays download --cleanup` (or the settings window's **Download**) brings it to the machine once. The download first looks for a pre-converted CTranslate2 artifact hosted on the Hub (#481) — a lean system then downloads straight to the inference format and skips the torch conversion entirely. When that artifact is not available — the repository does not exist yet, files are missing, or the Hub cannot be reached — the download falls back to converting the source weights locally, which is today's behaviour and remains the guaranteed path. The lookup target is the `HOSTED_CT2_REPO` constant in `src/type_as_you_speak/cleanup_model.py`; uploading it is a maintainer action, taken only after the provenance and licence record in #10.
+
+### Reproducing the conversion
+
+The hosted artifact must be reproducible from pinned inputs. Every input is a constant in `src/type_as_you_speak/cleanup_model.py`:
+
+| Input | Value |
+| --- | --- |
+| Source repository | `hemlo231/halo-dictation-cleanup-qwen2.5-0.5b` (`MODEL_REPO`) |
+| Source revision | Not pinned in code — the conversion follows the repository's current revision. Record the resolved commit SHA in the provenance record before uploading |
+| Quantization | `int8_float32` (`QUANTIZATION`; plain `int8` leaves bfloat16 leftovers the CPU backend cannot load — #488) |
+| Files copied out for the runtime | `tokenizer.json` (`CONVERT_COPY_FILES`) |
+| Prompt envelope | Rendered from the repository's `chat_template.jinja` and the verbatim `SYSTEM_PROMPT` constant, then proven equal to plain-tokenizer encoding on probe texts |
+| Toolchain | The versions `uv.lock` pins at conversion time (ctranslate2, transformers, torch); record the resolved versions |
+
+The conversion itself is the app's own command — there is no separate script to keep in sync:
+
+1. From a clean checkout, provide the conversion toolchain (the `[granite]` extra — e.g. `uv sync --locked --extra granite` — or the settings window's system tools) and run `tays download --cleanup`. While the hosted repository is empty the command takes the local path: it fetches the pinned source files, converts to CTranslate2 `int8_float32`, renders and verifies the prompt envelope, then calibrates on this machine. Once an artifact is hosted the same command fetches it instead — for a re-conversion (e.g. after a source revision update), retire the hosted repository first or run the module's conversion functions directly.
+2. Record the source revision (the commit SHA the conversion resolved to — visible in the model cache path `models--…/snapshots/<sha>`) and the resolved toolchain versions in the provenance record (#10).
+3. The converted directory (the module's `cleanup_model_dir()`) then holds the artifact's contents: `model.bin`, `config.json`, `tokenizer.json` and `prompt-envelope.json`. `cleanup-metadata.json` is machine-local — this machine's calibration numbers — and must not be uploaded.
+4. Upload those four files to `HOSTED_CT2_REPO` on the project's Hub account. The download verifies the uploaded envelope against the pinned system prompt before installing anything, and runs the local calibration on either path.
+
+Until the upload lands, the hosted lookup finds nothing and every download takes the fallback — the behaviour is unchanged.

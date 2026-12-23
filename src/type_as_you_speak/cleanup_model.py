@@ -23,9 +23,14 @@ Scope and posture (decision record on #455, 2026-12-22):
   error — keeps the finalised transcript exactly as it was. Logs carry
   counts and reason categories, never transcript content.
 - The model is NOT bundled. It is fetched explicitly with
-  ``tays download --cleanup``: a user-side download of an Apache-2.0 model,
-  converted once on the user's machine to CTranslate2 int8 (the conversion
-  needs the torch/transformers chain; the converted runtime does not).
+  ``tays download --cleanup``: a user-side download of an Apache-2.0 model.
+  The download prefers the pre-converted CTranslate2 artifact the project
+  hosts on the Hub (#481 — the maintainer's upload, after the provenance
+  and licence record in #10); when that artifact is not available it falls
+  back to fetching the source weights and converting them once on the
+  user's machine to CTranslate2 int8 (the conversion needs the
+  torch/transformers chain; the converted runtime does not). The recipe
+  and the artifact's contents are documented in docs/distribution.md.
 
 Measured facts behind the constants (one machine — Ryzen 7 9700X, forced
 CPU; see the #455 measurement record): the task-tuned 0.5B model is fast
@@ -105,6 +110,21 @@ CONVERT_COPY_FILES = ["tokenizer.json"]
 ENVELOPE_FILE = "prompt-envelope.json"
 METADATA_FILE = "cleanup-metadata.json"
 _ENVELOPE_PROBE = "CLEANUP-ENVELOPE-PROBE-7QX"
+
+# The pre-converted artifact on the Hub (#481): the project hosts the
+# converted model so lean systems skip the torch conversion entirely. The
+# maintainer uploads it after the provenance/licence record (#10); until
+# the upload lands this lookup finds nothing and the local conversion path
+# takes over — today's behaviour, unchanged. The name mirrors the local
+# model directory's convention (the source repo plus "-ct2-int8"); an
+# upload under a different name means updating this constant. The recipe
+# that produces the artifact is documented in docs/distribution.md.
+HOSTED_CT2_REPO = f"{MODEL_REPO}-ct2-int8"
+# What the hosted artifact must carry: the converted weights and their CT2
+# config, the tokenizer the runtime loads, and the prompt envelope
+# rendered from the pinned recipe. cleanup-metadata.json is NOT part of
+# it: calibration is a per-machine run the download performs locally.
+HOSTED_CT2_FILES = ["model.bin", "config.json", "tokenizer.json", ENVELOPE_FILE]
 
 # ---- chunking -----------------------------------------------------------------
 # The model was trained on single utterances; unchunked long input
@@ -407,6 +427,56 @@ def _download_snapshot(force):
         )
 
 
+def _download_hosted_snapshot(force):
+    """Fetch the pre-converted artifact from the Hub (#481).
+
+    Returns the snapshot directory when the artifact is complete, or None
+    when it is not available: the hosted repo absent, artifact files
+    missing, or the fetch failing for any infrastructure reason (the Hub
+    answering no, the network failing). ``HfHubHTTPError`` is an
+    ``OSError``, and so is every connection or disk failure the fetch can
+    meet — the fallback is unconditional over those, so every machine
+    state keeps today's behaviour: the local conversion path takes over
+    and its own errors surface as they do now. A bug in this function is
+    not an OSError and still propagates.
+    """
+    from . import privacy
+    from .model_cache import cache_root, download_progress, failure_cause_line
+
+    privacy.disable_inference_telemetry()
+    from huggingface_hub import snapshot_download
+
+    try:
+        with download_progress():
+            directory = Path(
+                snapshot_download(
+                    HOSTED_CT2_REPO,
+                    cache_dir=str(cache_root()),
+                    allow_patterns=HOSTED_CT2_FILES,
+                    force_download=force,
+                    token=False,
+                )
+            )
+    except OSError as error:
+        print(
+            f"No pre-converted cleanup model available "
+            f"({HOSTED_CT2_REPO}: {failure_cause_line(error)}) — "
+            "converting locally instead.",
+            flush=True,
+        )
+        return None
+    missing = [name for name in HOSTED_CT2_FILES if not (directory / name).is_file()]
+    if missing:
+        print(
+            f"The pre-converted cleanup model at {HOSTED_CT2_REPO} is "
+            f"incomplete (missing: {', '.join(missing)}) — converting "
+            "locally instead.",
+            flush=True,
+        )
+        return None
+    return directory
+
+
 def _convert(source_dir, target_dir):
     """Convert the Hub snapshot to CTranslate2 int8 in target_dir."""
     from ctranslate2.converters import TransformersConverter
@@ -417,6 +487,16 @@ def _convert(source_dir, target_dir):
     TransformersConverter(str(source_dir), copy_files=CONVERT_COPY_FILES).convert(
         str(target_dir), quantization=QUANTIZATION, force=True
     )
+
+
+def _install_hosted_artifact(snapshot_dir, target_dir):
+    """Copy the fetched hosted artifact into the model directory — fresh,
+    like the conversion path (an existing directory is replaced)."""
+    if target_dir.exists():
+        shutil.rmtree(target_dir)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    for name in HOSTED_CT2_FILES:
+        shutil.copy2(Path(snapshot_dir) / name, target_dir / name)
 
 
 def _write_envelope(source_dir, target_dir):
@@ -464,12 +544,44 @@ def _write_envelope(source_dir, target_dir):
     )
 
 
-def _calibrate(target_dir):
+def _verify_hosted_envelope(directory):
+    """The hosted artifact carries the envelope rendered from the pinned
+    recipe; check it against the pinned system prompt before anything is
+    installed. A mismatch is an upload defect — fail loudly through the
+    shared validation taxonomy, never reconvert over it and never replace
+    an existing model directory. The functional check is the calibration
+    run that follows: it proves the envelope and the weights together
+    generate a valid cleanup on this machine."""
+    from .model_cache import ModelValidationError
+
+    path = Path(directory) / ENVELOPE_FILE
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise ModelValidationError from error
+    if (
+        not isinstance(data, dict)
+        or data.get("system") != SYSTEM_PROMPT
+        or not isinstance(data.get("prefix"), str)
+        or not isinstance(data.get("suffix"), str)
+    ):
+        print(
+            f"The pre-converted cleanup model at {HOSTED_CT2_REPO} carries "
+            "an envelope that does not match the pinned system prompt.",
+            file=sys.stderr,
+        )
+        raise ModelValidationError
+
+
+def _calibrate(target_dir, artifact=None):
     """Generate the fixed probe on this machine: benchmark + final check.
 
-    Loads the converted model with the same runtime the session pass uses,
-    so a calibration failure means the pass would fail too. Writes the
-    measured tokens/s into the metadata file and prints the honest result.
+    Loads the model with the same runtime the session pass uses, so a
+    calibration failure means the pass would fail too. ``artifact`` names
+    where this directory's weights came from (the hosted repo, or None for
+    the local conversion). Writes the measured tokens/s into the metadata
+    file and prints the honest result. Calibration is local on both paths
+    (#481): it proves the model on THIS machine, whatever fetched it.
     """
     from .model_cache import ModelValidationError
 
@@ -496,6 +608,7 @@ def _calibrate(target_dir):
     metadata = {
         "repo": MODEL_REPO,
         "quantization": QUANTIZATION,
+        "artifact": artifact or "converted locally",
         "calibrated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "calibration_tok_s": round(len(ids) / elapsed, 1) if elapsed > 0 else None,
     }
@@ -525,7 +638,14 @@ CLEANUP_TOOLCHAIN_HELP = (
 
 
 def download_command(*, force=False):
-    """`tays download --cleanup`: benchmark probe, fetch, convert, verify.
+    """`tays download --cleanup`: benchmark probe, fetch, verify.
+
+    The download prefers the pre-converted artifact the project hosts on
+    the Hub (#481): when it is available, the torch toolchain and the
+    local conversion are skipped entirely. When it is not, the local path
+    — fetch the source weights, convert once, render the envelope — runs
+    exactly as before. Either way a short calibration run proves the
+    model on this machine before it is used.
 
     Returns the shared download exit code (0 ok, 1 failed, 2 disk full,
     3 unavailable, 4 validation failed; the tools failure folds into 4
@@ -542,12 +662,20 @@ def download_command(*, force=False):
         )
         return 1
     try:
-        _conversion_toolchain()
-        source = _download_snapshot(force)
         target = cleanup_model_dir()
-        _convert(source, target)
-        _write_envelope(source, target)
-        _calibrate(target)
+        hosted = _download_hosted_snapshot(force)
+        artifact = None
+        if hosted is not None:
+            _verify_hosted_envelope(hosted)
+            print(f"Using the pre-converted cleanup model from {HOSTED_CT2_REPO}.")
+            _install_hosted_artifact(hosted, target)
+            artifact = HOSTED_CT2_REPO
+        else:
+            _conversion_toolchain()
+            source = _download_snapshot(force)
+            _convert(source, target)
+            _write_envelope(source, target)
+        _calibrate(target, artifact)
     except Exception as error:
         from .model_cache import (
             TOOLS_FAILED,

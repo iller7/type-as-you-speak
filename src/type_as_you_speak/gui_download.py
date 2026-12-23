@@ -219,9 +219,10 @@ class ModelDownload(_SetupProcess):
 # The cleanup model's download child (#455, GUI #480): the same shared
 # exit-code contract and the same private environment as the engine path,
 # but the cleanup model is not an engine - the child calls
-# cleanup_model.download_command directly (benchmark probe, fetch, convert,
-# verify). The force flag crosses via argv; the child re-reads config.toml
-# from disk at import, so it never sees unsaved window state.
+# cleanup_model.download_command directly (benchmark probe, then the
+# hosted artifact or the local conversion, then verify - #481). The force
+# flag crosses via argv; the child re-reads config.toml from disk at
+# import, so it never sees unsaved window state.
 _CLEANUP_DOWNLOAD_CODE = (
     "import sys; from type_as_you_speak import cleanup_model; "
     "raise SystemExit(cleanup_model.download_command(force=sys.argv[1]=='1'))"
