@@ -8,7 +8,8 @@
 //     for them (the names match the canonical files: -idle / -active).
 //   • LEFT-CLICK: a compact, live control — a real-time voice-level scope
 //     (the thing that makes it feel alive) over a one-line status and the
-//     Start/Stop, Monitor, and Settings buttons.
+//     Start/Stop, Monitor, and Settings buttons; a failed action reports
+//     why, and the app version sits in the corner (#416).
 //   • RIGHT-CLICK: Start/Stop + Monitor + Settings (kept deliberately short).
 //
 // The live capture surface (transcript + waveform) is a SEPARATE passive window
@@ -318,7 +319,7 @@ PlasmoidItem {
     fullRepresentation: Item {
         id: controlPopup
         implicitWidth: Kirigami.Units.gridUnit * 14   // 252 — narrower than the old 324 row
-        implicitHeight: Kirigami.Units.gridUnit * 9   // 162
+        implicitHeight: Kirigami.Units.gridUnit * 10  // 180 — a row of room for the failure line and the version corner (#416)
 
         LevelReader {
             active: root.expanded && controlPopup.visible && root.running
@@ -374,7 +375,29 @@ PlasmoidItem {
                 opacity: root.running ? 1.0 : 0.8
             }
 
-            // 3 — the controls, equal width (balanced, no "massive Start"):
+            // 3 — the failure line (#416): the docs promise the popup "says
+            // why" when an action fails, and the GNOME extension already
+            // shows its error text. Visible only while there is an error;
+            // capped at two lines so a long stderr tail cannot overflow the
+            // fixed-size popup.
+            PlasmaComponents3.Label {
+                Layout.fillWidth: true
+                visible: root.lastError.length > 0
+                text: root.lastError
+                wrapMode: Text.WordWrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
+                color: Kirigami.Theme.negativeTextColor
+            }
+
+            // 4 — filler: the popup has a fixed height and a ColumnLayout
+            // spreads surplus space between its rows; this absorbs it so the
+            // controls and the version stay pinned to the bottom.
+            Item {
+                Layout.fillHeight: true
+            }
+
+            // 5 — the controls, equal width (balanced, no "massive Start"):
             // three while stopped, four while a session runs — Cancel (#458)
             // sits beside Stop and leaves when the session ends.
             RowLayout {
@@ -404,6 +427,20 @@ PlasmoidItem {
                     focusPolicy: Qt.NoFocus
                     text: i18n("Settings")
                     onClicked: root.runSettings()
+                }
+            }
+
+            // 6 — the app version in the corner (#416 — the docs' "in the
+            // corner"): shown only once the status poll has reported one.
+            RowLayout {
+                Layout.fillWidth: true
+                visible: root.version.length > 0
+                Item {
+                    Layout.fillWidth: true
+                }
+                PlasmaComponents3.Label {
+                    text: "v" + root.version
+                    opacity: 0.7
                 }
             }
         }
