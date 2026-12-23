@@ -1,6 +1,7 @@
 """Output injection (typing.py): clipboard-tool selection, whitespace / leading
 space handling, the ydotool -> clipboard fallback, dry-run mode, and the notification helpers. No real keystrokes are injected (subprocess stubbed)."""
 
+import os
 import subprocess
 from types import SimpleNamespace
 
@@ -33,6 +34,32 @@ def test_clipboard_args_picks_whichever_tool_is_installed(monkeypatch):
     assert typing._clipboard_args() == ["xclip", "-selection", "clipboard"]
     monkeypatch.setattr(typing.shutil, "which", lambda name: None)
     assert typing._clipboard_args() == ["wl-copy"]
+
+
+def test_clipboard_read_args_wayland(monkeypatch):
+    # The read side mirrors the write side per desktop (#429 snapshot).
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+    monkeypatch.delenv("DISPLAY", raising=False)
+    assert typing._clipboard_read_args() == ["wl-paste", "--no-newline"]
+
+
+def test_clipboard_read_args_x11(monkeypatch):
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setenv("DISPLAY", ":0")
+    assert typing._clipboard_read_args() == ["xclip", "-selection", "clipboard", "-o"]
+
+
+def test_clipboard_read_args_picks_whichever_tool_is_installed(monkeypatch):
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.setattr(
+        typing.shutil,
+        "which",
+        lambda name: "/usr/bin/xclip" if name == "xclip" else None,
+    )
+    assert typing._clipboard_read_args() == ["xclip", "-selection", "clipboard", "-o"]
+    monkeypatch.setattr(typing.shutil, "which", lambda name: None)
+    assert typing._clipboard_read_args() == ["wl-paste", "--no-newline"]
 
 
 # ---- the type pipeline -------------------------------------------------------
@@ -166,6 +193,28 @@ def test_type_exact_never_falls_back_to_clipboard(monkeypatch, tmp_path):
     monkeypatch.setattr(typing.subprocess, "run", _run)
     monkeypatch.setattr(runtime, "_log", lambda *a: None)
     assert typing.type_exact("hi") is False
+
+
+def test_type_exact_dry_run_injects_nothing(monkeypatch):
+    # The replace path's dry run: the exact-type branch returns before
+    # any subprocess call — and before the ydotool socket default is
+    # set, so a dry run neither injects input nor needs a display, a
+    # runtime dir or a socket (the guide: dry runs cannot inject).
+    monkeypatch.setenv("DICTATE_DRY_RUN", "1")
+    monkeypatch.delenv("YDOTOOL_SOCKET", raising=False)
+    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
+
+    def _run(cmd, **kw):
+        raise AssertionError("dry run injected input")
+
+    monkeypatch.setattr(typing.subprocess, "run", _run)
+    logged: list = []
+    monkeypatch.setattr(runtime, "_log", logged.append)
+    assert typing.type_exact("hello   there") is True
+    # The log carries the character count only (the logging contract:
+    # counts, never content) — and no socket/env side effect happened.
+    assert logged == ["dry-run exact type: 13 chars"]
+    assert "YDOTOOL_SOCKET" not in os.environ
 
 
 def test_notify_ready_announces_listening(monkeypatch):

@@ -192,6 +192,51 @@ def test_schedule_restore_without_a_fallback_is_a_no_op(wayland, monkeypatch):
     typing.schedule_clipboard_restore()
 
 
+def test_restore_helper_launch_failure_logs_the_type_only(wayland, monkeypatch):
+    type_text = typing.make_type()
+    type_text(DICTATED)  # the fallback delivered: state for the handoff
+    logged: list = []
+    monkeypatch.setattr(typing.runtime, "_log", logged.append)
+
+    def explode(args, **kwargs):
+        raise OSError("synthetic launch detail — must never reach the log")
+
+    monkeypatch.setattr(typing.subprocess, "Popen", explode)
+    # A launch failure never fails the session: it is logged with the
+    # exception type only (never the message), and the handoff state is
+    # consumed anyway — best-effort and idempotent, never retried.
+    typing.schedule_clipboard_restore()
+    assert logged == ["clipboard restore helper launch failed: OSError"]
+    assert typing._clip_saved is None
+    assert typing._clip_last is None
+    typing.schedule_clipboard_restore()  # nothing left to hand off
+    assert logged == ["clipboard restore helper launch failed: OSError"]
+
+
+def test_restore_helper_handoff_failure_logs_the_type_only(wayland, monkeypatch):
+    type_text = typing.make_type()
+    type_text(DICTATED)
+    logged: list = []
+    monkeypatch.setattr(typing.runtime, "_log", logged.append)
+
+    class _BrokenStdin:
+        def write(self, blob):
+            raise OSError("synthetic pipe detail — must never reach the log")
+
+        def close(self):
+            raise AssertionError("close must not run after a failed write")
+
+    child = SimpleNamespace(stdin=_BrokenStdin())
+    monkeypatch.setattr(typing.subprocess, "Popen", lambda args, **kw: child)
+    # The child launched but the stdin handoff broke: logged with the
+    # exception type only, the session continues, and the consumed
+    # state is not retried.
+    typing.schedule_clipboard_restore()
+    assert logged == ["clipboard restore helper handoff failed: OSError"]
+    assert typing._clip_saved is None
+    assert typing._clip_last is None
+
+
 # ---- the done notification ---------------------------------------------------
 
 
@@ -217,6 +262,19 @@ def test_done_notification_without_a_fallback_is_unchanged(wayland):
     typing.make_type()
     typing.notify_done()
     assert _done_body(wayland) == "Dictation finished."
+
+
+def test_done_notification_omits_the_restore_note_when_restore_is_disabled(
+    wayland, monkeypatch
+):
+    monkeypatch.setattr(typing.runtime, "CLIPBOARD_RESTORE_S", 0.0)
+    type_text = typing.make_type()
+    type_text("Hello there")  # the fallback delivered, restore not scheduled
+    typing.notify_done()
+    body = _done_body(wayland)
+    # The clipboard warning stands; the restore promise does not —
+    # nothing was scheduled, so no previous clipboard comes back.
+    assert body == "The text is on the clipboard — paste it where you need it."
 
 
 # ---- restore side: the detached helper ---------------------------------------
