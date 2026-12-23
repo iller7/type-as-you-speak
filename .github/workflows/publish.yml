@@ -60,8 +60,28 @@ jobs:
       attestations: read
     uses: ./.github/workflows/packages.yml # zizmor: ignore[self-repository] -- actionlint requires the documented relative syntax
 
+  # Ship-time Copr SRPM qualification (#536): the PR-time copr.yml rebuild
+  # stays path-filtered and non-required, so this gate runs the same check on
+  # every tagged release -- a red qualification blocks build, publish and
+  # verify. It runs in parallel with checks/packages; releases are human-only,
+  # so no throwaway tag is created to exercise it.
+  copr:
+    needs: source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: false
+      - run: bash scripts/check-copr.sh
+
   build:
-    needs: [source, checks, packages]
+    needs: [source, checks, packages, copr]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

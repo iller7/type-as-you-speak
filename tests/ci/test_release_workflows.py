@@ -68,3 +68,70 @@ def test_only_verified_source_reaches_publication():
         assert tags[-1] == "${{ github.ref_name }}"
     for name in ("publish", "verify"):
         assert stages[name]["steps"][-1]["env"]["RELEASE_SHA"] == "${{ github.sha }}"
+
+
+def _needs_of(job):
+    needs = job.get("needs", [])
+    return [needs] if isinstance(needs, str) else list(needs)
+
+
+def _ancestors(stages, name):
+    """The transitive set of jobs `name` waits on."""
+    seen = set()
+    stack = _needs_of(stages[name])
+    while stack:
+        dep = stack.pop()
+        if dep not in seen:
+            seen.add(dep)
+            stack.extend(_needs_of(stages[dep]))
+    return seen
+
+
+def test_copr_qualification_hard_gates_the_release():
+    """#536: the ship-time Copr SRPM qualification blocks a tagged release."""
+    stages = jobs("publish")
+    rebuild = jobs("copr")["rebuild"]
+
+    qualifiers = [
+        name
+        for name, job in stages.items()
+        if any("check-copr.sh" in step.get("run", "") for step in job.get("steps", []))
+    ]
+    assert len(qualifiers) == 1, (
+        "exactly one publish job must run the Copr qualification"
+    )
+    gate = stages[qualifiers[0]]
+
+    # Mirror the rebuild job's runner setup from copr.yml.
+    assert gate["runs-on"] == rebuild["runs-on"]
+    assert gate["timeout-minutes"] == rebuild["timeout-minutes"]
+
+    def pinned(job):
+        return [step["uses"] for step in job.get("steps", []) if "uses" in step]
+
+    assert pinned(gate) == pinned(rebuild)
+
+    def setup_uv(job):
+        return next(
+            step["with"]
+            for step in job.get("steps", [])
+            if step.get("uses", "").startswith("astral-sh/setup-uv@")
+        )
+
+    assert setup_uv(gate) == setup_uv(rebuild)
+    assert [step["run"] for step in gate["steps"] if "run" in step] == [
+        step["run"] for step in rebuild["steps"] if "run" in step
+    ]
+
+    # build must need the qualification (directly or transitively), so a red
+    # result blocks build, publish and verify.
+    assert qualifiers[0] in _ancestors(stages, "build")
+    assert qualifiers[0] in _ancestors(stages, "publish")
+
+    # The gate runs in parallel with the existing checks/packages jobs: no
+    # qualification lane may wait on another lane. It carries no condition,
+    # so both publish triggers (tag push and workflow_dispatch) fire it.
+    lanes = {"checks", "packages", qualifiers[0]}
+    for lane in lanes:
+        assert not (lanes - {lane}) & set(_needs_of(stages[lane]))
+    assert "if" not in gate

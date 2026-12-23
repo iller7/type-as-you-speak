@@ -69,7 +69,7 @@ This is an upstream distribution RPM, not a claim of compliance for inclusion in
 
 ### Copr source qualification
 
-Run `bash scripts/check-copr.sh` with uv and Docker BuildKit on x86-64. The read-only Copr workflow runs the same check on recipe and source metadata changes or on demand. It builds one SRPM from the checkout's sdist, then rebuilds it offline in Fedora 44 and 45 containers. These approximate `fedora-44-x86_64` and `fedora-45-x86_64`. Check that the target chroots are available before a real Copr build. The release matrix stays on Fedora 45.
+Run `bash scripts/check-copr.sh` with uv and Docker BuildKit on x86-64. The read-only Copr workflow runs the same check on recipe and source metadata changes or on demand; the release publisher runs it too as a ship-time gate on tagged releases, so a red qualification blocks publication (#536). It builds one SRPM from the checkout's sdist, then rebuilds it offline in Fedora 44 and 45 containers. These approximate `fedora-44-x86_64` and `fedora-45-x86_64`. Check that the target chroots are available before a real Copr build. The release matrix stays on Fedora 45.
 
 The candidate uses Fedora setuptools 80+ and the full PySide6 package (6.11+ on 44, 6.12+ on 45) with tomlkit 0.13.2+. The staged settings tests exercise those overrides. Keep the generated Python dependencies visible. A missing provider in the inventory blocks installation even when the rebuild passes. Resolve the full dependency graph and test installation and offline recognition before promotion.
 

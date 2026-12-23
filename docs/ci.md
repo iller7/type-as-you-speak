@@ -24,7 +24,7 @@ The files under [`.github/workflows/`](https://github.com/iller7/type-as-you-spe
 | `docs-build.yml` | Reusable `workflow_call` from CI or Pages | Generate references, build the locked Jekyll site, check rendered links and locale integrity, optionally upload a Pages artifact |
 | `codeql.yml` | PRs targeting master; master pushes; manual dispatch; Monday 05:15 UTC | Separate Python and Actions analysis |
 | `release-please.yml` | Master pushes; manual dispatch | Update the release PR or create its tag/draft after the authorised release merge |
-| `publish.yml` | `v*` tag pushes; manual dispatch on that same tag | Verify source identity, run full checks/packages, assemble assets, attest, publish, verify public downloads |
+| `publish.yml` | `v*` tag pushes; manual dispatch on that same tag | Verify source identity, run full checks/packages and the ship-time Copr SRPM qualification, assemble assets, attest, publish, verify public downloads |
 | `pages.yml` | Relevant master paths; manual dispatch on master; successful same-repository publish completion | Build fresh trusted master and deploy GitHub Pages |
 | `labels.yml` | `pull_request_target` opened, synchronised, reopened or edited; manual dispatch with a PR number | Label metadata from branch type and changed paths; never check out or execute PR code |
 | `pull-request.yml` | `pull_request` opened, synchronised, reopened or edited | Validate the Conventional Commit title. For human-authored contributions, also check the template, issue references and branch name. Runs read-only without checking out PR code. |
