@@ -114,6 +114,9 @@ type_as_you_speak = ["*.qml", "icons/*.svg"]
 # reproducible — an exact pin with a reason, not an arbitrary one.
 dev = [
   "build>=1.6.1",
+  # Property-based testing for the pure text-cleaning functions (#438).
+  # Dev-only: never imported by the app or shipped in the wheel.
+  "hypothesis>=6.177.3",
   "mypy>=2.5",
   "pip-audit>=2.10.1",
   "pre-commit>=4.7.0",
