@@ -60,6 +60,21 @@ def test_store_follows_xdg_data_home(store, monkeypatch, tmp_path):
     assert list((tmp_path / "data" / "type-as-you-speak").iterdir()) == [store]
 
 
+@pytest.mark.parametrize("xdg", ["unset", "", "   "])
+def test_store_uses_the_xdg_default_without_data_home(monkeypatch, tmp_path, xdg):
+    # No usable XDG_DATA_HOME: the store falls back to the XDG default
+    # ~/.local/share. HOME is pinned to a temp dir, so the real home is
+    # never consulted (and a blank value counts as unset).
+    if xdg == "unset":
+        monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    else:
+        monkeypatch.setenv("XDG_DATA_HOME", xdg)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert history.store_path() == (
+        tmp_path / ".local" / "share" / "type-as-you-speak" / "history.jsonl"
+    )
+
+
 # ---- entry shape: timestamp + text, nothing else -----------------------------
 
 
@@ -108,6 +123,51 @@ def test_a_read_repairs_the_store(store):
     assert _lines(store) == [{"ts": 1.0, "text": "good"}]
 
 
+def test_entry_validation_matrix(store):
+    # A hand-edited file may carry anything; only the exact contract shape
+    # (numeric timestamp, non-blank text) survives a read.
+    store.parent.mkdir(parents=True)
+    store.write_text(
+        "\n".join(
+            [
+                '{"ts": 1.0, "text": "kept"}',
+                '{"ts": 2.0, "text": "extra keys", "session": "dropped"}',
+                "[1, 2]",
+                '"a bare string"',
+                "42",
+                "null",
+                '{"ts": true, "text": "a boolean is not a timestamp"}',
+                '{"ts": 3.0, "text": "   "}',
+                '{"ts": 4.0}',
+                '{"ts": 5.0, "text": 6}',
+            ]
+        )
+        + "\n"
+    )
+    kept = history.entries()
+    # Only the two well-shaped objects survive; the extra key on the second
+    # is dropped — the shape stays the contract.
+    assert [e["text"] for e in kept] == ["kept", "extra keys"]
+    assert kept[1] == {"ts": 2.0, "text": "extra keys"}
+    assert _lines(store) == kept  # the read rewrote a clean store
+
+
+def test_blank_lines_are_dropped_on_the_rewrite(store):
+    store.parent.mkdir(parents=True)
+    store.write_text('{"ts": 1.0, "text": "a"}\n\n   \n{"ts": 2.0, "text": "b"}\n\n')
+    assert [e["text"] for e in history.entries()] == ["a", "b"]
+    assert _lines(store) == [{"ts": 1.0, "text": "a"}, {"ts": 2.0, "text": "b"}]
+
+
+def test_an_undecodable_store_reads_empty_and_leaves_a_clean_store(store):
+    # Invalid UTF-8: an unreadable store is treated as empty, never fatal,
+    # and the damaged read still leaves a clean store behind.
+    store.parent.mkdir(parents=True)
+    store.write_bytes(b'{"ts": 1.0, "text": "ok"}\n\xff\xfe not utf-8\n')
+    assert history.entries() == []
+    assert _lines(store) == []
+
+
 def test_missing_store_reads_empty(store):
     assert history.entries() == []
     assert not store.exists()  # a read never creates the store
@@ -146,6 +206,9 @@ def test_retention_days_mapping_and_unknown_fallback():
     # An unknown value never deletes user data — it keeps everything.
     assert history.retention_days("bogus") is None
     assert history.retention_days("") is None
+    # A non-string value (a missing or mistyped config key) is unknown too.
+    assert history.retention_days(None) is None
+    assert history.retention_days(7) is None
 
 
 # ---- delete controls ----------------------------------------------------------

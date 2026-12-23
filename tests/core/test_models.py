@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from type_as_you_speak import engine
+from type_as_you_speak import engine, models
 
 
 @pytest.fixture
@@ -111,3 +111,71 @@ def test_every_gpu_ladder_and_cpu_load_respects_offline_policy(model_factory, st
     assert all(
         options["local_files_only"] is strict for _, options in model_factory.calls
     )
+
+
+# ---- the cache-miss hint ------------------------------------------------------
+
+
+def test_an_uncached_model_raises_the_setup_hint(monkeypatch):
+    # A strict-offline load of a model that was never downloaded surfaces
+    # the one fixed cache-miss hint — not the raw hub error.
+    from huggingface_hub.errors import LocalEntryNotFoundError
+
+    monkeypatch.setattr(
+        engine.runtime,
+        "CFG",
+        {"device": "cpu", "model_name": "large-v3", "cpu_threads": 2},
+    )
+    monkeypatch.setattr(engine.runtime, "RUNTIME", {})
+
+    def not_cached(name, **kwargs):
+        raise LocalEntryNotFoundError("no local copy of the model")
+
+    monkeypatch.setitem(
+        sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=not_cached)
+    )
+    with pytest.raises(models.ModelSetupError) as excinfo:
+        engine.build_model()
+    assert str(excinfo.value) == models.NOT_CACHED_HINT
+    assert isinstance(excinfo.value.__cause__, LocalEntryNotFoundError)
+    assert engine.runtime.RUNTIME == {}  # no misleading runtime state
+
+
+# ---- the NVIDIA preload (best effort, never fatal) ------------------------------
+
+
+def test_preload_gives_up_when_site_packages_cannot_be_listed(monkeypatch):
+    def boom():
+        raise RuntimeError("no site packages here")
+
+    monkeypatch.setattr(models.site, "getsitepackages", boom)
+    # A listing failure must not escape: preloading is best effort.
+    assert models._preload_nvidia() is None
+
+
+def test_preload_loads_a_present_nvidia_library(monkeypatch, tmp_path):
+    site_packages = tmp_path / "site-packages"
+    lib = site_packages / "nvidia" / "cublas" / "lib"
+    lib.mkdir(parents=True)
+    (lib / "libcublas.so.12").write_bytes(b"stub")
+    monkeypatch.setattr(models.site, "getsitepackages", lambda: [str(site_packages)])
+    loaded = []
+    monkeypatch.setattr(models.ctypes, "CDLL", lambda path, mode: loaded.append(path))
+    models._preload_nvidia()
+    # The one present library is preloaded; the absent ones are skipped.
+    assert loaded == [str(lib / "libcublas.so.12")]
+
+
+def test_preload_tolerates_a_library_that_will_not_load(monkeypatch, tmp_path):
+    site_packages = tmp_path / "site-packages"
+    lib = site_packages / "nvidia" / "cuda_nvrtc" / "lib"
+    lib.mkdir(parents=True)
+    (lib / "libnvrtc.so.12").write_bytes(b"stub")
+    monkeypatch.setattr(models.site, "getsitepackages", lambda: [str(site_packages)])
+
+    def unloadable(path, mode):
+        raise OSError("dlopen failed")
+
+    monkeypatch.setattr(models.ctypes, "CDLL", unloadable)
+    # A library that is present but unloadable must never be fatal.
+    models._preload_nvidia()
