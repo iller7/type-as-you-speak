@@ -5,7 +5,11 @@ no hotwords ever reach it), so the command only reads and prints it. These
 tests use synthetic diagnostic lines only and cover the acceptance surface:
 the tail window and --lines, behaviour with the session stopped or running,
 the read-only guarantee, and --follow's graceful degradation (a missing log,
-a truncated log, appended and partially written lines)."""
+a truncated log, a replaced or vanished log, an unreadable log, an open that
+fails transiently, appended and partially written lines) (#509)."""
+
+import builtins
+import os
 
 import pytest
 
@@ -120,6 +124,22 @@ def test_an_empty_log_reads_clean(monkeypatch, tmp_path, capsys):
     assert capsys.readouterr().out == ""
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores file permissions")
+@pytest.mark.parametrize("flags", [[], ["--follow"]], ids=["one-shot", "follow"])
+def test_an_unreadable_log_is_reported_not_waited_on(
+    flags, monkeypatch, tmp_path, capsys
+):
+    # The log exists but cannot be read (permissions): both modes name the
+    # path and exit 1 — --follow must not fall into its wait loop, and the
+    # message must differ from the "no log yet" note (#509).
+    _write_log(tmp_path, ["some line"])
+    (tmp_path / "live.log").chmod(0o000)
+    assert _run(monkeypatch, tmp_path, ["logs", *flags]) == 1
+    captured = capsys.readouterr()
+    assert "cannot read the session log" in captured.err
+    assert captured.out == ""
+
+
 # ---- --follow -------------------------------------------------------------------
 
 
@@ -214,3 +234,154 @@ def test_follow_holds_a_partial_line_until_it_is_complete(
     out = capsys.readouterr().out
     assert "half a line" in out
     assert out.count("half a line") == 1, "the partial line is printed once complete"
+
+
+def test_follow_restarts_from_the_start_when_the_log_is_rotated(
+    monkeypatch, tmp_path, capsys
+):
+    # Rotation: a fresh file with a different inode replaces the log under
+    # the stream. The stale handle must be dropped and the new file read
+    # from its beginning, not trusted at the old offset (#509).
+    _write_log(tmp_path, ["old session line"])
+
+    def script(call):
+        if call == 1:
+            # os.replace keeps both files alive for a moment, so the
+            # replacement is guaranteed a different inode.
+            replacement = tmp_path / "live.log.rotation"
+            replacement.write_text(f"{_STAMP} new session line\n", encoding="utf-8")
+            os.replace(replacement, tmp_path / "live.log")
+        else:
+            raise KeyboardInterrupt
+
+    _fake_sleep(monkeypatch, script)
+    with pytest.raises(KeyboardInterrupt):
+        _run(monkeypatch, tmp_path, ["logs", "--follow"])
+    out = capsys.readouterr().out
+    assert "old session line" in out
+    assert out.count("old session line") == 1, "the old file is not re-streamed"
+    assert "new session line" in out
+
+
+def test_follow_closes_and_waits_when_the_log_disappears(monkeypatch, tmp_path, capsys):
+    # The log is deleted while the stream holds it open: the handle must be
+    # closed, the wait note printed, and the stream resume when the log
+    # comes back (#509).
+    _write_log(tmp_path, ["first session"])
+
+    def script(call):
+        if call == 1:
+            (tmp_path / "live.log").unlink()
+        elif call == 2:
+            _write_log(tmp_path, ["second session"])
+        else:
+            raise KeyboardInterrupt
+
+    _fake_sleep(monkeypatch, script)
+    with pytest.raises(KeyboardInterrupt):
+        _run(monkeypatch, tmp_path, ["logs", "--follow"])
+    captured = capsys.readouterr()
+    assert "first session" in captured.out
+    assert "waiting for the session log" in captured.err
+    assert "second session" in captured.out
+
+
+def test_follow_reports_the_wait_once_while_the_log_stays_missing(
+    monkeypatch, tmp_path, capsys
+):
+    # While the log stays missing across several polls the wait note is
+    # printed once, not once per poll (#509).
+    def script(call):
+        if call == 3:
+            _write_log(tmp_path, ["eventually"])
+        elif call > 3:
+            raise KeyboardInterrupt
+
+    _fake_sleep(monkeypatch, script)
+    with pytest.raises(KeyboardInterrupt):
+        _run(monkeypatch, tmp_path, ["logs", "--follow"])
+    captured = capsys.readouterr()
+    assert captured.err.count("waiting for the session log") == 1
+    assert "eventually" in captured.out
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores file permissions")
+def test_follow_retries_until_an_unreadable_log_becomes_readable(
+    monkeypatch, tmp_path, capsys
+):
+    # The log appears while still unreadable: stat() succeeds but open()
+    # raises OSError. The loop must retry on the next poll — pausing, not
+    # dying or spinning — and stream once the file becomes readable (#509).
+    def script(call):
+        if call == 1:
+            log = tmp_path / "live.log"
+            log.write_text(f"{_STAMP} late line\n", encoding="utf-8")
+            log.chmod(0o000)
+        elif call == 2:
+            (tmp_path / "live.log").chmod(0o644)
+        else:
+            raise KeyboardInterrupt
+
+    _fake_sleep(monkeypatch, script)
+    with pytest.raises(KeyboardInterrupt):
+        _run(monkeypatch, tmp_path, ["logs", "--follow"])
+    captured = capsys.readouterr()
+    assert "waiting for the session log" in captured.err
+    assert "late line" in captured.out
+
+
+def test_follow_tolerates_a_read_that_races_to_empty(monkeypatch, tmp_path, capsys):
+    # stat() can report growth that a concurrent truncation takes away
+    # before read() runs. The loop must treat the empty chunk as "nothing
+    # new yet" — no crash, no torn print — and the next poll must still
+    # deliver the bytes from the unchanged offset (#509).
+    _write_log(tmp_path, ["stable line"])
+    real_open = builtins.open
+    raced = []
+
+    class _RacingHandle:
+        """A real file handle whose first read answers with an empty chunk,
+        simulating the log shrinking between stat() and read()."""
+
+        def __init__(self, inner):
+            self._inner = inner
+
+        def read(self, size=-1):
+            if not raced:
+                raced.append(True)
+                return b""
+            return self._inner.read(size)
+
+        def seek(self, offset):
+            return self._inner.seek(offset)
+
+        def close(self):
+            return self._inner.close()
+
+    def racing_open(file, mode, *args, **kwargs):
+        handle = real_open(file, mode, *args, **kwargs)
+        if mode == "rb":
+            return _RacingHandle(handle)
+        return handle
+
+    # logs.py calls the builtin open(); a module-level attribute shadows the
+    # builtin for that module only, leaving the test helpers untouched.
+    monkeypatch.setattr(cli.logs, "open", racing_open, raising=False)
+
+    def script(call):
+        if call == 1:
+            _append_log(tmp_path, "appended line\n")
+        elif call == 2:
+            _append_log(tmp_path, "second line\n")
+        else:
+            raise KeyboardInterrupt
+
+    _fake_sleep(monkeypatch, script)
+    with pytest.raises(KeyboardInterrupt):
+        _run(monkeypatch, tmp_path, ["logs", "--follow"])
+    out = capsys.readouterr().out
+    assert out.splitlines() == [
+        f"{_STAMP} stable line",
+        "appended line",
+        "second line",
+    ], "each line is printed exactly once despite the raced empty read"
