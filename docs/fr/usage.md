@@ -34,6 +34,15 @@ tays tray      # icône de la barre système — la surface toujours présente p
 
 **Journée type :** liez votre touche **Dictée** Logitech (ou une touche libre quelconque) à `toggle`, puis appuyez simplement dessus, parlez, appuyez à nouveau pour arrêter. L'audio d'arrière-plan est atténué (réduit à `duck_volume_pct`) pendant que le micro est actif et réaugmenté dès la fin de la session.
 
+## Complétion shell (optionnelle)
+
+Le dépôt fournit des scripts de complétion statiques pour bash et zsh dans `completions/` : ils proposent chaque sous-commande et chaque drapeau que la ligne de commande déclare, et la suite de tests les garde alignés sur l'analyseur — une nouvelle commande ou un nouveau drapeau ne peut pas être livré sans être listé. Ils sont opt-in : rien n'est installé ni modifié tant que vous ne les activez pas.
+
+- **bash :** chargez `completions/tays.bash` depuis votre `~/.bashrc`, par exemple `source /chemin/vers/type-as-you-speak/completions/tays.bash`.
+- **zsh :** copiez `completions/_tays` dans un répertoire de votre `$fpath` (par exemple `~/.zsh/completions`) et placez ce répertoire sur `$fpath` avant la ligne `compinit` de `~/.zshrc`.
+
+Les paquets ne placent pas encore les scripts — leur acheminement dans les voies de packaging est une suite documentée — activez-les donc depuis une copie du dépôt.
+
 ## Lier la touche
 
 Le plus simple : la ligne **Desktop → Dictation key** de la fenêtre de paramètres — cliquez dessus, appuyez sur la combinaison (au moins une touche modificatrice), puis cliquez sur **Save**. Sur XFCE, Sway et Hyprland l'application applique le lien immédiatement (les écritures Sway/Hyprland sont protégées par des marqueurs dans votre fichier de configuration, donc enregistrer deux fois ne crée jamais de doublon) ; sous KDE et GNOME, elle affiche les étapes du bureau lui-même, personnalisées avec votre combinaison. La combinaison elle-même est mémorisée dans `monitor.conf`, pas dans la config du moteur.
