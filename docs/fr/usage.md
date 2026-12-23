@@ -42,6 +42,8 @@ Pour supprimer une combinaison enregistrée, cliquez sur le × à l'intérieur d
 
 Pas de fenêtre de paramètres sous la main ? `tays keybind` affiche les étapes exactes pour n'importe quel bureau (détection automatique de KDE/GNOME/Sway/… ; `--de <nom>` pour en choisir un).
 
+`tays keybind` ne vous laisse pas avec un chemin inexistant : il résout la commande vers un lanceur qui existe (un `tays` présent dans votre `PATH`, le lanceur installé `~/.local/bin/tays` ou le lanceur de votre environnement de développement sur la voie des contributeurs) et, lorsqu'aucun lanceur n'existe encore, il le dit clairement et indique la voie d'installation — le même raccourci fonctionnera sans changement dès que l'installateur aura créé le lanceur.
+
 - **OpenLogi :** l'action `KeyDictation` → _Run shell command_ → `tays toggle`.
 - **KDE :** _System Settings → Keyboard → Custom Shortcuts_ → nouveau raccourci, action _Run command/URL_ → `tays toggle`.
 - **N'importe quel compositeur :** pointez son raccourci vers `tays toggle` (il rétablit lui-même un environnement épuré, donc cela fonctionne aussi déclenché depuis un agent d'arrière-plan).

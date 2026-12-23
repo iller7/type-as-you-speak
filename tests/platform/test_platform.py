@@ -95,6 +95,27 @@ def test_prepare_env_recovers_absent_path(no_daemon, monkeypatch):
 
 
 # ---- _toggle_command (keybind text) ---------------------------------------------
+# The bound command must be a launcher that exists, or the key press fails
+# silently (issue #489). Resolution order: TAYS override, PATH, the
+# install.sh default, the running environment's own launcher; the install
+# default is the last resort and comes with a warning (cmd_keybind).
+
+
+def _make_launcher(path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/bin/sh\n")
+    path.chmod(0o755)
+
+
+def _no_launchers(monkeypatch, tmp_path):
+    """Simulate a machine with no launcher anywhere: nothing on PATH, an
+    empty HOME and a running interpreter without a tays script."""
+    monkeypatch.delenv("TAYS", raising=False)
+    monkeypatch.setattr(cli.shutil, "which", lambda name: None)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(
+        keybind, "_running_env_launcher", lambda: str(tmp_path / "py" / "tays")
+    )
 
 
 def test_toggle_command_uses_tays_override(monkeypatch):
@@ -109,11 +130,55 @@ def test_toggle_command_prefers_path_lookup(monkeypatch):
 
 
 @POSIX_ONLY
-def test_toggle_command_falls_back_to_install_default(monkeypatch):
+def test_toggle_command_falls_back_to_install_default_when_nothing_exists(
+    monkeypatch, tmp_path
+):
+    _no_launchers(monkeypatch, tmp_path)
+    assert cli._toggle_command() == f"{tmp_path}/.local/bin/tays toggle"
+
+
+@POSIX_ONLY
+def test_toggle_command_prefers_existing_install_default(monkeypatch, tmp_path):
     monkeypatch.delenv("TAYS", raising=False)
     monkeypatch.setattr(cli.shutil, "which", lambda name: None)
-    monkeypatch.setenv("HOME", "/home/tester")
-    assert cli._toggle_command() == "/home/tester/.local/bin/tays toggle"
+    monkeypatch.setenv("HOME", str(tmp_path))
+    default = tmp_path / ".local" / "bin" / "tays"
+    _make_launcher(default)
+    assert cli._toggle_command() == f"{default} toggle"
+
+
+@POSIX_ONLY
+def test_toggle_command_resolves_running_env_launcher_when_default_absent(
+    monkeypatch, tmp_path
+):
+    # The contributor route (issue #489): no launcher on PATH or in
+    # ~/.local/bin, but the environment running tays has one.
+    monkeypatch.delenv("TAYS", raising=False)
+    monkeypatch.setattr(cli.shutil, "which", lambda name: None)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    venv_tays = tmp_path / "venv" / "bin" / "tays"
+    _make_launcher(venv_tays)
+    monkeypatch.setattr(keybind, "_running_env_launcher", lambda: str(venv_tays))
+    assert cli._toggle_command() == f"{venv_tays} toggle"
+
+
+@POSIX_ONLY
+def test_toggle_command_skips_non_executable_default(monkeypatch, tmp_path):
+    monkeypatch.delenv("TAYS", raising=False)
+    monkeypatch.setattr(cli.shutil, "which", lambda name: None)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    default = tmp_path / ".local" / "bin" / "tays"
+    default.parent.mkdir(parents=True)
+    default.write_text("#!/bin/sh\n")  # present but not executable
+    venv_tays = tmp_path / "venv" / "bin" / "tays"
+    _make_launcher(venv_tays)
+    monkeypatch.setattr(keybind, "_running_env_launcher", lambda: str(venv_tays))
+    assert cli._toggle_command() == f"{venv_tays} toggle"
+
+
+def test_running_env_launcher_sits_beside_the_interpreter(monkeypatch):
+    monkeypatch.setattr(sys, "executable", "/opt/venv/bin/python")
+    assert keybind._running_env_launcher() == "/opt/venv/bin/tays"
 
 
 def test_toggle_command_never_returns_retired_wrappers(monkeypatch, tmp_path):
@@ -179,6 +244,33 @@ def test_cmd_keybind_detects_the_de_when_unspecified(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert rc == 0
     assert "KDE" in out
+
+
+@POSIX_ONLY
+def test_cmd_keybind_warns_when_no_launcher_exists(monkeypatch, capsys, tmp_path):
+    # Issue #489: the contributor route can print a launcher path that does
+    # not exist yet; the steps must say so plainly instead of leaving a
+    # dead absolute path with no warning.
+    _no_launchers(monkeypatch, tmp_path)
+    rc = cli.cmd_keybind(SimpleNamespace(de="kde"))
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert f"{tmp_path}/.local/bin/tays toggle" in out
+    assert "Warning" in out
+    assert "./install.sh" in out
+    assert "### KDE ###" in out  # the steps still print
+
+
+@POSIX_ONLY
+def test_cmd_keybind_warns_not_when_a_launcher_exists(monkeypatch, capsys, tmp_path):
+    monkeypatch.delenv("TAYS", raising=False)
+    monkeypatch.setattr(cli.shutil, "which", lambda name: None)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    _make_launcher(tmp_path / ".local" / "bin" / "tays")
+    rc = cli.cmd_keybind(SimpleNamespace(de="generic"))
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "Warning" not in out
 
 
 # ---- combo conversion (issue #241) -----------------------------------------------

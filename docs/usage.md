@@ -41,6 +41,8 @@ To remove a recorded combo, click the × inside the recorder box (no key clears 
 
 No settings window handy? `tays keybind` prints the exact steps for any desktop (auto-detects KDE/GNOME/Sway/…; `--de <name>` to pick one).
 
+`tays keybind` never leaves you with a dead path: it resolves the command to a launcher that exists (a `tays` on your `PATH`, the installed `~/.local/bin/tays`, or your development environment's own launcher on the contributor route), and when no launcher exists yet it says so plainly and points at the installation route — the same binding works unchanged once the installer creates it.
+
 - **OpenLogi:** the `KeyDictation` action → _Run shell command_ → `tays toggle`.
 - **KDE:** _System Settings → Keyboard → Custom Shortcuts_ → new shortcut, action _Run command/URL_ → `tays toggle`.
 - **Any compositor:** point its keybinding at `tays toggle` (it restores a stripped environment itself, so it also works when triggered from a background agent).

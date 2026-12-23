@@ -9,6 +9,7 @@ cli module is needed."""
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 # ---- keybind helper -----------------------------------------------------------
@@ -33,15 +34,59 @@ def _detect_de() -> str:
     return "generic"
 
 
+def _is_launcher(path: str) -> bool:
+    """True when path is an existing, executable file - a launcher a key
+    binding can actually run."""
+    return bool(path) and os.path.isfile(path) and os.access(path, os.X_OK)
+
+
+def _running_env_launcher() -> str:
+    """The launcher next to the interpreter running this process: on the
+    contributor route that is the checkout's environment (uv/venv), where
+    the `tays` script sits beside the python (issue #489)."""
+    exe = sys.executable
+    if not exe:
+        return ""
+    return str(Path(exe).parent / "tays")
+
+
+def _toggle_launcher() -> tuple[str, str | None]:
+    """The launcher path to bind, and a user-facing warning when the product
+    had to guess a launcher that does not exist yet (issue #489).
+
+    Lookup order: explicit TAYS override, PATH, the install.sh default, the
+    running environment's own launcher. The first candidate that is an
+    existing executable wins - a binding must never name a launcher that
+    isn't there. The explicit TAYS override is reported as-is: the user
+    chose that path. When nothing exists, the install.sh default is the
+    last resort: the installer creates the launcher there, so the binding
+    works once the install runs - and the warning says so plainly."""
+    override = os.environ.get("TAYS")
+    if override:
+        return override, None
+    found = shutil.which("tays")
+    if found:
+        return found, None
+    default = os.path.expanduser("~/.local/bin/tays")
+    if _is_launcher(default):
+        return default, None
+    running = _running_env_launcher()
+    if _is_launcher(running):
+        return running, None
+    return default, (
+        "Warning: that launcher does not exist yet, so the binding does nothing\n"
+        "until tays is installed (`./install.sh` from a source checkout, or a\n"
+        "published package). The same binding works unchanged once the installer\n"
+        "creates it."
+    )
+
+
 def _toggle_command() -> str:
     """The single command to bind to a key. `tays toggle` is self-sufficient
     — it restores a stripped environment itself — so bind the CLI directly.
-    Lookup order: explicit TAYS override, PATH, the install.sh default."""
-    exe = (
-        os.environ.get("TAYS")
-        or shutil.which("tays")
-        or os.path.expanduser("~/.local/bin/tays")
-    )
+    The launcher resolves to one that exists when possible; see
+    _toggle_launcher (issue #489)."""
+    exe, _warning = _toggle_launcher()
     return f"{exe} toggle"
 
 
@@ -219,10 +264,13 @@ def cmd_keybind(args) -> int:
     de = (args.de or _detect_de()).lower()
     if de not in _KEYBIND_STEPS:
         de = "generic"
-    cmd = _toggle_command()
+    exe, warning = _toggle_launcher()
+    cmd = f"{exe} toggle"
     print("Bind this command to your Dictation key (a *toggle*: press to start,")
     print("press again to stop):\n")
     print(f"    {cmd}\n")
+    if warning:
+        print(f"{warning}\n")
     print(f"### {de.upper()} ###\n")
     print(steps_for(de=de, cmd=cmd))
     print(
