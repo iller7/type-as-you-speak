@@ -69,7 +69,7 @@ def _bash_completion_table():
     branches = dict(
         (name, flags.split())
         for name, flags in re.findall(
-            r"^\s+(\w+)\)\s+flags=\(([^)]*)\)\s*;;$", text, re.M
+            r"^\s+([\w-]+)\)\s+flags=\(([^)]*)\)\s*;;$", text, re.M
         )
     )
     return commands.group(1).split(), default.group(1).split(), branches
@@ -93,7 +93,7 @@ def _zsh_completion_table():
     branches = dict(
         (name, flags.split())
         for name, flags in re.findall(
-            r"^\s+(\w+)\)\s+flags=\(([^)]*)\)\s*;;$", text, re.M
+            r"^\s+([\w-]+)\)\s+flags=\(([^)]*)\)\s*;;$", text, re.M
         )
     )
     return commands, default.group(1).split(), branches

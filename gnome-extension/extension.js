@@ -358,10 +358,25 @@ export default class TaysExtension extends Extension {
         } else {
             where = dev + (st.cpu ? ` — ${st.cpu}` : '');
         }
+        let line;
         if (st.running) {
-            return fmt(_('%1 on %2'), model, where);
+            line = fmt(_('%1 on %2'), model, where);
+        } else {
+            line = fmt(_('%1 · %2'), model, where);
         }
-        return fmt(_('%1 · %2'), model, where);
+        // Source-first wiring disclosure (issue #469): the status JSON
+        // carries install_path, wired_checkout and wiring_mismatch — name
+        // the wired checkout, and warn when it disagrees with the install
+        // this session actually runs from.
+        if (st.wired_checkout) {
+            if (st.wiring_mismatch) {
+                line += fmt(_(' — WARNING: source-first wiring points at %1 but this runs from %2'),
+                            st.wired_checkout, st.install_path);
+            } else {
+                line += fmt(_(' — source-first: %1'), st.wired_checkout);
+            }
+        }
+        return line;
     }
 
     // ----- actions (mirrors the applet's toggle / monitor / settings) ---------

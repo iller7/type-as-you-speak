@@ -26,7 +26,7 @@ _tays_complete() {
     done
 
     # Top level: the subcommands and the flags the main parser declares.
-    commands=(start stop cancel toggle status logs setup download models devices doctor gui monitor tray keybind)
+    commands=(start stop cancel toggle status logs setup download models use-checkout use-snapshot devices doctor gui monitor tray keybind)
     flags=(--version -h --help)
 
     # Below a subcommand: exactly the flags that subparser declares.
@@ -40,6 +40,8 @@ _tays_complete() {
         setup) flags=(--download-model -h --help) ;;
         download) flags=(--engine --force --cleanup -h --help) ;;
         models) flags=(--engine -h --help) ;;
+        use-checkout) flags=(-h --help) ;;
+        use-snapshot) flags=(-h --help) ;;
         devices) flags=(-h --help) ;;
         doctor) flags=(--json -h --help) ;;
         gui) flags=(--detach -h --help) ;;

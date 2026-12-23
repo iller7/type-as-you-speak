@@ -93,7 +93,12 @@ have() { command -v "$1" >/dev/null 2>&1; }
 # The XDG base directory specification ignores empty and relative values.
 [[ "${XDG_CONFIG_HOME:-}" = /* ]] || XDG_CONFIG_HOME="$HOME/.config"
 [[ "${XDG_DATA_HOME:-}" = /* ]] || XDG_DATA_HOME="$HOME/.local/share"
-export XDG_CONFIG_HOME XDG_DATA_HOME
+[[ "${XDG_STATE_HOME:-}" = /* ]] || XDG_STATE_HOME="$HOME/.local/state"
+export XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME
+# Source-first wiring state (issue #469) — the same file `tays use-checkout`
+# writes; wiring.py validates XDG_STATE_HOME exactly this way, so the two
+# never disagree on where the wiring lives.
+WIRING_FILE="$XDG_STATE_HOME/type-as-you-speak/wiring.json"
 
 if [ "$PRUNE" -eq 1 ]; then
   if [ "$#" -ne "$((1 + APPLY))" ]; then
@@ -160,6 +165,60 @@ if [ -z "$PY" ]; then
   fail "python3 not found — install Python 3.11+ and re-run"
   exit 1
 fi
+
+# ---- source-first wiring (issue #469) ---------------------------------------
+# Read the wiring state with the host python's stdlib only — the package is
+# not importable from a bare checkout. --prune and --rollback refuse over an
+# active wiring (the installer lock rejects a re-pointed venv); a plain
+# install takes the wiring over explicitly, below.
+WIRING_ACTIVE=0
+WIRING_CHECKOUT=""
+WIRING_VENV_LINK=""
+WIRING_VENV_ORIGINAL=""
+WIRING_PATH_LINK_CREATED=0
+WIRING_PATH_LINK_TARGET=""
+wiring_state="$("$PY" - "$WIRING_FILE" <<'EOF'
+import json
+import shlex
+import sys
+from pathlib import Path
+
+state = None
+try:
+    data = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    if isinstance(data, dict) and data.get("checkout"):
+        state = data
+except (OSError, ValueError):
+    state = None
+if state is None:
+    print("WIRING_ACTIVE=0")
+    sys.exit(0)
+
+
+def emit(name, value):
+    print(f"{name}={shlex.quote('' if value is None else str(value))}")
+
+
+emit("WIRING_ACTIVE", 1)
+emit("WIRING_CHECKOUT", state.get("checkout"))
+emit("WIRING_VENV_LINK", state.get("venv_link"))
+emit("WIRING_VENV_ORIGINAL", state.get("venv_original"))
+emit("WIRING_PATH_LINK_CREATED", 1 if state.get("path_link_created") else 0)
+emit("WIRING_PATH_LINK_TARGET", state.get("path_link_target"))
+EOF
+)" || wiring_state=""
+if [ -n "$wiring_state" ]; then
+  eval "$wiring_state"
+fi
+if [ "$WIRING_ACTIVE" -eq 1 ]; then
+  if [ "$PRUNE" -eq 1 ] || [ "$ROLLBACK" -eq 1 ]; then
+    fail "source-first wiring is active at $WIRING_CHECKOUT"
+    echo "    revert the wiring first with: tays use-snapshot"
+    echo "    (or run a plain ./install.sh to take the wiring over explicitly)"
+    exit 1
+  fi
+fi
+
 if [ "$PRUNE" -eq 1 ]; then
   exec "$PY" "$SCRIPT_DIR/scripts/install-source.py" --install-root "$INSTALL_ROOT" "$@"
 fi
@@ -172,6 +231,29 @@ fi
 if [[ "$INSTALL_ROOT" != /* ]]; then
   fail "Use an absolute path for TAYS_HOME"
   exit 2
+fi
+# A plain install takes an active source-first wiring over — explicitly, never
+# silently (issue #469): say what is being replaced, restore the snapshot's
+# venv link (the installer lock rejects a re-pointed one), drop the wiring's
+# own PATH link and the wiring state. The normal flow below re-links the
+# snapshot launcher and rewrites the desktop entries.
+if [ "$WIRING_ACTIVE" -eq 1 ]; then
+  say "replacing source-first wiring at $WIRING_CHECKOUT"
+  if [ -n "$WIRING_VENV_LINK" ]; then
+    if [ -n "$WIRING_VENV_ORIGINAL" ]; then
+      ln -sfn "$WIRING_VENV_ORIGINAL" "$WIRING_VENV_LINK"
+    else
+      rm -f "$WIRING_VENV_LINK"
+    fi
+  fi
+  if [ "$WIRING_PATH_LINK_CREATED" -eq 1 ] && [ -L "$BIN_LINK" ]; then
+    wired_target="$(readlink "$BIN_LINK" || true)"
+    if [ "$wired_target" = "$WIRING_PATH_LINK_TARGET" ]; then
+      rm -f "$BIN_LINK"
+    fi
+  fi
+  rm -f "$WIRING_FILE"
+  WIRING_ACTIVE=0
 fi
 if [ -e "$BIN_LINK" ] || [ -L "$BIN_LINK" ]; then
   target="$(readlink "$BIN_LINK" || true)"

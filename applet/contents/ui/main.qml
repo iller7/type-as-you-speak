@@ -45,6 +45,13 @@ PlasmoidItem {
     property string lastError: ""       // shown in the popup when an action fails
     property int nonce: 0
     property string version: ""         // from `tays status --json`
+    // Install-path and source-first wiring disclosure (issue #469): the
+    // status JSON carries install_path, wired_checkout and wiring_mismatch;
+    // the version corner shows them so drift between a wiring and the
+    // running install is visible before a session misbehaves.
+    property string installPath: ""
+    property string wiredCheckout: ""
+    property bool wiringMismatch: false
 
     // Adaptive status polling (#440): fast while a session runs — the icon,
     // detail line and popup meter need to stay live — backed off while
@@ -215,6 +222,9 @@ PlasmoidItem {
             const was = root.running;
             root.statusOk = true;
             root.version = (st["version"] || "").toString();
+            root.installPath = (st["install_path"] || "").toString();
+            root.wiredCheckout = (st["wired_checkout"] || "").toString();
+            root.wiringMismatch = !!st["wiring_mismatch"];
             root.running = !!st["running"];
             root.meterUrl = root.expanded && root.running ? String(st["meter_url"] || "") : "";
             if (!root.running) root.samples = [];
@@ -453,11 +463,23 @@ PlasmoidItem {
 
             // 6 — the app version in the corner (#416 — the docs' "in the
             // corner"): shown only once the status poll has reported one.
+            // Issue #469: a source-first wiring is disclosed beside it —
+            // the wired checkout, in negative colour when the wiring
+            // disagrees with the running install.
             RowLayout {
                 Layout.fillWidth: true
-                visible: root.version.length > 0
+                visible: root.version.length > 0 || root.wiredCheckout.length > 0
                 Item {
                     Layout.fillWidth: true
+                }
+                PlasmaComponents3.Label {
+                    visible: root.wiredCheckout.length > 0
+                    text: root.wiringMismatch
+                          ? i18n("source-first: %1 — install is %2",
+                                 root.wiredCheckout, root.installPath)
+                          : i18n("source-first: %1", root.wiredCheckout)
+                    color: root.wiringMismatch ? negativeTextColor : Kirigami.Theme.textColor
+                    opacity: 0.7
                 }
                 PlasmaComponents3.Label {
                     text: "v" + root.version

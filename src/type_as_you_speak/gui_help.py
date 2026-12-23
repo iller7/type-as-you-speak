@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import __version__, cli
+from . import __version__, cli, wiring
 
 
 class AboutView(QWidget):
@@ -41,6 +41,26 @@ class AboutView(QWidget):
         )
         name.setStyleSheet("font-weight: bold; font-size: 14pt;")
         v.addWidget(name)
+        # Source-first disclosure (issue #469): where this install lives, and
+        # which checkout a wiring points at — the same facts the status JSON,
+        # the tray, the applet and the GNOME extension report. Static at
+        # construction: the About page is a snapshot of this very build.
+        disclosure = wiring.report()
+        location = self.tr("Installed at: {path}").format(
+            path=disclosure["install_path"]
+        )
+        if disclosure["wired_checkout"]:
+            if disclosure["wiring_mismatch"]:
+                location += self.tr(
+                    " — WARNING: source-first wiring points at {checkout}"
+                ).format(checkout=disclosure["wired_checkout"])
+            else:
+                location += self.tr(" (source-first: {checkout})").format(
+                    checkout=disclosure["wired_checkout"]
+                )
+        loc = QLabel(location)
+        loc.setWordWrap(True)
+        v.addWidget(loc)
         desc = QLabel(
             self.tr(
                 "Local, privacy-first dictation: your voice types into "

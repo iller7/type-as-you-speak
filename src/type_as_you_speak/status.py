@@ -16,7 +16,7 @@ import subprocess
 import time
 
 from . import __version__
-from . import config, system
+from . import config, system, wiring
 from .engines import diagnostic_model
 
 # A level sample older than this is treated as absent (null) — the engine
@@ -179,6 +179,16 @@ def _session_status(cfg: dict) -> tuple[dict, bool]:
                 st["commit_lag_s"] = effective
         except (TypeError, ValueError, OverflowError):
             pass
+    # Source-first wiring disclosure (issue #469): every surface — tray,
+    # settings, applet, GNOME extension — reports where this install lives
+    # and which checkout a wiring points at, so drift is visible before a
+    # session misbehaves. Additive keys (#436 pattern): older consumers
+    # ignore unknown fields. They live here, not only in _status_dict(),
+    # because the Qt surfaces read this snapshot directly.
+    disclosure = wiring.report()
+    st["install_path"] = disclosure["install_path"]
+    st["wired_checkout"] = disclosure["wired_checkout"]
+    st["wiring_mismatch"] = disclosure["wiring_mismatch"]
     return st, bool(live and st["device"] in ("cuda", "rocm"))
 
 
@@ -199,6 +209,22 @@ def _status_dict() -> dict:
     return st
 
 
+def _print_install_disclosure(disclosure: dict) -> None:
+    """The human-readable twin of the status JSON's disclosure keys (issue
+    #469): where this install lives, and a warning when a source-first
+    # wiring points at a different checkout — the drift made visible."""
+    print(f"  installed at: {disclosure['install_path']}")
+    wired = disclosure["wired_checkout"]
+    if wired:
+        if disclosure["wiring_mismatch"]:
+            print(
+                f"  warning: source-first wiring points at {wired} but this "
+                f"install runs from {disclosure['install_path']}"
+            )
+        else:
+            print(f"  source-first wiring: {wired}")
+
+
 def cmd_status(_args) -> int:
     as_json = getattr(_args, "json", False)
     if as_json:
@@ -214,12 +240,15 @@ def cmd_status(_args) -> int:
         return 0
     running, pid = system._is_running()
     warnings = system._config.config_warnings()
+    disclosure = wiring.report()
     if not running:
         print("type-as-you-speak: not running")
+        _print_install_disclosure(disclosure)
         for warning in warnings:
             print(f"  warning: {warning}")
         return 1
     print(f"type-as-you-speak: running (pid {pid})")
+    _print_install_disclosure(disclosure)
     live = _read_live_state(pid) or {}
     model, device = live.get("model"), live.get("device")
     if isinstance(model, str) and device in ("cpu", "cuda", "rocm"):

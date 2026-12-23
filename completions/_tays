@@ -29,6 +29,8 @@ _tays() {
         'setup:check requirements and write sample config'
         'download:explicitly download a model for offline dictation'
         'models:list the available models and sizes for an engine'
+        'use-checkout:make a source checkout authoritative (source-first wiring)'
+        'use-snapshot:revert source-first wiring — the snapshot takes over again'
         'devices:list the capture sources dictation can read from'
         'doctor:read-only readiness report'
         'gui:alias for the Monitor window on the Settings tab'
@@ -49,6 +51,8 @@ _tays() {
         setup) flags=(--download-model -h --help) ;;
         download) flags=(--engine --force --cleanup -h --help) ;;
         models) flags=(--engine -h --help) ;;
+        use-checkout) flags=(-h --help) ;;
+        use-snapshot) flags=(-h --help) ;;
         devices) flags=(-h --help) ;;
         doctor) flags=(--json -h --help) ;;
         gui) flags=(--detach -h --help) ;;

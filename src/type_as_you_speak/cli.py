@@ -30,6 +30,7 @@ This module is now a thin facade over the focused submodules:
   setup     — `tays setup` / `download` / `models`
   keybind   — `tays keybind` desktop steps
   doctor    — `tays doctor`, the read-only readiness report
+  wiring    — `tays use-checkout` / `use-snapshot`, source-first wiring (#469)
 
 All of those names are re-exported here so ``import type_as_you_speak.cli``
 and ``cli.<name>`` keep working (tests, tooling, the gui module).
@@ -46,7 +47,18 @@ from . import __version__
 from . import config as _config
 from . import privacy as _privacy
 
-from . import devices, engines, system, lifecycle, status, setup, keybind, doctor, logs
+from . import (
+    devices,
+    engines,
+    system,
+    lifecycle,
+    status,
+    setup,
+    keybind,
+    doctor,
+    logs,
+    wiring,
+)
 from .system import (
     _state_dir,
     _pidfile,
@@ -107,6 +119,7 @@ from .setup import (
 )
 from .devices import cmd_devices
 from .doctor import cmd_doctor
+from .wiring import cmd_use_checkout, cmd_use_snapshot
 from .keybind import (
     _DE_ALIASES,
     _detect_de,
@@ -128,6 +141,7 @@ __all__ = [
     "devices",
     "doctor",
     "logs",
+    "wiring",
     # shared aliases
     "_config",
     "_privacy",
@@ -199,6 +213,9 @@ __all__ = [
     "cmd_devices",
     # doctor (read-only readiness report)
     "cmd_doctor",
+    # wiring (source-first wiring: use-checkout / use-snapshot)
+    "cmd_use_checkout",
+    "cmd_use_snapshot",
     # facade
     "cmd_gui",
     "cmd_monitor",
@@ -485,6 +502,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="engine to list (default: your configured engine)",
     )
     md.set_defaults(func=cmd_models)
+    uc = sub.add_parser(
+        "use-checkout",
+        help="make a source checkout authoritative for the tray, menu and PATH "
+        "(source-first wiring)",
+    )
+    uc.add_argument("path", help="path to the type-as-you-speak checkout")
+    uc.set_defaults(func=cmd_use_checkout)
+    us = sub.add_parser(
+        "use-snapshot",
+        help="revert source-first wiring — the snapshot install takes over again",
+    )
+    us.set_defaults(func=cmd_use_snapshot)
     dv = sub.add_parser(
         "devices",
         help="list the capture sources dictation can read from, and the current one",
@@ -602,6 +631,8 @@ def main(argv: list[str] | None = None) -> int:
         "keybind",
         "devices",
         "doctor",
+        "use-checkout",
+        "use-snapshot",
     }:
         print(
             "Desktop integration currently requires Linux. macOS and Windows are not supported yet.",
