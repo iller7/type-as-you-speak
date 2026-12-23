@@ -525,3 +525,33 @@ def test_autostart_escapes_desktop_entry_special_characters(monkeypatch, tmp_pat
     assert '\\\\"' in command
     assert "%%" in command
     assert "\\" * 4 in command
+
+
+# ---- install-path and wiring disclosure (issue #469) --------------------------------
+
+
+def test_status_text_discloses_source_first_wiring(tray):
+    from type_as_you_speak import tray as tray_mod
+
+    st = {"running": False, "model": "small.en", "device": "cpu"}
+    base = tray_mod._status_text(st)
+    wired = dict(st, wired_checkout="/home/x/code/tays")
+    text = tray_mod._status_text(wired)
+    assert text.startswith(base), "the disclosure is a suffix, not a replacement"
+    assert "source-first: /home/x/code/tays" in text
+    mismatch = dict(
+        wired,
+        install_path="/home/x/.local/share/type-as-you-speak",
+        wiring_mismatch=True,
+    )
+    text = tray_mod._status_text(mismatch)
+    assert "/home/x/code/tays" in text
+    assert "/home/x/.local/share/type-as-you-speak" in text
+    assert "WARNING" in text
+
+
+def test_tray_tooltip_carries_the_version(tray):
+    tray._reader.updated.emit(
+        {"running": False, "model": "small.en", "device": "cpu", "version": "1.2.3"}
+    )
+    assert "1.2.3" in tray.tray_icon.toolTip()

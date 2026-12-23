@@ -177,15 +177,29 @@ def _refresh_icon_cache(theme_dir: Path) -> None:
         pass
 
 
-if __name__ == "__main__":
-    # Source installs use the stable launcher across upgrades and legacy rollback.
+def write_login_entries() -> tuple[Path, Path, Path | None, bool]:
+    """Write the tray autostart entry and the app-menu entry against the
+    stable ``~/.local/bin/tays`` launcher (issue #469): source installs use
+    the stable launcher across upgrades and legacy rollback, and a
+    source-first wiring takes effect through what that link resolves to —
+    never through a per-entry Exec edit. Returns
+    ``(tray_entry, menu_entry, icon_path_or_None, tray_hidden)``.
+
+    The config import stays lazy: this module is stdlib-only at import time
+    (the installer and the wiring both run it without the package's other
+    dependencies)."""
     from .config import load_config
 
     launcher = str(Path.home() / ".local/bin/tays")
     hidden = not load_config().get("tray_visible", True)
     tray = _write([launcher, "tray", "--detach"], hidden)
-    print(f"Tray icon {'disabled' if hidden else 'autostart'} -> {tray}")
     menu, icon = _write_app_entry([launcher, "monitor"])
+    return tray, menu, icon, hidden
+
+
+if __name__ == "__main__":
+    tray, menu, icon, hidden = write_login_entries()
+    print(f"Tray icon {'disabled' if hidden else 'autostart'} -> {tray}")
     print(f"desktop menu entry -> {menu}")
     if icon is None:
         print("Could not install the app icon. The menu may show a generic icon.")

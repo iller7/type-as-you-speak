@@ -14,23 +14,25 @@ Téléchargez d'abord votre modèle choisi avec `tays download`, `tays setup --d
 ## Commandes
 
 ```bash
-tays start     # lancer une session en direct dans le premier plan (l'audio est atténué ; Ctrl-C arrête)
-tays stop      # arrêter la session en cours (valide le texte en attente, rétablit le volume)
-tays cancel    # annuler la session en cours (jette l'audio en attente et le texte retenu ; ne tape rien)
-tays toggle    # une touche : arrêter si la session tourne, sinon démarrer — LIEZ CELLE-CI à votre touche Dictée
-tays status    # afficher l'état, le modèle et le périphérique actifs sans le contenu du journal
-tays logs      # lire le journal de session borné — privé par construction ; --follow suit les nouvelles lignes, --lines N choisit le nombre de lignes affichées
-tays setup     # vérifier les prérequis et le socket du démon, écrire une config d'exemple
-tays download  # télécharger un modèle pour la dictation hors ligne (le modèle de votre moteur configuré ; --cleanup télécharge le modèle de nettoyage optionnel de fin de session)
-tays keybind   # afficher les étapes à copier-coller pour lier une touche Dictée à votre bureau (--push-to-talk : la paire optionnelle de maintien pour parler)
-tays models    # lister les modèles et leur taille pour votre moteur, et votre choix actuel
-tays devices   # lister les sources de capture que la dictation peut lire, et votre choix actuel
-tays doctor    # rapport de préparation en lecture seule : bureau, outils, audio, modèle, raccourci, avertissements de configuration (--json pour les scripts)
-tays gui       # alias : ouvre la fenêtre principale sur les pages de paramètres (extra optionnel)
-tays tray      # icône de la barre système — la surface toujours présente par défaut, sur tout bureau (extra optionnel)
+tays start        # lancer une session en direct dans le premier plan (l'audio est atténué ; Ctrl-C arrête)
+tays stop         # arrêter la session en cours (valide le texte en attente, rétablit le volume)
+tays cancel       # annuler la session en cours (jette l'audio en attente et le texte retenu ; ne tape rien)
+tays toggle       # une touche : arrêter si la session tourne, sinon démarrer — LIEZ CELLE-CI à votre touche Dictée
+tays status       # afficher l'état, le modèle et le périphérique actifs sans le contenu du journal
+tays logs         # lire le journal de session borné — privé par construction ; --follow suit les nouvelles lignes, --lines N choisit le nombre de lignes affichées
+tays setup        # vérifier les prérequis et le socket du démon, écrire une config d'exemple
+tays download     # télécharger un modèle pour la dictation hors ligne (le modèle de votre moteur configuré ; --cleanup télécharge le modèle de nettoyage optionnel de fin de session)
+tays keybind      # afficher les étapes à copier-coller pour lier une touche Dictée à votre bureau (--push-to-talk : la paire optionnelle de maintien pour parler)
+tays models       # lister les modèles et leur taille pour votre moteur, et votre choix actuel
+tays use-checkout # rendre un checkout source faisant autorité pour chaque surface bureau (démarrage automatique de la barre système, entrée du menu applications, tays du PATH, lien venv)
+tays use-snapshot # défaire le câblage source-first et revenir à l'instantané installé
+tays devices      # lister les sources de capture que la dictation peut lire, et votre choix actuel
+tays doctor       # rapport de préparation en lecture seule : bureau, outils, audio, modèle, raccourci, avertissements de configuration (--json pour les scripts)
+tays gui          # alias : ouvre la fenêtre principale sur les pages de paramètres (extra optionnel)
+tays tray         # icône de la barre système — la surface toujours présente par défaut, sur tout bureau (extra optionnel)
 ```
 
-`man tays` documente la ligne de commande complète — chaque paquet installé et l'installation depuis les sources embarquent la page.
+`man tays` documente la ligne de commande complète — chaque paquet installé et l'installation depuis les sources embarquent la page. `tays use-checkout` et `tays use-snapshot` forment la paire de câblage source-first : ils rendent un checkout faisant autorité pour chaque surface bureau, puis reviennent en arrière — documenté dans [Installer depuis les sources](install-source.md#source-first-wiring).
 
 **Journée type :** liez votre touche **Dictée** Logitech (ou une touche libre quelconque) à `toggle`, puis appuyez simplement dessus, parlez, appuyez à nouveau pour arrêter. L'audio d'arrière-plan est atténué (réduit à `duck_volume_pct`) pendant que le micro est actif et réaugmenté dès la fin de la session.
 

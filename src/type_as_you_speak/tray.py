@@ -70,7 +70,9 @@ def _tray_icons() -> tuple[QIcon | None, QIcon | None]:
 
 def _status_text(st: dict) -> str:
     """The one-line status for the tooltip — the applet's words (compact,
-    no privacy suffix), so every desktop reads the same line."""
+    no privacy suffix), so every desktop reads the same line. A source-first
+    wiring (issue #469) appends its disclosure: the wired checkout, or a
+    warning when the wiring disagrees with the running install."""
     model = st.get("model", "?")
     dev = str(st.get("device", "?"))
     if st.get("running"):
@@ -83,10 +85,21 @@ def _status_text(st: dict) -> str:
         else:
             on = dev.upper()
         phase = "Listening" if st.get("state") == "listening" else "Preparing"
-        return f"● {phase} - {model} on {on}"
-    cpu = st.get("cpu")
-    extra = f" - {cpu}" if cpu and dev in ("cpu", "auto") else ""
-    return f"● Stopped - {model} (device: {dev}{extra})"
+        text = f"● {phase} - {model} on {on}"
+    else:
+        cpu = st.get("cpu")
+        extra = f" - {cpu}" if cpu and dev in ("cpu", "auto") else ""
+        text = f"● Stopped - {model} (device: {dev}{extra})"
+    wired = st.get("wired_checkout")
+    if wired:
+        if st.get("wiring_mismatch"):
+            text += (
+                f" - WARNING: source-first wiring points at {wired} but this "
+                f"runs from {st.get('install_path', '?')}"
+            )
+        else:
+            text += f" - source-first: {wired}"
+    return text
 
 
 class TrayIcon(QObject):
@@ -195,7 +208,11 @@ class TrayIcon(QObject):
     def _show_status(self, st: dict | None) -> None:
         if st is None:
             return  # Keep the last known state on a transient read error.
-        tooltip = "type-as-you-speak - " + _status_text(st).lstrip("● ").strip()
+        # The version shares the tooltip with the status line (issue #469):
+        # every surface discloses which build it is, next to the wiring.
+        version = st.get("version")
+        title = f"type-as-you-speak {version}" if version else "type-as-you-speak"
+        tooltip = title + " - " + _status_text(st).lstrip("● ").strip()
         if tooltip != self.tray_icon.toolTip():
             self.tray_icon.setToolTip(tooltip)
         running = bool(st.get("running"))

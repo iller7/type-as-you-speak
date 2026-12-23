@@ -6,7 +6,7 @@ tays [\-\-version] [\-\-help]
 .br
 tays <command> [<args>]
 .SS Commands
-start, stop, cancel, toggle, status, logs, setup, download, models, devices, doctor, gui, monitor, tray, keybind
+start, stop, cancel, toggle, status, logs, setup, download, models, use-checkout, use-snapshot, devices, doctor, gui, monitor, tray, keybind
 .SH DESCRIPTION
 type-as-you-speak is local, streaming speech-to-text dictation for Linux
 (Wayland and X11). Whisper is the default engine; Granite Speech is an
@@ -148,6 +148,26 @@ List the available models and sizes for an engine (\fIwhisper\fR or
 \fIgranite\fR), and your current choice; defaults to your configured
 engine.
 .TP
+\fBuse-checkout\fR \fIpath\fR
+Make the source checkout at \fIpath\fR authoritative for every desktop
+surface (source-first wiring): the tray autostart entry, the app-menu
+entry and the \fBtays\fR on PATH all resolve to it. On a managed
+snapshot install the snapshot's environment link is re-pointed at the
+checkout's venv; \fBuse-snapshot\fR restores it. Everything is
+validated before anything is changed, and a foreign launcher standing
+in the way is refused rather than moved. Status, tray, settings, the
+KDE applet and the GNOME extension disclose where the install lives
+and which checkout a wiring points at, so drift is visible before a
+session misbehaves.
+.TP
+\fBuse-snapshot\fR
+Revert source-first wiring: restore the snapshot's environment link,
+remove the PATH link the wiring created, rewrite the desktop entries
+and drop the wiring state. Idempotent \- without an active wiring it
+says so and changes nothing. A plain \fIinstall.sh\fR takes an active
+wiring over with explicit disclosure; \fIinstall.sh \-\-prune\fR and
+\fI\-\-rollback\fR refuse over it.
+.TP
 \fBdevices\fR
 List the capture sources dictation can read from (PulseAudio and
 PipeWire), and mark the current one. Output is names only \- it never
@@ -237,7 +257,8 @@ chrome, not engine configuration.
 .I $XDG_STATE_HOME/type-as-you-speak/
 The live session state (default
 .IR ~/.local/state/type-as-you-speak/ ):
-live.json, live.log, level.json and transcript.json.
+live.json, live.log, level.json and transcript.json. wiring.json
+records an active source-first wiring (see \fBuse-checkout\fR).
 .TP
 .I ~/.cache/huggingface/hub
 The Hugging Face hub cache holding downloaded models (override with

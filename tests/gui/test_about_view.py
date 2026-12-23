@@ -91,3 +91,21 @@ def test_the_host_without_a_box_emits_the_reference(about_env):
     name, _summary, command = next(iter(cli.iter_subcommands()))
     table.cellEntered.emit(0, 0)
     assert seen == [(f"tays {name}", cli.format_command_help(command))]
+
+
+def test_the_about_page_discloses_the_install_path(about_env, tmp_path):
+    """Issue #469: the About page shows where this install lives and which
+    checkout a source-first wiring points at — the disclosure every surface
+    carries, in the GUI too."""
+    from PySide6.QtWidgets import QLabel
+
+    from type_as_you_speak import gui_help
+
+    state = tmp_path / "type-as-you-speak"  # about_env sets XDG_STATE_HOME
+    state.mkdir()
+    (state / "wiring.json").write_text(
+        '{"mode": "unmanaged", "checkout": "/home/x/code/tays"}'
+    )
+    about = gui_help.AboutView()
+    texts = [label.text() for label in about.findChildren(QLabel)]
+    assert any("/home/x/code/tays" in text for text in texts)

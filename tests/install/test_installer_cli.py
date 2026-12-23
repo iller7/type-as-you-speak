@@ -169,7 +169,11 @@ def _fake_installer_environment(tmp_path):
         command.chmod(0o755)
     python = commands / "python3.14"
     python.write_text("""#!/bin/sh
-if [ "$1" = -c ]; then
+if [ "$1" = "-" ]; then
+  # Heredoc programs (install.sh's source-first wiring takeover): run the
+  # real interpreter with the program on stdin.
+  exec "$REAL_PYTHON" "$@"
+elif [ "$1" = -c ]; then
   echo 3.14
 elif [ "$3" = type_as_you_speak.autostart ]; then
   exec "$REAL_PYTHON" "$@"
@@ -217,7 +221,17 @@ def _installer_env(tmp_path, commands):
     # ffmpeg/pactl must not leak into the synthetic environment.
     core = tmp_path / "core"
     core.mkdir()
-    for name in ("id", "awk", "readlink", "mkdir", "ln", "install", "chmod", "dirname"):
+    for name in (
+        "id",
+        "awk",
+        "readlink",
+        "mkdir",
+        "ln",
+        "install",
+        "chmod",
+        "dirname",
+        "rm",
+    ):
         (core / name).symlink_to(shutil.which(name))
     return {
         **os.environ,
@@ -791,3 +805,113 @@ def test_gnome_extension_conflict_stops_before_upgrading(tmp_path):
     assert "Unexpected existing GNOME extension path" in result.stdout
     assert sentinel.read_text() == "unrelated"
     assert not (tmp_path / "installation").exists()
+
+
+# ---- source-first wiring takeover (issue #469) -------------------------------------
+
+
+def _wired_snapshot_layout(tmp_path):
+    """A managed snapshot install (the layout install.sh produces) at
+    TAYS_HOME, plus a fake source checkout ready to be wired over it."""
+    installation = tmp_path / "installation"
+    env_dir = installation / "environments" / "source-fake"
+    env_dir.mkdir(parents=True)
+    launcher = installation / "tays"
+    launcher.write_text("#!/bin/sh\nexit 0\n")
+    launcher.chmod(0o755)
+    (installation / "venv").symlink_to(env_dir)
+    checkout = tmp_path / "checkout"
+    (checkout / ".venv" / "bin").mkdir(parents=True)
+    (checkout / "pyproject.toml").write_text('[project]\nname = "type-as-you-speak"\n')
+    python = checkout / ".venv" / "bin" / "python"
+    python.write_text("#!/bin/sh\necho 'type-as-you-speak 0.0.0-test'\n")
+    python.chmod(0o755)
+    tays = checkout / ".venv" / "bin" / "tays"
+    tays.write_text("#!/bin/sh\nexit 0\n")
+    tays.chmod(0o755)
+    return checkout
+
+
+def _wire_source_checkout(tmp_path, checkout):
+    """Run the real wiring code (this checkout's editable install) against
+    the synthetic environment — the same process shape ``tays use-checkout``
+    takes, without the installer's fake python."""
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; from type_as_you_speak import wiring; "
+            "wiring.use_checkout(sys.argv[1])",
+            str(checkout),
+        ],
+        env={
+            "HOME": str(tmp_path),
+            "TAYS_HOME": str(tmp_path / "installation"),
+            "XDG_STATE_HOME": str(tmp_path / "state"),
+            "PATH": os.environ.get("PATH", ""),
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_install_takes_over_source_first_wiring_with_disclosure(tmp_path):
+    """A plain ./install.sh over an active wiring takes over explicitly
+    (issue #469): it prints exactly what it is replacing, restores the
+    snapshot's venv link, drops the wiring state, and completes the normal
+    install — never a silent takeover, never a refusal."""
+    checkout = _wired_snapshot_layout(tmp_path)
+    _wire_source_checkout(tmp_path, checkout)
+    commands = _hermetic_installer_environment(tmp_path)
+    result = _install_hermetic(
+        tmp_path, commands, XDG_STATE_HOME=str(tmp_path / "state")
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"replacing source-first wiring at {checkout}" in result.stdout
+    # The venv link is back on the snapshot environment; the wiring state
+    # is gone; the normal flow re-linked the snapshot launcher on PATH.
+    venv = tmp_path / "installation" / "venv"
+    assert venv.is_symlink()
+    assert (
+        Path(os.readlink(venv))
+        == tmp_path / "installation" / "environments" / "source-fake"
+    )
+    assert not (tmp_path / "state" / "type-as-you-speak" / "wiring.json").exists()
+    link = tmp_path / ".local" / "bin" / "tays"
+    assert link.is_symlink()
+    assert Path(os.readlink(link)) == tmp_path / "installation" / "tays"
+
+
+def test_prune_and_rollback_refuse_while_wiring_is_active(tmp_path):
+    """--prune/--rollback cannot run over a re-pointed venv (the installer
+    lock rejects it): refuse with the way out instead of failing deeper,
+    and leave the wiring untouched."""
+    checkout = _wired_snapshot_layout(tmp_path)
+    _wire_source_checkout(tmp_path, checkout)
+    commands = _hermetic_installer_environment(tmp_path)
+    for flag in ("--prune", "--rollback"):
+        result = subprocess.run(
+            [shutil.which("bash"), str(ROOT / "install.sh"), flag],
+            cwd=tmp_path,
+            env={
+                **os.environ,
+                "HOME": str(tmp_path),
+                "TAYS_HOME": str(tmp_path / "installation"),
+                "PATH": str(commands),
+                "XDG_STATE_HOME": str(tmp_path / "state"),
+                "WAYLAND_DISPLAY": "synthetic",
+            },
+            capture_output=True,
+            text=True,
+            input="",
+            timeout=15,
+        )
+        assert result.returncode != 0, f"{flag} must refuse, not run"
+        assert f"source-first wiring is active at {checkout}" in result.stdout
+        assert "use-snapshot" in result.stdout
+    # No side effects: the wiring and the re-pointed venv are untouched.
+    venv = tmp_path / "installation" / "venv"
+    assert Path(os.readlink(venv)) == checkout / ".venv"
+    assert (tmp_path / "state" / "type-as-you-speak" / "wiring.json").is_file()

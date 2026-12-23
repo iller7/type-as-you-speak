@@ -340,3 +340,51 @@ def test_status_warnings_read_the_real_config_file(monkeypatch, tmp_path):
     monkeypatch.setattr(cli.status, "_cpu_name", lambda: None)
     st = cli._status_dict()
     assert any("moodle_name" in w for w in st["warnings"]), st["warnings"]
+
+
+# ---- install-path and source-first wiring disclosure (issue #469) ------------------
+
+
+def test_status_discloses_install_path_and_wiring(monkeypatch, tmp_path):
+    _base(monkeypatch, tmp_path, running=False)
+    st = cli._status_dict()
+    assert st["wired_checkout"] is None
+    assert st["wiring_mismatch"] is False
+    assert st["install_path"], "every surface discloses where this install lives"
+    # The wiring state lives under XDG_STATE_HOME (the hermetic conftest puts
+    # it under tmp_path); a wiring pointing elsewhere is exactly the drift
+    # the surfaces must show before a session misbehaves.
+    state = tmp_path / "state" / "type-as-you-speak"
+    state.mkdir(parents=True)
+    wiring_file = state / "wiring.json"
+    wiring_file.write_text(
+        json.dumps({"mode": "unmanaged", "checkout": "/somewhere/else"})
+    )
+    st = cli._status_dict()
+    assert st["wired_checkout"] == "/somewhere/else"
+    assert st["wiring_mismatch"] is True
+    wiring_file.write_text(
+        json.dumps({"mode": "unmanaged", "checkout": st["install_path"]})
+    )
+    st = cli._status_dict()
+    assert st["wiring_mismatch"] is False
+
+
+def test_status_human_output_discloses_the_install_path(monkeypatch, tmp_path, capsys):
+    _base(monkeypatch, tmp_path, running=False)
+    cli.cmd_status(SimpleNamespace(json=False))
+    out = capsys.readouterr().out
+    assert "installed at" in out
+
+
+def test_status_human_output_warns_on_wiring_drift(monkeypatch, tmp_path, capsys):
+    _base(monkeypatch, tmp_path, running=True)
+    state = tmp_path / "state" / "type-as-you-speak"
+    state.mkdir(parents=True)
+    (state / "wiring.json").write_text(
+        json.dumps({"mode": "unmanaged", "checkout": "/somewhere/else"})
+    )
+    assert cli.cmd_status(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "/somewhere/else" in out
+    assert "warning" in out.lower()

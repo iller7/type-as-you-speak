@@ -13,23 +13,25 @@ Download your selected model first with `tays download`, `tays setup --download-
 ## Commands
 
 ```bash
-tays start     # run a live session in the foreground (ducks output; Ctrl-C stops)
-tays stop      # stop the running session (commits pending text, restores volume)
-tays cancel    # cancel the running session — discards pending audio and held text, types nothing
-tays toggle    # one-key: stop if running, else start — bind THIS to your Dictation key
-tays status    # show session state and the active model and device, without log contents
-tays logs      # read the bounded session log — private by construction; --follow keeps streaming new lines, --lines N picks the tail size
-tays setup     # check requirements and the daemon socket, write a sample config
-tays download  # fetch a model for offline dictation (your configured engine's model; --cleanup fetches the optional session-end cleanup model)
-tays keybind   # print copy-paste steps to bind a Dictation key for your desktop (--push-to-talk: the optional hold-to-talk pair)
-tays models    # list the models and sizes for your engine, and your current choice
-tays devices   # list the capture sources dictation can read from, and your current choice
-tays doctor    # read-only readiness report: desktop, tools, audio, model, keybind, config warnings (--json for scripts)
-tays gui       # alias: opens the main window on the settings pages (optional extra)
-tays tray      # system tray icon — the default always-present surface, every desktop (optional extra)
+tays start        # run a live session in the foreground (ducks output; Ctrl-C stops)
+tays stop         # stop the running session (commits pending text, restores volume)
+tays cancel       # cancel the running session — discards pending audio and held text, types nothing
+tays toggle       # one-key: stop if running, else start — bind THIS to your Dictation key
+tays status       # show session state and the active model and device, without log contents
+tays logs         # read the bounded session log — private by construction; --follow keeps streaming new lines, --lines N picks the tail size
+tays setup        # check requirements and the daemon socket, write a sample config
+tays download     # fetch a model for offline dictation (your configured engine's model; --cleanup fetches the optional session-end cleanup model)
+tays keybind      # print copy-paste steps to bind a Dictation key for your desktop (--push-to-talk: the optional hold-to-talk pair)
+tays models       # list the models and sizes for your engine, and your current choice
+tays use-checkout # make a source checkout authoritative for every desktop surface (tray autostart, app-menu entry, PATH tays, venv link)
+tays use-snapshot # revert that wiring back to the installed snapshot
+tays devices      # list the capture sources dictation can read from, and your current choice
+tays doctor       # read-only readiness report: desktop, tools, audio, model, keybind, config warnings (--json for scripts)
+tays gui          # alias: opens the main window on the settings pages (optional extra)
+tays tray         # system tray icon — the default always-present surface, every desktop (optional extra)
 ```
 
-`man tays` documents the full command line — every packaged install and the source install ships the page.
+`man tays` documents the full command line — every packaged install and the source install ships the page. `tays use-checkout` and `tays use-snapshot` are the source-first wiring pair: they make a checkout authoritative for every desktop surface and revert it — documented in [Install from source](install-source.md#source-first-wiring).
 
 **Typical day:** bind your Logitech **Dictation** key (or any spare key) to `toggle`, then just press it, talk, press it again to stop. Background audio is ducked (lowered to `duck_volume_pct`) while the mic is live and ramped back up the moment the session ends.
 

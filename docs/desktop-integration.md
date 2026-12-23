@@ -27,7 +27,7 @@ The transcript stays visible and copyable after Stop for up to one hour from its
 For an always-present mic icon in your panel. The applet is a pure control — it runs inside `plasmashell` (no extra process) and drives `tays status --json` / `tays toggle` / `tays cancel` / `tays monitor` as short-lived commands:
 
 - **Grey mic icon** while stopped, **red** while the session is live.
-- **Left-click** — a compact control: the status (model + where it runs — GPU name, or the CPU name on CPU), Start/Stop plus **Cancel** while the session is live, a **Monitor** button, and a Settings gear (the app version is in the corner); if an action fails, the popup says why instead of doing nothing.
+- **Left-click** — a compact control: the status (model + where it runs — GPU name, or the CPU name on CPU), Start/Stop plus **Cancel** while the session is live, a **Monitor** button, and a Settings gear (the app version is in the corner — beside a source-first label when a checkout is wired, in warning colour when the wiring disagrees with the running install; see [source-first wiring](install-source.md#source-first-wiring)); if an action fails, the popup says why instead of doing nothing.
 - **Right-click** — Start/Stop (flips with the live state), Cancel dictation (only while a session runs — it discards the session where Stop finalises it), Monitor, Settings.
 
 The status poll is adaptive (#440): every two seconds while a session runs, every fifteen while stopped. An action issued from the applet refreshes the status immediately, so only changes made elsewhere (e.g. a session stopped from another terminal) wait for the next poll.
@@ -53,7 +53,7 @@ Then right-click your panel → **Add Widgets…** → search "type-as-you-speak
 The GNOME Shell equivalent of the [panel applet](#panel-applet-kde-plasma): an always-present mic icon in the top bar. The extension is a pure control — it runs inside `gnome-shell` (no extra process) and drives `tays status --json` / `tays toggle` / `tays cancel` / `tays monitor` as short-lived commands:
 
 - **Grey mic icon** while stopped, **red** while the session is live.
-- **Click** — the menu shows the status (model + where it runs — GPU name, or the CPU name on CPU), a live voice-level meter while the session is live, Start/Stop, Cancel dictation (only while the session is live), **Monitor** and **Settings**; if an action fails, the menu says why instead of doing nothing.
+- **Click** — the menu shows the status (model + where it runs — GPU name, or the CPU name on CPU — plus a source-first wiring disclosure when one is active), a live voice-level meter while the session is live, Start/Stop, Cancel dictation (only while the session is live), **Monitor** and **Settings**; if an action fails, the menu says why instead of doing nothing.
 - **Without the app installed** — the menu reads "● Not installed" and offers a single **Install type-as-you-speak…** entry that opens the [installation page](install.md) in your browser. Start/Stop, **Monitor** and **Settings** take their place again as soon as the app is installed — no logout needed; the panel re-checks on its own.
 
 The status poll is adaptive (#440): every two seconds while a session runs, every fifteen while stopped. An action issued from the menu refreshes the status immediately, so only changes made elsewhere (e.g. a session stopped from another terminal) wait for the next poll.
@@ -83,7 +83,7 @@ The standard freedesktop **system tray icon** is the same surface on every deskt
 tays tray
 ```
 
-- **Grey mic icon** while stopped, **red** while the session is live — the same pair and the same status line the applet shows, read once per second in-process through `gui_status.py` (the same snapshot `tays status --json` reports; the line is also the icon's tooltip).
+- **Grey mic icon** while stopped, **red** while the session is live — the same pair and the same status line the applet shows, read once per second in-process through `gui_status.py` (the same snapshot `tays status --json` reports; the line is also the icon's tooltip, which carries the app version and a source-first wiring disclosure when one is active).
 - **Left-click** — the quick dictate control: while stopped it **starts dictation and opens the Monitor window**; while recording it **stops the dictation** and leaves the Monitor window open (it keeps the transcript after the session ends). A double-click counts as one click. There is deliberately no popup: a tray app cannot draw one that sits next to the icon — on Wayland the desktop, not the app, places windows — and one behaviour on every desktop beats two. The Monitor window is the visual surface everywhere.
 - **Right-click** — Start/Stop, Cancel dictation (only while a session runs — it discards the session where Stop finalises it), Monitor, Settings, and **Quit tray icon**.
 

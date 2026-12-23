@@ -198,3 +198,13 @@ def test_extension_javascript_parses(tmp_path):
         timeout=30,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_extension_describe_discloses_install_and_wiring():
+    """Issue #469: the extension's status detail discloses where the install
+    lives and warns when a source-first wiring points at another checkout —
+    the drift the desktop surfaces must show before a session misbehaves."""
+    text = _extension_js()
+    assert "wired_checkout" in text
+    assert "install_path" in text
+    assert "wiring_mismatch" in text
