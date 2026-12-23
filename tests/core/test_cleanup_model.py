@@ -329,3 +329,33 @@ def test_download_command_maps_a_validation_failure(monkeypatch, capsys):
     monkeypatch.setattr(cm, "_download_snapshot", fail_snapshot)
     assert cm.download_command() == 4
     capsys.readouterr()
+
+
+def test_convert_requests_a_cpu_native_quantization(tmp_path, monkeypatch):
+    # #488: the source checkpoint is bfloat16. A plain "int8" conversion
+    # quantizes the weights but leaves the non-quantizable leftovers
+    # (biases, norms) in the source dtype, so CTranslate2 infers the saved
+    # compute type as int8_bfloat16 — which the CPU backend does not
+    # support — and warns and reconverts the weights on every load. The
+    # conversion must request a scheme that stores a CPU-native compute
+    # type instead.
+    import ctranslate2.converters
+
+    captured = {}
+
+    class FakeConverter:
+        def __init__(self, source, copy_files=None):
+            pass
+
+        def convert(self, target, quantization=None, force=False):
+            captured["quantization"] = quantization
+
+    monkeypatch.setattr(ctranslate2.converters, "TransformersConverter", FakeConverter)
+    source = tmp_path / "snapshot"
+    source.mkdir()
+    cm._convert(source, tmp_path / "converted")
+    # Schemes whose saved compute type the CPU backend loads natively:
+    # int8 weights with float32 leftovers, or plain float32. Everything
+    # else (int8, int8_float16, int8_bfloat16, float16, bfloat16) leaves
+    # a compute type CPU reconverts at load time.
+    assert captured["quantization"] in {"int8_float32", "float32"}
