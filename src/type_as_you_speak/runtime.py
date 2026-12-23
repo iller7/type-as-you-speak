@@ -9,6 +9,7 @@ is the single source of truth for the values that used to be scattered across
 the top of ``engine.py``.
 """
 
+import math
 import os
 import stat
 import sys
@@ -426,6 +427,29 @@ VOICE_COMMAND_TABLE = load_voice_commands(
 # stdout, timeout, fallback to the original text) and the strict-offline
 # refusal live in texthook.py. Nothing here logs the path.
 TEXT_HOOK = str(CFG.get("text_hook", "")).strip()
+
+# The hook's per-commit timeout bound (#456 decision Q2): configurable via
+# text_hook_timeout_s, default the implemented 30 s. The bound only ever
+# tightens or keeps the safe default — 0 would mean "no bound" to
+# subprocess, and an unparseable value must not brick the session — so
+# anything that is not a positive finite number falls back to the default.
+# There is no automatic retry: a script that timed out will not succeed on
+# retry, and retrying only delays the fall-back-to-original text.
+DEFAULT_TEXT_HOOK_TIMEOUT_S = float(_cfgmod.DEFAULTS["text_hook_timeout_s"])
+
+
+def _hook_timeout_bound(configured: object) -> float:
+    """The effective per-commit bound for the text hook's child (#456 Q2)."""
+    try:
+        value = float(configured)
+    except (TypeError, ValueError):
+        return DEFAULT_TEXT_HOOK_TIMEOUT_S
+    if value > 0 and math.isfinite(value):
+        return value
+    return DEFAULT_TEXT_HOOK_TIMEOUT_S
+
+
+TEXT_HOOK_TIMEOUT_S = _hook_timeout_bound(CFG.get("text_hook_timeout_s"))
 
 # Transcript history (#409): the opt-in local record of finalised dictation
 # text. Loaded once at startup like the other knobs — a config change

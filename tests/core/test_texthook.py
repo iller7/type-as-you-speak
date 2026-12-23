@@ -9,6 +9,12 @@ The contract under test, settled in #456:
   unverifiable;
 - the dictation text travels on the child's stdin only — never argv, never
   added environment, never logs — and the reply on stdout;
+- the child's environment is the minimal documented allowlist (decision
+  Q3, 2026-12-23): PATH, HOME, LANG, every LC_* locale variable and the
+  hook's own DICTATE_TEXT_HOOK* overrides — nothing else is inherited, and
+  the child is never run through a shell;
+- the timeout bound is configurable (decision Q2, 2026-12-23; default the
+  implemented 30 s) with NO automatic retry;
 - timeout, spawn/exit failure, oversized or undecodable output and empty
   output all fall back to the ORIGINAL text, never nothing;
 - logging carries exception types, exit codes and counts only — never
@@ -16,12 +22,13 @@ The contract under test, settled in #456:
 
 Subprocess is mocked throughout; every fixture string is synthetic."""
 
+import os
 import subprocess
 from types import SimpleNamespace
 
 import pytest
 
-from type_as_you_speak import offline, runtime, texthook
+from type_as_you_speak import config, offline, runtime, texthook
 
 
 @pytest.fixture
@@ -72,10 +79,49 @@ def hook(monkeypatch, tmp_path):
     return texthook.rewrite, spawned, logs, set_run, str(script)
 
 
-def test_timeout_bound_is_recorded():
-    # The issue asks for a timeout "on the order of 30 s" per commit.
-    assert texthook.TIMEOUT_S == 30.0
+def test_timeout_bound_defaults_to_thirty_seconds():
+    # The issue asks for a timeout "on the order of 30 s" per commit, and
+    # decision Q2 (2026-12-23) keeps that default while making the bound
+    # configurable (text_hook_timeout_s).
+    assert runtime.TEXT_HOOK_TIMEOUT_S == 30.0
+    assert config.DEFAULTS["text_hook_timeout_s"] == 30.0
     assert texthook.MAX_OUTPUT_BYTES > 0
+
+
+def test_configured_timeout_reaches_the_spawn(monkeypatch, hook):
+    # Decision Q2 (#456): the bound is configurable — whatever the runtime
+    # loaded is what bounds the child, not a fixed constant.
+    rewrite, spawned, _logs, set_run, _path = hook
+    monkeypatch.setattr(runtime, "TEXT_HOOK_TIMEOUT_S", 7.5)
+    set_run(lambda call: SimpleNamespace(returncode=0, stdout=b"ok\n"))
+    assert rewrite("hello") == "ok"
+    assert spawned[0]["timeout"] == 7.5
+
+
+def test_a_timeout_is_never_retried(hook):
+    # Decision Q2 (#456): a script that timed out will not succeed on
+    # retry, and retrying only delays the fall-back text — the segment is
+    # spawned exactly once, then the original is injected.
+    rewrite, spawned, _logs, set_run, _path = hook
+
+    def stalled(call):
+        raise subprocess.TimeoutExpired(
+            cmd=call["args"], timeout=runtime.TEXT_HOOK_TIMEOUT_S
+        )
+
+    set_run(stalled)
+    assert rewrite("hello world") == "hello world"
+    assert len(spawned) == 1
+
+
+def test_the_bound_only_tightens_to_the_safe_default():
+    # A non-positive bound would mean "no bound" to subprocess — a hung
+    # hook must never block injection forever — and an unparseable value
+    # must not brick the session. Both fall back to the default bound.
+    for bad in (0, -5, float("nan"), float("inf"), "never", None):
+        assert runtime._hook_timeout_bound(bad) == 30.0
+    assert runtime._hook_timeout_bound(7.5) == 7.5
+    assert runtime._hook_timeout_bound(12) == 12.0
 
 
 def test_hook_off_by_default(monkeypatch):
@@ -124,11 +170,40 @@ def test_hook_rewrites_via_stdin_only(hook):
     call = spawned[0]
     assert call["args"] == [path]
     assert call["input"] == b"spoken words"
-    assert call["timeout"] == texthook.TIMEOUT_S
+    assert call["timeout"] == runtime.TEXT_HOOK_TIMEOUT_S
     assert call["stderr"] == subprocess.DEVNULL
     # The dictation text never rides along in arguments or environment.
     assert "spoken words" not in " ".join(call["args"])
-    assert "env" not in call
+    assert all("spoken words" not in value for value in call["env"].values())
+
+
+def test_child_environment_is_the_minimal_allowlist(monkeypatch, hook):
+    # Decision Q3 (#456, 2026-12-23): the child gets the documented
+    # allowlist — PATH, HOME, LANG, every LC_* locale variable and the
+    # hook's own DICTATE_TEXT_HOOK* overrides — and nothing else. The
+    # application's environment is not inherited wholesale, and the child
+    # is never run through a shell.
+    rewrite, spawned, _logs, set_run, _path = hook
+    monkeypatch.setenv("SENTINEL_HOOK_SECRET", "sentinel-env-value")
+    monkeypatch.setenv("HF_TOKEN", "sentinel-env-value")
+    monkeypatch.setenv("DICTATE_TEXT_HOOK", "/synthetic/rewrite.sh")
+    monkeypatch.setenv("DICTATE_TEXT_HOOK_TIMEOUT_S", "12.5")
+    monkeypatch.setenv("LC_ALL", "C")
+    monkeypatch.setenv("LC_MESSAGES", "C.UTF-8")
+    set_run(lambda call: SimpleNamespace(returncode=0, stdout=b"ok\n"))
+    assert rewrite("hello") == "ok"
+    env = spawned[0]["env"]
+    # The allowlist arrives intact...
+    assert env.get("PATH") == os.environ["PATH"]
+    assert env.get("HOME") == os.environ["HOME"]
+    assert env.get("LC_ALL") == "C"
+    assert env.get("LC_MESSAGES") == "C.UTF-8"
+    assert env.get("DICTATE_TEXT_HOOK") == "/synthetic/rewrite.sh"
+    assert env.get("DICTATE_TEXT_HOOK_TIMEOUT_S") == "12.5"
+    # ...and everything else stays with the application.
+    assert "SENTINEL_HOOK_SECRET" not in env
+    assert "HF_TOKEN" not in env
+    assert all("sentinel-env-value" not in value for value in env.values())
 
 
 def test_hook_path_is_expanded(monkeypatch, hook, tmp_path):
@@ -144,7 +219,9 @@ def test_timeout_injects_the_original(hook):
     rewrite, _spawned, logs, set_run, _path = hook
 
     def stalled(call):
-        raise subprocess.TimeoutExpired(cmd=call["args"], timeout=texthook.TIMEOUT_S)
+        raise subprocess.TimeoutExpired(
+            cmd=call["args"], timeout=runtime.TEXT_HOOK_TIMEOUT_S
+        )
 
     set_run(stalled)
     assert rewrite("hello world") == "hello world"

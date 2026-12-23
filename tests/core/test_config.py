@@ -264,6 +264,25 @@ def test_text_hook_file_and_env_overrides(tmp_path, monkeypatch):
     assert config.load_config()["text_hook"] == "/tmp/sentinel-hook.sh"
 
 
+def test_text_hook_timeout_default_file_and_env_overrides(tmp_path, monkeypatch):
+    # Decision Q2 (#456, 2026-12-23): the timeout bound is configurable;
+    # the default stays the implemented 30 s.
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert config.load_config()["text_hook_timeout_s"] == 30.0
+    path = config.user_config_path()
+    path.parent.mkdir()
+    path.write_text("text_hook_timeout_s = 12.5\n")
+    assert config.load_config()["text_hook_timeout_s"] == 12.5
+    monkeypatch.setenv("DICTATE_TEXT_HOOK_TIMEOUT_S", "7")
+    assert config.load_config()["text_hook_timeout_s"] == 7.0
+    # The shared _ENV_MAP contract: an unconvertible override keeps the
+    # configured value.
+    monkeypatch.setenv("DICTATE_TEXT_HOOK_TIMEOUT_S", "never")
+    assert config.load_config()["text_hook_timeout_s"] == 12.5
+
+
 def test_transcript_history_defaults_and_env(tmp_path, monkeypatch):
     # #409: the history store is opt-in — off by default, no retention.
     for name in config._ENV_MAP:
