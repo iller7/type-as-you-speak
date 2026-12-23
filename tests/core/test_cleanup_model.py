@@ -9,6 +9,7 @@ signatures the #455 measurements actually produced (the 248 -> 464-word
 repetition loop, early-EOS truncation, the meta-commentary leak)."""
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -303,6 +304,9 @@ def test_download_command_maps_a_toolchain_failure(monkeypatch, capsys):
     from type_as_you_speak.model_cache import ModelToolsError, TOOLS_FAILED
 
     monkeypatch.setattr(cm, "mem_available_gb", lambda: 16.0)
+    # The hosted artifact is unavailable (#481 prep): the local path's
+    # toolchain mapping is what this test pins.
+    monkeypatch.setattr(cm, "_download_hosted_snapshot", lambda force: None)
 
     def no_tools():
         raise ModelToolsError
@@ -325,6 +329,9 @@ def test_download_command_maps_a_validation_failure(monkeypatch, capsys):
         raise ModelValidationError()
 
     monkeypatch.setattr(cm, "mem_available_gb", lambda: 16.0)
+    # The hosted artifact is unavailable (#481 prep): the local path's
+    # validation mapping is what this test pins.
+    monkeypatch.setattr(cm, "_download_hosted_snapshot", lambda force: None)
     monkeypatch.setattr(cm, "_conversion_toolchain", lambda: None)
     monkeypatch.setattr(cm, "_download_snapshot", fail_snapshot)
     assert cm.download_command() == 4
@@ -359,3 +366,229 @@ def test_convert_requests_a_cpu_native_quantization(tmp_path, monkeypatch):
     # else (int8, int8_float16, int8_bfloat16, float16, bfloat16) leaves
     # a compute type CPU reconverts at load time.
     assert captured["quantization"] in {"int8_float32", "float32"}
+
+
+# ---- the hosted artifact preference (#481) --------------------------------------
+
+
+def _hosted_artifact(directory, system=None):
+    """A complete fake hosted-artifact snapshot: the converted weights,
+    their CT2 config, the runtime tokenizer and the envelope rendered
+    from the pinned recipe."""
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "model.bin").write_bytes(b"\0fake-weights")
+    (directory / "config.json").write_text('{"fake": true}', encoding="utf-8")
+    (directory / "tokenizer.json").write_text('{"fake": true}', encoding="utf-8")
+    (directory / cm.ENVELOPE_FILE).write_text(
+        json.dumps(
+            {
+                "system": cm.SYSTEM_PROMPT if system is None else system,
+                "prefix": "P",
+                "suffix": "S",
+            }
+        ),
+        encoding="utf-8",
+    )
+    return directory
+
+
+def test_download_command_prefers_the_hosted_artifact(monkeypatch, tmp_path, capsys):
+    # The hosted artifact is there: the torch toolchain, the source
+    # snapshot, the conversion and the local envelope rendering are all
+    # skipped, the install replaces an existing directory fresh, and the
+    # calibration runs against the installed copy.
+    monkeypatch.setattr(cm, "mem_available_gb", lambda: 16.0)
+    hosted = _hosted_artifact(tmp_path / "hosted-cache")
+    target = tmp_path / "model"
+    target.mkdir()
+    (target / "stale.bin").write_text("old", encoding="utf-8")
+    monkeypatch.setattr(cm, "cleanup_model_dir", lambda: target)
+    monkeypatch.setattr(cm, "_download_hosted_snapshot", lambda force: hosted)
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("the hosted path must not need the conversion chain")
+
+    monkeypatch.setattr(cm, "_conversion_toolchain", forbidden)
+    monkeypatch.setattr(cm, "_download_snapshot", forbidden)
+    monkeypatch.setattr(cm, "_convert", forbidden)
+    monkeypatch.setattr(cm, "_write_envelope", forbidden)
+
+    calibrated = []
+    monkeypatch.setattr(
+        cm,
+        "_calibrate",
+        lambda directory, artifact=None: calibrated.append((directory, artifact)),
+    )
+
+    assert cm.download_command() == 0
+    assert (target / "model.bin").is_file()
+    assert (target / cm.ENVELOPE_FILE).is_file()
+    assert not (target / "stale.bin").exists()
+    assert calibrated == [(target, cm.HOSTED_CT2_REPO)]
+    assert cm.HOSTED_CT2_REPO in capsys.readouterr().out
+
+
+def test_download_command_falls_back_when_the_hosted_artifact_is_unavailable(
+    monkeypatch, tmp_path, capsys
+):
+    # The Hub has no usable pre-converted artifact (the state until the
+    # maintainer uploads it, #481): the local conversion path runs
+    # exactly as today, and the metadata records no hosted artifact.
+    monkeypatch.setattr(cm, "mem_available_gb", lambda: 16.0)
+    target = tmp_path / "model"
+    monkeypatch.setattr(cm, "cleanup_model_dir", lambda: target)
+    monkeypatch.setattr(cm, "_download_hosted_snapshot", lambda force: None)
+    monkeypatch.setattr(cm, "_conversion_toolchain", lambda: None)
+    source = tmp_path / "snapshot"
+    monkeypatch.setattr(cm, "_download_snapshot", lambda force: source)
+
+    converted = []
+
+    def convert(src, dst):
+        converted.append((src, dst))
+        dst.mkdir(parents=True, exist_ok=True)
+
+    monkeypatch.setattr(cm, "_convert", convert)
+    monkeypatch.setattr(cm, "_write_envelope", lambda src, dst: None)
+    calibrated = []
+    monkeypatch.setattr(
+        cm,
+        "_calibrate",
+        lambda directory, artifact=None: calibrated.append(artifact),
+    )
+
+    assert cm.download_command() == 0
+    assert converted == [(source, target)]
+    assert calibrated == [None]
+
+
+def test_download_command_rejects_a_hosted_envelope_that_disagrees(
+    monkeypatch, tmp_path, capsys
+):
+    # The artifact is there but its envelope does not carry the pinned
+    # system prompt: an upload defect — fail loudly (4), never reconvert
+    # over it, and never touch an existing model directory.
+    monkeypatch.setattr(cm, "mem_available_gb", lambda: 16.0)
+    hosted = _hosted_artifact(tmp_path / "hosted-cache", system="A DIFFERENT PROMPT")
+    target = tmp_path / "model"
+    target.mkdir()
+    (target / "keep.bin").write_text("existing model", encoding="utf-8")
+    monkeypatch.setattr(cm, "cleanup_model_dir", lambda: target)
+    monkeypatch.setattr(cm, "_download_hosted_snapshot", lambda force: hosted)
+    monkeypatch.setattr(
+        cm,
+        "_calibrate",
+        lambda directory, artifact=None: pytest.fail("must not calibrate"),
+    )
+
+    assert cm.download_command() == 4
+    assert (target / "keep.bin").is_file()  # untouched: the defect is the artifact's
+    # The failure is named honestly — the artifact's envelope, not a vague
+    # validation message.
+    err = capsys.readouterr().err
+    assert "envelope" in err and cm.HOSTED_CT2_REPO in err
+
+
+def test_hosted_snapshot_fetch_is_private_and_pinned(monkeypatch, tmp_path):
+    # The hosted fetch honours the same contract as the source fetch:
+    # telemetry off, no Hub token, only the artifact's files.
+    import contextlib
+
+    import huggingface_hub
+    from type_as_you_speak import model_cache, privacy
+
+    captured = {}
+
+    def fake_snapshot(repo, **kwargs):
+        captured["repo"] = repo
+        captured.update(kwargs)
+        return str(_hosted_artifact(tmp_path / "snap"))
+
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", fake_snapshot)
+    monkeypatch.setattr(model_cache, "cache_root", lambda: tmp_path / "cache")
+    monkeypatch.setattr(
+        model_cache, "download_progress", lambda *a, **k: contextlib.nullcontext()
+    )
+    monkeypatch.setattr(privacy, "disable_inference_telemetry", lambda: None)
+
+    directory = cm._download_hosted_snapshot(False)
+    assert directory is not None and (Path(directory) / "model.bin").is_file()
+    assert captured["repo"] == cm.HOSTED_CT2_REPO
+    assert captured["token"] is False
+    assert captured["allow_patterns"] == cm.HOSTED_CT2_FILES
+    assert captured["force_download"] is False
+
+
+def _hosted_absent_error():
+    import httpx2
+    from huggingface_hub import errors as hf_errors
+
+    return hf_errors.RepositoryNotFoundError(
+        "stub",
+        response=httpx2.Response(
+            404, request=httpx2.Request("GET", "https://huggingface.co/api/models/stub")
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        pytest.param(_hosted_absent_error, id="repo-not-found"),
+        pytest.param(lambda: ConnectionError("no network"), id="offline"),
+    ],
+)
+def test_hosted_snapshot_falls_back_on_fetch_failure(
+    monkeypatch, tmp_path, capsys, failure
+):
+    # Any infrastructure failure of the hosted fetch (the Hub answering
+    # no, the network failing) falls back: the local path keeps today's
+    # behaviour and error mapping for every machine state.
+    import contextlib
+
+    import huggingface_hub
+    from type_as_you_speak import model_cache, privacy
+
+    def failing_snapshot(repo, **kwargs):
+        raise failure()
+
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", failing_snapshot)
+    monkeypatch.setattr(model_cache, "cache_root", lambda: tmp_path / "cache")
+    monkeypatch.setattr(
+        model_cache, "download_progress", lambda *a, **k: contextlib.nullcontext()
+    )
+    monkeypatch.setattr(privacy, "disable_inference_telemetry", lambda: None)
+
+    assert cm._download_hosted_snapshot(False) is None
+    out = capsys.readouterr().out
+    assert cm.HOSTED_CT2_REPO in out
+    assert "locally" in out
+
+
+def test_hosted_snapshot_falls_back_when_the_artifact_is_incomplete(
+    monkeypatch, tmp_path, capsys
+):
+    # The repo exists but is missing artifact files (a partial upload):
+    # the fallback names what is missing and the local path takes over.
+    import contextlib
+
+    import huggingface_hub
+    from type_as_you_speak import model_cache, privacy
+
+    def partial_snapshot(repo, **kwargs):
+        directory = tmp_path / "snap"
+        directory.mkdir()
+        (directory / "model.bin").write_bytes(b"\0fake-weights")
+        return str(directory)
+
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", partial_snapshot)
+    monkeypatch.setattr(model_cache, "cache_root", lambda: tmp_path / "cache")
+    monkeypatch.setattr(
+        model_cache, "download_progress", lambda *a, **k: contextlib.nullcontext()
+    )
+    monkeypatch.setattr(privacy, "disable_inference_telemetry", lambda: None)
+
+    assert cm._download_hosted_snapshot(False) is None
+    out = capsys.readouterr().out
+    assert "tokenizer.json" in out
+    assert "locally" in out
