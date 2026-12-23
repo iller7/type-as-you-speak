@@ -221,7 +221,12 @@ def run_session(reader, t0, prepared=None):
 
     def warmup():
         try:
-            if provider.warmup is not None:
+            # A resident model (#427) already ran the throwaway decode at
+            # holder-load time, before its socket existed: re-warming it
+            # through the proxy would pay the warmup cost a second time.
+            # The VAD warm loop below still runs — VAD is loaded locally
+            # either way (the holder serves transcribe only, v1 scope).
+            if provider.warmup is not None and not getattr(model, "resident", False):
                 provider.warmup(model)
             # Warm the VAD model too: a cold first scoring on the first real
             # chunk is part of the onset-clip mechanism (#116).

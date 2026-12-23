@@ -13,6 +13,7 @@ The engine reads a flat dict of keys from load_config(); see the keys below.
 
 import os
 import re
+import socket
 import stat
 from collections.abc import Callable
 from pathlib import Path
@@ -33,6 +34,26 @@ DEFAULTS = {
     "language": "en",
     "device": "auto",  # auto | cuda | rocm | cpu   (auto = GPU if present, else CPU)
     "cpu_threads": 2,  # CTranslate2 CPU-side threads (caps the per-round CPU spike)
+    # ---- resident engine (opt-in, #427) ---------------------------------------
+    # Keep the ASR model warm between sessions: a separate long-lived holder
+    # process loads the model once (including the warmup decode), serves
+    # transcribe requests over a Unix-domain socket in the owner-only state
+    # dir, and exits after resident_idle_s with no open session connection,
+    # releasing RAM/VRAM completely. Off by default: while warm the holder
+    # keeps the whole model resident (VRAM can contend with other GPU
+    # tenants), and the first session after the holder starts still pays the
+    # cold load. Linux-only (flock + AF_UNIX + the process guard): elsewhere
+    # the key is ignored with a warning. v1 covers the whisper engine only.
+    "resident_engine": False,
+    # Idle bound for the holder (#427): it exits after this many seconds with
+    # no open session connection and no in-flight request — a running session
+    # holds one persistent connection, so the timer can never fire
+    # mid-session, and the connection drop at session end starts the
+    # countdown. A value that is not a positive finite number falls back to
+    # the default (the text_hook_timeout_s pattern): there is deliberately no
+    # 0-means-forever sentinel, because a forgotten holder pinning VRAM
+    # forever is a footgun.
+    "resident_idle_s": 300.0,
     # Capture device dictation listens to (#431): "default" follows the audio
     # server's default source, or a source name from `tays devices`
     # (PulseAudio / PipeWire). An unknown name warns at session start and
@@ -265,6 +286,8 @@ _ENV_MAP: dict[str, tuple[str, Callable[[str], object]]] = {
     "DICTATE_CLIPBOARD_RESTORE_S": ("clipboard_restore_s", float),
     "DICTATE_REPLACE_AT_END": ("replace_at_end", _env_bool),
     "DICTATE_CPU_THREADS": ("cpu_threads", int),
+    "DICTATE_RESIDENT_ENGINE": ("resident_engine", _env_bool),
+    "DICTATE_RESIDENT_IDLE_S": ("resident_idle_s", float),
     "DICTATE_COMMIT_LAG_S": ("commit_lag_s", float),
     "DICTATE_TRANSCRIBE_EVERY_S": ("transcribe_every_s", float),
     "DICTATE_SILENCE_TIMEOUT_S": ("silence_timeout_s", float),
@@ -565,4 +588,23 @@ def config_warnings() -> list[str]:
             warnings.append(
                 f"'text_hook' {source} is not executable - the hook will not run"
             )
+    # The resident engine (#427): opt-in, Linux-only (flock + AF_UNIX + the
+    # process guard), whisper-only in v1. The warning names the key — and the
+    # engine, which the unknown-engine warning above already names — never a
+    # value, and load_config()'s behaviour is untouched: the key simply has
+    # no effect where it cannot work.
+    resident_cfg = load_config()
+    if resident_cfg.get("resident_engine"):
+        if os.name != "posix" or not hasattr(socket, "AF_UNIX"):
+            warnings.append(
+                "resident_engine is Linux-only (flock + AF_UNIX + the process "
+                "guard) - ignored on this platform"
+            )
+        else:
+            engine = str(resident_cfg.get("engine", "whisper")).strip().lower()
+            if engine != "whisper":
+                warnings.append(
+                    "resident_engine covers the whisper engine only - ignored "
+                    f"(engine is '{engine}')"
+                )
     return warnings

@@ -16,7 +16,7 @@ import subprocess
 import time
 
 from . import __version__
-from . import config, system, wiring
+from . import config, runtime, system, wiring
 from .engines import diagnostic_model
 
 # A level sample older than this is treated as absent (null) — the engine
@@ -192,13 +192,70 @@ def _session_status(cfg: dict) -> tuple[dict, bool]:
     return st, bool(live and st["device"] in ("cuda", "rocm"))
 
 
+def _proc_rss_kb(pid: int):
+    """VmRSS from /proc/<pid>/status in kB — None when unreadable (a dead
+    pid, a non-Linux platform): the disclosure reports None, never an
+    estimate (#427)."""
+    try:
+        with open(f"/proc/{pid}/status", encoding="ascii") as f:
+            for line in f:
+                if line.startswith("VmRSS:"):
+                    return int(line.split()[1])
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def _resident_status(cfg: dict) -> dict:
+    """The resident-engine disclosure (#427): whether the optional warm-model
+    holder is enabled, whether it is running (its pid), its MEASURED RSS from
+    /proc and the idle bound. The memory cost is disclosed, never hidden.
+
+    The pid file is the holder's lock metadata (lifecycle._acquire_lock's
+    "resident.pid" pair); a stale file with a dead pid discloses None, not
+    the dead holder."""
+    holder_pid = None
+    rss_kb = None
+    try:
+        pid = int((system._state_dir() / "resident.pid").read_text().strip())
+    except (OSError, ValueError):
+        pid = None
+    if pid is not None and system._alive(pid):
+        holder_pid = pid
+        rss_kb = _proc_rss_kb(pid)
+    return {
+        "enabled": bool(cfg.get("resident_engine", False)),
+        "holder_pid": holder_pid,
+        "rss_kb": rss_kb,
+        "idle_s": runtime.RESIDENT_IDLE_S,
+    }
+
+
+def _print_resident_line(resident: dict) -> None:
+    """The human-readable twin of the status JSON's resident key (#427)."""
+    if not resident["enabled"]:
+        print("  resident engine: off")
+    elif resident["holder_pid"] is not None:
+        detail = f"holder pid {resident['holder_pid']}"
+        if resident["rss_kb"] is not None:
+            detail += f", RSS {resident['rss_kb']} kB"
+        print(f"  resident engine: on ({detail}, idle {resident['idle_s']:g} s)")
+    else:
+        print(
+            f"  resident engine: on (holder not running, idle {resident['idle_s']:g} s)"
+        )
+
+
 def _status_dict() -> dict:
     """Preserve the CLI and applet JSON contract, including hardware labels."""
-    st, uses_gpu = _session_status(system._config.load_config())
+    cfg = system._config.load_config()
+    st, uses_gpu = _session_status(cfg)
     # Additive key (#436): configuration problems the session would absorb
     # silently. Older consumers ignore unknown fields; the applet may show
     # them next to the state line.
     st["warnings"] = system._config.config_warnings()
+    # Additive key (#427): the optional resident engine's memory cost.
+    st["resident"] = _resident_status(cfg)
     if uses_gpu:
         gpu = _gpu_name()
         if gpu:
@@ -241,14 +298,17 @@ def cmd_status(_args) -> int:
     running, pid = system._is_running()
     warnings = system._config.config_warnings()
     disclosure = wiring.report()
+    resident = _resident_status(system._config.load_config())
     if not running:
         print("type-as-you-speak: not running")
         _print_install_disclosure(disclosure)
+        _print_resident_line(resident)
         for warning in warnings:
             print(f"  warning: {warning}")
         return 1
     print(f"type-as-you-speak: running (pid {pid})")
     _print_install_disclosure(disclosure)
+    _print_resident_line(resident)
     live = _read_live_state(pid) or {}
     model, device = live.get("model"), live.get("device")
     if isinstance(model, str) and device in ("cpu", "cuda", "rocm"):

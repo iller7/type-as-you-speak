@@ -44,7 +44,18 @@ except ImportError:  # pragma: no cover — legacy direct-run fallback; a bare
     import privacy as _privacy
     import offline as _offline
 
-from . import devices, runtime, text, models, audio, typing, session, engines, system
+from . import (
+    devices,
+    runtime,
+    text,
+    models,
+    audio,
+    typing,
+    session,
+    engines,
+    system,
+    resident,
+)
 from .runtime import (
     CFG,
     RUNTIME,
@@ -239,6 +250,17 @@ def main():
     signal.signal(signal.SIGUSR1, session._on_signal)
 
     t0 = time.time()
+    # Optional resident engine (#427): when the feature is on (and the
+    # platform supports it — flock + AF_UNIX + the process guard), a warm
+    # holder serves the model through the proxy and no local load runs. A
+    # cold holder means today's local load, exactly as before, plus a
+    # best-effort detached spawn for the NEXT session: the probe never
+    # blocks and never fails the session (the design's first rule).
+    resident_model = None
+    if runtime.CFG.get("resident_engine", False) and resident.supported():
+        resident_model = resident.try_connect()
+        if resident_model is None:
+            resident.spawn_holder()
     # Both paths prepare here (strict-offline and not): the model must load —
     # and any failure must surface as a logged exit 2 — before capture opens.
     # A missing engine extra ([granite]/[parakeet]) or uncached weights then reach the user
@@ -246,7 +268,12 @@ def main():
     # launcher's "session failed to start" line.
     try:
         models._preload_nvidia()
-        prepared = (engines.get(runtime.ENGINE).build(), models.get_vad())
+        prepared = (
+            resident_model
+            if resident_model is not None
+            else engines.get(runtime.ENGINE).build(),
+            models.get_vad(),
+        )
     except engines.ModelSetupError as error:
         runtime._log(str(error))
         return 2
@@ -275,6 +302,10 @@ def main():
         exit_code = session.run_session(reader, t0, prepared=prepared)
     finally:
         reader.close()
+        if resident_model is not None:
+            # The connection drop starts the holder's idle countdown (#427):
+            # the session owns the connection's lifecycle, end to end.
+            resident_model.close()
         runtime._clear_live_state()
     return exit_code
 
