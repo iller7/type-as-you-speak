@@ -420,6 +420,13 @@ VOICE_COMMAND_TABLE = load_voice_commands(
     [], str(CFG.get("voice_commands_file", "")).strip()
 )
 
+# User text hook (#456): the opt-in path to the user's own rewrite
+# executable, loaded once at startup like the other knobs — a config change
+# applies to the next session. Empty = off. The spawn contract (stdin ->
+# stdout, timeout, fallback to the original text) and the strict-offline
+# refusal live in texthook.py. Nothing here logs the path.
+TEXT_HOOK = str(CFG.get("text_hook", "")).strip()
+
 # Transcript history (#409): the opt-in local record of finalised dictation
 # text. Loaded once at startup like the other knobs — a config change
 # applies to the next session. Retention follows the same policy: purge

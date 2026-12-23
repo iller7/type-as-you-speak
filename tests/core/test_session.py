@@ -58,6 +58,9 @@ def session(monkeypatch, tmp_path):
     # the developer's commands file.
     monkeypatch.setattr(engine.runtime, "VOICE_COMMANDS", False)
     monkeypatch.setattr(engine.runtime, "VOICE_COMMAND_TABLE", {})
+    # Same for the user text hook (#456): off by default — tests opt in — so
+    # no test ever spawns the developer's real hook executable.
+    monkeypatch.setattr(engine.runtime, "TEXT_HOOK", "")
     # Transcript history (#409) is opt-in and off for the suite: no test may
     # write to the developer's real data directory, whatever their config.
     monkeypatch.setattr(engine.runtime, "TRANSCRIPT_HISTORY", False)
@@ -1669,6 +1672,67 @@ def test_voice_command_commits_no_text(session, monkeypatch, tmp_path):
     session.run(decode=lambda *_: iter([segment("paste", end=0.8)]))
     assert session.typed == []
     assert not (tmp_path / "type-as-you-speak" / "transcript.json").exists()
+
+
+# ---- user text hook (#456): rewrite before injection -------------------------------
+
+
+def _enable_text_hook(monkeypatch, rewrite):
+    """Pin the hook on: a configured path (never spawned here — the rewrite
+    itself is faked) plus the fake. The slot contract under test is the
+    wiring, not the spawn: texthook's own suite pins that."""
+    monkeypatch.setattr(engine.runtime, "TEXT_HOOK", "/synthetic/rewrite.sh")
+    monkeypatch.setattr(engine.session.texthook, "rewrite", rewrite)
+
+
+def test_text_hook_rewrites_before_typing(session, monkeypatch):
+    # The slot: the hook acts on the committed segment immediately before
+    # injection — what is typed is the hook's reply, not the raw words.
+    _enable_text_hook(monkeypatch, lambda t: f"<{t}>")
+    session.run(decode=lambda *_: iter([segment("Hello world.", end=0.8)]))
+    assert session.typed == ["<Hello world.>"]
+
+
+def test_text_hook_receives_post_cleanup_text(session, monkeypatch):
+    # The recorded pipeline order: guards -> cleanup -> replacements ->
+    # voice commands -> hook -> commit. The hook sees the FINAL dictation
+    # text: fillers dropped, substitutions applied.
+    _enable_cleanup(monkeypatch)
+    monkeypatch.setattr(engine.runtime, "REPLACEMENTS", [("js", "JavaScript")])
+    seen = []
+
+    def rewrite(t):
+        seen.append(t)
+        return t.upper()
+
+    _enable_text_hook(monkeypatch, rewrite)
+    session.run(decode=lambda *_: iter([segment("use um js", end=2.5)]))
+    assert seen == ["use JavaScript"]
+    assert session.typed == ["USE JAVASCRIPT"]
+
+
+def test_voice_command_never_reaches_the_hook(session, monkeypatch):
+    # A command-matched utterance commits no text and is not dictation:
+    # the whole utterance goes out as key events, and the hook never sees
+    # the phrase.
+    _enable_voice_commands(monkeypatch)
+    _record_key_events(monkeypatch)
+    seen = []
+    _enable_text_hook(monkeypatch, lambda t: seen.append(t) or t)
+    session.run(decode=lambda *_: iter([segment("paste", end=0.8)]))
+    assert seen == []
+    assert session.typed == []
+
+
+def test_text_hook_off_leaves_the_text_untouched(session, monkeypatch):
+    # The fixture pins TEXT_HOOK="" — off means the text goes out exactly
+    # as recognised, and no hook module call happens at all.
+    def explode(t):
+        raise AssertionError("the hook must not run when it is off")
+
+    monkeypatch.setattr(engine.session.texthook, "rewrite", explode)
+    session.run(decode=lambda *_: iter([segment("Hello world.", end=0.8)]))
+    assert session.typed == ["Hello world."]
 
 
 # ---- cancel (#458): abort and discard, never inject --------------------------------

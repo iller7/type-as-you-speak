@@ -151,3 +151,50 @@ def test_warnings_are_ordered_file_first_then_env(monkeypatch):
     assert len(warnings) >= 2
     assert "moodle_name" in warnings[0]
     assert any("DICTATE_CPU_THREADS" in w for w in warnings[1:])
+
+
+# ---- user text hook validation (#456) ------------------------------------------------
+
+
+def test_a_configured_hook_must_exist_and_be_executable(tmp_path):
+    # The issue's config-time validation: exists + executable bit. The
+    # warning names the key, never the path (a path can be private).
+    hook = tmp_path / "sentinel-private-hook.sh"
+    hook.write_text("#!/bin/sh\ncat\n")
+    hook.chmod(0o644)  # readable but NOT executable
+    _write_config(f'text_hook = "{hook}"\n')
+    warnings = config.config_warnings()
+    assert any("text_hook" in w for w in warnings), warnings
+    assert not any(str(hook) in w for w in warnings), "the path stays out"
+    # Behaviour contract: the value still loads — the session falls back to
+    # the original text at commit time, the config is not rewritten.
+    assert config.load_config()["text_hook"] == str(hook)
+
+
+def test_an_executable_hook_has_no_warning(tmp_path):
+    hook = tmp_path / "rewrite.sh"
+    hook.write_text("#!/bin/sh\ncat\n")
+    hook.chmod(0o755)
+    _write_config(f'text_hook = "{hook}"\n')
+    assert config.config_warnings() == []
+
+
+def test_an_empty_hook_path_has_no_warning():
+    # "" = off: nothing to validate, no warning.
+    _write_config('text_hook = ""\n')
+    assert config.config_warnings() == []
+
+
+def test_a_missing_hook_file_warns_by_key_never_by_path(tmp_path):
+    missing = tmp_path / "sentinel-private" / "gone.sh"
+    _write_config(f'text_hook = "{missing}"\n')
+    warnings = config.config_warnings()
+    assert any("text_hook" in w for w in warnings), warnings
+    assert not any("sentinel-private" in w for w in warnings), "the path stays out"
+
+
+def test_the_env_hook_override_is_validated_too(tmp_path, monkeypatch):
+    monkeypatch.setenv("DICTATE_TEXT_HOOK", str(tmp_path / "sentinel-gone.sh"))
+    warnings = config.config_warnings()
+    assert any("text_hook" in w for w in warnings), warnings
+    assert not any("sentinel" in w for w in warnings), "the path stays out"

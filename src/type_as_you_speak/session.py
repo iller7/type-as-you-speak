@@ -5,8 +5,8 @@ audio and commits stable words while retaining sentence context.
 
 `run_session` keeps its nested closures and shared streaming state intact —
 only its *home* changes. Every tunable and helper it uses is read through the
-owning module (runtime / text / models / audio / typing) so tests can patch
-the owner.
+owning module (runtime / text / models / audio / typing / texthook) so tests
+can patch the owner.
 """
 
 import os
@@ -17,7 +17,7 @@ import time
 import numpy as np
 
 from . import atspi, runtime, text, models, audio, typing, engines, system
-from . import cleanup_model, commands, history
+from . import cleanup_model, commands, history, texthook
 
 
 _WHISPER_OVERLAP_S = 0.1
@@ -416,7 +416,7 @@ def run_session(reader, t0, prepared=None):
             # Replacements (#457): the user's substitution table acts on the
             # segment after cleanup and before the typing path, so each word
             # is substituted exactly once. Combined order: guards -> cleanup
-            # -> replacements -> commit.
+            # -> replacements -> voice commands -> hook -> commit.
             replaced = text.apply_replacements(new_text, runtime.REPLACEMENTS)
             if not replaced.strip():
                 # The table removed the whole segment (removals only). Same
@@ -446,6 +446,14 @@ def run_session(reader, t0, prepared=None):
                 # keep the audio and retry. Never fall through to typing
                 # the phrase as text.
                 return False
+        if runtime.TEXT_HOOK:
+            # User text hook (#456): the FINAL dictation text — after guards,
+            # cleanup, replacements and voice-command matching (a command-
+            # matched utterance commits no text and never reaches the hook) —
+            # goes through the user's own executable before injection. Any
+            # hook failure injects the ORIGINAL text, so this slot can never
+            # cost the user their dictation.
+            new_text = texthook.rewrite(new_text)
         lead = " " if committed else ""
         result = type_text(lead + new_text)
         if result == "copied":
