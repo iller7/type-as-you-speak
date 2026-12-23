@@ -1,12 +1,15 @@
-"""The manual page must cover the command line it documents (issue #248).
+"""The manual page must cover the command line it documents (issues #248, #506).
 
 The parser is the source of truth: every subcommand `build_parser()` accepts
-has to appear in man/tays.1 as a documented entry, so adding a command
-without updating the page fails the suite. The page ships from the deb,
-RPM and AUR builds and the source install; this test pins its content, the
-staging lines pin its distribution.
+and every flag it declares has to appear in man/tays.1 as a documented
+entry, so adding a command or a flag without updating the page fails the
+suite. The page ships from the deb, RPM and AUR builds and the source
+install; this test pins its content, the staging lines pin its
+distribution.
 """
 
+import argparse
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -23,12 +26,62 @@ def _subcommand_names():
     return set(actions[0].choices)
 
 
+def _walk_parsers(parser, path=()):
+    """Yield ``(path, parser)`` for the top-level parser and for every
+    subparser at any depth - the full command surface the page covers."""
+    yield path, parser
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for name, child in action.choices.items():
+                yield from _walk_parsers(child, path + (name,))
+
+
+def _declared_flags():
+    """(command line, flag) pairs for every option flag the parser declares,
+    at any subparser depth - the authoritative list."""
+    from type_as_you_speak import cli
+
+    pairs = []
+    for path, parser in _walk_parsers(cli.build_parser()):
+        command = " ".join(("tays",) + tuple(path))
+        for action in parser._actions:
+            pairs += [
+                (command, flag)
+                for flag in action.option_strings
+                if flag.startswith("-")
+            ]
+    return pairs
+
+
+def _groff_pattern(flag):
+    """Regex matching a flag as the page documents it: groff escapes
+    hyphens with a backslash, and the page escapes them inconsistently
+    (``--download-model`` vs ``--push-to-talk``), so every hyphen may
+    carry its backslash."""
+    return "".join(r"(?:\\)?-" if ch == "-" else re.escape(ch) for ch in flag)
+
+
 def test_man_page_documents_every_subcommand():
     names = _subcommand_names()
     assert names, "the parser must define subcommands for this test to mean anything"
     text = MAN_PAGE.read_text(encoding="utf-8")
     missing = [name for name in sorted(names) if f"\\fB{name}\\fR" not in text]
     assert not missing, f"subcommands missing from the man page: {missing}"
+
+
+def test_man_page_documents_every_declared_flag():
+    """Every flag the parser declares appears in the page groff-escaped
+    (issue #506): flags ship undocumented before this pinned them."""
+    pairs = _declared_flags()
+    assert pairs, "the parser must declare flags for this test to mean anything"
+    text = MAN_PAGE.read_text(encoding="utf-8")
+    missing = []
+    for command, flag in pairs:
+        # The boundary keeps a prefix flag (--de) from passing on a longer
+        # documented one (--detach).
+        if not re.search(_groff_pattern(flag) + r"(?![\w-])", text):
+            missing.append(f"{command}: {flag}")
+    assert not missing, f"flags missing from the man page: {missing}"
 
 
 def test_man_page_has_a_valid_header():
