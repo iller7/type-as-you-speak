@@ -42,6 +42,17 @@ def test_model_repo_defaults_unknown_bare_names_to_systran():
     assert gui_system._model_repo("somecustom") == "Systran/faster-whisper-somecustom"
 
 
+def test_model_repo_falls_back_when_the_mapping_import_fails(monkeypatch):
+    import sys
+
+    # A None entry in sys.modules halts the import with ImportError — the
+    # same boundary trick the gpu_count tests use — so a broken
+    # faster-whisper install lands in the except branch and still
+    # resolves a repo instead of crashing the settings window.
+    monkeypatch.setitem(sys.modules, "faster_whisper.utils", None)
+    assert gui_system._model_repo("somecustom") == "Systran/faster-whisper-somecustom"
+
+
 def test_model_available_checks_the_cache(monkeypatch):
     monkeypatch.setattr(
         model_cache,
@@ -50,6 +61,30 @@ def test_model_available_checks_the_cache(monkeypatch):
     )
     assert gui_system._model_available("small.en") is True
     assert gui_system._model_available("large-v3") is False
+
+
+def test_granite_available_checks_the_cache(monkeypatch):
+    from type_as_you_speak import granite_asr
+
+    monkeypatch.setattr(
+        granite_asr,
+        "cached_granite",
+        lambda name: ("/cache/" + name) if name == "granite-speech-470m" else None,
+    )
+    assert gui_system._granite_available("granite-speech-470m") is True
+    assert gui_system._granite_available("granite-speech-other") is False
+
+
+def test_parakeet_available_checks_the_cache(monkeypatch):
+    from type_as_you_speak import parakeet_asr
+
+    monkeypatch.setattr(
+        parakeet_asr,
+        "cached_parakeet",
+        lambda name: ("/cache/" + name) if name == "parakeet-tdt-0.6b-v3" else None,
+    )
+    assert gui_system._parakeet_available("parakeet-tdt-0.6b-v3") is True
+    assert gui_system._parakeet_available("parakeet-tdt-other") is False
 
 
 # ---- GPU detection -----------------------------------------------------------
@@ -103,6 +138,31 @@ def test_amd_gpu_none_when_no_amd_controller(monkeypatch):
         return SimpleNamespace(
             stdout="01:00.0 VGA compatible controller: Intel Corporation UHD\n"
         )
+
+    monkeypatch.setattr(gui_system.subprocess, "run", _run)
+    assert gui_system._amd_gpu() is None
+
+
+def test_amd_gpu_falls_back_to_lspci_when_rocm_smi_lists_no_card(monkeypatch):
+    def _run(cmd, **kw):
+        if cmd[0] == "rocm-smi":
+            # It ran, but no "Card[N] -" line to parse: the regex finds no
+            # match and the lspci fallback gets the turn.
+            return SimpleNamespace(stdout="ROCm System Management Tool\n")
+        return SimpleNamespace(
+            stdout=(
+                "01:00.0 VGA compatible controller: "
+                "Advanced Micro Devices, Inc. [AMD/ATI] Radeon RX 7600 [Radeon RX 7600]\n"
+            )
+        )
+
+    monkeypatch.setattr(gui_system.subprocess, "run", _run)
+    assert gui_system._amd_gpu() == "Radeon RX 7600"
+
+
+def test_amd_gpu_none_when_both_detection_tools_fail(monkeypatch):
+    def _run(cmd, **kw):
+        raise OSError(f"no {cmd[0]}")
 
     monkeypatch.setattr(gui_system.subprocess, "run", _run)
     assert gui_system._amd_gpu() is None
