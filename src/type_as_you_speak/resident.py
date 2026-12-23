@@ -6,7 +6,7 @@ A separate, long-lived process that keeps the model warm between sessions.
 It loads the model once — including the throwaway warmup decode — and binds
 its Unix-domain socket only AFTER the model is warm: socket presence IS the
 warmth signal. Sessions inside the idle window connect through Proxy instead
-of loading; after ``resident_idle_s`` with no open connection the holder
+of loading; after ``holder_idle_s`` with no open connection the holder
 exits, and process exit releases RAM/VRAM completely (no allocator
 fragmentation left behind).
 
@@ -146,7 +146,7 @@ def _serve(cfg: dict) -> int:
             pass
     fingerprint = _config_fingerprint(cfg)
     srv = _bind_socket()
-    return _serve_loop(srv, model, fingerprint, runtime.RESIDENT_IDLE_S)
+    return _serve_loop(srv, model, fingerprint, runtime.HOLDER_IDLE_S)
 
 
 def _bind_socket() -> socket.socket:

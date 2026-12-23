@@ -15,7 +15,7 @@ The contract under test, settled in the #427 design decision (2026-12-23):
   #456 user hook);
 - the socket binds only AFTER model load + the throwaway warmup decode:
   socket presence is the warmth signal;
-- the idle timer (``resident_idle_s``, default 300 s) ages the holder out —
+- the idle timer (``holder_idle_s``, default 300 s) ages the holder out —
   process exit, releasing RAM/VRAM completely — but never fires mid-session
   (an open connection pins it) and never mid-request (an in-flight decode
   always completes);
@@ -95,18 +95,18 @@ def test_resident_defaults_are_off():
     # The feature is opt-in: off by default, 300 s idle bound (the design's
     # numbers, verbatim).
     assert config.DEFAULTS["resident_engine"] is False
-    assert config.DEFAULTS["resident_idle_s"] == 300.0
+    assert config.DEFAULTS["holder_idle_s"] == 300.0
     cfg = config.load_config()
     assert cfg["resident_engine"] is False
-    assert cfg["resident_idle_s"] == 300.0
+    assert cfg["holder_idle_s"] == 300.0
 
 
 def test_env_overrides_reach_load_config(monkeypatch):
     monkeypatch.setenv("DICTATE_RESIDENT_ENGINE", "1")
-    monkeypatch.setenv("DICTATE_RESIDENT_IDLE_S", "42.5")
+    monkeypatch.setenv("DICTATE_HOLDER_IDLE_S", "42.5")
     cfg = config.load_config()
     assert cfg["resident_engine"] is True
-    assert cfg["resident_idle_s"] == 42.5
+    assert cfg["holder_idle_s"] == 42.5
     # The _env_bool contract (the DICTATE_REPLACE_AT_END pattern): only the
     # documented truthy spellings enable it.
     for raw in ("true", "yes", "on", "TRUE"):
@@ -120,28 +120,28 @@ def test_env_overrides_reach_load_config(monkeypatch):
 def test_bad_idle_override_warns_by_name_only(monkeypatch):
     # The _ENV_MAP warning contract: the variable and the key are named, the
     # raw value never is; load_config()'s value stands (the default).
-    monkeypatch.setenv("DICTATE_RESIDENT_IDLE_S", "not-a-number")
+    monkeypatch.setenv("DICTATE_HOLDER_IDLE_S", "not-a-number")
     warnings = config.config_warnings()
     joined = " | ".join(warnings)
-    assert "DICTATE_RESIDENT_IDLE_S" in joined
-    assert "resident_idle_s" in joined
+    assert "DICTATE_HOLDER_IDLE_S" in joined
+    assert "holder_idle_s" in joined
     assert "not-a-number" not in joined
-    assert config.load_config()["resident_idle_s"] == 300.0
+    assert config.load_config()["holder_idle_s"] == 300.0
 
 
 def test_idle_bound_only_tightens_to_the_safe_default():
     # The text_hook_timeout_s pattern (#456 Q2): the bound never disappears —
     # there is no 0-means-forever sentinel, because a forgotten resident
     # holder pinning VRAM forever is a footgun.
-    bound = runtime._resident_idle_bound
-    assert runtime.DEFAULT_RESIDENT_IDLE_S == 300.0
+    bound = runtime._holder_idle_bound
+    assert runtime.DEFAULT_HOLDER_IDLE_S == 300.0
     # Bool values in numeric slots never reach the bound: the config layer's
     # type check already reports them (the _type_expectation contract).
     for bad in (0, -1, float("inf"), float("nan"), None, "x"):
         assert bound(bad) == 300.0
     assert bound(42.5) == 42.5
     assert bound(1) == 1.0
-    assert runtime.RESIDENT_IDLE_S == 300.0
+    assert runtime.HOLDER_IDLE_S == 300.0
 
 
 def test_unsupported_platform_ignores_with_a_warning(monkeypatch):
@@ -262,7 +262,7 @@ def test_serve_loads_and_warms_before_the_socket_exists(monkeypatch):
     # load and the throwaway warmup decode (#427 design).
     _write_user_config("resident_engine = true\n")
     _patch_engines(monkeypatch)
-    monkeypatch.setattr(runtime, "RESIDENT_IDLE_S", 0.2)
+    monkeypatch.setattr(runtime, "HOLDER_IDLE_S", 0.2)
 
     path = resident.socket_path()
     seen = {}
@@ -299,7 +299,7 @@ def test_serve_runs_without_the_guard_when_strict_is_off(monkeypatch):
     _write_user_config("resident_engine = true\nstrict_offline = false\n")
     calls = []
     monkeypatch.setattr(offline, "enforce", lambda: calls.append(True))
-    monkeypatch.setattr(runtime, "RESIDENT_IDLE_S", 0.2)
+    monkeypatch.setattr(runtime, "HOLDER_IDLE_S", 0.2)
     _patch_engines(
         monkeypatch,
         provider=SimpleNamespace(
@@ -332,7 +332,7 @@ def test_a_failing_warmup_never_blocks_the_holder(monkeypatch):
     # The throwaway decode is best-effort: a failing warmup is swallowed and
     # the socket still binds — exactly as in run_session's warmup().
     _write_user_config("resident_engine = true\n")
-    monkeypatch.setattr(runtime, "RESIDENT_IDLE_S", 0.2)
+    monkeypatch.setattr(runtime, "HOLDER_IDLE_S", 0.2)
     warmed = []
 
     def warmup(model):

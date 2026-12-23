@@ -38,7 +38,7 @@ DEFAULTS = {
     # Keep the ASR model warm between sessions: a separate long-lived holder
     # process loads the model once (including the warmup decode), serves
     # transcribe requests over a Unix-domain socket in the owner-only state
-    # dir, and exits after resident_idle_s with no open session connection,
+    # dir, and exits after holder_idle_s with no open session connection,
     # releasing RAM/VRAM completely. Off by default: while warm the holder
     # keeps the whole model resident (VRAM can contend with other GPU
     # tenants), and the first session after the holder starts still pays the
@@ -53,7 +53,7 @@ DEFAULTS = {
     # the default (the text_hook_timeout_s pattern): there is deliberately no
     # 0-means-forever sentinel, because a forgotten holder pinning VRAM
     # forever is a footgun.
-    "resident_idle_s": 300.0,
+    "holder_idle_s": 300.0,
     # Capture device dictation listens to (#431): "default" follows the audio
     # server's default source, or a source name from `tays devices`
     # (PulseAudio / PipeWire). An unknown name warns at session start and
@@ -287,7 +287,7 @@ _ENV_MAP: dict[str, tuple[str, Callable[[str], object]]] = {
     "DICTATE_REPLACE_AT_END": ("replace_at_end", _env_bool),
     "DICTATE_CPU_THREADS": ("cpu_threads", int),
     "DICTATE_RESIDENT_ENGINE": ("resident_engine", _env_bool),
-    "DICTATE_RESIDENT_IDLE_S": ("resident_idle_s", float),
+    "DICTATE_HOLDER_IDLE_S": ("holder_idle_s", float),
     "DICTATE_COMMIT_LAG_S": ("commit_lag_s", float),
     "DICTATE_TRANSCRIBE_EVERY_S": ("transcribe_every_s", float),
     "DICTATE_SILENCE_TIMEOUT_S": ("silence_timeout_s", float),

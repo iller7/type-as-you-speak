@@ -457,21 +457,21 @@ TEXT_HOOK_TIMEOUT_S = _hook_timeout_bound(CFG.get("text_hook_timeout_s"))
 # text_hook_timeout_s pattern): a value that is not a positive finite number
 # falls back to the default, because a forgotten holder pinning RAM/VRAM
 # forever is a footgun — there is deliberately no 0-means-forever sentinel.
-DEFAULT_RESIDENT_IDLE_S = float(_cfgmod.DEFAULTS["resident_idle_s"])
+DEFAULT_HOLDER_IDLE_S = float(_cfgmod.DEFAULTS["holder_idle_s"])
 
 
-def _resident_idle_bound(configured: object) -> float:
+def _holder_idle_bound(configured: object) -> float:
     """The effective idle bound for the resident holder (#427)."""
     try:
         value = float(configured)
     except (TypeError, ValueError):
-        return DEFAULT_RESIDENT_IDLE_S
+        return DEFAULT_HOLDER_IDLE_S
     if value > 0 and math.isfinite(value):
         return value
-    return DEFAULT_RESIDENT_IDLE_S
+    return DEFAULT_HOLDER_IDLE_S
 
 
-RESIDENT_IDLE_S = _resident_idle_bound(CFG.get("resident_idle_s"))
+HOLDER_IDLE_S = _holder_idle_bound(CFG.get("holder_idle_s"))
 
 # Transcript history (#409): the opt-in local record of finalised dictation
 # text. Loaded once at startup like the other knobs — a config change

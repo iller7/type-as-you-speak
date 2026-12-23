@@ -227,7 +227,7 @@ def _resident_status(cfg: dict) -> dict:
         "enabled": bool(cfg.get("resident_engine", False)),
         "holder_pid": holder_pid,
         "rss_kb": rss_kb,
-        "idle_s": runtime.RESIDENT_IDLE_S,
+        "idle_s": runtime.HOLDER_IDLE_S,
     }
 
 
