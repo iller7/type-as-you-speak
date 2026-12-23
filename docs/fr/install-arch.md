@@ -14,7 +14,7 @@ La recette x86-64 est non officielle. La [soumission à l’AUR](https://github.
 
 ## Prérequis
 
-Installez `base-devel`, `git`, `github-cli` et `python` avec pacman. Vérifiez et installez [python-faster-whisper](https://aur.archlinux.org/packages/python-faster-whisper) et ses dépendances AUR. Utilisez `pyside6` pour Qt et choisissez `python-onnxruntime-cpu` pour le processeur. Consultez les autres dépendances dans `packaging/aur/PKGBUILD.in` et installez-les avant la compilation.
+Installez `base-devel`, `git`, `github-cli` et `python` avec pacman. Vérifiez et installez [python-faster-whisper](https://aur.archlinux.org/packages/python-faster-whisper) et ses dépendances AUR. Utilisez `pyside6` pour Qt et choisissez `python-onnxruntime-cpu` pour le processeur. Consultez les autres dépendances dans `packaging/aur/PKGBUILD.in` et installez-les avant la compilation. Chaque dépendance d’exécution déclarée dans `pyproject.toml` doit avoir une entrée correspondante dans cette liste `depends` ; `scripts/check-release.py` l’impose dans `make check` et la CI (#484).
 
 ## Compilation et installation
 

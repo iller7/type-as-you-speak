@@ -77,7 +77,7 @@ The candidate uses Fedora setuptools 80+ and the full PySide6 package (6.11+ on 
 
 ## Arch
 
-The PKGBUILD uses `python -m build` and `python -m installer`; Python runtime dependencies are supplied by Arch or AUR. Do not assume every inference dependency is available in the official repositories. Install/review those dependencies before building. The current supported interpreter range is 3.11–3.14; an Arch Python transition outside that range needs compatibility work first.
+The PKGBUILD uses `python -m build` and `python -m installer`; Python runtime dependencies are supplied by Arch or AUR. Do not assume every inference dependency is available in the official repositories. Install/review those dependencies before building. The hand-enumerated `depends` list is guarded: `scripts/check-release.py` fails when a runtime dependency declared in `pyproject.toml` has no matching entry or recorded exemption (#484). The current supported interpreter range is 3.11–3.14; an Arch Python transition outside that range needs compatibility work first.
 
 CI builds this checkout with a temporary local source archive and calculated checksum, so it cannot accidentally validate an old release. The checked-in `.in` template is not a published package recipe; CI supplies the archive and checksum before invoking makepkg. The non-root package-build check does not certify microphone, GPU or GUI runtime operation.
 
