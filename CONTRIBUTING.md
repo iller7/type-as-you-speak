@@ -15,6 +15,8 @@ make build
 
 Choose the focused test for your change. Run `make check` for code changes, `make build` for packaging/source-distribution changes, and `make docs` for documentation. Native packaging changes also need the affected container qualifications. [Testing and platforms](docs/testing.md) separates fast tests, real-model recognition, native lifecycle checks and manual desktop/GPU acceptance. No cloud LLM account or microphone is required for the ordinary suite.
 
+An optional local mirror of the `make lint` gates is available with `uv run --locked pre-commit install`; the hooks in `.pre-commit-config.yaml` reuse the locked dev environment so local and CI versions cannot drift. See the [setup guide](docs/contributor-setup.md).
+
 ## Pull requests
 
 GitHub Issues owns priorities, decisions, acceptance criteria and live status. Record verification evidence and remaining gaps in the linked issue. Do not add agent plans, transcripts or workflow state to the repository.

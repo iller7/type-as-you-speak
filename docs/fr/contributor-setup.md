@@ -63,6 +63,10 @@ Pour inspecter l'interface des paramètres, exécutez `uv run --locked tays gui`
 
 La vérification mypy est une progression incrémentale (#435) : la liste des modules vérifiés vit dans `pyproject.toml`, chaque module vérifié doit rester sans erreur, et la liste grandit module par module — un `# type: ignore[code]` ciblé exige sa raison commentée sur la ligne, jamais un ignore global.
 
+Un miroir local optionnel des vérifications de `make lint` est disponible par clone : `uv run --locked pre-commit install` installe les hooks définis dans `.pre-commit-config.yaml`, qui vérifient les changements indexés avec les mêmes outils que `make check` exécute — Ruff, mypy et Zizmor du groupe de développement verrouillé, plus `actionlint` et ShellCheck depuis le `PATH`. Exécutez-les à la demande avec `uv run --locked pre-commit run --all-files` ; `make check` reste la vérification locale complète.
+
+Les hooks réutilisent délibérément l'environnement de développement synchronisé plutôt que des environnements pre-commit isolés, pour que leurs versions ne dérivent pas de `uv.lock` ni des épingles de la CI ; le compromis est le prérequis habituel de `make setup` plus les outils système, partagé avec `make check`.
+
 Utilisez [Tests et plateformes](testing.md) pour ce qui est testé, et [Preuves de tests](test-evidence.md) pour les commandes de reconnaissance avec modèle épinglé, la sonde réseau natif Linux et les lignes de base. Les vérifications de paquets en conteneur couvrent plus que `make check`, mais aucune des deux ne certifie le micro, le focus, les permissions ni le comportement GPU. Les détails d'empaquetage natif vivent dans le [guide d'empaquetage](https://github.com/iller7/type-as-you-speak/blob/master/packaging/README.md).
 
 ## Exécuter la suite de tests
