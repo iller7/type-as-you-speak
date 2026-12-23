@@ -33,6 +33,15 @@ tays tray      # system tray icon — the default always-present surface, every 
 
 **Typical day:** bind your Logitech **Dictation** key (or any spare key) to `toggle`, then just press it, talk, press it again to stop. Background audio is ducked (lowered to `duck_volume_pct`) while the mic is live and ramped back up the moment the session ends.
 
+## Shell completion (optional)
+
+The repository ships static bash and zsh completion scripts in `completions/`: they offer every subcommand and every flag the command line declares, and the test suite keeps them in step with the parser — a new command or flag cannot ship unlisted. They are opt-in: nothing is installed or changed until you enable them.
+
+- **bash:** source `completions/tays.bash` from your `~/.bashrc`, e.g. `source /path/to/type-as-you-speak/completions/tays.bash`.
+- **zsh:** copy `completions/_tays` into a directory on your `$fpath` (e.g. `~/.zsh/completions`) and put that directory on `$fpath` ahead of the `compinit` line in `~/.zshrc`.
+
+The packages do not place the scripts yet — staging them across the packaging paths is a documented follow-up — so enable them from a repository checkout.
+
 ## Bind the key
 
 Easiest: the settings window's **Desktop → Dictation key** row — click it, press the combo (at least one modifier), hit **Save**. On XFCE, Sway and Hyprland the app applies the binding right away (the Sway/Hyprland writes are marker-guarded in your config file, so saving twice never duplicates); on KDE and GNOME it shows the desktop's own steps, personalised with your combo. The combo itself is remembered in `monitor.conf`, not the engine's config.

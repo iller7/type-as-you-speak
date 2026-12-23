@@ -1,0 +1,65 @@
+#compdef tays
+# tays(1) zsh completion — opt-in.
+#
+# Enable it by putting this file (keep the _tays name) into a directory on
+# your $fpath, ahead of compinit (docs/usage.md documents the steps):
+#
+#     mkdir -p ~/.zsh/completions
+#     cp /path/to/type-as-you-speak/completions/_tays ~/.zsh/completions/
+#
+#     # ~/.zshrc, ahead of the compinit line:
+#     fpath=(~/.zsh/completions $fpath)
+#
+# The lists below are static — every subcommand and flag the CLI declares —
+# and tests/release/test_shell_completion.py checks them against
+# cli.build_parser(), so a new command or flag cannot ship unlisted.
+
+_tays() {
+    local -a commands flags
+    local subcmd="${words[2]}"
+
+    # Subcommands with their summaries, shown when completing the first word.
+    commands=(
+        'start:run a live session in the foreground'
+        'stop:stop the running session'
+        'cancel:abort the running session, discarding pending audio'
+        'toggle:stop if running, else start (bind to a key)'
+        'status:show session state and the model in use'
+        'logs:tail the bounded session log'
+        'setup:check requirements and write sample config'
+        'download:explicitly download a model for offline dictation'
+        'models:list the available models and sizes for an engine'
+        'devices:list the capture sources dictation can read from'
+        'doctor:read-only readiness report'
+        'gui:alias for the Monitor window on the Settings tab'
+        'monitor:open the main window (Monitor + Settings tabs)'
+        'tray:show the system tray icon'
+        'keybind:print the steps to bind a Dictation key'
+    )
+
+    # Flags: the main parser's at the top level, each subparser's below it.
+    flags=(--version -h --help)
+    case "$subcmd" in
+        start) flags=(--model --engine -h --help) ;;
+        stop) flags=(--json -h --help) ;;
+        cancel) flags=(--json -h --help) ;;
+        toggle) flags=(--model --engine --json -h --help) ;;
+        status) flags=(--json -h --help) ;;
+        logs) flags=(--follow --lines -h --help) ;;
+        setup) flags=(--download-model -h --help) ;;
+        download) flags=(--engine --force --cleanup -h --help) ;;
+        models) flags=(--engine -h --help) ;;
+        devices) flags=(-h --help) ;;
+        doctor) flags=(--json -h --help) ;;
+        gui) flags=(--detach -h --help) ;;
+        monitor) flags=(--detach --settings -h --help) ;;
+        tray) flags=(--detach -h --help) ;;
+        keybind) flags=(--de --push-to-talk -h --help) ;;
+    esac
+
+    if [[ "${words[CURRENT]}" == -* ]]; then
+        compadd -a flags
+    elif (( CURRENT == 2 )); then
+        _describe -t commands 'tays command' commands
+    fi
+}
