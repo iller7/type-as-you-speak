@@ -114,7 +114,7 @@ Check requirements and the typing daemon socket, then write a sample configurati
 Download the configured model during setup.
 .RE
 .TP
-\fBdownload\fR [MODEL] [\-\-engine ENGINE] [\-\-force]
+\fBdownload\fR [MODEL] [\-\-engine ENGINE] [\-\-force] [\-\-cleanup]
 Download a model for offline dictation; defaults to your configured
 model.
 .RS
@@ -128,6 +128,10 @@ defaults to your configured engine.
 .TP
 \-\-force
 Redownload the Hub model files to repair a corrupt cache.
+.TP
+\-\-cleanup
+Download the optional session-end cleanup model instead of an engine
+model; enable it with \fBcleanup_model\fR in the configuration.
 .RE
 .TP
 \fBmodels\fR [\-\-engine ENGINE]
