@@ -61,6 +61,9 @@ def session(monkeypatch, tmp_path):
     # Same for the user text hook (#456): off by default — tests opt in — so
     # no test ever spawns the developer's real hook executable.
     monkeypatch.setattr(engine.runtime, "TEXT_HOOK", "")
+    # Same for the speech readback (#441): off by default — tests opt in — so
+    # no test ever spawns the developer's real speech stack.
+    monkeypatch.setattr(engine.runtime, "SPEECH_READBACK", False)
     # Transcript history (#409) is opt-in and off for the suite: no test may
     # write to the developer's real data directory, whatever their config.
     monkeypatch.setattr(engine.runtime, "TRANSCRIPT_HISTORY", False)
@@ -1864,3 +1867,104 @@ def test_history_skips_an_overrun_session(session, monkeypatch, tmp_path):
     monkeypatch.setattr(engine.runtime, "TRANSCRIPT_HISTORY", True)
     assert session.run(overrun=True) == 2
     assert not _history_file(tmp_path).exists()
+
+
+# ---- speech readback stash (#441) ------------------------------------------------
+
+
+def _enable_readback(monkeypatch):
+    """Opt the session in to the readback stash and keep it clean. The
+    session only STASHES — cmd_start fires after the duck is restored
+    (pinned in tests/core/test_readback.py)."""
+    from type_as_you_speak import readback
+
+    readback._pending = None
+    monkeypatch.setattr(engine.runtime, "SPEECH_READBACK", True)
+    return readback
+
+
+def test_delivered_session_stashes_the_last_segment_for_readback(session, monkeypatch):
+    # #441: the opt-in readback confirms the LAST delivered utterance — the
+    # session stashes it at delivery time; cmd_start fires it after the duck.
+    readback = _enable_readback(monkeypatch)
+    assert session.run() == 0
+    assert readback._pending == "Hello world."
+
+
+def test_readback_stash_tracks_the_last_delivered_segment(session, monkeypatch):
+    # Two committed segments: the stash holds the LAST one, not the whole
+    # transcript — a confirmation, not a monologue (#441 design point 2).
+    # The commit rhythm mirrors the finalise-pass test above: one reading
+    # per round, two chunks, the last reading committed by the final round.
+    readback = _enable_readback(monkeypatch)
+    monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 0.5)
+    monkeypatch.setattr(engine.runtime, "COMMIT_LAG_S", 0.1)
+    readings = iter(
+        [
+            segment("first part", end=0.8),
+            segment("first part", end=0.9),
+            segment("second part", end=1.3),
+        ]
+    )
+    assert (
+        session.run(
+            chunks=[np.ones(16000, dtype=np.float32)] * 2,
+            decode=lambda *_: iter([next(readings)]),
+        )
+        == 0
+    )
+    # The second commit carries the usual join space; the stash holds the
+    # segment WITHOUT it — the readback speaks the words, not the glue.
+    assert session.typed == ["first part", " second part"]
+    assert readback._pending == "second part"
+
+
+def test_copied_delivery_stashes_for_readback(session, monkeypatch):
+    # Clipboard delivery is legitimate delivery — it gets the same
+    # confirmation as typing (#441).
+    readback = _enable_readback(monkeypatch)
+    monkeypatch.setattr(engine.typing, "make_type", lambda: lambda t: "copied")
+    assert session.run() == 0
+    assert readback._pending == "Hello world."
+
+
+def test_cancelled_session_never_stashes_readback(session, monkeypatch):
+    # Cancel (#458) discards the session — there is nothing to confirm.
+    readback = _enable_readback(monkeypatch)
+    assert session.run(cancel=1) == 3
+    assert readback._pending is None
+
+
+def test_overrun_during_warmup_stashes_nothing(session, monkeypatch):
+    # An overrun before any delivery leaves the stash empty (the exit-code
+    # gate in cmd_start covers overruns after a delivery).
+    readback = _enable_readback(monkeypatch)
+    assert session.run(overrun=True) == 2
+    assert readback._pending is None
+
+
+def test_voice_command_session_never_stashes_readback(session, monkeypatch):
+    # A voice command delivers key events — no text was committed, so
+    # there is nothing to read back (#441).
+    _enable_voice_commands(monkeypatch)
+    _record_key_events(monkeypatch)
+    readback = _enable_readback(monkeypatch)
+    assert session.run(decode=lambda *_: iter([segment("paste", end=0.8)])) == 3
+    assert readback._pending is None
+
+
+def test_cleanup_wipe_never_stashes_readback(session, monkeypatch):
+    # Cleanup dropped the whole segment: nothing was delivered, nothing
+    # speaks (#441).
+    _enable_cleanup(monkeypatch)
+    readback = _enable_readback(monkeypatch)
+    assert session.run(decode=lambda *_: iter([segment("Um.", end=2.5)])) == 3
+    assert readback._pending is None
+
+
+def test_replacement_wipe_never_stashes_readback(session, monkeypatch):
+    # A removals-only table drops the whole segment: same contract.
+    readback = _enable_readback(monkeypatch)
+    monkeypatch.setattr(engine.runtime, "REPLACEMENTS", [("hm", "")])
+    assert session.run(decode=lambda *_: iter([segment("hm", end=2.5)])) == 3
+    assert readback._pending is None

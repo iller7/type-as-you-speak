@@ -481,6 +481,13 @@ HOLDER_IDLE_S = _holder_idle_bound(CFG.get("holder_idle_s"))
 TRANSCRIPT_HISTORY = bool(CFG.get("transcript_history", False))
 HISTORY_RETENTION = str(CFG.get("history_retention", "off"))
 
+# Speech readback (#441): the opt-in spoken confirmation of the last
+# delivered segment. Loaded once at startup like the other knobs — a config
+# change applies to the next session. The session only stashes; cmd_start
+# fires the detached spd-say child after the duck is restored, and only on
+# the delivered (exit 0) path. Nothing here logs the text.
+SPEECH_READBACK = bool(CFG.get("speech_readback", False))
+
 SR = 16000  # Whisper requires 16 kHz mono
 CHUNK_SAMPLES = SR * CHUNK_S
 CHUNK_BYTES = int(CHUNK_SAMPLES) * 4

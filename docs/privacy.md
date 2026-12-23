@@ -70,6 +70,14 @@ The optional text hook (`text_hook`, off by default) is the one feature that del
 - **Never at the cost of your dictation.** A timeout, a non-zero exit, an oversized or undecodable reply, or an empty one injects the original text, and a timed-out segment is never retried. The timeout bound is configurable (`text_hook_timeout_s`, 30 by default); a value that is not a positive number keeps the default, because the bound never disappears. The path is validated at configuration time (exists + executable), and a warning names the key — never the path.
 - **Facts only in the logs.** Exception types, exit codes and counts — never the dictated text, the hook's output or the configured path. The regression tests pin this contract, including the strict-offline refusal.
 
+## Speech readback
+
+The optional speech readback (`speech_readback`, off by default) speaks the **last delivered segment** of a session after dictation ends — a confirmation of what was captured, not the whole transcript. What the app guarantees around it:
+
+- **Local speech only, over a stdin pipe.** The text is handed to the desktop's speech-dispatcher stack (`spd-say` pipe mode) on the child's stdin — never in arguments, never as an environment variable, never in a file. The child is detached and fire-and-forget; nothing is logged but a character count. A machine without `spd-say` simply does not speak.
+- **Runs under strict offline — the deliberate deviation from the text hook.** The hook runs arbitrary user code and is refused under strict mode; the readback runs a fixed local toolchain: the inherited process guard denies the child's network sockets, so network synthesis is structurally impossible, while local speech-dispatcher IPC stays. Turning strict offline off does not add a cloud service — the app ships none.
+- **Never fights your audio.** The readback fires after the duck is fully restored, at your normal volume, and only on the delivered path: a cancelled, overrun or silent session never speaks.
+
 ## Telemetry controls
 
 The app enforces these before inference imports, including in setup/model-download children and the public test-model preparation tool:

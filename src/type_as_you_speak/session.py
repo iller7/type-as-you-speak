@@ -17,7 +17,7 @@ import time
 import numpy as np
 
 from . import atspi, runtime, text, models, audio, typing, engines, system
-from . import cleanup_model, commands, history, texthook
+from . import cleanup_model, commands, history, readback, texthook
 
 
 _WHISPER_OVERLAP_S = 0.1
@@ -478,6 +478,12 @@ def run_session(reader, t0, prepared=None):
         # never logged — the log is diagnostics-only (char counts).
         runtime._write_transcript(committed)
         runtime._log(f"{mode} (+{len(new_text)} chars)")
+        # Speech readback (#441): stash the LAST delivered segment — the
+        # session only stores; cmd_start fires it after the duck is fully
+        # restored. Gated on the config key inside set_pending; the
+        # voice-command, wipe and cancel paths never reach here, so they
+        # never stash.
+        readback.set_pending(new_text)
         return True
 
     def advance_words(samples, drop, consumed):

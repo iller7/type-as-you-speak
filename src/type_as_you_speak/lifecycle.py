@@ -21,7 +21,7 @@ from pathlib import Path
 if os.name == "posix":
     import fcntl
 
-from . import status, system
+from . import readback, status, system
 
 
 def source_environment_lock():
@@ -317,7 +317,7 @@ def cmd_start(_args) -> int:
         # Use the policy chosen at startup even if the settings file changes.
         engine.CFG["strict_offline"] = strict_offline
         try:
-            return engine.main()
+            rc = engine.main()
         except Exception as error:
             # Detached stderr is the session log. A backend traceback can contain its inputs.
             from .engines import crash_fingerprint, error_detail
@@ -334,6 +334,13 @@ def cmd_start(_args) -> int:
                 system._duck_off()
         finally:
             _release_lock(lock)
+    # Speech readback (#441): fires ONLY after the pid is removed and the
+    # duck ramp is done — the readback never fights the duck — and only on
+    # the delivered (exit 0) path: cancelled, overrun and crashed sessions
+    # never speak. Fire-and-forget; never raises.
+    if rc == 0:
+        readback.fire()
+    return rc
 
 
 def _cleanup_session(expected_pid: int | None = None) -> None:
