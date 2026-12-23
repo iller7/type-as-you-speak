@@ -152,6 +152,104 @@ def test_exclude_shape_drift_fails_loud_instead_of_being_ignored(tmp_path):
     assert run_script(repo).returncode == 0
 
 
+def test_an_english_page_without_a_translation_fails_the_check(tmp_path):
+    repo, docs = scratch_repo(tmp_path)
+    make_page(docs / "index.md", "en")
+    make_page(docs / "fr" / "index.md", "fr", translated_from="index.md")
+    make_page(docs / "guide.md", "en")
+    make_page(docs / "fr" / "guide.md", "fr", translated_from="guide.md")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", "initial", date="2026-01-01T00:00:00+00:00")
+    # An English page with no French twin fails the check by default —
+    # coverage is enforced, not just reported (#507).
+    make_page(docs / "extra.md", "en")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", "english moves on", date="2026-01-02T00:00:00+00:00")
+    result = run_script(repo)
+    assert result.returncode == 1
+    assert "extra.md" in result.stderr
+    assert "translation-exclusions.yml" in result.stderr
+    # Release checks fail on it too: enforcement is not --strict-only.
+    assert run_script(repo, "--strict").returncode == 1
+    # Landing the twin page clears the error.
+    make_page(docs / "fr" / "extra.md", "fr", translated_from="extra.md")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", "translate", date="2026-01-03T00:00:00+00:00")
+    assert run_script(repo).returncode == 0
+
+
+def test_a_declared_exemption_keeps_an_untranslated_page_passing(tmp_path):
+    repo, docs = scratch_repo(tmp_path)
+    make_page(docs / "index.md", "en")
+    make_page(docs / "fr" / "index.md", "fr", translated_from="index.md")
+    make_page(docs / "guide.md", "en")
+    make_page(docs / "fr" / "guide.md", "fr", translated_from="guide.md")
+    make_page(docs / "extra.md", "en")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", "initial", date="2026-01-01T00:00:00+00:00")
+    # Without the declaration the uncovered page fails the check.
+    assert run_script(repo).returncode == 1
+    # Declaring it in the reviewed exclusion list makes it pass instead.
+    exemptions = docs / "_data" / "translation-exclusions.yml"
+    exemptions.parent.mkdir(parents=True, exist_ok=True)
+    exemptions.write_text("# Intentionally English-only.\nexclusions:\n  - extra.md\n")
+    result = run_script(repo)
+    assert result.returncode == 0, result.stderr
+    assert "en: 3" in result.stdout and "fr: 2" in result.stdout
+    # Removing the declaration brings the error back.
+    exemptions.unlink()
+    assert run_script(repo).returncode == 1
+
+
+def test_exemption_shape_drift_fails_loud_instead_of_being_ignored(tmp_path):
+    repo, docs = scratch_repo(tmp_path)
+    make_page(docs / "guide.md", "en")
+    make_page(docs / "fr" / "guide.md", "fr", translated_from="guide.md")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", "initial", date="2026-01-01T00:00:00+00:00")
+    exemptions = docs / "_data" / "translation-exclusions.yml"
+    exemptions.parent.mkdir(parents=True, exist_ok=True)
+    for text in (
+        "exclusions: [guide.md]\n",
+        "exclusions: guide.md\n",
+        "exclusions:\n  - - guide.md\n",
+        "exclusions:\n  key: value\n",
+        "exclusions:\n  - guide.md # reason inline\n",
+    ):
+        exemptions.write_text(text)
+        result = run_script(repo)
+        assert result.returncode == 1, text
+        assert "translation-exclusions.yml" in result.stderr, text
+    # The supported flat shape keeps working.
+    exemptions.write_text("exclusions:\n  - extra.md\n")
+    assert run_script(repo).returncode == 0
+
+
+def test_a_locale_without_an_index_page_is_not_enforced(tmp_path):
+    repo, docs = scratch_repo(tmp_path)
+    registry = docs / "_data" / "i18n.yml"
+    registry.write_text(registry.read_text() + "  - code: de\n    name: Deutsch\n")
+    make_page(docs / "index.md", "en")
+    make_page(docs / "guide.md", "en")
+    make_page(docs / "fr" / "index.md", "fr", translated_from="index.md")
+    make_page(docs / "fr" / "guide.md", "fr", translated_from="guide.md")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", "initial", date="2026-01-01T00:00:00+00:00")
+    # A locale the site never offers (no index page) does not trigger
+    # coverage enforcement — availability is derived from the pages.
+    make_page(docs / "de" / "notes.md", "de", translated_from="guide.md")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", "german starts", date="2026-01-02T00:00:00+00:00")
+    assert run_script(repo).returncode == 0
+    # Landing the German index activates the locale and enforces coverage.
+    make_page(docs / "de" / "index.md", "de", translated_from="index.md")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", "german index", date="2026-01-03T00:00:00+00:00")
+    result = run_script(repo)
+    assert result.returncode == 1
+    assert "de" in result.stderr
+
+
 def test_broken_locale_pages_are_errors(tmp_path):
     repo, docs = scratch_repo(tmp_path)
     make_page(docs / "guide.md", "en")

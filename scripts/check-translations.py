@@ -8,6 +8,11 @@ honest:
 - every locale page declares its own ``lang`` and a ``translated_from``
   source that exists;
 - every English page declares ``lang: en``;
+- coverage is enforced, not just reported: every English page has a
+  translation in every locale the site offers (a locale is offered when
+  its index page exists), unless the page is declared in
+  ``docs/_data/translation-exclusions.yml`` — the reviewed list of pages
+  that intentionally stay untranslated (#507);
 - a translation whose English source was committed after the translation
   itself was last committed is stale. Stale is a warning by default — an
   English fix must never be blocked by translations — and ``--strict``
@@ -81,6 +86,53 @@ def excluded_pages(docs: Path) -> set[Path]:
     return excluded
 
 
+def translation_exemptions(docs: Path) -> set[str]:
+    """Read the reviewed list of English pages that stay untranslated.
+
+    Coverage is strict by default (#507): every English page needs a
+    translation in every locale the site offers, unless the page is
+    declared here. The only shape this parser understands is a top-level
+    ``exclusions:`` key followed by ``- page.md`` lines; reasons belong in
+    a comment line above the entry. Any other YAML form — an inline value,
+    a nested list, mapping entries, an inline comment — would silently
+    exempt nothing, so it fails loudly instead (the #379 exclude-shape
+    rule applied to the new list).
+    """
+    path = docs / "_data" / "translation-exclusions.yml"
+    if not path.exists():
+        return set()
+    shape = "use a top-level 'exclusions:' key followed by '- page.md' lines"
+    exempted = set()
+    in_list = False
+    for lineno, line in enumerate(path.read_text().splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not line.startswith(" "):
+            in_list = line.strip() == "exclusions:"
+            if not in_list and line.split(":", 1)[0].strip() == "exclusions":
+                raise ValueError(
+                    f"{path.name}:{lineno}: exclusions takes no inline value — {shape}"
+                )
+        elif in_list:
+            item = line.strip()
+            if not item.startswith("- "):
+                raise ValueError(
+                    f"{path.name}:{lineno}: exclusions does not support {item!r} — {shape}"
+                )
+            name = item[2:].strip().strip("'\"")
+            if name.startswith("- ") or re.match(r"[^:]+:(\s|$)", name):
+                raise ValueError(
+                    f"{path.name}:{lineno}: exclusions does not support nested entries — {shape}"
+                )
+            if "#" in name:
+                raise ValueError(
+                    f"{path.name}:{lineno}: exclusions does not support inline "
+                    "comments — put the reason on its own line"
+                )
+            exempted.add(name)
+    return exempted
+
+
 def full_history(root: Path) -> bool:
     if not (root / ".git").exists():
         return False
@@ -132,12 +184,14 @@ def main() -> int:
     coverage = {"en": 0}
     try:
         excluded = excluded_pages(docs)
+        exemptions = translation_exemptions(docs)
     except ValueError as exc:
         print(f"ERROR {exc}", file=sys.stderr)
         return 1
     history = full_history(root)
     unknown = not history
 
+    english_pages: list[Path] = []
     for page in sorted(docs.glob("*.md")):
         if page in excluded:
             continue
@@ -146,6 +200,7 @@ def main() -> int:
                 f"{page.relative_to(root)}: English pages must declare lang: en"
             )
         coverage["en"] += 1
+        english_pages.append(page)
 
     for code in locales:
         directory = docs / code
@@ -182,6 +237,28 @@ def main() -> int:
                     f"{relative}: English source {source_name} changed after it was translated"
                 )
         coverage[code] = translated
+
+    # Coverage is enforced, not just reported (#507): every English page
+    # needs a counterpart in every locale the site offers. A locale is
+    # offered when its index page exists — the availability rule the
+    # language selector and docs/_data/i18n.yml already use — so a locale
+    # that has not been activated yet does not fail the check. Pages
+    # declared in the reviewed exclusion list are exempt.
+    for code in locales:
+        directory = docs / code
+        index = directory / "index.md"
+        if directory in excluded or index in excluded or not index.is_file():
+            continue
+        for page in english_pages:
+            if page.name in exemptions:
+                continue
+            counterpart = directory / page.name
+            if counterpart in excluded or not counterpart.is_file():
+                errors.append(
+                    f"{page.relative_to(root)}: no {code} translation; add "
+                    f"docs/{code}/{page.name} or list the page in "
+                    "docs/_data/translation-exclusions.yml"
+                )
 
     summary = ", ".join(f"{code}: {count}" for code, count in sorted(coverage.items()))
     print(f"translated pages per locale — {summary} (of {coverage['en']} English)")

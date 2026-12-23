@@ -1,0 +1,15 @@
+# English pages that intentionally stay untranslated (#507).
+#
+# Translation coverage is strict by default: every English page needs a
+# translation in every locale the site offers (a locale is offered when its
+# index page exists), or an entry here declaring the page intentionally
+# untranslated in every locale. The site keeps its explicit fallback for
+# these pages: the language selector offers the locale's index, and links
+# to an untranslated page stay English — never silently labelled as
+# translated.
+#
+# Shape: a top-level `exclusions:` key followed by `- page.md` lines, one
+# page per entry. Put the reason in a comment line above the entry — inline
+# comments and any other YAML shape fail the check loudly instead of being
+# ignored. The list is reviewed in the pull request that edits it.
+exclusions:
