@@ -21,7 +21,7 @@ tays status    # show session state and the active model and device, without log
 tays logs      # read the bounded session log — private by construction; --follow keeps streaming new lines, --lines N picks the tail size
 tays setup     # check requirements and the daemon socket, write a sample config
 tays download  # fetch a model for offline dictation (your configured engine's model; --cleanup fetches the optional session-end cleanup model)
-tays keybind   # print copy-paste steps to bind a Dictation key for your desktop
+tays keybind   # print copy-paste steps to bind a Dictation key for your desktop (--push-to-talk: the optional hold-to-talk pair)
 tays models    # list the models and sizes for your engine, and your current choice
 tays devices   # list the capture sources dictation can read from, and your current choice
 tays doctor    # read-only readiness report: desktop, tools, audio, model, keybind, config warnings (--json for scripts)
@@ -46,6 +46,15 @@ No settings window handy? `tays keybind` prints the exact steps for any desktop 
 - **OpenLogi:** the `KeyDictation` action → _Run shell command_ → `tays toggle`.
 - **KDE:** _System Settings → Keyboard → Custom Shortcuts_ → new shortcut, action _Run command/URL_ → `tays toggle`.
 - **Any compositor:** point its keybinding at `tays toggle` (it restores a stripped environment itself, so it also works when triggered from a background agent).
+
+## Push-to-talk (optional)
+
+The toggle stays the default interaction. If you prefer hold-to-talk — hold the key down to talk, release it to stop — bind the command pair `tays start` (on press) and `tays stop` (on release). `tays keybind --push-to-talk` prints the exact steps for your desktop:
+
+- **Sway and Hyprland** can express the pair: their configs can bind a command to a key's *release* event (`bindsym --release`; Hyprland's `bindr`). Sway caveat: if another key is pressed during the hold, the release binding may not fire — `tays stop` (or `tays toggle`) then ends the session.
+- **KDE, GNOME, XFCE and generic run-command shortcuts** fire on key press only — no release event is delivered — so the pair cannot be expressed there; the toggle stays the mode. On X11 an app-side key grab could express hold-to-talk; this app does not grab keys itself.
+
+The pair reuses the existing commands, so it inherits their guarantees: the single-instance lock refuses a duplicate session (a `tays start` while one is running reports the running session instead of starting a second one), and every state change is announced through the desktop notification — “Listening…” when the session starts, “Stopped.” when it ends.
 
 ## Where the rest lives
 

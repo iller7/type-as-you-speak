@@ -273,6 +273,101 @@ def test_cmd_keybind_warns_not_when_a_launcher_exists(monkeypatch, capsys, tmp_p
     assert "Warning" not in out
 
 
+# ---- push-to-talk pair (issue #432) ------------------------------------------------
+# Hold-to-talk as an alternative to the toggle: a start/stop command pair,
+# bindable where the desktop's shortcut mechanism delivers key *release*
+# events (Sway, Hyprland). The run-command desktops fire on press only, so
+# the pair cannot be expressed there and the toggle stays the mode.
+
+
+def test_cmd_keybind_push_to_talk_prints_the_start_stop_pair_for_sway(
+    monkeypatch, capsys
+):
+    monkeypatch.setenv("TAYS", "/bin/tays")
+    rc = cli.cmd_keybind(SimpleNamespace(de="sway", push_to_talk=True))
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "bindsym Ctrl+m exec /bin/tays start" in out  # the press leg
+    assert "bindsym --release Ctrl+m exec /bin/tays stop" in out  # the release
+    assert "swaymsg reload" in out
+    assert "another key is pressed during the hold" in out  # the caveat
+
+
+def test_cmd_keybind_push_to_talk_prints_the_pair_for_hyprland(
+    monkeypatch, capsys, tmp_path
+):
+    # No Hyprland config on this machine: the hyprlang form is printed.
+    monkeypatch.setenv("TAYS", "/bin/tays")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    rc = cli.cmd_keybind(SimpleNamespace(de="hyprland", push_to_talk=True))
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "bind = CTRL, M, exec, /bin/tays start" in out
+    assert "bindr = CTRL, M, exec, /bin/tays stop" in out  # Hyprland's release bind
+    assert "hyprctl reload" in out
+
+
+def test_cmd_keybind_push_to_talk_prints_the_lua_pair_on_hyprland_057(
+    monkeypatch, capsys, tmp_path
+):
+    # 0.57+ configures binds in Lua; the release leg carries the documented
+    # `release` flag (Hyprland wiki: hl.bind(keys, dispatcher, {flags})).
+    hypr = tmp_path / ".config" / "hypr"
+    hypr.mkdir(parents=True)
+    (hypr / "hyprland.lua").write_text("")
+    monkeypatch.setenv("TAYS", "/bin/tays")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    rc = cli.cmd_keybind(SimpleNamespace(de="hyprland", push_to_talk=True))
+    out = capsys.readouterr().out
+    assert rc == 0
+    # Pin the whole well-formed lines: the flag table is a third argument,
+    # comma included (a missing comma once rendered invalid Lua).
+    assert 'hl.bind("CTRL + M", hl.dsp.exec_cmd("/bin/tays start"))' in out
+    assert (
+        'hl.bind("CTRL + M", hl.dsp.exec_cmd("/bin/tays stop"), { release = true })'
+        in out
+    )
+
+
+@pytest.mark.parametrize("de", ["kde", "gnome", "xfce", "generic"])
+def test_cmd_keybind_push_to_talk_run_command_desktops_keep_the_toggle(
+    monkeypatch, capsys, de
+):
+    # The verified platform input (issue #432): the run-command shortcut
+    # fires on key press with no release event delivered, so a press/release
+    # pair cannot be expressed - the output must say so and fall back to
+    # the toggle steps.
+    monkeypatch.setenv("TAYS", "/bin/tays")
+    rc = cli.cmd_keybind(SimpleNamespace(de=de, push_to_talk=True))
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "no release event" in out
+    assert "/bin/tays toggle" in out  # the toggle steps still print
+
+
+def test_cmd_keybind_push_to_talk_generic_notes_the_x11_key_grab(monkeypatch, capsys):
+    # On X11 an app-side key grab could express hold-to-talk; the app does
+    # not grab keys itself, so the output must say exactly that.
+    monkeypatch.setenv("TAYS", "/bin/tays")
+    rc = cli.cmd_keybind(SimpleNamespace(de="generic", push_to_talk=True))
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "X11" in out
+    assert "key grab" in out
+
+
+def test_cmd_keybind_without_the_flag_stays_the_toggle(monkeypatch, capsys):
+    # Toggle remains the default interaction (issue #432): callers without
+    # the attribute - the GUI surfaces and plain `tays keybind` - see the
+    # unchanged toggle output.
+    monkeypatch.setenv("TAYS", "/bin/tays")
+    rc = cli.cmd_keybind(SimpleNamespace(de="kde"))
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "/bin/tays toggle" in out
+    assert "--release" not in out
+
+
 # ---- combo conversion (issue #241) -----------------------------------------------
 # The GUI recorder stores Qt's portable notation; each desktop names the same
 # combo in its own keyspec dialect. These pin the mappings.
