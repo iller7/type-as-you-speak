@@ -82,3 +82,14 @@ export PYTHONPATH=%{buildroot}%{python3_sitelib}
 %{_datadir}/bash-completion/completions/tays
 %{_datadir}/zsh/site-functions/_tays
 %{_datadir}/icons/hicolor/*/apps/%{name}.png
+
+# Fixed-date template entry (issue #532): Fedora's reproducible-builds macro
+# %source_date_epoch_from_changelog takes SOURCE_DATE_EPOCH from the newest
+# %changelog entry. This template has no release cadence of its own, so the
+# date stays fixed; the version placeholder in the entry keeps it in step
+# with any version, because scripts/check-copr.sh substitutes the first
+# occurrence per line from the checkout's version. Per-release history
+# lives in the bundled type-as-you-speak.spec.
+%changelog
+* Wed Dec 23 2026 Faizal Sahebdin <2151114+iller7@users.noreply.github.com> - @VERSION@-0.1.copr
+- Source-only Copr qualification build of the current checkout.
