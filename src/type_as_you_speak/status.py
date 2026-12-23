@@ -185,6 +185,10 @@ def _session_status(cfg: dict) -> tuple[dict, bool]:
 def _status_dict() -> dict:
     """Preserve the CLI and applet JSON contract, including hardware labels."""
     st, uses_gpu = _session_status(system._config.load_config())
+    # Additive key (#436): configuration problems the session would absorb
+    # silently. Older consumers ignore unknown fields; the applet may show
+    # them next to the state line.
+    st["warnings"] = system._config.config_warnings()
     if uses_gpu:
         gpu = _gpu_name()
         if gpu:
@@ -209,8 +213,11 @@ def cmd_status(_args) -> int:
         print(json.dumps(status))
         return 0
     running, pid = system._is_running()
+    warnings = system._config.config_warnings()
     if not running:
         print("type-as-you-speak: not running")
+        for warning in warnings:
+            print(f"  warning: {warning}")
         return 1
     print(f"type-as-you-speak: running (pid {pid})")
     live = _read_live_state(pid) or {}
@@ -219,4 +226,6 @@ def cmd_status(_args) -> int:
         print(f"  model: {diagnostic_model(model)} on {device}")
     else:
         print("  preparing")
+    for warning in warnings:
+        print(f"  warning: {warning}")
     return 0

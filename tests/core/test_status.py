@@ -23,7 +23,8 @@ def _base(monkeypatch, tmp_path, running: bool = True, device: str = "cpu"):
                 "model_name": "small.en",
                 "device": device,
                 "strict_offline": False,
-            }
+            },
+            config_warnings=lambda: [],
         ),
     )
 
@@ -304,3 +305,38 @@ def test_status_ignores_invalid_or_future_meter_values(monkeypatch, tmp_path):
     ]:
         (tmp_path / "level.json").write_text(json.dumps({"ts": ts, "level": value}))
         assert cli._status_dict()["level"] is None
+
+
+# ---- config warnings in the status surfaces (issue #436) ----------------------
+
+
+def test_status_warnings_are_additive_and_visible(monkeypatch, tmp_path, capsys):
+    _base(monkeypatch, tmp_path, running=False, device="cpu")
+    warnings = ["unknown setting 'moodle_name' - ignored"]
+    monkeypatch.setattr(cli.system._config, "config_warnings", lambda: warnings)
+    assert cli.cmd_status(SimpleNamespace(json=True)) == 0
+    st = json.loads(capsys.readouterr().out)
+    assert st["warnings"] == warnings, "the JSON contract carries the warnings"
+    assert cli.cmd_status(SimpleNamespace(json=False)) == 1
+    out = capsys.readouterr().out
+    assert "not running" in out
+    assert "moodle_name" in out, "the human status surfaces the warnings too"
+
+
+def test_a_clean_config_reports_no_warnings(monkeypatch, tmp_path):
+    _base(monkeypatch, tmp_path, running=False, device="cpu")
+    assert cli._status_dict()["warnings"] == []
+
+
+def test_status_warnings_read_the_real_config_file(monkeypatch, tmp_path):
+    # No _base fake here: the hermetic config module reads the real (tmp)
+    # config file, so the whole path - file -> warnings -> status - is one test.
+    from type_as_you_speak import config
+
+    p = config.user_config_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("moodle_name = 1\n")
+    monkeypatch.setattr(cli.system, "_is_running", lambda: (False, None))
+    monkeypatch.setattr(cli.status, "_cpu_name", lambda: None)
+    st = cli._status_dict()
+    assert any("moodle_name" in w for w in st["warnings"]), st["warnings"]

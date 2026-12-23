@@ -673,7 +673,8 @@ def test_status_model_label_is_engine_aware(monkeypatch, tmp_path):
                 "engine": "granite",
                 "device": "auto",
                 "strict_offline": True,
-            }
+            },
+            config_warnings=lambda: [],
         ),
     )
     st = cli._status_dict()

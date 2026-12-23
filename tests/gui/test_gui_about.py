@@ -77,6 +77,7 @@ def test_about_names_the_product_and_documents_the_cli(window):
         "tays download",
         "tays models",
         "tays devices",
+        "tays doctor",
         "tays gui",
         "tays monitor",
         "tays tray",

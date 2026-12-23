@@ -9,6 +9,7 @@ Commands
           This is the command to bind to your Dictation key.
   status  Show session state and the current model and device.
   setup   Check system requirements (GUI session, ydotool, deps) and write a sample config file for you to edit.
+  doctor  Read-only readiness report: desktop, input tools, audio, model, keybind and config warnings.
 
 The session is always managed via a PID file in the XDG state dir
 (~/.local/state/type-as-you-speak/live.pid), so start/stop/status are
@@ -26,6 +27,7 @@ This module is now a thin facade over the focused submodules:
   status    — `tays status`, the JSON status contract, GPU/CPU lookups
   setup     — `tays setup` / `download` / `models`
   keybind   — `tays keybind` desktop steps
+  doctor    — `tays doctor`, the read-only readiness report
 
 All of those names are re-exported here so ``import type_as_you_speak.cli``
 and ``cli.<name>`` keep working (tests, tooling, the gui module).
@@ -42,7 +44,7 @@ from . import __version__
 from . import config as _config
 from . import privacy as _privacy
 
-from . import devices, engines, system, lifecycle, status, setup, keybind
+from . import devices, engines, system, lifecycle, status, setup, keybind, doctor
 from .system import (
     _state_dir,
     _pidfile,
@@ -101,6 +103,7 @@ from .setup import (
     cmd_models,
 )
 from .devices import cmd_devices
+from .doctor import cmd_doctor
 from .keybind import (
     _DE_ALIASES,
     _detect_de,
@@ -120,6 +123,7 @@ __all__ = [
     "setup",
     "keybind",
     "devices",
+    "doctor",
     # shared aliases
     "_config",
     "_privacy",
@@ -185,6 +189,8 @@ __all__ = [
     "cmd_keybind",
     # devices (input-device listing + selection)
     "cmd_devices",
+    # doctor (read-only readiness report)
+    "cmd_doctor",
     # facade
     "cmd_gui",
     "cmd_monitor",
@@ -462,6 +468,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="list the capture sources dictation can read from, and the current one",
     )
     dv.set_defaults(func=cmd_devices)
+    dc = sub.add_parser(
+        "doctor",
+        help="read-only readiness report: desktop, input tools, audio, model, keybind, config warnings",
+    )
+    dc.add_argument(
+        "--json",
+        action="store_true",
+        help="machine-readable report on stdout (exit code stays 0)",
+    )
+    dc.set_defaults(func=cmd_doctor)
     gp = sub.add_parser(
         "gui",
         help="alias: open the Monitor window on the Settings tab (optional 'gui' extra)",
@@ -556,6 +572,7 @@ def main(argv: list[str] | None = None) -> int:
         "setup",
         "keybind",
         "devices",
+        "doctor",
     }:
         print(
             "Desktop integration currently requires Linux. macOS and Windows are not supported yet.",

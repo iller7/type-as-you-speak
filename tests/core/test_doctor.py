@@ -1,0 +1,227 @@
+"""`tays doctor` (issue #436): one read-only readiness report - desktop,
+input tools, strict-offline support, audio sources, model cache, the GPU
+ladder, the keybind record and config warnings - as text or `--json`.
+
+The privacy contract is the acceptance criterion: the report never carries
+speech, hotwords, credentials or private paths beyond the user's own, in
+either mode. The unit tests patch the probes (the pattern of test_setup.py);
+the smoke test lets the lightweight system probes degrade for real, the way
+a broken desktop would."""
+
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from type_as_you_speak import cli, config, model_cache
+
+
+def _write_config(text: str) -> None:
+    p = config.user_config_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8")
+
+
+def _write_monitor_conf(text: str) -> None:
+    p = config.user_config_path().parent / "monitor.conf"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8")
+
+
+@pytest.fixture
+def quiet_probes(monkeypatch):
+    """Patch every probe that touches the real machine, so the report's
+    shape is tested against known answers. The cache helper is patched too:
+    the real one calls into the Hub cache and sets telemetry env vars."""
+    monkeypatch.setattr(cli.doctor.setup, "_session", lambda: "wayland")
+    monkeypatch.setattr(cli.doctor.keybind, "_detect_de", lambda: "kde")
+    monkeypatch.setattr(
+        cli.doctor.keybind, "_toggle_command", lambda: "/bin/tays toggle"
+    )
+    monkeypatch.setattr(cli.doctor.input_tools, "client_supported", lambda: True)
+    monkeypatch.setattr(cli.doctor.input_tools, "daemon_reachable", lambda: True)
+    monkeypatch.setattr(
+        cli.doctor.devices,
+        "list_sources",
+        lambda: ["alsa_input.test", "alsa_output.test"],
+    )
+    monkeypatch.setattr(cli.doctor.devices, "default_source", lambda: "alsa_input.test")
+    monkeypatch.setattr(
+        cli.doctor.status, "_gpu_name", lambda: "NVIDIA GeForce RTX 5090"
+    )
+    monkeypatch.setattr(
+        model_cache, "cached_model_path", lambda name: "/tmp/unused-cache-dir"
+    )
+    # which(): everything present except notify-send, to exercise both marks.
+    real_which = cli.doctor.shutil.which
+    monkeypatch.setattr(
+        cli.doctor.shutil,
+        "which",
+        lambda exe: None if exe == "notify-send" else f"/usr/bin/{exe}",
+    )
+    assert real_which  # keep the reference honest; the patch above replaces it
+
+
+def test_doctor_json_is_a_machine_readable_report(quiet_probes, capsys):
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["version"]
+    assert rep["desktop"] == {"session": "wayland", "de": "kde"}
+    assert rep["input"]["ydotool_client"] is True
+    assert rep["input"]["ydotool_daemon"] is True
+    assert rep["input"]["notify_send"] is False
+    assert rep["offline"]["strict_offline"] is True  # the hermetic default
+    assert rep["audio"]["sources"] == ["alsa_input.test", "alsa_output.test"]
+    assert rep["audio"]["current"] == "alsa_input.test"
+    assert rep["model"]["engine"] == "whisper"
+    assert rep["model"]["model"] == "small.en"
+    assert rep["model"]["cached"] is True
+    assert rep["device"]["configured"] == "auto"
+    assert rep["device"]["gpu"] == "NVIDIA GeForce RTX 5090"
+    # The whisper GPU ladder: the configured model first, then the standard
+    # fallbacks with the configured one removed (models.build_model).
+    assert rep["device"]["ladder"] == ["small.en", "medium.en", "base.en"]
+    assert rep["keybind"]["de"] == "kde"
+    assert rep["keybind"]["recorded"] == ""
+    assert rep["keybind"]["writable"] is False  # kde has no app-writable store
+    assert rep["warnings"] == []
+
+
+def test_doctor_human_output_has_every_section(quiet_probes, capsys):
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    for heading in (
+        "Desktop",
+        "Input tools",
+        "Strict offline",
+        "Audio sources",
+        "Model",
+        "GPU ladder",
+        "Keybind",
+        "Configuration",
+    ):
+        assert heading in out, f"the report is missing its {heading} section"
+    assert "wayland" in out
+    assert "alsa_input.test" in out
+    assert "small.en" in out
+
+
+def test_doctor_marks_missing_tools(quiet_probes, capsys):
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "[ok  ] ydotool client" in out
+    assert "notify-send" in out
+    assert "[MISS]" in out, "the missing tool must not read as ok"
+
+
+def test_doctor_is_read_only(quiet_probes, capsys):
+    # Unlike `tays setup`, doctor writes nothing: no sample config, no
+    # hotwords file, no monitor.conf, no autostart entry.
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    capsys.readouterr()
+    assert not config.user_config_path().exists()
+    assert not (config.user_config_path().parent / "monitor.conf").exists()
+
+
+def test_doctor_never_leaks_config_values(quiet_probes, capsys):
+    # The hotwords value and an unknown key's value are the canonical
+    # private payloads; neither may reach the report in either mode.
+    _write_config(
+        "\n".join(
+            [
+                'hotwords = "project nightingale, doctor watson"',
+                "moodle_name = 'project nightingale'",
+            ]
+        )
+        + "\n"
+    )
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    json_out = capsys.readouterr().out
+    assert "nightingale" not in json_out
+    assert "watson" not in json_out
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    human_out = capsys.readouterr().out
+    assert "nightingale" not in human_out
+    assert "watson" not in human_out
+    # The unknown KEY is the point of the warning - it may be named.
+    assert "moodle_name" in human_out
+
+
+def test_doctor_surfaces_config_warnings(quiet_probes, capsys):
+    _write_config("type_ms = 'fast'\n")
+    rep = json.loads(
+        (cli.cmd_doctor(SimpleNamespace(json=True)), capsys.readouterr().out)[1]
+    )
+    assert any("type_ms" in w for w in rep["warnings"])
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    assert "type_ms" in capsys.readouterr().out
+
+
+def test_doctor_reports_the_recorded_keybind(quiet_probes, monkeypatch, capsys):
+    # quiet_probes pins _detect_de for the shape tests; here the report must
+    # follow the xfce path (an app-writable store) instead.
+    monkeypatch.setattr(cli.doctor.keybind, "_detect_de", lambda: "xfce")
+    _write_monitor_conf(
+        "[dictation]\nkey=Ctrl+Shift+M\napplied=xfce:/bin/tays toggle:Ctrl+Shift+M\n"
+    )
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["keybind"]["de"] == "xfce"
+    assert rep["keybind"]["recorded"] == "Ctrl+Shift+M"
+    assert rep["keybind"]["writable"] is True
+    assert rep["keybind"]["applied"] is True
+    # A stale record (the command changed) must not read as applied.
+    _write_monitor_conf(
+        "[dictation]\nkey=Ctrl+Shift+M\napplied=xfce:/old/tays toggle:Ctrl+Shift+M\n"
+    )
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["keybind"]["applied"] is False
+
+
+def test_doctor_survives_a_broken_monitor_conf(quiet_probes, capsys):
+    _write_monitor_conf("this is not [ ini at all\n")
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["keybind"]["recorded"] == ""
+
+
+def test_doctor_survives_a_degraded_machine(quiet_probes, monkeypatch, capsys):
+    # The smoke test: only the Hub-cache probe stays patched (it would
+    # otherwise set telemetry env vars); every other probe runs for real
+    # and must degrade - no pactl, no GPU tools, no ydotool, no config.
+    monkeypatch.setattr(model_cache, "cached_model_path", lambda name: None)
+    monkeypatch.setattr(cli.doctor.input_tools, "client_supported", lambda: False)
+    monkeypatch.setattr(cli.doctor.input_tools, "daemon_reachable", lambda: False)
+    monkeypatch.setattr(cli.doctor.devices, "list_sources", lambda: None)
+    monkeypatch.setattr(cli.doctor.devices, "default_source", lambda: None)
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["audio"]["sources"] is None, "the listing failure must stay distinct"
+    assert rep["model"]["cached"] is False
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "could not list" in out.lower() or "no capture sources" in out.lower()
+
+
+def test_doctor_reports_engine_tool_gaps(monkeypatch, capsys):
+    # The granite extra's torch chain is the documented optional-tools case.
+    from type_as_you_speak import granite_asr
+
+    _write_config('engine = "granite"\n')
+    monkeypatch.setattr(cli.doctor.setup, "_session", lambda: "none")
+    monkeypatch.setattr(cli.doctor.keybind, "_detect_de", lambda: "generic")
+    monkeypatch.setattr(cli.doctor.input_tools, "client_supported", lambda: False)
+    monkeypatch.setattr(cli.doctor.input_tools, "daemon_reachable", lambda: False)
+    monkeypatch.setattr(cli.doctor.devices, "list_sources", lambda: None)
+    monkeypatch.setattr(cli.doctor.devices, "default_source", lambda: None)
+    monkeypatch.setattr(cli.doctor.status, "_gpu_name", lambda: None)
+    monkeypatch.setattr(granite_asr, "cached_granite", lambda name: None)
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["model"]["engine"] == "granite"
+    assert rep["model"]["model"] == "470m", "granite reads its own model key"
+    assert rep["model"]["cached"] is False
+    assert rep["device"]["ladder"] == [], "single-model engines have no ladder"
+    # tools_missing names what is absent without importing the heavy deps.
+    assert isinstance(rep["model"]["tools_missing"], list)

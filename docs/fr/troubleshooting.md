@@ -26,6 +26,7 @@ Trouvez le symptôme ci-dessous, puis vérifiez l'état de la session avant de m
 
 ## Commandes et journaux
 
+- **Quelque chose semble bizarre mais je ne sais pas quoi** — lancez `tays doctor` : un rapport en lecture seule sur la session bureau, le client ydotool et son démon, les notifications, la garde hors ligne stricte, les sources de capture, le cache de modèles, l'échelle de repli GPU, le raccourci enregistré et les avertissements de configuration (paramètres inconnus, types erronés, remplacements échoués). Il n'écrit rien, et n'affiche jamais d'audio, de hotwords, d'identifiants ni de chemins privés au-delà de votre propre fichier de configuration — vous pouvez le partager ou le coller. `tays status` affiche les mêmes avertissements de configuration ; `tays doctor --json` fournit le même rapport aux scripts.
 - **`tays: command not found`** — `~/.local/bin` n'est pas dans votre PATH, ou exécutez `venv/bin/tays` directement ; relancez `./install.sh`.
 - **Où est le journal ?** — `~/.local/state/type-as-you-speak/live.log`.
 
