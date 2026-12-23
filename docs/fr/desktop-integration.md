@@ -33,6 +33,8 @@ Pour une icône de micro toujours présente dans votre panneau. L'applet est un 
 - **Clic gauche** — une commande compacte : l'état (le modèle + où il tourne — nom du GPU, ou nom du CPU sur CPU), Start/Stop plus **Cancel** pendant que la session est en direct, un bouton **Monitor** et une roue dentée Settings (la version de l'application est dans le coin) ; si une action échoue, la fenêtre contextuelle dit pourquoi au lieu de ne rien faire.
 - **Clic droit** — Start/Stop (s'inverse selon l'état en direct), Cancel dictation (seulement pendant qu'une session tourne — elle jette la session là où Stop la finalise), Monitor, Settings.
 
+La vérification d'état est adaptative (#440) : toutes les deux secondes pendant qu'une session tourne, toutes les quinze secondes à l'arrêt. Une action émise depuis l'applet actualise immédiatement l'état ; seules les modifications survenues ailleurs (par exemple une session arrêtée depuis un autre terminal) attendent la prochaine vérification.
+
 Installez-la (nécessite l'application installée comme ci-dessus — l'applet trouve `tays` dans vos emplacements habituels ; les icônes de micro vont dans votre thème d'icônes, là où Plasma cherche les icônes d'applet) :
 
 ```bash
@@ -58,6 +60,8 @@ L'équivalent GNOME Shell de l'[applet de panneau](#panel-applet-kde-plasma) : u
 - **Icône de micro grise** à l'arrêt, **rouge** pendant que la session est en direct.
 - **Clic** — le menu affiche l'état (le modèle + où il tourne — nom du GPU, ou nom du CPU sur CPU), un indicateur de niveau vocal en direct pendant que la session est en direct, Start/Stop, Cancel dictation (seulement pendant que la session est en direct), **Monitor** et **Settings** ; si une action échoue, le menu dit pourquoi au lieu de ne rien faire.
 - **Sans l'application installée** — le menu affiche "● Not installed" et une seule entrée **Install type-as-you-speak…** qui ouvre la [page d'installation](install.md) dans votre navigateur. Start/Stop, **Monitor** et **Settings** reprennent leur place dès que l'application est installée — aucune déconnexion nécessaire ; le panneau se revérifie de lui-même.
+
+La vérification d'état est adaptative (#440) : toutes les deux secondes pendant qu'une session tourne, toutes les quinze secondes à l'arrêt. Une action émise depuis le menu actualise immédiatement l'état ; seules les modifications survenues ailleurs (par exemple une session arrêtée depuis un autre terminal) attendent la prochaine vérification.
 
 L'indicateur lit le fichier de niveau local que le moteur publie pendant qu'une session est en direct ; rien ne quitte la machine. L'extension déclare la prise en charge de GNOME Shell 45 à 51 dans ses métadonnées.
 

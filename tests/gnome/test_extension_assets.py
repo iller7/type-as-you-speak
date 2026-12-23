@@ -127,6 +127,63 @@ def test_cancel_item_sits_beside_stop_and_drives_the_cli():
     ), "Cancel must show only while installed and a session runs"
 
 
+def test_status_polling_is_adaptive():
+    """The poll cadence is adaptive (#440): fast (2 s) while a session runs
+    so the icon and status line stay live, backed off (15 s) while stopped —
+    most wall-clock time is idle. The contract itself is unchanged: the same
+    ``tays status --json`` snapshot is consumed, only the interval adapts.
+    GLib.timeout_add cannot change its interval, so the source must be
+    re-armed when the running state flips."""
+    js = _extension_js()
+    assert re.search(r"const STATUS_INTERVAL_FAST_MS = 2000;", js)
+    assert re.search(r"const STATUS_INTERVAL_SLOW_MS = 15000;", js)
+    assert re.search(
+        r"this\._running \? STATUS_INTERVAL_FAST_MS : STATUS_INTERVAL_SLOW_MS",
+        js,
+    ), "the running state must pick the poll interval"
+    assert re.search(
+        r"if \(was !== this\._running\) \{.*?this\._armStatusTimer\(\);",
+        js,
+        re.DOTALL,
+    ), "the poll timer must be re-armed when the running state flips"
+
+
+def test_extension_refreshes_status_immediately_after_an_action():
+    """The back-off interval must not delay the feedback of an action the
+    extension itself issued (#440): when a Start/Stop/Cancel/Monitor/
+    Settings command completes, the menu refreshes the status at once."""
+    js = _extension_js()
+    # Scope to the _runAction completion path — enable()'s own priming
+    # update+poll pair must not satisfy this gate.
+    run_action = js[
+        js.index("    _runAction(what, args) {") : js.index("    _reportActionFailure(")
+    ]
+    pattern = re.compile(
+        r"this\._updateUi\(\);\s*\n"  # the action path updates the menu ...
+        r"(?:\s*//[^\n]*\n)*"  # (comments allowed in between)
+        r"\s*this\._pollStatus\(\);",  # ... then refreshes immediately
+    )
+    assert pattern.search(run_action), (
+        "the extension must refresh the status immediately after its own action"
+    )
+
+
+def test_extension_primes_status_on_enable():
+    """The back-off interval must not delay the first state after enable
+    (#440): enable() polls once immediately instead of waiting for the
+    first (possibly backed-off) timer tick. The call must be a statement
+    of enable() itself — not only the menu-open handler's refresh."""
+    js = _extension_js()
+    enable_body = js[js.index("    enable() {") : js.index("    disable() {")]
+    # Eight-space indent = a statement of enable() itself; the menu-open
+    # handler's refresh sits deeper inside the callback.
+    assert re.search(
+        r"^        this\._pollStatus\(\);$",
+        enable_body,
+        re.MULTILINE,
+    ), "enable() must prime the status immediately"
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not available")
 def test_extension_javascript_parses(tmp_path):
     """GNOME Shell loads the extension as an ES module; node --check on a
