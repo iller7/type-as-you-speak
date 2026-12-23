@@ -540,6 +540,13 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="DE",
         help="target desktop: kde|gnome|sway|hyprland|xfce|generic (default: auto-detect)",
     )
+    kb.add_argument(
+        "--push-to-talk",
+        action="store_true",
+        help="print hold-to-talk steps instead: the start/stop pair for the "
+        "desktops that deliver key release events (Sway, Hyprland); the "
+        "toggle stays the default",
+    )
     kb.set_defaults(func=cmd_keybind)
     return p
 

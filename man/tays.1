@@ -21,6 +21,12 @@ session, the next press stops it. The settings window (Monitor) offers
 the same binding as a recorded shortcut under Desktop \[u2192]
 Dictation key.
 .PP
+An optional push-to-talk mode exists: bind \fBtays start\fR to the key
+press and \fBtays stop\fR to its release. \fBtays keybind
+\-\-push\-to\-talk\fR prints the steps for the desktops that deliver key
+release events (Sway, Hyprland); the run-command shortcuts of the other
+desktops fire on press only, so the toggle stays the default there.
+.PP
 The window commands (\fBgui\fR, \fBmonitor\fR, \fBtray\fR) need the
 optional GUI extra: install it with
 .BR "pip install 'type-as-you-speak[gui]'" .
@@ -183,7 +189,7 @@ Launch the icon in its own session and return immediately (used by the
 autostart entry).
 .RE
 .TP
-\fBkeybind\fR [\-\-de DE]
+\fBkeybind\fR [\-\-de DE] [\-\-push\-to\-talk]
 Print the copy-paste steps to bind a Dictation key for your desktop
 (auto-detects KDE, GNOME, Sway, Hyprland, XFCE, or generic).
 .RS
@@ -191,6 +197,11 @@ Print the copy-paste steps to bind a Dictation key for your desktop
 \-\-de DE
 Target a specific desktop: kde, gnome, sway, hyprland, xfce or generic
 (default: auto-detect).
+.TP
+\-\-push\-to\-talk
+Print hold-to-talk steps instead: the start/stop command pair for the
+desktops that deliver key release events (Sway, Hyprland). The toggle
+stays the default.
 .RE
 .SH OPTIONS
 .TP

@@ -136,6 +136,49 @@ _KEYBIND_STEPS = {
 }
 
 
+# ---- push-to-talk pair (issue #432) ------------------------------------------------
+# Hold-to-talk as an alternative to the toggle: bind `<exe> start` to the key
+# press and `<exe> stop` to its release. Only the desktops whose shortcut
+# mechanism delivers key *release* events can express the pair - Sway
+# (bindsym --release) and Hyprland (bindr / the Lua release flag). The
+# run-command shortcuts of KDE, GNOME, XFCE and generic environments fire on
+# key press only, with no release event, so the pair stays toggle-only there
+# (verified platform input, issue #432). The toggle remains the default.
+
+_PAIR_STEPS = {
+    "sway": (
+        "In your Sway config (usually `~/.config/sway/config`), bind the\n"
+        "press and the release of the same key:\n\n"
+        "         {bindsym_press}\n"
+        "         {bindsym_release}\n\n"
+        "then reload with `swaymsg reload`.\n\n"
+        "Caveat: if another key is pressed during the hold, Sway may not fire\n"
+        "the release binding - `tays stop` (or `tays toggle`) then ends the\n"
+        "session."
+    ),
+    "hyprland": (
+        "In your Hyprland config — `~/.config/hypr/hyprland.lua` on 0.57+,\n"
+        "`~/.config/hypr/hyprland.conf` on older releases — bind the pair:\n\n"
+        "         {hypr_press}\n"
+        "         {hypr_release}\n\n"
+        "then `hyprctl reload`."
+    ),
+}
+
+_PAIR_NOTE = (
+    "This desktop's shortcuts run a command on key *press* only -\n"
+    "no release event is delivered - so a press/release (hold-to-talk)\n"
+    "pair cannot be expressed here. Keep the toggle: one press starts,\n"
+    "the next stops."
+)
+
+_PAIR_NOTE_GENERIC = (
+    _PAIR_NOTE + "\n\nOn X11 an app-side key grab could express hold-to-talk (press\n"
+    "starts, release stops); this app does not grab keys itself, so the\n"
+    "toggle below stays the mode."
+)
+
+
 # ---- combo conversion (issue #241) ----------------------------------------------
 # The GUI recorder stores Qt's portable notation ("Ctrl+Shift+M", "Meta+M" -
 # Qt spells the Super key "Meta"). Each desktop names the same combo in its
@@ -223,17 +266,20 @@ def _lua_escape(text: str) -> str:
     return text.replace("\\", "\\\\").replace('"', '\\"')
 
 
-def _hypr_example_line(combo: str, cmd: str) -> str:
+def _hypr_example_line(combo: str, cmd: str, release: bool = False) -> str:
     """The example line in whichever Hyprland config format exists on this
     machine: Lua on 0.57+ (hyprland.lua), hyprlang on older releases
-    (hyprland.conf)."""
+    (hyprland.conf). `release` switches the bind to the key-release event -
+    hyprlang's bindr, Lua's documented `release` flag (issue #432)."""
     base = Path.home() / ".config" / "hypr"
     if (base / "hyprland.lua").is_file():
+        flags = ", { release = true }" if release else ""
         return (
             f'hl.bind("{combo_to_hyprland(combo, lua=True)}", '
-            f'hl.dsp.exec_cmd("{_lua_escape(cmd)}"))'
+            f'hl.dsp.exec_cmd("{_lua_escape(cmd)}"){flags})'
         )
-    return f"bind = {combo_to_hyprland(combo, lua=False)}, exec, {cmd}"
+    bind = "bindr" if release else "bind"
+    return f"{bind} = {combo_to_hyprland(combo, lua=False)}, exec, {cmd}"
 
 
 def steps_for(
@@ -260,11 +306,55 @@ def steps_for(
     )
 
 
+def pair_steps_for(
+    de: str | None = None, combo: str | None = None, exe: str | None = None
+) -> str:
+    """The push-to-talk steps (issue #432): the start/stop command pair for
+    the desktops that deliver key release events (Sway, Hyprland); the
+    feasibility note for the run-command desktops, where the pair cannot be
+    expressed and the toggle stays the mode. `exe` is the launcher the pair
+    binds - `<exe> start` on press, `<exe> stop` on release."""
+    de = (de or _detect_de()).lower()
+    exe = exe or _toggle_launcher()[0]
+    if de not in _PAIR_STEPS:
+        return _PAIR_NOTE_GENERIC if de == "generic" else _PAIR_NOTE
+    start, stop = f"{exe} start", f"{exe} stop"
+    example = combo or "Ctrl+M"
+    if de == "sway":
+        keyspec = combo_to_sway(example)
+        return _PAIR_STEPS[de].format(
+            bindsym_press=f"bindsym {keyspec} exec {start}",
+            bindsym_release=f"bindsym --release {keyspec} exec {stop}",
+        )
+    return _PAIR_STEPS[de].format(
+        hypr_press=_hypr_example_line(example, start),
+        hypr_release=_hypr_example_line(example, stop, release=True),
+    )
+
+
 def cmd_keybind(args) -> int:
     de = (args.de or _detect_de()).lower()
     if de not in _KEYBIND_STEPS:
         de = "generic"
     exe, warning = _toggle_launcher()
+    if getattr(args, "push_to_talk", False):
+        # Hold-to-talk (issue #432): the start/stop pair where the desktop
+        # delivers release events; everywhere else the note says why the pair
+        # cannot be expressed and the toggle steps follow.
+        print("Bind the pair to your Dictation key (push-to-talk: hold the key")
+        print("to talk, release it to stop):\n")
+        print(f"    press    -> {exe} start")
+        print(f"    release  -> {exe} stop\n")
+        if warning:
+            print(f"{warning}\n")
+        print(f"### {de.upper()} ###\n")
+        print(pair_steps_for(de=de, exe=exe))
+        if de not in _PAIR_STEPS:
+            print()
+            print(steps_for(de=de, cmd=f"{exe} toggle"))
+        print("\n(The toggle stays the default - `tays keybind` without")
+        print("--push-to-talk prints it.)")
+        return 0
     cmd = f"{exe} toggle"
     print("Bind this command to your Dictation key (a *toggle*: press to start,")
     print("press again to stop):\n")

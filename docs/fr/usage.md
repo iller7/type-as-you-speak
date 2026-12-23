@@ -22,7 +22,7 @@ tays status    # afficher l'état, le modèle et le périphérique actifs sans l
 tays logs      # lire le journal de session borné — privé par construction ; --follow suit les nouvelles lignes, --lines N choisit le nombre de lignes affichées
 tays setup     # vérifier les prérequis et le socket du démon, écrire une config d'exemple
 tays download  # télécharger un modèle pour la dictation hors ligne (le modèle de votre moteur configuré ; --cleanup télécharge le modèle de nettoyage optionnel de fin de session)
-tays keybind   # afficher les étapes à copier-coller pour lier une touche Dictée à votre bureau
+tays keybind   # afficher les étapes à copier-coller pour lier une touche Dictée à votre bureau (--push-to-talk : la paire optionnelle de maintien pour parler)
 tays models    # lister les modèles et leur taille pour votre moteur, et votre choix actuel
 tays devices   # lister les sources de capture que la dictation peut lire, et votre choix actuel
 tays doctor    # rapport de préparation en lecture seule : bureau, outils, audio, modèle, raccourci, avertissements de configuration (--json pour les scripts)
@@ -47,6 +47,15 @@ Pas de fenêtre de paramètres sous la main ? `tays keybind` affiche les étapes
 - **OpenLogi :** l'action `KeyDictation` → _Run shell command_ → `tays toggle`.
 - **KDE :** _System Settings → Keyboard → Custom Shortcuts_ → nouveau raccourci, action _Run command/URL_ → `tays toggle`.
 - **N'importe quel compositeur :** pointez son raccourci vers `tays toggle` (il rétablit lui-même un environnement épuré, donc cela fonctionne aussi déclenché depuis un agent d'arrière-plan).
+
+## Push-to-talk (optionnel)
+
+Le toggle reste l'interaction par défaut. Si vous préférez le maintien pour parler — maintenir la touche enfoncée pour parler, la relâcher pour arrêter — liez la paire de commandes `tays start` (à la pression) et `tays stop` (au relâchement). `tays keybind --push-to-talk` affiche les étapes exactes pour votre bureau :
+
+- **Sway et Hyprland** peuvent exprimer la paire : leurs configurations peuvent lier une commande à l'événement de *relâchement* d'une touche (`bindsym --release` ; le `bindr` d'Hyprland). Réserve côté Sway : si une autre touche est pressée pendant le maintien, le lien de relâchement peut ne pas se déclencher — `tays stop` (ou `tays toggle`) arrête alors la session.
+- **Les raccourcis run-command de KDE, GNOME, XFCE et des environnements génériques** ne se déclenchent qu'à la pression de la touche — aucun événement de relâchement n'est transmis — la paire ne peut donc pas être exprimée là ; le toggle reste le mode. Sur X11, une capture de touches côté application pourrait exprimer le maintien pour parler ; cette application ne capture pas elle-même les touches.
+
+La paire réutilise les commandes existantes et hérite donc de leurs garanties : le verrou d'instance unique refuse une session en double (un `tays start` pendant qu'une session tourne signale la session en cours au lieu d'en démarrer une seconde), et chaque changement d'état est annoncé par la notification bureau — « Listening… » quand la session démarre, « Stopped. » quand elle se termine.
 
 ## Où vivent le reste
 

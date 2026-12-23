@@ -670,6 +670,19 @@ def test_toggle_stops_a_running_session(isolated_start, monkeypatch, capsys):
     assert "stopped" in capsys.readouterr().out
 
 
+def test_stop_announces_the_state_via_notify(isolated_start, monkeypatch):
+    # Push-to-talk's release leg is `tays stop` (issue #432): the stop must
+    # announce the state change through _notify, like every other surface -
+    # no state change is silent (docs/accessibility.md).
+    notes = []
+    _stop_env(monkeypatch, isolated_start, (True, 111))
+    monkeypatch.setattr(cli.system, "_notify", lambda *args: notes.append(args))
+    monkeypatch.setattr(cli.system, "_alive", lambda pid: False)
+    _fake_handle(monkeypatch, lambda fd, sig: None)
+    assert cli.cmd_stop(SimpleNamespace()) == 0
+    assert ("Dictation", "Stopped.") in notes
+
+
 # ---- cancel (#458): the discard twin of stop ----------------------------------------
 
 
