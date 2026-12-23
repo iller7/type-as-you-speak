@@ -216,6 +216,47 @@ class ModelDownload(_SetupProcess):
         self._stop("cancelled")
 
 
+# The cleanup model's download child (#455, GUI #480): the same shared
+# exit-code contract and the same private environment as the engine path,
+# but the cleanup model is not an engine - the child calls
+# cleanup_model.download_command directly (benchmark probe, fetch, convert,
+# verify). The force flag crosses via argv; the child re-reads config.toml
+# from disk at import, so it never sees unsaved window state.
+_CLEANUP_DOWNLOAD_CODE = (
+    "import sys; from type_as_you_speak import cleanup_model; "
+    "raise SystemExit(cleanup_model.download_command(force=sys.argv[1]=='1'))"
+)
+
+
+def cleanup_download_process_command(force: bool = False) -> tuple[list[str], dict]:
+    privacy.configure_environment()
+    return [
+        sys.executable,
+        "-c",
+        _CLEANUP_DOWNLOAD_CODE,
+        "1" if force else "0",
+    ], privacy.python_environment()
+
+
+class CleanupModelDownload(_SetupProcess):
+    """The Hub reports progress on stderr. Parse each channel separately."""
+
+    read_stderr = True
+    shutdown_reason = "cancelled"
+    parse_phase = staticmethod(download_phase)
+
+    @staticmethod
+    def outcome(code):
+        return OUTCOMES.get(code, "download-failed")
+
+    def start(self, *, force: bool = False) -> None:
+        if not self.running:
+            self._launch(*cleanup_download_process_command(force))
+
+    def cancel(self):
+        self._stop("cancelled")
+
+
 # Resolve the extra against the running release, including in an unseeded source venv.
 # The venv path installs the [granite] extra: [parakeet] is the identical
 # package set (#288), so one spec serves both torch-chain engines.

@@ -447,6 +447,22 @@ TIPS = {
         "easy to share or keep out of the settings file. "
         "Edit the box above and Save writes it there."
     ),
+    "cleanup_model": (
+        "An optional second stage: at session end a small "
+        "local model rewrites the transcript one last time - "
+        "grammar, punctuation, capitalisation, never content. "
+        "Live typing is untouched; the pass runs after your "
+        "last word and delivers the result. The pass is "
+        "temporarily disabled, so this box stays greyed out "
+        "for now - a future release may bring it back. The "
+        "model is not bundled: the Download button on this "
+        "row fetches it (about 1 GB; the one-time conversion "
+        "needs the torch toolchain) and the cache is kept "
+        "for the future release. English only for now. A "
+        "rewrite would be adopted only when it passes "
+        "validation - anything else keeps your transcript "
+        "untouched."
+    ),
     "replacements": (
         "Words or phrases to always write a certain way - one "
         "'from => to' substitution per line. Hotwords help the "

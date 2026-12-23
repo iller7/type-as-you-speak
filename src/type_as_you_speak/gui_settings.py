@@ -71,7 +71,7 @@ from .config import (
     user_config_path,
 )
 from . import devices, gui_data, gui_system
-from .gui_download import ModelDownload, ToolInstall, OUTCOMES
+from .gui_download import CleanupModelDownload, ModelDownload, ToolInstall, OUTCOMES
 
 
 # The idle state's words (issue #224): the shared bar opens on them on load
@@ -281,6 +281,7 @@ class SettingsWindow(QMainWindow):
 
         self._download: ModelDownload | None = None
         self._install: ToolInstall | None = None
+        self._cleanup_download: CleanupModelDownload | None = None
         self._repair_model: tuple[str, str] | None = None
         self._download_target: tuple[str, str] | None = None
         self._granite_repo: str | None = None
@@ -927,6 +928,8 @@ class SettingsWindow(QMainWindow):
             self._download.shutdown()
         if self._install is not None:
             self._install.shutdown()
+        if self._cleanup_download is not None:
+            self._cleanup_download.shutdown()
         super().closeEvent(event)
 
     # ---- session control -----------------------------------------------------
@@ -1343,6 +1346,54 @@ class SettingsWindow(QMainWindow):
         g = QGroupBox(self.tr("Corrections"))
         f = QFormLayout(g)
 
+        # Cleanup model (#455, GUI #480): the optional session-end ML
+        # rewrite, at the top of the tab - it is the feature-level toggle
+        # the rows below refine. The row mirrors the Model & device
+        # download row's structure (control + button, full-width name/state
+        # line, fixed three-line output area) so both downloads read and
+        # behave alike. Not an engine: its own download child
+        # (cleanup_model.download_command) with the shared exit-code
+        # contract. The pass is temporarily disabled (#491): FEATURE_ENABLED
+        # gates the checkbox - the row surfaces the download while the pass
+        # is off, and the toggle only becomes active once the model is
+        # downloaded and verified and the feature is enabled. The download
+        # never checks it, and the pass fails safe while the model is
+        # missing.
+        self.cleanup_model_cb = QCheckBox(
+            self.tr("Rewrite the transcript once more at session end (cleanup model)")
+        )
+        self._register(self.cleanup_model_cb, gui_data.TIPS["cleanup_model"])
+        self._fields["cleanup_model"] = self.cleanup_model_cb
+        self.cleanup_dl_btn = QPushButton(self.tr("Download"))
+        self.cleanup_dl_btn.clicked.connect(self._cleanup_download_clicked)
+        crow = QHBoxLayout()
+        crow.addWidget(self.cleanup_model_cb, 1)
+        crow.addWidget(self.cleanup_dl_btn)
+        f.addRow(crow)
+        self.cleanup_model_status = QLabel("")
+        self.cleanup_model_status.setTextFormat(Qt.TextFormat.PlainText)
+        self.cleanup_model_status.setWordWrap(True)
+        f.addRow("", self.cleanup_model_status)
+        # the download's output area: the same lifecycle as the engine
+        # download's - fixed three lines, Ignored width, no idle waste.
+        # The child's piped output flows into it while a download runs;
+        # success and cancel close it, failure keeps it.
+        self.cleanup_output = QLabel("")
+        self.cleanup_output.setTextFormat(Qt.TextFormat.PlainText)
+        self.cleanup_output.setWordWrap(True)
+        # the failure texts must stay copyable, like the engine area's
+        self.cleanup_output.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        _fm = self.cleanup_output.fontMetrics()
+        self.cleanup_output.setFixedHeight(3 * _fm.height() + 4)
+        self.cleanup_output.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed
+        )
+        self.cleanup_output.setVisible(False)
+        self._cleanup_lines: list[str] = []
+        f.addRow("", self.cleanup_output)
+
         self.hw_area = self._listarea(self.tr("One word or phrase per line…"))
         self._register(self.hw_area, gui_data.TIPS["hotwords"])
         f.addRow(self.tr("Hotwords\nwords it should hear right:"), self.hw_area)
@@ -1438,6 +1489,182 @@ class SettingsWindow(QMainWindow):
                 break
             header.append(line)
         return "".join(line + "\n" for line in header + lines)
+
+    # ---- cleanup model download: the shared child contract (#455, #480) -----
+    def _update_cleanup_btn(self) -> None:
+        """The button's state, mirroring the engine download's. The
+        tooltip stays honest about the feature's temporary disable."""
+        self.cleanup_dl_btn.setEnabled(True)
+        if self._cleanup_download is not None and self._cleanup_download.running:
+            self.cleanup_dl_btn.setText(self.tr("Cancel download"))
+            return
+        from . import cleanup_model
+
+        cached = (
+            cleanup_model.cleanup_model_dir() / cleanup_model.ENVELOPE_FILE
+        ).is_file()
+        self.cleanup_dl_btn.setText(
+            self.tr("Download / verify") if cached else self.tr("Download")
+        )
+        if cleanup_model.FEATURE_ENABLED:
+            self.cleanup_dl_btn.setToolTip(
+                self.tr(
+                    "Download the cleanup model (stored in the model cache). "
+                    "Download before enabling the session-end pass."
+                )
+            )
+        else:
+            self.cleanup_dl_btn.setToolTip(
+                self.tr(
+                    "Download the cleanup model (stored in the model cache). "
+                    "The session-end pass is temporarily disabled; the "
+                    "download is kept for a future release."
+                )
+            )
+
+    def _refresh_cleanup_status(self) -> None:
+        """The name/state line: the model's name plus what the cache
+        holds - the engine label's pattern - and the checkbox's
+        availability. FEATURE_ENABLED (#491) gates the row: while the
+        feature is off the checkbox stays greyed out and the line
+        carries the temporary-disable note; with it on, the enable
+        toggle only becomes active once the model is downloaded and
+        verified (the envelope is the download's own proof). While a
+        download runs the line carries the in-flight message; the
+        output area carries the rolling tail."""
+        if self._cleanup_download is not None and self._cleanup_download.running:
+            self.cleanup_model_status.setText(
+                self.tr("Downloading, converting and validating…")
+            )
+            return
+        from . import cleanup_model
+
+        cached = (
+            cleanup_model.cleanup_model_dir() / cleanup_model.ENVELOPE_FILE
+        ).is_file()
+        base = cleanup_model.MODEL_LABEL + f"  ({cleanup_model.QUANTIZATION})"
+        enabled = cleanup_model.FEATURE_ENABLED
+        self.cleanup_model_cb.setEnabled(cached and enabled)
+        state = (
+            self.tr("cached locally ✓")
+            if cached
+            else self.tr("not downloaded (press Download)")
+        )
+        line = base + " - " + state
+        if not enabled:
+            line += self.tr(" - session-end pass temporarily disabled")
+        self.cleanup_model_status.setText(line)
+        self._update_cleanup_btn()
+
+    def _update_cleanup_output(self) -> None:
+        """The output area exists only while a download runs or failure
+        text asks it to stay - no reserved space when idle."""
+        running = self._cleanup_download is not None and self._cleanup_download.running
+        self.cleanup_output.setVisible(running or bool(self.cleanup_output.text()))
+
+    def _cleanup_download_clicked(self) -> None:
+        if self._cleanup_download is not None and self._cleanup_download.running:
+            self._cleanup_download.cancel()
+            self.cleanup_dl_btn.setEnabled(False)
+            return
+        job = CleanupModelDownload(self)
+        self._cleanup_download = job
+        job.finished.connect(self._cleanup_download_finished)
+        job.phase.connect(self._cleanup_download_phase)
+        self.cleanup_output.setText("")
+        self._cleanup_lines = []
+        self.cleanup_model_status.setText(
+            self.tr("Downloading, converting and validating…")
+        )
+        self.cleanup_dl_btn.setText(self.tr("Cancel download"))
+        # the child re-reads config.toml from disk at import - it only
+        # ever sees saved settings, never unsaved window state.
+        job.start()
+        self._update_cleanup_output()  # after start: running is set
+
+    def _cleanup_download_phase(self, text: str) -> None:
+        """The child's piped output as a rolling three-line tail — the
+        engine download's lifecycle. A phase arriving after the child
+        finished is stale."""
+        if self._cleanup_download is None:
+            return
+        self._cleanup_lines.append(text)
+        del self._cleanup_lines[:-3]
+        self.cleanup_output.setText("\n".join(self._cleanup_lines))
+
+    def _cleanup_download_finished(self, outcome: str, exit_code: int) -> None:
+        job = self._cleanup_download
+        self._cleanup_download = None
+        self._log_download(outcome, exit_code)
+        if job is not None:
+            job.deleteLater()
+        if outcome in ("ready", "prefetched"):
+            self._cleanup_lines = []
+            self.cleanup_output.setText("")
+            self._refresh_cleanup_status()
+            from . import cleanup_model
+
+            if cleanup_model.FEATURE_ENABLED:
+                self._say(
+                    self.tr(
+                        "Cleanup model downloaded and validated - the checkbox "
+                        "above is now active; tick it and Save to enable the pass."
+                    )
+                )
+            else:
+                # the pass is temporarily disabled (#491): the download
+                # succeeded, but there is no toggle to activate yet
+                self._say(
+                    self.tr(
+                        "Cleanup model downloaded and validated - the "
+                        "session-end pass is temporarily disabled, so there "
+                        "is nothing to enable yet."
+                    )
+                )
+        else:
+            if outcome == "cancelled":
+                # the line carries the cancellation message; the area
+                # closes — there is nothing left to act on in its tail
+                self._cleanup_lines = []
+                self.cleanup_output.setText("")
+            messages = {
+                "cancelled": self.tr(
+                    "Cleanup model download cancelled. Cached partial files were kept."
+                ),
+                "timed-out": self.tr(
+                    "Cleanup model download timed out. Retry when ready."
+                ),
+                "disk-full": self.tr(
+                    "Not enough disk space. Free space in the model cache and retry."
+                ),
+                "unavailable": self.tr(
+                    "Model unavailable or access denied. Check the repository "
+                    "and Hub authentication."
+                ),
+                "tools-failed": self.tr(
+                    "The cleanup model's one-time conversion needs the torch "
+                    "toolchain. Install it with Install system tools (Model & "
+                    "device tab) or the [granite] extra, then download again."
+                ),
+                "validation-failed": self.tr(
+                    "Cleanup model validation failed. Check memory and model "
+                    "compatibility; retry the download."
+                ),
+                "launch-failed": self.tr(
+                    "Could not start the cleanup model downloader."
+                ),
+            }
+            self.cleanup_model_status.setText(
+                messages.get(
+                    outcome,
+                    self.tr(
+                        "Cleanup model download failed. Check connectivity, "
+                        "free disk space and memory, then retry."
+                    ),
+                )
+            )
+            self._update_cleanup_btn()
+        self._update_cleanup_output()
 
     def _browse_file(self, key: str, title: str) -> None:
         start = str(self._fields[key].text()).strip() or str(Path.home())
@@ -1674,6 +1901,7 @@ class SettingsWindow(QMainWindow):
             )
         )
         self._refresh_model_label()
+        self._refresh_cleanup_status()
         self._load_dictation_key()
         # The history list is a live view of the store, not configuration:
         # rebuild it from the file on every reload (reload runs at init and
