@@ -62,6 +62,10 @@ To inspect the settings UI, run `uv run --locked tays gui` (an alias that opens 
 
 The mypy check is an incremental ratchet (#435): the checked-module list lives in `pyproject.toml`, every checked module must stay error-free, and the list grows module by module — a targeted `# type: ignore[code]` needs its reason commented on the line, never a blanket ignore.
 
+An optional local mirror of the `make lint` gates is available per clone: `uv run --locked pre-commit install` installs the hooks defined in `.pre-commit-config.yaml`, which check staged changes with the same tools `make check` runs — Ruff, mypy and Zizmor from the locked dev group, plus `actionlint` and ShellCheck from `PATH`. Run them on demand with `uv run --locked pre-commit run --all-files`; `make check` remains the full local gate.
+
+The hooks deliberately reuse the synced dev environment rather than isolated pre-commit environments, so their versions cannot drift from `uv.lock` and the CI pins; the tradeoff is the usual `make setup` plus system-tool prerequisites, shared with `make check`.
+
 Use [Testing and platforms](testing.md) for what is tested, and [Test evidence](test-evidence.md) for the pinned-model recognition commands, the Linux native-network probe and the baselines. Container package checks cover more than `make check`, but neither certifies microphone, focus, permissions or GPU behaviour. Native packaging details live in the [packaging guide](https://github.com/iller7/type-as-you-speak/blob/master/packaging/README.md).
 
 ## Run the test suite

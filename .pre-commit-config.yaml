@@ -1,0 +1,59 @@
+# Pre-commit mirrors of the CI quality gates (#437).
+#
+# Every hook runs the same tools `make lint` and the CI quality job run, at
+# the same versions: ruff, mypy and zizmor come from the locked dev group
+# (`uv run --locked`, exactly as CI invokes them); shellcheck and actionlint
+# come from the PATH, again exactly as `make lint` does. The `files:`
+# patterns repeat the Makefile's arguments so local and CI check the same
+# files. tests/ci/test_pre_commit_config.py pins this contract.
+#
+# External hook repositories are deliberately not used: mirror hooks pin
+# their own tool versions that could drift from uv.lock and the CI pins,
+# recreating the local-vs-CI divergence this config exists to prevent. The
+# tradeoff — hooks need the synced dev environment instead of isolated hook
+# environments — is recorded in #437. Heavy jobs (tests, packaging, docs)
+# stay CI-only.
+#
+# Optional, one command per clone (`make check` remains the full local gate):
+#   uv run --locked pre-commit install
+# Run against the whole tree at any time:
+#   uv run --locked pre-commit run --all-files
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check (src scripts tests)
+        entry: uv run --locked ruff check
+        language: system
+        types_or: [python, pyi]
+        files: ^(src|scripts|tests)/
+      - id: ruff-format-check
+        name: ruff format --check (scripts/*.py src tests)
+        entry: uv run --locked ruff format --check
+        language: system
+        types_or: [python, pyi]
+        files: ^(src|tests)/.*\.pyi?$|^scripts/[^/]+\.py$
+      - id: mypy
+        name: mypy (checked modules from pyproject.toml)
+        entry: uv run --locked mypy
+        language: system
+        pass_filenames: false
+        files: ^(src/.*\.pyi?$|pyproject\.toml)$
+      - id: shellcheck
+        name: shellcheck (install.sh scripts packaging)
+        entry: shellcheck
+        language: system
+        types: [shell]
+        files: ^(install\.sh|scripts/[^/]+\.sh|packaging/[^/]+\.sh|packaging/deb/[^/]+\.sh)$
+      - id: actionlint
+        name: actionlint (.github/workflows)
+        entry: actionlint
+        language: system
+        pass_filenames: false
+        files: ^\.github/workflows/.*\.ya?ml$
+      - id: zizmor
+        name: zizmor (offline workflow audit)
+        entry: uv run --locked zizmor --offline .github/workflows
+        language: system
+        pass_filenames: false
+        files: ^\.github/workflows/.*\.ya?ml$
