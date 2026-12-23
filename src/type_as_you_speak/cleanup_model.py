@@ -60,7 +60,14 @@ FEATURE_ENABLED = False
 # write-up; card: synthetic training data, English utterances, greedy
 # decoding, max_new_tokens cap 192, "can still drop or change a fact").
 MODEL_REPO = "hemlo231/halo-dictation-cleanup-qwen2.5-0.5b"
-QUANTIZATION = "int8"
+# int8 weights with float32 leftovers (#488): the source checkpoint is
+# bfloat16, and a plain "int8" conversion leaves the non-quantizable
+# leftovers (biases, norms) in bfloat16 — CTranslate2 then infers the
+# saved compute type as int8_bfloat16, which the CPU backend does not
+# support, and warns and reconverts the weights on every load. This
+# scheme quantizes the weights identically and stores the leftovers as
+# float32, so the saved model loads natively on CPU.
+QUANTIZATION = "int8_float32"
 
 # Verbatim system prompt from the model card (its training/eval prompt).
 SYSTEM_PROMPT = (
