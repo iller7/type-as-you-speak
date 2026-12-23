@@ -171,41 +171,88 @@ def trim_fast_tail(words, min_span_s=0.10):
     return words[:i]
 
 
+def _span_peak(vad, audio, start_s, end_s):
+    """Peak VAD probability over a word's audio-relative span, or None when
+    the span is too short to judge (< 512 samples — one VAD frame).
+
+    Peak (not mean): a word timestamp extending into trailing silence must
+    not have its genuine speech diluted below the threshold. Padding to a
+    whole frame keeps the frame grid aligned for spans that start or end
+    mid-frame."""
+    s = max(0, int(start_s * runtime.SR))
+    e = min(len(audio), int(end_s * runtime.SR))
+    span = np.ascontiguousarray(audio[s:e], dtype=np.float32)
+    if span.size < 512:
+        return None
+    rem = span.size % 512
+    if rem:
+        span = np.concatenate([span, np.zeros(512 - rem, dtype=np.float32)])
+    return float(np.max(np.asarray(vad(span))))
+
+
 def span_has_speech(vad, audio, start_s, end_s, min_prob=0.5):
     """Check whether a word's audio-relative span contains a speech frame; keep spans too short to judge.
 
     Peak VAD preserves speech whose word timestamp extends into trailing silence, where a mean would dilute its score. Pure-silence hallucinations remain below threshold.
     """
-    s = max(0, int(start_s * runtime.SR))
-    e = min(len(audio), int(end_s * runtime.SR))
-    span = np.ascontiguousarray(audio[s:e], dtype=np.float32)
-    if span.size < 512:  # too short to judge — keep the word
-        return True
-    rem = span.size % 512
+    peak = _span_peak(vad, audio, start_s, end_s)
+    return True if peak is None else peak >= min_prob
+
+
+def _speech_frames(vad, audio):
+    """One continuous VAD pass over `audio`, padded to whole 512-sample frames.
+
+    Words must be judged from a single continuous pass, not from isolated
+    per-word slices: the VAD is stateful, and a slice that starts mid-speech
+    under-reads genuine soft words. Measured on the 121-127105-0023
+    recognition fixture: one spoken word read 0.39 from an isolated slice
+    where the continuous grid — the reading the rest of the session uses
+    (silence_bounds, speech_fraction) — heard 0.98 over the same samples."""
+    arr = np.ascontiguousarray(audio, dtype=np.float32)
+    rem = arr.size % 512
     if rem:
-        span = np.concatenate([span, np.zeros(512 - rem, dtype=np.float32)])
-    return float(np.max(np.asarray(vad(span)))) >= min_prob
+        arr = np.concatenate([arr, np.zeros(512 - rem, dtype=np.float32)])
+    return np.asarray(vad(arr), dtype=np.float32)
 
 
 def guard_trailing(words, audio, vad):
-    """Drop a trailing hallucination run from a decoded word list (timestamps
-    relative to `audio`), shared by the main commit path and the tail
-    recovery path:
+    """Drop every decoded word the VAD cannot hear, wherever it appears
+    (timestamps relative to `audio`), shared by the main commit path and the
+    tail recovery path:
     1) trim_fast_tail — stamped faster than speech can go;
-    2) up to two words whose audio span has no VAD speech energy
-       (invented over silence, e.g. "Hi." after a long pause).
-    Returns the surviving words — possibly empty for a hallucination-only
-    decode (the caller decides what to do with an empty result)."""
+    2) every word whose audio span carries no VAD speech energy (#470):
+       Whisper fills pauses/breath/low-level noise inside a decoded region
+       with stock closing phrases ("thank you", "we'll see you in the last
+       few slides"), mid-stream as well as trailing, and in runs longer than
+       the old two-word tail check could drop. The evidence is per word: a
+       word survives iff its span contains a speech frame (peak VAD, read
+       from one continuous pass — see _speech_frames) or is too short to
+       judge — soft real speech is kept, invented words over silence are
+       not. This is speech presence, not a phrase list: common words the
+       speaker actually said survive wherever they occur.
+
+    Each drop leaves a numeric trace in the live log (timing + VAD score —
+    never the word itself) so one evidence dictation attributes what the
+    gate removed. Returns the surviving words — possibly empty for a
+    hallucination-only decode (the caller decides what to do with an empty
+    result)."""
     words = trim_fast_tail(words)
-    if len(words) > 1:
-        dropped = 0
-        while dropped < 2:
-            w = words[-1]
-            if span_has_speech(vad, audio, w.start, w.end):
-                break
-            words = words[:-1]
-            dropped += 1
-    return words
+    if not words:
+        return []
+    grid = _speech_frames(vad, audio)
+    kept = []
+    for w in words:
+        s = max(0, int(w.start * runtime.SR))
+        e = min(len(audio), int(w.end * runtime.SR))
+        if e - s < 512:  # too short to judge — keep the word
+            kept.append(w)
+            continue
+        peak = float(np.max(grid[s // 512 : -(-e // 512)]))
+        if peak >= 0.5:
+            kept.append(w)
+            continue
+        runtime._log(f"word gate: dropped {w.start:.2f}-{w.end:.2f}s vad={peak:.2f}")
+    return kept
 
 
 def speech_fraction(vad, audio):

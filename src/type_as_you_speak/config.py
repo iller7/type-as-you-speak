@@ -67,6 +67,12 @@ DEFAULTS = {
     # profile of the lead-in it keeps. For diagnosing first-word drops: it tells
     # you whether the model gets a clean onset, lead-in noise, or an abrupt cut.
     "debug_head": False,
+    # Diagnostic (default off): log the actual decoded text of every decode —
+    # tagged main vs tail-recovery — to the live log, for attributing an
+    # end-of-speech hallucination to the path that injected it (#470). Off by
+    # default: normal diagnostics carry char counts, never dictated text.
+    # Enable only for an evidence dictation, then turn it back off.
+    "log_decoded_text": False,
     # Bias the decoder toward words it otherwise mishears (proper nouns, jargon,
     # names). Plain string, separate entries with commas; "" = off.
     # Warning: a strong bias can also make the decoder INSERT the word where
@@ -213,6 +219,7 @@ _ENV_MAP = {
     "DICTATE_DUCK_VOLUME_PCT": ("duck_volume_pct", int),
     "DICTATE_DUCK_RAMP_MS": ("duck_ramp_ms", int),
     "DICTATE_DEBUG_HEAD": ("debug_head", _env_bool),
+    "DICTATE_LOG_DECODED_TEXT": ("log_decoded_text", _env_bool),
 }
 
 

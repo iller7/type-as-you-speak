@@ -63,6 +63,86 @@ def test_session_diagnostics_do_not_include_transcripts(monkeypatch, capsys):
     assert "chars" in output
 
 
+def test_decoded_text_logging_is_explicit_and_source_tagged(monkeypatch, capsys):
+    # #470 attribution: decoded text reaches the log ONLY when the user
+    # explicitly enables log_decoded_text (default off — the contract above
+    # holds), tagged by source so one evidence dictation attributes the
+    # injection path: the main decode vs the tail-recovery re-decode.
+    secret = "confidential customer account"
+
+    def decode(audio, **kwargs):
+        if kwargs.get("initial_prompt"):
+            return (
+                iter(
+                    [
+                        SimpleNamespace(
+                            text="world",
+                            start=0.0,
+                            end=0.3,
+                            words=[SimpleNamespace(word="world", start=0.0, end=0.3)],
+                        )
+                    ]
+                ),
+                None,
+            )
+        return (
+            iter(
+                [
+                    SimpleNamespace(
+                        text=secret,
+                        start=0.0,
+                        end=0.2,
+                        words=[SimpleNamespace(word=secret, start=0.0, end=0.2)],
+                    )
+                ]
+            ),
+            None,
+        )
+
+    chunks = iter([np.ones(16000, dtype=np.float32), None])
+    reader = SimpleNamespace(
+        read_chunk=lambda **kw: next(chunks),
+        close=lambda: None,
+        _src=None,
+        _buf=b"",
+        _thread=SimpleNamespace(is_alive=lambda: False),
+    )
+    monkeypatch.setattr(engine.models, "_preload_nvidia", lambda: None)
+    monkeypatch.setattr(
+        engine.models, "build_model", lambda: SimpleNamespace(transcribe=decode)
+    )
+    # Hermetic fallback too: a privacy test must never load a real model
+    # (or reach the network) even if the stubbed path unexpectedly fails.
+    monkeypatch.setattr(
+        engine.models,
+        "_load_model",
+        lambda *a, **kw: SimpleNamespace(transcribe=decode),
+    )
+    monkeypatch.setattr(
+        engine.models, "get_vad", lambda: lambda a: np.ones((len(a) + 511) // 512)
+    )
+    monkeypatch.setattr(engine.runtime, "_write_live_state", lambda: None)
+    monkeypatch.setattr(engine.runtime, "_write_level", lambda *a, **kw: None)
+    monkeypatch.setattr(engine.runtime, "_write_transcript", lambda *a, **kw: None)
+    typed = []
+    monkeypatch.setattr(
+        engine.typing,
+        "make_type",
+        lambda: lambda text: typed.append(text) or True,
+    )
+    monkeypatch.setattr(engine.typing, "notify_done", lambda: None)
+    monkeypatch.setattr(engine.typing, "notify_ready", lambda: None)
+    monkeypatch.setattr(engine.runtime, "_stop", {"flag": False})
+    monkeypatch.setattr(engine.runtime, "LOG_DECODED_TEXT", True)
+    assert engine.run_session(reader, engine.time.time()) == 0
+    assert secret in " ".join(typed)  # the tail recovery must not lose it
+    output = capsys.readouterr().err
+    assert "[decode:main]" in output
+    assert "[decode:tail-recovery]" in output
+    assert "tail recovered text: 'world'" in output  # what the tail path typed
+    assert secret in output  # explicitly enabled: the text is in the log
+
+
 @pytest.mark.skipif(os.name == "nt", reason="POSIX file permissions")
 def test_session_state_and_log_are_private(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
