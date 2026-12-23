@@ -5,23 +5,40 @@ stripping and word-level sanity guards. Pure functions over text / word
 lists / VAD audio — no session state."""
 
 import re
+from collections.abc import Callable, Iterable
+from typing import Protocol
 
 import numpy as np
 
 from . import runtime
 
 
-def norm(s):
+class _DecodedWord(Protocol):
+    """A decoded word stamped with audio-relative timestamps — the shape a
+    whisper segment word has. Structural on purpose: callers and tests may
+    pass any object carrying ``.start``/``.end``."""
+
+    start: float
+    end: float
+
+
+# One VAD pass over float32 audio: per-frame probabilities out. The code
+# re-wraps whatever comes back with np.asarray, so the element type is not
+# pinned down here.
+_Vad = Callable[[np.ndarray], object]
+
+
+def norm(s: str) -> str:
     """Collapse any whitespace runs to single spaces."""
     return " ".join(s.split())
 
 
-def _wordkey(x):
+def _wordkey(x: str) -> str:
     """Normalise a word for comparison: lowercase, keep [a-z0-9] and apostrophes."""
     return re.sub(r"[^a-z0-9']", "", x.lower())
 
 
-def split_on_screen_prefix(source, candidate):
+def split_on_screen_prefix(source: str, candidate: str) -> tuple[str, str]:
     """Split `candidate` into (echo, remainder) at its longest leading run of
     words that already appears as one contiguous run in `source`.
 
@@ -44,7 +61,7 @@ def split_on_screen_prefix(source, candidate):
     return "", candidate
 
 
-def clean_hallucinations(text):
+def clean_hallucinations(text: str) -> str:
     """Strip Whisper hallucinations before typing:
 
     (0) repetition loops — under GPU contention the decode can lock onto a
@@ -106,16 +123,16 @@ def clean_hallucinations(text):
     n = len(words)
     if n:
         keys = [_wordkey(w) for w in words]
-        for k in range(n // 2, 1, -1):
-            if keys[-k:] == keys[-2 * k : -k]:
-                words = words[:-k]
+        for size in range(n // 2, 1, -1):
+            if keys[-size:] == keys[-2 * size : -size]:
+                words = words[:-size]
                 break
     if not any(_wordkey(w) for w in words):
         return ""  # nothing but punctuation survived the stripping
     return " ".join(words)
 
 
-def finalise_transcript(text_):
+def finalise_transcript(text_: str) -> str:
     """Whole-dictation finalisation (#468): the full-text pass that per-segment
     cleaning cannot do.
 
@@ -135,7 +152,7 @@ def finalise_transcript(text_):
     return clean_hallucinations(text_)
 
 
-def has_repetition_loop(words, min_run=3):
+def has_repetition_loop(words: list[str], min_run: int = 3) -> bool:
     """True if the same word occurs back-to-back `min_run` or more times —
     the signature of a degenerate beam-search decode ("Cl- Cl- Cl-").
 
@@ -156,7 +173,9 @@ def has_repetition_loop(words, min_run=3):
     return False
 
 
-def trim_fast_tail(words, min_span_s=0.10):
+def trim_fast_tail(
+    words: list[_DecodedWord], min_span_s: float = 0.10
+) -> list[_DecodedWord]:
     """Drop a trailing run of words stamped faster than speech can go.
 
     Over trailing silence Whisper hallucinates a short closing word/phrase and
@@ -171,7 +190,9 @@ def trim_fast_tail(words, min_span_s=0.10):
     return words[:i]
 
 
-def _span_peak(vad, audio, start_s, end_s):
+def _span_peak(
+    vad: _Vad, audio: np.ndarray, start_s: float, end_s: float
+) -> float | None:
     """Peak VAD probability over a word's audio-relative span, or None when
     the span is too short to judge (< 512 samples — one VAD frame).
 
@@ -190,7 +211,9 @@ def _span_peak(vad, audio, start_s, end_s):
     return float(np.max(np.asarray(vad(span))))
 
 
-def span_has_speech(vad, audio, start_s, end_s, min_prob=0.5):
+def span_has_speech(
+    vad: _Vad, audio: np.ndarray, start_s: float, end_s: float, min_prob: float = 0.5
+) -> bool:
     """Check whether a word's audio-relative span contains a speech frame; keep spans too short to judge.
 
     Peak VAD preserves speech whose word timestamp extends into trailing silence, where a mean would dilute its score. Pure-silence hallucinations remain below threshold.
@@ -199,7 +222,7 @@ def span_has_speech(vad, audio, start_s, end_s, min_prob=0.5):
     return True if peak is None else peak >= min_prob
 
 
-def _speech_frames(vad, audio):
+def _speech_frames(vad: _Vad, audio: np.ndarray) -> np.ndarray:
     """One continuous VAD pass over `audio`, padded to whole 512-sample frames.
 
     Words must be judged from a single continuous pass, not from isolated
@@ -215,7 +238,9 @@ def _speech_frames(vad, audio):
     return np.asarray(vad(arr), dtype=np.float32)
 
 
-def guard_trailing(words, audio, vad):
+def guard_trailing(
+    words: list[_DecodedWord], audio: np.ndarray, vad: _Vad
+) -> list[_DecodedWord]:
     """Drop every decoded word the VAD cannot hear, wherever it appears
     (timestamps relative to `audio`), shared by the main commit path and the
     tail recovery path:
@@ -255,7 +280,7 @@ def guard_trailing(words, audio, vad):
     return kept
 
 
-def speech_fraction(vad, audio):
+def speech_fraction(vad: _Vad, audio: np.ndarray) -> float:
     """Fraction of `audio` the VAD scores as speech (block prob >= 0.5).
     More robust than a mean when a region mixes real speech with silence:
     a silent tail scores ~0, a tail containing any real speech scores well
@@ -270,7 +295,7 @@ def speech_fraction(vad, audio):
     return float(np.count_nonzero(probs >= 0.5) / probs.size)
 
 
-def hotword_leak(text, min_distinct=3):
+def hotword_leak(text: str, min_distinct: int = 3) -> bool:
     """True if `text` contains at least `min_distinct` distinct hotwords —
     the signature of whisper re-emitting the hotword *prompt* as
     "transcription" (observed in the log: 'for the Linux, glue, productised,
@@ -296,7 +321,7 @@ def hotword_leak(text, min_distinct=3):
 # match, which is only safe within one segment.
 
 
-def _phrase_pattern(phrase):
+def _phrase_pattern(phrase: str) -> re.Pattern[str] | None:
     """Word-boundary pattern for a filler/rule phrase, or None if unusable.
 
     Boundaries exclude letters, digits and apostrophes (so "dumb" never
@@ -313,7 +338,7 @@ def _phrase_pattern(phrase):
     )
 
 
-def _tidy_gaps(s):
+def _tidy_gaps(s: str) -> str:
     """Repair punctuation artefacts a removal can leave behind.
 
     "go, um, to" -> "go, to"; "Hello um." -> "Hello."; a dangling leading
@@ -326,7 +351,7 @@ def _tidy_gaps(s):
     return re.sub(r"^[.,;:!?—–\s]+", "", s)  # dangling leading mark
 
 
-def clean_fillers(text_, fillers):
+def clean_fillers(text_: str, fillers: Iterable[str] | None) -> str:
     """Drop filler words/phrases that stand alone, then tidy the gaps.
 
     Returns the cleaned text — possibly empty (a filler-only segment), in
@@ -352,7 +377,7 @@ def clean_fillers(text_, fillers):
 _MEAN_RE = re.compile(r"^(.+?)\s+(?:[—–]|-(?=\s))\s+[Ii]\s+[Mm]ean\s+(?!,)(.+)$")
 
 
-def _apply_mean_correction(s):
+def _apply_mean_correction(s: str) -> str:
     """Resolve "X — I mean Y" to Y (dash-delimited only). Chained
     corrections ("A — I mean B — I mean C") resolve innermost-first."""
     for _ in range(3):
@@ -366,7 +391,7 @@ def _apply_mean_correction(s):
 _NEVERMIND_RE = re.compile(r"^(.*?)(?:[Aa]ctually,?\s+)?[Nn]ever mind\b(?!-)(.*)$")
 
 
-def _apply_nevermind(s):
+def _apply_nevermind(s: str) -> str:
     """Drop a "never mind" retraction and everything after it in the segment.
 
     The cluster ("actually,") goes too. A restart — "never mind, let's ..."
@@ -383,7 +408,7 @@ def _apply_nevermind(s):
     return re.sub(r"[,;:\s]+$", "", prefix)
 
 
-def apply_user_rules(s, rules):
+def apply_user_rules(s: str, rules: Iterable[tuple[str, str]] | None) -> str:
     """Apply the user's ``drop-after:`` / ``keep-after:`` rules, in order.
 
     First match per rule; ``keep-after`` needs something before the phrase
@@ -410,7 +435,11 @@ def apply_user_rules(s, rules):
     return s
 
 
-def cleanup_dictation(text_, fillers=(), rules=()):
+def cleanup_dictation(
+    text_: str,
+    fillers: Iterable[str] | None = (),
+    rules: Iterable[tuple[str, str]] | None = (),
+) -> str:
     """The tier-1 cleanup pass over one committed segment (#454).
 
     Order: fillers -> built-in self-corrections -> user rules -> tidy.
@@ -428,7 +457,7 @@ def cleanup_dictation(text_, fillers=(), rules=()):
     return s
 
 
-def apply_replacements(s, replacements):
+def apply_replacements(s: str, replacements: Iterable[tuple[str, str]] | None) -> str:
     """Apply the user's substitution table to one committed segment (#457).
 
     Each entry is a (source, target) pair: every occurrence of the source

@@ -14,12 +14,13 @@ The engine reads a flat dict of keys from load_config(); see the keys below.
 import os
 import re
 import stat
+from collections.abc import Callable
 from pathlib import Path
 
 try:
     from . import engines as _engines
 except ImportError:  # also allow running the file directly
-    import engines as _engines
+    import engines as _engines  # type: ignore[no-redef]
 
 # Built-in defaults (identical to the original hard-coded values).
 DEFAULTS = {
@@ -208,7 +209,7 @@ def _env_list(raw: str) -> list[str]:
 
 
 # Environment variable -> config key (quick overrides).
-_ENV_MAP = {
+_ENV_MAP: dict[str, tuple[str, Callable[[str], object]]] = {
     "DICTATE_STRICT_OFFLINE": (
         "strict_offline",
         lambda raw: raw.strip().lower() not in ("0", "false", "no", "off"),
@@ -291,14 +292,16 @@ def correction_entries(
         )
     else:
         entries.extend(line.partition("#")[0].strip() for line in text.splitlines())
-    unique = {}
+    unique: dict[str, str] = {}
     for entry in entries:
         if entry:
             unique.setdefault(entry.casefold(), entry)
     return list(unique.values())
 
 
-def cleanup_rule_entries(inline, text: str) -> tuple[list[tuple[str, str]], int]:
+def cleanup_rule_entries(
+    inline: object, text: str
+) -> tuple[list[tuple[str, str]], int]:
     """Parse cleanup rule lines into ``(rules, malformed_count)``.
 
     Each line is ``drop-after: <phrase>`` or ``keep-after: <phrase>`` (the
@@ -329,7 +332,7 @@ def cleanup_rule_entries(inline, text: str) -> tuple[list[tuple[str, str]], int]
     return rules, bad
 
 
-def replacement_entries(inline, text: str) -> tuple[list[tuple[str, str]], int]:
+def replacement_entries(inline: object, text: str) -> tuple[list[tuple[str, str]], int]:
     """Parse substitution lines into ``(replacements, malformed_count)``.
 
     Each line is ``from => to``: the first "=>" splits source from target,
@@ -414,7 +417,7 @@ def load_config() -> dict:
     return cfg
 
 
-def _type_expectation(value, default) -> str | None:
+def _type_expectation(value: object, default: object) -> str | None:
     """None when the value fits the DEFAULTS type, else the expected shape.
 
     Numeric slots are checked by kind, not exact type (a TOML integer in a
@@ -491,7 +494,8 @@ def config_warnings() -> list[str]:
         try:
             conv(os.environ[env])
         except (ValueError, TypeError):
-            kind = {int: "whole number", float: "number"}.get(conv, "value")
+            kinds: dict[object, str] = {int: "whole number", float: "number"}
+            kind = kinds.get(conv, "value")
             warnings.append(
                 f"{env} is not a valid {kind} for '{key}' - keeping the configured value"
             )

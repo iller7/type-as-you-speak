@@ -10,11 +10,13 @@ import shutil
 import struct
 import subprocess
 import sys
+from collections.abc import Callable
+from typing import IO, cast
 
 from . import runtime
 
 
-def collapse_ws(text):
+def collapse_ws(text: str) -> str:
     """Collapse whitespace runs to single spaces and strip trailing space —
     the exact transform the keystroke path applies before injection. A
     LEADING space is preserved: commit() prepends one to separate this chunk
@@ -25,7 +27,7 @@ def collapse_ws(text):
     return re.sub(r"\s+", " ", text).rstrip()
 
 
-def _inject(args, text=None, timeout=30):
+def _inject(args: list[str], text: str | None = None, timeout: float = 30) -> bool:
     """Run a ydotool command (optionally feeding `text` on stdin). True on
     success; the failure log carries the exception type only — never the
     text (the logging contract: counts, never content)."""
@@ -44,7 +46,7 @@ def _inject(args, text=None, timeout=30):
         return False
 
 
-def type_exact(text):
+def type_exact(text: str) -> bool:
     """Type `text` verbatim for the replace-at-end path (#468): no whitespace
     collapse, no paren-only refusal and — above all — NO clipboard fallback.
     Text that lands on the clipboard instead of the field is catastrophic
@@ -80,7 +82,7 @@ def type_exact(text):
     )
 
 
-def _clipboard_args():
+def _clipboard_args() -> list[str]:
     """Command to place text on the system clipboard, chosen per desktop.
 
     Wayland -> `wl-copy` (wl-clipboard); X11 -> `xclip -selection clipboard`.
@@ -95,7 +97,7 @@ def _clipboard_args():
     return ["wl-copy"]
 
 
-def _clipboard_read_args():
+def _clipboard_read_args() -> list[str]:
     """Command that reads the current clipboard text — the read-side mirror
     of ``_clipboard_args()`` (#429 snapshot and restore guard)."""
     if os.environ.get("WAYLAND_DISPLAY"):
@@ -118,7 +120,7 @@ _clip_snapshot_done = False  # snapshot attempted this session (read or fail)
 _clip_last = None  # last text the fallback placed on the clipboard
 
 
-def _read_clipboard():
+def _read_clipboard() -> bytes | None:
     """The current clipboard as bytes, or None when unreadable (#429
     snapshot). Best-effort by contract: the fallback copy must never fail
     because the snapshot read did — a missing tool, no display or a
@@ -139,7 +141,7 @@ def _read_clipboard():
         return None
 
 
-def make_type():
+def make_type() -> Callable[[str], str | bool]:
     # DICTATE_DRY_RUN=1: run the whole pipeline (VAD, transcribe, commit,
     # hallucination filter) but log character counts instead of injecting
     # keystrokes — handy for testing without a display/mic or touching windows.
@@ -155,7 +157,7 @@ def make_type():
     _clip_snapshot_done = False
     _clip_last = None
 
-    def _run(args, text):
+    def _run(args: list[str], text: str) -> str | bool:
         if dry:
             runtime._log(f"dry-run type: {len(text)} chars")
             return "typed"
@@ -178,7 +180,7 @@ def make_type():
     # delivered. Truthiness is preserved — but callers must not report
     # "copied" as typed: the text sits on the clipboard, not in the focused
     # window.
-    def _type(text, delay):
+    def _type(text: str, delay: int) -> str | bool:
         global _clip_saved, _clip_snapshot_done, _clip_last
         # The collapse preserves a leading space (see collapse_ws).
         text = collapse_ws(text)
@@ -225,13 +227,13 @@ def make_type():
             runtime._log(f"clipboard fallback failed: {type(e2).__name__}")
             return False
 
-    def type_text(text):
+    def type_text(text: str) -> str | bool:
         return _type(text, runtime.TYPE_MS)
 
     return type_text
 
 
-def notify_ready():
+def notify_ready() -> None:
     from .cli import _notify
 
     _notify(
@@ -240,7 +242,7 @@ def notify_ready():
     )
 
 
-def schedule_clipboard_restore():
+def schedule_clipboard_restore() -> None:
     """Hand this session's clipboard fallback to the detached restore
     helper (#429), to run after the session process exits.
 
@@ -284,13 +286,16 @@ def schedule_clipboard_restore():
         runtime._log(f"clipboard restore helper launch failed: {type(e).__name__}")
         return
     try:
-        child.stdin.write(payload)
-        child.stdin.close()
+        # stdin=PIPE guarantees the pipe; typeshed still types Popen.stdin
+        # as IO[bytes] | None (it cannot narrow on the PIPE argument).
+        stdin = cast(IO[bytes], child.stdin)
+        stdin.write(payload)
+        stdin.close()
     except Exception as e:
         runtime._log(f"clipboard restore helper handoff failed: {type(e).__name__}")
 
 
-def notify_done():
+def notify_done() -> None:
     """Session-end notification. When this session delivered via the
     clipboard fallback (#429), the body must say so — the text is on the
     clipboard, not in the focused window — and mention that the previous
