@@ -1515,16 +1515,26 @@ class SettingsWindow(QMainWindow):
     # ---- cleanup model download: the shared child contract (#455, #480) -----
     def _update_cleanup_btn(self) -> None:
         """The button's state, mirroring the engine download's. The
-        tooltip stays honest about the feature's temporary disable."""
+        tooltip stays honest about the feature's temporary disable. When
+        the cache root cannot be resolved the button degrades to disabled
+        (#530) — the status row explains why."""
         self.cleanup_dl_btn.setEnabled(True)
         if self._cleanup_download is not None and self._cleanup_download.running:
             self.cleanup_dl_btn.setText(self.tr("Cancel download"))
             return
         from . import cleanup_model
 
-        cached = (
-            cleanup_model.cleanup_model_dir() / cleanup_model.ENVELOPE_FILE
-        ).is_file()
+        try:
+            cached = (
+                cleanup_model.cleanup_model_dir() / cleanup_model.ENVELOPE_FILE
+            ).is_file()
+        except ImportError:
+            # #530: locating the cache root needs the download chain's
+            # library. A profile that ships without it cannot download
+            # into the cache at all, so the button degrades honestly
+            # instead of propagating the error.
+            self.cleanup_dl_btn.setEnabled(False)
+            return
         self.cleanup_dl_btn.setText(
             self.tr("Download / verify") if cached else self.tr("Download")
         )
@@ -1553,7 +1563,10 @@ class SettingsWindow(QMainWindow):
         toggle only becomes active once the model is downloaded and
         verified (the envelope is the download's own proof). While a
         download runs the line carries the in-flight message; the
-        output area carries the rolling tail."""
+        output area carries the rolling tail. When the cache root
+        cannot be resolved the line degrades honestly to an unavailable
+        state (#530) — a core window must not hard-depend on one
+        feature's import chain at construction time."""
         if self._cleanup_download is not None and self._cleanup_download.running:
             self.cleanup_model_status.setText(
                 self.tr("Downloading, converting and validating…")
@@ -1561,10 +1574,26 @@ class SettingsWindow(QMainWindow):
             return
         from . import cleanup_model
 
-        cached = (
-            cleanup_model.cleanup_model_dir() / cleanup_model.ENVELOPE_FILE
-        ).is_file()
         base = cleanup_model.MODEL_LABEL + f"  ({cleanup_model.QUANTIZATION})"
+        try:
+            cached = (
+                cleanup_model.cleanup_model_dir() / cleanup_model.ENVELOPE_FILE
+            ).is_file()
+        except ImportError:
+            # #530: the cache root's import chain belongs to the download
+            # path and stays strict there, but a profile that ships without
+            # it (e.g. the copr qualification build) must still open the
+            # window. Degrade: the row says the cache status is unknown,
+            # the checkbox stays greyed out and the button disables.
+            self.cleanup_model_cb.setEnabled(False)
+            self.cleanup_model_status.setText(
+                base
+                + self.tr(
+                    " - cache status unavailable (the model cache cannot be located)"
+                )
+            )
+            self._update_cleanup_btn()
+            return
         enabled = cleanup_model.FEATURE_ENABLED
         self.cleanup_model_cb.setEnabled(cached and enabled)
         state = (
