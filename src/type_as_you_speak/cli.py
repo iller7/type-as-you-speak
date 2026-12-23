@@ -8,6 +8,7 @@ Commands
   toggle  One-key behaviour — stop if running, else start a detached session.
           This is the command to bind to your Dictation key.
   status  Show session state and the current model and device.
+  logs    Tail the bounded session log — --follow keeps streaming new lines.
   setup   Check system requirements (GUI session, ydotool, deps) and write a sample config file for you to edit.
   doctor  Read-only readiness report: desktop, input tools, audio, model, keybind and config warnings.
 
@@ -25,6 +26,7 @@ This module is now a thin facade over the focused submodules:
   system    — locations/logs, safe env, ydotoold, ducking, liveness, notify
   lifecycle — single-instance lock + the start / stop / toggle commands
   status    — `tays status`, the JSON status contract, GPU/CPU lookups
+  logs      — `tays logs`, tailing the bounded session log
   setup     — `tays setup` / `download` / `models`
   keybind   — `tays keybind` desktop steps
   doctor    — `tays doctor`, the read-only readiness report
@@ -44,7 +46,7 @@ from . import __version__
 from . import config as _config
 from . import privacy as _privacy
 
-from . import devices, engines, system, lifecycle, status, setup, keybind, doctor
+from . import devices, engines, system, lifecycle, status, setup, keybind, doctor, logs
 from .system import (
     _state_dir,
     _pidfile,
@@ -94,6 +96,7 @@ from .status import (
     _status_dict,
     cmd_status,
 )
+from .logs import cmd_logs, _positive_lines, DEFAULT_TAIL_LINES
 from .setup import (
     _session,
     cmd_setup,
@@ -124,6 +127,7 @@ __all__ = [
     "keybind",
     "devices",
     "doctor",
+    "logs",
     # shared aliases
     "_config",
     "_privacy",
@@ -174,6 +178,10 @@ __all__ = [
     "_read_live_state",
     "_status_dict",
     "cmd_status",
+    # logs (bounded session log reader)
+    "_positive_lines",
+    "DEFAULT_TAIL_LINES",
+    "cmd_logs",
     # setup (setup/download/models)
     "_session",
     "cmd_setup",
@@ -420,6 +428,20 @@ def build_parser() -> argparse.ArgumentParser:
         help="print machine-readable JSON status on stdout",
     )
     spst.set_defaults(func=cmd_status)
+    lg = sub.add_parser("logs", help="tail the bounded session log")
+    lg.add_argument(
+        "--follow",
+        action="store_true",
+        help="keep streaming new lines as the session writes them (like tail -f)",
+    )
+    lg.add_argument(
+        "--lines",
+        type=_positive_lines,
+        default=DEFAULT_TAIL_LINES,
+        metavar="N",
+        help=f"lines of the tail to show (default: {DEFAULT_TAIL_LINES})",
+    )
+    lg.set_defaults(func=cmd_logs)
     setup_cmd = sub.add_parser(
         "setup", help="check requirements and write sample config"
     )

@@ -6,7 +6,7 @@ tays [\-\-version] [\-\-help]
 .br
 tays <command> [<args>]
 .SS Commands
-start, stop, cancel, toggle, status, setup, download, models, devices, doctor, gui, monitor, tray, keybind
+start, stop, cancel, toggle, status, logs, setup, download, models, devices, doctor, gui, monitor, tray, keybind
 .SH DESCRIPTION
 type-as-you-speak is local, streaming speech-to-text dictation for Linux
 (Wayland and X11). Whisper is the default engine; Granite Speech is an
@@ -81,6 +81,23 @@ Show session state and the active model and device without printing the log.
 .TP
 \-\-json
 Print machine-readable JSON status on stdout.
+.RE
+.TP
+\fBlogs\fR [\-\-follow] [\-\-lines N]
+Tail the bounded session log \fIlive.log\fR in the state directory: session
+starts and stops, engine fallbacks and crash fingerprints. The log is
+private by construction \- no raw backend text, speech or hotwords ever
+reach it \- so reading it adds no exposure. Works with the session stopped
+or running.
+.RS
+.TP
+\fB\-\-follow\fR
+Keep streaming new lines as the session writes them (like
+\fBtail \-f\fR): waits for the log to appear and resumes from the beginning
+after the bounded log resets. Ctrl-C ends the stream.
+.TP
+\fB\-\-lines N\fR
+Number of tail lines to show (default: 20).
 .RE
 .TP
 \fBsetup\fR [\-\-download-model]
@@ -196,7 +213,7 @@ chrome, not engine configuration.
 .I $XDG_STATE_HOME/type-as-you-speak/
 The live session state (default
 .IR ~/.local/state/type-as-you-speak/ ):
-live.json, level.json and transcript.json.
+live.json, live.log, level.json and transcript.json.
 .TP
 .I ~/.cache/huggingface/hub
 The Hugging Face hub cache holding downloaded models (override with
