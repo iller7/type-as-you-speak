@@ -161,13 +161,14 @@ markers = ["recognition: real pinned-model CPU/GPU inference; explicit model pre
 # 93.8%) -> 93.8 (gui_system 86->100%, 93.9%) -> 94.6 (lifecycle
 # 90->99%, system 90->100%, 94.8%) -> 94.7 (commands new module 96%,
 # 94.8%) -> 94.8 (texthook new module 100%, 94.9%) -> 94.9 (wiring
-# new module 100%, 95.0%).
+# new module 100%, 95.0%) -> 95.0 (texthook env allowlist + configurable
+# bound #456: texthook 100%, runtime 98%, 95.0%).
 [tool.coverage.run]
 branch = true
 omit = ["tests/*", "scripts/*"]
 
 [tool.coverage.report]
-fail_under = 94.9
+fail_under = 95.0
 exclude_lines = [
   "pragma: no cover",
   "if TYPE_CHECKING:",

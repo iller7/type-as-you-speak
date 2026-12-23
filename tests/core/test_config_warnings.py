@@ -198,3 +198,21 @@ def test_the_env_hook_override_is_validated_too(tmp_path, monkeypatch):
     warnings = config.config_warnings()
     assert any("text_hook" in w for w in warnings), warnings
     assert not any("sentinel" in w for w in warnings), "the path stays out"
+
+
+def test_a_wrong_typed_hook_timeout_warns_and_keeps_loading():
+    # The timeout bound is a number slot (decision Q2, #456): the generic
+    # type check applies — a text value warns by key, and load_config()'s
+    # additive behaviour is untouched.
+    _write_config('text_hook_timeout_s = "soon"\n')
+    warnings = config.config_warnings()
+    assert any("text_hook_timeout_s" in w for w in warnings), warnings
+    assert any("expected a number" in w for w in warnings), warnings
+    assert config.load_config()["text_hook_timeout_s"] == "soon"
+
+
+def test_a_whole_number_hook_timeout_has_no_warning():
+    # An int where a float is expected is valid everywhere the code reads
+    # it — no warning noise on a valid config.
+    _write_config("text_hook_timeout_s = 45\n")
+    assert config.config_warnings() == []

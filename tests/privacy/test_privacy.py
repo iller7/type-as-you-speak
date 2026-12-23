@@ -873,6 +873,43 @@ def test_strict_offline_refuses_the_hook_without_logging_it(
     assert secret not in err
 
 
+def test_text_hook_child_env_carries_only_the_allowlist(tmp_path, monkeypatch, capsys):
+    # Decision Q3 (#456, 2026-12-23): the hook child's environment is the
+    # minimal documented allowlist — PATH, HOME, LANG, every LC_* and the
+    # hook's own DICTATE_TEXT_HOOK* variables. This pins it in the REAL
+    # child process (the unit suite pins the allowlist on a mocked
+    # subprocess): a sentinel variable the application holds must never
+    # reach the hook, and the hook's own PATH lookup must still work.
+    secret = "sentinel-env-value"
+    monkeypatch.setenv("SENTINEL_HOOK_ENV", secret)
+    marker = tmp_path / "sentinel-env-marker.txt"
+    hook = tmp_path / "sentinel-env-hook.sh"
+    hook.write_text(
+        "#!/bin/sh\n"
+        f'printf "%s" "${{SENTINEL_HOOK_ENV-absent}}" > "{marker}"\n'
+        'printf "[rewritten] %s" "$(cat)"\n'
+    )
+    hook.chmod(0o755)
+    # Running a hook is an explicit opt-out of strict offline (#456
+    # decision 2): pin the mode like the sibling hook tests do.
+    monkeypatch.setitem(engine.runtime.CFG, "strict_offline", False)
+    typed = []
+    assert (
+        _run_synthetic_session(
+            monkeypatch, [_privacy_seg("hello there")], typed, text_hook=str(hook)
+        )
+        == 0
+    )
+    # Positive control: the hook really ran — its reply is what got typed
+    # (printf/cat found through the allowlisted PATH).
+    assert typed == ["[rewritten] hello there"]
+    # The sentinel variable stayed with the application: the child saw it
+    # unset, and its value never reached a log channel either.
+    assert marker.read_text() == "absent"
+    err = capsys.readouterr().err
+    assert secret not in err
+
+
 def test_hotword_leak_logging_omits_content(monkeypatch, capsys):
     secret = "zebrafish observatory per-disk glue"
     monkeypatch.setattr(

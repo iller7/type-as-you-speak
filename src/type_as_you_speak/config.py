@@ -198,8 +198,18 @@ DEFAULTS = {
     # ORIGINAL text — a broken hook never costs you the dictation. The path
     # is validated at config time (exists + executable); warnings name the
     # key, never the path, and no log channel carries the text, the hook's
-    # output or the path.
+    # output or the path. The child's environment is a minimal documented
+    # allowlist (PATH, HOME, LANG, every LC_*, the hook's own
+    # DICTATE_TEXT_HOOK* overrides — decision Q3 in #456); it is not run
+    # through a shell, so use absolute paths for anything it calls itself.
     "text_hook": "",
+    # Per-commit timeout bound for the hook (decision Q2 in #456): the
+    # configurable bound on how long the hook may take before the segment
+    # falls back to the original text. No automatic retry — a script that
+    # timed out will not succeed on retry. A value that is not a positive
+    # number keeps the default: a bound of 0 would mean "no bound", and a
+    # hung hook must never block injection.
+    "text_hook_timeout_s": 30.0,
     # ---- transcript history (opt-in local record, #409) -----------------------
     # When on, the final text of every dictation session is appended to a
     # plain JSONL file the user owns: $XDG_DATA_HOME/type-as-you-speak/
@@ -274,6 +284,7 @@ _ENV_MAP: dict[str, tuple[str, Callable[[str], object]]] = {
     "DICTATE_VOICE_COMMANDS": ("voice_commands", _env_bool),
     "DICTATE_VOICE_COMMANDS_FILE": ("voice_commands_file", str),
     "DICTATE_TEXT_HOOK": ("text_hook", str),
+    "DICTATE_TEXT_HOOK_TIMEOUT_S": ("text_hook_timeout_s", float),
     "DICTATE_DUCK_VOLUME_PCT": ("duck_volume_pct", int),
     "DICTATE_DUCK_RAMP_MS": ("duck_ramp_ms", int),
     "DICTATE_DEBUG_HEAD": ("debug_head", _env_bool),

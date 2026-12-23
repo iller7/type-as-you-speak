@@ -10,9 +10,14 @@ an environment variable, never in a file; the rewritten text comes back on
 stdout. The spawn gate fails closed on either signal — the saved
 strict-offline preference or the live guard — so the hook never runs
 inside a restricted process: under strict mode the guard is installed at
-session start and the hook is refused before it can spawn. The child
-inherits the application's environment (restricting it is design question
-3 in #456, still open); the dictation text itself rides stdin only.
+session start and the hook is refused before it can spawn.
+
+The child's environment is the minimal documented allowlist (design
+question 3 in #456, settled 2026-12-23): PATH, HOME, LANG, every LC_*
+locale variable and the hook's own DICTATE_TEXT_HOOK* overrides — the
+rest of the application's environment stays with the application. The
+child is not run through a shell, so no shell profile applies; the
+script should use absolute paths for anything it calls itself.
 
 Strict offline refuses the hook (design decision recorded in #456): the
 irreversible guard is installed only under strict mode and a session that
@@ -34,12 +39,41 @@ import subprocess
 
 from . import offline, runtime
 
-# A single commit is a short utterance; a hook that has not answered within
-# this bound is treated as failed (the issue asks for ~30 s per commit).
-TIMEOUT_S = 30.0
+# The per-commit timeout bound (#456 decision Q2, settled 2026-12-23) is
+# configurable via text_hook_timeout_s (default the implemented 30 s) and
+# loaded into runtime like every other knob: runtime.TEXT_HOOK_TIMEOUT_S.
+# There is NO automatic retry — a script that timed out will not succeed
+# on retry, and retrying only delays the fall-back-to-original text.
+#
 # A rewritten segment is text, not a data dump: anything larger is treated
 # as failed rather than typed into the user's field.
 MAX_OUTPUT_BYTES = 64 * 1024
+
+# The minimal, documented child-environment allowlist (#456 decision Q3):
+# PATH (the hook finds its own helpers), HOME (user-owned state), LANG
+# and every LC_* (locale), plus the hook's own DICTATE_TEXT_HOOK*
+# overrides. Everything else the application inherits stays with the
+# application; the dictation text itself rides stdin only.
+_EXACT_ENV_ALLOWLIST = ("PATH", "HOME", "LANG")
+_PREFIX_ENV_ALLOWLIST = ("LC_", "DICTATE_TEXT_HOOK")
+
+
+def _child_env() -> dict[str, str]:
+    """Build the hook child's environment from the documented allowlist.
+
+    Rebuilt per spawn: the application's environment is never inherited
+    wholesale, and the child is never run through a shell."""
+    env = {
+        name: os.environ[name] for name in _EXACT_ENV_ALLOWLIST if name in os.environ
+    }
+    env.update(
+        {
+            name: value
+            for name, value in os.environ.items()
+            if name.startswith(_PREFIX_ENV_ALLOWLIST)
+        }
+    )
+    return env
 
 
 def rewrite(text: str) -> str:
@@ -65,7 +99,8 @@ def rewrite(text: str) -> str:
             input=text.encode(),
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            timeout=TIMEOUT_S,
+            timeout=runtime.TEXT_HOOK_TIMEOUT_S,
+            env=_child_env(),
             check=False,
         )
     except subprocess.TimeoutExpired as e:

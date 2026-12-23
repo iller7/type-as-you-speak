@@ -267,9 +267,19 @@ voice_commands_file = ""
 # unchecking strict offline is your explicit choice. The path is validated
 # here at config time (must exist and be executable); a timeout, a failure
 # or an empty reply injects the ORIGINAL text — a broken hook never costs
-# you the dictation. No log channel ever carries the text, the hook's
-# output or the path.
+# you the dictation, and a timed-out segment is never retried. The child's
+# environment is a minimal documented allowlist: PATH, HOME, LANG, every
+# LC_* locale variable and the hook's own DICTATE_TEXT_HOOK* overrides —
+# nothing else is inherited, and the child is not run through a shell, so
+# use absolute paths for anything your script calls itself. No log channel
+# ever carries the text, the hook's output or the path.
 text_hook = ""
+# How long (seconds) the hook may take per committed segment before that
+# segment falls back to the original text (decision recorded in #456: a
+# configurable bound, no automatic retry). A value that is not a positive
+# number keeps the default — the bound never disappears: a hung hook must
+# not block injection.
+text_hook_timeout_s = 30.0
 
 # ---- transcript history (opt-in local record) --------------------------------
 # When on, the final text of every dictation session is appended to a plain
