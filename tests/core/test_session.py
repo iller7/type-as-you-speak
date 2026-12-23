@@ -851,6 +851,57 @@ def test_guard_trailing_still_drops_a_hallucination_over_silence():
     assert [w.word for w in kept] == ["so", "be"]
 
 
+def _spoken_session(pairs):
+    """One segment whose words are the (word, start, end) pairs."""
+    return SimpleNamespace(
+        text=" ".join(w for w, _s, _e in pairs),
+        start=0.0,
+        end=max(e for _w, _s, e in pairs),
+        words=[SimpleNamespace(word=w, start=s, end=e) for w, s, e in pairs],
+    )
+
+
+def test_mid_stream_hallucination_over_a_pause_is_not_typed(session, capsys):
+    # #470: speech, a pause, then more speech — a stock phrase the model
+    # invents over the pause (mid-stream, NOT trailing) must never reach the
+    # field; the real words around it must survive.
+    frame = 512
+    audio = np.zeros(36 * frame, dtype=np.float32)
+    audio[: 10 * frame] = 0.5  # burst 1 (frames 0-9), pause (10-25), burst 2 (26-35)
+    audio[26 * frame :] = 0.5
+    seg = _spoken_session(
+        [
+            ("hello", 0.0, 0.4),  # burst 1 — genuine
+            ("thank", 0.55, 0.67),  # pause — invented
+            ("you", 0.67, 0.79),  # pause — invented
+            ("world", 0.9, 1.12),  # burst 2 — genuine
+        ]
+    )
+    assert session.run(chunks=[audio], decode=lambda *_: iter([seg])) == 0
+    assert session.typed == ["hello world"]
+    assert capsys.readouterr().err.count("word gate: dropped") == 2
+
+
+def test_long_trailing_hallucination_run_is_not_typed(session, capsys):
+    # #470: speech, then a long pause the model fills with a three-word
+    # stock phrase — more than the old two-word tail guard could drop.
+    frame = 512
+    audio = np.zeros(46 * frame, dtype=np.float32)
+    audio[: 24 * frame] = 0.5  # 0.75 s of speech, then silence
+    seg = _spoken_session(
+        [
+            ("so", 0.0, 0.3),  # genuine
+            ("be", 0.3, 0.6),  # genuine
+            ("thank", 0.78, 0.9),  # invented over the pause
+            ("you", 0.9, 1.02),  # invented
+            ("now", 1.02, 1.14),  # invented
+        ]
+    )
+    assert session.run(chunks=[audio], decode=lambda *_: iter([seg])) == 0
+    assert session.typed == ["so be"]
+    assert capsys.readouterr().err.count("word gate: dropped") == 3
+
+
 # ---- fallback model, commit-gate details and tail recovery ----------------------
 
 

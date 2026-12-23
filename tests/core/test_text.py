@@ -202,17 +202,118 @@ def test_span_has_speech_rejects_a_span_the_vad_silences():
     assert text.span_has_speech(_vad_silent, audio, 0.0, 0.5, min_prob=0.5) is False
 
 
-def test_guard_trailing_drops_up_to_two_silent_words_only():
-    audio = _audio(2.0, 0.0)
-    words = [_word(0.0, 0.5), _word(0.5, 0.9), _word(0.9, 1.1), _word(1.1, 1.3)]
-    kept = text.guard_trailing(words, audio, _vad_silent)
-    assert len(kept) == 2, "at most the last two words may be dropped"
-
-
 def test_guard_trailing_keeps_words_the_vad_hears():
     audio = _audio(2.0, 0.5)
     words = [_word(0.0, 0.5), _word(0.5, 0.9), _word(0.9, 1.3)]
     assert text.guard_trailing(words, audio, _vad_loud) == words
+
+
+def _frame_audio(blocks):
+    """Audio assembled from (frames, amplitude) blocks: every block is whole
+    512-sample VAD frames, so word spans land exactly on the frame grid."""
+    return np.concatenate(
+        [np.full(n * 512, amp, dtype=np.float32) for n, amp in blocks]
+    )
+
+
+def _presence_vad(a):
+    """Deterministic VAD: a 512-sample frame is speech if it holds a non-zero sample."""
+    blocks = np.asarray(a).reshape(-1, 512)
+    return (np.max(np.abs(blocks), axis=1) > 0).astype(np.float32)
+
+
+def test_guard_trailing_drops_silent_words_wherever_they_appear():
+    # #470: the speech-evidence gate covers EVERY decoded word, not just the
+    # last two — a phrase invented mid-stream over a pause is dropped like
+    # any other unspoken word; the real words around it survive.
+    f = 512 / 16000
+    audio = _frame_audio([(10, 0.5), (8, 0.0), (10, 0.5), (8, 0.0), (10, 0.5)])
+    words = [
+        _word(0.0, 10 * f, "alpha"),
+        _word(10 * f, 18 * f, "bravo"),  # invented over the pause
+        _word(18 * f, 28 * f, "charlie"),
+        _word(28 * f, 36 * f, "delta"),  # invented over the pause
+        _word(36 * f, 46 * f, "echo"),
+    ]
+    kept = text.guard_trailing(words, audio, _presence_vad)
+    assert [w.text for w in kept] == ["alpha", "charlie", "echo"]
+
+
+def test_guard_trailing_drops_a_long_trailing_hallucination_run():
+    # #470: "we'll see you in the last few slides" — a trailing run longer
+    # than two, stamped with plausible timing (0.19 s/word) over silence.
+    # The old two-word cap could never drop it.
+    f = 512 / 16000
+    audio = _frame_audio([(10, 0.5)] + [(6, 0.0)] * 7)
+    words = [_word(0.0, 10 * f, "so")]
+    for i, w in enumerate(["we'll", "see", "you", "in", "the", "last", "slides"]):
+        words.append(_word((10 + 6 * i) * f, (16 + 6 * i) * f, w))
+    kept = text.guard_trailing(words, audio, _presence_vad)
+    assert [w.text for w in kept] == ["so"]
+
+
+def test_guard_trailing_drops_a_lone_word_invented_over_silence():
+    # #470: a single stock word over a pause ("Hi.") is the reported class —
+    # the old tail-only check kept it because there was no run to trim.
+    f = 512 / 16000
+    audio = _frame_audio([(20, 0.0)])
+    words = [_word(0.0, 10 * f, "Hi.")]
+    assert text.guard_trailing(words, audio, _presence_vad) == []
+
+
+def test_guard_trailing_keeps_a_soft_word_with_a_single_speech_frame():
+    # Acceptance criterion 2 (synthetic): soft real speech — most frames in
+    # the word's span below the threshold, one frame at it — survives on
+    # peak VAD. Word covers frames 2-7 of a 10-frame region.
+    f = 512 / 16000
+    audio = _frame_audio([(10, 0.0)])
+    words = [_word(2 * f, 8 * f, "soft")]
+
+    def soft_vad(a):
+        probs = np.zeros(len(np.asarray(a).reshape(-1, 512)), dtype=np.float32)
+        probs[4] = 0.6  # one frame inside the span, at the threshold
+        return probs
+
+    assert text.guard_trailing(words, audio, soft_vad) == words
+
+
+def test_guard_trailing_judges_words_on_one_continuous_vad_pass():
+    # Acceptance criterion 2 (synthetic): the VAD is stateful — an isolated
+    # slice starting mid-speech under-reads genuine soft words (measured:
+    # fixture 121-127105-0023, one spoken word read 0.39 from a slice where
+    # the continuous grid heard 0.98). The gate must therefore judge every
+    # word from ONE continuous pass over the region, never from per-word
+    # slices: this stub reads a pass as speech only when it carries the full
+    # region's context, so slice-based judging drops the mid-stream word.
+    f = 512 / 16000
+    audio = _frame_audio([(12, 0.5)])  # 12 frames of continuous speech
+    words = [_word(4 * f, 8 * f, "mid")]  # span = frames 4-7, mid-region
+
+    def continuous_only_vad(a):
+        frames = np.asarray(a).reshape(-1, 512)
+        if len(frames) < 12:  # an isolated slice: cold state under-reads
+            return np.zeros(len(frames), dtype=np.float32)
+        return (np.max(np.abs(frames), axis=1) > 0).astype(np.float32)
+
+    assert text.guard_trailing(words, audio, continuous_only_vad) == words
+
+
+def test_guard_trailing_logs_drop_evidence_without_the_word_text(capsys):
+    # Attribution (#470): a dropped word leaves a numeric trace — timing and
+    # VAD score, never the word itself. The gate is text-blind by design, so
+    # it structurally cannot leak the word into the log.
+    audio = _audio(1.0, 0.0)
+    words = [
+        _word(0.0, 0.3, "alpha"),
+        _word(0.3, 0.6, "bravo"),
+        _word(0.6, 1.0, "charlie"),
+    ]
+    assert text.guard_trailing(words, audio, _vad_silent) == []
+    output = capsys.readouterr().err
+    for secret in ("alpha", "bravo", "charlie"):
+        assert secret not in output
+    assert output.count("word gate: dropped") == 3
+    assert "vad" in output
 
 
 def test_speech_fraction_measures_the_speech_share():

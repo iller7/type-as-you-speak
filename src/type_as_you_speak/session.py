@@ -280,14 +280,17 @@ def run_session(reader, t0, prepared=None):
             runtime._write_live_state()
             runtime._log(f"{reason} — cpu small.en for the rest of this session")
 
-    def transcribe(audio_data, prompt):
+    def transcribe(audio_data, prompt, source="main"):
         """GPU model first; if it OOMs mid-session (or was engaged as the
         fallback after unstable decodes), use the CPU model instead. Word
         timestamps let us commit at word granularity (only words older than
         the commit lag are finalised). no_repeat_ngram_size +
         condition_on_previous_text keep the decode from looping/re-emitting
         under GPU contention (config `no_repeat_ngram_size`,
-        `condition_on_previous_text`)."""
+        `condition_on_previous_text`). `source` tags the decode in the live
+        log ("main" vs "tail-recovery") so each decoded text can be
+        attributed to the path that produced it (#470 attribution, opt-in
+        via config `log_decoded_text`)."""
         kwargs = dict(
             language=runtime.LANG,
             vad_filter=False,
@@ -303,7 +306,20 @@ def run_session(reader, t0, prepared=None):
         def _decode(m):
             segments, info = m.transcribe(audio_data, **kwargs)
             # Inference runs when the segment generator is consumed.
-            return list(segments), info
+            segs = list(segments)
+            if runtime.LOG_DECODED_TEXT:
+                # The actual decoded text, raw — before echo-strip and
+                # hallucination cleaning — so the log shows exactly what
+                # the model produced, per path. Opt-in only (#470): the
+                # privacy promise is that normal diagnostics carry char
+                # counts, never dictated text.
+                decoded = " ".join(s.text.strip() for s in segs)
+                runtime._log(
+                    f"[decode:{source}] {decoded!r} "
+                    f"(dur={len(audio_data) / runtime.SR:.2f}s, "
+                    f"prompt={'yes' if prompt else 'no'})"
+                )
+            return segs, info
 
         if _cpu_fallback[0] is not None:
             return _decode(_cpu_fallback[0])
@@ -576,7 +592,9 @@ def run_session(reader, t0, prepared=None):
                     f"(speech {fraction:.2f})"
                 )
                 try:
-                    segs2 = list(transcribe(tail, tail_prompt)[0])
+                    segs2 = list(
+                        transcribe(tail, tail_prompt, source="tail-recovery")[0]
+                    )
                 except Exception as e:
                     segs2 = []
                     runtime._log(f"tail transcribe error: {type(e).__name__}")
@@ -605,6 +623,11 @@ def run_session(reader, t0, prepared=None):
                     stable_text = text.norm((stable_text + " " + t2).strip())
                     covered = dur
                     runtime._log(f"tail recovered: {len(t2)} chars")
+                    if runtime.LOG_DECODED_TEXT:
+                        # The recovered text itself, opt-in (#470) — the
+                        # tail-recovery path is one of the two places a
+                        # stray word can enter, so its reading is tagged.
+                        runtime._log(f"tail recovered text: {t2!r}")
             else:
                 skipped = dur - covered
                 covered = dur
