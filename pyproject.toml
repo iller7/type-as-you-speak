@@ -114,6 +114,7 @@ type_as_you_speak = ["*.qml", "icons/*.svg"]
 # reproducible — an exact pin with a reason, not an arbitrary one.
 dev = [
   "build>=1.6.1",
+  "mypy>=2.5",
   "pip-audit>=2.10.1",
   "pytest>=9.2.0",
   "pytest-cov>=7.1.0",
@@ -161,6 +162,32 @@ exclude_lines = [
   "if TYPE_CHECKING:",
   "if __name__ == .__main__.:",
 ]
+
+# Incremental static type checking (#435). Run it with:
+#   uv run --locked mypy        (the config lives here; `make lint` and CI run it)
+#
+# Pilot scope: the pure modules named in the issue. The checked-module list is
+# a no-regress ratchet like the coverage floor above: grow it module by module,
+# checked modules must stay error-free, and never add a blanket ignore — a
+# targeted `# type: ignore[code]` only with the reason commented on its line.
+# `follow_imports = "silent"` still types the internal deps (runtime.py,
+# devices.py, …) without reporting their errors yet; `python_version` matches
+# the project's minimum supported Python. History: pilot — text/config/typing/
+# audio clean (53 errors fixed: annotations + the union-attr and no-redef
+# sites; #435).
+[tool.mypy]
+python_version = "3.11"
+files = [
+  "src/type_as_you_speak/text.py",
+  "src/type_as_you_speak/config.py",
+  "src/type_as_you_speak/typing.py",
+  "src/type_as_you_speak/audio.py",
+]
+check_untyped_defs = true
+disallow_untyped_defs = true
+ignore_missing_imports = true
+follow_imports = "silent"
+warn_unused_ignores = true
 
 [tool.ruff]
 target-version = "py311"

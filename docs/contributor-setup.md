@@ -15,7 +15,7 @@ Use an editable checkout to develop the application. The user-facing `install.sh
 
 Develop with Python 3.14 and uv 0.9 or later — CI pins a specific current uv for reproducibility, so a different-but-recent local uv is fine. Standard wheel-based environments support Python 3.11–3.14. Fedora 45 packages use Python 3.15 with the distro's native ONNX Runtime; that exception does not make a normal Python 3.15 `uv sync` supported. The lockfile pins the resolved Python dependencies and build tools.
 
-Install Git and Make, plus `actionlint` and ShellCheck for `make check`. CI pins actionlint 1.7.12; the lint commands also use Ruff and Zizmor from the locked development group. Native package builds need Docker with Buildx and Linux x86-64 execution. Documentation builds separately need Ruby 3.3.14 and Bundler 4.1.1, matching `docs/.ruby-version` and `docs/Gemfile.lock`.
+Install Git and Make, plus `actionlint` and ShellCheck for `make check`. CI pins actionlint 1.7.12; the lint commands also use Ruff, mypy and Zizmor from the locked development group. Native package builds need Docker with Buildx and Linux x86-64 execution. Documentation builds separately need Ruby 3.3.14 and Bundler 4.1.1, matching `docs/.ruby-version` and `docs/Gemfile.lock`.
 
 Development and verification target Linux. Desktop dictation depends on Linux audio, input and process-isolation facilities; portable checks may pass elsewhere with Linux-only skips, but that does not establish desktop support on other operating systems. macOS and Windows are out of scope before v1; see the [platform matrix](testing.md).
 
@@ -53,11 +53,14 @@ To inspect the settings UI, run `uv run --locked tays gui` (an alias that opens 
 | --- | --- |
 | `uv run --locked pytest tests/core/test_config.py` | Example focused regression run; choose the test module for your change |
 | `uv run --locked pytest` | Fast suite; recognition cases are excluded by default |
+| `uv run --locked mypy` | Incremental type check over the checked modules; also part of `make check` |
 | `make check` | Python/workflow/shell lint, fast tests, release metadata and lock consistency |
 | `make build` | Wheel/sdist build and Twine metadata validation |
 | `uv run --locked python scripts/check-dist.py` | Distribution content and installed-wheel smoke checks after building |
 | `make audit` | Explicit network-backed dependency security audit |
 | `make package-deb` / `make package-rpm` | Native container builds; read the packaging guide for full predecessor qualification |
+
+The mypy check is an incremental ratchet (#435): the checked-module list lives in `pyproject.toml`, every checked module must stay error-free, and the list grows module by module — a targeted `# type: ignore[code]` needs its reason commented on the line, never a blanket ignore.
 
 Use [Testing and platforms](testing.md) for what is tested, and [Test evidence](test-evidence.md) for the pinned-model recognition commands, the Linux native-network probe and the baselines. Container package checks cover more than `make check`, but neither certifies microphone, focus, permissions or GPU behaviour. Native packaging details live in the [packaging guide](https://github.com/iller7/type-as-you-speak/blob/master/packaging/README.md).
 

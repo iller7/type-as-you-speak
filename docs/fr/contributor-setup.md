@@ -16,7 +16,7 @@ Utilisez un checkout éditable pour développer l'application. Le `install.sh` d
 
 Développez avec Python 3.14 et uv 0.9 ou ultérieur — la CI épingle une version spécifique et actuelle de uv pour la reproductibilité, donc un uv local différent mais récent convient. Les environnements standard basés sur des roues supportent Python 3.11–3.14. Les paquets Fedora 45 utilisent Python 3.15 avec l'ONNX Runtime natif de la distro ; cette exception ne rend pas supporté un `uv sync` Python 3.15 normal. Le fichier de verrouillage épingle les dépendances Python résolues et les outils de build.
 
-Installez Git et Make, ainsi que `actionlint` et ShellCheck pour `make check`. La CI épingle actionlint 1.7.12 ; les commandes de lint utilisent aussi Ruff et Zizmor du groupe de développement verrouillé. Les builds de paquets natifs nécessitent Docker avec Buildx et une exécution Linux x86-64. Les builds de documentation nécessitent séparément Ruby 3.3.14 et Bundler 4.1.1, correspondant à `docs/.ruby-version` et `docs/Gemfile.lock`.
+Installez Git et Make, ainsi que `actionlint` et ShellCheck pour `make check`. La CI épingle actionlint 1.7.12 ; les commandes de lint utilisent aussi Ruff, mypy et Zizmor du groupe de développement verrouillé. Les builds de paquets natifs nécessitent Docker avec Buildx et une exécution Linux x86-64. Les builds de documentation nécessitent séparément Ruby 3.3.14 et Bundler 4.1.1, correspondant à `docs/.ruby-version` et `docs/Gemfile.lock`.
 
 Le développement et la vérification ciblent Linux. La dictation bureau dépend des facilités audio, de saisie et d'isolation des processus de Linux ; des vérifications portables peuvent réussir ailleurs avec des skips Linux uniquement, mais cela n'établit pas de support bureau sur d'autres systèmes d'exploitation. macOS et Windows sont hors périmètre avant la v1 ; voir la [matrice des plateformes](testing.md).
 
@@ -54,11 +54,14 @@ Pour inspecter l'interface des paramètres, exécutez `uv run --locked tays gui`
 | --- | --- |
 | `uv run --locked pytest tests/core/test_config.py` | Exemple d'exécution de régression ciblée ; choisissez le module de test pour votre changement |
 | `uv run --locked pytest` | Suite rapide ; les cas de reconnaissance sont exclus par défaut |
+| `uv run --locked mypy` | Vérification incrémentale des types sur les modules vérifiés ; aussi comprise dans `make check` |
 | `make check` | Lint Python/workflow/shell, tests rapides, métadonnées de release et cohérence du fichier de verrouillage |
 | `make build` | Build de la roue/sdist et validation des métadonnées Twine |
 | `uv run --locked python scripts/check-dist.py` | Vérifications smoke du contenu de la distribution et de la roue installée après le build |
 | `make audit` | Audit de sécurité de dépendances explicite avec réseau |
 | `make package-deb` / `make package-rpm` | Builds de conteneurs natifs ; lisez le guide d'empaquetage pour la qualification complète des prédécesseurs |
+
+La vérification mypy est une progression incrémentale (#435) : la liste des modules vérifiés vit dans `pyproject.toml`, chaque module vérifié doit rester sans erreur, et la liste grandit module par module — un `# type: ignore[code]` ciblé exige sa raison commentée sur la ligne, jamais un ignore global.
 
 Utilisez [Tests et plateformes](testing.md) pour ce qui est testé, et [Preuves de tests](test-evidence.md) pour les commandes de reconnaissance avec modèle épinglé, la sonde réseau natif Linux et les lignes de base. Les vérifications de paquets en conteneur couvrent plus que `make check`, mais aucune des deux ne certifie le micro, le focus, les permissions ni le comportement GPU. Les détails d'empaquetage natif vivent dans le [guide d'empaquetage](https://github.com/iller7/type-as-you-speak/blob/master/packaging/README.md).
 
