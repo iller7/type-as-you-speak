@@ -1302,6 +1302,7 @@ class SettingsWindow(QMainWindow):
             "cleanup_fillers_file": "cleanup-fillers.txt",
             "cleanup_rules_file": "cleanup-rules.txt",
             "replacements_file": "replacements.txt",
+            "voice_commands_file": "voice-commands.txt",
         }.get(key, key + ".txt")
         return str(user_config_path().parent / name)
 
@@ -1476,6 +1477,27 @@ class SettingsWindow(QMainWindow):
                 "replacements_file",
                 self.tr("Choose a replacements file"),
                 row_title=self.tr("Replacements file"),
+            ),
+        )
+
+        # Voice commands (#430): whole-utterance editing commands, delivered
+        # as keystrokes. Engine-agnostic like the rest of the corrections —
+        # the match acts on committed text before injection, so nothing
+        # greys out under any engine. On by default (the #430 design
+        # decision is always-on matching); the file adds to or overrides the
+        # built-in vocabulary.
+        commands_cb = QCheckBox(
+            self.tr("Match spoken editing commands (paste, undo that, select all…)")
+        )
+        self._register(commands_cb, gui_data.TIPS["voice_commands"])
+        self._fields["voice_commands"] = commands_cb
+        f.addRow(commands_cb)
+        f.addRow(
+            self.tr("Commands file:"),
+            self._file_row(
+                "voice_commands_file",
+                self.tr("Choose a voice commands file"),
+                row_title=self.tr("Voice commands file"),
             ),
         )
         return g
@@ -1863,6 +1885,7 @@ class SettingsWindow(QMainWindow):
             "cleanup_fillers_file",
             "cleanup_rules_file",
             "replacements_file",
+            "voice_commands_file",
         )
         for key, widget in self._fields.items():
             if key in cfg:

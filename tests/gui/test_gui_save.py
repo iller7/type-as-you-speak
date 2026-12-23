@@ -256,6 +256,31 @@ def test_cleanup_file_targets_write_files_and_clear_inline(settings, tmp_path):
     assert settings.rules_area.toPlainText() == "drop-after: the bold"
 
 
+def test_voice_commands_toggle_and_file_roundtrip(settings):
+    """The matcher toggle and the commands-file path survive a save/reload
+    cycle (#430). There is no inline list area — user commands live in the
+    file only, the built-in vocabulary is code."""
+    settings._fields["voice_commands"].setChecked(False)
+    settings._fields["voice_commands_file"].setText("")
+    settings.save()
+    cfg = _cfg()
+    assert cfg["voice_commands"] is False
+    assert cfg["voice_commands_file"] == ""
+
+    settings.reload()
+    assert settings._fields["voice_commands"].isChecked() is False
+    # An empty path re-fills with the natural home (the reload convention
+    # for file rows), never an empty box.
+    assert settings._fields["voice_commands_file"].text().endswith("voice-commands.txt")
+
+    # The default state: on, with the natural file home pre-filled.
+    settings._fields["voice_commands"].setChecked(True)
+    settings.save()
+    settings.reload()
+    assert settings._fields["voice_commands"].isChecked() is True
+    assert settings._fields["voice_commands_file"].text().endswith("voice-commands.txt")
+
+
 def test_save_writes_the_selected_engine(settings):
     """The engine radios are a first-class saved setting (issue #274 step
     5): picking granite and saving writes engine + granite_model, and a

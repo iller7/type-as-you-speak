@@ -30,6 +30,23 @@ def test_replace_at_end_default_and_env(tmp_path, monkeypatch):
     assert config.load_config()["replace_at_end"] is False
 
 
+def test_voice_commands_default_and_env(tmp_path, monkeypatch):
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    # Default ON (#430): the design decision is always-on whole-utterance
+    # matching; the toggle is the escape hatch, not the default state.
+    assert config.load_config()["voice_commands"] is True
+    assert config.load_config()["voice_commands_file"] == ""
+    monkeypatch.setenv("DICTATE_VOICE_COMMANDS", "0")
+    assert config.load_config()["voice_commands"] is False
+    monkeypatch.setenv("DICTATE_VOICE_COMMANDS_FILE", "/tmp/commands.txt")
+    assert config.load_config()["voice_commands_file"] == "/tmp/commands.txt"
+    # The shared _env_bool contract: anything outside the truthy set is off.
+    monkeypatch.setenv("DICTATE_VOICE_COMMANDS", "invalid")
+    assert config.load_config()["voice_commands"] is False
+
+
 def test_invalid_environment_value_keeps_default(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.setenv("DICTATE_CPU_THREADS", "invalid")

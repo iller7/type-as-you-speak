@@ -52,6 +52,12 @@ def session(monkeypatch, tmp_path):
     monkeypatch.setattr(engine.runtime, "CLEANUP_MODEL", False)
     # Same for the substitution table (#457): empty by default, tests opt in.
     monkeypatch.setattr(engine.runtime, "REPLACEMENTS", [])
+    # Same for the voice-command table (#430): the feature is always-on by
+    # default in production, but the suite pins it off with an empty table —
+    # tests opt in — so no test ever depends on the built-in vocabulary or
+    # the developer's commands file.
+    monkeypatch.setattr(engine.runtime, "VOICE_COMMANDS", False)
+    monkeypatch.setattr(engine.runtime, "VOICE_COMMAND_TABLE", {})
     # Transcript history (#409) is opt-in and off for the suite: no test may
     # write to the developer's real data directory, whatever their config.
     monkeypatch.setattr(engine.runtime, "TRANSCRIPT_HISTORY", False)
@@ -1549,6 +1555,120 @@ def test_replacements_emptied_segment_advances_the_audio(session, monkeypatch):
     assert session.run(decode=lambda *_: iter([segment("hm", end=2.5)])) == 3
     assert session.typed == []
     assert len(session.decoded) == 1
+
+
+# ---- voice commands (#430): whole-utterance matching ---------------------------
+
+
+def _enable_voice_commands(monkeypatch, entries=()):
+    """Pin the feature on with a table built from `entries` on top of the
+    built-ins — the production shape, minus the developer's config file."""
+    from type_as_you_speak import commands
+
+    monkeypatch.setattr(engine.runtime, "VOICE_COMMANDS", True)
+    monkeypatch.setattr(
+        engine.runtime, "VOICE_COMMAND_TABLE", commands.build_table(entries)
+    )
+
+
+def _record_key_events(monkeypatch, fail=False):
+    """Replace the injection backend's key-event path with a recorder."""
+    sent = []
+
+    def send(combos):
+        sent.append(list(combos))
+        return not fail
+
+    monkeypatch.setattr(engine.typing, "send_key_events", send)
+    return sent
+
+
+def test_voice_command_sends_key_events_not_text(session, monkeypatch):
+    # "paste" as a whole utterance is Ctrl+V through the injection backend —
+    # never the word "paste" typed into the field. Exit 3 = nothing TYPED
+    # (the exit code stays text-centric); the log carries the fact — counts,
+    # never the phrase (pinned below).
+    _enable_voice_commands(monkeypatch)
+    sent = _record_key_events(monkeypatch)
+    assert session.run(decode=lambda *_: iter([segment("paste", end=0.8)])) == 3
+    assert sent == [[(29, 47)]]  # ctrl pressed, v pressed+released, ctrl released
+    assert session.typed == []
+
+
+def test_voice_command_log_carries_counts_never_the_phrase(session, monkeypatch):
+    _enable_voice_commands(monkeypatch)
+    _record_key_events(monkeypatch)
+    logs = []
+    monkeypatch.setattr(engine.runtime, "_log", logs.append)
+    session.run(decode=lambda *_: iter([segment("select all", end=0.8)]))
+    command_lines = [line for line in logs if line.startswith("voice command")]
+    assert len(command_lines) == 1
+    assert "select all" not in command_lines[0]
+    assert "key events" in command_lines[0]
+
+
+def test_voice_command_embedded_phrase_stays_dictation(session, monkeypatch):
+    # Whole-utterance matching: a command phrase INSIDE a sentence is
+    # dictation, never a command ("I said delete that file" must not fire).
+    _enable_voice_commands(monkeypatch)
+    sent = _record_key_events(monkeypatch)
+    session.run(decode=lambda *_: iter([segment("I said delete that file", end=1.6)]))
+    assert sent == []
+    assert session.typed == ["I said delete that file"]
+
+
+def test_voice_command_runs_after_cleanup(session, monkeypatch):
+    # The recorded pipeline order: guards -> cleanup -> replacements ->
+    # voice commands -> injection. The filler goes first; the cleaned
+    # utterance then matches the command.
+    _enable_cleanup(monkeypatch)
+    _enable_voice_commands(monkeypatch)
+    sent = _record_key_events(monkeypatch)
+    session.run(decode=lambda *_: iter([segment("um paste", end=1.6)]))
+    assert sent == [[(29, 47)]]
+    assert session.typed == []
+
+
+def test_voice_command_off_types_everything(session, monkeypatch):
+    # The toggle off: the phrase is typed as ordinary dictation.
+    sent = _record_key_events(monkeypatch)
+    session.run(decode=lambda *_: iter([segment("paste", end=0.8)]))
+    assert sent == []
+    assert session.typed == ["paste"]
+
+
+def test_voice_command_user_entry_overrides_built_in(session, monkeypatch):
+    # The user's table wins on the normalised phrase: "paste" is no longer
+    # the built-in Ctrl+V.
+    _enable_voice_commands(monkeypatch, entries=[("Paste", "ctrl+shift+v")])
+    sent = _record_key_events(monkeypatch)
+    session.run(decode=lambda *_: iter([segment("PASTE", end=0.8)]))
+    assert sent == [[(29, 42, 47)]]  # ctrl+shift+v
+
+
+def test_voice_command_injection_failure_keeps_the_audio(session, monkeypatch):
+    # A failed key-event injection follows the failed-type contract: the
+    # audio is kept for the retry, and the phrase is NEVER typed as text as
+    # a fallback. The fake model emits the segment once, so the retry finds
+    # nothing new; what matters is that nothing was typed and no second
+    # decode consumed the segment as dictation.
+    _enable_voice_commands(monkeypatch)
+    _record_key_events(monkeypatch, fail=True)
+    session.run(decode=lambda *_: iter([segment("paste", end=0.8)]))
+    assert session.typed == []
+
+
+def test_voice_command_commits_no_text(session, monkeypatch, tmp_path):
+    # A command segment commits nothing: the capture panel never sees the
+    # phrase (transcript.json is written on commits only), the committed
+    # text stays empty — and the decode prompt, built from committed words,
+    # never carries a command phrase to the model. The privacy suite pins
+    # the prompt invariant end-to-end; here the shape is the contract.
+    _enable_voice_commands(monkeypatch)
+    _record_key_events(monkeypatch)
+    session.run(decode=lambda *_: iter([segment("paste", end=0.8)]))
+    assert session.typed == []
+    assert not (tmp_path / "type-as-you-speak" / "transcript.json").exists()
 
 
 # ---- cancel (#458): abort and discard, never inject --------------------------------

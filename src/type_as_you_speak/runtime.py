@@ -18,8 +18,10 @@ from pathlib import Path
 
 try:
     from . import config as _cfgmod
+    from . import commands as _cmdmod
 except ImportError:  # also allow running the file directly
     import config as _cfgmod
+    import commands as _cmdmod
 
 # All tunables live in config.py (defaults in config/default.toml), overridable
 # by the user config file or DICTATE_* env vars. Loaded once at import so the
@@ -317,6 +319,24 @@ def load_replacements(inline, path):
     return pairs
 
 
+def load_voice_commands(inline, path):
+    """Build the voice-command table (built-ins + inline + file lines). Same
+    contract as the replacements loader: malformed lines are counted for the
+    warning only — line content is never logged."""
+    text = ""
+    if path:
+        try:
+            text = _cfgmod.read_corrections(Path(path).expanduser())
+        except (OSError, UnicodeError, RuntimeError) as exc:
+            _log(
+                f"voice-commands file unreadable ({type(exc).__name__}) — built-ins only"
+            )
+    entries, bad = _cmdmod.parse_entries(inline or [], text)
+    if bad:
+        _log(f"voice commands: {bad} malformed line(s) skipped")
+    return _cmdmod.build_table(entries)
+
+
 MODEL_NAME = CFG["model_name"]  # any faster-whisper model
 GRANITE_MODEL = str(
     CFG.get("granite_model", "470m")
@@ -387,6 +407,17 @@ CLEANUP_MODEL = bool(CFG.get("cleanup_model", False))
 # table is off — there is no separate toggle. Nothing here logs list content.
 REPLACEMENTS = load_replacements(
     CFG.get("replacements", []), str(CFG.get("replacements_file", "")).strip()
+)
+
+# Voice commands (#430): the always-on whole-utterance command table, loaded
+# once at startup like the other knobs — a config change applies to the next
+# session. VOICE_COMMANDS is the feature toggle (on by default: the design
+# decision for #430 is always-on matching); VOICE_COMMAND_TABLE maps normalised
+# phrases to key-event combos (built-ins + user entries). Nothing here logs
+# table content.
+VOICE_COMMANDS = bool(CFG.get("voice_commands", True))
+VOICE_COMMAND_TABLE = load_voice_commands(
+    [], str(CFG.get("voice_commands_file", "")).strip()
 )
 
 # Transcript history (#409): the opt-in local record of finalised dictation

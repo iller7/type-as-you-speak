@@ -82,6 +82,32 @@ def type_exact(text: str) -> bool:
     )
 
 
+def send_key_events(combos: list[tuple[int, ...]]) -> bool:
+    """Send key-event combos through the ydotool backend — the delivery
+    path for voice commands (#430): each combo is (modifiers..., key);
+    modifiers press first (canonical order), the key presses and releases,
+    modifiers release in reverse — the order ydotool documents. Several
+    combos are sent in order. No clipboard fallback exists for keystrokes:
+    False means nothing was delivered (the session keeps the audio and
+    retries, like a failed type). The log carries counts, never the
+    command's content."""
+    if not combos:
+        return False
+    if os.environ.get("DICTATE_DRY_RUN") == "1":
+        events = sum(2 * len(combo) for combo in combos)
+        runtime._log(f"dry-run key events: {len(combos)} combo(s), {events} events")
+        return True
+    runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    os.environ.setdefault("YDOTOOL_SOCKET", f"{runtime_dir}/.ydotool_socket")
+    args = ["ydotool", "key", "--key-delay", str(runtime.TYPE_MS)]
+    for combo in combos:
+        mods, key = combo[:-1], combo[-1]
+        args += [f"{mod}:1" for mod in mods]
+        args += [f"{key}:1", f"{key}:0"]
+        args += [f"{mod}:0" for mod in reversed(mods)]
+    return _inject(args)
+
+
 def _clipboard_args() -> list[str]:
     """Command to place text on the system clipboard, chosen per desktop.
 

@@ -217,6 +217,93 @@ def test_type_exact_dry_run_injects_nothing(monkeypatch):
     assert "YDOTOOL_SOCKET" not in os.environ
 
 
+def test_send_key_events_emits_modifier_key_release_order(monkeypatch, tmp_path):
+    # Voice commands (#430): Ctrl+V goes out as ctrl press, v press+release,
+    # ctrl release — the event order ydotool documents — with the shared
+    # per-key delay.
+    monkeypatch.delenv("DICTATE_DRY_RUN", raising=False)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    calls = []
+    monkeypatch.setattr(
+        typing.subprocess,
+        "run",
+        lambda cmd, **kw: calls.append(cmd) or SimpleNamespace(),
+    )
+    monkeypatch.setattr(runtime, "_log", lambda *a: None)
+    monkeypatch.setattr(runtime, "TYPE_MS", 10)
+    assert typing.send_key_events([(29, 47)]) is True
+    assert calls == [
+        [
+            "ydotool",
+            "key",
+            "--key-delay",
+            "10",
+            "29:1",
+            "47:1",
+            "47:0",
+            "29:0",
+        ]
+    ]
+
+
+def test_send_key_events_sends_combos_in_order(monkeypatch, tmp_path):
+    monkeypatch.delenv("DICTATE_DRY_RUN", raising=False)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    calls = []
+    monkeypatch.setattr(
+        typing.subprocess,
+        "run",
+        lambda cmd, **kw: calls.append(cmd) or SimpleNamespace(),
+    )
+    monkeypatch.setattr(runtime, "_log", lambda *a: None)
+    assert typing.send_key_events([(29, 30), (29, 46)]) is True
+    assert calls[0][4:] == [
+        "29:1",
+        "30:1",
+        "30:0",
+        "29:0",
+        "29:1",
+        "46:1",
+        "46:0",
+        "29:0",
+    ]
+
+
+def test_send_key_events_reports_injection_failure(monkeypatch, tmp_path):
+    # No clipboard fallback exists for keystrokes: a failure is a failure
+    # (the session keeps the audio and retries), never a clipboard write.
+    monkeypatch.delenv("DICTATE_DRY_RUN", raising=False)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+
+    def _run(cmd, **kw):
+        raise subprocess.CalledProcessError(1, cmd)
+
+    monkeypatch.setattr(typing.subprocess, "run", _run)
+    monkeypatch.setattr(runtime, "_log", lambda *a: None)
+    assert typing.send_key_events([(29, 47)]) is False
+
+
+def test_send_key_events_empty_combo_list_is_false(monkeypatch):
+    assert typing.send_key_events([]) is False
+
+
+def test_send_key_events_dry_run_injects_nothing(monkeypatch):
+    monkeypatch.setenv("DICTATE_DRY_RUN", "1")
+    monkeypatch.delenv("YDOTOOL_SOCKET", raising=False)
+    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
+
+    def _run(cmd, **kw):
+        raise AssertionError("dry run injected input")
+
+    monkeypatch.setattr(typing.subprocess, "run", _run)
+    logged: list = []
+    monkeypatch.setattr(runtime, "_log", logged.append)
+    assert typing.send_key_events([(29, 47)]) is True
+    # Counts only — never the command's content (the logging contract).
+    assert logged == ["dry-run key events: 1 combo(s), 4 events"]
+    assert "YDOTOOL_SOCKET" not in os.environ
+
+
 def test_notify_ready_announces_listening(monkeypatch):
     events: list = []
     monkeypatch.setattr(

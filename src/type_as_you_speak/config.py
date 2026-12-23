@@ -170,6 +170,23 @@ DEFAULTS = {
     # with the inline list above. "" = no file; a missing/unreadable file is
     # skipped with a warning (the inline list still applies).
     "replacements_file": "",
+    # ---- voice commands (whole-utterance editing commands, #430) ------------
+    # Always-on (design decision recorded in #430): a recognized segment
+    # that matches a command phrase EXACTLY — the whole utterance, after
+    # case/punctuation normalisation — is delivered as key events through
+    # the existing injection backend instead of being typed. An embedded
+    # phrase never fires ("I said delete that file" stays dictation). The
+    # matching is purely local: no speech, no dictated text and no command
+    # content leaves the process, and the log carries counts only. The
+    # built-in table covers the everyday editing commands; entries in
+    # voice_commands_file add to or override it ("phrase => key combo"
+    # lines, hotwords-file style). Off = commands are not matched and
+    # everything is typed as before.
+    "voice_commands": True,
+    # Optional file with extra commands (same line format), combined with
+    # the built-in table. "" = no file; a missing/unreadable file is skipped
+    # with a warning (the built-ins still apply).
+    "voice_commands_file": "",
     # ---- transcript history (opt-in local record, #409) -----------------------
     # When on, the final text of every dictation session is appended to a
     # plain JSONL file the user owns: $XDG_DATA_HOME/type-as-you-speak/
@@ -241,6 +258,8 @@ _ENV_MAP: dict[str, tuple[str, Callable[[str], object]]] = {
     "DICTATE_CLEANUP_MODEL": ("cleanup_model", _env_bool),
     "DICTATE_REPLACEMENTS": ("replacements", _env_list),
     "DICTATE_REPLACEMENTS_FILE": ("replacements_file", str),
+    "DICTATE_VOICE_COMMANDS": ("voice_commands", _env_bool),
+    "DICTATE_VOICE_COMMANDS_FILE": ("voice_commands_file", str),
     "DICTATE_DUCK_VOLUME_PCT": ("duck_volume_pct", int),
     "DICTATE_DUCK_RAMP_MS": ("duck_ramp_ms", int),
     "DICTATE_DEBUG_HEAD": ("debug_head", _env_bool),
