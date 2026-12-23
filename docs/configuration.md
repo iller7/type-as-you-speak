@@ -69,6 +69,12 @@ The app records exactly what it typed and compares it with the final transcript.
 
 The mechanism is a verified selection plus plain keystrokes, over the desktop accessibility interface on a local Unix socket: no network, no clipboard on this path, and the same behaviour on Wayland and X11 — no X11-only tools required. Applications that keep their text private to the accessibility interface keep the typed words as-is. Toggle: `replace_at_end` (on by default), shown in the settings window under **Typing** (Delivery). Per-run override: `DICTATE_REPLACE_AT_END`.
 
+## Transcript history
+
+Off by default. When `transcript_history` is on, the final text of every completed dictation session is appended to a plain JSONL file you own — `$XDG_DATA_HOME/type-as-you-speak/history.jsonl` (file `0600`, directory `0700`) — with a timestamp and the text only: never audio, never which application received it. The file is plain text you can inspect, edit or delete yourself; nothing leaves the machine, the feature is purely local, and strict offline mode is unaffected. See [privacy](privacy.md#transcript-history-opt-in) for the full disclosure.
+
+`history_retention` sets how long entries are kept before they are deleted automatically: `"off"` (keep everything — the default), `"7d"` or `"30d"`. Purging happens the next time the history is read or written — opening the History tab, saving a new entry — never on a timer and never from a background process. An unknown value keeps everything, the same safe direction as the rest of the config. The settings window exposes both in **History**; the entry list there deletes single entries or everything. Per-run overrides: `DICTATE_TRANSCRIPT_HISTORY`, `DICTATE_HISTORY_RETENTION`.
+
 ## Engine
 
 `engine` selects the recognition engine: `"whisper"` (the default), `"granite"` (IBM's Granite Speech) or `"parakeet"` (NVIDIA's Parakeet TDT — optional extras, see below). An unknown value falls back to `whisper`, and `DICTATE_ENGINE` overrides it per run. Each engine's model is a separate setting: `model_name` for whisper, `granite_model` for granite, `parakeet_model` for parakeet (all in the reference).

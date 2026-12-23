@@ -70,6 +70,12 @@ L'application enregistre exactement ce qu'elle a tapé et le compare à la trans
 
 Le mécanisme est une sélection vérifiée plus des frappe simple, via l'interface d'accessibilité du bureau sur un socket Unix local : ni réseau, ni presse-papiers sur ce chemin, et le même comportement sur Wayland et X11 — aucun outil réservé à X11 n'est nécessaire. Les applications qui gardent leur texte privé de l'interface d'accessibilité conservent les mots tels que tapés. Commutateur : `replace_at_end` (activé par défaut), visible dans la fenêtre de paramètres sous **Typing** (Delivery). Remplacement par exécution : `DICTATE_REPLACE_AT_END`.
 
+## Historique de transcription
+
+Désactivé par défaut. Quand `transcript_history` est activé, le texte final de chaque session de dictation terminée est ajouté à un fichier JSONL en texte clair qui vous appartient — `$XDG_DATA_HOME/type-as-you-speak/history.jsonl` (fichier `0600`, répertoire `0700`) — avec un horodatage et le texte uniquement : jamais d'audio, jamais l'application qui a reçu le texte. Le fichier est du texte clair que vous pouvez inspecter, modifier ou supprimer vous-même ; rien ne quitte la machine, la fonctionnalité est purement locale et le mode strictement hors ligne n'est pas affecté. Voir la [confidentialité](privacy.md#historique-de-transcription-facultatif) pour la déclaration complète.
+
+`history_retention` définit la durée de conservation des entrées avant leur suppression automatique : `"off"` (tout conserver — le défaut), `"7d"` ou `"30d"`. La purge a lieu la prochaine fois que l'historique est lu ou écrit — ouverture de l'onglet History, nouvel enregistrement — jamais sur une minuterie ni depuis un processus d'arrière-plan. Une valeur inconnue conserve tout, la même direction sûre que le reste de la configuration. La fenêtre de paramètres expose les deux dans **History** ; la liste des entrées y supprime une entrée ou toutes. Remplacements par exécution : `DICTATE_TRANSCRIPT_HISTORY`, `DICTATE_HISTORY_RETENTION`.
+
 ## Moteur
 
 `engine` sélectionne le moteur de reconnaissance : `"whisper"` (par défaut), `"granite"` (Granite Speech d'IBM) ou `"parakeet"` (Parakeet TDT de NVIDIA — extras optionnels, voir ci-dessous). Une valeur inconnue retombe sur `whisper`, et `DICTATE_ENGINE` la remplace pour une exécution. Le modèle de chaque moteur est un réglage séparé : `model_name` pour whisper, `granite_model` pour granite, `parakeet_model` pour parakeet (tout dans la référence).

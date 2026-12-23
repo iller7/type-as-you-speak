@@ -52,6 +52,10 @@ def session(monkeypatch, tmp_path):
     monkeypatch.setattr(engine.runtime, "CLEANUP_MODEL", False)
     # Same for the substitution table (#457): empty by default, tests opt in.
     monkeypatch.setattr(engine.runtime, "REPLACEMENTS", [])
+    # Transcript history (#409) is opt-in and off for the suite: no test may
+    # write to the developer's real data directory, whatever their config.
+    monkeypatch.setattr(engine.runtime, "TRANSCRIPT_HISTORY", False)
+    monkeypatch.setattr(engine.runtime, "HISTORY_RETENTION", "off")
     # The real stop-flag shape (#458): "cancel" rides alongside "flag" and is
     # set by SIGUSR1 (``tays cancel``).
     monkeypatch.setattr(engine.runtime, "_stop", {"flag": False, "cancel": False})
@@ -1545,3 +1549,47 @@ def test_cancel_during_the_final_round_discards_too(session, tmp_path, monkeypat
     cancel_lines = [line for line in logs if line.startswith("cancel:")]
     assert len(cancel_lines) == 1
     assert "Hello" not in cancel_lines[0]  # fact-only: counts, never content
+
+
+# ---- transcript history hook (#409) ------------------------------------------
+
+
+def _history_file(tmp_path):
+    return tmp_path / "data" / "type-as-you-speak" / "history.jsonl"
+
+
+def test_history_off_by_default_records_nothing(session, monkeypatch, tmp_path):
+    # Opt-in (#409): with the feature off the session must never touch the
+    # data directory — whatever happens there belongs to the developer.
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    assert session.run() == 0
+    assert not _history_file(tmp_path).exists()
+
+
+def test_history_on_records_the_final_committed_text(session, monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setattr(engine.runtime, "TRANSCRIPT_HISTORY", True)
+    assert session.run() == 0
+    path = _history_file(tmp_path)
+    entries = [json.loads(line) for line in path.read_text().splitlines()]
+    # The store's whole contract: the session's final text, timestamped.
+    assert [e["text"] for e in entries] == ["Hello world."]
+    assert set(entries[0]) == {"ts", "text"}
+
+
+def test_history_skips_a_cancelled_session(session, monkeypatch, tmp_path):
+    # Cancel (#458) discards the session's final text — the history must not
+    # keep what the user explicitly threw away.
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setattr(engine.runtime, "TRANSCRIPT_HISTORY", True)
+    assert session.run(cancel=1) == 3
+    assert not _history_file(tmp_path).exists()
+
+
+def test_history_skips_an_overrun_session(session, monkeypatch, tmp_path):
+    # An overrun stops dictation before the final commit: there is no final
+    # text to record, and the partial one was never finalised.
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setattr(engine.runtime, "TRANSCRIPT_HISTORY", True)
+    assert session.run(overrun=True) == 2
+    assert not _history_file(tmp_path).exists()

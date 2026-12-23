@@ -19,6 +19,9 @@ def gui_env(idle_status, monkeypatch, tmp_path):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    # The History page (#409) reads its store from the data directory — keep
+    # the suite off the developer's real ~/.local/share.
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.delenv("DICTATE_STRICT_OFFLINE", raising=False)
 
     from PySide6.QtWidgets import QApplication
@@ -105,6 +108,7 @@ def test_standalone_tabs_the_pages_in_one_flat_strip(standalone):
         "System",
         "Corrections",
         "Typing/Stability",
+        "History",
         "About",
     ]
 
@@ -115,6 +119,7 @@ def test_standalone_tabs_are_the_same_widgets_page_returns(standalone):
         (1, "system"),
         (2, "corrections"),
         (3, "typing_stability"),
+        (4, "history"),
     ):
         assert standalone.tabs.widget(index) is standalone.page(key), (
             "the standalone strip must tab the SAME page widgets page() "

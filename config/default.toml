@@ -222,6 +222,19 @@ replacements = []
 # inline list above. "" = no file.
 replacements_file = ""
 
+# ---- transcript history (opt-in local record) --------------------------------
+# When on, the final text of every dictation session is appended to a plain
+# JSONL file you own: $XDG_DATA_HOME/type-as-you-speak/history.jsonl
+# (owner-only permissions). Text only — never audio, never which application
+# received the text. Review it, delete single entries or everything, from
+# the settings History tab; the file is plain text you can inspect or remove
+# yourself too. Retention auto-purges older entries the next time the
+# history is read or written ("off" | "7d" | "30d") — on access only, no
+# timer and no background process. Off by default: nothing is stored unless
+# you turn it on.
+transcript_history = false
+history_retention = "off"
+
 # ---- output audio while dictating ----------------------------------------------
 # While the mic is live, background audio is *ducked* (lowered) instead of
 # hard-muted, then ramped back up when you stop — music keeps playing quietly

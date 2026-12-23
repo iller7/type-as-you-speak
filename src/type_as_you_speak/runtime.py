@@ -385,6 +385,14 @@ REPLACEMENTS = load_replacements(
     CFG.get("replacements", []), str(CFG.get("replacements_file", "")).strip()
 )
 
+# Transcript history (#409): the opt-in local record of finalised dictation
+# text. Loaded once at startup like the other knobs — a config change
+# applies to the next session. Retention follows the same policy: purge
+# happens on store access (history.append / history.entries), never on a
+# timer. Nothing here logs entry content.
+TRANSCRIPT_HISTORY = bool(CFG.get("transcript_history", False))
+HISTORY_RETENTION = str(CFG.get("history_retention", "off"))
+
 SR = 16000  # Whisper requires 16 kHz mono
 CHUNK_SAMPLES = SR * CHUNK_S
 CHUNK_BYTES = int(CHUNK_SAMPLES) * 4

@@ -17,7 +17,7 @@ import time
 import numpy as np
 
 from . import atspi, runtime, text, models, audio, typing, engines, system
-from . import cleanup_model
+from . import cleanup_model, history
 
 
 _WHISPER_OVERLAP_S = 0.1
@@ -1160,6 +1160,17 @@ def run_session(reader, t0, prepared=None):
             runtime._write_transcript(cleaned)
         elif reason:
             runtime._log(f"cleanup-model: kept finalised transcript ({reason})")
+    # Transcript history (#409): the opt-in local record of the session's
+    # final text — the same finalised transcript the swap below delivers.
+    # Text only, never audio; a cancelled or overrun session never gets
+    # here, so a discarded dictation is never stored. The write is best-
+    # effort: a failed store write is logged (type only, never content)
+    # and never fails the session.
+    if runtime.TRANSCRIPT_HISTORY:
+        try:
+            history.append(committed, retention=runtime.HISTORY_RETENTION)
+        except OSError as exc:
+            runtime._log(f"history: store write failed ({type(exc).__name__})")
     # Replace-at-end (#468): swap the finalised span before the done signal —
     # the swap is part of delivery, and a failed swap must notify (D4).
     _replace_at_end(typed_span, committed, typed_any, copied_any)

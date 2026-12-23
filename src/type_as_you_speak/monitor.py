@@ -72,6 +72,11 @@ from .monitor_state import WaveHistory, read_level
 # MonitorWindow.__init__); the first-run guidance switches to it.
 _MODEL_TAB_INDEX = 1
 
+# "History" — the tab added sixth (see the addTab order in
+# MonitorWindow.__init__); opening it refreshes the entry list from the
+# store, so a session that ended since the last visit is reflected.
+_HISTORY_TAB_INDEX = 5
+
 # One flash on a blocked Start's fix button: two dips, one event.
 _FLASH_DURATION_MS = 1200
 
@@ -125,7 +130,7 @@ class _ScopeView(QQuickWidget):
 class MonitorWindow(QMainWindow):
     # The settings-family tabs: the shared action row (Save / Revert / Open
     # config file) shows on these and nowhere else.
-    _SETTINGS_TABS = (1, 2, 3, 4)
+    _SETTINGS_TABS = (1, 2, 3, 4, 5)
 
     def __init__(self, initial_tab: int = 0) -> None:
         super().__init__()
@@ -223,8 +228,11 @@ class MonitorWindow(QMainWindow):
             self._scrollable(self._settings.page("typing_stability")),
             self.tr("Typing/Stability"),
         )  # 4
+        self.tabs.addTab(
+            self._scrollable(self._settings.page("history")), self.tr("History")
+        )  # 5
         self._about = AboutView(self, detail_box=False)
-        self.tabs.addTab(self._scrollable(self._about), self.tr("About"))  # 5
+        self.tabs.addTab(self._scrollable(self._about), self.tr("About"))  # 6
 
         # The settings action row (Save / Revert / Open config + hint) lives
         # below the strip and shows only on the settings-family tabs — the
@@ -453,6 +461,10 @@ class MonitorWindow(QMainWindow):
         settings-family tabs only (the Live tab has Copy/Pin of its own,
         About needs no actions)."""
         self._settings_actions.setVisible(index in self._SETTINGS_TABS)
+        if index == _HISTORY_TAB_INDEX:
+            # The entry list is a live view of the store, not configuration:
+            # rebuild it when the tab is opened.
+            self._settings.page("history").refresh()
 
     # ---- context help for the Live tab's own views ----------------------------
     def _help_register(self, w: QWidget, tip: str, title: str) -> None:
@@ -670,7 +682,8 @@ class MonitorWindow(QMainWindow):
                             "corrections": 3,
                             "typing_stability": 4,
                             "advanced": 4,
-                            "about": 5,
+                            "history": 5,
+                            "about": 6,
                         }.get(tab, 0)
                         self.tabs.setCurrentIndex(index)
                     self.raise_()

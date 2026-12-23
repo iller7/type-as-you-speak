@@ -259,12 +259,17 @@ def test_poll_request_targets_the_about_tab(make_monitor):
     mon._req_file.write_text("about:123")
 
     mon._poll_request()
-    assert mon.tabs.currentIndex() == 5
+    assert mon.tabs.currentIndex() == 6
 
 
 @pytest.mark.parametrize(
     "name,index",
-    [("corrections", 3), ("typing_stability", 4), ("advanced", 4)],
+    [
+        ("corrections", 3),
+        ("typing_stability", 4),
+        ("advanced", 4),
+        ("history", 5),
+    ],
 )
 def test_poll_request_targets_the_flattened_settings_tabs(make_monitor, name, index):
     mon = make_monitor()
@@ -474,13 +479,14 @@ def test_close_shuts_down_an_in_flight_download(make_monitor):
 
 def test_window_has_one_flat_tab_strip(make_monitor):
     mon = make_monitor()
-    assert mon.tabs.count() == 6
-    assert [mon.tabs.tabText(i) for i in range(6)] == [
+    assert mon.tabs.count() == 7
+    assert [mon.tabs.tabText(i) for i in range(7)] == [
         "Live",
         "Model && device",
         "System",
         "Corrections",
         "Typing/Stability",
+        "History",
         "About",
     ]
 
@@ -498,6 +504,7 @@ def test_settings_tabs_wrap_the_shared_settings_pages(make_monitor):
         (2, "system"),
         (3, "corrections"),
         (4, "typing_stability"),
+        (5, "history"),
     ):
         tab = mon.tabs.widget(index)
         assert isinstance(tab, QScrollArea), (
@@ -548,7 +555,7 @@ def test_about_tab_is_the_shared_about_view(make_monitor):
     from type_as_you_speak import gui_settings
 
     mon = make_monitor()
-    tab = mon.tabs.widget(5)
+    tab = mon.tabs.widget(6)
     assert isinstance(tab, QScrollArea), (
         "About is scroll-wrapped like the rest of the settings family: its "
         "command table must not prop the window's height floor up"
@@ -1321,7 +1328,7 @@ def test_the_about_tab_feeds_the_help_panel(make_monitor):
 
     from type_as_you_speak import cli
 
-    win = make_monitor(5)  # the About tab
+    win = make_monitor(6)  # the About tab
     table = win._about.findChildren(QTableWidget)[0]
     name, _summary, command = list(cli.iter_subcommands())[2]
     table.cellEntered.emit(2, 0)

@@ -157,6 +157,16 @@ DEFAULTS = {
     # with the inline list above. "" = no file; a missing/unreadable file is
     # skipped with a warning (the inline list still applies).
     "replacements_file": "",
+    # ---- transcript history (opt-in local record, #409) -----------------------
+    # When on, the final text of every dictation session is appended to a
+    # plain JSONL file the user owns: $XDG_DATA_HOME/type-as-you-speak/
+    # history.jsonl (owner-only permissions). Text only — never audio,
+    # never which application received it. Review and delete from the
+    # settings History tab; retention auto-purges older entries on the
+    # next store access ("off" | "7d" | "30d" — purge-on-access, no
+    # timer). Off by default: nothing is stored unless asked for.
+    "transcript_history": False,
+    "history_retention": "off",
 }
 
 # Per-engine commit-lag floors (#288 install-tools walk, 2026-12-15): a lag
@@ -220,6 +230,8 @@ _ENV_MAP = {
     "DICTATE_DUCK_RAMP_MS": ("duck_ramp_ms", int),
     "DICTATE_DEBUG_HEAD": ("debug_head", _env_bool),
     "DICTATE_LOG_DECODED_TEXT": ("log_decoded_text", _env_bool),
+    "DICTATE_TRANSCRIPT_HISTORY": ("transcript_history", _env_bool),
+    "DICTATE_HISTORY_RETENTION": ("history_retention", str),
 }
 
 
