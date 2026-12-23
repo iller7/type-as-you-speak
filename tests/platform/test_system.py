@@ -5,6 +5,7 @@ stubbed or driven with real pids so no real audio or process is touched."""
 
 import json
 import os
+from pathlib import Path
 import subprocess
 from types import SimpleNamespace
 
@@ -88,6 +89,40 @@ def test_read_duck_state_is_none_on_bad_json(monkeypatch, tmp_path):
     assert system._read_duck_state() is None
 
 
+def test_write_duck_state_reports_a_missing_state_dir(monkeypatch, tmp_path):
+    # No state dir, no recovery file: the write fails honestly instead of
+    # creating one — a session that cannot save its duck state must not duck.
+    monkeypatch.setattr(system, "_state_dir", lambda: tmp_path / "missing")
+    assert system._write_duck_state({"volume_pct": 42, "pid": 1}) is False
+
+
+def test_write_duck_state_removes_the_tmp_file_when_publish_fails(
+    monkeypatch, tmp_path
+):
+    # The owner-only tmp file must not survive a failed publish.
+    monkeypatch.setattr(system, "_state_dir", lambda: tmp_path)
+
+    def refuse(self, target):
+        raise OSError("publish failed")
+
+    monkeypatch.setattr(Path, "replace", refuse)
+    assert system._write_duck_state({"volume_pct": 42, "pid": 1}) is False
+    assert list(tmp_path.iterdir()) == [], "the tmp file must be cleaned up"
+
+
+def test_write_duck_state_survives_a_failed_tmp_cleanup(monkeypatch, tmp_path):
+    # Even the cleanup failing is not an exception path: the publish failure
+    # is the only outcome the caller sees.
+    monkeypatch.setattr(system, "_state_dir", lambda: tmp_path)
+
+    def refuse(*args, **kwargs):
+        raise OSError("cleanup failed")
+
+    monkeypatch.setattr(Path, "replace", refuse)
+    monkeypatch.setattr(Path, "unlink", refuse)
+    assert system._write_duck_state({"volume_pct": 42, "pid": 1}) is False
+
+
 @pytest.mark.parametrize(
     "state",
     [
@@ -169,6 +204,26 @@ def test_duck_on_skips_when_there_is_no_sink(monkeypatch, tmp_path):
     assert not (tmp_path / "duck.json").exists()
 
 
+def test_duck_on_gives_up_when_the_state_cannot_be_saved(monkeypatch, tmp_path):
+    # Without a saved volume the duck cannot be undone — an unwritable state
+    # file means no duck at all, never an unramped volume.
+    calls = _duck_env(monkeypatch, tmp_path)
+    monkeypatch.setattr(system, "_write_duck_state", lambda st: False)
+    system._duck_on(os.getpid())
+    assert not (tmp_path / "duck.json").exists()
+    assert not any(c[1] == "set-sink-volume" for c in calls)
+
+
+def test_duck_on_keeps_the_state_when_the_ramp_cannot_finish(monkeypatch, tmp_path):
+    # A failed ramp leaves the saved volume in place: a retry or the next
+    # stale restore can still bring the output back.
+    calls = _duck_env(monkeypatch, tmp_path)
+    monkeypatch.setattr(system, "_ramp_volume", lambda *a, **kw: False)
+    system._duck_on(os.getpid())
+    assert json.loads((tmp_path / "duck.json").read_text())["volume_pct"] == 80
+    assert not any(c[1] == "set-sink-volume" for c in calls)
+
+
 # ---- duck OFF / restore -------------------------------------------------------
 
 
@@ -226,6 +281,25 @@ def test_duck_restore_stale_keeps_state_when_the_owner_is_alive(monkeypatch, tmp
     _set_state(tmp_path, {"volume_pct": 80, "pid": 4242})
     system._duck_restore_stale()
     assert (tmp_path / "duck.json").exists()
+
+
+def test_duck_off_is_a_noop_in_dry_run_even_with_state(monkeypatch, tmp_path):
+    # Dry run never touches the user's audio — not even a restore that the
+    # saved state says is owed.
+    calls = _duck_env(monkeypatch, tmp_path, dry=True)
+    _set_state(tmp_path, {"volume_pct": 80, "pid": os.getpid()})
+    system._duck_off()
+    assert (tmp_path / "duck.json").exists()
+    assert not calls
+
+
+def test_duck_restore_stale_is_a_noop_in_dry_run(monkeypatch, tmp_path):
+    calls = _duck_env(monkeypatch, tmp_path, dry=True)
+    _set_state(tmp_path, {"volume_pct": 80, "pid": 4242})
+    monkeypatch.setattr(system, "_alive", lambda pid: False)
+    system._duck_restore_stale()
+    assert (tmp_path / "duck.json").exists()
+    assert not calls
 
 
 # ---- the volume ramp + pactl parsing -----------------------------------------
@@ -325,6 +399,16 @@ def test_is_running_reflects_liveness(monkeypatch, tmp_path):
         assert system._is_running() == (True, os.getpid())
 
 
+def test_is_running_trusts_liveness_off_posix(monkeypatch, tmp_path):
+    # Without flock there is no ownership probe to fall back on: a live pid
+    # in the pidfile is the whole answer.
+    monkeypatch.setattr(system, "_pidfile", lambda: tmp_path / "live.pid")
+    monkeypatch.setattr(system, "_state_dir", lambda: tmp_path)
+    (tmp_path / "live.pid").write_text(str(os.getpid()))
+    monkeypatch.setattr(os, "name", "nt")
+    assert system._is_running() == (True, os.getpid())
+
+
 def test_remove_pid_clears_the_metadata_only_for_the_expected_owner(
     monkeypatch, tmp_path
 ):
@@ -399,6 +483,20 @@ def test_notify_skips_in_dry_run(monkeypatch):
     assert calls == []
 
 
+def test_notify_swallows_a_broken_notification_backend(monkeypatch, tmp_path):
+    # A notification is a courtesy, never a failure path: a backend that
+    # dies mid-call must not take the session with it.
+    _duck_env(monkeypatch, tmp_path)
+    monkeypatch.setattr(system, "_dry", lambda: False)
+    monkeypatch.setattr(system.shutil, "which", lambda name: "/usr/bin/notify-send")
+
+    def broken(cmd, **kw):
+        raise RuntimeError("notification backend down")
+
+    monkeypatch.setattr(system.subprocess, "run", broken)
+    system._notify("Dictation", "hello")  # must not raise
+
+
 # ---- log helpers -------------------------------------------------------------
 
 
@@ -408,6 +506,15 @@ def test_log_line_appends_a_timestamped_line(monkeypatch, tmp_path):
     line = (tmp_path / "live.log").read_text().strip()
     assert line.endswith("hello")
     assert len(line.split(" ", 1)) == 2, "a timestamp prefix is expected"
+
+
+def test_log_line_swallows_an_unwritable_log(monkeypatch, tmp_path):
+    # The log must never break startup: an unwritable destination is
+    # ignored, the line is simply lost.
+    blocked = tmp_path / "blocked"
+    blocked.mkdir()
+    monkeypatch.setattr(system, "_logfile", lambda: blocked)
+    system._log_line("hello")  # must not raise
 
 
 def test_bounded_log_truncates_when_over_the_cap(monkeypatch, tmp_path):

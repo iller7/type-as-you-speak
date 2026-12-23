@@ -41,6 +41,97 @@ def test_daemon_uses_the_configured_private_socket(monkeypatch, tmp_path):
         assert len(commands) == 1, "An existing configured socket must be reused"
 
 
+def test_daemon_setup_is_skipped_in_dry_run(monkeypatch):
+    # Dry run types nothing: the daemon search must not even start.
+    monkeypatch.setenv("DICTATE_DRY_RUN", "1")
+
+    def unexpected(name):
+        pytest.fail("dry run looked for a typing tool")
+
+    monkeypatch.setattr(cli.shutil, "which", unexpected)
+    cli._ensure_ydotool_daemon()
+
+
+def test_daemon_setup_is_skipped_without_ydotool(monkeypatch, tmp_path):
+    # No ydotool: typing is unavailable anyway — nothing to start, and no
+    # complaint worth logging.
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("YDOTOOL_SOCKET", str(tmp_path / "ydotoold.sock"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.delenv("DICTATE_DRY_RUN", raising=False)
+    monkeypatch.setattr(cli.shutil, "which", lambda name: None)
+    commands = []
+    monkeypatch.setattr(cli.subprocess, "Popen", lambda *a, **kw: commands.append(a))
+    cli._ensure_ydotool_daemon()
+    assert commands == []
+    assert not (tmp_path / "type-as-you-speak" / "live.log").exists()
+
+
+def test_daemon_setup_reports_a_missing_daemon_binary(monkeypatch, tmp_path):
+    # ydotool present, ydotoold absent: typing is unavailable — the log
+    # says so instead of the start failing on it.
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("YDOTOOL_SOCKET", str(tmp_path / "ydotoold.sock"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.delenv("DICTATE_DRY_RUN", raising=False)
+    monkeypatch.setattr(
+        cli.shutil,
+        "which",
+        lambda name: "/usr/bin/ydotool" if name == "ydotool" else None,
+    )
+    commands = []
+    monkeypatch.setattr(cli.subprocess, "Popen", lambda *a, **kw: commands.append(a))
+    cli._ensure_ydotool_daemon()
+    assert commands == []
+    assert (
+        "ydotoold daemon not found"
+        in (tmp_path / "type-as-you-speak" / "live.log").read_text()
+    )
+
+
+def test_daemon_setup_reports_a_socket_that_never_came_up(monkeypatch, tmp_path):
+    # ydotoold was spawned but the socket never appears within the poll
+    # budget: the miss is logged and the next run retries — no exception
+    # escapes into the session start.
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("YDOTOOL_SOCKET", str(tmp_path / "ydotoold.sock"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.delenv("DICTATE_DRY_RUN", raising=False)
+    monkeypatch.setattr(cli.shutil, "which", lambda name: f"/usr/bin/{name}")
+    commands = []
+    monkeypatch.setattr(
+        cli.subprocess,
+        "Popen",
+        lambda *a, **kw: commands.append(a) or SimpleNamespace(),
+    )
+    monkeypatch.setattr(cli.time, "sleep", lambda _: None)
+    cli._ensure_ydotool_daemon()
+    assert len(commands) == 1
+    assert (
+        "socket not up yet" in (tmp_path / "type-as-you-speak" / "live.log").read_text()
+    )
+
+
+def test_daemon_setup_reports_a_failed_spawn(monkeypatch, tmp_path):
+    # A spawn failure (fork limit, unreadable binary) is logged, never
+    # raised: unavailable typing must not break the session start.
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("YDOTOOL_SOCKET", str(tmp_path / "ydotoold.sock"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.delenv("DICTATE_DRY_RUN", raising=False)
+    monkeypatch.setattr(cli.shutil, "which", lambda name: f"/usr/bin/{name}")
+
+    def refuse(*args, **kwargs):
+        raise OSError("fork failed")
+
+    monkeypatch.setattr(cli.subprocess, "Popen", refuse)
+    cli._ensure_ydotool_daemon()
+    assert (
+        "could not start ydotoold daemon: OSError"
+        in (tmp_path / "type-as-you-speak" / "live.log").read_text()
+    )
+
+
 @pytest.mark.parametrize("custom", [True, False])
 def test_socket_probe_does_not_send_data_or_accept_stale_sockets(monkeypatch, custom):
     with tempfile.TemporaryDirectory(dir="/tmp") as directory:
