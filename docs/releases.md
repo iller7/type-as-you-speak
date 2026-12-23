@@ -59,7 +59,7 @@ Keep the release PR open while working through the issue backlog. Wait for the m
 
 | Stage | Required result |
 | --- | --- |
-| `source` | `verify-release-tag.sh` matches the remote stable tag, checked-out commit, workflow SHA and tag ref; `check-release.py` matches package versions to the tag |
+| `source` | `verify-release-tag.sh` matches the remote stable tag, checked-out commit, workflow SHA and tag ref; `check-release.py` matches package versions to the tag and cross-checks the AUR `depends` list against the declared runtime dependencies |
 | `checks` and `packages` | Full shared Python/security/recognition checks and native build/install/audit/lifecycle qualification for that source |
 | `build` | Assemble Python distributions and native artifacts; validate versions, architectures, complete asset inventory and the installed wheel |
 | `publish` | Produce and check `SHA256SUMS`, attest the assets, upload the complete inventory to a draft, compare remote sizes/digests and seal only after success |

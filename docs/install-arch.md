@@ -13,7 +13,7 @@ The x86-64 recipe is unofficial. [AUR submission](https://github.com/iller7/type
 
 ## Prerequisites
 
-Install `base-devel`, `git`, `github-cli` and `python` with pacman. Review and install [python-faster-whisper](https://aur.archlinux.org/packages/python-faster-whisper) and its AUR dependencies. Use `pyside6` for Qt and choose `python-onnxruntime-cpu` for CPU inference. Review the remaining dependencies in `packaging/aur/PKGBUILD.in` and install them before building.
+Install `base-devel`, `git`, `github-cli` and `python` with pacman. Review and install [python-faster-whisper](https://aur.archlinux.org/packages/python-faster-whisper) and its AUR dependencies. Use `pyside6` for Qt and choose `python-onnxruntime-cpu` for CPU inference. Review the remaining dependencies in `packaging/aur/PKGBUILD.in` and install them before building. Every runtime dependency declared in `pyproject.toml` must have a matching entry in that `depends` list; `scripts/check-release.py` enforces this in `make check` and CI (#484).
 
 ## Build and install
 

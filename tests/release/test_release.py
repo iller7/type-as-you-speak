@@ -113,6 +113,49 @@ def test_root_lock_version_drift_is_rejected(monkeypatch):
         release_module().check_versions(ROOT)
 
 
+def minimal_aur_tree(tmp_path, dependencies, depends):
+    """A minimal checkout for the AUR depends guard: pyproject + recipe."""
+    (tmp_path / "packaging" / "aur").mkdir(parents=True)
+    (tmp_path / "pyproject.toml").write_text(
+        "[project]\n"
+        'name = "type-as-you-speak"\n'
+        'version = "0.0.0"\n'
+        "dependencies = [\n" + "".join(f'  "{dep}",\n' for dep in dependencies) + "]\n"
+    )
+    (tmp_path / "packaging" / "aur" / "PKGBUILD.in").write_text(
+        "pkgver=0.0.0\n"
+        "depends=(\n" + "".join(f'  "{entry}"\n' for entry in depends) + ")\n"
+    )
+    return tmp_path
+
+
+def test_aur_depends_cover_runtime_dependencies():
+    assert release_module().check_aur_dependencies(ROOT) is None
+
+
+def test_new_runtime_dependency_without_aur_entry_is_rejected(tmp_path):
+    root = minimal_aur_tree(
+        tmp_path,
+        ["ctranslate2>=4.0,<5", "speech-utils>=1"],
+        ["python-ctranslate2"],
+    )
+    with pytest.raises(ValueError, match="speech-utils"):
+        release_module().check_aur_dependencies(root)
+
+
+def test_mapped_aur_package_missing_from_depends_is_rejected(tmp_path):
+    root = minimal_aur_tree(tmp_path, ["numpy>=2.3,<3"], ["python"])
+    with pytest.raises(ValueError, match="python-numpy"):
+        release_module().check_aur_dependencies(root)
+
+
+def test_documented_exemption_skips_the_dependency(tmp_path, monkeypatch):
+    module = release_module()
+    monkeypatch.setitem(module.AUR_DEPENDENCY_EXEMPTIONS, "speech-utils", "tested")
+    root = minimal_aur_tree(tmp_path, ["speech-utils>=1"], [])
+    assert module.check_aur_dependencies(root) is None
+
+
 @pytest.mark.parametrize("problem", ["wrong link", "missing link", "old description"])
 def test_rejects_stale_appstream_notes(tmp_path, problem):
     source = ROOT / "data/type-as-you-speak.metainfo.xml"

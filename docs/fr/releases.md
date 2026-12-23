@@ -60,7 +60,7 @@ Gardez la PR de publication ouverte tout en travaillant sur le backlog d'issues.
 
 | Étape | Résultat requis |
 | --- | --- |
-| `source` | `verify-release-tag.sh` fait correspondre le tag stable distant, le commit en checkout, le SHA du workflow et la ref du tag ; `check-release.py` fait correspondre les versions des paquets au tag |
+| `source` | `verify-release-tag.sh` fait correspondre le tag stable distant, le commit en checkout, le SHA du workflow et la ref du tag ; `check-release.py` fait correspondre les versions des paquets au tag et recoupe la liste AUR `depends` avec les dépendances d’exécution déclarées |
 | `checks` et `packages` | Vérifications partagées complètes Python/sécurité/reconnaissance et qualification native build/installation/audit/cycle de vie pour cette source |
 | `build` | Assemble les distributions Python et les artefacts natifs ; valide les versions, les architectures, l'inventaire complet des assets et la roue installée |
 | `publish` | Produit et vérifie `SHA256SUMS`, atteste les assets, envoie l'inventaire complet à un brouillon, compare les tailles/empreintes distantes et ne scelle qu'après succès |
