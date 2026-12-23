@@ -69,6 +69,16 @@ The app records exactly what it typed and compares it with the final transcript.
 
 The mechanism is a verified selection plus plain keystrokes, over the desktop accessibility interface on a local Unix socket: no network, no clipboard on this path, and the same behaviour on Wayland and X11 — no X11-only tools required. Applications that keep their text private to the accessibility interface keep the typed words as-is. Toggle: `replace_at_end` (on by default), shown in the settings window under **Typing** (Delivery). Per-run override: `DICTATE_REPLACE_AT_END`.
 
+## Clipboard fallback
+
+When ydotool cannot inject into the focused window, the fallback delivers the dictated text on the clipboard instead: each committed chunk is copied and you paste it yourself. The done notification says the text is on the clipboard. Overwriting the clipboard is privacy-relevant — clipboard managers keep a history and other applications can read it — so the fallback preserves the previous clipboard:
+
+- Before the session's first overwrite, the current clipboard is read once and kept in memory — only while a restore is scheduled, and only for the session's duration.
+- When the session ends, a short-lived detached helper restores that snapshot — but only while the clipboard still holds the dictation text. Anything you (or another application) copied in the meantime wins, and the clipboard is left alone.
+- `clipboard_restore_s` sets how many seconds after the session ends the helper fires: `30.0` by default — long enough to paste the final chunk, short enough not to linger. `0` never restores: the clipboard keeps the dictation text (the previous behaviour). The snapshot is handed to the helper over a pipe — never in arguments, the environment, a file or the logs.
+
+This is a TOML-only knob (no settings-window control). Per-run override: `DICTATE_CLIPBOARD_RESTORE_S`. See [privacy](privacy.md#clipboard-fallback) for the full disclosure.
+
 ## Transcript history
 
 Off by default. When `transcript_history` is on, the final text of every completed dictation session is appended to a plain JSONL file you own — `$XDG_DATA_HOME/type-as-you-speak/history.jsonl` (file `0600`, directory `0700`) — with a timestamp and the text only: never audio, never which application received it. The file is plain text you can inspect, edit or delete yourself; nothing leaves the machine, the feature is purely local, and strict offline mode is unaffected. See [privacy](privacy.md#transcript-history-opt-in) for the full disclosure.

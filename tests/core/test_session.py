@@ -1344,6 +1344,30 @@ def test_copied_fallback_commits_as_copied_not_typed(session, monkeypatch, capsy
     assert "typed_any=False copied_any=True" in err
 
 
+def test_copied_session_hands_the_clipboard_to_the_restore_helper(session, monkeypatch):
+    # #429: a session that delivered via the clipboard fallback must end
+    # with the handoff — the detached helper restores the previous
+    # clipboard after the session process exits.
+    monkeypatch.setattr(engine.typing, "make_type", lambda: lambda t: "copied")
+    scheduled = []
+    monkeypatch.setattr(
+        engine.typing, "schedule_clipboard_restore", lambda: scheduled.append(True)
+    )
+    assert session.run() == 0
+    assert scheduled == [True]
+
+
+def test_typed_session_never_schedules_a_clipboard_restore(session, monkeypatch):
+    # The keystroke path never touches the clipboard, so there is nothing
+    # to preserve or restore (#429).
+    scheduled = []
+    monkeypatch.setattr(
+        engine.typing, "schedule_clipboard_restore", lambda: scheduled.append(True)
+    )
+    assert session.run() == 0
+    assert scheduled == []
+
+
 def test_warn_output_tools_names_both_missing_tools(monkeypatch):
     # A session with neither ydotool nor pactl must say so at startup: the
     # degradation is visible, not silent. Each line names the tool and

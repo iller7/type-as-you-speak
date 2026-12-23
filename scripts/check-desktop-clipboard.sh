@@ -31,7 +31,7 @@ import subprocess
 import sys
 import tempfile
 
-from type_as_you_speak import offline, typing
+from type_as_you_speak import _cliprestore, offline, typing
 
 offline.enforce()
 try:
@@ -42,26 +42,52 @@ except PermissionError as error:
         raise
 
 if sys.argv[1] == "X11":
-    writer, reader = "xclip", ["xclip", "-selection", "clipboard", "-o"]
+    writer, reader_name = "xclip", "xclip"
+    reader = ["xclip", "-selection", "clipboard", "-o"]
 else:
-    writer, reader = "wl-copy", ["wl-paste", "--no-newline"]
+    writer, reader_name = "wl-copy", "wl-paste"
+    reader = ["wl-paste", "--no-newline"]
 
 # Only expose the clipboard client and its required helper. An installed
 # ydotool must never be able to type into a real window during this test.
 reader[0] = shutil.which(reader[0]) or sys.exit("Missing clipboard reader")
 with tempfile.TemporaryDirectory() as tools:
     Path(tools, writer).symlink_to(shutil.which(writer) or sys.exit("Missing clipboard writer"))
+    if reader_name != writer:
+        # The snapshot read and the restore helper call the reader too (#429).
+        Path(tools, reader_name).symlink_to(reader[0])
     if writer == "wl-copy":
         # wl-clipboard 2.2 uses cat to read piped input.
         Path(tools, "cat").symlink_to(shutil.which("cat") or sys.exit("Missing cat"))
     os.environ["PATH"] = tools
+    previous = " previous clipboard — synthetic probe"
     expected = " café — synthetic probe"
+    # Seed a known previous clipboard: the fallback must snapshot it before
+    # overwriting it (#429).
+    subprocess.run(typing._clipboard_args(), input=previous.encode(), timeout=5,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
     if not typing.make_type()(expected):
         raise SystemExit("Clipboard fallback failed")
+    if typing._clip_saved != previous.encode():
+        raise SystemExit("Clipboard snapshot mismatch")
     result = subprocess.run(reader, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5, check=True)
     if result.stdout != expected.encode():
         raise SystemExit("Clipboard round trip mismatch")
-    print(f"{sys.argv[1]} clipboard round trip passed under strict offline mode")
+    # The detached helper (#429): the clipboard still holds the dictation
+    # text, so the guard matches and the previous clipboard goes back.
+    if not _cliprestore.restore(previous.encode(), expected.encode()):
+        raise SystemExit("Clipboard restore did not fire")
+    result = subprocess.run(reader, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5, check=True)
+    if result.stdout != previous.encode():
+        raise SystemExit("Clipboard restore mismatch")
+    # Guard mismatch: the dictation text is no longer on the clipboard, so
+    # nothing may overwrite what is there now.
+    if _cliprestore.restore(b"older snapshot", expected.encode()):
+        raise SystemExit("Clipboard restore fired despite a changed clipboard")
+    result = subprocess.run(reader, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5, check=True)
+    if result.stdout != previous.encode():
+        raise SystemExit("Clipboard restore overwrote a changed clipboard")
+    print(f"{sys.argv[1]} clipboard round trip and restore passed under strict offline mode")
 PY
 }
 

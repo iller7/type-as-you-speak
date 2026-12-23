@@ -70,6 +70,16 @@ L'application enregistre exactement ce qu'elle a tapé et le compare à la trans
 
 Le mécanisme est une sélection vérifiée plus des frappe simple, via l'interface d'accessibilité du bureau sur un socket Unix local : ni réseau, ni presse-papiers sur ce chemin, et le même comportement sur Wayland et X11 — aucun outil réservé à X11 n'est nécessaire. Les applications qui gardent leur texte privé de l'interface d'accessibilité conservent les mots tels que tapés. Commutateur : `replace_at_end` (activé par défaut), visible dans la fenêtre de paramètres sous **Typing** (Delivery). Remplacement par exécution : `DICTATE_REPLACE_AT_END`.
 
+## Recours au presse-papiers
+
+Quand ydotool ne parvient pas à injecter dans la fenêtre active, le recours livre le texte dicté sur le presse-papiers : chaque bloc validé est copié et vous le collez vous-même. La notification de fin signale que le texte se trouve sur le presse-papiers. Écraser le presse-papiers touche à la confidentialité — les gestionnaires de presse-papiers en conservent un historique et d'autres applications peuvent le lire — le recours préserve donc le presse-papiers précédent :
+
+- Avant le premier écrasement de la session, le presse-papiers courant est lu une seule fois et conservé en mémoire — uniquement lorsqu'une restauration est planifiée, et seulement pour la durée de la session.
+- À la fin de la session, un assistant détaché éphémère restaure cette copie — mais uniquement tant que le presse-papiers contient encore le texte dicté. Tout ce que vous (ou une autre application) avez copié entre-temps prime, et le presse-papiers est laissé tel quel.
+- `clipboard_restore_s` règle le nombre de secondes après la fin de session auxquelles l'assistant se déclenche : `30.0` par défaut — assez longtemps pour coller le dernier bloc, assez court pour ne pas trainer. `0` ne restaure jamais : le presse-papiers conserve le texte dicté (le comportement précédent). La copie est remise à l'assistant par un pipe — jamais dans les arguments, l'environnement, un fichier ou les journaux.
+
+Ce réglage est en TOML uniquement (pas de contrôle dans la fenêtre de paramètres). Remplacement par exécution : `DICTATE_CLIPBOARD_RESTORE_S`. Voir la [confidentialité](privacy.md#recours-au-presse-papiers) pour la déclaration complète.
+
 ## Historique de transcription
 
 Désactivé par défaut. Quand `transcript_history` est activé, le texte final de chaque session de dictation terminée est ajouté à un fichier JSONL en texte clair qui vous appartient — `$XDG_DATA_HOME/type-as-you-speak/history.jsonl` (fichier `0600`, répertoire `0700`) — avec un horodatage et le texte uniquement : jamais d'audio, jamais l'application qui a reçu le texte. Le fichier est du texte clair que vous pouvez inspecter, modifier ou supprimer vous-même ; rien ne quitte la machine, la fonctionnalité est purement locale et le mode strictement hors ligne n'est pas affecté. Voir la [confidentialité](privacy.md#historique-de-transcription-facultatif) pour la déclaration complète.
