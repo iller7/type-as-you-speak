@@ -13,6 +13,7 @@ The engine reads a flat dict of keys from load_config(); see the keys below.
 
 import os
 import re
+import shutil
 import socket
 import stat
 from collections.abc import Callable
@@ -241,6 +242,18 @@ DEFAULTS = {
     # timer). Off by default: nothing is stored unless asked for.
     "transcript_history": False,
     "history_retention": "off",
+    # ---- speech readback (opt-in spoken confirmation, #441) --------------------
+    # When on, the LAST delivered segment of a session is read back through
+    # the desktop's speech-dispatcher stack (spd-say pipe mode) after the
+    # duck is restored — a spoken confirmation of what was just captured,
+    # not the whole transcript. The text rides the child's stdin only —
+    # never argv, never environment, never logs (char counts only). Off by
+    # default. Runs under strict offline too (the inherited process guard
+    # denies the child's network sockets; local speech-dispatcher IPC
+    # stays) — the deliberate deviation from text_hook, whose arbitrary
+    # user code is refused. A machine without spd-say simply does not
+    # speak; the config warning names the key.
+    "speech_readback": False,
 }
 
 # Per-engine commit-lag floors (#288 install-tools walk, 2026-12-15): a lag
@@ -314,6 +327,7 @@ _ENV_MAP: dict[str, tuple[str, Callable[[str], object]]] = {
     "DICTATE_LOG_DECODED_TEXT": ("log_decoded_text", _env_bool),
     "DICTATE_TRANSCRIPT_HISTORY": ("transcript_history", _env_bool),
     "DICTATE_HISTORY_RETENTION": ("history_retention", str),
+    "DICTATE_SPEECH_READBACK": ("speech_readback", _env_bool),
 }
 
 
@@ -607,4 +621,14 @@ def config_warnings() -> list[str]:
                     "resident_engine covers the whisper engine only - ignored "
                     f"(engine is '{engine}')"
                 )
+    # Speech readback (#441): opt-in; a machine without the speech stack
+    # simply does not speak, but an enabled key deserves the visible
+    # "enabled but will not run" signal. The warning names the key and the
+    # tool — load_config()'s value stands either way (env wins over the
+    # file, exactly like the engine above).
+    if load_config().get("speech_readback") and not shutil.which("spd-say"):
+        warnings.append(
+            "speech_readback is enabled but spd-say (speech-dispatcher) "
+            "was not found - readback will not sound"
+        )
     return warnings
