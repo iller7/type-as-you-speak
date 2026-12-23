@@ -23,6 +23,8 @@ La cible produit est Linux, à travers les distributions et les bureaux. L'inté
 | Documentation | Build Jekyll/Just the Docs verrouillé sur Ubuntu 24.04 | Références CLI/défaut générées et URL de liens locaux/fragments/ressources HTML rendus ; publication Pages après le merge |
 | Bureau, permissions et GPU | Matériel cible ou machines graphiques jetables | Micro, saisie vers la fenêtre active, raccourcis, presse-papiers, permissions, accélération et comportement des installateurs/mises à jour ; l'acceptation manuelle reste ouverte |
 
+La suite partagée exécute aussi des tests par propriété (hypothesis, dépendance de développement uniquement) sur les fonctions de nettoyage texte pur de `text.py` : suppression des hallucinations, détection des boucles de répétition, réduction des espaces blancs et détection de fuite de hotwords (#438). Ils génèrent uniquement des entrées synthétiques, avec des graines déterministes, et s'exécutent dans la suite rapide par défaut.
+
 ### Matrice des environnements de paquets natifs
 
 | Distribution | ABI Python natif | Profil ONNX Runtime | Qualification |

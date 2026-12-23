@@ -22,6 +22,8 @@ The product target is Linux across distributions and desktops. Current working d
 | Documentation | Locked Jekyll/Just the Docs build on Ubuntu 24.04 | Generated CLI/default references and rendered local links/fragments/HTML resource URLs; Pages publication after merge |
 | Desktop, permissions and GPU | Target hardware or disposable graphical machines | Microphone, focused-window input, shortcuts, clipboard, permissions, acceleration and installer/update behaviour; manual acceptance remains open |
 
+The shared suite also runs property-based tests (hypothesis, a dev-only dependency) over the pure text-cleaning functions in `text.py`: hallucination stripping, repetition-loop detection, whitespace collapsing and hotword-leak detection (#438). They generate synthetic inputs only, with deterministic seeds, and run inside the default fast suite.
+
 ### Native package environment matrix
 
 | Distribution | Native Python ABI | ONNX Runtime profile | Qualification |
