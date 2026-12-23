@@ -38,6 +38,73 @@ def test_lock_is_released_when_the_holder_closes(tmp_path, monkeypatch):
     cli._release_lock(again)
 
 
+@pytest.mark.parametrize(
+    "scenario",
+    ["live-holder", "stale-holder", "no-metadata", "no-pid-metadata"],
+    ids=["live-holder", "stale-holder", "no-metadata", "no-pid-metadata"],
+)
+def test_windows_lock_fallback_follows_pid_liveness(tmp_path, monkeypatch, scenario):
+    # Windows has no flock: the pid file plus a liveness probe is the whole
+    # ownership guard there. A live foreign session must be refused; a stale
+    # or missing one may be taken over — _NullLock stands in for the
+    # unavailable kernel lock.
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(os, "name", "nt")
+    if scenario == "live-holder":
+        (tmp_path / "live.pid").write_text("999999\n")
+        monkeypatch.setattr(cli.system, "_alive", lambda pid: True)
+        assert cli._acquire_lock("live.pid", 12345) is None
+        assert cli._read_pid_file(tmp_path / "live.pid") == 999999
+        return
+    if scenario == "no-pid-metadata":
+        # The monitor probe passes pid=None: the lock is taken but no pid
+        # metadata is written — the pid file belongs to whoever holds the
+        # window, not to the probe.
+        lock = cli._acquire_lock("live.pid", None)
+        assert isinstance(lock, cli._NullLock)
+        assert not (tmp_path / "live.pid").exists()
+        return
+    if scenario == "stale-holder":
+        (tmp_path / "live.pid").write_text("999999\n")
+        monkeypatch.setattr(cli.system, "_alive", lambda pid: False)
+    lock = cli._acquire_lock("live.pid", 12345)
+    assert isinstance(lock, cli._NullLock)
+    lock.close()  # the placeholder accepts close() like a real lock handle
+    assert cli._read_pid_file(tmp_path / "live.pid") == 12345
+
+
+def test_ownership_rejects_a_pidfile_naming_another_process(tmp_path):
+    # The guard matches the pidfile against the kernel's flock on the exact
+    # inode. A pidfile rewritten to name someone else fails the match before
+    # any signal could reach the wrong process.
+    (tmp_path / "live.pid").write_text("2222\n")
+    assert cli.lifecycle._owns_guard(tmp_path / "live.pid", 1111) is False
+
+
+@pytest.mark.skipif(not hasattr(select, "poll"), reason="select.poll is Unix-only")
+def test_wait_for_exit_reports_when_the_guard_fd_becomes_readable():
+    # The exit wait polls the pidfd: readable means the process is gone,
+    # silence within the budget means it is still running.
+    read_fd, write_fd = os.pipe()
+    try:
+        assert cli.lifecycle._wait_for_exit(read_fd, 0) is False
+        os.write(write_fd, b"x")
+        assert cli.lifecycle._wait_for_exit(read_fd, 0) is True
+    finally:
+        os.close(read_fd)
+        os.close(write_fd)
+
+
+def test_stop_owner_refuses_pids_it_must_not_signal(tmp_path):
+    # The guard never falls back to a bare PID: pid <= 0, the caller
+    # itself, or a platform without pidfd support — all refuse before any
+    # signal could be sent.
+    pidfile = tmp_path / "live.pid"
+    assert cli.lifecycle._stop_owner(pidfile, 0, escalate=False) is False
+    assert cli.lifecycle._stop_owner(pidfile, -1, escalate=False) is False
+    assert cli.lifecycle._stop_owner(pidfile, os.getpid(), escalate=False) is False
+
+
 @pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
 def test_cmd_start_refuses_a_live_holder(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
@@ -743,6 +810,23 @@ def test_cancel_reports_json_when_asked(isolated_start, monkeypatch, capsys):
     assert json.loads(capsys.readouterr().out)["running"] is False
 
 
+@pytest.mark.parametrize(
+    "command", [cli.cmd_stop, cli.cmd_cancel], ids=["stop", "cancel"]
+)
+def test_unconfirmed_shutdown_reports_json_when_asked(
+    isolated_start, monkeypatch, capsys, command
+):
+    # A shutdown that cannot be confirmed is a failure — and the JSON
+    # contract still carries the status dict, like every other exit.
+    _stop_env(monkeypatch, isolated_start, (True, 111))
+    monkeypatch.setattr(cli.lifecycle, "_stop_owner", lambda *a, **kw: False)
+    monkeypatch.setattr(
+        cli.status, "_status_dict", lambda: {"running": True, "pid": 111}
+    )
+    assert command(SimpleNamespace(json=True)) == 1
+    assert json.loads(capsys.readouterr().out)["pid"] == 111
+
+
 def test_parser_wires_cancel_to_the_command():
     # The surfaces drive ``tays cancel``; the parser must route it to
     # cmd_cancel with the same --json contract stop carries (#458).
@@ -1005,6 +1089,34 @@ def test_toggle_refuses_a_torch_engine_without_its_tools(
     assert fragment in capsys.readouterr().out
 
 
+@pytest.mark.parametrize(
+    ("engine", "module_name"),
+    [("granite", "granite_asr"), ("parakeet", "parakeet_asr")],
+)
+@pytest.mark.parametrize("cached", [False, True], ids=["not-cached", "cached"])
+def test_start_blocked_hint_torch_engines_need_a_cached_model(
+    engine, module_name, cached, monkeypatch
+):
+    # The cache-miss half of the first-load walk (#288) for the torch-chain
+    # engines: strict offline with the tools present but the model absent
+    # is a refusal carrying the download instruction; a cached model is
+    # not. (The tools-missing refusal is the test above.)
+    import importlib
+
+    mod = importlib.import_module(f"type_as_you_speak.{module_name}")
+    monkeypatch.setattr(mod, "missing_deps", lambda: [])
+    monkeypatch.setattr(
+        mod,
+        f"cached_{engine}",
+        lambda name: Path("/synthetic/model") if cached else None,
+    )
+    monkeypatch.setattr(
+        cli.system._config, "load_config", lambda: {"strict_offline": True}
+    )
+    hint = cli.lifecycle._start_blocked_hint(engine, None)
+    assert hint == ("" if cached else mod.not_cached_message())
+
+
 def test_a_refused_start_asks_an_open_window_to_guide(
     isolated_start, monkeypatch, capsys
 ):
@@ -1038,6 +1150,22 @@ def test_a_refused_start_with_no_window_open_writes_no_request(
     )
     assert cli.cmd_toggle(SimpleNamespace(model=None, engine=None, json=False)) == 2
     assert not (isolated_start / "window.request").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
+def test_a_refused_start_survives_an_unwritable_window_request(tmp_path, monkeypatch):
+    # The guide request is best-effort: a window holds the monitor lock (so
+    # a window counts as open) but the request file cannot be written — the
+    # refusal must still complete, not crash on the guidance step.
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    holder = cli._acquire_lock("monitor.pid", 4242)
+    assert holder is not None
+    try:
+        (tmp_path / "window.request").mkdir()  # a directory: writes fail
+        cli.lifecycle._request_window_guidance()  # must not raise
+        assert (tmp_path / "window.request").is_dir()
+    finally:
+        cli._release_lock(holder)
 
 
 def test_cmd_start_refuses_before_the_duck(isolated_start, monkeypatch, capsys):
@@ -1189,3 +1317,51 @@ def test_engine_tracebacks_never_reach_detached_stderr(
     assert "private-sentinel" not in err
     assert "permission denied" in err
     assert cli.system._read_pid() is None
+
+
+# ---- source environment lock (source-install marker) -----------------------------
+
+
+def test_source_environment_lock_is_a_noop_off_posix(monkeypatch):
+    # Outside posix there is no flock to hold: the command runs unlocked.
+    monkeypatch.setattr(os, "name", "nt")
+    with cli.lifecycle.source_environment_lock() as held:
+        assert held is None
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the marker check runs on posix")
+def test_source_environment_lock_tolerates_a_missing_marker(monkeypatch, tmp_path):
+    # A detached child may arrive after cleanup removed the marker: with no
+    # install running, that is not an error — the command proceeds unlocked.
+    environment = tmp_path / "environments" / "source-fixture"
+    environment.mkdir(parents=True)
+    monkeypatch.setattr(sys, "prefix", str(environment))
+    with cli.lifecycle.source_environment_lock() as held:
+        assert held is None
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the marker check runs on posix")
+def test_source_environment_lock_fails_closed_while_an_install_runs(
+    monkeypatch, tmp_path
+):
+    # The same missing marker IS an error while .install.lock exists: the
+    # environment may be mid-swap, so starting against it is refused.
+    environment = tmp_path / "environments" / "source-fixture"
+    environment.mkdir(parents=True)
+    (tmp_path / ".install.lock").write_text("")
+    monkeypatch.setattr(sys, "prefix", str(environment))
+    with pytest.raises(OSError, match="Missing source environment marker"):
+        cli.lifecycle.source_environment_lock()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="fcntl flock is POSIX-only")
+def test_source_environment_lock_detects_a_swapped_marker(monkeypatch, tmp_path):
+    # The marker must still be the same file after opening it: a swap
+    # between open and flock means the environment changed underneath us.
+    environment = tmp_path / "environments" / "source-fixture"
+    environment.mkdir(parents=True)
+    (environment / ".tays-source-v1").write_text("v1\n")
+    monkeypatch.setattr(sys, "prefix", str(environment))
+    monkeypatch.setattr(os.path, "samefile", lambda a, b: False)
+    with pytest.raises(OSError, match="changed during startup"):
+        cli.lifecycle.source_environment_lock()

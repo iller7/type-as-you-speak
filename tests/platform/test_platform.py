@@ -56,6 +56,18 @@ def test_detect_wayland_display_none_when_absent(tmp_path):
     assert cli._detect_wayland_display("/nonexistent/runtime/dir") is None
 
 
+@POSIX_ONLY
+def test_detect_wayland_display_skips_entries_that_are_not_sockets(
+    short_runtime_dir,
+):
+    # A stale wayland-* entry that is not a live socket must not be
+    # reported: the scan continues to the next entry instead.
+    with open(os.path.join(short_runtime_dir, "wayland-0"), "w") as f:
+        f.write("a regular file, not a socket")
+    _bind_wayland_socket(short_runtime_dir, "wayland-1")
+    assert cli._detect_wayland_display(short_runtime_dir) == "wayland-1"
+
+
 # ---- _prepare_env (stripped-launcher hardening) --------------------------------
 
 
@@ -76,6 +88,21 @@ def test_prepare_env_keeps_existing_wayland_display(no_daemon, monkeypatch, tmp_
     monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-9")
     cli._prepare_env()
     assert os.environ["WAYLAND_DISPLAY"] == "wayland-9"
+
+
+@POSIX_ONLY
+def test_prepare_env_does_not_guess_a_wayland_display(no_daemon, monkeypatch, tmp_path):
+    # No live socket in the runtime dir (X11 session, no compositor): the
+    # display stays unset — only a socket that is actually there is
+    # reported. The ydotool socket default is still filled in.
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(runtime))
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.delenv("YDOTOOL_SOCKET", raising=False)
+    cli._prepare_env()
+    assert "WAYLAND_DISPLAY" not in os.environ
+    assert os.environ["YDOTOOL_SOCKET"] == f"{runtime}/.ydotool_socket"
 
 
 @POSIX_ONLY
