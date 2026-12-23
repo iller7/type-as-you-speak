@@ -31,6 +31,7 @@ jobs:
       - run: uv run --locked pytest tests/ci/test_ci_policy.py
       - run: uv run --locked ruff check src scripts tests
       - run: uv run --locked ruff format --check scripts/*.py src tests
+      - run: uv run --locked mypy
       - run: uv run --locked python scripts/check-release.py
       - run: uv run --locked python scripts/check-third-party-notices.py --lock uv.lock
       - run: uv run --locked zizmor --offline .github/workflows

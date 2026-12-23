@@ -7,11 +7,15 @@ import math
 import os
 import subprocess
 import threading
+from typing import IO, TYPE_CHECKING, cast
 
 from . import devices, runtime
 
+if TYPE_CHECKING:
+    import numpy as np
 
-def _rms_to_level(samples, floor_db: float = -60.0) -> float:
+
+def _rms_to_level(samples: "np.ndarray", floor_db: float = -60.0) -> float:
     """Map a chunk of [-1, 1] float samples to a 0–1 level for the applet meter.
 
     Perceptual (decibel) scale — the classic VU-meter shape: silence maps to
@@ -50,7 +54,7 @@ class Preroll:
         self._buf: list = []
         self._size = 0
 
-    def feed(self, chunk) -> None:
+    def feed(self, chunk: "np.ndarray") -> None:
         self._buf.append(chunk)
         self._size += chunk.size
         while self._size > self.cap and self._buf:
@@ -122,7 +126,10 @@ class AudioReader:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
             )
-            self._fh = self._proc.stdout
+            # stdout=PIPE guarantees the pipe; typeshed still types
+            # Popen.stdout as IO[bytes] | None (it cannot narrow on the
+            # PIPE argument). The reader thread owns the descriptor.
+            self._fh = cast(IO[bytes], self._proc.stdout)
         else:
             self._proc = subprocess.Popen(
                 [
@@ -148,16 +155,16 @@ class AudioReader:
             # IMPORTANT: _drain() reads the raw fd (os.read), bypassing the
             # BufferedReader — that blocks read(n) until n full bytes arrive,
             # delivering audio in 1 s quanta and starving the session.
-            self._fh = self._proc.stdout
+            self._fh = cast(IO[bytes], self._proc.stdout)  # stdout=PIPE above
         self._thread = threading.Thread(target=self._drain, daemon=True)
         self._thread.start()
 
-    def _drain(self):
+    def _drain(self) -> None:
         # The reader owns the descriptor, even if close() times out waiting for it.
         with self._fh:
             self._read_pipe()
 
-    def _read_pipe(self):
+    def _read_pipe(self) -> None:
         cap = max(runtime.CHUNK_BYTES, int(runtime.PREBUF_CAP_S * runtime.SR) * 4)
         self._drain_exit = "running"
         fd = self._fh.fileno()
@@ -227,7 +234,7 @@ class AudioReader:
         except (OSError, ValueError):
             pass
 
-    def read_chunk(self, timeout_s=1.0):
+    def read_chunk(self, timeout_s: float = 1.0) -> "np.ndarray | None":
         """Return the next float32 chunk, None on timeout or EOF, or raise AudioOverrun on a gap."""
         with self._ready:
             available = self._ready.wait_for(
@@ -250,7 +257,7 @@ class AudioReader:
             self._ready.notify_all()
         return self._np.frombuffer(data, dtype=self._np.float32)
 
-    def close(self):
+    def close(self) -> None:
         with self._ready:
             if self._closed:
                 return
