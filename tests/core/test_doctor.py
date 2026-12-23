@@ -225,3 +225,86 @@ def test_doctor_reports_engine_tool_gaps(monkeypatch, capsys):
     assert rep["device"]["ladder"] == [], "single-model engines have no ladder"
     # tools_missing names what is absent without importing the heavy deps.
     assert isinstance(rep["model"]["tools_missing"], list)
+
+
+def test_doctor_survives_a_failing_seccomp_probe(quiet_probes, monkeypatch, capsys):
+    # The library lookup itself can fail (no ctypes loader on the box); the
+    # probe must degrade to "not available" like every other one.
+    def boom(name):
+        raise OSError("ctypes cannot search for libraries")
+
+    monkeypatch.setattr(cli.doctor.ctypes.util, "find_library", boom)
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["offline"]["seccomp"] is False
+
+
+def test_doctor_reports_missing_seccomp(quiet_probes, monkeypatch, capsys):
+    # strict offline on + libseccomp absent: the guard cannot load, so the
+    # report reads MISS with the distro hint, never ok.
+    monkeypatch.setattr(cli.doctor.ctypes.util, "find_library", lambda name: None)
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "[MISS] strict offline: on, but libseccomp is missing" in out
+
+
+def test_doctor_reports_strict_offline_off(quiet_probes, capsys):
+    # strict_offline = false is a user choice: the report states it plainly
+    # instead of missing a guard the user turned off.
+    _write_config("strict_offline = false\n")
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "strict offline: off (chosen)" in out
+
+
+def test_doctor_reports_no_capture_sources(quiet_probes, monkeypatch, capsys):
+    # An empty source list is a distinct answer from a listing failure
+    # (None): the box simply has no capture sources at all.
+    monkeypatch.setattr(cli.doctor.devices, "list_sources", lambda: [])
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "[MISS] no capture sources found" in out
+
+
+def test_doctor_reports_the_cpu_device_ladder(quiet_probes, capsys):
+    # device = "cpu" walks no fallback ladder: the configured model alone.
+    _write_config('device = "cpu"\n')
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["device"]["configured"] == "cpu"
+    assert rep["device"]["ladder"] == ["small.en"]
+
+
+def test_doctor_reports_parakeet_gaps_in_the_report(quiet_probes, monkeypatch, capsys):
+    # The torch-chain engines carry no ladder, and their missing-deps list
+    # must reach the report text, not just the JSON.
+    from type_as_you_speak import parakeet_asr
+
+    _write_config('engine = "parakeet"\n')
+    monkeypatch.setattr(parakeet_asr, "cached_parakeet", lambda name: None)
+    monkeypatch.setattr(parakeet_asr, "missing_deps", lambda: ["transformers"])
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "engine: parakeet" in out
+    assert "[MISS] optional tools missing: transformers" in out
+    assert "single-model engine - no fallback ladder" in out
+
+
+def test_doctor_reports_keybind_state_in_the_report(quiet_probes, monkeypatch, capsys):
+    # The keybind section's human output: an applied binding reads ok, a
+    # stale one reads MISS, and an app-writable desktop reads ok.
+    monkeypatch.setattr(cli.doctor.keybind, "_detect_de", lambda: "xfce")
+    _write_monitor_conf(
+        "[dictation]\nkey=Ctrl+Shift+M\napplied=xfce:/bin/tays toggle:Ctrl+Shift+M\n"
+    )
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "[ok  ] the binding is applied to the desktop" in out
+    assert "supports app-applied keybinds" in out
+    # A stale record (the command changed) must read MISS in the text too.
+    _write_monitor_conf(
+        "[dictation]\nkey=Ctrl+Shift+M\napplied=xfce:/old/tays toggle:Ctrl+Shift+M\n"
+    )
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "[MISS] the recorded binding is stale or unapplied" in out
