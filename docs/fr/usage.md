@@ -24,6 +24,7 @@ tays download  # télécharger un modèle pour la dictation hors ligne (le modè
 tays keybind   # afficher les étapes à copier-coller pour lier une touche Dictée à votre bureau
 tays models    # lister les modèles et leur taille pour votre moteur, et votre choix actuel
 tays devices   # lister les sources de capture que la dictation peut lire, et votre choix actuel
+tays doctor    # rapport de préparation en lecture seule : bureau, outils, audio, modèle, raccourci, avertissements de configuration (--json pour les scripts)
 tays gui       # alias : ouvre la fenêtre principale sur les pages de paramètres (extra optionnel)
 tays tray      # icône de la barre système — la surface toujours présente par défaut, sur tout bureau (extra optionnel)
 ```

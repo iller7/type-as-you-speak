@@ -6,7 +6,7 @@ tays [\-\-version] [\-\-help]
 .br
 tays <command> [<args>]
 .SS Commands
-start, stop, cancel, toggle, status, setup, download, models, devices, gui, monitor, tray, keybind
+start, stop, cancel, toggle, status, setup, download, models, devices, doctor, gui, monitor, tray, keybind
 .SH DESCRIPTION
 type-as-you-speak is local, streaming speech-to-text dictation for Linux
 (Wayland and X11). Whisper is the default engine; Granite Speech is an
@@ -119,6 +119,22 @@ touches audio content, so it is safe to read, share or paste. Set the
 choice with \fBDICTATE_INPUT\fR for one run, or \fBinput_device\fR in
 the configuration to pin it; the settings window offers the same list
 as a picker.
+.TP
+\fBdoctor\fR [\-\-json]
+Read-only readiness report: the desktop session, the ydotool client and
+daemon, notifications, the strict-offline guard, the capture sources,
+the model cache and any missing optional tools, the GPU fallback
+ladder, the recorded keybind, and configuration warnings (unknown
+settings, wrong types, failed overrides). Unlike \fBtays setup\fR it
+writes nothing. The report carries no speech, hotwords, credentials or
+private paths beyond your own configuration file, so it is safe to
+read, share or paste.
+.RS
+.TP
+\-\-json
+Print the machine-readable report on stdout instead; the exit code
+stays 0 either way.
+.RE
 .TP
 \fBgui\fR [\-\-detach]
 Alias: open the Monitor window on the Settings tab.

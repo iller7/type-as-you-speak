@@ -412,3 +412,87 @@ def load_config() -> dict:
         cfg["engine"] = "whisper"
     cfg["engine"] = str(cfg["engine"]).strip().lower()
     return cfg
+
+
+def _type_expectation(value, default) -> str | None:
+    """None when the value fits the DEFAULTS type, else the expected shape.
+
+    Numeric slots are checked by kind, not exact type (a TOML integer in a
+    float slot works everywhere the code reads it); booleans never count as
+    numbers, even though Python says bool is an int."""
+    if isinstance(default, bool):
+        ok, expect = isinstance(value, bool), "true or false"
+    elif isinstance(default, int):
+        ok = isinstance(value, (int, float)) and not isinstance(value, bool)
+        expect = "a whole number"
+    elif isinstance(default, float):
+        ok = isinstance(value, (int, float)) and not isinstance(value, bool)
+        expect = "a number"
+    elif isinstance(default, str):
+        ok, expect = isinstance(value, str), "text"
+    elif isinstance(default, list):
+        ok, expect = isinstance(value, list), "a list"
+    else:
+        return None
+    return None if ok else expect
+
+
+def config_warnings() -> list[str]:
+    """Surface configuration problems that load_config() would silently absorb (#436).
+
+    Additive signal only: load_config()'s behaviour is untouched — unknown
+    keys are still dropped, failed env overrides still fall back, a broken
+    file still recovers via the defaults. Redaction-safe: a warning names
+    keys, env var names and TOML positions, never values — values can be
+    hotwords, credentials or private paths."""
+    warnings: list[str] = []
+    p = user_config_path()
+    flat = None
+    if p.is_file():
+        import tomllib
+
+        try:
+            with open(p, "rb") as f:
+                data = tomllib.load(f)
+        except Exception as error:
+            # tomllib's messages are position-only ("at line X, column Y")
+            # and never echo the file's content; the path is the user's own.
+            warnings.append(f"could not parse {p}: {error}")
+        else:
+            flat = {}
+            for k, v in data.items():
+                if isinstance(v, dict):  # the same flattening _load_user_config uses
+                    flat.update(v)
+                else:
+                    flat[k] = v
+            for key in sorted(flat):
+                if key not in DEFAULTS:
+                    warnings.append(f"unknown setting '{key}' in {p} - ignored")
+                    continue
+                expectation = _type_expectation(flat[key], DEFAULTS[key])
+                if expectation:
+                    warnings.append(
+                        f"'{key}' in {p} has the wrong type - expected {expectation}"
+                    )
+    # The effective engine (env wins over the file) must be a known name.
+    raw_engine = os.environ.get("DICTATE_ENGINE")
+    if raw_engine is None and flat is not None:
+        raw_engine = flat.get("engine")
+    if raw_engine is not None:
+        name = str(raw_engine).strip().lower()
+        if name not in _engines.names():
+            warnings.append(
+                f"unknown engine '{_engines.diagnostic_model(name)}' - falling back to 'whisper'"
+            )
+    # Env overrides: name the variable and the key, never the raw value.
+    for env, (key, conv) in _ENV_MAP.items():
+        if env not in os.environ:
+            continue
+        try:
+            conv(os.environ[env])
+        except (ValueError, TypeError):
+            kind = {int: "whole number", float: "number"}.get(conv, "value")
+            warnings.append(
+                f"{env} is not a valid {kind} for '{key}' - keeping the configured value"
+            )
+    return warnings

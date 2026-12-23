@@ -257,6 +257,13 @@ def cmd_start(_args) -> int:
     strict_offline = system._config.load_config()["strict_offline"]
     if not _allow_start(strict_offline):
         return 2
+    # Config problems the session would absorb silently (#436): show them
+    # before the engine starts, so a forgotten key is seen while the fix
+    # still costs nothing. JSON mode keeps its contract — the status dict
+    # carries the same warnings.
+    if not getattr(_args, "json", False):
+        for warning in system._config.config_warnings():
+            print(f"type-as-you-speak: {warning}")
     system._prepare_env()
     lock = _acquire_lock("live.pid", os.getpid())
     if lock is None:

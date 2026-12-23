@@ -21,6 +21,8 @@ cp config/default.toml ~/.config/type-as-you-speak/config.toml
 
 Use the settings window for model, device, language and privacy options. Set `strict_offline = true` to require local dictation and download models separately. For terminology and proper nouns, use `hotwords` or a hotwords file (whisper engine only — the other engines have no prompt API to inject them into).
 
+Unknown keys in `config.toml` are ignored — dictation keeps running on the defaults — but they no longer pass silently: `tays status`, `tays doctor` and the start of a session each list what was ignored, what has the wrong type and what a `DICTATE_*` override could not convert. Warnings name keys and positions only, never values, so they stay safe to read and share. `tays doctor` is the full read-only report — desktop, input tools, strict-offline guard, capture sources, model cache, GPU fallback ladder, recorded keybind and these warnings — and `tays doctor --json` gives the same to scripts. See [troubleshooting](troubleshooting.md).
+
 Changing the Whisper language selects the matching multilingual model for a standard slider position. A custom model stays selected until you move the slider.
 
 In **Corrections**, use UTF-8 text files with one entry per line. Settings combines inline entries with file entries, ignores comments starting with `#` and keeps the first spelling of each entry. For the cleanup rules and substitutions lists a phrase may contain `#` — only a line starting with `#` is a comment there. The hotwords, tails and fillers lists instead cut an entry at the first `#` anywhere in the line, so keep `#` out of those lists. Cancelling **Browse** leaves the current path in place. **Open in editor** accepts paths starting with `~/`.

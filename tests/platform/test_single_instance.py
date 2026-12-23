@@ -1076,6 +1076,31 @@ def test_cmd_start_honours_the_engine_override(isolated_start, monkeypatch):
     assert os.environ["DICTATE_ENGINE"] == "granite"
 
 
+def test_cmd_start_surfaces_config_warnings(isolated_start, capsys):
+    # #436: config problems the session would absorb silently are shown
+    # before the engine starts — additive; the start itself never blocks.
+    from type_as_you_speak import config
+
+    p = config.user_config_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("moodle_name = 1\n")
+    assert cli.cmd_start(SimpleNamespace()) == 0
+    out = capsys.readouterr().out
+    assert "moodle_name" in out, "session start must show absorbed config problems"
+
+
+def test_cmd_start_keeps_json_output_clean(isolated_start, capsys):
+    # The JSON contract of a start is the status dict (which carries the
+    # warnings itself); stray warning lines would break its parser.
+    from type_as_you_speak import config
+
+    p = config.user_config_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("moodle_name = 1\n")
+    assert cli.cmd_start(SimpleNamespace(json=True)) == 0
+    assert capsys.readouterr().out == ""
+
+
 def test_stop_tray_tolerates_a_tray_that_vanished(isolated_start, monkeypatch):
     # The tray can exit between the liveness check and SIGTERM: the race is
     # not a failure — report "nothing to stop".

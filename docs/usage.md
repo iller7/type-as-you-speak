@@ -23,6 +23,7 @@ tays download  # fetch a model for offline dictation (your configured engine's m
 tays keybind   # print copy-paste steps to bind a Dictation key for your desktop
 tays models    # list the models and sizes for your engine, and your current choice
 tays devices   # list the capture sources dictation can read from, and your current choice
+tays doctor    # read-only readiness report: desktop, tools, audio, model, keybind, config warnings (--json for scripts)
 tays gui       # alias: opens the main window on the settings pages (optional extra)
 tays tray      # system tray icon — the default always-present surface, every desktop (optional extra)
 ```
