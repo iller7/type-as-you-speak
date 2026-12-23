@@ -18,7 +18,7 @@
 // already writes, so it never needs — and never grabs — keyboard focus. The
 // "Monitor" button opens/raises that window.
 //
-// The two-second status poll also requests the local amplitude feed while the popup is open.
+// The status poll (adaptive interval, #440) also requests the local amplitude feed while the popup is open.
 //
 // Command resolution: the applet is installed under $HOME/.local/share/plasma/
 // plasmoids/, so $HOME is derivable from this file's own URL (QML cannot read
@@ -45,6 +45,17 @@ PlasmoidItem {
     property string lastError: ""       // shown in the popup when an action fails
     property int nonce: 0
     property string version: ""         // from `tays status --json`
+
+    // Adaptive status polling (#440): fast while a session runs — the icon,
+    // detail line and popup meter need to stay live — backed off while
+    // stopped, because most wall-clock time is idle. An action the applet
+    // issued itself refreshes immediately (onNewData), so the back-off only
+    // bounds updates that happen elsewhere (e.g. a session stopped from
+    // another terminal). `tays status --json` stays the one contract.
+    readonly property int statusIntervalFastMs: 2000
+    readonly property int statusIntervalSlowMs: 15000
+    readonly property int statusInterval: root.running
+        ? root.statusIntervalFastMs : root.statusIntervalSlowMs
 
     property string meterUrl: ""
     property var samples: []
@@ -142,6 +153,9 @@ PlasmoidItem {
                              " out=" + String(data["stdout"] || "").slice(0, 200));
             }
             root.busy = false;
+            // The action just changed the state: refresh at once so the
+            // back-off interval cannot delay the applet's own feedback (#440).
+            root.pollStatus();
         }
     }
 
@@ -170,8 +184,11 @@ PlasmoidItem {
         }
     }
 
+    // The interval binding follows the running state (#440); a running
+    // timer whose interval changes restarts its countdown, so the next
+    // tick already uses the new cadence.
     Timer {
-        interval: 2000
+        interval: root.statusInterval
         running: true
         repeat: true
         onTriggered: root.pollStatus()
@@ -313,6 +330,10 @@ PlasmoidItem {
     Component.onCompleted: {
         // No applet-specific configuration UI; drop the generic entry.
         Plasmoid.removeInternalAction("configure");
+        // Prime the status immediately: the back-off interval must not
+        // delay the first state after the applet loads (#440) — e.g. a
+        // plasmashell restart during a live session.
+        root.pollStatus();
     }
 
     // ----- left-click: live meter + compact controls ----------------------------

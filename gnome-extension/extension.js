@@ -22,7 +22,12 @@ import {BarLevel} from 'resource:///org/gnome/shell/ui/barLevel.js';
 
 import {Extension, gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 
-const STATUS_INTERVAL_MS = 2000;    // the applet's status poll timer
+// Adaptive status polling (#440): fast while a session runs — the icon and
+// status line need to stay live — backed off while stopped, because most
+// wall-clock time is idle. An action the extension issued itself refreshes
+// immediately; `tays status --json` stays the one contract.
+const STATUS_INTERVAL_FAST_MS = 2000;
+const STATUS_INTERVAL_SLOW_MS = 15000;
 const METER_INTERVAL_MS = 250;      // level.json is published at 4 Hz
 const LEVEL_STALE_S = 0.7;          // status.py's LEVEL_STALE_S
 const ACTION_TIMEOUT_MS = 20000;    // the applet's busy watchdog
@@ -133,11 +138,14 @@ export default class TaysExtension extends Extension {
         });
 
         Main.panel.addToStatusArea(this.uuid, this._button);
-        this._statusTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, STATUS_INTERVAL_MS, () => this._pollStatus());
+        this._armStatusTimer();
         // Correct the provisional state before the first paint: the
         // standalone route can load the extension without the app.
         this._probeInstalled();
         this._updateUi();
+        // Prime the status immediately: the back-off interval must not
+        // delay the first state after enable (#440).
+        this._pollStatus();
     }
 
     disable() {
@@ -226,6 +234,25 @@ export default class TaysExtension extends Extension {
     }
 
     // ----- status polling ------------------------------------------------------
+    // Adaptive interval (#440): fast while a session runs, backed off while
+    // stopped. GLib.timeout_add cannot change its interval, so the source is
+    // re-armed whenever the running state flips.
+    _statusIntervalMs() {
+        return this._running ? STATUS_INTERVAL_FAST_MS : STATUS_INTERVAL_SLOW_MS;
+    }
+
+    _armStatusTimer() {
+        if (this._statusTimer !== null) {
+            GLib.source_remove(this._statusTimer);
+            this._statusTimer = null;
+        }
+        this._statusTimer = GLib.timeout_add(
+            GLib.PRIORITY_DEFAULT,
+            this._statusIntervalMs(),
+            () => this._pollStatus(),
+        );
+    }
+
     _pollStatus() {
         if (this._destroyed || this._busy || this._statusRunning)
             return true;
@@ -304,6 +331,9 @@ export default class TaysExtension extends Extension {
             this._detail = this._describe(st);
             if (was !== this._running) {
                 log(`type-as-you-speak: ${this._running ? 'RUNNING' : 'stopped'} — ${this._detail}`);
+                // The adaptive interval follows the running state: re-arm
+                // the poll timer so it cannot stay on the wrong cadence (#440).
+                this._armStatusTimer();
             }
         } else {
             if (this._statusOk) {
@@ -431,6 +461,9 @@ export default class TaysExtension extends Extension {
                 this._reportActionFailure(what, exit, String(stderr ?? ''));
             }
             this._updateUi();
+            // The action just changed the state: refresh at once so the
+            // back-off interval cannot delay the menu's own feedback (#440).
+            this._pollStatus();
         });
     }
 

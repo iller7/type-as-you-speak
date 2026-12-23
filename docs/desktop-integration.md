@@ -30,6 +30,8 @@ For an always-present mic icon in your panel. The applet is a pure control — i
 - **Left-click** — a compact control: the status (model + where it runs — GPU name, or the CPU name on CPU), Start/Stop plus **Cancel** while the session is live, a **Monitor** button, and a Settings gear (the app version is in the corner); if an action fails, the popup says why instead of doing nothing.
 - **Right-click** — Start/Stop (flips with the live state), Cancel dictation (only while a session runs — it discards the session where Stop finalises it), Monitor, Settings.
 
+The status poll is adaptive (#440): every two seconds while a session runs, every fifteen while stopped. An action issued from the applet refreshes the status immediately, so only changes made elsewhere (e.g. a session stopped from another terminal) wait for the next poll.
+
 Install it (needs the app installed as above — the applet finds `tays` in your usual locations; the mic icons go into your icon theme, where Plasma looks for applet icons):
 
 ```bash
@@ -53,6 +55,8 @@ The GNOME Shell equivalent of the [panel applet](#panel-applet-kde-plasma): an a
 - **Grey mic icon** while stopped, **red** while the session is live.
 - **Click** — the menu shows the status (model + where it runs — GPU name, or the CPU name on CPU), a live voice-level meter while the session is live, Start/Stop, Cancel dictation (only while the session is live), **Monitor** and **Settings**; if an action fails, the menu says why instead of doing nothing.
 - **Without the app installed** — the menu reads "● Not installed" and offers a single **Install type-as-you-speak…** entry that opens the [installation page](install.md) in your browser. Start/Stop, **Monitor** and **Settings** take their place again as soon as the app is installed — no logout needed; the panel re-checks on its own.
+
+The status poll is adaptive (#440): every two seconds while a session runs, every fifteen while stopped. An action issued from the menu refreshes the status immediately, so only changes made elsewhere (e.g. a session stopped from another terminal) wait for the next poll.
 
 The meter reads the local level file the runtime publishes while a session is live; nothing leaves the machine. The extension declares support for GNOME Shell 45 through 51 in its metadata.
 
