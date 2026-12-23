@@ -84,6 +84,34 @@ def test_applet_cancel_action_is_labelled_cancel_and_drives_the_cli():
     assert block.index("toggle") < block.index('" cancel"') < block.index("Monitor")
 
 
+def test_applet_popup_renders_the_version_and_the_failure_reason():
+    # #416: the en/fr docs promise the left-click popup keeps "the app
+    # version ... in the corner" and, "if an action fails, the popup says
+    # why instead of doing nothing" — and the GNOME extension already
+    # renders its failure text. The applet filled root.lastError and
+    # root.version but no view bound either, so the popup silently
+    # swallowed failures and never showed the version. Pin the rendering
+    # inside the popup itself: each value must reach a text item, and each
+    # must appear only while it has something to say (an empty error must
+    # leave no gap; an unknown version must leave no bare "v").
+    text = APPLET_MAIN.read_text()
+    assert "fullRepresentation:" in text, "the popup (fullRepresentation) is missing"
+    popup = text[text.index("fullRepresentation:") :]
+    assert re.search(r"\btext:\s*root\.lastError\b", popup), (
+        "the popup must render root.lastError — a failed Start/Stop that "
+        "says nothing is the bug #416 reports"
+    )
+    assert re.search(r"\bvisible:\s*root\.lastError\.length\s*>\s*0\b", popup), (
+        "the failure line must show only while there is an error to report"
+    )
+    assert re.search(r'\btext:\s*"v"\s*\+\s*root\.version\b', popup), (
+        "the popup must render the app version — the docs place it in the corner"
+    )
+    assert re.search(r"\bvisible:\s*root\.version\.length\s*>\s*0\b", popup), (
+        "the version must show only once the status poll has reported one"
+    )
+
+
 def test_mutation_only_feed_leaves_the_popup_scope_blank(monkeypatch, tmp_path):
     # The user's bug, reproduced: a host that appends to its bound samples ring
     # with .push() (mutating, never reassigning) leaves the shared scope's frame
