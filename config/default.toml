@@ -236,6 +236,28 @@ replacements = []
 # inline list above. "" = no file.
 replacements_file = ""
 
+# ---- voice commands (whole-utterance editing commands) -----------------------
+# Always-on (design decision recorded in #430): a recognized segment that
+# matches a command phrase EXACTLY — the whole utterance, after
+# case/punctuation normalisation — is delivered as key events through the
+# existing injection backend instead of being typed. An embedded phrase
+# never fires ("I said delete that file" stays dictation). The matching is
+# purely local: no speech, no dictated text and no command content leaves
+# the process, and the log carries counts only. The built-in table covers
+# the everyday editing commands (new paragraph, select all, copy that,
+# cut that, paste, undo that, redo that, delete that, delete word, bold
+# that, italic that, go to start, go to end, new line). Off = commands are
+# not matched and everything is typed as before.
+voice_commands = true
+
+# Optional: a text file of extra or custom commands, combined with the
+# built-in table. One "phrase => key combo" per line ("+" joins modifiers
+# and the key, "," separates several combos sent in order); the first "=>"
+# splits, '#' comments and blank lines are ignored, and malformed lines are
+# counted and skipped — never logged. A user entry overrides a built-in of
+# the same phrase. "" = no file.
+voice_commands_file = ""
+
 # ---- transcript history (opt-in local record) --------------------------------
 # When on, the final text of every dictation session is appended to a plain
 # JSONL file you own: $XDG_DATA_HOME/type-as-you-speak/history.jsonl

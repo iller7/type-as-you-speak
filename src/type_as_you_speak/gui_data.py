@@ -478,6 +478,22 @@ TIPS = {
         "file. Edit the box above and Save writes it "
         "there."
     ),
+    "voice_commands": (
+        "Speak an editing command as a whole utterance - "
+        "'paste', 'undo that', 'select all' - and the app "
+        "sends the matching keystrokes instead of typing "
+        "the words. Only an exact match fires: a command "
+        "phrase inside a sentence stays dictation. "
+        "Matching happens entirely on this computer."
+    ),
+    "voice_commands_file": (
+        "A text file that holds extra or custom voice "
+        "commands - one 'phrase => key combo' per line, "
+        "like 'save document => ctrl+s'. Entries there add "
+        "to the built-in commands or override them. Point "
+        "the box at your file; the app reads it at the "
+        "next session."
+    ),
     "transcript_history": (
         "Keep a history of what you dictated, on this computer "
         "only. Each session's final text is saved to a plain-text "

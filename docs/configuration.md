@@ -61,7 +61,19 @@ Where hotwords steer recognition — transcribe a term correctly — `replacemen
 
 Matching is conservative: case-insensitive (dictated casing is unreliable), word-boundary based — the same pattern as the fillers, so "doc" never matches "doctor" — and the longest source applies first. A substitution's output is never re-substituted: a target containing another rule's source ("Node.js" holding "js") stays as written. The settings window exposes the same options in **Corrections**.
 
-The full text pipeline, in order: guards (hyphen re-joining, capitalisation, hallucination tails) → cleanup rules → replacements → commit; the optional text hook (#456) will slot between replacements and commit when it lands. Per-run overrides: `DICTATE_REPLACEMENTS`, `DICTATE_REPLACEMENTS_FILE`. Replacements change nothing about logging: the session log stays char-counts-only, and a segment replacements empties completely is logged as a fact only.
+The full text pipeline, in order: guards (hyphen re-joining, capitalisation, hallucination tails) → cleanup rules → replacements → voice commands → commit; the optional text hook (#456) will slot in when it lands. Per-run overrides: `DICTATE_REPLACEMENTS`, `DICTATE_REPLACEMENTS_FILE`. Replacements change nothing about logging: the session log stays char-counts-only, and a segment replacements empties completely is logged as a fact only.
+
+## Voice commands
+
+Some utterances are not dictation — they are editing commands. Say "paste" or "undo that" as a whole utterance and the app sends the matching keystrokes through the same injection backend instead of typing the words. The built-in table covers the everyday commands: new paragraph, new line, select all, copy that, cut that, paste, undo that, redo that, delete that, delete word, bold that, italic that, go to start, go to end.
+
+Matching is whole-utterance by design (the #430 decision): the recognised segment must equal a command phrase exactly — after normalising case, punctuation and whitespace — so a phrase embedded in a sentence never fires: "I said delete that file" stays dictation, as does "please paste this into the doc". The feature is always on: `voice_commands` is true by default and the toggle is the escape hatch, not the default state. Commands act on committed text after cleanup and replacements and before injection — engine-agnostic like the rest of the corrections.
+
+Your own commands live in `voice_commands_file`, hotwords-file style: one `phrase => key combo` per line, `#` comments and blank lines ignored. `+` joins a modifier and the key ("ctrl+shift+v"), `,` separates several combos sent in order. Entries add to the built-in table or override a built-in of the same phrase. Malformed lines are skipped with a count, never their content. The built-in vocabulary is fixed; the toggle turns the whole feature off.
+
+Matching is purely local: no speech, no dictated text and no command content leaves the process, and strict offline mode is unaffected. A command commits no text: it never reaches the model as a decode prompt, never appears in the capture panel, and the session log carries counts only ("voice command (+4 key events)"), never the phrase. If the keystrokes cannot be delivered, the session keeps the audio and retries — the phrase is never typed as text as a fallback.
+
+The settings window exposes the toggle and the file entry under **Corrections**. Per-run overrides: `DICTATE_VOICE_COMMANDS`, `DICTATE_VOICE_COMMANDS_FILE`.
 
 ## Replace at end
 

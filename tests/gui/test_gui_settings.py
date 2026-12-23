@@ -1324,6 +1324,43 @@ def test_replacement_controls_stay_live_under_the_torch_engines(standalone):
     standalone._eng_btns["whisper"].setChecked(True)
 
 
+# ---- voice-command controls (#430) ------------------------------------------------
+
+
+def test_voice_command_controls_exist_on_by_default_with_tips(standalone):
+    from type_as_you_speak import gui_data
+
+    standalone.reload()
+    # The always-on design decision (#430): the matcher is on by default —
+    # the toggle is the escape hatch, not the default state.
+    commands_cb = standalone._fields["voice_commands"]
+    assert commands_cb.isChecked() is True
+    # The file entry comes pre-filled with the natural home next to settings.
+    assert (
+        standalone._fields["voice_commands_file"].text().endswith("voice-commands.txt")
+    )
+    # Both controls carry their help tip, like the rest of the page.
+    widgets = {
+        "voice_commands": commands_cb,
+        "voice_commands_file": standalone._fields["voice_commands_file"],
+    }
+    for key, widget in widgets.items():
+        assert standalone._tips.get(widget) == gui_data.TIPS[key], key
+
+
+def test_voice_command_controls_stay_live_under_the_torch_engines(standalone):
+    # Voice commands act on committed text before injection, like the rest
+    # of the corrections — engine-agnostic, so nothing here greys out under
+    # granite/parakeet (#430).
+    standalone._eng_btns["granite"].setChecked(True)
+    for widget in (
+        standalone._fields["voice_commands"],
+        standalone._fields["voice_commands_file"],
+    ):
+        assert widget.isEnabled()
+    standalone._eng_btns["whisper"].setChecked(True)
+
+
 # ---- corrections line contracts (#463) -----------------------------------------
 
 

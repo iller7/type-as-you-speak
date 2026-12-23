@@ -68,6 +68,11 @@ def adapter_session(
     # Replace-at-end (#468) talks to the desktop a11y bus: keep it out of the
     # suite by default — dedicated tests opt in.
     monkeypatch.setattr(engine.runtime, "REPLACE_AT_END", False)
+    # Voice commands (#430) are always-on in production; pin them off so no
+    # test depends on the built-in vocabulary or the developer's commands
+    # file (the same hermeticity contract as the other session fixtures).
+    monkeypatch.setattr(engine.runtime, "VOICE_COMMANDS", False)
+    monkeypatch.setattr(engine.runtime, "VOICE_COMMAND_TABLE", {})
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
 
     typed, calls = [], []

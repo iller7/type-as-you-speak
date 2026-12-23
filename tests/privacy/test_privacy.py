@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from type_as_you_speak import cli, engine, privacy
+from type_as_you_speak import cli, commands, engine, privacy
 
 
 def test_dry_run_does_not_log_dictation(monkeypatch, capsys):
@@ -455,9 +455,11 @@ def _run_synthetic_session(
     everything the session would type; `transcribe_kwargs` (optional dict)
     captures the keyword arguments the model actually received. `cleanup`
     enables the tier-1 cleanup pass with synthetic fillers/rules (#454);
-    `replacements` sets the substitution table (#457). Both are pinned
-    here — off/empty by default — so the rest of the suite never depends on
-    the developer's config.
+    `replacements` sets the substitution table (#457). All optional tables
+    are pinned here — off/empty by default — so the rest of the suite never
+    depends on the developer's config; the voice-command table (#430) is
+    pinned off the same way (tests that exercise commands pin it on
+    themselves).
     """
     chunks = iter([np.ones(16000, dtype=np.float32), None])
     reader = SimpleNamespace(
@@ -498,6 +500,11 @@ def _run_synthetic_session(
             [("drop-after", "sentinel-phrase")],
         )
     monkeypatch.setattr(engine.runtime, "REPLACEMENTS", replacements or [])
+    # Voice commands (#430): off with an empty table unless a test opts in —
+    # the feature is always-on in production, but no existing test may depend
+    # on the built-in vocabulary or the developer's commands file.
+    monkeypatch.setattr(engine.runtime, "VOICE_COMMANDS", False)
+    monkeypatch.setattr(engine.runtime, "VOICE_COMMAND_TABLE", {})
     return engine.run_session(reader, engine.time.time())
 
 
@@ -636,6 +643,132 @@ def test_replacement_unreadable_file_warns_without_content(tmp_path, capsys):
     err = capsys.readouterr().err
     assert "unreadable" in err
     assert str(blocker) not in err
+
+
+def test_voice_command_file_feeds_without_logging(tmp_path, capsys):
+    # The voice-commands file holds the same kind of private content as the
+    # cleanup lists and the replacements table (#430): the loader parses it,
+    # and nothing — not an entry, not a comment, not a malformed line —
+    # reaches the log.
+    cmds = tmp_path / "commands.txt"
+    cmds.write_text(
+        "sentinel-phrase => ctrl+shift+p\n# sentinel-comment stays out\n"
+        "bogus sentinel-line\n"
+    )
+
+    table = engine.runtime.load_voice_commands(["sentinel-inline => ctrl+j"], str(cmds))
+
+    # Positive controls: the file entry and the inline entry really feed the
+    # table (built-ins included)...
+    assert table[commands.phrase_key("sentinel-inline")] == [(29, 36)]  # ctrl+j
+    assert table[commands.phrase_key("sentinel-phrase")] == [(29, 42, 25)]
+    assert len(table) >= 10
+    # ...and the malformed line was counted...
+    err = capsys.readouterr().err
+    assert "malformed" in err
+    # ...with its content (or any file content) never logged.
+    for sentinel in (
+        "sentinel-inline",
+        "sentinel-phrase",
+        "sentinel-comment",
+        "bogus sentinel-line",
+        "ctrl+shift+p",
+    ):
+        assert sentinel not in err
+
+
+def test_voice_commands_unreadable_file_warns_without_content(tmp_path, capsys):
+    # A directory where the commands file should be: the warning names the
+    # exception type only, the inline entries still apply.
+    blocker = tmp_path / "block"
+    blocker.mkdir()
+    table = engine.runtime.load_voice_commands(
+        ["sentinel-inline => ctrl+j"], str(blocker)
+    )
+    assert table[commands.phrase_key("sentinel-inline")] == [(29, 36)]
+    err = capsys.readouterr().err
+    assert "unreadable" in err
+    assert str(blocker) not in err
+    assert "sentinel-inline" not in err
+
+
+def test_voice_command_phrase_never_reaches_the_model_or_the_log(monkeypatch, capsys):
+    # Voice commands (#430): the match is local and post-decode. The command
+    # phrase is delivered as key events — never typed, never committed (so it
+    # never primes a decode prompt), and the log carries counts only. The
+    # session here is the inline shape: one chunk, one final-flush decode.
+    secret = "sentinel private command"
+    sent = []
+    monkeypatch.setattr(engine.runtime, "VOICE_COMMANDS", True)
+    monkeypatch.setattr(
+        engine.runtime,
+        "VOICE_COMMAND_TABLE",
+        commands.build_table([(secret, "ctrl+s")]),
+    )
+    # Pin the sibling tables too: the command match must act on the raw
+    # utterance, and no developer-config table may interfere.
+    monkeypatch.setattr(engine.runtime, "REPLACEMENTS", [])
+    monkeypatch.setattr(engine.runtime, "CLEANUP_TEXT", False)
+    monkeypatch.setattr(
+        engine.typing,
+        "send_key_events",
+        lambda combos: sent.append(list(combos)) or True,
+    )
+
+    calls = []
+
+    def decode(audio, **kwargs):
+        calls.append(kwargs)
+        # One segment, word ending at 0.8 s of a 1.0 s region: the final
+        # flush commits it whole and the untranscribed tail (0.2 s) is too
+        # short for tail recovery. (A startup readiness probe decodes
+        # first; the command utterance itself is the second call.)
+        word = SimpleNamespace(word=secret, start=0.0, end=0.8)
+        return (
+            [SimpleNamespace(text=secret, start=0.0, end=0.8, words=[word])],
+            None,
+        )
+
+    chunks = iter([np.ones(16000, dtype=np.float32), None])
+    reader = SimpleNamespace(
+        read_chunk=lambda **kw: next(chunks),
+        close=lambda: None,
+        _src=None,
+        _buf=b"",
+        _thread=SimpleNamespace(is_alive=lambda: False),
+    )
+    typed = []
+    monkeypatch.setattr(engine.models, "_preload_nvidia", lambda: None)
+    monkeypatch.setattr(
+        engine.models, "build_model", lambda: SimpleNamespace(transcribe=decode)
+    )
+    monkeypatch.setattr(
+        engine.models, "get_vad", lambda: lambda a: np.ones((len(a) + 511) // 512)
+    )
+    monkeypatch.setattr(engine.runtime, "_write_live_state", lambda *a, **kw: None)
+    monkeypatch.setattr(engine.runtime, "_write_level", lambda *a, **kw: None)
+    monkeypatch.setattr(engine.runtime, "_write_transcript", lambda *a, **kw: None)
+    monkeypatch.setattr(
+        engine.typing, "make_type", lambda: lambda text: typed.append(text) or True
+    )
+    monkeypatch.setattr(engine.typing, "notify_done", lambda: None)
+    monkeypatch.setattr(engine.typing, "notify_ready", lambda: None)
+    monkeypatch.setattr(engine.runtime, "_stop", {"flag": False})
+    # 3 = session ended, nothing typed: the command fired instead.
+    assert engine.run_session(reader, engine.time.time()) == 3
+    assert sent == [[(29, 31)]]  # ctrl+s
+    assert typed == []
+    # The command never reached the model as text: no decode ran primed
+    # (committed stays empty after a command) and no kwarg carries the
+    # phrase. (The first call is the startup readiness probe; the second
+    # is the main final-flush decode.)
+    assert len(calls) == 2
+    assert all("initial_prompt" not in kw for kw in calls)
+    assert all(secret not in str(v) for kw in calls for v in kw.values())
+    err = capsys.readouterr().err
+    # The fact is logged — counts only, never the phrase.
+    assert "voice command" in err
+    assert secret not in err
 
 
 def test_replacements_drop_content_from_logs(monkeypatch, capsys):

@@ -17,7 +17,7 @@ import time
 import numpy as np
 
 from . import atspi, runtime, text, models, audio, typing, engines, system
-from . import cleanup_model, history
+from . import cleanup_model, commands, history
 
 
 _WHISPER_OVERLAP_S = 0.1
@@ -425,6 +425,27 @@ def run_session(reader, t0, prepared=None):
                 runtime._log("replacements dropped a segment (nothing typed)")
                 return True
             new_text = replaced
+        if runtime.VOICE_COMMANDS:
+            # Voice commands (#430): a segment that is EXACTLY a command
+            # phrase — whole-utterance matching, after cleanup and
+            # replacements — is delivered as key events through the
+            # injection backend, never typed as text. An embedded phrase
+            # never fires. The command never reaches the model as text
+            # (committed stays untouched, so it never enters the decode
+            # prompt either) and nothing leaves the process.
+            combos = commands.match_command(new_text, runtime.VOICE_COMMAND_TABLE)
+            if combos is not None:
+                if typing.send_key_events(combos):
+                    events = sum(2 * len(combo) for combo in combos)
+                    runtime._log(f"voice command (+{events} key events)")
+                    # Delivered: the segment is consumed, the audio
+                    # advances — but nothing was typed, so the committed
+                    # text and the typed span stay as they were.
+                    return True
+                # Injection failed: the same contract as a failed type —
+                # keep the audio and retry. Never fall through to typing
+                # the phrase as text.
+                return False
         lead = " " if committed else ""
         result = type_text(lead + new_text)
         if result == "copied":
