@@ -61,9 +61,12 @@ Keep the release PR open while working through the issue backlog. Wait for the m
 | --- | --- |
 | `source` | `verify-release-tag.sh` matches the remote stable tag, checked-out commit, workflow SHA and tag ref; `check-release.py` matches package versions to the tag and cross-checks the AUR `depends` list against the declared runtime dependencies |
 | `checks` and `packages` | Full shared Python/security/recognition checks and native build/install/audit/lifecycle qualification for that source |
+| `copr` | Rebuild the candidate sdist as an SRPM under both Fedora profiles — the same qualification the path-filtered PR-time Copr job runs; a red qualification blocks `build` |
 | `build` | Assemble Python distributions and native artifacts; validate versions, architectures, complete asset inventory and the installed wheel |
 | `publish` | Produce and check `SHA256SUMS`, attest the assets, upload the complete inventory to a draft, compare remote sizes/digests and seal only after success |
 | `verify` | Download the public immutable release, verify its signature, checksums, asset membership and workflow/source provenance, then smoke-test the installed wheel |
+
+The Copr SRPM qualification is a ship-time hard gate: `build` needs the `copr` job, so a red qualification blocks `publish`. GitHub required checks are unconditional, so the PR-time `copr.yml` rebuild stays path-filtered and non-required — broadening its trigger would add the container rebuild to every PR; the ship-time gate is what keeps a broken Copr profile from shipping. Both publish triggers (tag push and dispatch on a tag) run it, in parallel with `checks`/`packages`, so the release critical path grows as little as possible. A PR cannot fully prove a tag-only gate; the full proof is the next real release run. Releases are human-only, so no throwaway tag is created to exercise it.
 
 Native lanes select a verified stable predecessor strictly older than the candidate for upgrade checks. See [Testing and platforms](testing.md#native-package-environment-matrix) and the [packaging guide](https://github.com/iller7/type-as-you-speak/blob/master/packaging/README.md#native-upgrade-qualification). Qualification does not certify actual desktop/GPU operation; complete the manual checks for affected environments before claiming that coverage.
 
