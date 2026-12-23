@@ -2,8 +2,11 @@ import pytest
 
 
 @pytest.fixture
-def idle_status(monkeypatch):
+def idle_status(monkeypatch, tmp_path):
     """Keep window tests deterministic and prevent real hardware probes."""
+    # The History page (#409) reads its store from the data directory:
+    # keep every window test off the developer's real ~/.local/share.
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     from type_as_you_speak.gui_status import StatusReader
     from type_as_you_speak.gui_settings import SettingsWindow
 

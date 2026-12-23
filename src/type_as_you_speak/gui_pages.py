@@ -2,19 +2,26 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Settings forms. The host owns configuration, contextual help and shortcut registration."""
 
+import time
+
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QDoubleSpinBox,
     QFormLayout,
     QGroupBox,
+    QHBoxLayout,
     QKeySequenceEdit,
+    QLabel,
     QSpinBox,
     QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
-from . import gui_data
+from . import gui_data, history
+from .config import load_config
 
 
 def spin_box(key: str) -> QSpinBox | QDoubleSpinBox:
@@ -106,3 +113,140 @@ class TypingPage(QWidget):
         layout.addWidget(delivery)
         layout.addWidget(decode)
         layout.addStretch(1)
+
+
+class HistoryPage(QWidget):
+    """The opt-in transcript history (#409): the toggle, the retention
+    choice and the entry list with its delete controls. The two fields are
+    configuration and go through Save like every other page; the entry list
+    is a live view of the local store, so its buttons act immediately.
+    Entries are text only — never audio, never which app received them."""
+
+    #: Newest entries listed; the store itself is uncapped. The list is a
+    #: review surface, not the storage — a huge history stays inspectable.
+    MAX_ROWS = 100
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.fields = {
+            "transcript_history": QCheckBox(
+                self.tr("Keep a history of dictated text on this computer")
+            ),
+            "history_retention": QComboBox(),
+        }
+        retention = self.fields["history_retention"]
+        retention.addItem(self.tr("Keep everything"), "off")
+        retention.addItem(self.tr("For 7 days"), "7d")
+        retention.addItem(self.tr("For 30 days"), "30d")
+
+        controls = QGroupBox(self.tr("History"))
+        form = QFormLayout(controls)
+        form.addRow(self.fields["transcript_history"])
+        form.addRow(self.tr("Automatically delete entries older than:"), retention)
+
+        self.entries_box = QGroupBox(self.tr("Saved entries"))
+        ev = QVBoxLayout(self.entries_box)
+        # The store is the user's plain-text file as much as the app's:
+        # the page says where it lives.
+        self.location_label = QLabel("")
+        self.location_label.setWordWrap(True)
+        ev.addWidget(self.location_label)
+        self.count_label = QLabel("")
+        self.count_label.setWordWrap(True)
+        ev.addWidget(self.count_label)
+        self._list_area = QVBoxLayout()
+        ev.addLayout(self._list_area)
+        self.empty_label = QLabel("")
+        self.empty_label.setWordWrap(True)
+        ev.addWidget(self.empty_label)
+        all_row = QHBoxLayout()
+        all_row.addStretch(1)
+        self.delete_all_btn = QToolButton()
+        self.delete_all_btn.setText(self.tr("Delete all entries"))
+        self.delete_all_btn.clicked.connect(self._delete_all)
+        all_row.addWidget(self.delete_all_btn)
+        ev.addLayout(all_row)
+
+        layout = QVBoxLayout(self)
+        layout.addWidget(controls)
+        layout.addWidget(self.entries_box)
+        layout.addStretch(1)
+
+        # Rebuilt on every refresh(): the listed rows and their buttons.
+        self._listed: list[str] = []
+        self.delete_buttons: list[QToolButton] = []
+
+    # ---- the list (a live view of the store, not configuration) -------------
+
+    def refresh(self) -> None:
+        """Rebuild the list from the store. Purge-on-access applies the
+        SAVED retention (the config file — not the unsaved combo), so what
+        the user sees is what the policy keeps."""
+        self.location_label.setText(
+            self.tr("Stored in: {p}").format(p=str(history.store_path()))
+        )
+        retention = str(load_config().get("history_retention", "off"))
+        entries = history.entries(retention)
+        while self._list_area.count():
+            item = self._list_area.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+        self._listed = []
+        self.delete_buttons = []
+        shown = entries[-self.MAX_ROWS :]
+        for offset, entry in enumerate(shown):
+            # The store index of this row: rows show the newest slice, but
+            # delete works on the store's own numbering.
+            index = len(entries) - len(shown) + offset
+            row = QWidget(self.entries_box)
+            rv = QHBoxLayout(row)
+            rv.setContentsMargins(0, 0, 0, 0)
+            stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(entry["ts"]))
+            label = QLabel(f"{stamp} — {entry['text']}")
+            label.setWordWrap(True)
+            label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            rv.addWidget(label, 1)
+            button = QToolButton(row)
+            button.setText(self.tr("Delete"))
+            button.clicked.connect(lambda _=False, i=index: self._delete_at(i))
+            rv.addWidget(button)
+            self._list_area.addWidget(row)
+            self._listed.append(entry["text"])
+            self.delete_buttons.append(button)
+        total = len(entries)
+        if total == 0:
+            self.empty_label.setText(
+                self.tr(
+                    "No entries yet — dictations appear here once the "
+                    "history is on and you dictate."
+                )
+            )
+            self.empty_label.setVisible(True)
+            self.count_label.setText("")
+        else:
+            self.empty_label.setVisible(False)
+            note = self.tr("{total} saved, newest last.")
+            if total > len(shown):
+                note = self.tr(
+                    "Showing the newest {shown} of {total} saved, newest last."
+                )
+            self.count_label.setText(note.format(total=total, shown=len(shown)))
+
+    def entry_texts(self) -> list[str]:
+        """The texts of the entries currently listed, oldest first."""
+        return list(self._listed)
+
+    def _delete_at(self, index: int) -> None:
+        try:
+            history.delete_at(index)
+        except OSError:
+            pass  # the refresh shows the truth either way
+        self.refresh()
+
+    def _delete_all(self) -> None:
+        try:
+            history.delete_all()
+        except OSError as exc:
+            self.count_label.setText(self.tr("Could not delete: {e}").format(e=exc))
+            return
+        self.refresh()

@@ -454,6 +454,23 @@ TIPS = {
         "file. Edit the box above and Save writes it "
         "there."
     ),
+    "transcript_history": (
+        "Keep a history of what you dictated, on this computer "
+        "only. Each session's final text is saved to a plain-text "
+        "file you own - never audio, never which app received "
+        "it, and nothing leaves your machine. Off by default: "
+        "nothing is stored unless you turn this on. Review the "
+        "entries below, delete any of them or everything, and "
+        "remember the file itself can be inspected or removed "
+        "like any other file."
+    ),
+    "history_retention": (
+        "How long the history is kept before older entries are "
+        "deleted automatically: off keeps everything, 7 days or "
+        "30 days drop the older ones. Purging happens the next "
+        "time the history is written or opened - no timer and "
+        "no background process ever touches it."
+    ),
     "tray_visible": (
         "Keep an icon in your desktop's system tray - grey when "
         "stopped, red while dictating, with a one-line status "

@@ -35,7 +35,7 @@ translated_from: index.md
 <div class="section-heading"><p class="eyebrow">UN RACCOURCI, PUIS VOS MOTS</p><h2 id="features-title">Continuez à écrire dans l'application que vous utilisez.</h2></div>
 <div class="feature-grid">
 <article><span class="feature-number">01</span><h3>Parlez là où vous écrivez</h3><p>Lancez la dictation avec un raccourci et envoyez le texte à l'application active. Les autorisations de saisie et la compatibilité des applications s'appliquent.</p><a href="{{ '/fr/usage.html' | relative_url }}">Comment fonctionne la dictation →</a></article>
-<article><span class="feature-number">02</span><h3>Choisissez le traitement local</h3><p>Téléchargez les modèles séparément, puis dictez hors ligne. La télémétrie reste désactivée. Lisez les limites de protection avant de choisir une configuration.</p><a href="{{ '/fr/privacy.html' | relative_url }}">Contrôles de confidentialité →</a></article>
+<article><span class="feature-number">02</span><h3>Choisissez le traitement local</h3><p>Téléchargez les modèles séparément, puis dictez hors ligne. La télémétrie reste désactivée. Un historique local facultatif peut conserver votre texte dicté sur cet ordinateur — désactivé par défaut. Lisez les limites de protection avant de choisir une configuration.</p><a href="{{ '/fr/privacy.html' | relative_url }}">Contrôles de confidentialité →</a></article>
 <article><span class="feature-number">03</span><h3>Ajustez votre configuration</h3><p>Choisissez un modèle, une langue et les réglages CPU/GPU dans la fenêtre de paramètres ou le fichier de configuration. Ajoutez des mots-clés pour les noms et la terminologie.</p><a href="{{ '/fr/configuration.html' | relative_url }}">Guide de configuration →</a></article>
 </div>
 </section>

@@ -222,3 +222,30 @@ def test_replacement_env_overrides(tmp_path, monkeypatch):
     cfg = config.load_config()
     assert cfg["replacements"] == ["js => JavaScript", "node js => Node.js"]
     assert cfg["replacements_file"] == "/tmp/sentinel-replacements.txt"
+
+
+def test_transcript_history_defaults_and_env(tmp_path, monkeypatch):
+    # #409: the history store is opt-in — off by default, no retention.
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    loaded = config.load_config()
+    assert loaded["transcript_history"] is False
+    assert loaded["history_retention"] == "off"
+    monkeypatch.setenv("DICTATE_TRANSCRIPT_HISTORY", "1")
+    monkeypatch.setenv("DICTATE_HISTORY_RETENTION", "7d")
+    loaded = config.load_config()
+    assert loaded["transcript_history"] is True
+    assert loaded["history_retention"] == "7d"
+
+
+def test_transcript_history_file_values(tmp_path, monkeypatch):
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    path = config.user_config_path()
+    path.parent.mkdir()
+    path.write_text('transcript_history = true\nhistory_retention = "30d"\n')
+    loaded = config.load_config()
+    assert loaded["transcript_history"] is True
+    assert loaded["history_retention"] == "30d"

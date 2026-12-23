@@ -34,7 +34,7 @@ has_toc: false
 <div class="section-heading"><p class="eyebrow">A SHORTCUT, THEN YOUR WORDS</p><h2 id="features-title">Keep writing in the app you use.</h2></div>
 <div class="feature-grid">
 <article><span class="feature-number">01</span><h3>Speak where you write</h3><p>Start dictation with a shortcut and send text to the focused app. Input permissions and application compatibility apply.</p><a href="{{ '/usage.html' | relative_url }}">How dictation works →</a></article>
-<article><span class="feature-number">02</span><h3>Choose local processing</h3><p>Download models separately, then dictate offline. Telemetry stays disabled. Read the protection boundaries before choosing a setup.</p><a href="{{ '/privacy.html' | relative_url }}">Privacy controls →</a></article>
+<article><span class="feature-number">02</span><h3>Choose local processing</h3><p>Download models separately, then dictate offline. Telemetry stays disabled. An opt-in local history can keep your dictated text on this computer — off by default. Read the protection boundaries before choosing a setup.</p><a href="{{ '/privacy.html' | relative_url }}">Privacy controls →</a></article>
 <article><span class="feature-number">03</span><h3>Adjust your setup</h3><p>Choose a model, language and CPU/GPU settings in the settings window or configuration file. Add hotwords for names and terminology.</p><a href="{{ '/configuration.html' | relative_url }}">Configuration guide →</a></article>
 </div>
 </section>

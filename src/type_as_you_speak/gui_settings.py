@@ -60,7 +60,7 @@ import tomlkit
 from . import __version__
 from . import cli
 from . import privacy, settings_store
-from .gui_pages import SystemPage, TypingPage, spin_box
+from .gui_pages import HistoryPage, SystemPage, TypingPage, spin_box
 from .gui_status import StatusReader
 from .gui_help import AboutView, HelpPanel as HelpPanel
 from .config import (
@@ -302,7 +302,8 @@ class SettingsWindow(QMainWindow):
         cl.addStretch(1)
 
         typing_page = TypingPage(self)
-        for page in (system_page, typing_page):
+        history_page = HistoryPage(self)
+        for page in (system_page, typing_page, history_page):
             for key, widget in page.fields.items():
                 self._fields[key] = widget
                 self._register(widget, gui_data.TIPS[key])
@@ -316,6 +317,7 @@ class SettingsWindow(QMainWindow):
             "system": system_page,
             "corrections": corrections,
             "typing_stability": typing_page,
+            "history": history_page,
         }
 
         # ---- actions (one row, shared by every settings page) ------------------
@@ -348,6 +350,7 @@ class SettingsWindow(QMainWindow):
             tabs.addTab(self._pages["system"], self.tr("System"))
             tabs.addTab(self._pages["corrections"], self.tr("Corrections"))
             tabs.addTab(self._pages["typing_stability"], self.tr("Typing/Stability"))
+            tabs.addTab(self._pages["history"], self.tr("History"))
             # About is a sub-tab only in the standalone window. In the combined
             # window (embedded) it is promoted to a top-level tab by the parent, so
             # it is not shown twice here.
@@ -377,8 +380,8 @@ class SettingsWindow(QMainWindow):
 
     # ---- composition (the hosts build the window around these) ----------------
     def page(self, key: str) -> QWidget:
-        """One settings page — ``model``, ``system``, ``corrections``
-        or ``typing_stability``.
+        """One settings page — ``model``, ``system``, ``corrections``,
+        ``typing_stability`` or ``history``.
         The standalone window tabs them (plus About) itself; the combined
         monitor window lifts them to its own top-level tabs instead, so no
         window shows tabs within tabs. (An embedded window has no ``tabs``
@@ -1431,6 +1434,10 @@ class SettingsWindow(QMainWindow):
             return self._granite_selected()
         if key == "parakeet_model":
             return self._parakeet_selected()
+        if key == "history_retention":
+            # The combo's display text is prose; the stored value is the
+            # item's data ("off" | "7d" | "30d").
+            return widget.currentData()
         if isinstance(widget, QSlider):
             return self._selected_model()
         if key == "language":
@@ -1453,6 +1460,12 @@ class SettingsWindow(QMainWindow):
             name = str(value).strip()
             self._parakeet_repo = name if "/" in name else None
             widget.setText(self._parakeet_selected())
+            return
+        if key == "history_retention":
+            index = widget.findData(str(value).strip())
+            # An unknown saved value shows "keep everything" — the same
+            # safe direction the purge itself takes.
+            widget.setCurrentIndex(index if index >= 0 else 0)
             return
         if isinstance(widget, QSlider):
             rank = gui_data._rank_of(str(value))
@@ -1594,6 +1607,10 @@ class SettingsWindow(QMainWindow):
         )
         self._refresh_model_label()
         self._load_dictation_key()
+        # The history list is a live view of the store, not configuration:
+        # rebuild it from the file on every reload (reload runs at init and
+        # on Revert; the monitor also refreshes when the tab is opened).
+        self._pages["history"].refresh()
         self._say(self._corrections_error or self.tr("Settings reloaded from config."))
 
     # ---- save / revert / open ---------------------------------------------------

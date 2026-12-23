@@ -49,6 +49,10 @@ La restriction couvre le processus de dictée et ses enfants. Les services burea
 
 Désactiver le mode strict permet de nouveau la récupération automatique de modèles ; cela n'active pas un service de transcription dans le cloud ni la télémétrie. Aucun service de dictation cloud n'existe aujourd'hui. Les futures fonctionnalités cloud devront être rejetées en mode strict et exiger leur propre acceptation explicite sinon.
 
+## Historique de transcription (facultatif)
+
+Le texte dicté n'est pas conservé sauf si vous activez l'historique local facultatif. Quand `transcript_history` est activé, le texte final de chaque session de dictation terminée est ajouté à un fichier JSONL en texte clair qui vous appartient, dans `$XDG_DATA_HOME/type-as-you-speak/history.jsonl` (fichier `0600`, répertoire `0700`) : un horodatage et le texte, rien d'autre — jamais d'audio, jamais l'application qui a reçu le texte, et rien ne quitte votre machine. L'onglet History des paramètres liste les entrées, supprime une entrée ou toutes, et définit une période de conservation automatique (aucune / 7 jours / 30 jours) ; la purge a lieu la prochaine fois que l'historique est lu ou écrit — sans minuterie, sans processus d'arrière-plan. La fonctionnalité est désactivée par défaut, purement locale, et le mode strictement hors ligne n'est pas affecté.
+
 ## Contrôles de télémétrie
 
 L'application les applique avant les imports d'inférence, y compris dans les enfants de setup/téléchargement de modèle et l'outil public de préparation des modèles de test :
