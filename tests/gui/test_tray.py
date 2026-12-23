@@ -461,6 +461,31 @@ def test_tray_launch_failure_keeps_the_saved_value(settings, monkeypatch):
     assert any("could not be started/stopped" in str(a) for a in settings._dialogs)
 
 
+# ---- the settings tip: it must describe the tray that exists (#453) -------------
+
+
+def test_tray_visible_tip_describes_the_tray_that_exists():
+    """#453: the settings tip once promised "the live voice-level meter and
+    Start/Stop, Monitor and Settings in a click-shown popup" — the surface
+    #208 added and #227 removed: an xdg_popup needs a transient parent a
+    tray process does not have, so no app-drawn popup exists on any desktop
+    and the Monitor window is the visual surface instead. The tip must
+    therefore describe the tray that actually exists (tray.py): the grey/red
+    icon with its once-a-second status tooltip, the left-click quick control
+    (the Monitor window opens on start), the right-click menu, login
+    autostart and the KDE applet note. The guard reads the rendered string,
+    not the source (the #288 lesson)."""
+    from type_as_you_speak import gui_data
+
+    tip = gui_data.TIPS["tray_visible"]
+    assert "popup" not in tip.lower(), "no app-drawn popup exists (#227)"
+    assert "tooltip" in tip, "the icon's once-a-second status tooltip"
+    assert "Monitor" in tip, "the Monitor window is the visual surface"
+    assert "Quit" in tip, "the right-click menu"
+    assert "login" in tip, "the login autostart"
+    assert "KDE" in tip, "the KDE panel-applet note"
+
+
 def test_autostart_prefers_native_launcher_over_private_python(monkeypatch, tmp_path):
     from type_as_you_speak import autostart
 

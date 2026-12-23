@@ -456,15 +456,16 @@ TIPS = {
     ),
     "tray_visible": (
         "Keep an icon in your desktop's system tray - grey when "
-        "stopped, red while dictating. Left-click starts or stops "
-        "dictation and opens the Monitor window; right-click "
-        "offers Start/Stop, Cancel while a session runs, Monitor, "
-        "Settings and Quit (the surface for GNOME, XFCE and the "
-        "like). Turned on, it also appears automatically at "
-        "login. It's a UI surface, not an engine setting: saving "
-        "applies it right away, starting or stopping the icon. "
-        "On KDE the panel applet already provides it, so you can "
-        "turn this off there."
+        "stopped, red while dictating, with a one-line status "
+        "tooltip refreshed once a second. Left-click starts or "
+        "stops dictation; starting also opens the Monitor window, "
+        "and stopping leaves it as it is so the transcript stays "
+        "in view. Right-click offers Start/Stop, Cancel while a "
+        "session runs, Monitor, Settings and Quit. Turned on, it "
+        "also appears automatically at login. It's a UI surface, "
+        "not an engine setting: saving applies it right away, "
+        "starting or stopping the icon. On KDE the panel applet "
+        "already provides it, so you can turn this off there."
     ),
     "dictation_key": (
         "The key combo that runs tays toggle - press once to "
