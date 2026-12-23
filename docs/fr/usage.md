@@ -36,12 +36,12 @@ tays tray      # icône de la barre système — la surface toujours présente p
 
 ## Complétion shell (optionnelle)
 
-Le dépôt fournit des scripts de complétion statiques pour bash et zsh dans `completions/` : ils proposent chaque sous-commande et chaque drapeau que la ligne de commande déclare, et la suite de tests les garde alignés sur l'analyseur — une nouvelle commande ou un nouveau drapeau ne peut pas être livré sans être listé. Ils sont opt-in : rien n'est installé ni modifié tant que vous ne les activez pas.
+Le dépôt fournit des scripts de complétion statiques pour bash et zsh dans `completions/` : ils proposent chaque sous-commande et chaque drapeau que la ligne de commande déclare, et la suite de tests les garde alignés sur l'analyseur — une nouvelle commande ou un nouveau drapeau ne peut pas être livré sans être listé. Chaque voie d'installation les achemine : les paquets deb, RPM et AUR placent les scripts dans les répertoires de complétion standards de la distribution, et l'installation depuis les sources les place sous `$XDG_DATA_HOME` (`bash-completion/completions/tays` et `zsh/site-functions/_tays`).
 
-- **bash :** chargez `completions/tays.bash` depuis votre `~/.bashrc`, par exemple `source /chemin/vers/type-as-you-speak/completions/tays.bash`.
-- **zsh :** copiez `completions/_tays` dans un répertoire de votre `$fpath` (par exemple `~/.zsh/completions`) et placez ce répertoire sur `$fpath` avant la ligne `compinit` de `~/.zshrc`.
+La complétion reste optionnelle — rien ne s'exécute tant que votre shell n'est pas configuré pour l'utiliser :
 
-Les paquets ne placent pas encore les scripts — leur acheminement dans les voies de packaging est une suite documentée — activez-les donc depuis une copie du dépôt.
+- **bash :** rien à faire sur un bureau typique — bash-completion est activé par défaut et lit à la fois le répertoire système et `~/.local/share/bash-completion/completions`. Sans installation, depuis une copie du dépôt, chargez `completions/tays.bash` depuis votre `~/.bashrc`, par exemple `source /chemin/vers/type-as-you-speak/completions/tays.bash`.
+- **zsh :** le répertoire de complétion doit être sur `$fpath` avant la ligne `compinit` de `~/.zshrc`. Les installations par paquet placent `_tays` là où le zsh de votre distribution regarde déjà, donc la configuration standard de complétion zsh le prend en charge. L'installation depuis les sources place le script dans `$XDG_DATA_HOME/zsh/site-functions`, qui n'est pas sur `$fpath` par défaut — ajoutez-y `fpath=("$XDG_DATA_HOME/zsh/site-functions" $fpath)`. Sans installation, depuis une copie du dépôt, copiez `completions/_tays` dans un répertoire de votre `$fpath` (par exemple `~/.zsh/completions`) de la même façon.
 
 ## Lier la touche
 

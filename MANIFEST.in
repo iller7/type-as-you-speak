@@ -3,6 +3,7 @@ include install.sh Makefile .python-version .dockerignore .editorconfig .prettie
 recursive-include src *.py *.qml
 recursive-include data *.desktop *.xml *.svg *.png
 recursive-include man *.1
+include completions/tays.bash completions/_tays
 recursive-include config *.toml *.txt
 recursive-include applet *.json *.qml *.svg
 recursive-include scripts *.py *.sh

@@ -31,9 +31,14 @@ The window commands (\fBgui\fR, \fBmonitor\fR, \fBtray\fR) need the
 optional GUI extra: install it with
 .BR "pip install 'type-as-you-speak[gui]'" .
 .PP
-Opt-in shell completion for bash and zsh ships in the repository's
-\fIcompletions/\fR directory (\fItays.bash\fR, \fI_tays\fR); the usage
-guide documents how to enable it. The packages do not install it yet.
+Opt-in shell completion for bash and zsh ships with every packaged
+install and the source install: the packages place the scripts in the
+standard completion directories, and the source install stages them
+under \fI$XDG_DATA_HOME\fR (\fIbash-completion/completions/tays\fR,
+\fIzsh/site-functions/_tays\fR). Completion stays opt-in: bash
+completes once bash-completion is enabled, and zsh needs the completion
+directory on \fI$fpath\fR. The usage guide documents enabling them,
+including from a repository checkout.
 .SH COMMANDS
 .TP
 \fBstart\fR [\-\-model NAME] [\-\-engine ENGINE]

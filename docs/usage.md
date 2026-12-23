@@ -35,12 +35,12 @@ tays tray      # system tray icon — the default always-present surface, every 
 
 ## Shell completion (optional)
 
-The repository ships static bash and zsh completion scripts in `completions/`: they offer every subcommand and every flag the command line declares, and the test suite keeps them in step with the parser — a new command or flag cannot ship unlisted. They are opt-in: nothing is installed or changed until you enable them.
+The repository ships static bash and zsh completion scripts in `completions/`: they offer every subcommand and every flag the command line declares, and the test suite keeps them in step with the parser — a new command or flag cannot ship unlisted. Every install path stages them: the deb, RPM and AUR packages place the scripts in the distro's standard completion directories, and the source install stages them under `$XDG_DATA_HOME` (`bash-completion/completions/tays` and `zsh/site-functions/_tays`).
 
-- **bash:** source `completions/tays.bash` from your `~/.bashrc`, e.g. `source /path/to/type-as-you-speak/completions/tays.bash`.
-- **zsh:** copy `completions/_tays` into a directory on your `$fpath` (e.g. `~/.zsh/completions`) and put that directory on `$fpath` ahead of the `compinit` line in `~/.zshrc`.
+Completion stays opt-in — nothing runs until your shell is set up to use it:
 
-The packages do not place the scripts yet — staging them across the packaging paths is a documented follow-up — so enable them from a repository checkout.
+- **bash:** nothing to do on a typical desktop — bash-completion is enabled by default and reads both the system directory and `~/.local/share/bash-completion/completions`. Without an install, from a repository checkout, source `completions/tays.bash` from your `~/.bashrc`, e.g. `source /path/to/type-as-you-speak/completions/tays.bash`.
+- **zsh:** the completion directory must be on `$fpath` ahead of the `compinit` line in `~/.zshrc`. Packaged installs place `_tays` where your distro's zsh already looks, so the standard zsh completion setup picks it up. The source install stages to `$XDG_DATA_HOME/zsh/site-functions`, which is not on `$fpath` by default — add `fpath=("$XDG_DATA_HOME/zsh/site-functions" $fpath)` there. Without an install, from a repository checkout, copy `completions/_tays` into a directory on your `$fpath` (e.g. `~/.zsh/completions`) the same way.
 
 ## Bind the key
 
