@@ -258,6 +258,19 @@ voice_commands = true
 # the same phrase. "" = no file.
 voice_commands_file = ""
 
+# ---- user text hook (opt-in pre-injection rewrite) ----------------------------
+# Your own executable, run as a child process outside the dictation process
+# to rewrite each committed segment before it is typed: the text arrives on
+# the child's stdin, the rewritten text on its stdout (one trailing newline
+# ignored). "" (default) = off. Refused under strict offline (decision
+# recorded in #456): a user script's network behaviour is unverifiable, and
+# unchecking strict offline is your explicit choice. The path is validated
+# here at config time (must exist and be executable); a timeout, a failure
+# or an empty reply injects the ORIGINAL text — a broken hook never costs
+# you the dictation. No log channel ever carries the text, the hook's
+# output or the path.
+text_hook = ""
+
 # ---- transcript history (opt-in local record) --------------------------------
 # When on, the final text of every dictation session is appended to a plain
 # JSONL file you own: $XDG_DATA_HOME/type-as-you-speak/history.jsonl

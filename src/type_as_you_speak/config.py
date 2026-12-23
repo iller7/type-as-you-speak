@@ -187,6 +187,19 @@ DEFAULTS = {
     # the built-in table. "" = no file; a missing/unreadable file is skipped
     # with a warning (the built-ins still apply).
     "voice_commands_file": "",
+    # ---- user text hook (opt-in pre-injection rewrite, #456) ------------------
+    # Path to YOUR own executable, run as a child process outside the
+    # dictation process to rewrite each committed segment before injection:
+    # the text arrives on the child's stdin, the rewritten text on its
+    # stdout (one trailing newline ignored). "" (default) = off. Refused
+    # under strict offline (decision recorded in #456): a user script's
+    # network behaviour is unverifiable, and unchecking strict offline is
+    # the explicit user choice. Timeout, failure or empty output inject the
+    # ORIGINAL text — a broken hook never costs you the dictation. The path
+    # is validated at config time (exists + executable); warnings name the
+    # key, never the path, and no log channel carries the text, the hook's
+    # output or the path.
+    "text_hook": "",
     # ---- transcript history (opt-in local record, #409) -----------------------
     # When on, the final text of every dictation session is appended to a
     # plain JSONL file the user owns: $XDG_DATA_HOME/type-as-you-speak/
@@ -260,6 +273,7 @@ _ENV_MAP: dict[str, tuple[str, Callable[[str], object]]] = {
     "DICTATE_REPLACEMENTS_FILE": ("replacements_file", str),
     "DICTATE_VOICE_COMMANDS": ("voice_commands", _env_bool),
     "DICTATE_VOICE_COMMANDS_FILE": ("voice_commands_file", str),
+    "DICTATE_TEXT_HOOK": ("text_hook", str),
     "DICTATE_DUCK_VOLUME_PCT": ("duck_volume_pct", int),
     "DICTATE_DUCK_RAMP_MS": ("duck_ramp_ms", int),
     "DICTATE_DEBUG_HEAD": ("debug_head", _env_bool),
@@ -517,5 +531,27 @@ def config_warnings() -> list[str]:
             kind = kinds.get(conv, "value")
             warnings.append(
                 f"{env} is not a valid {kind} for '{key}' - keeping the configured value"
+            )
+    # The user text hook (#456): the effective path (env wins over the
+    # file, exactly like the engine above) must exist and be executable.
+    # The warning names the key and the source, never the path - a path
+    # can be private - and load_config()'s value stands: the session
+    # injects the original text whenever the hook fails, so a bad path
+    # never bricks a session. A non-string value is already reported by
+    # the type check above, so only strings are validated here.
+    raw_hook = os.environ.get("DICTATE_TEXT_HOOK")
+    source = "from DICTATE_TEXT_HOOK"
+    if raw_hook is None and flat is not None:
+        raw_hook = flat.get("text_hook")
+        source = f"in {p}"
+    if isinstance(raw_hook, str) and raw_hook.strip():
+        hook = Path(raw_hook).expanduser()
+        if not hook.is_file():
+            warnings.append(
+                f"'text_hook' {source} does not point to an existing file - the hook will not run"
+            )
+        elif not os.access(hook, os.X_OK):
+            warnings.append(
+                f"'text_hook' {source} is not executable - the hook will not run"
             )
     return warnings

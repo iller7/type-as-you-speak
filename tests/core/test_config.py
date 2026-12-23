@@ -241,6 +241,29 @@ def test_replacement_env_overrides(tmp_path, monkeypatch):
     assert cfg["replacements_file"] == "/tmp/sentinel-replacements.txt"
 
 
+# ---- user text hook (#456) ---------------------------------------------------------
+
+
+def test_text_hook_defaults_empty(tmp_path, monkeypatch):
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    # Opt-in, default off: an empty path means no hook ever runs.
+    assert config.load_config()["text_hook"] == ""
+
+
+def test_text_hook_file_and_env_overrides(tmp_path, monkeypatch):
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    path = config.user_config_path()
+    path.parent.mkdir()
+    path.write_text('text_hook = "~/bin/rewrite.sh"\n')
+    assert config.load_config()["text_hook"] == "~/bin/rewrite.sh"
+    monkeypatch.setenv("DICTATE_TEXT_HOOK", "/tmp/sentinel-hook.sh")
+    assert config.load_config()["text_hook"] == "/tmp/sentinel-hook.sh"
+
+
 def test_transcript_history_defaults_and_env(tmp_path, monkeypatch):
     # #409: the history store is opt-in — off by default, no retention.
     for name in config._ENV_MAP:

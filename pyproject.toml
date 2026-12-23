@@ -160,13 +160,13 @@ markers = ["recognition: real pinned-model CPU/GPU inference; explicit model pre
 # 88->100%, 93.6%) -> 93.7 (history 88->98%, models 89->100%,
 # 93.8%) -> 93.8 (gui_system 86->100%, 93.9%) -> 94.6 (lifecycle
 # 90->99%, system 90->100%, 94.8%) -> 94.7 (commands new module 96%,
-# 94.8%).
+# 94.8%) -> 94.8 (texthook new module 100%, 94.9%).
 [tool.coverage.run]
 branch = true
 omit = ["tests/*", "scripts/*"]
 
 [tool.coverage.report]
-fail_under = 94.7
+fail_under = 94.8
 exclude_lines = [
   "pragma: no cover",
   "if TYPE_CHECKING:",
@@ -192,6 +192,7 @@ files = [
   "src/type_as_you_speak/config.py",
   "src/type_as_you_speak/typing.py",
   "src/type_as_you_speak/audio.py",
+  "src/type_as_you_speak/texthook.py",
 ]
 check_untyped_defs = true
 disallow_untyped_defs = true

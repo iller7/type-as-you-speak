@@ -448,6 +448,7 @@ def _run_synthetic_session(
     transcribe_kwargs=None,
     cleanup=False,
     replacements=None,
+    text_hook=None,
 ):
     """Run one synthetic dictation session; return the engine exit code.
 
@@ -455,11 +456,13 @@ def _run_synthetic_session(
     everything the session would type; `transcribe_kwargs` (optional dict)
     captures the keyword arguments the model actually received. `cleanup`
     enables the tier-1 cleanup pass with synthetic fillers/rules (#454);
-    `replacements` sets the substitution table (#457). All optional tables
-    are pinned here — off/empty by default — so the rest of the suite never
-    depends on the developer's config; the voice-command table (#430) is
-    pinned off the same way (tests that exercise commands pin it on
-    themselves).
+    `replacements` sets the substitution table (#457); `text_hook` sets the
+    user hook's path (#456). All optional tables are pinned here —
+    off/empty by default — so the rest of the suite never depends on the
+    developer's config; the voice-command table (#430) is pinned off the
+    same way (tests that exercise commands pin it on themselves). Running
+    a hook additionally requires strict offline off (#456 decision 2) —
+    the tests that want it to run pin the mode themselves.
     """
     chunks = iter([np.ones(16000, dtype=np.float32), None])
     reader = SimpleNamespace(
@@ -505,6 +508,9 @@ def _run_synthetic_session(
     # on the built-in vocabulary or the developer's commands file.
     monkeypatch.setattr(engine.runtime, "VOICE_COMMANDS", False)
     monkeypatch.setattr(engine.runtime, "VOICE_COMMAND_TABLE", {})
+    # User text hook (#456): off unless the test passes a path — no existing
+    # test may ever spawn the developer's real hook executable.
+    monkeypatch.setattr(engine.runtime, "TEXT_HOOK", text_hook or "")
     return engine.run_session(reader, engine.time.time())
 
 
@@ -812,6 +818,59 @@ def test_replacements_emptied_segment_logs_a_fact_only(monkeypatch, capsys):
     err = capsys.readouterr().err
     assert "replacements dropped a segment" in err
     assert source_secret not in err
+
+
+def test_text_hook_rewrites_without_logging_content(tmp_path, monkeypatch, capsys):
+    # The user hook (#456) receives the dictation text on its stdin and its
+    # reply is typed: the private content travels through the child process,
+    # and no log channel may carry it — not the text, not the hook's output,
+    # not even the configured path.
+    secret = "confidential customer account"
+    hook = tmp_path / "sentinel-private-hook.sh"
+    hook.write_text('#!/bin/sh\nprintf "[rewritten] %s" "$(cat)"\n')
+    hook.chmod(0o755)
+    # Running a hook is an explicit opt-out of strict offline (#456 decision
+    # 2): the guard exists only under strict mode and strict refuses the
+    # hook — so the run that exercises the hook is a non-strict run.
+    monkeypatch.setitem(engine.runtime.CFG, "strict_offline", False)
+    typed = []
+    assert (
+        _run_synthetic_session(
+            monkeypatch, [_privacy_seg(secret)], typed, text_hook=str(hook)
+        )
+        == 0
+    )
+    # Positive controls: the hook really ran on the synthetic content and
+    # its reply is what got typed...
+    assert typed == [f"[rewritten] {secret}"]
+    err = capsys.readouterr().err
+    for forbidden in (secret, "[rewritten]", str(hook)):
+        assert forbidden not in err
+
+
+def test_strict_offline_refuses_the_hook_without_logging_it(
+    tmp_path, monkeypatch, capsys
+):
+    # Decision 2 (#456): under strict offline the hook is refused — the
+    # original text is typed, the script never runs (no marker in its
+    # output), and the refusal names neither the path nor any content.
+    # The hermetic config is strict offline by default.
+    secret = "confidential customer account"
+    hook = tmp_path / "sentinel-private-hook.sh"
+    hook.write_text('#!/bin/sh\nprintf "[rewritten] %s" "$(cat)"\n')
+    hook.chmod(0o755)
+    typed = []
+    assert (
+        _run_synthetic_session(
+            monkeypatch, [_privacy_seg(secret)], typed, text_hook=str(hook)
+        )
+        == 0
+    )
+    assert typed == [secret]  # the original, untouched
+    err = capsys.readouterr().err
+    assert "[rewritten]" not in err  # the script never ran
+    assert str(hook) not in err
+    assert secret not in err
 
 
 def test_hotword_leak_logging_omits_content(monkeypatch, capsys):

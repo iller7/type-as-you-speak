@@ -62,6 +62,15 @@ Quand ydotool est indisponible, le texte dicté est livré sur le presse-papiers
 - L'assistant ne restaure la copie que tant que le presse-papiers contient encore le texte dicté ; tout ce que l'utilisateur (ou une autre application) a copié entre-temps prime. Il se déclenche `clipboard_restore_s` secondes (30 par défaut) après la fin de la session ; `0` désactive la restauration et le texte dicté reste sur le presse-papiers, comme avant.
 - L'assistant hérite de la garde strictement hors ligne et ne touche jamais au réseau. Rien sur ce chemin ne quitte la machine.
 
+## Hook texte utilisateur
+
+Le hook texte facultatif (`text_hook`, désactivé par défaut) est la seule fonctionnalité qui confie délibérément votre texte de dictée à un programme de votre choix : le hook est votre propre exécutable, et réécrire le texte est son métier. Ce que l'application garantit autour de lui :
+
+- **Processus enfant séparé, hors du processus de dictée restreint.** Le hook s'exécute comme un enfant éphémère du processus de dictée — la même forme que l'assistant de restauration du presse-papiers — et la porte de lancement se ferme sous clé avant son exécution : en mode strict, la garde est installée au début de session et le hook est refusé à la place (bullet suivant). Le texte de dictée ne voyage que sur le pipe stdin de l'enfant : jamais dans les arguments, jamais comme variable d'environnement, jamais dans un fichier. La réponse revient sur stdout. Ce que l'enfant hérite : l'environnement de l'application — il n'est pas lancé via un shell, donc aucun profil de shell ne s'applique ; utilisez des chemins absolus pour tout ce que le script appelle lui-même.
+- **Refusé en mode strictement hors ligne** (la décision #456). Le comportement réseau d'un script utilisateur est invérifiable, donc le mode strict n'exécute jamais le hook : le texte original est tapé à la place. Désactiver le mode strictement hors ligne est un choix explicite de l'utilisateur — et cela n'ajoute aucun service cloud : l'application n'en livre aucun. Le code du hook est une frontière de confiance que l'application ne peut pas contrôler ; c'est précisément pourquoi il est refusé là où l'accès réseau est nié.
+- **Jamais au prix de votre dictée.** Un dépassement de délai (30 s), une sortie non nulle, une réponse trop volumineuse ou indécodable, ou une réponse vide injectent le texte original. Le chemin est validé à la configuration (existe + bit exécutable), et un avertissement nomme la clé — jamais le chemin.
+- **Des faits seuls dans les journaux.** Types d'exceptions, codes de sortie et comptages — jamais le texte dicté, la sortie du hook ni le chemin configuré. Les tests de régression verrouillent ce contrat, y compris le refus en mode strictement hors ligne.
+
 ## Contrôles de télémétrie
 
 L'application les applique avant les imports d'inférence, y compris dans les enfants de setup/téléchargement de modèle et l'outil public de préparation des modèles de test :
@@ -93,7 +102,7 @@ L’application classe les erreurs des moteurs sans copier les messages d’exce
 
 Des programmes et bibliothèques tiers peuvent écrire directement dans `live.log`, `tray.log` et `monitor.log`. L’application ne peut pas filtrer ces écritures. Gardez ces fichiers privés et vérifiez chaque extrait avant de le partager. `model-download.log` consigne un résultat prédéfini et un code de sortie.
 
-Les tests de régression épinglent le contrat de session limité aux comptages de caractères, les chargeurs de hotwords/tails/nettoyage/substitutions/commandes vocales silencieux et lisibles et un balayage de sentinelle de bout en bout à travers `live.log` et le stderr de session.
+Les tests de régression épinglent le contrat de session limité aux comptages de caractères, les chargeurs de hotwords/tails/nettoyage/substitutions/commandes vocales silencieux et lisibles, la charge utile stdin seule et la journalisation factuelle du hook texte utilisateur, et un balayage de sentinelle de bout en bout à travers `live.log` et le stderr de session.
 
 ## Site de documentation
 

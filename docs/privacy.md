@@ -61,6 +61,15 @@ When ydotool is unavailable, dictated text is delivered on the clipboard instead
 - The helper restores the snapshot only while the clipboard still holds the dictation text; anything the user (or another application) copied in the meantime wins. It fires `clipboard_restore_s` seconds (30 by default) after the session ends; `0` disables the restore and the dictation text stays on the clipboard, as before.
 - The helper inherits the strict-offline guard and never touches the network. Nothing about this path leaves the machine.
 
+## User text hook
+
+The optional text hook (`text_hook`, off by default) is the one feature that deliberately hands your dictation text to a program you choose: the hook is your own executable, and rewriting the text is its job. What the app guarantees around it:
+
+- **Separate child process, outside the restricted dictation process.** The hook runs as a short-lived child of the dictation process — the same shape as the clipboard-restore helper — and the spawn gate fails closed before it runs: under strict mode the guard is installed at session start and the hook is refused instead (next bullet). The dictation text travels on the child's stdin pipe only: never in arguments, never as an environment variable, never in a file. The reply comes back on stdout. What the child does inherit: the application's environment — it is not run through a shell, so no shell profile applies; use absolute paths for anything the script calls itself.
+- **Refused under strict offline** (the #456 decision). A user script's network behaviour is unverifiable, so strict mode never runs the hook: the original text is typed instead. Turning strict offline off is an explicit user choice — and it does not add a cloud service: the app ships none. The hook's own code is a trust boundary the app cannot police; that is exactly why it is refused where network access is denied.
+- **Never at the cost of your dictation.** A timeout (30 s), a non-zero exit, an oversized or undecodable reply, or an empty one injects the original text. The path is validated at configuration time (exists + executable), and a warning names the key — never the path.
+- **Facts only in the logs.** Exception types, exit codes and counts — never the dictated text, the hook's output or the configured path. The regression tests pin this contract, including the strict-offline refusal.
+
 ## Telemetry controls
 
 The app enforces these before inference imports, including in setup/model-download children and the public test-model preparation tool:
@@ -92,7 +101,7 @@ The app classifies backend failures without copying exception messages into diag
 
 Third-party programs and libraries can write directly to `live.log`, `tray.log` and `monitor.log`. The app cannot sanitise those writes. Treat the files as private and share only reviewed excerpts. `model-download.log` records a fixed outcome and an exit code.
 
-Regression tests pin the char-count-only session contract, the silent readable hotword/tail/cleanup/replacement/voice-command loaders and an end-to-end sentinel sweep across `live.log` and session stderr.
+Regression tests pin the char-count-only session contract, the silent readable hotword/tail/cleanup/replacement/voice-command loaders, the user text hook's stdin-only payload and facts-only logging, and an end-to-end sentinel sweep across `live.log` and session stderr.
 
 ## Documentation website
 
