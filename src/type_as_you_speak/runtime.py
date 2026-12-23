@@ -451,6 +451,28 @@ def _hook_timeout_bound(configured: object) -> float:
 
 TEXT_HOOK_TIMEOUT_S = _hook_timeout_bound(CFG.get("text_hook_timeout_s"))
 
+# Resident engine (#427): the opt-in warm-model holder's idle bound, loaded
+# once at startup like the other knobs — a config change applies to the next
+# holder. The bound only ever tightens or keeps the safe default (the
+# text_hook_timeout_s pattern): a value that is not a positive finite number
+# falls back to the default, because a forgotten holder pinning RAM/VRAM
+# forever is a footgun — there is deliberately no 0-means-forever sentinel.
+DEFAULT_HOLDER_IDLE_S = float(_cfgmod.DEFAULTS["holder_idle_s"])
+
+
+def _holder_idle_bound(configured: object) -> float:
+    """The effective idle bound for the resident holder (#427)."""
+    try:
+        value = float(configured)
+    except (TypeError, ValueError):
+        return DEFAULT_HOLDER_IDLE_S
+    if value > 0 and math.isfinite(value):
+        return value
+    return DEFAULT_HOLDER_IDLE_S
+
+
+HOLDER_IDLE_S = _holder_idle_bound(CFG.get("holder_idle_s"))
+
 # Transcript history (#409): the opt-in local record of finalised dictation
 # text. Loaded once at startup like the other knobs — a config change
 # applies to the next session. Retention follows the same policy: purge
