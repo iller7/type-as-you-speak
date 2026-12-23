@@ -739,6 +739,7 @@ def test_session_sentinels_never_reach_the_log_file(tmp_path, monkeypatch, capsy
         (ImportError("private-sentinel"), "missing dependency"),
         (RuntimeError("CUDA driver private-sentinel"), "device unavailable"),
         (PermissionError("private-sentinel"), "permission denied"),
+        (FileNotFoundError("private-sentinel"), "missing file"),
         (ValueError("private-sentinel"), "backend failure"),
     ],
 )

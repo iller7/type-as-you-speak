@@ -35,7 +35,11 @@ try:
     from . import config as _cfgmod
     from . import privacy as _privacy
     from . import offline as _offline
-except ImportError:  # also allow running the file directly
+except ImportError:  # pragma: no cover — legacy direct-run fallback; a bare
+    # file load cannot complete (the relative imports below need a package,
+    # and these sibling modules shadow stdlib names like typing), so the
+    # branch never yields a working module. The entry points are `tays` and
+    # `python -m type_as_you_speak` (#510).
     import config as _cfgmod
     import privacy as _privacy
     import offline as _offline

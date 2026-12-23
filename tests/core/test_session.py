@@ -567,6 +567,67 @@ def test_stop_during_model_preparation_does_not_open_capture(monkeypatch):
     assert engine.main() == 3
 
 
+@pytest.mark.parametrize(
+    "device,env,expected",
+    [
+        # The audio server's own choice.
+        ("default", {}, "audio source: mic"),
+        # A named source the audio server lists passes through untouched.
+        (
+            "alsa_input.analog-stereo",
+            {},
+            "audio source: mic (alsa_input.analog-stereo)",
+        ),
+        # A DICTATE_WAV recording replaces the microphone entirely.
+        ("default", {"DICTATE_WAV": "/synthetic/fixture.wav"}, "audio source: file"),
+    ],
+)
+def test_session_start_announces_the_audio_source_and_returns_the_session_code(
+    monkeypatch, capsys, device, env, expected
+):
+    """The completion side of the start contract: main() announces where the
+    session reads audio from, hands the prepared model/vad pair to the
+    session loop, and the loop's exit code is the process's exit code —
+    cleanup (reader, live state) runs on the way out either way."""
+    closed = []
+    monkeypatch.setattr(
+        engine.runtime, "CFG", {**engine.runtime.CFG, "strict_offline": True}
+    )
+    monkeypatch.setattr(engine._offline, "enforce", lambda: None)
+    # The real stop-flag shape (#458): nothing flags a stop in this test.
+    monkeypatch.setattr(engine.runtime, "_stop", {"flag": False, "cancel": False})
+    monkeypatch.setattr(engine.signal, "signal", lambda *a: None)
+    monkeypatch.delenv("DICTATE_WAV", raising=False)  # not a config key
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(engine.models, "_preload_nvidia", lambda: None)
+    prepared_model = SimpleNamespace()
+    monkeypatch.setattr(engine.models, "build_model", lambda: prepared_model)
+    prepared_vad = SimpleNamespace()
+    monkeypatch.setattr(engine.models, "get_vad", lambda: prepared_vad)
+    monkeypatch.setattr(engine.devices, "resolve_input", lambda cfg: device)
+    monkeypatch.setattr(engine.devices, "list_sources", lambda: [device])
+    monkeypatch.setattr(
+        engine.audio,
+        "AudioReader",
+        lambda **kw: SimpleNamespace(close=lambda: closed.append("reader")),
+    )
+    monkeypatch.setattr(
+        engine.runtime, "_clear_live_state", lambda: closed.append("state")
+    )
+    seen = {}
+
+    def run(reader, t0, prepared=None):
+        seen["prepared"] = prepared
+        return 0
+
+    monkeypatch.setattr(engine.session, "run_session", run)
+    assert engine.main() == 0
+    assert closed == ["reader", "state"]  # cleanup on the normal way out
+    assert seen["prepared"] == (prepared_model, prepared_vad)
+    assert expected in capsys.readouterr().err
+
+
 def test_empty_audio_chunks_do_not_announce_listening(session):
     assert session.run(chunks=[np.array([], dtype=np.float32)]) == 3
     assert session.ready == []
