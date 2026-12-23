@@ -27,7 +27,7 @@ Find the symptom below, then check session state before changing configuration o
 
 - **Something feels off but I can't tell what** — run `tays doctor`: one read-only report of the desktop session, the ydotool client and daemon, notifications, the strict-offline guard, the capture sources, the model cache, the GPU fallback ladder, the recorded keybind, and the configuration warnings (unknown settings, wrong types, failed overrides). It writes nothing, and it never shows speech, hotwords, credentials or private paths beyond your own config file, so it is safe to share or paste. `tays status` shows the same configuration warnings; `tays doctor --json` gives scripts the same report.
 - **`tays: command not found`** — `~/.local/bin` isn't on your PATH, or run `venv/bin/tays` directly; re-run `./install.sh`.
-- **Where's the log?** — `~/.local/state/type-as-you-speak/live.log`.
+- **Where's the log?** — `tays logs` tails it for you (`--follow` keeps streaming new lines, `--lines N` picks the tail size); the file itself is `~/.local/state/type-as-you-speak/live.log`. The log is private by construction — no raw backend text, speech or hotwords — so reading it adds no exposure.
 
 ## Session locks and upgrades
 

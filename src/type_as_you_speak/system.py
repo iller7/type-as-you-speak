@@ -57,8 +57,15 @@ def _pidfile() -> Path:
     return _state_dir() / "live.pid"
 
 
+def _session_log() -> Path:
+    """The bounded session log's path WITHOUT creating it: read-only
+    consumers (``tays logs``) report a missing log instead of writing one
+    into existence. ``_logfile`` below is the writer-side twin."""
+    return _state_dir() / "live.log"
+
+
 def _logfile() -> Path:
-    path = _state_dir() / "live.log"
+    path = _session_log()
     path.touch(mode=0o600, exist_ok=True)
     path.chmod(0o600)
     return path
