@@ -510,7 +510,9 @@ def test_engine_failure_closes_reader_restores_audio_and_clears_state(
     monkeypatch.setattr(
         engine.audio,
         "AudioReader",
-        lambda: SimpleNamespace(close=lambda: cleaned.append("reader")),
+        # main() passes the validated input device (#431); the stub accepts
+        # it without exercising it — the cleanup contract is what's pinned.
+        lambda *a, **kw: SimpleNamespace(close=lambda: cleaned.append("reader")),
     )
 
     def fail(*args, **kwargs):

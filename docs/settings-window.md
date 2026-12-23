@@ -25,7 +25,7 @@ Above the settings sit a live start/stop panel and a shared status bar. Beside S
 
 Every config option sits on one flat tab strip — no tabs within tabs:
 
-- **Model & device** — the engine radios, the Tools row (one-click install of the shared torch chain), the model size + **Download** button, and the device radios.
+- **Model & device** — the engine radios, the Tools row (one-click install of the shared torch chain), the model size + **Download** button, the device radios, and the input-device picker.
 - **System** — Background audio ducking, and **Desktop** (the system tray icon + the dictation key; unlike the engine settings it applies the moment you Save).
 - **Corrections** — Hotwords, Hallucination tails, the optional text-cleanup pass (fillers list + extra self-correction rules) and the substitutions list (`from => to`, one per line), same treatment. Each list has **one editor** (the words/phrases that are actually in effect — inline and file combined, one per line) and **one file entry** (where the list is kept; it comes pre-filled with the natural home next to your settings, and saving creates the file if it doesn't exist yet). Save writes the list to exactly one place — the file when a path is set (the inline copy is cleared so the list isn't in two places), or the settings when no path. The cleanup rules and the substitutions are one per line — a comma inside a phrase is content, not a separator.
 - **Typing/Stability** — Typing & pacing, Delivery (replace the typed text with the final version when dictation ends), Decode stability.
@@ -39,6 +39,7 @@ Every config option sits on one flat tab strip — no tabs within tabs:
 - **Model size** selects a Whisper model from tiny through large-v3. Settings shows custom names separately. Use `tays models --engine <name>` for the terminal list.
 - **Download** uses the selection on screen, even before saving. Progress counts files, so one large weight file may take most of the time. See [model download results](install-first-run.md#download-a-model) for verification and repair.
 - **Device** is a radio choice (Auto / GPU-CUDA / GPU-ROCm(AMD) / CPU) — each vendor option is enabled only when the _installed CTranslate2 build_ can actually use that GPU (hardware presence alone isn't enough: an AMD iGPU with the CUDA build stays greyed out, with the reason in the tooltip). AMD ROCm needs CTranslate2's ROCm wheel (the standard pip install is CUDA/CPU only).
+- **Input device** picks which capture source dictation listens to: "default" follows the audio server's default source, or choose a named source — the same list `tays devices` prints, enumerated in the background so the window never blocks on the audio server. The choice survives a restart; a name the audio server no longer knows stays visible (the next session start warns about it and falls back to the default). See [configuration](configuration.md#input-device).
 - **Background audio** — Choose the reduced volume (0 mutes) and fade time. The app leaves muted outputs alone and skips fades above 150% volume. It saves the original output name, volume or mute action and process ID in a private `duck.json` file. Switching outputs leaves the new device untouched. If restoration fails, the app keeps the file and retries on the next start. A successful restore removes it.
 
 ## The Help panel

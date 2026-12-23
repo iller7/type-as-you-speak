@@ -22,6 +22,7 @@ tays setup     # check requirements and the daemon socket, write a sample config
 tays download  # fetch a model for offline dictation (your configured engine's model; --cleanup fetches the optional session-end cleanup model)
 tays keybind   # print copy-paste steps to bind a Dictation key for your desktop
 tays models    # list the models and sizes for your engine, and your current choice
+tays devices   # list the capture sources dictation can read from, and your current choice
 tays gui       # alias: opens the main window on the settings pages (optional extra)
 tays tray      # system tray icon — the default always-present surface, every desktop (optional extra)
 ```

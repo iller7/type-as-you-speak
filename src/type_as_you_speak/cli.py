@@ -42,7 +42,7 @@ from . import __version__
 from . import config as _config
 from . import privacy as _privacy
 
-from . import engines, system, lifecycle, status, setup, keybind
+from . import devices, engines, system, lifecycle, status, setup, keybind
 from .system import (
     _state_dir,
     _pidfile,
@@ -100,6 +100,7 @@ from .setup import (
     _MODELS,
     cmd_models,
 )
+from .devices import cmd_devices
 from .keybind import (
     _DE_ALIASES,
     _detect_de,
@@ -118,6 +119,7 @@ __all__ = [
     "status",
     "setup",
     "keybind",
+    "devices",
     # shared aliases
     "_config",
     "_privacy",
@@ -181,6 +183,8 @@ __all__ = [
     "_toggle_command",
     "_KEYBIND_STEPS",
     "cmd_keybind",
+    # devices (input-device listing + selection)
+    "cmd_devices",
     # facade
     "cmd_gui",
     "cmd_monitor",
@@ -453,6 +457,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="engine to list (default: your configured engine)",
     )
     md.set_defaults(func=cmd_models)
+    dv = sub.add_parser(
+        "devices",
+        help="list the capture sources dictation can read from, and the current one",
+    )
+    dv.set_defaults(func=cmd_devices)
     gp = sub.add_parser(
         "gui",
         help="alias: open the Monitor window on the Settings tab (optional 'gui' extra)",
@@ -546,6 +555,7 @@ def main(argv: list[str] | None = None) -> int:
         "status",
         "setup",
         "keybind",
+        "devices",
     }:
         print(
             "Desktop integration currently requires Linux. macOS and Windows are not supported yet.",

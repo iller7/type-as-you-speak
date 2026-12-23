@@ -40,7 +40,7 @@ except ImportError:  # also allow running the file directly
     import privacy as _privacy
     import offline as _offline
 
-from . import runtime, text, models, audio, typing, session, engines, system
+from . import devices, runtime, text, models, audio, typing, session, engines, system
 from .runtime import (
     CFG,
     RUNTIME,
@@ -192,6 +192,30 @@ __all__ = [
 ]
 
 
+def _session_input_device() -> str:
+    """The capture source this session reads (#431): DICTATE_INPUT wins,
+    then the config's input_device, then "default".
+
+    A name the audio server does not list gets one warning at session
+    start and falls back to the default — never silence. With no listing
+    to check against (pactl missing, server down) the name passes
+    through untouched: a false warning would be worse than ffmpeg's own
+    error at capture time. A DICTATE_WAV file replaces the microphone
+    entirely, so the device is irrelevant there — no probe, no warning.
+    """
+    device = devices.resolve_input(runtime.CFG)
+    if os.environ.get("DICTATE_WAV") or device == "default":
+        return device
+    known = devices.list_sources()
+    if known and device not in known:
+        runtime._log(
+            f"warning: input device '{device}' is not a capture source - "
+            "using the default instead (`tays devices` lists the sources)"
+        )
+        return "default"
+    return device
+
+
 def main():
     if runtime.CFG.get("strict_offline", True):
         try:
@@ -234,10 +258,14 @@ def main():
         return 2
     if runtime._stop["flag"]:
         return 3
-    reader = audio.AudioReader()
-    runtime._log(
-        "audio source: file" if os.environ.get("DICTATE_WAV") else "audio source: mic"
-    )
+    input_device = _session_input_device()
+    reader = audio.AudioReader(input_device=input_device)
+    if os.environ.get("DICTATE_WAV"):
+        runtime._log("audio source: file")
+    elif input_device == "default":
+        runtime._log("audio source: mic")
+    else:
+        runtime._log(f"audio source: mic ({input_device})")
     exit_code = 3
     try:
         exit_code = session.run_session(reader, t0, prepared=prepared)

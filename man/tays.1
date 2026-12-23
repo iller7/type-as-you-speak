@@ -6,7 +6,7 @@ tays [\-\-version] [\-\-help]
 .br
 tays <command> [<args>]
 .SS Commands
-start, stop, cancel, toggle, status, setup, download, models, gui, monitor, tray, keybind
+start, stop, cancel, toggle, status, setup, download, models, devices, gui, monitor, tray, keybind
 .SH DESCRIPTION
 type-as-you-speak is local, streaming speech-to-text dictation for Linux
 (Wayland and X11). Whisper is the default engine; Granite Speech is an
@@ -111,6 +111,14 @@ Redownload the Hub model files to repair a corrupt cache.
 List the available models and sizes for an engine (\fIwhisper\fR or
 \fIgranite\fR), and your current choice; defaults to your configured
 engine.
+.TP
+\fBdevices\fR
+List the capture sources dictation can read from (PulseAudio and
+PipeWire), and mark the current one. Output is names only \- it never
+touches audio content, so it is safe to read, share or paste. Set the
+choice with \fBDICTATE_INPUT\fR for one run, or \fBinput_device\fR in
+the configuration to pin it; the settings window offers the same list
+as a picker.
 .TP
 \fBgui\fR [\-\-detach]
 Alias: open the Monitor window on the Settings tab.

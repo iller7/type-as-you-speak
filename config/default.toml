@@ -51,6 +51,12 @@ device = "auto"
 # (Ignored on a CPU model, where the threads *are* the compute.)
 cpu_threads = 2
 
+# Capture device dictation listens to: "default" follows the audio server's
+# default source, or a source name from `tays devices` (PulseAudio /
+# PipeWire). An unknown name warns at session start and falls back to the
+# default. DICTATE_INPUT overrides it for one run.
+input_device = "default"
+
 # ---- typing -------------------------------------------------------------------
 # ydotool milliseconds per key. 10 keeps typing fast (~100 keys/s) while
 # surviving apps that drop characters at higher rates; raise it further

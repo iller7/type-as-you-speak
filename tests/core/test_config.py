@@ -249,3 +249,18 @@ def test_transcript_history_file_values(tmp_path, monkeypatch):
     loaded = config.load_config()
     assert loaded["transcript_history"] is True
     assert loaded["history_retention"] == "30d"
+
+
+def test_input_device_default_and_env_override(tmp_path, monkeypatch):
+    # #431: the capture device is selectable without environment variables.
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert config.load_config()["input_device"] == "default"
+    path = config.user_config_path()
+    path.parent.mkdir()
+    path.write_text('input_device = "alsa_input.webcam"\n')
+    assert config.load_config()["input_device"] == "alsa_input.webcam"
+    # DICTATE_INPUT keeps working as the per-run override on top.
+    monkeypatch.setenv("DICTATE_INPUT", "alsa_input.headset")
+    assert config.load_config()["input_device"] == "alsa_input.headset"
