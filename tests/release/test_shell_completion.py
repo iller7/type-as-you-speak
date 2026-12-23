@@ -6,7 +6,10 @@ given level has to appear in that level's completion lists - adding a command
 or a flag without updating the scripts fails the suite, in both directions (no
 missing entries, no stale ones). The functional checks run the scripts in real
 bash and zsh to prove they populate the shell's completion reply, not just
-that the words are present.
+that the words are present. The staging lines pin the distribution (issue
+#531): the scripts ship from the source archive, the source install, the deb,
+both RPM specs and the AUR build, each into its distro's conventional
+completion location.
 """
 
 import argparse
@@ -219,3 +222,55 @@ def test_zsh_completion_function_completes_commands_and_flags():
     assert set(_zsh_completions("tays", "devices", "-")) == set(levels[("devices",)])
     # After a subcommand a non-flag word offers nothing, as in bash.
     assert _zsh_completions("tays", "download", "small") == []
+
+
+def test_every_packaging_path_stages_the_completions():
+    """The scripts are only useful if each install path actually ships them
+    (issue #531): same convention as the man-page pin - the staging lines pin
+    the distribution, each into its distro's conventional completion location.
+    The source archive is first: the RPM and AUR builds consume the sdist."""
+    staging = {
+        "MANIFEST.in": ("include completions/tays.bash completions/_tays",),
+        "packaging/deb/build-deb.sh": (
+            'completions/tays.bash "$STAGE/usr/share/bash-completion/completions/tays"',
+            'completions/_tays "$STAGE/usr/share/zsh/vendor-completions/_tays"',
+        ),
+        "packaging/fedora/copr.spec": (
+            "completions/tays.bash %{buildroot}%{_datadir}/bash-completion/completions/tays",
+            "completions/_tays %{buildroot}%{_datadir}/zsh/site-functions/_tays",
+        ),
+        "packaging/fedora/type-as-you-speak.spec": (
+            "completions/tays.bash %{buildroot}/usr/share/bash-completion/completions/tays",
+            "completions/_tays %{buildroot}/usr/share/zsh/site-functions/_tays",
+        ),
+        "packaging/aur/PKGBUILD.in": (
+            'completions/tays.bash "$pkgdir/usr/share/bash-completion/completions/tays"',
+            'completions/_tays "$pkgdir/usr/share/zsh/site-functions/_tays"',
+        ),
+        "scripts/install-source.py": ('bash-completion" / "completions" / "tays',),
+    }
+    for rel, markers in staging.items():
+        content = (ROOT / rel).read_text(encoding="utf-8")
+        for marker in markers:
+            assert marker in content, f"{rel} does not stage the completions: {marker}"
+
+
+def test_both_rpm_specs_list_the_completions_in_files():
+    """Staging alone ships nothing: %files must claim the staged completions
+    (issue #531), or the build fails on installed-but-unpackaged files."""
+    for rel, listed in {
+        "packaging/fedora/copr.spec": (
+            "%{_datadir}/bash-completion/completions/tays",
+            "%{_datadir}/zsh/site-functions/_tays",
+        ),
+        "packaging/fedora/type-as-you-speak.spec": (
+            "/usr/share/bash-completion/completions/tays",
+            "/usr/share/zsh/site-functions/_tays",
+        ),
+    }.items():
+        content = (ROOT / rel).read_text(encoding="utf-8")
+        # Only the %files section counts: the same paths also appear in
+        # %install (prefixed with %{buildroot}), which this must not satisfy.
+        files_section = content.split("%files", 1)[1]
+        for entry in listed:
+            assert entry in files_section, f"{rel} %files does not list {entry}"

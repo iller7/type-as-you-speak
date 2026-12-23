@@ -260,6 +260,39 @@ def install_man_page(project):
         )
 
 
+def install_completions(project):
+    """Stage the opt-in shell completions with the source install too
+    (issue #531): bash-completion reads
+    ~/.local/share/bash-completion/completions by default, and the zsh
+    script mirrors the system site-functions directory under the same XDG
+    data home (zsh needs that directory on $fpath - the usage guide says
+    how). Deliberately outside install(): the environment is the function,
+    the completions are opt-in shell glue - a copy failure warns and moves
+    on instead of rolling back a working install."""
+    xdg = os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))
+    staged = (
+        (
+            Path(project) / "completions" / "tays.bash",
+            Path(xdg) / "bash-completion" / "completions" / "tays",
+        ),
+        (
+            Path(project) / "completions" / "_tays",
+            Path(xdg) / "zsh" / "site-functions" / "_tays",
+        ),
+    )
+    for source, target in staged:
+        if not source.is_file():
+            continue
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
+        except OSError as e:
+            print(
+                f"Warning: could not install the shell completions ({target}): {e}",
+                file=sys.stderr,
+            )
+
+
 def install(project, root, python, cuda=False):
     project, root = project.resolve(), root.resolve()
     with installation_lock(root):
@@ -464,6 +497,7 @@ def main():
             )
             print(f"Validated source environment: {environment}")
             install_man_page(args.project)
+            install_completions(args.project)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"Source installation failed: {error}", file=sys.stderr)
         return 1

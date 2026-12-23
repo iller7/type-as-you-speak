@@ -456,6 +456,34 @@ def test_man_page_installs_beside_the_environment(source, monkeypatch, tmp_path)
     assert not (data / "man").exists()
 
 
+def test_shell_completions_install_beside_the_environment(
+    source, monkeypatch, tmp_path
+):
+    """The source install stages the opt-in completions too (issue #531):
+    bash-completion reads ~/.local/share/bash-completion/completions by
+    default, and the zsh script mirrors the system site-functions directory
+    under the same XDG data home. A checkout without the scripts is a silent
+    no-op - nothing is created."""
+    project, _ = source
+    tools = installer()
+    data = tmp_path / "data"
+    monkeypatch.setenv("XDG_DATA_HOME", str(data))
+    (project / "completions").mkdir()
+    (project / "completions" / "tays.bash").write_text("# bash table\n")
+    (project / "completions" / "_tays").write_text("#compdef tays\n")
+    tools.install_completions(project)
+    assert (
+        data / "bash-completion" / "completions" / "tays"
+    ).read_text() == "# bash table\n"
+    assert (data / "zsh" / "site-functions" / "_tays").read_text() == "#compdef tays\n"
+    # no scripts in the checkout: nothing happens
+    shutil.rmtree(data)
+    (project / "completions" / "tays.bash").unlink()
+    (project / "completions" / "_tays").unlink()
+    tools.install_completions(project)
+    assert not data.exists()
+
+
 def test_validation_children_do_not_inherit_github_credentials(source, monkeypatch):
     project, root = source
     monkeypatch.setenv("GH_TOKEN", "synthetic-token-not-a-secret")

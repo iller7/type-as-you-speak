@@ -55,6 +55,12 @@ install -Dm644 data/%{name}.desktop %{buildroot}%{_datadir}/applications/%{name}
 install -Dm644 data/%{name}-tray.desktop %{buildroot}%{_sysconfdir}/xdg/autostart/%{name}-tray.desktop
 install -Dm644 data/%{name}.metainfo.xml %{buildroot}%{_datadir}/metainfo/%{name}.metainfo.xml
 install -Dm644 man/tays.1 %{buildroot}%{_mandir}/man1/tays.1
+# Opt-in shell completions (issue #531): the standard bash-completion and
+# zsh completion directories, under the shared data tree like the entries
+# above. %{_datadir} is a base macro, so this does not depend on the
+# shell-completion packaging macros being defined in the buildroot.
+install -Dpm 0644 completions/tays.bash %{buildroot}%{_datadir}/bash-completion/completions/tays
+install -Dpm 0644 completions/_tays %{buildroot}%{_datadir}/zsh/site-functions/_tays
 for size in 512 256 128 64 32; do
   install -Dm644 data/icons/%{name}-$size.png %{buildroot}%{_datadir}/icons/hicolor/${size}x${size}/apps/%{name}.png
 done
@@ -73,4 +79,6 @@ export PYTHONPATH=%{buildroot}%{python3_sitelib}
 %{_sysconfdir}/xdg/autostart/%{name}-tray.desktop
 %{_datadir}/metainfo/%{name}.metainfo.xml
 %{_mandir}/man1/tays.1*
+%{_datadir}/bash-completion/completions/tays
+%{_datadir}/zsh/site-functions/_tays
 %{_datadir}/icons/hicolor/*/apps/%{name}.png

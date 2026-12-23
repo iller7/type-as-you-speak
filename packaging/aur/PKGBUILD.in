@@ -65,6 +65,10 @@ package() {
       "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/type-as-you-speak.png"
   done
   install -Dm644 man/tays.1 "$pkgdir/usr/share/man/man1/tays.1"
+  # Opt-in shell completions (issue #531): the standard system locations -
+  # bash-completion reads the exact command name, zsh reads site-functions.
+  install -Dm644 completions/tays.bash "$pkgdir/usr/share/bash-completion/completions/tays"
+  install -Dm644 completions/_tays "$pkgdir/usr/share/zsh/site-functions/_tays"
   install -dm755 "$pkgdir/usr/share/doc/$pkgname"
   install -m644 README.md LICENSE NOTICE COMMERCIAL.md "$pkgdir/usr/share/doc/$pkgname/"
 }

@@ -98,6 +98,10 @@ def check_distributions(directory: Path) -> None:
         "data/type-as-you-speak.desktop",
         "data/type-as-you-speak.metainfo.xml",
         "data/icons/type-as-you-speak-512.png",
+        # The RPM and AUR builds stage the shell completions from the sdist
+        # (issue #531).
+        "completions/tays.bash",
+        "completions/_tays",
         "scripts/audit.py",
         "packaging/build-ydotool.sh",
         "packaging/containers/debian.Dockerfile",

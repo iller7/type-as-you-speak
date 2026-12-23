@@ -70,6 +70,11 @@ install -Dm644 data/type-as-you-speak.desktop %{buildroot}/usr/share/application
 install -Dm644 data/type-as-you-speak-tray.desktop %{buildroot}/etc/xdg/autostart/type-as-you-speak-tray.desktop
 install -Dm644 data/type-as-you-speak.metainfo.xml %{buildroot}/usr/share/metainfo/type-as-you-speak.metainfo.xml
 install -Dm644 man/tays.1 %{buildroot}%{_mandir}/man1/tays.1
+# Opt-in shell completions (issue #531): the standard system completion
+# locations, hardcoded like the rest of this bundled spec - bash-completion
+# reads the exact command name, zsh reads site-functions.
+install -Dm644 completions/tays.bash %{buildroot}/usr/share/bash-completion/completions/tays
+install -Dm644 completions/_tays %{buildroot}/usr/share/zsh/site-functions/_tays
 for size in 512 256 128 64 32; do
   install -Dm644 data/icons/type-as-you-speak-$size.png %{buildroot}/usr/share/icons/hicolor/${size}x${size}/apps/type-as-you-speak.png
 done
@@ -106,6 +111,8 @@ PYTHONPATH=%{buildroot}/opt/%{name}/pydeps python3 -c 'import numpy, onnxruntime
 # The glob covers both forms: the build-time compression scripts may gzip
 # the page, and an exact-name entry would miss the .gz.
 %{_mandir}/man1/tays.1*
+/usr/share/bash-completion/completions/tays
+/usr/share/zsh/site-functions/_tays
 %doc /usr/share/doc/%{name}
 %license /usr/share/licenses/%{name}
 
