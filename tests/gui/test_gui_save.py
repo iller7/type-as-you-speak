@@ -16,6 +16,16 @@ def settings(idle_status, monkeypatch, tmp_path, destroy_window):
     monkeypatch.setattr(gui.gui_system, "_model_available", lambda name: False)
     monkeypatch.setattr(gui.gui_system, "_granite_available", lambda name: False)
     monkeypatch.setattr(gui.gui_system, "_parakeet_available", lambda name: False)
+    # Keep the cleanup row off the machine's real model cache (the same
+    # guardrail test_cleanup_settings.py uses): the row's state must come
+    # from this test session's temporary directory, never from whatever a
+    # real download left in the user's cache. This is also the file copr's
+    # %check runs, and its buildroot ships without the download chain.
+    from type_as_you_speak import cleanup_model
+
+    monkeypatch.setattr(
+        cleanup_model, "cleanup_model_dir", lambda: tmp_path / "cleanup-model"
+    )
     # Record dialogs instead of running a modal event loop (offscreen + no
     # interaction), so failure paths are testable and assertions can check
     # which message was shown.

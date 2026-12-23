@@ -358,3 +358,49 @@ def test_window_close_stops_the_cleanup_download(settings, monkeypatch):
     assert job is not None
     settings.close()
     assert job.process.state() == QProcess.ProcessState.NotRunning
+
+
+# ---- construction when the download chain is absent (#530) ------------------
+
+
+def test_window_constructs_when_the_cache_chain_is_unavailable(
+    idle_status, application, monkeypatch, tmp_path, destroy_window
+):
+    """#530: the cache root's import chain genuinely belongs to the
+    download path and stays strict there, but a profile that ships without
+    it (the copr qualification build) must still open the window — the
+    monitor constructs SettingsWindow eagerly, so a propagated ImportError
+    would crash `tays gui`/`tays monitor` at startup. The row degrades
+    honestly instead: cache status unavailable, download disabled,
+    checkbox greyed out. Built without the settings fixture's
+    cleanup_model_dir stub: this test must exercise the real import chain."""
+    import sys
+
+    from type_as_you_speak import cleanup_model, gui, gui_settings
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.delenv("DICTATE_STRICT_OFFLINE", raising=False)
+    monkeypatch.delenv("DICTATE_CLEANUP_MODEL", raising=False)
+    # Block the download chain's library the way the copr buildroot ships
+    # without it: the import itself must fail, not just the cache constant.
+    monkeypatch.setitem(sys.modules, "huggingface_hub", None)
+    for name in ("_nvidia_gpu", "_amd_gpu"):
+        monkeypatch.setattr(gui.gui_system, name, lambda: None)
+    monkeypatch.setattr(gui.gui_system, "_gpu_count", lambda: 0)
+    monkeypatch.setattr(gui.gui_system, "_model_available", lambda name: False)
+    monkeypatch.setattr(gui.gui_system, "_granite_available", lambda name: False)
+    monkeypatch.setattr(gui.gui_system, "_parakeet_available", lambda name: False)
+    monkeypatch.setattr(gui_settings.SettingsWindow, "_launch_tray", lambda self: None)
+
+    window = gui_settings.SettingsWindow()
+    try:
+        text = window.cleanup_model_status.text()
+        assert "cache status unavailable" in text
+        assert cleanup_model.MODEL_LABEL in text
+        assert not window.cleanup_dl_btn.isEnabled()
+        assert not window._fields["cleanup_model"].isEnabled()
+    finally:
+        window._timer.stop()
+        destroy_window(window)
