@@ -107,28 +107,54 @@ def test_nvidia_gpu_none_when_unavailable(monkeypatch):
     assert gui_system._nvidia_gpu() is None
 
 
-def test_amd_gpu_reads_rocm_smi(monkeypatch):
-    monkeypatch.setattr(
-        gui_system.subprocess,
-        "run",
-        lambda cmd, **kw: SimpleNamespace(stdout="Card[0] - AMD Radeon RX 7900 XTX\n"),
-    )
-    assert gui_system._amd_gpu() == "AMD Radeon RX 7900 XTX"
-
-
-def test_amd_gpu_falls_back_to_the_lspci_bracket_name(monkeypatch):
+def test_amd_gpu_prefers_the_lspci_bracket_name_over_rocm_smi(monkeypatch):
+    # The APU field choice: rocm-smi's "Card Series" on an APU is the host
+    # CPU's name, so the lspci bracket label — the GPU's own product name —
+    # wins whenever lspci reports the card. Both outputs use the real
+    # shapes from this machine's stack (fixture values).
     def _run(cmd, **kw):
         if cmd[0] == "rocm-smi":
-            raise OSError("no rocm-smi")
+            return SimpleNamespace(
+                stdout="GPU[0]\t\t: Card Series:\t\t"
+                "AMD Ryzen 7 9700X 8-Core Processor\n"
+            )
         return SimpleNamespace(
             stdout=(
-                "01:00.0 VGA compatible controller: "
-                "Advanced Micro Devices, Inc. [AMD/ATI] Radeon RX 7900 XTX [Radeon RX 7900 XTX]\n"
+                "0e:00.0 VGA compatible controller: Advanced Micro Devices, "
+                "Inc. [AMD/ATI] Granite Ridge [Radeon 610M] (rev c5)\n"
             )
         )
 
     monkeypatch.setattr(gui_system.subprocess, "run", _run)
-    assert gui_system._amd_gpu() == "Radeon RX 7900 XTX"
+    assert gui_system._amd_gpu() == "Radeon 610M"
+
+
+def test_amd_gpu_reads_rocm_smi_when_lspci_is_absent(monkeypatch):
+    # The fallback for a machine without lspci, in the tab-separated shape
+    # rocm-smi 7.x prints (synthetic fixture in the verified format).
+    def _run(cmd, **kw):
+        if cmd[0] == "rocm-smi":
+            return SimpleNamespace(
+                stdout="GPU[0]\t\t: Card Series:\t\tAMD Radeon RX 7900 XTX\n"
+            )
+        raise OSError("no lspci")
+
+    monkeypatch.setattr(gui_system.subprocess, "run", _run)
+    assert gui_system._amd_gpu() == "AMD Radeon RX 7900 XTX"
+
+
+def test_amd_gpu_reads_rocm_smi_when_lspci_lists_no_amd_card(monkeypatch):
+    def _run(cmd, **kw):
+        if cmd[0] == "rocm-smi":
+            return SimpleNamespace(
+                stdout="GPU[0]\t\t: Card Series:\t\tAMD Radeon RX 7900 XTX\n"
+            )
+        return SimpleNamespace(
+            stdout="01:00.0 VGA compatible controller: Intel Corporation UHD\n"
+        )
+
+    monkeypatch.setattr(gui_system.subprocess, "run", _run)
+    assert gui_system._amd_gpu() == "AMD Radeon RX 7900 XTX"
 
 
 def test_amd_gpu_none_when_no_amd_controller(monkeypatch):
@@ -143,21 +169,17 @@ def test_amd_gpu_none_when_no_amd_controller(monkeypatch):
     assert gui_system._amd_gpu() is None
 
 
-def test_amd_gpu_falls_back_to_lspci_when_rocm_smi_lists_no_card(monkeypatch):
+def test_amd_gpu_none_when_rocm_smi_is_unparseable_and_lspci_has_no_amd(monkeypatch):
     def _run(cmd, **kw):
         if cmd[0] == "rocm-smi":
-            # It ran, but no "Card[N] -" line to parse: the regex finds no
-            # match and the lspci fallback gets the turn.
+            # It ran, but no "Card Series:" line to parse.
             return SimpleNamespace(stdout="ROCm System Management Tool\n")
         return SimpleNamespace(
-            stdout=(
-                "01:00.0 VGA compatible controller: "
-                "Advanced Micro Devices, Inc. [AMD/ATI] Radeon RX 7600 [Radeon RX 7600]\n"
-            )
+            stdout="01:00.0 VGA compatible controller: Intel Corporation UHD\n"
         )
 
     monkeypatch.setattr(gui_system.subprocess, "run", _run)
-    assert gui_system._amd_gpu() == "Radeon RX 7600"
+    assert gui_system._amd_gpu() is None
 
 
 def test_amd_gpu_none_when_both_detection_tools_fail(monkeypatch):

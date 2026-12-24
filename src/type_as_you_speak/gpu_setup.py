@@ -123,16 +123,9 @@ def _nvidia_gpu() -> str | None:
 def _amd_gpu() -> str | None:
     """A short name for an AMD GPU, if one is present — gui_system._amd_gpu
     mirrored, not imported (that module pulls PySide6 at module level, which
-    is unsafe in a CLI/headless context)."""
-    try:
-        out = subprocess.run(
-            ["rocm-smi", "--showproductname"], capture_output=True, text=True, timeout=8
-        ).stdout
-        m = re.search(r"Card\[\d+\]\s*-\s*(.+)", out)
-        if m:
-            return m.group(1).strip()
-    except Exception:
-        pass
+    is unsafe in a CLI/headless context). lspci first, rocm-smi fallback in
+    the shape rocm-smi 7.x prints; the field-choice rationale lives in
+    gui_system's docstring."""
     try:
         out = subprocess.run(
             ["lspci"], capture_output=True, text=True, timeout=5
@@ -144,6 +137,15 @@ def _amd_gpu() -> str | None:
                 name = line.split(":", 2)[-1].strip()
                 brackets = re.findall(r"\[([^\]]+)\]", name)
                 return brackets[-1] if brackets else name
+    except Exception:
+        pass
+    try:
+        out = subprocess.run(
+            ["rocm-smi", "--showproductname"], capture_output=True, text=True, timeout=8
+        ).stdout
+        m = re.search(r"GPU\[\d+\]\s*:\s*Card Series:\s*(.+)", out)
+        if m:
+            return m.group(1).strip()
     except Exception:
         pass
     return None
