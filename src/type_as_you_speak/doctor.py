@@ -27,6 +27,7 @@ from . import (
     config,
     console,
     devices,
+    gpu_setup,
     input_setup,
     input_tools,
     keybind,
@@ -135,6 +136,9 @@ def _report() -> dict:
     de = keybind._detect_de()
     recorded, applied = _keybind_record()
     gpu = status._gpu_name()
+    # The AMD surface (#559): the same detection the setup fixer uses, so
+    # doctor and setup never disagree about the card or the guidance.
+    gpu_state = gpu_setup.detect()
     return {
         "version": __version__,
         "desktop": {"session": setup._session(), "de": de},
@@ -158,6 +162,16 @@ def _report() -> dict:
             "gpu": gpu,
             "ladder": _ladder(cfg),
             "cuda_runtime": _cuda_runtime_state(cfg, gpu),
+            "amd_gpu": gpu_state.amd,
+            # Only the machine's dictation GPU gets an AMD verdict: an
+            # AMD card beside the NVIDIA one is not the dictation GPU and
+            # stays silent here (gpu_setup.amd_guidance_needed's rule).
+            "amd_usable": bool(
+                gpu_state.amd and gpu_state.amd_usable and not gpu_state.nvidia
+            ),
+            "rocm_guidance": gpu_setup.rocm_guidance()
+            if gpu_setup.amd_guidance_needed(gpu_state)
+            else [],
         },
         "keybind": {
             "de": de,
@@ -269,8 +283,27 @@ def _render(rep: dict) -> str:
         lines += console.check_lines(
             False,
             "CUDA runtime library missing",
-            "GPU decode will fail; see the GPU runtime troubleshooting entry",
+            "GPU decode will fail until the runtime is installed — `tays "
+            "setup` offers it; see the GPU runtime troubleshooting entry",
         )
+    amd_gpu = device.get("amd_gpu")
+    if amd_gpu and (device["rocm_guidance"] or device.get("amd_usable")):
+        if device["rocm_guidance"]:
+            # #559: the dictation GPU is AMD and the installed build cannot
+            # use it — the exact manual steps, printed read-only (the app
+            # never runs them). An AMD card beside the NVIDIA one is not
+            # the dictation GPU and stays silent.
+            lines.append(
+                f"  {console.info_mark()} AMD card detected ({amd_gpu}) - "
+                "no usable ROCm build; the manual steps (never run here):"
+            )
+            for guidance_line in device["rocm_guidance"]:
+                lines.append(f"    {guidance_line}")
+        else:
+            lines.append(
+                f"  {console.ok_mark()} AMD card detected ({amd_gpu}) - "
+                "the installed build reports GPU access"
+            )
     if device["ladder"]:
         lines.append(f"  fallback order: {' -> '.join(device['ladder'])}")
     else:

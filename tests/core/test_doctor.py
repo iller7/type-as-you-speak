@@ -28,6 +28,24 @@ def _write_monitor_conf(text: str) -> None:
     p.write_text(text, encoding="utf-8")
 
 
+def _gpu_state(**overrides):
+    """A gpu_setup.State with no AMD card by default — the quiet_probes
+    baseline; the AMD tests (#559) override it."""
+    base = dict(
+        nvidia=None,
+        amd=None,
+        amd_usable=False,
+        runtime_present=True,
+        venv_python=None,
+        native_package=False,
+        uv=False,
+        x86_64=True,
+        lock_versions={},
+    )
+    base.update(overrides)
+    return cli.doctor.gpu_setup.State(**base)
+
+
 @pytest.fixture
 def quiet_probes(monkeypatch):
     """Patch every probe that touches the real machine, so the report's
@@ -56,6 +74,14 @@ def quiet_probes(monkeypatch):
     # patch it so the report's shape is tested against known answers, like
     # every other probe here.
     monkeypatch.setattr(cli.doctor.models, "cuda_runtime_present", lambda: True)
+    # The GPU-runtime detection (#559) probes the real machine (nvidia-smi,
+    # rocm-smi, lspci, the lockfile): patch it too, matching the card name
+    # the status probe above reports.
+    monkeypatch.setattr(
+        cli.doctor.gpu_setup,
+        "detect",
+        lambda: _gpu_state(nvidia="NVIDIA GeForce RTX 5090"),
+    )
     monkeypatch.setattr(
         model_cache, "cached_model_path", lambda name: "/tmp/unused-cache-dir"
     )
@@ -316,6 +342,70 @@ def test_doctor_reports_a_missing_cuda_runtime(quiet_probes, monkeypatch, capsys
     assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
     out = capsys.readouterr().out
     assert "[MISS] CUDA runtime library missing" in out
+    # #559: the remedy is named — the setup fixer's GPU offer.
+    assert "tays setup" in out
+
+
+def test_doctor_surfaces_the_amd_guidance_when_the_build_cannot_use_the_card(
+    quiet_probes, monkeypatch, capsys
+):
+    # #559: AMD is the machine's dictation GPU and the installed build
+    # cannot use it — the report carries the exact manual steps
+    # (read-only; the app never runs them).
+    monkeypatch.setattr(cli.doctor.status, "_gpu_name", lambda: "")
+    monkeypatch.setattr(
+        cli.doctor.gpu_setup,
+        "detect",
+        lambda: _gpu_state(amd="Radeon RX 7900 XTX", amd_usable=False),
+    )
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["device"]["amd_gpu"] == "Radeon RX 7900 XTX"
+    assert rep["device"]["rocm_guidance"], "the report must carry the manual steps"
+    assert rep["device"]["amd_usable"] is False
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "AMD card detected (Radeon RX 7900 XTX)" in out
+    assert "rocm-python-wheels-Linux.zip" in out
+
+
+def test_doctor_stays_silent_about_an_amd_card_beside_the_nvidia_one(
+    quiet_probes, monkeypatch, capsys
+):
+    # A hybrid machine (this repo's dev box): the AMD iGPU is not the
+    # dictation GPU — no gap, no guidance, no verdict about it.
+    monkeypatch.setattr(
+        cli.doctor.status, "_gpu_name", lambda: "NVIDIA GeForce RTX 5090"
+    )
+    monkeypatch.setattr(
+        cli.doctor.gpu_setup,
+        "detect",
+        lambda: _gpu_state(
+            nvidia="NVIDIA GeForce RTX 5090", amd="Radeon 610M", amd_usable=False
+        ),
+    )
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["device"]["amd_gpu"] == "Radeon 610M"
+    assert rep["device"]["rocm_guidance"] == []
+    assert rep["device"]["amd_usable"] is False
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "AMD" not in out, "the iGPU beside the dictation GPU stays silent"
+
+
+def test_doctor_confirms_an_amd_card_the_build_can_use(
+    quiet_probes, monkeypatch, capsys
+):
+    monkeypatch.setattr(cli.doctor.status, "_gpu_name", lambda: "")
+    monkeypatch.setattr(
+        cli.doctor.gpu_setup,
+        "detect",
+        lambda: _gpu_state(amd="Radeon RX 7900 XTX", amd_usable=True),
+    )
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "the installed build reports GPU access" in out
 
 
 def test_doctor_skips_the_runtime_check_without_a_gpu(

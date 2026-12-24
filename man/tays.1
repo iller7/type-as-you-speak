@@ -115,7 +115,7 @@ after the bounded log resets. Ctrl-C ends the stream.
 Number of tail lines to show (default: 20).
 .RE
 .TP
-\fBsetup\fR [\-\-download-model] [\-\-fix-input]
+\fBsetup\fR [\-\-download-model] [\-\-fix-input] [\-\-fix-gpu]
 Check requirements and the typing daemon socket, then write a sample configuration if missing.
 .RS
 .TP
@@ -128,6 +128,14 @@ Apply the input-stack fix (missing packages, the narrowly scoped
 explicit consent for unattended runs; an interactive setup prints
 every command and asks first (default no). Declining leaves the
 system unchanged and dictation on its clipboard fallback.
+.TP
+\-\-fix-gpu
+Install the locked CUDA runtime libraries into the app's own
+environment when an NVIDIA card is present (or print the AMD/ROCm
+manual guidance) without prompting. This is explicit consent for
+unattended runs; an interactive setup prints every command and asks
+first (default no). Declining leaves the environment unchanged and
+dictation on its CPU fallback.
 .RE
 .TP
 \fBdownload\fR [MODEL] [\-\-engine ENGINE] [\-\-force] [\-\-cleanup]

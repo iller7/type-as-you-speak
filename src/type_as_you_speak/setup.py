@@ -136,6 +136,17 @@ def cmd_setup(_args) -> int:
     if input_setup.gaps(input_setup.detect()):
         input_setup.ensure_input(assume_yes=getattr(_args, "fix_input", False))
 
+    # The GPU runtime is the next gap the check list cannot see (#559): a
+    # card proves nothing — CTranslate2 dlopens libcublas at the first
+    # decode (#553). Offer the same consent-gated fixer: NVIDIA gets the
+    # locked runtime into the app's own environment, AMD gets printed
+    # guidance (never a silent system install). --fix-gpu is explicit
+    # consent for unattended runs; declining keeps the CPU fallback.
+    from . import gpu_setup
+
+    if gpu_setup.gaps(gpu_setup.detect()):
+        gpu_setup.ensure_gpu(assume_yes=getattr(_args, "fix_gpu", False))
+
     # Configured-engine readiness: the optional torch-chain tools are a real
     # requirement — report them with the same shared hint the start preflight
     # uses (#288, #446), so setup never all-clears an engine that cannot run.
