@@ -467,6 +467,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="download the configured model during setup",
     )
+    setup_cmd.add_argument(
+        "--fix-input",
+        action="store_true",
+        help="apply the input-stack fix (packages, scoped /dev/uinput rule, "
+        "user daemon) without prompting - explicit consent for unattended runs",
+    )
     setup_cmd.set_defaults(func=cmd_setup)
     download = sub.add_parser(
         "download", help="explicitly download a model for offline dictation"

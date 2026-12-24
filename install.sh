@@ -13,9 +13,11 @@
 #   8. (optional, --gnome-extension) installs the GNOME Shell panel extension
 #
 # Re-run after fetching code to install a validated, non-editable source snapshot.
-# sudo is used only to drive the distro package manager for missing OS packages
-# you approve: the y/N prompt, or --install-deps for unattended runs. Everything
-# else stays user-level.
+# sudo is used only where you approved it, never silently: the distro package
+# manager for missing OS packages (the y/N prompt, or --install-deps for
+# unattended runs), and — inside the delegated input fixer (issue #548) — the
+# narrowly scoped /dev/uinput udev rule and its reload/trigger. The fixer
+# prints every command before asking; everything else stays user-level.
 #
 # Usage:
 #   ./install.sh              # everything
@@ -372,7 +374,8 @@ else warn "notify-send missing — you just won't get notifications"; fi
 # Never installs unprompted: --install-deps is explicit consent for unattended
 # runs, a terminal gets a y/N question (default no), and anything
 # non-interactive only learns the exact command. sudo drives the package
-# manager here and nowhere else in this script.
+# manager here; the input fixer delegated below (#548) additionally uses it
+# for the scoped /dev/uinput udev rule, printing every command before it asks.
 if [ "${#MISSING_EXES[@]}" -gt 0 ]; then
   if [ -z "$PM" ] || [ "${#MISSING_PACKAGES[@]}" -eq 0 ]; then
     warn "No known package manager for ${MISSING_EXES[*]} — see docs/install-source.md for compatible packages."
@@ -447,48 +450,6 @@ check_input() {
   "$VENV/bin/python" -I -m type_as_you_speak.input_tools "$1"
 }
 
-enable_input_service() {
-  local unit unit_dir ydd state
-  for unit in ydotoold.service ydotool.service; do
-    state="$(systemctl --user show --property=LoadState --value "$unit")" || return 1
-    case "$state" in
-      loaded) systemctl --user enable --now "$unit"; return $? ;;
-      not-found) continue ;;
-      *) return 1 ;;
-    esac
-  done
-
-  # Generate a fallback only when the user manager confirms both units are absent.
-  unit_dir="$XDG_CONFIG_HOME/systemd/user"
-  ydd="$(command -v ydotoold)" || return 1
-  [[ "$ydd" =~ ^/[-.a-zA-Z0-9_+/]+$ ]] || return 1
-  mkdir -p "$unit_dir" || return 1
-  [ ! -L "$unit_dir/ydotoold.service" ] || return 1
-  (set -C; cat > "$unit_dir/ydotoold.service" <<EOF
-[Unit]
-Description=ydotool daemon (virtual input device)
-After=graphical.target
-
-[Service]
-ExecStart=${ydd}
-Restart=on-failure
-
-[Install]
-WantedBy=graphical.target
-EOF
-  ) || return 1
-  systemctl --user daemon-reload && systemctl --user enable --now ydotoold.service
-}
-
-wait_for_input_socket() {
-  local attempt
-  for ((attempt=0; attempt<5; attempt++)); do
-    if check_input socket; then return 0; fi
-    sleep 0.2
-  done
-  check_input socket
-}
-
 if ! have ydotool; then
   warn "ydotool is missing — see the install command above, or docs/install-source.md for compatible input tools."
 elif ! check_input client; then
@@ -500,12 +461,16 @@ else
       ok "ydotool daemon socket is reachable"
     elif [ -n "${YDOTOOL_SOCKET:-}" ]; then
       warn "Configured YDOTOOL_SOCKET is unreachable. Check your custom daemon."
-    elif ! have systemctl; then
-      warn "Start ydotoold in your desktop session and run tays setup."
-    elif enable_input_service >/dev/null 2>&1 && wait_for_input_socket; then
-      ok "ydotool daemon socket is reachable"
     else
-      warn "Could not verify the daemon socket. Check the user service and /dev/uinput permissions, then run tays setup."
+      # The shared fixer (#548) completes the input stack: the scoped uinput
+      # udev rule, the user daemon unit and the socket wait. The packages were
+      # already offered above, so the fixer skips that step here; it prints
+      # every command and asks before changing anything.
+      if "$VENV/bin/python" -I -m type_as_you_speak.input_setup --ensure --no-packages; then
+        :
+      else
+        warn "Input stack incomplete — run tays setup for the guided fix."
+      fi
     fi
   fi
 fi

@@ -1,0 +1,11 @@
+# type-as-you-speak: grant the active-seat user access to the virtual input
+# device, so the ydotool user daemon can start without root.
+#
+# Narrowly scoped on purpose (SECURITY.md): uinput only, uaccess tag only.
+# Never world-write (MODE="0666") and never input-group membership — both
+# would expose other input devices or every process to keystroke injection.
+#
+# Shipped by the Fedora packages, which apply it at install time; the
+# consent-gated fixer in `tays setup` (type_as_you_speak.input_setup) writes
+# the same rule for every other installation method, printing it first.
+KERNEL=="uinput", TAG+="uaccess"

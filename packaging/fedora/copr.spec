@@ -64,6 +64,10 @@ install -Dpm 0644 completions/_tays %{buildroot}%{_datadir}/zsh/site-functions/_
 for size in 512 256 128 64 32; do
   install -Dm644 data/icons/%{name}-$size.png %{buildroot}%{_datadir}/icons/hicolor/${size}x${size}/apps/%{name}.png
 done
+# The scoped uinput udev rule (#548): vendor rules dir, applied at install
+# time by %post. %{_prefix} is a base macro, so this does not depend on the
+# udev packaging macros being defined in the buildroot.
+install -Dm644 packaging/udev/99-ydotool-uinput.rules %{buildroot}%{_prefix}/lib/udev/rules.d/99-ydotool-uinput.rules
 
 %check
 export QT_QPA_PLATFORM=offscreen
@@ -82,6 +86,16 @@ export PYTHONPATH=%{buildroot}%{python3_sitelib}
 %{_datadir}/bash-completion/completions/tays
 %{_datadir}/zsh/site-functions/_tays
 %{_datadir}/icons/hicolor/*/apps/%{name}.png
+%{_prefix}/lib/udev/rules.d/99-ydotool-uinput.rules
+
+%post
+# Apply the scoped uinput udev rule at install time (#548). Tolerant of the
+# device node being absent (the module loads on demand); `tays setup`'s
+# consent-gated fixer covers that case for every installation method.
+if command -v udevadm >/dev/null 2>&1; then
+  udevadm control --reload-rules >/dev/null 2>&1 || :
+  udevadm trigger /dev/uinput >/dev/null 2>&1 || :
+fi
 
 # Fixed-date template entry (issue #532): Fedora's reproducible-builds
 # macro source_date_epoch_from_changelog takes SOURCE_DATE_EPOCH from the

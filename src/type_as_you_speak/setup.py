@@ -127,6 +127,16 @@ def cmd_setup(_args) -> int:
             line += f"  -  {hint}"
         print(line)
 
+    # The input stack is the one gap the check list cannot fix by reading it
+    # (#548): offer the shared fixer — consent-gated, every command printed
+    # before it runs. --fix-input is explicit consent for unattended runs;
+    # declining leaves today's behaviour (diagnostics + clipboard fallback)
+    # with the printed commands as the manual remedy.
+    from . import input_setup
+
+    if input_setup.gaps(input_setup.detect()):
+        input_setup.ensure_input(assume_yes=getattr(_args, "fix_input", False))
+
     # Configured-engine readiness: the optional torch-chain tools are a real
     # requirement — report them with the same shared hint the start preflight
     # uses (#288, #446), so setup never all-clears an engine that cannot run.

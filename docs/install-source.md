@@ -28,7 +28,7 @@ Run `tays setup` to check the input client and daemon separately. The client mus
 
 The daemon check connects to `YDOTOOL_SOCKET` or the session’s default socket without sending keystrokes. A reachable socket does not prove that typing works in your desktop session.
 
-[Debian 12’s client](https://packages.debian.org/bookworm/ydotool) is too old. Debian 13 offers [ydotool in trixie-backports](https://packages.debian.org/trixie-backports/ydotool). The [Debian and Ubuntu app packages](install-deb.md) include private input tools. On other distributions, check the available client and daemon before enabling a user service. After installing these tools on a new distribution, run `tays setup` to verify them.
+[Debian 12’s client](https://packages.debian.org/bookworm/ydotool) is too old. Debian 13 offers [ydotool in trixie-backports](https://packages.debian.org/trixie-backports/ydotool). The [Debian and Ubuntu app packages](install-deb.md) include private input tools. On other distributions, check the available client and daemon before enabling a user service. After installing these tools on a new distribution, run `tays setup` to verify them. Setup also offers the consent-gated fix for the rest of the input stack — the narrowly scoped `/dev/uinput` udev rule and the user daemon — printing every command first and changing nothing you decline.
 
 ## One-step install
 
@@ -54,7 +54,7 @@ The default profile detects an NVIDIA driver and selects the locked CUDA 12/cuDN
 
 The launcher supplies their library paths before starting Python, as [faster-whisper requires](https://github.com/SYSTRAN/faster-whisper#gpu). Compatible drivers and actual GPU inference still need verification in [#8](https://github.com/iller7/type-as-you-speak/issues/8); installing runtime wheels is not hardware certification. No models are downloaded automatically.
 
-Use `--no-daemon` to leave daemon setup to you, `--applet` to install the optional KDE widget, `--gnome-extension` to install the optional GNOME Shell extension and `--install-deps` to install missing OS packages without prompting.
+Use `--no-daemon` to leave daemon setup to you, `--applet` to install the optional KDE widget, `--gnome-extension` to install the optional GNOME Shell extension and `--install-deps` to install missing OS packages without prompting. When the daemon socket is unreachable, the installer offers the same consent-gated input fix (minus the package step it already offered), printing every command before it asks.
 
 The source installer reserves `~/.local/bin/tays`. If a different program owns that path, installation stops before changing the active environment. Check the path with `ls -ld ~/.local/bin/tays` and resolve the conflict before retrying. For a custom installation, use the same absolute `TAYS_HOME` on every run.
 
@@ -78,7 +78,7 @@ python3 -m venv .venv
 python -m pip install "type-as-you-speak[gui] @ git+https://github.com/iller7/type-as-you-speak.git"
 ```
 
-These examples include the settings UI extra. The venv route requires activating that environment in each new terminal to use `tays`. You still need the OS prerequisites above (especially **ydotool + its daemon**) — `pip` can't set those up, and source setup/upgrade verification remains in [#18](https://github.com/iller7/type-as-you-speak/issues/18).
+These examples include the settings UI extra. The venv route requires activating that environment in each new terminal to use `tays`. You still need the OS prerequisites above (especially **ydotool + its daemon**) — `pip` can't set those up, but `tays setup` offers the consent-gated input fix afterwards; source setup/upgrade verification remains in [#18](https://github.com/iller7/type-as-you-speak/issues/18).
 
 ## First run
 
