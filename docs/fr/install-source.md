@@ -128,9 +128,15 @@ L'installeur conserve les environnements actif et de retour en arrière et exige
 
 Gardez vos fichiers personnels hors des répertoires d'environnement. Le nettoyage supprime le répertoire admissible entier, y compris les fichiers que vous avez ajoutés. Fermez d'abord tout shell ou autre outil utilisant ces environnements, car seules les commandes de l'application tiennent le verrou de nettoyage.
 
-## Supprimer l'installation source
+<a id="remove-the-installation"></a>
 
-Pour supprimer une installation source — la voie en une étape ou `install.sh` — arrêtez la dictation, fermez le monitor et quittez la barre système. Les commandes ci-dessous suppriment l'arbre d'installation, le lien PATH et le câblage bureau ; chaque étape est indépendante, donc n'exécutez que ce qui s'applique à votre machine. Les données personnelles ne font pas partie de l'installation : la configuration sous `$XDG_CONFIG_HOME/type-as-you-speak`, le cache de modèles standard et l'historique des sessions survive chacun, sauf si vous les supprimez délibérément.
+## Supprimer l'installation
+
+`tays uninstall` est la commande de suppression pour chaque voie d'installation — l'arbre d'installation instantané, le câblage source-first, le paquet de la distribution, pipx. Elle détecte la voie et chaque surface bureau que l'application a pu placer, affiche le plan exact — ce qui sera supprimé, ce qui est conservé (la configuration, le cache de modèles et l'historique des sessions par défaut) — et n'applique que les étapes que vous approuvez. Refuser, ou une exécution non interactive, laisse le système inchangé ; rien n'est supprimé partiellement. Une session de dictation en cours bloque la suppression tant qu'elle n'est pas arrêtée, et l'historique des sessions se voit proposer une copie avant que l'arbre d'installation ne l'emporte, afin qu'il ne soit jamais perdu silencieusement.
+
+Les étapes que l'application ne peut pas ou ne doit pas posséder — le gestionnaire de paquets de la distribution, pipx, l'applet de panneau KDE, l'extension GNOME Shell — sont affichées sous forme de commandes exactes et jamais exécutées. Un checkout source depuis lequel vous lancez la commande est votre propre code et reste intact.
+
+Arrêtez la dictation, fermez le monitor et quittez la barre système d'abord. La procédure manuelle ci-dessous reste la solution de repli — par exemple quand l'application elle-même est cassée — et couvre les mêmes surfaces : l'arbre d'installation, le lien PATH, les entrées bureau et les icônes, la page de manuel mise en scène, les complétions shell et l'état du câblage.
 
 ```bash
 # L'arbre d'installation : environnements, lanceur, liens et verrou d'installation.
@@ -148,11 +154,20 @@ rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/applications/type-as-you-speak.deskt
 rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/type-as-you-speak.svg" \
       "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/type-as-you-speak-idle.svg" \
       "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/type-as-you-speak-active.svg"
+
+# La page de manuel et les complétions shell que l'installeur source a mises en scène.
+rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/man/man1/tays.1"
+rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions/tays"
+rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/zsh/site-functions/_tays"
+
+# L'état du câblage source-first : sans lui, `tays` résout à nouveau vers
+# l'installation instantanée (ou votre PATH) au lieu du checkout.
+rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/type-as-you-speak/wiring.json"
 ```
 
-L'historique des sessions est le seul fichier personnel dans l'arbre par défaut : `history.jsonl` vit sous `$XDG_DATA_HOME/type-as-you-speak/`, qui est la racine de l'arbre d'installation quand `TAYS_HOME` n'est pas défini. Copiez-le avant de supprimer l'arbre si vous voulez le garder.
+L'historique des sessions est le seul fichier personnel dans l'arbre par défaut : `history.jsonl` vit sous `$XDG_DATA_HOME/type-as-you-speak/`, qui est la racine de l'arbre d'installation quand `TAYS_HOME` n'est pas défini. `tays uninstall` propose de le copier avant la suppression ; la procédure manuelle supprime l'arbre sans demander — copiez-le vous-même si vous voulez le garder.
 
-Les modules complémentaires optionnels vivent dans leurs propres lieux et ne sont pas couverts par les commandes ci-dessus : l'applet de panneau KDE (`${XDG_DATA_HOME:-~/.local/share}/plasma/plasmoids/org.iller7.tays` — retirez d'abord le widget du panel) et l'extension GNOME Shell (`~/.local/share/gnome-shell/extensions/tays@iller7-github` — désactivez-la d'abord dans Extensions GNOME). Leurs étapes d'installation sont dans l'[intégration bureau](desktop-integration.md). La voie pipx/pip n'exige pas d'arbre d'installation : `pipx uninstall type-as-you-speak`, ou supprimez votre venv, puis retirez les mêmes entrées bureau.
+Les modules complémentaires optionnels vivent dans leurs propres lieux et ne sont jamais supprimés par `tays uninstall` ni par les commandes ci-dessus : l'applet de panneau KDE (`${XDG_DATA_HOME:-~/.local/share}/plasma/plasmoids/org.iller7.tays` — retirez d'abord le widget du panel) et l'extension GNOME Shell (`~/.local/share/gnome-shell/extensions/tays@iller7-github` — désactivez-la d'abord dans Extensions GNOME). `tays uninstall` affiche les commandes exactes de suppression pour les deux. Leurs étapes d'installation sont dans l'[intégration bureau](desktop-integration.md). La voie pipx/pip n'exige pas d'arbre d'installation : `pipx uninstall type-as-you-speak`, ou supprimez votre venv, puis retirez les mêmes entrées bureau.
 
 `tays setup` recrée les entrées d'autostart de la barre système et du menu bureau — et l'icône du menu bureau — depuis l'environnement qui l'exécute ; il ne supprime jamais une installation. Après la suppression, n'exécutez pas `tays setup` depuis un checkout sauf si vous voulez câbler une nouvelle installation. Les caches du menu et des icônes bureau se rafraîchissent à la prochaine connexion ; `gtk-update-icon-cache -f --ignore-theme-index` sur le répertoire hicolor rafraîchit les icônes immédiatement quand cet outil est installé.
 

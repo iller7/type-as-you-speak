@@ -42,7 +42,7 @@ Continue with [First run and models](install-first-run.md) to check desktop tool
 
 ## Other installation routes
 
-[Install from source](install-source.md) covers the one-step `curl … | bash` route, `install.sh`, pipx/pip, system prerequisites, updates, rollback and removal. For package updates or removal, use the [Debian/Ubuntu](install-deb.md#update-or-remove) or [Fedora](install-fedora.md#update-or-remove) guide. Arch users can build an unofficial package with the [Arch guide](install-arch.md). Contributors should use [contributor setup](contributor-setup.md).
+[Install from source](install-source.md) covers the one-step `curl … | bash` route, `install.sh`, pipx/pip, system prerequisites, updates, rollback and removal. `tays uninstall` removes any of these installations with consent — it detects the route, prints the exact plan and prints (never runs) the commands for the steps it does not own, such as the package manager — see [Remove the installation](install-source.md#remove-the-installation). For package updates or removal, use the [Debian/Ubuntu](install-deb.md#update-or-remove) or [Fedora](install-fedora.md#update-or-remove) guide. Arch users can build an unofficial package with the [Arch guide](install-arch.md). Contributors should use [contributor setup](contributor-setup.md).
 
 ## Planned package-manager channels
 

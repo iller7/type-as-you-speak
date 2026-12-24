@@ -48,6 +48,8 @@ Then right-click your panel → **Add Widgets…** → search "type-as-you-speak
 
 **Updating the applet:** remove it from the panel, re-run the install step, re-add. Plasma keeps the version it first loaded in memory for the life of the session — if the applet still misbehaves after remove/re-add, the running session itself is holding the old code, and a desktop logout (or restarting `plasmashell`) is the one-time fix.
 
+**Removing the applet:** remove the widget from the panel first, then `rm -rf "${XDG_DATA_HOME:-~/.local/share}/plasma/plasmoids/org.iller7.tays"`. `tays uninstall` prints these exact commands but never runs them — the applet is outside what the app removes itself.
+
 ## Panel extension (GNOME Shell)
 
 The GNOME Shell equivalent of the [panel applet](#panel-applet-kde-plasma): an always-present mic icon in the top bar. The extension is a pure control — it runs inside `gnome-shell` (no extra process) and drives `tays status --json` / `tays toggle` / `tays cancel` / `tays monitor` as short-lived commands:
@@ -74,6 +76,8 @@ cd type-as-you-speak
 The button appears in the top bar right away; if it does not, log out and back in (the shell caches the extension list).
 
 **Updating the extension:** re-run the install step — it replaces the files and re-enables the extension. If the panel button still misbehaves afterwards, the running shell is holding the old code, and a desktop logout is the one-time fix.
+
+**Removing the extension:** disable it first (`gnome-extensions disable tays@iller7-github`), then `rm -rf ~/.local/share/gnome-shell/extensions/tays@iller7-github`. `tays uninstall` prints these exact commands but never runs them — the extension is outside what the app removes itself.
 
 ## Tray icon
 

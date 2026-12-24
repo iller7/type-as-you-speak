@@ -6,7 +6,7 @@ tays [\-\-version] [\-\-help]
 .br
 tays <command> [<args>]
 .SS Commands
-start, stop, cancel, toggle, status, logs, setup, download, models, use-checkout, use-snapshot, devices, doctor, gui, monitor, tray, keybind
+start, stop, cancel, toggle, status, logs, setup, download, models, use-checkout, use-snapshot, devices, doctor, gui, monitor, tray, keybind, uninstall
 .SH DESCRIPTION
 type-as-you-speak is local, streaming speech-to-text dictation for Linux
 (Wayland and X11). Whisper is the default engine; Granite Speech is an
@@ -242,6 +242,19 @@ Target a specific desktop: kde, gnome, sway, hyprland, xfce or generic
 Print hold-to-talk steps instead: the start/stop command pair for the
 desktops that deliver key release events (Sway, Hyprland). The toggle
 stays the default.
+.RE
+.TP
+\fBuninstall\fR
+Remove this installation with consent (issue #555): detect the install
+route (snapshot tree, source-first wiring, distro package, pipx), print
+the exact plan — what is removed, what is kept (configuration, model
+cache and session history by default) — and apply only the approved
+steps. Declining, or a non-interactive run, leaves the system unchanged.
+A running dictation session blocks removal until it is stopped, and the
+session history is offered a copy before the install tree takes it.
+Steps the app cannot or must not own — the distro package manager, pipx,
+the KDE panel applet and the GNOME Shell extension — are printed as
+exact commands and never executed by the app.
 .RE
 .SH OPTIONS
 .TP
