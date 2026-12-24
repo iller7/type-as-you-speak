@@ -178,26 +178,19 @@ def test_nvidia_probe_names_the_card_or_says_gpu(monkeypatch):
     assert gpu_setup._nvidia_gpu() == "NVIDIA GPU"
 
 
-def test_amd_probe_reads_rocm_smi(monkeypatch):
-    # gui_system._amd_gpu mirrored: the Card[N] - name line wins.
-    monkeypatch.setattr(
-        gpu_setup.subprocess,
-        "run",
-        lambda argv, **kw: subprocess.CompletedProcess(
-            argv, 0, "Card[0] - Radeon RX 7900 XTX\n", ""
-        ),
-    )
-    assert gpu_setup._amd_gpu() == "Radeon RX 7900 XTX"
-
-
-def test_amd_probe_falls_back_to_lspci(monkeypatch):
-    # The rocm-smi output shape varies by stack (this machine's prints
-    # GPU[N] : Card Series: lines the regex does not match); lspci is the
-    # fallback. The real line shape from this machine's lspci output.
+def test_amd_probe_prefers_the_lspci_bracket_name(monkeypatch):
+    # gui_system._amd_gpu mirrored. The APU field choice: rocm-smi's
+    # "Card Series" on an APU is the host CPU's name, so the lspci bracket
+    # label wins whenever lspci reports the card — even though the fixed
+    # regex parses the Card Series line just fine. Both outputs use the
+    # real shapes from this machine's stack (fixture values).
     def fake_run(argv, **kwargs):
         if argv[0] == "rocm-smi":
             return subprocess.CompletedProcess(
-                argv, 0, "GPU[0]\t\t: Card Series:\t\tAMD Ryzen\n", ""
+                argv,
+                0,
+                "GPU[0]\t\t: Card Series:\t\tAMD Ryzen 7 9700X 8-Core Processor\n",
+                "",
             )
         return subprocess.CompletedProcess(
             argv,
@@ -215,6 +208,20 @@ def test_amd_probe_falls_back_to_lspci(monkeypatch):
     # The AMD audio device is not a GPU; the bracket heuristic picks the
     # product name, not the vendor.
     assert gpu_setup._amd_gpu() == "Radeon 610M"
+
+
+def test_amd_probe_reads_rocm_smi_when_lspci_is_absent(monkeypatch):
+    # The fallback for a machine without lspci, in the tab-separated shape
+    # rocm-smi 7.x prints (synthetic fixture in the verified format).
+    def fake_run(argv, **kwargs):
+        if argv[0] == "rocm-smi":
+            return subprocess.CompletedProcess(
+                argv, 0, "GPU[0]\t\t: Card Series:\t\tAMD Radeon RX 7900 XTX\n", ""
+            )
+        raise FileNotFoundError(2, "No such file or directory")
+
+    monkeypatch.setattr(gpu_setup.subprocess, "run", fake_run)
+    assert gpu_setup._amd_gpu() == "AMD Radeon RX 7900 XTX"
 
 
 def test_amd_probe_finds_nothing_without_a_card(monkeypatch):
