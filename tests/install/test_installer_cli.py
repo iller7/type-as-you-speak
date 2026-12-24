@@ -454,14 +454,18 @@ def test_bootstrap_stops_when_the_latest_release_cannot_be_resolved(tmp_path, lo
         ("legacy", "Could not verify ydotool type"),
         ("custom", "Configured YDOTOOL_SOCKET is unreachable"),
         ("ready", "daemon socket is reachable"),
-        ("ydotool", "daemon socket is reachable"),
-        ("ydotoold", "daemon socket is reachable"),
-        ("inactive", "Could not verify the daemon socket"),
-        ("offline", "Could not verify the daemon socket"),
-        ("fallback", "daemon socket is reachable"),
+        ("fix-ok", ""),
+        ("fix-fail", "Input stack incomplete"),
+        ("no-daemon", ""),
     ],
 )
-def test_installer_checks_session_before_enabling_a_service(tmp_path, mode, expected):
+def test_installer_delegates_the_input_fix_with_consent(tmp_path, mode, expected):
+    """The installer no longer drives the daemon itself (#548): when the
+    client is compatible and the socket is down (and no custom socket is
+    configured), it delegates the rest of the input stack to the shared
+    consent-gated fixer, skipping the package step it already offered. A
+    failed fixer run must still leave the installer green with a pointer at
+    `tays setup`; --no-daemon must skip the delegation entirely."""
     commands = _fake_installer_environment(tmp_path)
     python = commands / "python3.14"
     python.write_text(
@@ -471,37 +475,15 @@ def test_installer_checks_session_before_enabling_a_service(tmp_path, mode, expe
   if [ "$4" = client ]; then
     [ "$MODE" != legacy ]
   else
-    if [ "$MODE" = fallback ] && [ -f "$HOME/started" ] && [ ! -f "$HOME/delay" ]; then
-      touch "$HOME/delay"
-      exit 1
-    fi
-    [ "$MODE" = ready ] || [ -f "$HOME/started" ]
+    [ "$MODE" = ready ]
   fi
+elif [ "$3" = type_as_you_speak.input_setup ]; then
+  touch "$HOME/fixer-ran"
+  printf '%s\\n' "$@" >> "$HOME/fixer-arguments"
+  [ "$MODE" != fix-fail ]
 elif [ "$1" = -I ]; then""",
         )
     )
-    systemctl = commands / "systemctl"
-    systemctl.write_text("""#!/bin/sh
-echo "$@" >> "$HOME/services"
-case "$*" in
-  "--user show --property=LoadState --value "*)
-    [ "$MODE" != offline ] || exit 1
-    if [ "$5" = "$MODE.service" ] || [ "$MODE" = inactive ]; then
-      echo loaded
-    else
-      echo not-found
-    fi ;;
-  "--user daemon-reload") exit 0 ;;
-  "--user enable --now $MODE.service") touch "$HOME/started" ;;
-  "--user enable --now ydotoold.service")
-    if [ "$MODE" = fallback ]; then touch "$HOME/started"; fi ;;
-  *) exit 1 ;;
-esac
-""")
-    daemon = commands / "ydotoold"
-    daemon.write_text("#!/bin/sh\nexit 1\n")
-    daemon.chmod(0o755)
-    systemctl.chmod(0o755)
     env = {
         **os.environ,
         "HOME": str(tmp_path),
@@ -513,25 +495,28 @@ esac
     env.pop("YDOTOOL_SOCKET", None)
     if mode == "custom":
         env["YDOTOOL_SOCKET"] = "synthetic"
+    arguments = ["--cpu"]
+    if mode == "no-daemon":
+        arguments.append("--no-daemon")
     result = subprocess.run(
-        ["bash", str(ROOT / "install.sh"), "--cpu"],
+        ["bash", str(ROOT / "install.sh"), *arguments],
         env=env,
         capture_output=True,
         text=True,
         timeout=15,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert expected in result.stdout
-    assert (tmp_path / "services").exists() == (
-        mode not in {"legacy", "custom", "ready"}
-    )
-    unit = tmp_path / ".config/systemd/user/ydotoold.service"
-    if mode == "fallback":
-        assert f"ExecStart={daemon}" in unit.read_text()
-        assert "WantedBy=graphical.target" in unit.read_text()
-        assert (tmp_path / "delay").exists()
+    if expected:
+        assert expected in result.stdout
     else:
-        assert not unit.exists()
+        assert "Input stack incomplete" not in result.stdout
+    if mode in ("legacy", "custom", "ready", "no-daemon"):
+        assert not (tmp_path / "fixer-ran").exists()
+    else:
+        assert (tmp_path / "fixer-ran").exists()
+        # The packages were already offered by the installer itself, so the
+        # delegated fixer must skip that step in the same run.
+        assert "--no-packages" in (tmp_path / "fixer-arguments").read_text()
 
 
 def _install(tmp_path, commands, *args, **environment):

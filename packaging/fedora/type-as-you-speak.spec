@@ -78,6 +78,9 @@ install -Dm644 completions/_tays %{buildroot}/usr/share/zsh/site-functions/_tays
 for size in 512 256 128 64 32; do
   install -Dm644 data/icons/type-as-you-speak-$size.png %{buildroot}/usr/share/icons/hicolor/${size}x${size}/apps/type-as-you-speak.png
 done
+# The scoped uinput udev rule (#548): vendor rules dir, applied at install
+# time by %post. Hardcoded like the rest of this bundled spec.
+install -Dm644 packaging/udev/99-ydotool-uinput.rules %{buildroot}/usr/lib/udev/rules.d/99-ydotool-uinput.rules
 install -Dm644 README.md %{buildroot}/usr/share/doc/%{name}/README.md
 %if 0%{?fedora} >= 45
 rpm -q python3-onnxruntime > %{buildroot}/usr/share/doc/%{name}/native-onnx-build.txt
@@ -108,6 +111,7 @@ PYTHONPATH=%{buildroot}/opt/%{name}/pydeps python3 -c 'import numpy, onnxruntime
 /etc/xdg/autostart/type-as-you-speak-tray.desktop
 /usr/share/metainfo/type-as-you-speak.metainfo.xml
 /usr/share/icons/hicolor/*/apps/type-as-you-speak.png
+/usr/lib/udev/rules.d/99-ydotool-uinput.rules
 # The glob covers both forms: the build-time compression scripts may gzip
 # the page, and an exact-name entry would miss the .gz.
 %{_mandir}/man1/tays.1*
@@ -115,6 +119,15 @@ PYTHONPATH=%{buildroot}/opt/%{name}/pydeps python3 -c 'import numpy, onnxruntime
 /usr/share/zsh/site-functions/_tays
 %doc /usr/share/doc/%{name}
 %license /usr/share/licenses/%{name}
+
+%post
+# Apply the scoped uinput udev rule at install time (#548). Tolerant of the
+# device node being absent (the module loads on demand); `tays setup`'s
+# consent-gated fixer covers that case for every installation method.
+if command -v udevadm >/dev/null 2>&1; then
+  udevadm control --reload-rules >/dev/null 2>&1 || :
+  udevadm trigger /dev/uinput >/dev/null 2>&1 || :
+fi
 
 %changelog
 * Tue Nov 24 2026 Faizal Sahebdin <2151114+iller7@users.noreply.github.com> - 0.5.3-1

@@ -26,6 +26,7 @@ from . import (
     __version__,
     config,
     devices,
+    input_setup,
     input_tools,
     keybind,
     model_cache,
@@ -123,6 +124,7 @@ def _report() -> dict:
         "input": {
             "ydotool_client": input_tools.client_supported(),
             "ydotool_daemon": input_tools.daemon_reachable(),
+            "uinput": input_setup.uinput_state(),
             "notify_send": shutil.which("notify-send") is not None,
         },
         "offline": {
@@ -183,7 +185,17 @@ def _render(rep: dict) -> str:
         _check(
             rep["input"]["ydotool_daemon"],
             "ydotool daemon",
-            "check YDOTOOL_SOCKET, your user service and /dev/uinput permissions (see SECURITY.md)",
+            "`tays setup` offers the guided fix (packages, scoped /dev/uinput "
+            "rule, user daemon); a custom YDOTOOL_SOCKET is your own daemon "
+            "(see SECURITY.md)",
+        ),
+        *(
+            [
+                f"  [MISS] /dev/uinput {rep['input']['uinput']} - "
+                "`tays setup` can apply the scoped fix (uaccess rule)"
+            ]
+            if rep["input"]["uinput"] != "ok"
+            else []
         ),
         _check(
             rep["input"]["notify_send"],

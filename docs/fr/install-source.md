@@ -29,7 +29,7 @@ Exécutez `tays setup` pour vérifier le client de saisie et le démon séparém
 
 La vérification du démon se connecte à `YDOTOOL_SOCKET` ou au socket par défaut de la session sans envoyer de frappes. Un socket accessible ne prouve pas que la frappe fonctionne dans votre session bureau.
 
-[Le client de Debian 12](https://packages.debian.org/bookworm/ydotool) est trop ancien. Debian 13 propose [ydotool dans trixie-backports](https://packages.debian.org/trixie-backports/ydotool). [Les paquets Debian et Ubuntu](install-deb.md) incluent des outils de saisie privés. Sur les autres distributions, vérifiez le client et le démon disponibles avant d'activer un service utilisateur. Après avoir installé ces outils sur une nouvelle distribution, exécutez `tays setup` pour les vérifier.
+[Le client de Debian 12](https://packages.debian.org/bookworm/ydotool) est trop ancien. Debian 13 propose [ydotool dans trixie-backports](https://packages.debian.org/trixie-backports/ydotool). [Les paquets Debian et Ubuntu](install-deb.md) incluent des outils de saisie privés. Sur les autres distributions, vérifiez le client et le démon disponibles avant d'activer un service utilisateur. Après avoir installé ces outils sur une nouvelle distribution, exécutez `tays setup` pour les vérifier. La configuration propose aussi le correctif sous consentement pour le reste de la pile de saisie — la règle udev `/dev/uinput` à portée étroite et le démon utilisateur — en affichant chaque commande d'abord et sans rien changer que vous refusiez.
 
 ## Installation en une étape
 
@@ -55,7 +55,7 @@ Le profil par défaut détecte un pilote NVIDIA et sélectionne les bibliothèqu
 
 Le lanceur fournit leurs chemins de bibliothèques avant de démarrer Python, comme [faster-whisper l'exige](https://github.com/SYSTRAN/faster-whisper#gpu). Les pilotes compatibles et l'inférence GPU réelle nécessitent encore une vérification dans [#8](https://github.com/iller7/type-as-you-speak/issues/8) ; installer les roues d'exécution n'est pas une certification matérielle. Aucun modèle n'est téléchargé automatiquement.
 
-Utilisez `--no-daemon` pour laisser la configuration du démon à vos soins, `--applet` pour installer le widget KDE optionnel, `--gnome-extension` pour installer l'extension GNOME Shell optionnelle et `--install-deps` pour installer les paquets système manquants sans invite.
+Utilisez `--no-daemon` pour laisser la configuration du démon à vos soins, `--applet` pour installer le widget KDE optionnel, `--gnome-extension` pour installer l'extension GNOME Shell optionnelle et `--install-deps` pour installer les paquets système manquants sans invite. Quand le socket du démon est inaccessible, l'installeur propose le même correctif de saisie sous consentement (moins l'étape des paquets déjà proposée), en affichant chaque commande avant de demander.
 
 L’installation depuis les sources réserve `~/.local/bin/tays`. Si un autre programme occupe cet emplacement, l’installation s’arrête avant de modifier l’environnement actif. Vérifiez le chemin avec `ls -ld ~/.local/bin/tays` et résolvez le conflit avant de réessayer. Si vous personnalisez `TAYS_HOME`, utilisez le même chemin absolu à chaque exécution.
 
@@ -79,7 +79,7 @@ python3 -m venv .venv
 python -m pip install "type-as-you-speak[gui] @ git+https://github.com/iller7/type-as-you-speak.git"
 ```
 
-Ces exemples incluent l'extra de l'interface de paramètres. La voie venv exige d'activer cet environnement dans chaque nouveau terminal pour utiliser `tays`. Vous avez encore besoin des prérequis système ci-dessus (surtout **ydotool + son démon**) — `pip` ne peut pas les mettre en place, et la vérification de l'installation/mise à jour depuis les sources reste dans [#18](https://github.com/iller7/type-as-you-speak/issues/18).
+Ces exemples incluent l'extra de l'interface de paramètres. La voie venv exige d'activer cet environnement dans chaque nouveau terminal pour utiliser `tays`. Vous avez encore besoin des prérequis système ci-dessus (surtout **ydotool + son démon**) — `pip` ne peut pas les mettre en place, mais `tays setup` propose ensuite le correctif de saisie sous consentement ; la vérification de l'installation/mise à jour depuis les sources reste dans [#18](https://github.com/iller7/type-as-you-speak/issues/18).
 
 ## Premier lancement
 

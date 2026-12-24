@@ -7,7 +7,7 @@ include completions/tays.bash completions/_tays
 recursive-include config *.toml *.txt
 recursive-include applet *.json *.qml *.svg
 recursive-include scripts *.py *.sh
-recursive-include packaging *.sh *.spec *.json *.md *.txt *.Dockerfile control PKGBUILD.in PKGBUILD
+recursive-include packaging *.sh *.spec *.json *.md *.txt *.Dockerfile *.rules control PKGBUILD.in PKGBUILD
 recursive-include tests *.py
 recursive-include tests/fixtures *.wav *.json *.md *.txt
 include docs/Gemfile docs/Gemfile.lock

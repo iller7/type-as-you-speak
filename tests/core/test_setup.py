@@ -39,6 +39,9 @@ def _env(monkeypatch, tmp_path, session, present, daemon_running=True, compatibl
         ),
     )
     monkeypatch.setenv("HF_HOME", str(tmp_path))
+    # A leaked YDOTOOL_SOCKET (the app sets the session default in-process
+    # elsewhere in the suite) would read as a user-configured socket.
+    monkeypatch.delenv("YDOTOOL_SOCKET", raising=False)
     # cmd_setup writes the tray autostart entry (issue #207) and the desktop
     # menu entry + its icon (issue #269): keep them in the temp dir, never
     # the real ~/.config/autostart or ~/.local/share.
@@ -114,7 +117,46 @@ def test_setup_reports_when_the_daemon_is_not_running(monkeypatch, tmp_path, cap
     setup.cmd_setup(SimpleNamespace(download_model=False))
     out = capsys.readouterr().out
     assert "[MISS] ydotool daemon socket" in out
-    assert "/dev/uinput" in out
+
+
+def test_setup_offers_the_input_fix_when_the_stack_is_incomplete(
+    monkeypatch, tmp_path, capsys
+):
+    # #548: setup must not just report the input gap — it offers the shared
+    # consent-gated fixer right after the check list.
+    from type_as_you_speak import input_setup
+
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools(), daemon_running=False)
+    calls = []
+    monkeypatch.setattr(input_setup, "ensure_input", lambda **kw: calls.append(kw) or 1)
+    setup.cmd_setup(SimpleNamespace(download_model=False, fix_input=False))
+    assert calls == [{"assume_yes": False}]
+
+
+def test_setup_fix_input_flag_is_explicit_consent(monkeypatch, tmp_path, capsys):
+    from type_as_you_speak import input_setup
+
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools(), daemon_running=False)
+    calls = []
+    monkeypatch.setattr(input_setup, "ensure_input", lambda **kw: calls.append(kw) or 1)
+    setup.cmd_setup(SimpleNamespace(download_model=False, fix_input=True))
+    assert calls == [{"assume_yes": True}]
+
+
+def test_setup_does_not_offer_a_fix_when_the_stack_is_complete(
+    monkeypatch, tmp_path, capsys
+):
+    from type_as_you_speak import input_setup
+
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    monkeypatch.setattr(
+        input_setup,
+        "ensure_input",
+        lambda **kw: pytest.fail("setup offered a fix with nothing missing"),
+    )
+    setup.cmd_setup(SimpleNamespace(download_model=False, fix_input=True))
+    out = capsys.readouterr().out
+    assert "MISS" not in out
     assert "input' group" not in out
 
 

@@ -40,6 +40,9 @@ def quiet_probes(monkeypatch):
     )
     monkeypatch.setattr(cli.doctor.input_tools, "client_supported", lambda: True)
     monkeypatch.setattr(cli.doctor.input_tools, "daemon_reachable", lambda: True)
+    # The uinput probe opens the real device node: patch it so the report's
+    # shape is tested against known answers, like every other probe here.
+    monkeypatch.setattr(cli.doctor.input_setup, "uinput_state", lambda: "ok")
     monkeypatch.setattr(
         cli.doctor.devices,
         "list_sources",
@@ -308,3 +311,23 @@ def test_doctor_reports_keybind_state_in_the_report(quiet_probes, monkeypatch, c
     assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
     out = capsys.readouterr().out
     assert "[MISS] the recorded binding is stale or unapplied" in out
+
+
+def test_doctor_points_at_the_input_fix_when_uinput_blocks_it(
+    quiet_probes, monkeypatch, capsys
+):
+    # #548: when the user daemon cannot open /dev/uinput, the report shows
+    # that state and points at the consent-gated fix — doctor itself applies
+    # nothing, in either mode.
+    monkeypatch.setattr(cli.doctor.input_setup, "uinput_state", lambda: "unwritable")
+    monkeypatch.setattr(cli.doctor.input_tools, "daemon_reachable", lambda: False)
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "/dev/uinput unwritable" in out
+    assert "`tays setup` can apply the scoped fix" in out
+    assert "tays setup` offers the guided fix" in out
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["input"]["uinput"] == "unwritable"
+    assert rep["input"]["ydotool_daemon"] is False
+    assert not config.user_config_path().exists(), "doctor must stay read-only"
