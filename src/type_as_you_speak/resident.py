@@ -139,11 +139,14 @@ def _serve(cfg: dict) -> int:
     if provider.warmup is not None:
         # The throwaway decode the session would otherwise run: the holder
         # pays it once, at load time, before the socket exists. Best-effort,
-        # exactly as in run_session's warmup().
+        # exactly as in run_session's warmup() — but recorded, never silent
+        # (#553): the socket is the warmth signal, and a failure here means
+        # the first real decode pays the cost.
         try:
             provider.warmup(model)
-        except Exception:
-            pass
+        except Exception as e:
+            runtime._log(f"resident holder: warmup failed ({type(e).__name__})")
+            system._log_line(f"resident holder warmup: {engines.error_detail(e)}")
     fingerprint = _config_fingerprint(cfg)
     srv = _bind_socket()
     return _serve_loop(srv, model, fingerprint, runtime.HOLDER_IDLE_S)

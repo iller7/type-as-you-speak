@@ -60,6 +60,11 @@ def error_detail(error: BaseException) -> str:
     hint = message[:512].casefold()
     if isinstance(error, MemoryError) or "out of memory" in hint:
         return "insufficient memory"
+    # CTranslate2's first-inference library-load message (#553): the precise
+    # pattern wins over the generic device tokens — a libcudnn load failure
+    # carries both "cudnn" and the pattern.
+    if "is not found or cannot be loaded" in hint:
+        return "GPU runtime library missing or unloadable"
     if any(token in hint for token in ("cuda", "cudnn", "rocm")):
         return "device unavailable"
     return "backend failure"
@@ -171,9 +176,13 @@ def _register_whisper() -> None:
         import numpy as np
         from . import runtime
 
-        model.transcribe(
+        # Consume the segment generator (#553): faster-whisper's transcribe()
+        # is lazy and CTranslate2 loads its GPU runtime libraries at the
+        # first inference — an unconsumed tuple decodes nothing.
+        segments, _info = model.transcribe(
             np.zeros(runtime.SR * 2, dtype=np.float32), language=runtime.LANG
         )
+        list(segments)
 
     def download(model=None, force=False):
         from . import model_cache, runtime

@@ -31,6 +31,7 @@ from . import (
     input_tools,
     keybind,
     model_cache,
+    models,
     setup,
     status,
 )
@@ -113,12 +114,27 @@ def _ladder(cfg: dict) -> list[str]:
     return [name] + [n for n in ("medium.en", "small.en", "base.en") if n != name]
 
 
+def _cuda_runtime_state(cfg: dict, gpu: str | None) -> bool | None:
+    """Whether the CUDA runtime library CTranslate2 dlopens at the first
+    inference resolves (#553) — a detected card alone does not prove it.
+    None when the check does not apply: no NVIDIA GPU detected, a
+    non-whisper engine, or a forced CPU device."""
+    if not gpu:
+        return None
+    if str(cfg.get("engine", "whisper")) != "whisper":
+        return None
+    if cfg.get("device", "auto") == "cpu":
+        return None
+    return models.cuda_runtime_present()
+
+
 def _report() -> dict:
     """The whole readiness report as one JSON-safe dict. Read-only: every
     probe degrades to None/False/[] instead of raising."""
     cfg = config.load_config()
     de = keybind._detect_de()
     recorded, applied = _keybind_record()
+    gpu = status._gpu_name()
     return {
         "version": __version__,
         "desktop": {"session": setup._session(), "de": de},
@@ -139,8 +155,9 @@ def _report() -> dict:
         "model": _model_report(cfg),
         "device": {
             "configured": cfg.get("device", "auto"),
-            "gpu": status._gpu_name(),
+            "gpu": gpu,
             "ladder": _ladder(cfg),
+            "cuda_runtime": _cuda_runtime_state(cfg, gpu),
         },
         "keybind": {
             "de": de,
@@ -243,6 +260,17 @@ def _render(rep: dict) -> str:
     device = rep["device"]
     lines.append(console.kv("configured device", device["configured"]))
     lines.append(console.kv("detected GPU", device["gpu"] or "none (CPU fallback)"))
+    runtime_state = device["cuda_runtime"]
+    if runtime_state is True:
+        lines += console.check_lines(
+            True, "CUDA runtime library available for GPU decode"
+        )
+    elif runtime_state is False:
+        lines += console.check_lines(
+            False,
+            "CUDA runtime library missing",
+            "GPU decode will fail; see the GPU runtime troubleshooting entry",
+        )
     if device["ladder"]:
         lines.append(f"  fallback order: {' -> '.join(device['ladder'])}")
     else:

@@ -970,6 +970,17 @@ def test_session_sentinels_never_reach_the_log_file(tmp_path, monkeypatch, capsy
         (PermissionError("private-sentinel"), "permission denied"),
         (FileNotFoundError("private-sentinel"), "missing file"),
         (ValueError("private-sentinel"), "backend failure"),
+        # CTranslate2's first-inference library-load message (#553): the
+        # library pattern is the precise diagnosis and wins over the generic
+        # cuda/cudnn token (a libcudnn load failure carries both).
+        (
+            RuntimeError("Library libcublas.so.12 is not found or cannot be loaded"),
+            "GPU runtime library missing or unloadable",
+        ),
+        (
+            RuntimeError("Library libcudnn.so.9 is not found or cannot be loaded"),
+            "GPU runtime library missing or unloadable",
+        ),
     ],
 )
 def test_backend_diagnostic_is_a_fixed_category(error, category):

@@ -187,3 +187,26 @@ def test_download_refuses_an_engine_without_a_download_path(monkeypatch):
     )
     with pytest.raises(KeyError, match="has no download path"):
         engines.download("no-download")
+
+
+def test_whisper_warmup_consumes_the_segment_generator():
+    """The throwaway warmup decode must actually decode (#553):
+    faster-whisper's transcribe() returns a (generator, info) pair and
+    CTranslate2 loads its GPU runtime libraries at the first inference —
+    an unconsumed generator runs no inference at all, so a broken runtime
+    passes the warmup untouched."""
+    from types import SimpleNamespace
+
+    from type_as_you_speak import runtime
+
+    decoded = []
+
+    def transcribe(audio, **kwargs):
+        def segments():
+            decoded.append((len(audio), kwargs.get("language")))
+            yield SimpleNamespace(text="", start=0.0, end=0.0, words=[])
+
+        return segments(), None
+
+    engines.get("whisper").warmup(SimpleNamespace(transcribe=transcribe))
+    assert decoded == [(runtime.SR * 2, runtime.LANG)]
