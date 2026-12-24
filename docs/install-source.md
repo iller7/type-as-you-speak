@@ -52,7 +52,7 @@ Normal installation uses `uv.lock` and installs a snapshot of the application wi
 
 The default profile detects an NVIDIA driver and selects the locked CUDA 12/cuDNN 9 runtime libraries on Linux x86-64; other machines use CPU dependencies. Choose `./install.sh --cpu` to skip these large downloads or `./install.sh --cuda` to request them explicitly.
 
-The launcher supplies their library paths before starting Python, as [faster-whisper requires](https://github.com/SYSTRAN/faster-whisper#gpu). Compatible drivers and actual GPU inference still need verification in [#8](https://github.com/iller7/type-as-you-speak/issues/8); installing runtime wheels is not hardware certification. No models are downloaded automatically.
+The launcher supplies their library paths before starting Python, as [faster-whisper requires](https://github.com/SYSTRAN/faster-whisper#gpu). Installing runtime wheels is not hardware certification: a detected card proves nothing until real inference is measured on that machine. The first recorded CPU and NVIDIA runs are in [#8](https://github.com/iller7/type-as-you-speak/issues/8), now closed; [Test evidence](test-evidence.md) describes what was measured and which hardware gaps remain. No models are downloaded automatically.
 
 Use `--no-daemon` to leave daemon setup to you, `--applet` to install the optional KDE widget, `--gnome-extension` to install the optional GNOME Shell extension and `--install-deps` to install missing OS packages without prompting. When the daemon socket is unreachable, the installer offers the same consent-gated input fix (minus the package step it already offered), printing every command before it asks.
 
