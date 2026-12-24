@@ -128,6 +128,34 @@ L'installeur conserve les environnements actif et de retour en arrière et exige
 
 Gardez vos fichiers personnels hors des répertoires d'environnement. Le nettoyage supprime le répertoire admissible entier, y compris les fichiers que vous avez ajoutés. Fermez d'abord tout shell ou autre outil utilisant ces environnements, car seules les commandes de l'application tiennent le verrou de nettoyage.
 
+## Supprimer l'installation source
+
+Pour supprimer une installation source — la voie en une étape ou `install.sh` — arrêtez la dictation, fermez le monitor et quittez la barre système. Les commandes ci-dessous suppriment l'arbre d'installation, le lien PATH et le câblage bureau ; chaque étape est indépendante, donc n'exécutez que ce qui s'applique à votre machine. Les données personnelles ne font pas partie de l'installation : la configuration sous `$XDG_CONFIG_HOME/type-as-you-speak`, le cache de modèles standard et l'historique des sessions survive chacun, sauf si vous les supprimez délibérément.
+
+```bash
+# L'arbre d'installation : environnements, lanceur, liens et verrou d'installation.
+rm -rf "${TAYS_HOME:-$HOME/.local/share/type-as-you-speak}"
+
+# Le lanceur stable sur votre PATH (rm -f est sans effet s'il est absent).
+rm -f "$HOME/.local/bin/tays"
+
+# L'entrée d'autostart de la barre système et l'entrée du menu bureau.
+rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/type-as-you-speak-tray.desktop"
+rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/applications/type-as-you-speak.desktop"
+
+# Les icônes que l'installeur a placées dans votre thème hicolor : l'icône du
+# menu bureau, plus la paire grise/rouge d'état quand l'applet KDE est installée.
+rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/type-as-you-speak.svg" \
+      "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/type-as-you-speak-idle.svg" \
+      "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/type-as-you-speak-active.svg"
+```
+
+L'historique des sessions est le seul fichier personnel dans l'arbre par défaut : `history.jsonl` vit sous `$XDG_DATA_HOME/type-as-you-speak/`, qui est la racine de l'arbre d'installation quand `TAYS_HOME` n'est pas défini. Copiez-le avant de supprimer l'arbre si vous voulez le garder.
+
+Les modules complémentaires optionnels vivent dans leurs propres lieux et ne sont pas couverts par les commandes ci-dessus : l'applet de panneau KDE (`${XDG_DATA_HOME:-~/.local/share}/plasma/plasmoids/org.iller7.tays` — retirez d'abord le widget du panel) et l'extension GNOME Shell (`~/.local/share/gnome-shell/extensions/tays@iller7-github` — désactivez-la d'abord dans Extensions GNOME). Leurs étapes d'installation sont dans l'[intégration bureau](desktop-integration.md). La voie pipx/pip n'exige pas d'arbre d'installation : `pipx uninstall type-as-you-speak`, ou supprimez votre venv, puis retirez les mêmes entrées bureau.
+
+`tays setup` recrée les entrées d'autostart de la barre système et du menu bureau — et l'icône du menu bureau — depuis l'environnement qui l'exécute ; il ne supprime jamais une installation. Après la suppression, n'exécutez pas `tays setup` depuis un checkout sauf si vous voulez câbler une nouvelle installation. Les caches du menu et des icônes bureau se rafraîchissent à la prochaine connexion ; `gtk-update-icon-cache -f --ignore-theme-index` sur le répertoire hicolor rafraîchit les icônes immédiatement quand cet outil est installé.
+
 ## Construire des paquets de distribution
 
 Utilisez les cibles conteneur du [guide de paquetage](https://github.com/iller7/type-as-you-speak/blob/master/packaging/README.md) pour construire le checkout courant pour une distribution correspondante. Elles fournissent les outils de build et évitent de mélanger les ABI Python. Publier dans un canal de gestionnaire de paquets est séparé de la construction de sa recette.
