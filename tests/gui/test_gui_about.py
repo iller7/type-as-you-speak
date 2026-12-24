@@ -85,4 +85,5 @@ def test_about_names_the_product_and_documents_the_cli(window):
         "tays monitor",
         "tays tray",
         "tays keybind",
+        "tays uninstall",
     }, "every tays command has exactly one table row"

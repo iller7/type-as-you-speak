@@ -29,9 +29,10 @@ tays devices      # list the capture sources dictation can read from, and your c
 tays doctor       # read-only readiness report: desktop, tools, audio, model, keybind, config warnings (--json for scripts)
 tays gui          # alias: opens the main window on the settings pages (optional extra)
 tays tray         # system tray icon — the default always-present surface, every desktop (optional extra)
+tays uninstall    # remove this installation — detect the route, print the plan, apply only what you approve
 ```
 
-`man tays` documents the full command line — every packaged install and the source install ships the page. `tays use-checkout` and `tays use-snapshot` are the source-first wiring pair: they make a checkout authoritative for every desktop surface and revert it — documented in [Install from source](install-source.md#source-first-wiring).
+`man tays` documents the full command line — every packaged install and the source install ships the page. `tays use-checkout` and `tays use-snapshot` are the source-first wiring pair: they make a checkout authoritative for every desktop surface and revert it — documented in [Install from source](install-source.md#source-first-wiring). `tays uninstall` is the removal twin of `tays setup` for every install route: it detects the route, prints the exact plan — what goes, what is kept — and removes only what you approve — documented in [Remove the installation](install-source.md#remove-the-installation).
 
 **Typical day:** bind your Logitech **Dictation** key (or any spare key) to `toggle`, then just press it, talk, press it again to stop. Background audio is ducked (lowered to `duck_volume_pct`) while the mic is live and ramped back up the moment the session ends.
 

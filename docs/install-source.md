@@ -125,9 +125,13 @@ The installer keeps the active and rollback environments and requires both links
 
 Keep personal files outside the environment directories. Cleanup removes the entire eligible directory, including any files you added. Close any shells or other tools using these environments first, as only app commands hold the cleanup lock.
 
-## Remove the source installation
+## Remove the installation
 
-To remove a source installation — the one-step route or `install.sh` — stop dictation, close the monitor and quit the tray first. The commands below remove the install tree, the PATH link and the desktop wiring; each step is independent, so run only what applies to your machine. User data is not part of the installation: configuration under `$XDG_CONFIG_HOME/type-as-you-speak`, the standard model cache and the session history each survive unless you delete them deliberately.
+`tays uninstall` is the removal command for every install route — the snapshot tree, the source-first wiring, the distro package, pipx. It detects the route and every desktop surface the app may have placed, prints the exact plan — what will be removed, what is kept (configuration, model cache and session history by default) — and applies only the steps you approve. Declining, or a non-interactive run, leaves the system unchanged; nothing is removed partially. A running dictation session blocks removal until it is stopped, and the session history is offered a copy before the install tree takes it, so it is never silently lost.
+
+The steps the app cannot or must not own — the distro package manager, pipx, the KDE panel applet, the GNOME Shell extension — are printed as exact commands and never executed. A source checkout you run from is your own code and is left untouched.
+
+Stop dictation, close the monitor and quit the tray first. The manual procedure below stays as the fallback — for example when the app itself is broken — and covers the same surfaces: the install tree, the PATH link, the desktop entries and icons, the staged manual page, the shell completions and the wiring state.
 
 ```bash
 # The install tree: environments, launcher, links and the install lock.
@@ -145,11 +149,20 @@ rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/applications/type-as-you-speak.deskt
 rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/type-as-you-speak.svg" \
       "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/type-as-you-speak-idle.svg" \
       "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/type-as-you-speak-active.svg"
+
+# The manual page and the shell completions the source installer staged.
+rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/man/man1/tays.1"
+rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions/tays"
+rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/zsh/site-functions/_tays"
+
+# The source-first wiring state: without it, `tays` resolves to the
+# snapshot install (or your PATH) again instead of the checkout.
+rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/type-as-you-speak/wiring.json"
 ```
 
-The session history is the one user file inside the default tree: `history.jsonl` lives under `$XDG_DATA_HOME/type-as-you-speak/`, which is the install-tree root when `TAYS_HOME` is unset. Copy it out before removing the tree if you want to keep it.
+The session history is the one user file inside the default tree: `history.jsonl` lives under `$XDG_DATA_HOME/type-as-you-speak/`, which is the install-tree root when `TAYS_HOME` is unset. `tays uninstall` offers to copy it out before removal; the manual procedure removes the tree without asking — copy it out yourself if you want to keep it.
 
-Optional add-ons live in their own places and are not covered by the commands above: the KDE panel applet (`${XDG_DATA_HOME:-~/.local/share}/plasma/plasmoids/org.iller7.tays` — remove the widget from the panel first) and the GNOME Shell extension (`~/.local/share/gnome-shell/extensions/tays@iller7-github` — disable it in GNOME Extensions first). Their install steps are in [desktop integration](desktop-integration.md). The pipx/pip alternative needs no install tree: `pipx uninstall type-as-you-speak`, or delete your venv, then remove the same desktop entries.
+Optional add-ons live in their own places and are never removed by `tays uninstall` or by the commands above: the KDE panel applet (`${XDG_DATA_HOME:-~/.local/share}/plasma/plasmoids/org.iller7.tays` — remove the widget from the panel first) and the GNOME Shell extension (`~/.local/share/gnome-shell/extensions/tays@iller7-github` — disable it in GNOME Extensions first). `tays uninstall` prints the exact removal commands for both. Their install steps are in [desktop integration](desktop-integration.md). The pipx/pip alternative needs no install tree: `pipx uninstall type-as-you-speak`, or delete your venv, then remove the same desktop entries.
 
 `tays setup` re-creates the tray autostart and app-menu entries — and the app-menu icon — from whatever environment runs it; it never removes an installation. After removing, do not run `tays setup` from a checkout unless you intend to wire a fresh install. The desktop menu and icon caches refresh at the next login; `gtk-update-icon-cache -f --ignore-theme-index` on the hicolor directory refreshes the icons immediately when that tool is installed.
 

@@ -37,6 +37,7 @@ _tays() {
         'monitor:open the main window (Monitor + Settings tabs)'
         'tray:show the system tray icon'
         'keybind:print the steps to bind a Dictation key'
+        'uninstall:remove this installation with consent — the exact plan, applied only with your approval'
     )
 
     # Flags: the main parser's at the top level, each subparser's below it.
@@ -59,6 +60,7 @@ _tays() {
         monitor) flags=(--detach --settings -h --help) ;;
         tray) flags=(--detach -h --help) ;;
         keybind) flags=(--de --push-to-talk -h --help) ;;
+        uninstall) flags=(-h --help) ;;
     esac
 
     if [[ "${words[CURRENT]}" == -* ]]; then

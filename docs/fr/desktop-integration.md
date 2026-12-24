@@ -51,6 +51,8 @@ Ensuite, faites un clic droit sur votre panneau → **Add Widgets…** → cherc
 
 **Mettre l'applet à jour :** retirez-la du panneau, relancez l'étape d'installation, rajoutez-la. Plasma garde en mémoire la version qu'il a chargée la première fois pendant toute la durée de la session — si l'applet se comporte toujours mal après retrait/ajout, c'est la session en cours elle-même qui retient l'ancien code, et une déconnexion du bureau (ou un redémarrage de `plasmashell`) est le correctif à appliquer une seule fois.
 
+**Retirer l'applet :** retirez d'abord le widget du panel, puis `rm -rf "${XDG_DATA_HOME:-~/.local/share}/plasma/plasmoids/org.iller7.tays"`. `tays uninstall` affiche ces commandes exactes mais ne les exécute jamais — l'applet est hors de ce que l'application supprime elle-même.
+
 <a id="panel-extension-gnome-shell"></a>
 
 ## Extension de panneau (GNOME Shell)
@@ -79,6 +81,8 @@ cd type-as-you-speak
 Le bouton apparaît dans la barre supérieure aussitôt ; sinon, déconnectez-vous et reconnectez-vous (le shell met la liste des extensions en cache).
 
 **Mettre l'extension à jour :** relancez l'étape d'installation — elle remplace les fichiers et réactive l'extension. Si le bouton du panneau se comporte toujours mal après cela, c'est le shell en cours qui retient l'ancien code, et une déconnexion du bureau est le correctif à appliquer une seule fois.
+
+**Retirer l'extension :** désactivez-la d'abord (`gnome-extensions disable tays@iller7-github`), puis `rm -rf ~/.local/share/gnome-shell/extensions/tays@iller7-github`. `tays uninstall` affiche ces commandes exactes mais ne les exécute jamais — l'extension est hors de ce que l'application supprime elle-même.
 
 ## Icône de la barre système
 

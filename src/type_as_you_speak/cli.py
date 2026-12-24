@@ -31,6 +31,7 @@ This module is now a thin facade over the focused submodules:
   keybind   — `tays keybind` desktop steps
   doctor    — `tays doctor`, the read-only readiness report
   wiring    — `tays use-checkout` / `use-snapshot`, source-first wiring (#469)
+  uninstall — `tays uninstall`, route-aware consented removal (#555)
 
 All of those names are re-exported here so ``import type_as_you_speak.cli``
 and ``cli.<name>`` keep working (tests, tooling, the gui module).
@@ -58,6 +59,7 @@ from . import (
     doctor,
     logs,
     wiring,
+    uninstall,
 )
 from .system import (
     _state_dir,
@@ -142,6 +144,7 @@ __all__ = [
     "doctor",
     "logs",
     "wiring",
+    "uninstall",
     # shared aliases
     "_config",
     "_privacy",
@@ -216,6 +219,8 @@ __all__ = [
     # wiring (source-first wiring: use-checkout / use-snapshot)
     "cmd_use_checkout",
     "cmd_use_snapshot",
+    # uninstall (route-aware, consented removal)
+    "cmd_uninstall",
     # facade
     "cmd_gui",
     "cmd_monitor",
@@ -375,6 +380,18 @@ def cmd_tray(_args) -> int:
         return tray.main()
     finally:
         lifecycle._release_lock(lock)
+
+
+def cmd_uninstall(_args) -> int:
+    """``tays uninstall`` — route-aware, consented removal (issue #555).
+
+    The twin of the setup fixer's consent pattern: detect the install route
+    (snapshot tree, source-first wiring, distro package, pipx), print the
+    exact plan, and apply only the approved steps. Declining — or a
+    non-interactive run — leaves the system exactly as it was. Steps the
+    app cannot own (the distro package manager, pipx, the add-ons) are
+    printed as exact commands and never executed. See uninstall.py."""
+    return uninstall.uninstall()
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -583,6 +600,12 @@ def build_parser() -> argparse.ArgumentParser:
         "toggle stays the default",
     )
     kb.set_defaults(func=cmd_keybind)
+    un = sub.add_parser(
+        "uninstall",
+        help="remove this installation — detect the route, print the plan, "
+        "apply only what you approve",
+    )
+    un.set_defaults(func=cmd_uninstall)
     return p
 
 
@@ -639,6 +662,7 @@ def main(argv: list[str] | None = None) -> int:
         "doctor",
         "use-checkout",
         "use-snapshot",
+        "uninstall",
     }:
         print(
             "Desktop integration currently requires Linux. macOS and Windows are not supported yet.",
