@@ -135,7 +135,9 @@ environment when an NVIDIA card is present (or print the AMD/ROCm
 manual guidance) without prompting. This is explicit consent for
 unattended runs; an interactive setup prints every command and asks
 first (default no). Declining leaves the environment unchanged and
-dictation on its CPU fallback.
+dictation on its CPU fallback. After an applied install the report
+proves the installed libraries load; a library that fails to load is
+named with its error and the command exits non-zero.
 .RE
 .TP
 \fBdownload\fR [MODEL] [\-\-engine ENGINE] [\-\-force] [\-\-cleanup]

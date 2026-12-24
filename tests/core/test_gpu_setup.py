@@ -65,6 +65,25 @@ def _fake_detect(monkeypatch, initial, final=None):
     monkeypatch.setattr(gpu_setup, "detect", fake_detect)
 
 
+def _stub_proof(monkeypatch, failures=(), loaded=0):
+    """Pin the load proof's answer (#561) — the report tests test the
+    report, never the host's site-packages."""
+
+    def fake_prove():
+        return list(failures), loaded
+
+    monkeypatch.setattr(gpu_setup, "_prove_runtime_loads", fake_prove)
+
+
+def _forbid_proof(monkeypatch):
+    """The load proof must not run on a route that installs nothing."""
+
+    def forbidden():
+        raise AssertionError("the fixer ran the load proof without applying an install")
+
+    monkeypatch.setattr(gpu_setup, "_prove_runtime_loads", forbidden)
+
+
 def _stub_probes(
     monkeypatch,
     nvidia=None,
@@ -639,6 +658,7 @@ def test_noninteractive_run_prints_the_commands_and_stops(monkeypatch, capsys):
 
 def test_consent_applies_the_printed_install(monkeypatch, capsys):
     calls = _record_run(monkeypatch)
+    _stub_proof(monkeypatch, loaded=4)
     locked = {"nvidia-cublas-cu12": "1.2.3"}
     _fake_detect(
         monkeypatch,
@@ -669,7 +689,7 @@ def test_consent_applies_the_printed_install(monkeypatch, capsys):
             "nvidia-cuda-nvrtc-cu12",
         ]
     ]
-    assert "CUDA runtime libraries resolve" in out
+    assert "CUDA runtime installed and loads (4 libraries)" in out
 
 
 def test_a_failed_step_stops_the_plan(monkeypatch, capsys):
@@ -731,6 +751,7 @@ def test_the_final_report_verdicts_a_usable_amd_card(monkeypatch, capsys):
 
 def test_the_final_report_stays_silent_about_a_hybrid_amd_card(monkeypatch, capsys):
     calls = _record_run(monkeypatch)
+    _stub_proof(monkeypatch, loaded=1)
     _fake_detect(
         monkeypatch,
         _state(
@@ -770,6 +791,7 @@ def test_the_final_report_names_the_cpu_fallback_when_no_card_remains(
 
 def test_answering_yes_applies_the_printed_plan(monkeypatch, capsys):
     calls = _record_run(monkeypatch)
+    _stub_proof(monkeypatch, loaded=1)
     locked = {"nvidia-cublas-cu12": "1.2.3"}
     _fake_detect(
         monkeypatch,
@@ -795,6 +817,7 @@ def test_the_apply_section_mixes_runs_and_guidance(monkeypatch, capsys):
     # Consent applies what the route can run; the guidance steps stay
     # printed beside them — the app never runs them.
     calls = _record_run(monkeypatch)
+    _stub_proof(monkeypatch, loaded=1)
     _fake_detect(
         monkeypatch,
         _state(
@@ -830,6 +853,7 @@ def test_the_colour_plan_runs_through_the_whole_fix(monkeypatch, capsys):
     # markers stay for every other stream.
     monkeypatch.setenv("FORCE_COLOR", "1")
     _record_run(monkeypatch)
+    _stub_proof(monkeypatch, loaded=1)
     _fake_detect(
         monkeypatch,
         _state(
@@ -866,3 +890,194 @@ def test_run_step_survives_launch_errors_and_silent_failures(monkeypatch, capsys
     )
     assert gpu_setup._run_step(step) is False
     assert "exited with 1" in capsys.readouterr().out
+
+
+# --- the load proof (#561): an applied install's verdict must prove the
+# runtime loads, not merely that its files exist.
+
+
+def test_an_applied_install_proves_the_runtime_loads(monkeypatch, capsys):
+    _record_run(monkeypatch)
+    _stub_proof(monkeypatch, loaded=4)
+    _fake_detect(
+        monkeypatch,
+        _state(nvidia="NVIDIA GeForce RTX 5090", runtime_present=False),
+        _state(nvidia="NVIDIA GeForce RTX 5090", runtime_present=True),
+    )
+    assert gpu_setup.ensure_gpu(assume_yes=True) == 0
+    out = capsys.readouterr().out
+    assert "installed and loads (4 libraries)" in out
+    # The file-presence wording is gone: the verdict proves loading.
+    assert "libraries resolve" not in out
+
+
+def test_a_library_that_fails_to_load_is_named_and_exits_nonzero(monkeypatch, capsys):
+    _record_run(monkeypatch)
+    _stub_proof(
+        monkeypatch,
+        failures=["libcudnn.so.9: libgomp.so.1: cannot open shared object file"],
+        loaded=3,
+    )
+    _fake_detect(
+        monkeypatch,
+        _state(nvidia="NVIDIA GeForce RTX 5090", runtime_present=False),
+        _state(nvidia="NVIDIA GeForce RTX 5090", runtime_present=True),
+    )
+    assert gpu_setup.ensure_gpu(assume_yes=True) == 1
+    out = capsys.readouterr().out
+    assert "failed to load" in out
+    assert "libcudnn.so.9: libgomp.so.1: cannot open shared object file" in out
+    # No success claim rides a failed proof.
+    assert "installed and loads" not in out
+    assert "libraries resolve" not in out
+
+
+def test_an_applied_install_without_wheel_libraries_skips_the_proof(
+    monkeypatch, capsys
+):
+    # Nothing sits in this environment's site-packages (e.g. a system CUDA
+    # package appeared between the prompt and the re-detect): the file
+    # verdict stands and the report says the proof was skipped.
+    _record_run(monkeypatch)
+    monkeypatch.setattr(gpu_setup, "_installed_runtime_libs", lambda: [])
+    _fake_detect(
+        monkeypatch,
+        _state(nvidia="NVIDIA GeForce RTX 5090", runtime_present=False),
+        _state(nvidia="NVIDIA GeForce RTX 5090", runtime_present=True),
+    )
+    assert gpu_setup.ensure_gpu(assume_yes=True) == 0
+    out = capsys.readouterr().out
+    assert "libraries resolve" in out
+    assert "load proof skipped" in out
+
+
+def test_a_declined_fix_proves_nothing(monkeypatch, capsys):
+    # Declining leaves the environment exactly as it was — and no proof
+    # runs: there is nothing that was installed to prove.
+    _no_run(monkeypatch)
+    _forbid_proof(monkeypatch)
+    monkeypatch.setattr(gpu_setup.sys, "stdin", SimpleNamespace(isatty=lambda: True))
+    monkeypatch.setattr("builtins.input", lambda prompt="": "n")
+    _fake_detect(
+        monkeypatch,
+        _state(nvidia="NVIDIA GeForce RTX 5090", runtime_present=False),
+    )
+    assert gpu_setup.ensure_gpu() == 1
+    assert "Left unchanged" in capsys.readouterr().out
+
+
+def test_a_guidance_only_route_keeps_the_file_verdict(monkeypatch, capsys):
+    # The distro-prefix route installs nothing; if the runtime appears by
+    # other means the report keeps the file-presence wording — no proof.
+    _no_run(monkeypatch)
+    _forbid_proof(monkeypatch)
+    _fake_detect(
+        monkeypatch,
+        _state(
+            nvidia="NVIDIA GeForce RTX 5090",
+            runtime_present=False,
+            venv_python=None,
+            native_package=True,
+        ),
+        _state(nvidia="NVIDIA GeForce RTX 5090", runtime_present=True),
+    )
+    assert gpu_setup.ensure_gpu(assume_yes=True) == 0
+    assert "CUDA runtime libraries resolve" in capsys.readouterr().out
+
+
+def _fake_site(monkeypatch, root):
+    """site.getsitepackages() answers with the synthetic root."""
+    monkeypatch.setattr(
+        gpu_setup, "site", SimpleNamespace(getsitepackages=lambda: [str(root)])
+    )
+
+
+def _write_lib(path: Path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"")
+
+
+def test_installed_runtime_libs_enumerates_in_preload_order(monkeypatch, tmp_path):
+    # The cuda extra's four library directories, in models._preload_nvidia's
+    # order (cublas, cudart, nvrtc first; cudnn last) — not creation order.
+    _fake_site(monkeypatch, tmp_path)
+    for rel in (
+        "nvidia/cudnn/lib/libcudnn.so.9",
+        "nvidia/cuda_nvrtc/lib/libnvrtc.so.12",
+        "nvidia/cuda_runtime/lib/libcudart.so.12",
+        "nvidia/cublas/lib/libcublas.so.12",
+    ):
+        _write_lib(tmp_path / rel)
+    _write_lib(tmp_path / "nvidia" / "cublas" / "lib" / "README.txt")
+    libs = gpu_setup._installed_runtime_libs()
+    assert [lib.name for lib in libs] == [
+        "libcublas.so.12",
+        "libcudart.so.12",
+        "libnvrtc.so.12",
+        "libcudnn.so.9",
+    ]
+
+
+def test_installed_runtime_libs_deduplicates_soname_symlinks(monkeypatch, tmp_path):
+    # A soname symlink and its versioned twin are one physical library.
+    _fake_site(monkeypatch, tmp_path)
+    real = tmp_path / "nvidia" / "cublas" / "lib" / "libcublas.so.12.9.1.4"
+    _write_lib(real)
+    (tmp_path / "nvidia" / "cublas" / "lib" / "libcublas.so.12").symlink_to(real)
+    libs = gpu_setup._installed_runtime_libs()
+    assert [lib.name for lib in libs] == ["libcublas.so.12"]
+
+
+def test_installed_runtime_libs_skips_missing_and_empty_directories(
+    monkeypatch, tmp_path
+):
+    _fake_site(monkeypatch, tmp_path)
+    _write_lib(tmp_path / "nvidia" / "cublas" / "lib" / "libcublas.so.12")
+    (tmp_path / "nvidia" / "cudnn" / "lib").mkdir(parents=True)  # empty
+    libs = gpu_setup._installed_runtime_libs()
+    assert [lib.name for lib in libs] == ["libcublas.so.12"]
+
+
+def test_installed_runtime_libs_survives_an_unknown_site_packages(monkeypatch):
+    def boom():
+        raise ValueError("no site packages here")
+
+    monkeypatch.setattr(gpu_setup, "site", SimpleNamespace(getsitepackages=boom))
+    assert gpu_setup._installed_runtime_libs() == []
+
+
+def test_prove_runtime_loads_loads_each_library_once_and_reports_failures(
+    monkeypatch, tmp_path
+):
+    _fake_site(monkeypatch, tmp_path)
+    for rel in (
+        "nvidia/cublas/lib/libcublas.so.12",
+        "nvidia/cuda_runtime/lib/libcudart.so.12",
+        "nvidia/cuda_runtime/lib/libcudart.so.12.9.1.4",
+    ):
+        _write_lib(tmp_path / rel)
+    loaded_paths = []
+
+    class FakeCtypes:
+        RTLD_GLOBAL = 0x100
+
+        @staticmethod
+        def CDLL(path, mode=None):
+            loaded_paths.append((path, mode))
+            if path.endswith("libcudart.so.12"):
+                raise OSError("libcuda.so.1: cannot open shared object file")
+
+    monkeypatch.setattr(gpu_setup, "ctypes", FakeCtypes)
+    failures, loaded = gpu_setup._prove_runtime_loads()
+    # The failing library is named with its exact error; the two that
+    # load (cublas, the versioned twin) count.
+    assert loaded == 2
+    assert failures == ["libcudart.so.12: libcuda.so.1: cannot open shared object file"]
+    # cublas first, the soname before its versioned twin, RTLD_GLOBAL like
+    # the build-time preload.
+    assert [path for path, _ in loaded_paths] == [
+        str(tmp_path / "nvidia" / "cublas" / "lib" / "libcublas.so.12"),
+        str(tmp_path / "nvidia" / "cuda_runtime" / "lib" / "libcudart.so.12"),
+        str(tmp_path / "nvidia" / "cuda_runtime" / "lib" / "libcudart.so.12.9.1.4"),
+    ]
+    assert all(mode == FakeCtypes.RTLD_GLOBAL for _, mode in loaded_paths)
