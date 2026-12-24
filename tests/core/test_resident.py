@@ -283,6 +283,37 @@ def test_serve_loads_and_warms_before_the_socket_exists(monkeypatch):
     assert not path.exists()
 
 
+def test_serve_records_a_warmup_failure_never_silent(monkeypatch):
+    # Best-effort warmup (#427) must not be silent (#553): the holder still
+    # binds — dictation is never lost to the holder — but the failure is
+    # recorded: the type on the live log, the classified cause on the
+    # system log, never the exception message.
+    _write_user_config("resident_engine = true\n")
+    monkeypatch.setattr(runtime, "HOLDER_IDLE_S", 0.2)
+    live = []
+    monkeypatch.setattr(runtime, "_log", live.append)
+    system_lines = []
+    monkeypatch.setattr(system, "_log_line", system_lines.append)
+
+    def warmup(model):
+        raise RuntimeError("Library libcublas.so.12 is not found or cannot be loaded")
+
+    monkeypatch.setattr(
+        engines,
+        "get",
+        lambda name: SimpleNamespace(
+            build=lambda: SimpleNamespace(transcribe=lambda audio, **kw: ([], None)),
+            warmup=warmup,
+        ),
+    )
+    assert resident.serve() == 0
+    assert any("warmup failed (RuntimeError)" in line for line in live)
+    assert any(
+        "GPU runtime library missing or unloadable" in line for line in system_lines
+    )
+    assert not any("libcublas" in line for line in live + system_lines)
+
+
 def test_serve_ignores_an_unsupported_platform(monkeypatch):
     # The platform gate runs first: without flock + AF_UNIX the holder never
     # starts, whatever the config says (the same AF_UNIX-dropping simulation

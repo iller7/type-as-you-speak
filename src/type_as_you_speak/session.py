@@ -232,8 +232,14 @@ def run_session(reader, t0, prepared=None):
             # chunk is part of the onset-clip mechanism (#116).
             for _ in range(3):
                 vad(np.zeros(runtime.SR, dtype=np.float32))
-        except Exception:
-            pass
+        except Exception as e:
+            # Never fatal — dictation still runs — but never silent either
+            # (#553): the first real round pays the warmup cost, and a GPU
+            # runtime failure here would otherwise go unreported (the
+            # ladder's validation decode already names the library case).
+            system._log_line(
+                f"warmup failed ({type(e).__name__}: {engines.error_detail(e)})"
+            )
 
     warmup()
     type_text = typing.make_type()

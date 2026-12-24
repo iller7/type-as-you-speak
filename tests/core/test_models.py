@@ -16,19 +16,39 @@ def model_factory(monkeypatch):
     monkeypatch.setattr(engine.runtime, "RUNTIME", {})
     monkeypatch.setattr(engine.runtime, "_detect_gpu_name", lambda: "Test GPU")
     calls = []
+    consumed = []
 
-    def install(fail=lambda name, device: False):
+    def install(fail=lambda name, device: False, decode_fail=lambda name: False):
         def factory(name, **kwargs):
             calls.append((name, kwargs))
             if fail(name, kwargs["device"]):
                 raise RuntimeError("unavailable")
-            return SimpleNamespace(name=name, device=kwargs["device"])
+
+            def transcribe(audio, **kw):
+                # faster-whisper's contract (#553): transcribe() returns a
+                # (generator, info) pair and inference — with CTranslate2's
+                # runtime-library load — runs only when the generator is
+                # consumed. A validation decode that drops the tuple proves
+                # nothing, exactly like the real warmup bug.
+                def segments():
+                    if decode_fail(name):
+                        raise RuntimeError(
+                            "Library libcublas.so.12 is not found or cannot be loaded"
+                        )
+                    consumed.append(name)
+                    yield SimpleNamespace(text="ok", start=0.0, end=0.5, words=[])
+
+                return segments(), None
+
+            return SimpleNamespace(
+                name=name, device=kwargs["device"], transcribe=transcribe
+            )
 
         monkeypatch.setitem(
             sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=factory)
         )
 
-    return SimpleNamespace(install=install, calls=calls)
+    return SimpleNamespace(install=install, calls=calls, consumed=consumed)
 
 
 def test_forced_cpu_never_probes_or_loads_a_gpu(model_factory, monkeypatch):
@@ -83,6 +103,53 @@ def test_gpu_ladder_logs_only_a_fixed_category(model_factory, monkeypatch):
     engine.build_model()
     assert any("unavailable (RuntimeError)" in line for line in term)
     assert lines and all("model failure: backend failure" in line for line in lines)
+
+
+# ---- the decode validation (#553): a constructed GPU model is not a working one
+
+
+def test_the_validation_decode_consumes_the_segment_generator(model_factory):
+    # CTranslate2 loads its GPU runtime libraries at the first inference, not
+    # at model load: the ladder's throwaway decode must consume the segment
+    # generator or the validation proves nothing.
+    model_factory.install()
+    assert engine.build_model().name == "large-v3"
+    assert model_factory.consumed == ["large-v3"]
+
+
+def test_a_decode_failure_makes_the_candidate_unavailable_and_moves_down(
+    model_factory, monkeypatch
+):
+    from type_as_you_speak import system
+
+    model_factory.install(decode_fail=lambda name: name == "large-v3")
+    term = []
+    monkeypatch.setattr(engine.runtime, "_log", term.append)
+    lines = []
+    monkeypatch.setattr(system, "_log_line", lines.append)
+    assert engine.build_model().name == "medium.en"
+    assert engine.runtime.RUNTIME == {"model": "medium.en", "device": "cuda"}
+    assert any("large-v3 unavailable (RuntimeError)" in line for line in term)
+    # The classified cause rides the system log — never the raw message.
+    assert any("GPU runtime library missing or unloadable" in line for line in lines)
+
+
+def test_forced_cuda_failure_names_a_missing_runtime_library(model_factory):
+    # device=cuda must fail on the real cause (missing runtime libraries),
+    # not point at the driver when the driver is fine.
+    engine.runtime.CFG["device"] = "cuda"
+    model_factory.install(decode_fail=lambda name: True)
+    with pytest.raises(RuntimeError, match="runtime library"):
+        engine.build_model()
+    assert engine.runtime.RUNTIME == {}
+
+
+def test_a_gpu_candidate_that_validates_stays_selected(model_factory):
+    # The validation decode must not demote a healthy GPU: the first
+    # candidate that constructs AND decodes wins.
+    model_factory.install(decode_fail=lambda name: name == "medium.en")
+    assert engine.build_model().name == "large-v3"
+    assert model_factory.consumed == ["large-v3"]
 
 
 @pytest.mark.parametrize("device", ["cuda", "rocm"])
@@ -179,3 +246,31 @@ def test_preload_tolerates_a_library_that_will_not_load(monkeypatch, tmp_path):
     monkeypatch.setattr(models.ctypes, "CDLL", unloadable)
     # A library that is present but unloadable must never be fatal.
     models._preload_nvidia()
+
+
+# ---- the CUDA runtime-library probe (#553): what `tays doctor` reports --------
+
+
+def test_cuda_runtime_present_when_the_pip_wheel_ships_cublas(monkeypatch, tmp_path):
+    site_packages = tmp_path / "site-packages"
+    lib = site_packages / "nvidia" / "cublas" / "lib"
+    lib.mkdir(parents=True)
+    (lib / "libcublas.so.12").write_bytes(b"stub")
+    monkeypatch.setattr(models.site, "getsitepackages", lambda: [str(site_packages)])
+    assert models.cuda_runtime_present() is True
+
+
+def test_cuda_runtime_missing_without_wheel_or_system_library(monkeypatch):
+    monkeypatch.setattr(models.site, "getsitepackages", lambda: ["/nonexistent"])
+    monkeypatch.setattr(models.ctypes.util, "find_library", lambda name: None)
+    assert models.cuda_runtime_present() is False
+
+
+def test_cuda_runtime_present_via_the_system_loader(monkeypatch):
+    # No pip wheels, but the system loader resolves libcublas (a distro CUDA
+    # package): the backend's first-inference dlopen would succeed.
+    monkeypatch.setattr(models.site, "getsitepackages", lambda: ["/nonexistent"])
+    monkeypatch.setattr(
+        models.ctypes.util, "find_library", lambda name: "/usr/lib/libcublas.so.12"
+    )
+    assert models.cuda_runtime_present() is True

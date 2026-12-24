@@ -52,6 +52,10 @@ def quiet_probes(monkeypatch):
     monkeypatch.setattr(
         cli.doctor.status, "_gpu_name", lambda: "NVIDIA GeForce RTX 5090"
     )
+    # The CUDA runtime probe (#553) checks the real environment's libraries:
+    # patch it so the report's shape is tested against known answers, like
+    # every other probe here.
+    monkeypatch.setattr(cli.doctor.models, "cuda_runtime_present", lambda: True)
     monkeypatch.setattr(
         model_cache, "cached_model_path", lambda name: "/tmp/unused-cache-dir"
     )
@@ -81,6 +85,7 @@ def test_doctor_json_is_a_machine_readable_report(quiet_probes, capsys):
     assert rep["model"]["cached"] is True
     assert rep["device"]["configured"] == "auto"
     assert rep["device"]["gpu"] == "NVIDIA GeForce RTX 5090"
+    assert rep["device"]["cuda_runtime"] is True  # the whisper ladder's runtime (#553)
     # The whisper GPU ladder: the configured model first, then the standard
     # fallbacks with the configured one removed (models.build_model).
     assert rep["device"]["ladder"] == ["small.en", "medium.en", "base.en"]
@@ -292,6 +297,34 @@ def test_doctor_reports_the_cpu_device_ladder(quiet_probes, capsys):
     rep = json.loads(capsys.readouterr().out)
     assert rep["device"]["configured"] == "cpu"
     assert rep["device"]["ladder"] == ["small.en"]
+    assert rep["device"]["cuda_runtime"] is None  # the check does not apply
+
+
+def test_doctor_reports_the_cuda_runtime_present(quiet_probes, capsys):
+    # A detected card proves nothing about the runtime libraries (#553):
+    # the report states whether the first-inference library resolves.
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "[ok  ] CUDA runtime library available for GPU decode" in out
+
+
+def test_doctor_reports_a_missing_cuda_runtime(quiet_probes, monkeypatch, capsys):
+    monkeypatch.setattr(cli.doctor.models, "cuda_runtime_present", lambda: False)
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["device"]["cuda_runtime"] is False
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "[MISS] CUDA runtime library missing" in out
+
+
+def test_doctor_skips_the_runtime_check_without_a_gpu(
+    quiet_probes, monkeypatch, capsys
+):
+    monkeypatch.setattr(cli.doctor.status, "_gpu_name", lambda: "")
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["device"]["cuda_runtime"] is None
 
 
 def test_doctor_reports_parakeet_gaps_in_the_report(quiet_probes, monkeypatch, capsys):

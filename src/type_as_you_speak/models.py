@@ -4,6 +4,7 @@
 device ladder, the NVIDIA preload, and the in-session CPU fallback helper."""
 
 import ctypes
+import ctypes.util
 import os
 import site
 
@@ -35,6 +36,38 @@ def _preload_nvidia():
                 ctypes.CDLL(p, mode=ctypes.RTLD_GLOBAL)
             except OSError:
                 pass
+
+
+def cuda_runtime_present() -> bool:
+    """Whether libcublas.so.12 — the library CTranslate2 dlopens at the
+    first inference, not at model load (#553) — resolves in this
+    environment: from the locked NVIDIA pip wheels or the system loader.
+    File presence only; the load test is _preload_nvidia's at build time."""
+    try:
+        sp = site.getsitepackages()[0]
+    except Exception:
+        sp = None
+    if sp is not None and os.path.exists(
+        os.path.join(sp, "nvidia", "cublas", "lib", "libcublas.so.12")
+    ):
+        return True
+    try:
+        return bool(ctypes.util.find_library("cublas"))
+    except Exception:
+        return False
+
+
+def _validate_gpu_decode(m):
+    """The throwaway decode that validates a loaded GPU candidate (#553):
+    CTranslate2 loads its GPU runtime libraries at the first inference, so
+    a successful construction proves nothing. faster-whisper's transcribe()
+    is lazy — the decode runs when the segment generator is consumed."""
+    import numpy as np
+
+    segments, _info = m.transcribe(
+        np.zeros(runtime.SR * 2, dtype=np.float32), language=runtime.LANG
+    )
+    list(segments)
 
 
 def _load_model(name, **options):
@@ -87,11 +120,16 @@ def build_model():
     # HIP, so all GPU paths use the same device string.)
     gpu_label = device if device in ("cuda", "rocm") else "cuda"
     ladder = [name] + [n for n in ("medium.en", "small.en", "base.en") if n != name]
+    last_error = None
     for cand in ladder:
         try:
             m = _load_model(
                 cand, device="cuda", compute_type="float16", cpu_threads=cpu_threads
             )
+            # A constructed model is not a working one (#553): CTranslate2
+            # loads its GPU runtime libraries at the first inference, so the
+            # candidate must survive a throwaway decode before it counts.
+            _validate_gpu_decode(m)
             runtime._log(
                 f"model: {diagnostic_model(cand)} on {gpu_label} (cpu_threads={cpu_threads})"
             )
@@ -103,6 +141,7 @@ def build_model():
             # "unavailable" and masked by the device-failure error below.
             raise
         except Exception as e:
+            last_error = e
             runtime._log(
                 f"{gpu_label} {diagnostic_model(cand)} unavailable ({type(e).__name__})"
             )
@@ -110,10 +149,23 @@ def build_model():
 
     # No GPU model loaded.
     if device == "cuda":
+        cause = error_detail(last_error) if last_error is not None else ""
+        if "runtime library" in cause:
+            # The driver is fine; the runtime libraries are what failed
+            # (#553) — name the real cause instead of pointing at the driver.
+            raise ModelSetupError(
+                "device=cuda was requested but the CUDA runtime library is "
+                "missing or could not load, so no GPU decode can run. "
+                "`tays doctor` reports the check; the runtime libraries ship "
+                "with the installer's CUDA profile (dev checkout: "
+                "`uv sync --locked --extra cuda`)."
+            )
         raise ModelSetupError(
-            "device=cuda was requested but no CUDA model could load. Check the "
-            "NVIDIA driver, and that faster-whisper is built with CUDA support "
-            "(on a fresh install: `pip install -U faster-whisper`)."
+            "device=cuda was requested but no CUDA model could load"
+            + (f" ({cause})" if cause else "")
+            + ". Check the NVIDIA driver, and that faster-whisper is built "
+            "with CUDA support (on a fresh install: "
+            "`pip install -U faster-whisper`)."
         )
     if device == "rocm":
         raise ModelSetupError(

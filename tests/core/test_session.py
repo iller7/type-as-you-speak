@@ -1304,6 +1304,28 @@ def test_overrun_during_warmup_or_decode_never_reports_success(session, monkeypa
     assert "repeat" in notices[0]
 
 
+def test_warmup_failure_is_logged_never_swallowed(session, monkeypatch):
+    # A warmup decode failure must not vanish silently (#553): the session
+    # still runs — dictation is never lost to the warmup — but the failure
+    # rides the system log as the exception type plus the classified cause.
+    from type_as_you_speak import engines, system
+
+    lines = []
+    monkeypatch.setattr(system, "_log_line", lines.append)
+
+    def boom(model):
+        raise RuntimeError("Library libcublas.so.12 is not found or cannot be loaded")
+
+    monkeypatch.setattr(engines._PROVIDERS["whisper"], "warmup", boom)
+    assert session.run() == 0
+    assert session.typed == ["Hello world."]
+    assert any(
+        "warmup failed (RuntimeError: GPU runtime library missing or unloadable)"
+        in line
+        for line in lines
+    )
+
+
 def test_stop_during_an_overrun_skips_the_final_commit(session, monkeypatch):
     from type_as_you_speak import system
 
