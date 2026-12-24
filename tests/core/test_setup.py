@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from type_as_you_speak import setup
+from type_as_you_speak import gpu_setup, setup
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -47,10 +47,31 @@ def _env(monkeypatch, tmp_path, session, present, daemon_running=True, compatibl
     # the real ~/.config/autostart or ~/.local/share.
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    # The GPU probes (#559) would otherwise read the real machine — a dev
+    # box can carry both an NVIDIA and an AMD card.
+    monkeypatch.setattr(gpu_setup, "detect", lambda: _no_gpu_state())
 
 
 def _satisfied_tools():
     return {"ffmpeg", "pactl", "ydotool", "wl-copy", "notify-send"}
+
+
+def _no_gpu_state(**overrides):
+    """A gpu_setup.State with no cards (or lightly carded) — the default
+    for setup tests, so the GPU probes never read the real machine."""
+    base = dict(
+        nvidia=None,
+        amd=None,
+        amd_usable=False,
+        runtime_present=False,
+        venv_python=None,
+        native_package=False,
+        uv=False,
+        x86_64=False,
+        lock_versions={},
+    )
+    base.update(overrides)
+    return gpu_setup.State(**base)
 
 
 # ---- _session: which display server ------------------------------------------
@@ -200,6 +221,41 @@ def test_setup_does_not_offer_a_fix_when_the_stack_is_complete(
     out = capsys.readouterr().out
     assert "MISS" not in out
     assert "input' group" not in out
+
+
+def test_setup_fix_gpu_flag_is_explicit_consent(monkeypatch, tmp_path, capsys):
+    # A detected NVIDIA card without the runtime libraries is the gap the
+    # GPU fixer owns (#559); --fix-gpu is its explicit unattended consent.
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    monkeypatch.setattr(
+        gpu_setup,
+        "detect",
+        lambda: _no_gpu_state(nvidia="NVIDIA GeForce RTX 5090"),
+    )
+    calls = []
+    monkeypatch.setattr(gpu_setup, "ensure_gpu", lambda **kw: calls.append(kw) or 1)
+    setup.cmd_setup(SimpleNamespace(download_model=False, fix_gpu=True))
+    assert calls == [{"assume_yes": True}]
+
+
+def test_setup_does_not_offer_a_gpu_fix_when_the_runtime_is_present(
+    monkeypatch, tmp_path, capsys
+):
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    monkeypatch.setattr(
+        gpu_setup,
+        "detect",
+        lambda: _no_gpu_state(nvidia="NVIDIA GeForce RTX 5090", runtime_present=True),
+    )
+    monkeypatch.setattr(
+        gpu_setup,
+        "ensure_gpu",
+        lambda **kw: pytest.fail("setup offered a GPU fix with nothing missing"),
+    )
+    setup.cmd_setup(SimpleNamespace(download_model=False, fix_input=False))
+    out = capsys.readouterr().out
+    assert "MISS" not in out
+    assert "GPU runtime" not in out
 
 
 def test_setup_reports_an_older_client_even_with_a_live_daemon(
