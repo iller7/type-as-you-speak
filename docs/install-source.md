@@ -125,6 +125,34 @@ The installer keeps the active and rollback environments and requires both links
 
 Keep personal files outside the environment directories. Cleanup removes the entire eligible directory, including any files you added. Close any shells or other tools using these environments first, as only app commands hold the cleanup lock.
 
+## Remove the source installation
+
+To remove a source installation — the one-step route or `install.sh` — stop dictation, close the monitor and quit the tray first. The commands below remove the install tree, the PATH link and the desktop wiring; each step is independent, so run only what applies to your machine. User data is not part of the installation: configuration under `$XDG_CONFIG_HOME/type-as-you-speak`, the standard model cache and the session history each survive unless you delete them deliberately.
+
+```bash
+# The install tree: environments, launcher, links and the install lock.
+rm -rf "${TAYS_HOME:-$HOME/.local/share/type-as-you-speak}"
+
+# The stable launcher on your PATH (rm -f is a no-op if it is absent).
+rm -f "$HOME/.local/bin/tays"
+
+# The tray autostart entry and the app-menu entry.
+rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/type-as-you-speak-tray.desktop"
+rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/applications/type-as-you-speak.desktop"
+
+# The icons the installer placed in your hicolor theme: the app-menu icon,
+# plus the grey/red status pair when the KDE applet was installed.
+rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/type-as-you-speak.svg" \
+      "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/type-as-you-speak-idle.svg" \
+      "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/type-as-you-speak-active.svg"
+```
+
+The session history is the one user file inside the default tree: `history.jsonl` lives under `$XDG_DATA_HOME/type-as-you-speak/`, which is the install-tree root when `TAYS_HOME` is unset. Copy it out before removing the tree if you want to keep it.
+
+Optional add-ons live in their own places and are not covered by the commands above: the KDE panel applet (`${XDG_DATA_HOME:-~/.local/share}/plasma/plasmoids/org.iller7.tays` — remove the widget from the panel first) and the GNOME Shell extension (`~/.local/share/gnome-shell/extensions/tays@iller7-github` — disable it in GNOME Extensions first). Their install steps are in [desktop integration](desktop-integration.md). The pipx/pip alternative needs no install tree: `pipx uninstall type-as-you-speak`, or delete your venv, then remove the same desktop entries.
+
+`tays setup` re-creates the tray autostart and app-menu entries — and the app-menu icon — from whatever environment runs it; it never removes an installation. After removing, do not run `tays setup` from a checkout unless you intend to wire a fresh install. The desktop menu and icon caches refresh at the next login; `gtk-update-icon-cache -f --ignore-theme-index` on the hicolor directory refreshes the icons immediately when that tool is installed.
+
 ## Building distro packages
 
 Use the container targets in the [packaging guide](https://github.com/iller7/type-as-you-speak/blob/master/packaging/README.md) to build the current checkout for a matching distribution. These provide the build tools and avoid mixing Python ABIs. Publishing to a package-manager channel is separate from building its recipe.

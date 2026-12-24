@@ -29,7 +29,7 @@ Poursuivez avec [Premier lancement et modèles](install-first-run.md) pour véri
 
 ## Autres voies d'installation
 
-[Installer depuis les sources](install-source.md) couvre la voie en une étape `curl … | bash`, `install.sh`, pipx/pip, les prérequis système, les mises à jour et le retour en arrière. Pour les mises à jour ou la suppression de paquets, utilisez le guide [Debian/Ubuntu](install-deb.md) ou [Fedora](install-fedora.md). Les utilisateurs d'Arch peuvent construire un paquet non officiel avec le [guide Arch](install-arch.md). Les contributeurs doivent utiliser la [configuration des contributeurs](contributor-setup.md).
+[Installer depuis les sources](install-source.md) couvre la voie en une étape `curl … | bash`, `install.sh`, pipx/pip, les prérequis système, les mises à jour, le retour en arrière et la suppression. Pour les mises à jour ou la suppression de paquets, utilisez le guide [Debian/Ubuntu](install-deb.md) ou [Fedora](install-fedora.md). Les utilisateurs d'Arch peuvent construire un paquet non officiel avec le [guide Arch](install-arch.md). Les contributeurs doivent utiliser la [configuration des contributeurs](contributor-setup.md).
 
 ## Canaux de gestionnaires de paquets planifiés
 
