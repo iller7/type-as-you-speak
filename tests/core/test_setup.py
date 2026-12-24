@@ -112,6 +112,48 @@ def test_setup_flags_missing_tools(monkeypatch, tmp_path, capsys):
     assert "ffmpeg" in out and "ydotool" in out
 
 
+def test_setup_colour_mode_on_a_terminal(monkeypatch, tmp_path, capsys):
+    """#551: a terminal run gets the section format with coloured marks; the
+    facts are the same ones plain mode prints."""
+    from type_as_you_speak import input_setup
+
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    monkeypatch.setattr(input_setup, "ensure_input", lambda **kw: 0)
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    setup.cmd_setup(SimpleNamespace(download_model=False, fix_input=False))
+    out = capsys.readouterr().out
+    assert "\033[" in out, "a terminal run must be coloured"
+    for heading in (
+        "Requirements",
+        "Model",
+        "Configuration",
+        "Desktop integration",
+        "Next steps",
+    ):
+        assert heading in out
+    assert "✓" in out, "the all-satisfied check list shows green ticks"
+    assert "MISS" not in out
+
+
+def test_setup_colour_mode_puts_hints_on_their_own_line(monkeypatch, tmp_path, capsys):
+    """A long remedy must never wrap the check: on a terminal the hint is
+    the next line, dimmed and aligned under the label."""
+    from type_as_you_speak import input_setup
+
+    _env(monkeypatch, tmp_path, "none", set())
+    # Keep the fixer out of the frame: this test is about the check list.
+    monkeypatch.setattr(input_setup, "ensure_input", lambda **kw: 0)
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    setup.cmd_setup(SimpleNamespace(download_model=False, fix_input=False))
+    lines = capsys.readouterr().out.splitlines()
+    miss = [i for i, line in enumerate(lines) if "✗" in line]
+    assert miss, "the missing tools must read as misses"
+    for i in miss:
+        assert "\033[2m" in lines[i + 1], lines[i + 1]
+
+
 def test_setup_reports_when_the_daemon_is_not_running(monkeypatch, tmp_path, capsys):
     _env(monkeypatch, tmp_path, "wayland", _satisfied_tools(), daemon_running=False)
     setup.cmd_setup(SimpleNamespace(download_model=False))

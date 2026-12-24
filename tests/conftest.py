@@ -20,6 +20,12 @@ def hermetic_config_and_state(monkeypatch, tmp_path):
 
     for name in config._ENV_MAP:
         monkeypatch.delenv(name, raising=False)
+    # The colour policy (#551) reads NO_COLOR/FORCE_COLOR from the shell;
+    # keep them out so the plain-mode output contracts are tested as plain
+    # regardless of the developer's environment. Tests that exercise the
+    # colour path set their own values via monkeypatch.
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.delenv("FORCE_COLOR", raising=False)
     # runtime snapshots its config-derived constants at IMPORT time
     # (CFG, ENGINE, CHUNK_S, …), and engine.py additionally from-imports
     # every one of them — so env swaps cannot reach a loaded module.

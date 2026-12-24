@@ -44,7 +44,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import input_tools
+from . import console, input_tools
 
 UINPUT_NODE = "/dev/uinput"
 UINPUT_RULE_PATH = "/etc/udev/rules.d/99-ydotool-uinput.rules"
@@ -378,6 +378,25 @@ def _command_preview(step: Step) -> str:
     return " ".join(shlex.quote(a) for a in argv)
 
 
+def _runs(step: Step) -> bool:
+    """True when the step runs a command or writes a file (vs guidance)."""
+    return step.argv is not None or step.write is not None
+
+
+def _print_plan_step(step: Step) -> None:
+    """One planned step before consent: what it does, and the exact command
+    (or file write) it will run — every command is printed before it runs."""
+    if console.color_enabled():
+        glyph = console.paint("→", "cyan") if _runs(step) else console.paint("·", "dim")
+        print(f"  {glyph} {step.what}")
+        if _runs(step):
+            print(f"    {console.paint(_command_preview(step), 'dim')}")
+    else:
+        print(f"  [{'i' if not _runs(step) else '$'}] {step.what}")
+        if _runs(step):
+            print(f"       {_command_preview(step)}")
+
+
 def _run_step(step: Step) -> bool:
     """Run one planned step. Returns False on failure (the plan stops)."""
     if step.write is not None:
@@ -388,14 +407,18 @@ def _run_step(step: Step) -> bool:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 fh.write(content)
         except OSError as e:
-            print(f"  !! could not write {path}: {e}")
+            print(console.fail_note(f"could not write {path}: {e}"))
             return False
         return True
     assert step.argv is not None
     argv = list(step.argv)
     if step.sudo and os.getuid() != 0:
         argv = ["sudo", *argv]
-    print(f"  $ {_command_preview(step)}")
+    preview = _command_preview(step)
+    if console.color_enabled():
+        print(f"      {console.paint('$ ' + preview, 'dim')}")
+    else:
+        print(f"  $ {preview}")
     try:
         result = subprocess.run(
             argv,
@@ -405,13 +428,13 @@ def _run_step(step: Step) -> bool:
             timeout=600,
         )
     except (OSError, subprocess.TimeoutExpired) as e:
-        print(f"  !! could not run: {e}")
+        print(console.fail_note(f"could not run: {e}"))
         return False
     if result.returncode != 0:
-        print(f"  !! exited with {result.returncode}")
+        print(console.fail_note(f"exited with {result.returncode}"))
         err = result.stderr.decode(errors="replace").strip()
         if err:
-            print("     " + err.splitlines()[0])
+            print(f"    {console.paint(err.splitlines()[0], 'dim')}")
         return False
     return True
 
@@ -423,28 +446,26 @@ def ensure_input(*, assume_yes: bool = False, include_packages: bool = True) -> 
     state = detect(include_packages=include_packages)
     if state.custom_socket and not state.socket_ok:
         print(
-            "  [MISS] your configured YDOTOOL_SOCKET is unreachable — "
+            f"  {console.miss_mark()} your configured YDOTOOL_SOCKET is unreachable — "
             "check your own daemon (see SECURITY.md)"
         )
         return 1
     missing = gaps(state)
     if not missing:
-        print("  [ok  ] typing input is complete — nothing to fix")
+        print(f"  {console.ok_mark()} typing input is complete — nothing to fix")
         return 0
 
     steps = plan(state, include_packages=include_packages)
-    print("\nInput stack — what is missing:")
+    print()
+    print(console.section("Input stack — what is missing:"))
     for gap in missing:
-        print(f"  [MISS] {gap}")
-    print("\nThe fix — every command is printed before it runs:")
+        print(f"  {console.miss_mark()} {gap}")
+    print()
+    print(console.section("The fix — every command is printed before it runs:"))
     for step in steps:
-        print(
-            f"  [{'i' if step.argv is None and step.write is None else '$'}] {step.what}"
-        )
-        if step.argv is not None or step.write is not None:
-            print(f"       {_command_preview(step)}")
+        _print_plan_step(step)
     if any(step.sudo for step in steps):
-        print("  (sudo may ask for your password)")
+        print(f"  {console.paint('(sudo may ask for your password)', 'dim')}")
 
     if not assume_yes:
         if not sys.stdin.isatty():
@@ -454,7 +475,7 @@ def ensure_input(*, assume_yes: bool = False, include_packages: bool = True) -> 
             )
             return 1
         try:
-            answer = input("Apply these fixes now? [y/N] ")
+            answer = input(console.paint("Apply these fixes now?", "bold") + " [y/N] ")
         except EOFError:
             answer = ""
         if answer.strip().lower() not in ("y", "yes"):
@@ -465,15 +486,25 @@ def ensure_input(*, assume_yes: bool = False, include_packages: bool = True) -> 
             return 1
 
     print()
+    print(console.section("Applying the fix:"))
     for step in steps:
-        if step.argv is None and step.write is None:
-            print(f"  [i]  {step.what}")
+        if not _runs(step):
+            if console.color_enabled():
+                print(f"  {console.paint('·', 'dim')} {step.what}")
+            else:
+                print(f"  [i]  {step.what}")
             continue
-        print(f"  ->   {step.what}")
+        if console.color_enabled():
+            print(f"  {console.paint('→', 'cyan')} {step.what}")
+        else:
+            print(f"  ->   {step.what}")
         if not _run_step(step):
+            print()
             print(
-                "\n  !! the fix stopped here — steps above this one already applied; "
-                "rerun `tays setup` after fixing the error above"
+                console.fail_note(
+                    "the fix stopped here — steps above this one already applied; "
+                    "rerun `tays setup` after fixing the error above"
+                )
             )
             return 1
 
@@ -491,23 +522,31 @@ def ensure_input(*, assume_yes: bool = False, include_packages: bool = True) -> 
 
     final = detect(include_packages=False)
     print()
+    print(console.section("Typing input after the fix:"))
     if final.client_ok:
-        print("  [ok  ] ydotool client")
+        print(f"  {console.ok_mark()} ydotool client")
     else:
-        print("  [MISS] ydotool client — the package step above was declined or failed")
+        print(
+            f"  {console.miss_mark()} ydotool client — the package step above was "
+            "declined or failed"
+        )
     if final.socket_ok:
-        print("  [ok  ] ydotool daemon socket")
+        print(f"  {console.ok_mark()} ydotool daemon socket")
     elif final.custom_socket:
-        print("  [i]    custom YDOTOOL_SOCKET — check your own daemon (SECURITY.md)")
+        detail = "custom YDOTOOL_SOCKET — check your own daemon (SECURITY.md)"
+        if console.color_enabled():
+            print(f"  {console.info_mark()} {detail}")
+        else:
+            print(f"  [i]    {detail}")
     elif final.uinput == "ok":
         print(
-            "  [ok  ] /dev/uinput writable — ydotoold starts on first dictation "
-            "if it is not running"
+            f"  {console.ok_mark()} /dev/uinput writable — ydotoold starts on first "
+            "dictation if it is not running"
         )
     else:
         print(
-            f"  [MISS] /dev/uinput {final.uinput} — dictation stays on the "
-            "clipboard fallback"
+            f"  {console.miss_mark()} /dev/uinput {final.uinput} — dictation stays "
+            "on the clipboard fallback"
         )
     return 0 if (final.client_ok and final.socket_ok) else 1
 
