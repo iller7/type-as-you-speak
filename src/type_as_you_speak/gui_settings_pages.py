@@ -1,0 +1,600 @@
+# SPDX-FileCopyrightText: 2026 Faizal Sahebdin
+# SPDX-License-Identifier: AGPL-3.0-only
+"""The settings window's two hand-built pages (issue #545 split of gui_settings).
+
+ModelPage and CorrectionsPage carry builder bodies moved verbatim out of
+gui_settings. They follow the gui_pages pattern (one page widget per tab)
+with one deliberate deviation: these pages take the window as ``owner``,
+because their builders reach into window lifecycle (``_register``, ``_say``,
+``_set_engine``, the download handlers, ...) that gui_pages pages never do.
+
+The owner contract has two halves, both structural:
+
+* **Mirror** — every attribute a builder assigns (``self._eng_btns = ...``,
+  ``self.lang_combo = ...``) is also set on the window, so reload/save, the
+  lifecycle mixin and the monitor keep finding the same widgets under the
+  window's names. The registries (``_fields``, ``_whisper_only``) are the
+  window's objects, shared not copied.
+* **Delegate** — attribute reads the page does not define (``self._register``,
+  ``self._download_clicked``, ...) resolve to the owner's bound methods, so
+  signal connections hold the window exactly as they did before the split.
+
+Nothing reads a page's copies after construction: the window is the single
+source of truth for widget state; the mirrors are name bindings to the same
+objects, not duplicates.
+"""
+
+import os
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QCheckBox,
+    QComboBox,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPlainTextEdit,
+    QProgressBar,
+    QPushButton,
+    QRadioButton,
+    QSizePolicy,
+    QSlider,
+    QVBoxLayout,
+    QWidget,
+)
+
+from . import gui_data, gui_system
+from .config import load_config
+from .gui_pages import spin_box
+
+
+class _OwnerPage(QWidget):
+    """A page that builds itself against a window owner (see module docstring).
+
+    Pages start parented to the owner by default: every page of the window
+    must be parented from construction (Qt 6.12 tears down parentless pages
+    at interpreter shutdown and crashes on the deletion walk).
+    """
+
+    # Attributes set here are page plumbing, never mirrored to the owner.
+    _MIRROR_EXCLUDE = frozenset({"_owner", "_fields", "_whisper_only"})
+
+    def __init__(self, owner, parent: QWidget | None = None) -> None:
+        super().__init__(owner if parent is None else parent)
+        self._owner = owner
+        self._fields = owner._fields
+        self._whisper_only = owner._whisper_only
+
+    def __setattr__(self, name: str, value) -> None:
+        super().__setattr__(name, value)
+        owner = self.__dict__.get("_owner")
+        if owner is not None and name not in _OwnerPage._MIRROR_EXCLUDE:
+            setattr(owner, name, value)
+
+    def __getattr__(self, name: str):
+        owner = self.__dict__.get("_owner")
+        if owner is not None:
+            try:
+                return getattr(owner, name)
+            except AttributeError:
+                pass
+        raise AttributeError(
+            f"{type(self).__name__!r} object has no attribute {name!r}"
+        )
+
+
+class ModelPage(_OwnerPage):
+    """The Model & device page: engine radios, model picker, download row,
+    model-language sync, install row and the input-device picker."""
+
+    def __init__(self, owner, parent: QWidget | None = None) -> None:
+        super().__init__(owner, parent)
+        mf = QFormLayout(self)
+        self._model_rows(mf)
+
+    def _model_rows(self, f: QFormLayout) -> None:
+        # The model page's form rows — the page has no group box: the tab
+        # label carries the "Model && device" name (&& escapes the
+        # ampersand: a single & is Qt's mnemonic prefix, issue #225), so a
+        # box repeating it would say the same thing twice.
+        # engine first: it decides which model picker the row below means
+        # (issue #274 step 5). The radios are the whole engine surface —
+        # only registered engines can be picked, so an unknown engine can
+        # never be chosen into existence.
+        self._eng_btns: dict[str, QRadioButton] = {}
+        self._eng_group = QButtonGroup(self)
+        eng_row = QHBoxLayout()
+        # each radio explains its own engine and the trade-off from that
+        # side (issue #274 step 5); the row label carries the generic
+        # "what an engine is" instead - registered explicitly below, so
+        # the wire pass skips it rather than lending it the first radio's
+        # tip (labels already in _tips are left alone)
+        for name, text, tip_key in (
+            ("whisper", self.tr("Whisper"), "engine_whisper"),
+            ("granite", self.tr("Granite Speech"), "engine_granite"),
+            ("parakeet", self.tr("Parakeet"), "engine_parakeet"),
+        ):
+            rb = QRadioButton(text)
+            self._register(rb, gui_data.TIPS[tip_key])
+            self._eng_group.addButton(rb)
+            self._eng_btns[name] = rb
+            eng_row.addWidget(rb)
+        self._set_engine(str(load_config().get("engine", "whisper")))
+        eng_label = QLabel(self.tr("Engine:"))
+        self._register(eng_label, gui_data.TIPS["engine"], title=self.tr("Engine"))
+        f.addRow(eng_label, eng_row)
+        # (The reason row that used to live here is gone: what granite
+        # handles itself, and the extra it needs, is the granite radio's
+        # own hover tip now — issue #274 step 5.)
+
+        # language: it decides which model family the slider means
+        # (.en vs multilingual). Whisper-only: the torch-chain engines
+        # detect the language themselves, so the row greys out under them.
+        self.lang_combo = QComboBox()
+        self.lang_combo.setEditable(True)
+        self._register(self.lang_combo, gui_data.TIPS["language"])
+        self.lang_combo.addItems(
+            [
+                "🌐 Auto-detect" if c == "auto" else f"{flag} {native} ({c})"
+                for c, native, flag in gui_data.LANGUAGES
+            ]
+        )
+        self.lang_combo.currentTextChanged.connect(self._model_lang_sync)
+        self._fields["language"] = self.lang_combo
+        self._whisper_only.append(self.lang_combo)
+        f.addRow(self.tr("Language:"), self.lang_combo)
+
+        # install row (issue #274 step 5, #288): shown under the
+        # torch-chain engines — the torch/transformers/torchaudio chain
+        # (one shared tools directory) is the dependency whisper never
+        # needs. The button greys out "Tools installed ✓" once the extra
+        # is present; while the pip child runs, the progress bar is
+        # indeterminate — pip reports no percentages, and the bar must
+        # not fake any. Hidden entirely under whisper (_update_install_btn).
+        self.install_label = QLabel(self.tr("Tools:"))
+        self.install_btn = QPushButton(self.tr("Install system tools"))
+        # the help stream, not a native tooltip: hovering the button must
+        # explain WHY the extra is required (walk feedback, issue #274
+        # step 5) — and per issue #230 a registered widget's panel is its
+        # only help surface, so no setToolTip here
+        self._register(
+            self.install_btn,
+            gui_data.TIPS["install_tools"],
+            title=self.tr("Install system tools"),
+        )
+        self.install_btn.clicked.connect(self._install_clicked)
+        self.install_progress = QProgressBar()
+        self.install_progress.setRange(0, 0)  # indeterminate: busy, no percentages
+        self.install_progress.setTextVisible(False)
+        self.install_progress.setVisible(False)
+        self.install_status = QLabel("")
+        self.install_status.setTextFormat(Qt.TextFormat.PlainText)
+        self.install_status.setWordWrap(True)
+        # the manual command must be copyable when an install fails
+        self.install_status.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        # a FIXED height of three lines, shown only while an install runs
+        # (or a failure asks it to stay): phase lines arrive one after
+        # another, and a row that grows with each of them resizes the
+        # window every time (walk feedback). No space is reserved when
+        # idle — an idle window wastes nothing — the click opens the
+        # area, the output flows into it, success closes it again.
+        _fm = self.install_status.fontMetrics()
+        self.install_status.setFixedHeight(3 * _fm.height() + 4)
+        # and never drive WIDTH: a wheel filename is one unbreakable
+        # token, and a label whose hint grows with it widens the row —
+        # enough to trip a scroll area's horizontal scrollbar (walk
+        # feedback), whose appearance reflows the viewport and flickers
+        # the window. Ignored horizontally: the label takes the space
+        # the row gives it and clips what overflows.
+        self.install_status.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed
+        )
+        self._install_lines: list[str] = []
+        iw = QHBoxLayout()
+        iw.addWidget(self.install_btn)
+        iw.addWidget(self.install_progress, 1)
+        f.addRow(self.install_label, iw)
+        f.addRow("", self.install_status)
+
+        # model: a notched slider, smallest → largest
+        self.model_slider = QSlider(Qt.Orientation.Horizontal)
+        self.model_slider.setAccessibleName(self.tr("Model size"))
+        self.model_slider.setRange(0, len(gui_data.MODEL_RANKS) - 1)
+        self.model_slider.setPageStep(1)
+        self.model_slider.setSingleStep(1)
+        self.model_slider.setTickPosition(QSlider.TickPosition.TicksBelow)
+        self.model_slider.setTracking(False)
+        self.model_slider.valueChanged.connect(self._slider_moved)
+        self.model_custom: str | None = None  # set: a model not on the slider
+        # the slider shares its form row with the Download button, so the
+        # label can't be found by walking the layout — name it explicitly
+        self._register(
+            self.model_slider, gui_data.TIPS["model_name"], title=self.tr("Model size")
+        )
+        self._fields["model_name"] = self.model_slider
+
+        # granite: text, not a control (walk feedback, issue #274 step 5) -
+        # the engine runs one supported size (the 470m CTC release; IBM's
+        # other granite-speech models are different architectures the
+        # adapter does not run), and a slider with a single notch controls
+        # nothing. The engine module owns the list; a second supported
+        # size would bring a control back. Hidden while whisper is
+        # selected (the default): the engine switch swaps the row's field.
+        self.granite_size_label = QLabel(", ".join(gui_data._granite_sizes()))
+        self.granite_size_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.granite_size_label.setWordWrap(True)
+        # hovering the size text explains what the engine runs and why
+        # there is no control; the explicit title, like the picker's used
+        # to carry: the label sits in the row's sub-layout, so the heading
+        # can't resolve through a form row label
+        self._register(
+            self.granite_size_label,
+            gui_data.TIPS["granite_model"],
+            title=self.tr("Model size"),
+        )
+        self.granite_size_label.setVisible(False)
+        self._fields["granite_model"] = self.granite_size_label
+
+        # parakeet (#288): the same text-not-control stance — the engine
+        # runs one supported size (the 0.6b-v3 TDT release; CC-BY-4.0
+        # weights). Hidden unless parakeet is selected.
+        self.parakeet_size_label = QLabel(", ".join(gui_data._parakeet_sizes()))
+        self.parakeet_size_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.parakeet_size_label.setWordWrap(True)
+        self._register(
+            self.parakeet_size_label,
+            gui_data.TIPS["parakeet_model"],
+            title=self.tr("Model size"),
+        )
+        self.parakeet_size_label.setVisible(False)
+        self._fields["parakeet_model"] = self.parakeet_size_label
+
+        self.dl_btn = QPushButton(self.tr("Download"))
+        self.dl_btn.setToolTip(
+            self.tr(
+                "Download the model at the current notch (stored in the Hugging "
+                "Face cache). Download before starting strict offline dictation."
+            )
+        )
+        self.dl_btn.clicked.connect(self._download_clicked)
+        self.model_label = QLabel("")
+        self.model_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.model_label.setWordWrap(True)
+        mh = QHBoxLayout()
+        mh.addWidget(self.model_slider, 1)
+        mh.addWidget(self.granite_size_label, 1)
+        mh.addWidget(self.parakeet_size_label, 1)
+        mh.addWidget(self.dl_btn)
+        f.addRow(self.tr("Model size:"), mh)
+        f.addRow("", self.model_label)
+        # the download's output area: the same lifecycle as the install
+        # row's — fixed three lines, Ignored width, no idle waste. The
+        # hub's file-count bar and the failure texts flow into it while a
+        # download runs; success and cancel close it, failure keeps it.
+        self.model_status = QLabel("")
+        self.model_status.setTextFormat(Qt.TextFormat.PlainText)
+        self.model_status.setWordWrap(True)
+        # the failure texts must stay copyable, like the install area's
+        self.model_status.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        _fm = self.model_status.fontMetrics()
+        self.model_status.setFixedHeight(3 * _fm.height() + 4)
+        self.model_status.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed
+        )
+        self.model_status.setVisible(False)
+        self._model_lines: list[str] = []
+        f.addRow("", self.model_status)
+
+        # device: radio buttons. A vendor option is enabled ONLY when the
+        # installed CTranslate2 build can actually use that GPU — hardware
+        # alone (lspci) is not enough, e.g. an AMD iGPU with a CUDA build.
+        self._dev_btns: dict[str, QRadioButton] = {}
+        self._dev_group = QButtonGroup(self)
+        dev_cfg = str(load_config().get("device", "auto"))
+        nv = gui_system._nvidia_gpu()
+        amd = gui_system._amd_gpu()
+        count = gui_system._gpu_count()
+        cuda_ok = bool(nv) and (count is None or count > 0)
+        rocm_ok = bool(amd) and (count is None or count > 0) and not nv
+        if count == 0:
+            cuda_tip = self.tr(
+                "No usable GPU with the installed CTranslate2 "
+                "build (it's a CPU-only wheel)."
+            )
+            rocm_tip = cuda_tip
+        elif nv and amd:
+            cuda_tip = gui_data.TIPS["device"]
+            rocm_tip = self.tr(
+                "A CUDA build is active on this machine - "
+                "install CTranslate2's ROCm wheel to use the "
+                "AMD GPU."
+            )
+        else:
+            cuda_tip = gui_data.TIPS["device"]
+            rocm_tip = gui_data.TIPS["device_rocm"]
+        # The detected card name goes in the tooltip, not the button label:
+        # "GPU — CUDA (NVIDIA GeForce RTX 5090)" as a label stretched the
+        # whole settings window ~150 px wider per detected card.
+        if nv:
+            cuda_tip = cuda_tip + self.tr(" Detected: {g}.").format(g=nv)
+        if amd:
+            rocm_tip = rocm_tip + self.tr(" Detected: {g}.").format(g=amd)
+        options: list[tuple[str, str, str, bool]] = [
+            ("auto", self.tr("Auto"), gui_data.TIPS["device"], True),
+            ("cuda", self.tr("GPU - CUDA (NVIDIA)"), cuda_tip, cuda_ok),
+            ("rocm", self.tr("GPU - ROCm (AMD)"), rocm_tip, rocm_ok),
+            ("cpu", self.tr("CPU"), gui_data.TIPS["device"], True),
+        ]
+        dev_row = QHBoxLayout()
+        for key, label, tip, ok in options:
+            rb = QRadioButton(label)
+            rb.setEnabled(ok)
+            self._register(
+                rb, tip if ok else tip + " " + self.tr("Unavailable on this machine.")
+            )
+            self._dev_group.addButton(rb)
+            self._dev_btns[key] = rb
+            dev_row.addWidget(rb)
+        target = (
+            dev_cfg
+            if dev_cfg in self._dev_btns and self._dev_btns[dev_cfg].isEnabled()
+            else "auto"
+        )
+        self._dev_btns[target].setChecked(True)
+        f.addRow(self.tr("Device:"), dev_row)
+        # the device choice decides which torch wheels the install takes
+        # and whether a CPU build counts as ready — the button state
+        # follows every change (issue #274 step 5)
+        for rb in self._dev_btns.values():
+            rb.toggled.connect(lambda _checked: self._update_install_btn())
+
+        # input device (#431): WHICH capture source dictation listens to —
+        # a different choice from the compute Device row above. The
+        # listing comes from pactl, a subprocess: it is enumerated off the
+        # UI thread (the gui_status pattern) and never through the CLI.
+        self.input_combo = QComboBox()
+        self.input_combo.addItem("default")
+        self._register(self.input_combo, gui_data.TIPS["input_device"])
+        self._fields["input_device"] = self.input_combo
+        f.addRow(self.tr("Input device:"), self.input_combo)
+        self._load_input_devices()
+
+        threads = spin_box("cpu_threads")
+        self._fields["cpu_threads"] = threads
+        self._register(threads, gui_data.TIPS["cpu_threads"])
+        f.addRow(self.tr("CPU threads:"), threads)
+        self._whisper_only.extend((self.lang_combo, self._fields["cpu_threads"]))
+
+        # strict offline sits at the bottom of the page: it governs the whole
+        # session (network guard + the cache requirement), not one row above
+        offline = QCheckBox(self.tr("Strict offline dictation"))
+        self._register(offline, gui_data.TIPS["strict_offline"])
+        self._fields["strict_offline"] = offline
+        f.addRow(offline)
+        if "DICTATE_STRICT_OFFLINE" in os.environ:
+            offline.setEnabled(False)
+            override = QLabel(
+                self.tr(
+                    "Privacy is controlled by DICTATE_STRICT_OFFLINE for this process."
+                )
+            )
+            override.setWordWrap(True)
+            f.addRow(override)
+
+        # The switch wiring comes last: _apply_engine_state also touches
+        # fields built on the other pages, and reload() (run from __init__
+        # after every builder) applies the initial state.
+        for rb in self._eng_btns.values():
+            rb.toggled.connect(lambda _checked: self._apply_engine_state())
+
+        self._refresh_model_label()
+        self._update_download_btn()
+
+
+class CorrectionsPage(_OwnerPage):
+    """The Corrections page: hotwords, hallucination tails, the cleanup
+    toggle and their file rows / editable areas."""
+
+    def __init__(self, owner, parent: QWidget | None = None) -> None:
+        super().__init__(owner, parent)
+        cl = QVBoxLayout(self)
+        cl.addWidget(self._corrections_group())
+        cl.addStretch(1)
+
+    def _corrections_group(self) -> QGroupBox:
+        g = QGroupBox(self.tr("Corrections"))
+        f = QFormLayout(g)
+
+        # Cleanup model (#455, GUI #480): the optional session-end ML
+        # rewrite, at the top of the tab - it is the feature-level toggle
+        # the rows below refine. The row mirrors the Model & device
+        # download row's structure (control + button, full-width name/state
+        # line, fixed three-line output area) so both downloads read and
+        # behave alike. Not an engine: its own download child
+        # (cleanup_model.download_command) with the shared exit-code
+        # contract. The pass is temporarily disabled (#491): FEATURE_ENABLED
+        # gates the checkbox - the row surfaces the download while the pass
+        # is off, and the toggle only becomes active once the model is
+        # downloaded and verified and the feature is enabled. The download
+        # never checks it, and the pass fails safe while the model is
+        # missing.
+        self.cleanup_model_cb = QCheckBox(
+            self.tr("Rewrite the transcript once more at session end (cleanup model)")
+        )
+        self._register(self.cleanup_model_cb, gui_data.TIPS["cleanup_model"])
+        self._fields["cleanup_model"] = self.cleanup_model_cb
+        self.cleanup_dl_btn = QPushButton(self.tr("Download"))
+        self.cleanup_dl_btn.clicked.connect(self._cleanup_download_clicked)
+        crow = QHBoxLayout()
+        crow.addWidget(self.cleanup_model_cb, 1)
+        crow.addWidget(self.cleanup_dl_btn)
+        f.addRow(crow)
+        self.cleanup_model_status = QLabel("")
+        self.cleanup_model_status.setTextFormat(Qt.TextFormat.PlainText)
+        self.cleanup_model_status.setWordWrap(True)
+        f.addRow("", self.cleanup_model_status)
+        # the download's output area: the same lifecycle as the engine
+        # download's - fixed three lines, Ignored width, no idle waste.
+        # The child's piped output flows into it while a download runs;
+        # success and cancel close it, failure keeps it.
+        self.cleanup_output = QLabel("")
+        self.cleanup_output.setTextFormat(Qt.TextFormat.PlainText)
+        self.cleanup_output.setWordWrap(True)
+        # the failure texts must stay copyable, like the engine area's
+        self.cleanup_output.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        _fm = self.cleanup_output.fontMetrics()
+        self.cleanup_output.setFixedHeight(3 * _fm.height() + 4)
+        self.cleanup_output.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed
+        )
+        self.cleanup_output.setVisible(False)
+        self._cleanup_lines: list[str] = []
+        f.addRow("", self.cleanup_output)
+
+        self.hw_area = self._listarea(self.tr("One word or phrase per line…"))
+        self._register(self.hw_area, gui_data.TIPS["hotwords"])
+        f.addRow(self.tr("Hotwords\nwords it should hear right:"), self.hw_area)
+        hw_row = self._file_row(
+            "hotwords_file",
+            self.tr("Choose a hotwords file"),
+            row_title=self.tr("Hotwords file"),
+        )
+        f.addRow(self.tr("Hotwords file:"), hw_row)
+        # Neither granite nor parakeet feeds hotwords into the decode (no
+        # prompt API), so the whole row — editor and file pickers — greys
+        # under them (issue #274 step 5, #288).
+        self._whisper_only.append(self.hw_area)
+        for i in range(hw_row.count()):
+            row_widget = hw_row.itemAt(i).widget()
+            if row_widget is not None:
+                self._whisper_only.append(row_widget)
+
+        self.tails_area = self._listarea(self.tr("One phrase per line…"))
+        self._register(self.tails_area, gui_data.TIPS["hallucination_tails"])
+        f.addRow(self.tr("Tails\nphrases to strip off the end:"), self.tails_area)
+        f.addRow(
+            self.tr("Tails file:"),
+            self._file_row(
+                "hallucination_tails_file",
+                self.tr("Choose a tails file"),
+                row_title=self.tr("Tails file"),
+            ),
+        )
+
+        # Text cleanup (#454): an opt-in local rules pass. Engine-agnostic —
+        # the rules act on committed text, so unlike the hotwords row nothing
+        # here greys out under granite/parakeet.
+        cleanup = QCheckBox(
+            self.tr("Clean up dictation text (fillers and self-corrections)")
+        )
+        self._register(cleanup, gui_data.TIPS["cleanup_text"])
+        self._fields["cleanup_text"] = cleanup
+        f.addRow(cleanup)
+
+        self.fillers_area = self._listarea(self.tr("One filler per line…"))
+        self._register(self.fillers_area, gui_data.TIPS["cleanup_fillers"])
+        f.addRow(self.tr("Fillers\nto drop when they stand alone:"), self.fillers_area)
+        f.addRow(
+            self.tr("Fillers file:"),
+            self._file_row(
+                "cleanup_fillers_file",
+                self.tr("Choose a fillers file"),
+                row_title=self.tr("Fillers file"),
+            ),
+        )
+
+        self.rules_area = self._listarea(
+            self.tr("drop-after: <phrase>  /  keep-after: <phrase>")
+        )
+        self._register(self.rules_area, gui_data.TIPS["cleanup_rules"])
+        f.addRow(self.tr("Cleanup rules\nextra self-corrections:"), self.rules_area)
+        f.addRow(
+            self.tr("Rules file:"),
+            self._file_row(
+                "cleanup_rules_file",
+                self.tr("Choose a cleanup rules file"),
+                row_title=self.tr("Cleanup rules file"),
+            ),
+        )
+
+        # Replacements (#457): the user's substitution table, applied after
+        # the cleanup pass. Engine-agnostic like the rest of the corrections —
+        # it acts on committed text, so nothing greys out under any engine.
+        self.replacements_area = self._listarea(
+            self.tr("from => to  (one substitution per line)")
+        )
+        self._register(self.replacements_area, gui_data.TIPS["replacements"])
+        f.addRow(
+            self.tr("Replacements\nalways written this way:"), self.replacements_area
+        )
+        f.addRow(
+            self.tr("Replacements file:"),
+            self._file_row(
+                "replacements_file",
+                self.tr("Choose a replacements file"),
+                row_title=self.tr("Replacements file"),
+            ),
+        )
+
+        # Voice commands (#430): whole-utterance editing commands, delivered
+        # as keystrokes. Engine-agnostic like the rest of the corrections —
+        # the match acts on committed text before injection, so nothing
+        # greys out under any engine. On by default (the #430 design
+        # decision is always-on matching); the file adds to or overrides the
+        # built-in vocabulary.
+        commands_cb = QCheckBox(
+            self.tr("Match spoken editing commands (paste, undo that, select all…)")
+        )
+        self._register(commands_cb, gui_data.TIPS["voice_commands"])
+        self._fields["voice_commands"] = commands_cb
+        f.addRow(commands_cb)
+        f.addRow(
+            self.tr("Commands file:"),
+            self._file_row(
+                "voice_commands_file",
+                self.tr("Choose a voice commands file"),
+                row_title=self.tr("Voice commands file"),
+            ),
+        )
+        return g
+
+    def _file_row(self, key: str, browse_title: str, row_title: str) -> QHBoxLayout:
+        """[path] [Browse…] [Open in editor] — where the list is kept.
+        ``row_title`` names the row for the Help panel heading (the field
+        sits in a sub-layout, so its form label can't be found by walking)."""
+        cfg = str(load_config().get(key, "")).strip() or self._default_file_for(key)
+        w = QLineEdit(cfg)
+        w.setAccessibleName(row_title)
+        self._register(w, gui_data.TIPS[key], title=row_title)
+        self._fields[key] = w
+        hf = QHBoxLayout()
+        hf.addWidget(w, 1)
+        browse = QPushButton(self.tr("Browse…"))
+        browse.setAccessibleName(self.tr("Browse for {file}").format(file=row_title))
+        browse.clicked.connect(lambda: self._browse_file(key, browse_title))
+        editor = QPushButton(self.tr("Open in editor"))
+        editor.setAccessibleName(
+            self.tr("Open in editor — {file}").format(file=row_title)
+        )
+        editor.clicked.connect(lambda: self._open_file(w.text()))
+        hf.addWidget(browse)
+        hf.addWidget(editor)
+        return hf
+
+    # ---- widget builders ------------------------------------------------------
+    def _listarea(self, placeholder: str) -> QPlainTextEdit:
+        w = QPlainTextEdit()
+        w.setTabChangesFocus(True)
+        w.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        w.setPlaceholderText(placeholder)
+        w.setFixedHeight(120)
+        return w
