@@ -23,6 +23,10 @@ input_setup's consent pattern:
 3. Apply only on consent. Declining — or a non-interactive run — leaves the
    environment exactly as it was; the CPU fallback (``device = auto``) keeps
    working and the printed commands remain the manual remedy.
+4. Prove the load (#561) — after an applied install the report dlopens the
+   installed libraries before claiming success: a file-presence check is
+   not a verdict, and a wheel that fails to load is named there, not
+   discovered mid-first-decode.
 
 The AMD path is guidance only: the standard pip CTranslate2 wheel is
 CUDA/CPU only, and a ROCm build is a separate, experimental install the app
@@ -34,10 +38,12 @@ explicit, consented setup action, like ``tays download`` and
 
 from __future__ import annotations
 
+import ctypes
 import platform
 import re
 import shlex
 import shutil
+import site
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -420,11 +426,67 @@ def _run_step(step: Step) -> bool:
     return True
 
 
+# The load proof's library directories (#561), in the order
+# models._preload_nvidia loads them (cublas, cudart, nvrtc first; cudnn
+# last). Sonames track the package versions, so the directories are
+# enumerated — never a hardcoded version list.
+_LOAD_PROOF_DIRS = (
+    "nvidia/cublas/lib",
+    "nvidia/cuda_runtime/lib",
+    "nvidia/cuda_nvrtc/lib",
+    "nvidia/cudnn/lib",
+)
+
+
+def _installed_runtime_libs() -> list[Path]:
+    """The CUDA libraries the installed wheels placed in this environment's
+    site-packages — the set the load proof covers. The setup process and
+    the install target are the same environment by construction
+    (``_venv_python()`` is only non-None when this process runs inside that
+    venv), so the proof runs in-process. Soname symlinks deduplicate by
+    realpath, so each physical library loads once."""
+    try:
+        sp = site.getsitepackages()[0]
+    except Exception:
+        return []
+    seen: set[Path] = set()
+    libs: list[Path] = []
+    for sub in _LOAD_PROOF_DIRS:
+        libdir = Path(sp) / sub
+        if not libdir.is_dir():
+            continue
+        for lib in sorted(libdir.glob("lib*.so*")):
+            real = lib.resolve()
+            if real not in seen:
+                seen.add(real)
+                libs.append(lib)
+    return libs
+
+
+def _prove_runtime_loads() -> tuple[list[str], int]:
+    """dlopen every installed runtime library in preload order — the proof
+    the fixer's verdict rests on (#561). Unlike models._preload_nvidia the
+    OSError is not swallowed: a library that fails to load is a failure to
+    report, not a silence. Returns (failure lines, loaded count)."""
+    failures: list[str] = []
+    loaded = 0
+    for lib in _installed_runtime_libs():
+        try:
+            ctypes.CDLL(str(lib), mode=ctypes.RTLD_GLOBAL)
+        except OSError as exc:
+            failures.append(f"{lib.name}: {exc}")
+        else:
+            loaded += 1
+    return failures, loaded
+
+
 def ensure_gpu(*, assume_yes: bool = False) -> int:
     """The consent-gated fix path. 0 when the GPU runtime is ready (or no
     card needs one), 1 when it is not — including when the user declines or
     the route only allows guidance, which must leave the environment
-    exactly as it was."""
+    exactly as it was. After an applied install the verdict is a load
+    proof, not a file-presence check (#561): a library that installs but
+    fails to dlopen is named here, not discovered mid-first-decode."""
     state = detect()
     missing = gaps(state)
     if not missing:
@@ -491,8 +553,41 @@ def ensure_gpu(*, assume_yes: bool = False) -> int:
     final = detect()
     print()
     print(console.section("GPU runtime after the fix:"))
+    load_failed = False
     if final.nvidia and final.runtime_present:
-        print(f"  {console.ok_mark()} NVIDIA card — CUDA runtime libraries resolve")
+        if runnable:
+            # An install ran: the verdict must prove the runtime loads,
+            # not merely that its files exist (#561) — a wheel that fails
+            # to dlopen is reported here, not mid-first-decode.
+            failures, loaded = _prove_runtime_loads()
+            if failures:
+                load_failed = True
+                print(
+                    f"  {console.miss_mark()} NVIDIA card — the installed "
+                    "CUDA runtime failed to load; GPU decode will still "
+                    "fail, the CPU fallback keeps working"
+                )
+                for line in failures:
+                    print(f"    {console.paint(line, 'dim')}")
+            elif loaded:
+                print(
+                    f"  {console.ok_mark()} NVIDIA card — CUDA runtime "
+                    f"installed and loads ({loaded} librar"
+                    f"{'y' if loaded == 1 else 'ies'})"
+                )
+            else:
+                # Nothing sits in this environment's site-packages (e.g. a
+                # system CUDA package appeared between the prompt and the
+                # re-detect): the file verdict stands, the proof was
+                # skipped — said so, never implied.
+                print(
+                    f"  {console.ok_mark()} NVIDIA card — CUDA runtime "
+                    "libraries resolve (load proof skipped: no wheel "
+                    "libraries in this environment)"
+                )
+        else:
+            # Nothing was installed on this route: the file verdict.
+            print(f"  {console.ok_mark()} NVIDIA card — CUDA runtime libraries resolve")
     elif final.nvidia:
         print(
             f"  {console.miss_mark()} NVIDIA card — CUDA runtime still missing "
@@ -512,4 +607,8 @@ def ensure_gpu(*, assume_yes: bool = False) -> int:
         )
     if not final.nvidia and not final.amd:
         print(f"  {console.ok_mark()} no GPU detected — CPU fallback (device = auto)")
+    if load_failed:
+        # The files are there but the runtime does not load: an honest
+        # failure, never a success exit (#561).
+        return 1
     return 0 if not gaps(final) else 1
