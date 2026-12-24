@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from . import input_tools, system
+from . import console, input_tools, system
 
 
 def _session() -> str:
@@ -41,7 +41,8 @@ def _session() -> str:
 
 
 def cmd_setup(_args) -> int:
-    print(f"type-as-you-speak {__version__} - setup check\n")
+    print(console.section(f"type-as-you-speak {__version__} - setup check"))
+    print()
 
     sess = _session()
     checks: list[tuple[str, bool, str]] = []
@@ -120,12 +121,10 @@ def cmd_setup(_args) -> int:
         )
     )
 
+    print(console.section("Requirements"))
     for label, ok, hint in checks:
-        mark = "ok  " if ok else "MISS"
-        line = f"  [{mark}] {label}"
-        if hint:
-            line += f"  -  {hint}"
-        print(line)
+        for line in console.check_lines(ok, label, hint):
+            print(line)
 
     # The input stack is the one gap the check list cannot fix by reading it
     # (#548): offer the shared fixer — consent-gated, every command printed
@@ -142,55 +141,52 @@ def cmd_setup(_args) -> int:
     # uses (#288, #446), so setup never all-clears an engine that cannot run.
     # The model cache stays informational.
     print()
+    print(console.section("Model"))
     cfg = system._config.load_config()
     engine = cfg.get("engine", "whisper")
     if engine == "granite":
         from . import granite_asr
 
         if granite_asr.missing_deps():
-            print(
-                "  [MISS] Granite engine tools  -  "
-                + granite_asr.tools_missing_message()
-            )
+            for line in console.check_lines(
+                False, "Granite engine tools", granite_asr.tools_missing_message()
+            ):
+                print(line)
         label = granite_asr.model_label(cfg)
         cached = granite_asr.cached_granite(cfg.get("granite_model", "470m"))
         if cached is not None:
-            print(f"  [ok  ] Granite model '{label}' is cached")
+            print(f"  {console.ok_mark()} Granite model '{label}' is cached")
         else:
-            print(
-                f"  [--  ] Granite model '{label}' not cached yet "
-                f"(use `tays download` or the GUI Download button)"
-            )
+            print(f"  {console.info_mark()} Granite model '{label}' not cached yet")
+            print(console.note("use `tays download` or the GUI Download button"))
     elif engine == "parakeet":
         from . import parakeet_asr
 
         if parakeet_asr.missing_deps():
-            print(
-                "  [MISS] Parakeet engine tools  -  "
-                + parakeet_asr.tools_missing_message()
-            )
+            for line in console.check_lines(
+                False, "Parakeet engine tools", parakeet_asr.tools_missing_message()
+            ):
+                print(line)
         label = parakeet_asr.model_label(cfg)
         cached = parakeet_asr.cached_parakeet(cfg.get("parakeet_model", "0.6b-v3"))
         if cached is not None:
-            print(f"  [ok  ] Parakeet model '{label}' is cached")
+            print(f"  {console.ok_mark()} Parakeet model '{label}' is cached")
         else:
-            print(
-                f"  [--  ] Parakeet model '{label}' not cached yet "
-                f"(use `tays download` or the GUI Download button)"
-            )
+            print(f"  {console.info_mark()} Parakeet model '{label}' not cached yet")
+            print(console.note("use `tays download` or the GUI Download button"))
     else:
         model = cfg["model_name"]
         from .model_cache import cached_model_path
 
         if cached_model_path(model) is not None:
-            print(f"  [ok  ] Whisper model '{model}' is cached")
+            print(f"  {console.ok_mark()} Whisper model '{model}' is cached")
         else:
-            print(
-                f"  [--  ] Whisper model '{model}' not cached yet "
-                f"(use `tays download` or the GUI Download button)"
-            )
+            print(f"  {console.info_mark()} Whisper model '{model}' not cached yet")
+            print(console.note("use `tays download` or the GUI Download button"))
 
     # Drop a sample config file if the user doesn't have one yet
+    print()
+    print(console.section("Configuration"))
     ucfg = system._config.user_config_path()
     if not ucfg.is_file():
         sample = Path(__file__).resolve().parents[2] / "config" / "default.toml"
@@ -202,14 +198,12 @@ def cmd_setup(_args) -> int:
                 else _sample_config_text(),
                 encoding="utf-8",
             )
-            print(
-                f"\n  [ok  ] wrote sample config -> {ucfg}\n"
-                f"          (edit it to change model, device, lag, phrases, …)"
-            )
+            print(f"  {console.ok_mark()} wrote sample config -> {ucfg}")
+            print(console.note("(edit it to change model, device, lag, phrases, …)"))
         except OSError as e:
-            print(f"\n  [--  ] could not write sample config: {e}")
+            print(f"  {console.warn_mark()} could not write sample config: {e}")
     else:
-        print(f"\n  [ok  ] config present -> {ucfg}")
+        print(f"  {console.ok_mark()} config present -> {ucfg}")
 
     # Drop a starter hotwords file next to the config if the user has none
     hotwords_path = ucfg.parent / "hotwords.txt"
@@ -218,52 +212,63 @@ def cmd_setup(_args) -> int:
         if sample.is_file():
             try:
                 hotwords_path.write_text(sample.read_text())
-                print(f"  [ok  ] starter hotwords -> {hotwords_path}")
-                print("          (enable it with `hotwords_file` in your config)")
+                print(f"  {console.ok_mark()} starter hotwords -> {hotwords_path}")
+                print(console.note("(enable it with `hotwords_file` in your config)"))
             except OSError:
                 pass
     elif hotwords_path.is_file():
-        print(f"  [ok  ] hotwords file present -> {hotwords_path}")
+        print(f"  {console.ok_mark()} hotwords file present -> {hotwords_path}")
 
     # The tray icon is the always-present surface on every desktop (issue
     # #207): make sure the login autostart entry matches the setting
     # (default: on), so the icon is there from first install. Disabling
     # hides the entry (Hidden=true), which also shadows a system-wide
     # entry a package shipped.
+    print()
+    print(console.section("Desktop integration"))
     from . import autostart
 
     try:
         if system._config.load_config().get("tray_visible", True):
             p = autostart.enable(sys.executable)
-            print(f"  [ok  ] tray icon autostart -> {p}")
-            print("         (turn it off in the settings window, Settings > Desktop)")
+            print(f"  {console.ok_mark()} tray icon autostart -> {p}")
+            print(
+                console.note("(turn it off in the settings window, Settings > Desktop)")
+            )
         else:
             autostart.disable()
-            print("  [--  ] tray icon disabled (tray_visible = false)")
+            print(f"  {console.info_mark()} tray icon disabled (tray_visible = false)")
     except OSError as e:
-        print(f"  [--  ] could not write the tray autostart entry: {e}")
+        print(f"  {console.warn_mark()} could not write the tray autostart entry: {e}")
 
     # The desktop menu entry (issue #269) opens the Monitor window and is
     # independent of the tray icon: users who turn the tray off still need a
     # way to start the application.
     try:
         entry, icon = autostart.install_app_entry()
-        print(f"  [ok  ] desktop menu entry -> {entry}")
+        print(f"  {console.ok_mark()} desktop menu entry -> {entry}")
         if icon is None:
             print(
-                "          (the app icon could not be installed; the menu"
-                " shows a generic icon)"
+                console.note(
+                    "(the app icon could not be installed; the menu"
+                    " shows a generic icon)"
+                )
             )
     except OSError as e:
-        print(f"  [--  ] could not write the desktop menu entry: {e}")
+        print(f"  {console.warn_mark()} could not write the desktop menu entry: {e}")
 
+    print()
+    print(console.section("Next steps"))
     print(
-        "\nKeybind: bind your Dictation key to a *toggle* (press to start, press again to stop)."
+        "  Keybind: bind your Dictation key to a *toggle* (press to start, press again to stop)."
     )
     print(
-        "  Run `tays keybind` for copy-paste steps for your desktop (KDE/GNOME/Sway/…)."
+        "    Run `tays keybind` for copy-paste steps for your desktop (KDE/GNOME/Sway/…)."
     )
-    print("\nThen just try:  tays start   (or:  tays status)")
+    print()
+    print(
+        f"  Then just try:  {console.paint('tays start', 'bold')}   (or: tays status)"
+    )
     if getattr(_args, "download_model", False):
         return cmd_download(argparse.Namespace(model=None))
     return 0

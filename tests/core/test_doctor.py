@@ -117,6 +117,22 @@ def test_doctor_marks_missing_tools(quiet_probes, capsys):
     assert "[MISS]" in out, "the missing tool must not read as ok"
 
 
+def test_doctor_colour_mode_separates_hints(quiet_probes, monkeypatch, capsys):
+    """#551: on a terminal the remedy rides its own dim line under the miss,
+    so a long hint never wraps the check. The report's facts are unchanged."""
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "\033[" in out, "a terminal run must be coloured"
+    for heading in ("Desktop", "Input tools", "Configuration"):
+        assert heading in out
+    lines = out.splitlines()
+    # notify-send is missing in the fixture: its hint gets its own line.
+    i = next(i for i, line in enumerate(lines) if "notify-send" in line and "✗" in line)
+    assert "\033[2m" in lines[i + 1], lines[i + 1]
+
+
 def test_doctor_is_read_only(quiet_probes, capsys):
     # Unlike `tays setup`, doctor writes nothing: no sample config, no
     # hotwords file, no monitor.conf, no autostart entry.

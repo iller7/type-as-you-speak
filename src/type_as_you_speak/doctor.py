@@ -25,6 +25,7 @@ import shutil
 from . import (
     __version__,
     config,
+    console,
     devices,
     input_setup,
     input_tools,
@@ -153,145 +154,124 @@ def _report() -> dict:
 
 
 def _mark(ok: bool, text: str) -> str:
-    return f"  [{'ok  ' if ok else 'MISS'}] {text}"
-
-
-def _check(ok: bool, label: str, hint: str = "") -> str:
-    """One check line, in `tays setup`'s format: the hint rides a MISS only
-    (an ok line states the fact, not the fix)."""
-    line = _mark(ok, label)
-    if hint and not ok:
-        line += f"  -  {hint}"
-    return line
+    return f"  {console.ok_mark() if ok else console.miss_mark()} {text}"
 
 
 def _render(rep: dict) -> str:
     """The human report: sections in the order a first-run user walks them.
     Names and kinds only — never a config value, an audio sample or a path
-    beyond the user's own config file."""
+    beyond the user's own config file. Styling comes from the shared console
+    module (#551): a terminal gets section headers, colour and hints on their
+    own line; every other stream keeps the historical plain markers."""
     lines = [
-        f"type-as-you-speak {rep['version']} - doctor (read-only readiness report)",
-        "",
-        "Desktop",
-        f"  session: {rep['desktop']['session']}",
-        f"  desktop environment: {rep['desktop']['de']}",
-        "",
-        "Input tools",
-        _check(
-            rep["input"]["ydotool_client"],
-            "ydotool client",
-            "install a compatible ydotool client and daemon for your distro",
-        ),
-        _check(
-            rep["input"]["ydotool_daemon"],
-            "ydotool daemon",
-            "`tays setup` offers the guided fix (packages, scoped /dev/uinput "
-            "rule, user daemon); a custom YDOTOOL_SOCKET is your own daemon "
-            "(see SECURITY.md)",
-        ),
-        *(
-            [
-                f"  [MISS] /dev/uinput {rep['input']['uinput']} - "
-                "`tays setup` can apply the scoped fix (uaccess rule)"
-            ]
-            if rep["input"]["uinput"] != "ok"
-            else []
-        ),
-        _check(
-            rep["input"]["notify_send"],
-            "notify-send (desktop notifications)",
-            "part of most desktops (libnotify)",
+        console.section(
+            f"type-as-you-speak {rep['version']} - doctor (read-only readiness report)"
         ),
         "",
-        "Strict offline",
+        console.section("Desktop"),
+        console.kv("session", rep["desktop"]["session"]),
+        console.kv("desktop environment", rep["desktop"]["de"]),
+        "",
+        console.section("Input tools"),
     ]
+    lines += console.check_lines(
+        rep["input"]["ydotool_client"],
+        "ydotool client",
+        "install a compatible ydotool client and daemon for your distro",
+    )
+    lines += console.check_lines(
+        rep["input"]["ydotool_daemon"],
+        "ydotool daemon",
+        "`tays setup` offers the guided fix (packages, scoped /dev/uinput "
+        "rule, user daemon); a custom YDOTOOL_SOCKET is your own daemon "
+        "(see SECURITY.md)",
+    )
+    if rep["input"]["uinput"] != "ok":
+        lines += console.check_lines(
+            False,
+            f"/dev/uinput {rep['input']['uinput']}",
+            "`tays setup` can apply the scoped fix (uaccess rule)",
+        )
+    lines += console.check_lines(
+        rep["input"]["notify_send"],
+        "notify-send (desktop notifications)",
+        "part of most desktops (libnotify)",
+    )
+    lines += ["", console.section("Strict offline")]
     off = rep["offline"]
     if off["strict_offline"]:
         if off["seccomp"]:
             lines.append(_mark(True, "strict offline: on, libseccomp guard available"))
         else:
-            lines.append(
-                _mark(
-                    False,
-                    "strict offline: on, but libseccomp is missing"
-                    "  -  libseccomp2 on Debian/Ubuntu; libseccomp on Fedora/Arch",
-                )
+            lines += console.check_lines(
+                False,
+                "strict offline: on, but libseccomp is missing",
+                "libseccomp2 on Debian/Ubuntu; libseccomp on Fedora/Arch",
             )
     else:
         lines.append("  strict offline: off (chosen) - dictation may use the network")
-    lines += ["", "Audio sources"]
+    lines += ["", console.section("Audio sources")]
     sources = rep["audio"]["sources"]
     if sources is None:
-        lines.append(
-            _mark(
-                False,
-                "could not list capture sources  -  is the audio server running?",
-            )
+        lines += console.check_lines(
+            False, "could not list capture sources", "is the audio server running?"
         )
     elif not sources:
-        lines.append(_mark(False, "no capture sources found"))
+        lines += console.check_lines(False, "no capture sources found")
     else:
         lines.append(
             _mark(True, f"current source: {rep['audio']['current'] or '(unknown)'}")
         )
         lines.append(f"  available: {', '.join(sources)}")
-    lines += ["", "Model"]
+    lines += ["", console.section("Model")]
     model = rep["model"]
-    lines.append(f"  engine: {model['engine']}")
-    lines.append(f"  model: {model['model']}")
+    lines.append(console.kv("engine", model["engine"]))
+    lines.append(console.kv("model", model["model"]))
     if model["cached"]:
         lines.append(_mark(True, f"{model['model']} is cached locally"))
     else:
-        lines.append(
-            _mark(
-                False,
-                f"{model['model']} is not cached locally  -  run: tays download",
-            )
+        lines += console.check_lines(
+            False, f"{model['model']} is not cached locally", "run: tays download"
         )
     if model["tools_missing"]:
-        lines.append(
-            _mark(
-                False,
-                f"optional tools missing: {', '.join(model['tools_missing'])}"
-                "  -  run: tays setup",
-            )
+        lines += console.check_lines(
+            False,
+            f"optional tools missing: {', '.join(model['tools_missing'])}",
+            "run: tays setup",
         )
-    lines += ["", "GPU ladder"]
+    lines += ["", console.section("GPU ladder")]
     device = rep["device"]
-    lines.append(f"  configured device: {device['configured']}")
-    lines.append(f"  detected GPU: {device['gpu'] or 'none (CPU fallback)'}")
+    lines.append(console.kv("configured device", device["configured"]))
+    lines.append(console.kv("detected GPU", device["gpu"] or "none (CPU fallback)"))
     if device["ladder"]:
         lines.append(f"  fallback order: {' -> '.join(device['ladder'])}")
     else:
         lines.append("  single-model engine - no fallback ladder")
-    lines += ["", "Keybind"]
+    lines += ["", console.section("Keybind")]
     kb = rep["keybind"]
-    lines.append(f"  recorded key: {kb['recorded'] or 'none'}")
+    lines.append(console.kv("recorded key", kb["recorded"] or "none"))
     if kb["recorded"]:
         if kb["applied"]:
             lines.append(_mark(True, "the binding is applied to the desktop"))
         else:
-            lines.append(
-                _mark(
-                    False,
-                    "the recorded binding is stale or unapplied  -  run: tays keybind",
-                )
+            lines += console.check_lines(
+                False,
+                "the recorded binding is stale or unapplied",
+                "run: tays keybind",
             )
     if kb["writable"]:
         lines.append(
             _mark(True, f"the desktop ({kb['de']}) supports app-applied keybinds")
         )
     else:
-        lines.append(
-            _mark(
-                False,
-                f"the desktop ({kb['de']}) has no app-writable keybind store"
-                "  -  run: tays keybind",
-            )
+        lines += console.check_lines(
+            False,
+            f"the desktop ({kb['de']}) has no app-writable keybind store",
+            "run: tays keybind",
         )
-    lines += ["", "Configuration"]
+    lines += ["", console.section("Configuration")]
     if rep["warnings"]:
-        lines += [f"  [warn] {warning}" for warning in rep["warnings"]]
+        lines += [f"  {console.warn_mark()} {warning}" for warning in rep["warnings"]]
     else:
         lines.append(_mark(True, "no warnings"))
     return "\n".join(lines)
