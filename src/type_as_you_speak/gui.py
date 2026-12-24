@@ -24,11 +24,16 @@ Saving writes ``~/.config/type-as-you-speak/config.toml`` with ``tomlkit`` in a 
 This module is now a thin facade over the focused submodules:
 
   gui_data     — spin-box ranges, model ranks, language entries, field tips
-  gui_status   — asynchronous session state and hardware labels
+  gui_status   — asynchronous session state, hardware labels and the shared
+                 session bar (StatusPanel)
   gui_system   — icon, Hugging Face cache, model availability, GPU detection
-  gui_settings — the SettingsWindow itself (embedded in the Monitor window)
+  gui_settings — the SettingsWindow itself: composition, persistence and
+                 tray integration (embedded in the Monitor window)
                  + main() — programmatic standalone construction, no CLI
                  surface since ``tays gui`` became the alias
+  gui_lifecycle — the window's lifecycle mixin (download/install/cleanup
+                 jobs, device picker, value mapping)
+  gui_settings_pages — the Model & device and Corrections page widgets
 
 All of those names are re-exported here so ``import type_as_you_speak.gui``
 and ``gui.<name>`` keep working (tests, tooling, back-compat).

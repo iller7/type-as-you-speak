@@ -1,12 +1,28 @@
 # SPDX-FileCopyrightText: 2026 Faizal Sahebdin
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Read local session state for Qt without waiting for hardware discovery."""
+"""Read local session state for Qt without waiting for hardware discovery,
+and the shared session bar (StatusPanel) that both hosts compose.
+
+The panel moved here from gui_settings (issue #545 split): it is the one
+status bar the standalone settings window and the monitor window share,
+so it belongs with the reader that feeds it. gui_settings re-exports it
+and IDLE_STATUS to keep the old import surface working.
+"""
 
 from queue import SimpleQueue
 from threading import Thread
 from time import monotonic
 
-from PySide6.QtCore import QObject, QThreadPool, Signal, Slot
+from PySide6.QtCore import QObject, QThreadPool, QTimer, Signal, Slot
+
+from PySide6.QtGui import Qt
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QWidget,
+)
 
 from . import status
 from .config import load_config
@@ -94,3 +110,137 @@ class StatusReader(QObject):
             )
             self._probe.start()
         self.updated.emit(st)
+
+
+# The idle state's words (issue #224): the shared bar opens on them on load
+# and shows them again after a session ends, so one state never carries two
+# names. The CLI's own stop line stays terminal copy.
+IDLE_STATUS = "Dictation: stopped"
+
+
+class StatusPanel(QWidget):
+    """The shared session bar: the live status line plus the Start/Stop button
+    and its Cancel twin (#458 — Cancel discards the session, Stop finalises
+    it; Cancel is only enabled while a session runs).
+
+    One implementation, reused by both the standalone settings window and the
+    combined main window (where it sits above every tab, so the bar is identical
+    on all of them and any future tab inherits it automatically). ``sessionFeedback``
+    carries a toggle's one-line result to the host window's status bar, because a
+    plain QWidget has no status bar of its own."""
+
+    sessionFeedback = Signal(str)
+    # A toggle that was refused (no model, tools missing): the host window
+    # can point at what to do first, not only say why (#288 first-load walk).
+    startRefused = Signal()
+
+    def __init__(self, owner, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._owner = owner
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.status_label = QLabel()
+        self.session_btn = QPushButton(self.tr("Toggle"))
+        self.session_btn.setEnabled(False)
+        self._feedback = None
+        # The live dictation types synthetic keystrokes into whatever window is
+        # focused. If this Start/Stop button holds keyboard focus, every
+        # transcribed space/enter re-activates it and fires `tays toggle` in a
+        # loop (audible duck/un-duck). The panel applet already guards its buttons
+        # with NoFocus for exactly this; do the same so the monitor can't be
+        # toggled by the dictation that is itself being mirrored.
+        self.session_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.session_btn.clicked.connect(self._session_clicked)
+        # Cancel (#458): the discard twin of Start/Stop — enabled only while a
+        # session runs. Same NoFocus guard as the toggle button: dictated
+        # spaces/enters must never re-fire it.
+        self.cancel_btn = QPushButton(self.tr("Cancel"))
+        self.cancel_btn.setEnabled(False)
+        self.cancel_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.cancel_btn.clicked.connect(self._cancel_clicked)
+        lay.addWidget(self.status_label, 1)
+        lay.addWidget(self.session_btn)
+        lay.addWidget(self.cancel_btn)
+        self._timer = QTimer(self)
+        self._timer.setInterval(1000)
+        self._reader = StatusReader(self)
+        self._reader.updated.connect(self._show_status)
+        self._timer.timeout.connect(self._reader.refresh)
+        self._reader.refresh()
+        self._timer.start()
+
+    def add_end_widget(self, w: QWidget) -> None:
+        """Append a widget to the end of the bar (after Start/Stop). The
+        monitor uses this for the Help toggle; the standalone settings
+        window never calls it, so its bar stays status + Start/Stop."""
+        self.layout().addWidget(w)
+
+    def stop(self) -> None:
+        self._timer.stop()
+
+    def _show_status(self, st: dict | None) -> None:
+        self.session_btn.setEnabled(True)
+        self.cancel_btn.setEnabled(st is not None and st["running"])
+        if st is None:
+            self.session_btn.setText(self.tr("Toggle"))
+            self.status_label.setText(self.tr("status: (unavailable)"))
+        else:
+            self.status_label.setText(self._owner._status_line(st))
+            self.session_btn.setText(
+                self.tr("Stop") if st["running"] else self.tr("Start")
+            )
+        if self._feedback is not None:
+            line, self._feedback = self._feedback, None
+            if st is not None and not st["running"]:
+                self.sessionFeedback.emit(IDLE_STATUS)
+            elif line:
+                self.sessionFeedback.emit(line)
+
+    def _session_clicked(self) -> None:
+        self.session_btn.setEnabled(False)
+        line = ""
+        refused = False
+        try:
+            p = self._owner._tays("toggle")
+            detail = (p.stdout or p.stderr).strip().splitlines()
+            if detail:
+                line = detail[-1]
+            refused = p.returncode != 0
+        except Exception as e:
+            QMessageBox.warning(
+                self, self.tr("Session"), self.tr("toggle failed: {e!r}").format(e=e)
+            )
+        # The bar speaks the app's name, not the CLI's (#288 walk): a
+        # toggle line arrives as "type-as-you-speak: ..." and the status
+        # bar re-labels it "Dictation: ...".
+        if line.startswith("type-as-you-speak: "):
+            line = "Dictation: " + line[len("type-as-you-speak: ") :]
+        # A refusal must remain visible. For successful toggles, wait for a fresh snapshot before choosing the launch line or idle message.
+        self._feedback = None if refused else line
+        if refused and line:
+            self.sessionFeedback.emit(line)
+            self.startRefused.emit()
+        self._reader.refresh(force=True)
+
+    def _cancel_clicked(self) -> None:
+        # Cancel (#458): the CLI tells the session to discard pending audio
+        # and held text — nothing is typed. Unlike the toggle's deferred
+        # feedback, the result is announced right away: cancel never starts
+        # a new session, so there is no stale-line race to wait out.
+        self.cancel_btn.setEnabled(False)
+        line = ""
+        try:
+            p = self._owner._tays("cancel")
+            detail = (p.stdout or p.stderr).strip().splitlines()
+            if detail:
+                line = detail[-1]
+        except Exception as e:
+            QMessageBox.warning(
+                self, self.tr("Session"), self.tr("cancel failed: {e!r}").format(e=e)
+            )
+        # The bar speaks the app's name, not the CLI's (the #288 relabel).
+        if line.startswith("type-as-you-speak: "):
+            line = "Dictation: " + line[len("type-as-you-speak: ") :]
+        if line:
+            self.sessionFeedback.emit(line)
+        self._reader.refresh(force=True)
