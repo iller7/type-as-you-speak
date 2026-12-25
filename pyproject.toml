@@ -102,8 +102,10 @@ where = ["src"]
 # package data so a wheel install can find it next to the Python modules. The
 # tray icon (tays tray) ships its grey/red mic pair the same way, so a wheel
 # install (and every deb/rpm that installs one) can find it next to the module.
+# The setup seeding files ship too (#580): a wheel/pipx install must seed the
+# sample config and starter hotwords exactly like a checkout does.
 [tool.setuptools.package-data]
-type_as_you_speak = ["*.qml", "icons/*.svg"]
+type_as_you_speak = ["*.qml", "icons/*.svg", "data/*.toml", "data/*.txt"]
 
 [dependency-groups]
 # Dev tooling is declared as floors (>=) so developers and CI can use current

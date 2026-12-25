@@ -1,0 +1,345 @@
+# Privacy: download models in setup or the GUI before starting dictation.
+# Invalid values retain strict mode. Telemetry stays disabled in either mode.
+strict_offline = true
+
+# type-as-you-speak — default configuration
+# -----------------------------------------
+# Copy this file to:
+#     ~/.config/type-as-you-speak/config.toml
+# (the `tays setup` command does it for you) and edit to taste. Every key is
+# optional — anything you leave out falls back to the value shown here.
+#
+# Quick per-run overrides (no file edit needed), e.g.:
+#     DICTATE_DEVICE=cpu  DICTATE_MODEL=small.en  tays start
+
+# ---- model & where it runs ----------------------------------------------------
+# Recognition engine: "whisper" (default), "granite" (IBM Granite Speech —
+# needs the [granite] extra: pip install "type-as-you-speak[granite]") or
+# "parakeet" (NVIDIA Parakeet TDT — needs the [parakeet] extra: pip install
+# "type-as-you-speak[parakeet]"; the two extras share one torch chain).
+# Without the extra the session fails with an install hint, never a silent
+# switch. Unknown values fall back to whisper.
+engine = "whisper"
+
+# Any faster-whisper model (run `tays models` to see sizes):
+#   tiny.en, base.en, small.en, medium.en, large-v3-turbo, large-v3, …
+# .en variants are English-only: fastest and most accurate for English speech.
+# small.en is the default (good balance); use medium.en or larger for more accuracy.
+model_name = "small.en"
+
+# Granite Speech model (engine = "granite" only): "470m" is the only release
+# (~946 MB); a full owner/repo Hub id also works for advanced use.
+granite_model = "470m"
+
+# Parakeet TDT model (engine = "parakeet" only): "0.6b-v3" is the only
+# release (~2.5 GB, 25 European languages, CC-BY-4.0 — attribution required);
+# a full owner/repo Hub id also works for advanced use.
+parakeet_model = "0.6b-v3"
+
+# Language code for Whisper.
+language = "en"
+
+# Device:
+#   "auto" — use the GPU if it can hold a model, else fall back to CPU (default)
+#   "cuda" — force the NVIDIA GPU (fail clearly if none is usable)
+#   "rocm" — force an AMD GPU (needs CTranslate2's ROCm wheel)
+#   "cpu"  — force CPU, never touch the GPU (slower)
+device = "auto"
+
+# Cap CTranslate2's CPU-side threads on the GPU model. Narrows the brief per-
+# round CPU burst; the GPU does the real work so this barely costs speed.
+# (Ignored on a CPU model, where the threads *are* the compute.)
+cpu_threads = 2
+
+# Keep the ASR model warm between sessions (opt-in): a separate long-lived
+# holder process loads the model once (including the warmup decode), serves
+# transcribe requests over a Unix-domain socket in the owner-only state dir,
+# and exits after holder_idle_s with no open session connection, releasing
+# RAM/VRAM completely. Off by default: while warm the holder keeps the whole
+# model resident (VRAM can contend with other GPU tenants), and the first
+# session after the holder starts still pays the cold load. Linux-only
+# (flock + AF_UNIX + the process guard): elsewhere the key is ignored with a
+# warning. v1 covers the whisper engine only. `tays status` discloses the
+# holder's measured RSS and the idle bound. DICTATE_RESIDENT_ENGINE and
+# DICTATE_HOLDER_IDLE_S override per run.
+resident_engine = false
+holder_idle_s = 300.0
+
+# Capture device dictation listens to: "default" follows the audio server's
+# default source, or a source name from `tays devices` (PulseAudio /
+# PipeWire). An unknown name warns at session start and falls back to the
+# default. DICTATE_INPUT overrides it for one run.
+input_device = "default"
+
+# ---- typing -------------------------------------------------------------------
+# ydotool milliseconds per key. 10 keeps typing fast (~100 keys/s) while
+# surviving apps that drop characters at higher rates; raise it further
+# (e.g. 15 to 20) if an app still drops or doubles keys.
+type_ms = 10
+
+# Clipboard fallback: when ydotool is unavailable, dictated text is copied
+# to the clipboard instead of typed (you paste it yourself). The previous
+# clipboard is snapshotted before the first overwrite and restored this many
+# seconds after the session ends — but only while the clipboard still holds
+# the dictation text; anything you copy meanwhile wins. Set 0 to never
+# restore (the clipboard keeps the dictation text, as before).
+clipboard_restore_s = 30.0
+
+# Replace-at-end: when dictation ends, silently replace the dictated span
+# with the finalised transcript (punctuation and clean-up applied). Only the
+# text this session typed is replaced — the window is verified first, and if
+# the check cannot run, nothing changes and the final text stays in the
+# capture panel. Off = the words stay exactly as typed.
+replace_at_end = true
+
+# ---- streaming (Mac-like) behaviour -------------------------------------------
+# Audio chunk size (loop pacing). Leave at 0.3.
+chunk_s = 0.3
+
+# Mean Silero probability (0..1) that counts as speech. Leave at 0.5.
+vad_threshold = 0.5
+
+# How much pre-speech audio to retain before the first word (seconds). This is
+# the buffer that keeps a soft sentence start from being clipped before the
+# VAD first fires. Lower = tighter buffer, higher = more safe margin.
+preroll_s = 2.0
+
+# Re-transcribe the pending audio this often while you keep talking (seconds).
+transcribe_every_s = 0.9
+
+# How long to hold recent words for more context. Whisper and Parakeet enforce a 2.5 s minimum and Granite enforces 0.5 s. Check the effective value with tays status --json.
+commit_lag_s = 1.2
+
+# After this much silence, commit the remaining tail (end-of-sentence
+# punctuation lands here).
+silence_commit_s = 1.0
+
+# After this much silence, end the session itself: the mic is released and the
+# volume restored, exactly like pressing the key again. Short pauses inside a
+# paragraph are safe — the count resets on every bit of detected speech.
+# 0 = off (the session stays open until the key is pressed).
+silence_timeout_s = 20.0
+
+# Don't transcribe less than this much pending audio (seconds).
+min_pending_s = 0.7
+
+# Safety cap: if pending audio keeps growing past this, force progress.
+max_pending_s = 8.0
+
+# After a whole-commit (forced progress or a pause), keep this much of the
+# committed region's tail decodable so the next round re-hears the boundary in
+# full — a word truncated at the region edge is recovered there instead of
+# dropping (0 = off). Wordless engines only; the recovery is gated like every
+# other reading (it commits once it survives a re-decode).
+overlap_s = 1.5
+
+# How many already-committed words to feed back as context, so Whisper continues
+# your sentence instead of restarting it.
+prompt_tail_words = 12
+
+# Safety cap only: a forgotten session can't mute your output forever (seconds).
+max_session_s = 600.0
+
+# Keep at most this much audio buffered while the model loads (seconds).
+prebuf_cap_s = 15.0
+
+# ---- decode stability ---------------------------------------------------------
+# When the GPU is busy (e.g. Ollama serving on the same card), Whisper's beam
+# search can degenerate into repetition loops ("Cl- Cl- Cl-") and re-emitted
+# phrases. These two suppress that at the source. Set both to 0 / true to get
+# the old behaviour back.
+# 0 = off; >0 = the model may not repeat any N-gram of this size.
+no_repeat_ngram_size = 2
+
+# false = each transcription segment is independent (no re-emission of earlier
+# segments). true = older Whisper behaviour.
+condition_on_previous_text = false
+
+# Diagnostics (end-of-speech hallucinations, issue #470): log the actual
+# decoded text of every decode — tagged main vs tail-recovery — to the live
+# log, so one evidence dictation attributes a stray phrase to the path that
+# injected it. Off by default: normal diagnostics carry char counts, never
+# dictated text. Enable only for an evidence dictation, then turn it back
+# off.
+log_decoded_text = false
+
+# Bias the decoder toward words it otherwise mishears — proper nouns, jargon,
+# names ("Nvidia" -> "and video", "Jensen Huang" -> "Jensen Wan"). Plain
+# string, separate entries with commas. Leave empty to disable.
+# Warning: a strong bias can also make the decoder INSERT the word where you
+# never said it (notably at sentence ends / trailing silence) — if a hotword
+# appears out of nowhere, remove it from the list rather than adding more.
+hotwords = ""
+
+# Optional: a text file of hotwords (one per line, '#' comments and blank
+# lines ignored) — shareable with other users (e.g. a team or topic list).
+# Combined with the inline list above; a missing file is skipped with a
+# warning. A starter list ships at config/hotwords.example.txt.
+hotwords_file = ""
+
+# ---- Whisper "end-of-speech" hallucinations -----------------------------------
+# On trailing silence Whisper emits a stock closing line (or re-emits your last
+# phrase). Any *trailing* phrase in this list is stripped before it's typed.
+# Add any you spot, one per line (lowercase, no punctuation).
+hallucination_tails = [
+    "thanks for watching",
+    "thank you for watching",
+    "don't forget to subscribe",
+    "dont forget to subscribe",
+    "don't forget to like the video",
+    "subscribe to my channel",
+    "hope you enjoyed this video",
+    "see you in the next video",
+    "i'll see you in the next video",
+    "ill see you in the next video",
+    "see you in the next one",
+    "see you next time",
+    "voice to text",
+]
+
+# Optional file with extra tail phrases (one per line; '#' comments and blank
+# lines ignored), combined with the list above. "" = no file.
+hallucination_tails_file = ""
+
+# ---- text cleanup (tier 1: local rules — no model, no network) ----------------
+# Opt-in tidy-up pass over recognized text before it is typed: spoken fillers
+# are dropped and unambiguous self-corrections are resolved ("X — I mean Y"
+# keeps Y; "never mind ..." drops the retraction). Rules only — no model, no
+# network — and engine-agnostic. Off by default: words appear as you speak.
+cleanup_text = false
+
+# Filler words/phrases dropped when they stand alone (word-boundary matched,
+# so "uh-oh" and "dumb" are safe). Combined with the optional file below.
+cleanup_fillers = ["um", "uh", "erm"]
+
+# Optional: a text file of fillers (one per line, '#' comments and blank
+# lines ignored) — shareable like the hotwords list. "" = no file.
+cleanup_fillers_file = ""
+
+# Extra self-correction rules, one per line:
+#   drop-after: <phrase>   — drop the phrase and everything after it
+#   keep-after: <phrase>   — keep only what follows the phrase
+# '#' comments and blank lines ignored; malformed lines are skipped. The
+# built-in rules ("I mean", "never mind") always apply. Inline list first.
+cleanup_rules = []
+
+# Optional: a text file of the same rule shape. "" = no file.
+cleanup_rules_file = ""
+
+# ---- cleanup model (tier 2: opt-in session-end model pass) -----------------------
+# A small LOCAL model rewrites the committed transcript once the session ends
+# (grammar, punctuation, capitalisation — never content), before the final
+# replace-at-end swap. Live typing is untouched. English-only for now. Any
+# rejection or failure keeps the finalised transcript. TEMPORARILY DISABLED:
+# the pass never runs and this key is ignored — see cleanup_model.FEATURE_ENABLED
+# in the source.
+cleanup_model = false
+
+# ---- replacements (post-recognition substitutions) ----------------------------
+# A user-defined table applied to committed text after the cleanup pass and
+# before commit/injection — the hotwords complement: hotwords steer
+# recognition, replacements fix the text after the fact (spellings, preferred
+# wordings, jargon, names). One "from => to" substitution per line; the first
+# "=>" splits, '#' comments and blank lines are ignored. Matching is
+# case-insensitive and word-boundary based; the longest source applies first.
+# An empty target removes the phrase. Purely local, engine-agnostic; an empty
+# table is off.
+replacements = []
+
+# Optional: a text file of the same substitution shape, combined with the
+# inline list above. "" = no file.
+replacements_file = ""
+
+# ---- voice commands (whole-utterance editing commands) -----------------------
+# Always-on (design decision recorded in #430): a recognized segment that
+# matches a command phrase EXACTLY — the whole utterance, after
+# case/punctuation normalisation — is delivered as key events through the
+# existing injection backend instead of being typed. An embedded phrase
+# never fires ("I said delete that file" stays dictation). The matching is
+# purely local: no speech, no dictated text and no command content leaves
+# the process, and the log carries counts only. The built-in table covers
+# the everyday editing commands (new paragraph, select all, copy that,
+# cut that, paste, undo that, redo that, delete that, delete word, bold
+# that, italic that, go to start, go to end, new line). Off = commands are
+# not matched and everything is typed as before.
+voice_commands = true
+
+# Optional: a text file of extra or custom commands, combined with the
+# built-in table. One "phrase => key combo" per line ("+" joins modifiers
+# and the key, "," separates several combos sent in order); the first "=>"
+# splits, '#' comments and blank lines are ignored, and malformed lines are
+# counted and skipped — never logged. A user entry overrides a built-in of
+# the same phrase. "" = no file.
+voice_commands_file = ""
+
+# ---- user text hook (opt-in pre-injection rewrite) ----------------------------
+# Your own executable, run as a child process outside the dictation process
+# to rewrite each committed segment before it is typed: the text arrives on
+# the child's stdin, the rewritten text on its stdout (one trailing newline
+# ignored). "" (default) = off. Refused under strict offline (decision
+# recorded in #456): a user script's network behaviour is unverifiable, and
+# unchecking strict offline is your explicit choice. The path is validated
+# here at config time (must exist and be executable); a timeout, a failure
+# or an empty reply injects the ORIGINAL text — a broken hook never costs
+# you the dictation, and a timed-out segment is never retried. The child's
+# environment is a minimal documented allowlist: PATH, HOME, LANG, every
+# LC_* locale variable and the hook's own DICTATE_TEXT_HOOK* overrides —
+# nothing else is inherited, and the child is not run through a shell, so
+# use absolute paths for anything your script calls itself. No log channel
+# ever carries the text, the hook's output or the path.
+text_hook = ""
+# How long (seconds) the hook may take per committed segment before that
+# segment falls back to the original text (decision recorded in #456: a
+# configurable bound, no automatic retry). A value that is not a positive
+# number keeps the default — the bound never disappears: a hung hook must
+# not block injection.
+text_hook_timeout_s = 30.0
+
+# ---- transcript history (opt-in local record) --------------------------------
+# When on, the final text of every dictation session is appended to a plain
+# JSONL file you own: $XDG_DATA_HOME/type-as-you-speak/history.jsonl
+# (owner-only permissions). Text only — never audio, never which application
+# received the text. Review it, delete single entries or everything, from
+# the settings History tab; the file is plain text you can inspect or remove
+# yourself too. Retention auto-purges older entries the next time the
+# history is read or written ("off" | "7d" | "30d") — on access only, no
+# timer and no background process. Off by default: nothing is stored unless
+# you turn it on.
+transcript_history = false
+history_retention = "off"
+
+# ---- speech readback (opt-in spoken confirmation) --------------------------------
+# When on, the LAST segment delivered to your app is read back aloud after
+# dictation ends — a spoken confirmation of what was just captured, not the
+# whole transcript. The route is the desktop's speech-dispatcher stack
+# (spd-say pipe mode): the text rides the child's stdin only — never in
+# command-line arguments, never in the environment, never in logs (the log
+# carries character counts only). The readback fires after the duck is
+# restored, so it never fights your background audio, and a session that
+# you cancelled, that overran, or that delivered nothing never speaks. A
+# machine without spd-say simply does not speak (a startup warning names
+# this key). Runs under strict offline too: the process guard denies the
+# readback child's network sockets, so only local speech synthesis is
+# possible — unlike the text hook above, whose arbitrary user code is
+# refused. Off by default.
+speech_readback = false
+
+# ---- output audio while dictating ----------------------------------------------
+# While the mic is live, background audio is *ducked* (lowered) instead of
+# hard-muted, then ramped back up when you stop — music keeps playing quietly
+# and the fade is graceful both ways. Set duck_volume_pct = 0 for the old
+# hard-mute behaviour.
+duck_volume_pct = 5     # duck the default sink to this % (0 = hard mute)
+duck_ramp_ms = 400      # fade time per ramp, ms (smoothness of the dip/restore)
+
+# ---- desktop surface -----------------------------------------------------------
+# Show the system tray icon (grey while stopped, red while dictating) with a
+# one-line status tooltip refreshed once a second. Left-click starts or stops
+# dictation — starting also opens the Monitor window, stopping leaves it as it
+# is — and right-click offers Start/Stop, Cancel while a session runs,
+# Monitor, Settings and Quit (on KDE the panel applet already provides it, so
+# you may turn this off there). On, it also appears automatically at login
+# (the autostart entry in ~/.config/autostart/). This is a UI surface, not an
+# engine setting: the settings window applies a change to it right away
+# (starts/stops the icon), it doesn't wait for a session.
+tray_visible = true

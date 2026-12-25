@@ -295,6 +295,34 @@ def test_setup_keeps_an_existing_config_and_hotwords(monkeypatch, tmp_path, caps
     assert (tmp_path / "config.toml").read_text() == "model_name = 'large-v3'\n"
 
 
+def test_seeding_works_from_an_installed_layout(monkeypatch, tmp_path, capsys):
+    # #580: no source checkout behind __file__ (a wheel/pipx install) —
+    # the package data still seeds both files, with the usual lines.
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    monkeypatch.setattr(setup, "_checkout_sample", lambda name: None)
+    setup.cmd_setup(SimpleNamespace(download_model=False))
+    out = capsys.readouterr().out
+    assert "wrote sample config" in out
+    assert "starter hotwords" in out
+    assert (tmp_path / "config.toml").read_text() == (
+        ROOT / "config" / "default.toml"
+    ).read_text(encoding="utf-8")
+    assert (tmp_path / "hotwords.txt").read_text() == (
+        ROOT / "config" / "hotwords.example.txt"
+    ).read_text(encoding="utf-8")
+
+
+def test_bundled_samples_match_the_checkout_copies():
+    # #580: the shipped package data and the repo's config/ copies are
+    # one source of truth — drift fails here, not in a user's first run.
+    from importlib.resources import files
+
+    for name in ("default.toml", "hotwords.example.txt"):
+        assert (files("type_as_you_speak") / "data" / name).read_text(
+            encoding="utf-8"
+        ) == (ROOT / "config" / name).read_text(encoding="utf-8")
+
+
 def test_setup_writes_the_tray_autostart_entry_by_default(
     monkeypatch, tmp_path, capsys
 ):
@@ -322,6 +350,50 @@ def test_setup_names_the_stable_launcher_when_one_exists(monkeypatch, tmp_path, 
         encoding="utf-8"
     )
     assert f'Exec="{launcher}" tray --detach' in entry
+
+
+def test_setup_discloses_a_stable_launcher_from_another_install(
+    monkeypatch, tmp_path, capsys
+):
+    # #581: the stable launcher resolves into a snapshot install while
+    # setup runs from a checkout — the entries still name the stable
+    # launcher (resolution order unchanged), but setup says so first.
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    target = tmp_path / "snapshot" / "bin" / "tays"
+    target.parent.mkdir(parents=True)
+    target.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    target.chmod(0o755)
+    stable = tmp_path / ".local" / "bin" / "tays"
+    stable.parent.mkdir(parents=True)
+    stable.symlink_to(target)
+    setup.cmd_setup(SimpleNamespace(download_model=False))
+    out = capsys.readouterr().out
+    assert "points at" in out
+    assert str(target) in out
+    entry = (tmp_path / "autostart" / "type-as-you-speak-tray.desktop").read_text(
+        encoding="utf-8"
+    )
+    assert f'Exec="{stable}" tray --detach' in entry
+
+
+def test_setup_is_quiet_when_the_stable_launcher_is_this_install(
+    monkeypatch, tmp_path, capsys
+):
+    # #581: stable launcher and invoking interpreter in the same
+    # environment — no provenance noise.
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    target = tmp_path / "venv" / "bin" / "tays"
+    target.parent.mkdir(parents=True)
+    target.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    target.chmod(0o755)
+    stable = tmp_path / ".local" / "bin" / "tays"
+    stable.parent.mkdir(parents=True)
+    stable.symlink_to(target)
+    monkeypatch.setattr(
+        setup.sys, "executable", str(tmp_path / "venv" / "bin" / "python")
+    )
+    setup.cmd_setup(SimpleNamespace(download_model=False))
+    assert "points at" not in capsys.readouterr().out
 
 
 def test_setup_falls_back_without_a_stable_launcher(monkeypatch, tmp_path, capsys):

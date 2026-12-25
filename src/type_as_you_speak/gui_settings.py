@@ -745,12 +745,13 @@ class SettingsWindow(QMainWindow, SettingsLifecycle):
                 ).format(e=e),
             )
             return
-        self._say(
-            self.tr("Tray icon: {s} (applied now)").format(
-                s="on" if visible else "off"
-            ),
-            4000,
+        message = self.tr("Tray icon: {s} (applied now)").format(
+            s="on" if visible else "off"
         )
+        notice = autostart.provenance_notice(sys.executable)
+        if notice:
+            message += " — " + notice
+        self._say(message, 4000)
 
     # ---- dictation key (issue #241) -------------------------------------------
     def _monitor_settings(self) -> QSettings:

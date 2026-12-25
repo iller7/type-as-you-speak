@@ -1293,6 +1293,28 @@ def test_cancel_button_runs_only_while_a_session_is_live(standalone, monkeypatch
     panel.stop()
 
 
+def test_save_discloses_a_stable_launcher_from_another_install(
+    standalone, monkeypatch, tmp_path
+):
+    # #581: the GUI login toggle writes through the stable launcher too —
+    # when it resolves into another install, the save reports that
+    # instead of silently rewiring the entry.
+    target = tmp_path / "snapshot" / "bin" / "tays"
+    target.parent.mkdir(parents=True)
+    target.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    target.chmod(0o755)
+    stable = tmp_path / ".local" / "bin" / "tays"
+    stable.parent.mkdir(parents=True)
+    stable.symlink_to(target)
+    standalone._fields["tray_visible"].setChecked(True)
+    monkeypatch.setattr(standalone, "_launch_tray", lambda: None)
+    monkeypatch.setattr(standalone, "_apply_dictation_key", lambda: None)
+    standalone.save()
+    message = standalone.statusBar().currentMessage()
+    assert "points at" in message
+    assert str(target) in message
+
+
 def test_system_and_typing_pages_can_be_built_without_a_window(gui_env, monkeypatch):
     from type_as_you_speak import config, gui_pages
 
