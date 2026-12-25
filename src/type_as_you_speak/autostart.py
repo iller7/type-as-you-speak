@@ -19,14 +19,15 @@ import sys
 import tempfile
 from pathlib import Path
 
+from .xdg import xdg_base
+
 # The entry name; a user-level file with this name shadows any system-wide
 # entry of the same name (the freedesktop autostart lookup order).
 APP_ID = "type-as-you-speak-tray"
 
 
 def entry_path() -> Path:
-    xdg = os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
-    return Path(xdg) / "autostart" / f"{APP_ID}.desktop"
+    return xdg_base("XDG_CONFIG_HOME", ".config") / "autostart" / f"{APP_ID}.desktop"
 
 
 def _stable_launcher() -> Path | None:
@@ -130,14 +131,21 @@ APP_ICON_NAME = "type-as-you-speak"
 
 
 def app_entry_path() -> Path:
-    xdg = os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))
-    return Path(xdg) / "applications" / f"{APP_ENTRY_ID}.desktop"
+    return (
+        xdg_base("XDG_DATA_HOME", ".local", "share")
+        / "applications"
+        / f"{APP_ENTRY_ID}.desktop"
+    )
 
 
 def app_icon_path() -> Path:
-    xdg = os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))
     return (
-        Path(xdg) / "icons" / "hicolor" / "scalable" / "apps" / f"{APP_ICON_NAME}.svg"
+        xdg_base("XDG_DATA_HOME", ".local", "share")
+        / "icons"
+        / "hicolor"
+        / "scalable"
+        / "apps"
+        / f"{APP_ICON_NAME}.svg"
     )
 
 

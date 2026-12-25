@@ -45,6 +45,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import console, input_tools
+from .xdg import xdg_base
 
 UINPUT_NODE = "/dev/uinput"
 UINPUT_RULE_PATH = "/etc/udev/rules.d/99-ydotool-uinput.rules"
@@ -184,8 +185,9 @@ def gaps(state: InputState) -> list[str]:
 
 
 def _unit_path() -> Path:
-    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-    return Path(base) / "systemd" / "user" / "ydotoold.service"
+    return (
+        xdg_base("XDG_CONFIG_HOME", ".config") / "systemd" / "user" / "ydotoold.service"
+    )
 
 
 def _unit_text(ydd: str) -> str:

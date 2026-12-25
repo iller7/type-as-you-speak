@@ -13,6 +13,7 @@ import threading
 import time
 
 from . import privacy
+from .xdg import xdg_base
 
 MODEL_FILES = [
     "config.json",
@@ -145,10 +146,7 @@ def native_tools_dir() -> Path | None:
     tools/."""
     if sys.prefix != sys.base_prefix:
         return None
-    root = Path(os.environ.get("XDG_DATA_HOME") or "")
-    if not root.is_absolute():
-        root = Path.home() / ".local" / "share"
-    base = root / "type-as-you-speak"
+    base = xdg_base("XDG_DATA_HOME", ".local", "share") / "type-as-you-speak"
     legacy = base / "granite" / sys.implementation.cache_tag
     if not legacy.exists():
         return base / "tools" / sys.implementation.cache_tag

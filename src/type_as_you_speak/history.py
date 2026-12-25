@@ -30,6 +30,8 @@ import tempfile
 import time
 from pathlib import Path
 
+from .xdg import xdg_base
+
 _APP_DIR = "type-as-you-speak"
 _STORE_NAME = "history.jsonl"
 _RETENTION_DAYS = {"7d": 7, "30d": 30}
@@ -48,10 +50,7 @@ def retention_days(value) -> int | None:
 def store_path() -> Path:
     """The history file: $XDG_DATA_HOME/type-as-you-speak/history.jsonl
     (the XDG default $HOME/.local/share when the variable is unset)."""
-    xdg = os.environ.get("XDG_DATA_HOME", "").strip()
-    if not xdg:
-        xdg = os.path.join(os.path.expanduser("~"), ".local", "share")
-    return Path(xdg) / _APP_DIR / _STORE_NAME
+    return xdg_base("XDG_DATA_HOME", ".local", "share") / _APP_DIR / _STORE_NAME
 
 
 def _valid_entry(obj) -> dict | None:

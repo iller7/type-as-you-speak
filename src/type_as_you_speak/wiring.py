@@ -20,6 +20,7 @@ import subprocess
 import sys
 
 from . import autostart
+from .xdg import xdg_base
 
 PROJECT_NAME = "type-as-you-speak"
 
@@ -35,10 +36,7 @@ def wiring_path() -> Path:
     The XDG base directory specification ignores empty and relative values;
     install.sh mirrors this fallback, so the two never disagree on the file.
     """
-    xdg = os.environ.get("XDG_STATE_HOME", "")
-    if not xdg.startswith("/"):
-        xdg = str(Path.home() / ".local" / "state")
-    return Path(xdg) / PROJECT_NAME / "wiring.json"
+    return xdg_base("XDG_STATE_HOME", ".local", "state") / PROJECT_NAME / "wiring.json"
 
 
 def read_wiring() -> dict | None:

@@ -22,6 +22,7 @@ from pathlib import Path
 
 from . import config as _config
 from . import privacy as _privacy
+from .xdg import xdg_base
 
 # The config/privacy aliases are this package's single import point: the other
 # cli modules (lifecycle, status, setup, the cli facade) read them through
@@ -32,8 +33,7 @@ __all__ = ["_config", "_privacy"]
 
 # ---- locations ----------------------------------------------------------------
 def _state_dir() -> Path:
-    xdg = os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state"))
-    d = Path(xdg) / "type-as-you-speak"
+    d = xdg_base("XDG_STATE_HOME", ".local", "state") / "type-as-you-speak"
     d.mkdir(mode=0o700, parents=True, exist_ok=True)
     d.chmod(0o700)
     return d
