@@ -398,12 +398,25 @@ def test_wrapped_cache_miss_is_not_misreported_as_gpu_failure(monkeypatch):
     assert "PRIVATE" not in str(exc.value)
 
 
-def test_build_non_offline_error_not_wrapped(monkeypatch):
+def test_build_cache_miss_is_wrapped_even_when_strict_offline_off(monkeypatch):
     fake_torch(monkeypatch, cuda_available=True)
     record = {}
     fake_transformers(monkeypatch, record, load_error=LocalEntryNotFoundError("nope"))
     _cfg(monkeypatch, device="cpu", strict_offline=False)
-    with pytest.raises(LocalEntryNotFoundError):
+    # Inference loads are cache-only regardless of strict_offline: unchecking
+    # it disables the process guard, not the Hub. A cache miss must still
+    # surface as the not-cached error, not a fetch attempt.
+    with pytest.raises(granite_asr.GraniteNotCachedError, match="tays download"):
+        granite_asr.build_granite_model()
+    assert record["processor"][1]["local_files_only"] is True
+    assert record["model"][1]["local_files_only"] is True
+
+
+def test_build_non_cache_error_not_wrapped(monkeypatch):
+    fake_torch(monkeypatch, cuda_available=True)
+    fake_transformers(monkeypatch, {}, load_error=ValueError("real failure"))
+    _cfg(monkeypatch, device="cpu", strict_offline=False)
+    with pytest.raises(ValueError):
         granite_asr.build_granite_model()
 
 

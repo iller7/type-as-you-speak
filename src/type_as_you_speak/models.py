@@ -76,9 +76,10 @@ def _load_model(name, **options):
     from huggingface_hub.errors import LocalEntryNotFoundError
 
     try:
-        return WhisperModel(
-            name, local_files_only=runtime.CFG.get("strict_offline", True), **options
-        )
+        # Cache-only regardless of strict_offline: unchecking it disables the
+        # process guard, not the Hub. Downloads happen only via explicit
+        # commands (tays download / setup), never at dictation time.
+        return WhisperModel(name, local_files_only=True, **options)
     except LocalEntryNotFoundError as error:
         raise ModelSetupError(NOT_CACHED_HINT) from error
 
