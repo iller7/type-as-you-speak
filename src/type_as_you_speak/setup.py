@@ -211,13 +211,10 @@ def cmd_setup(_args) -> int:
     print(console.section("Configuration"))
     ucfg = system._config.user_config_path()
     if not ucfg.is_file():
-        sample = Path(__file__).resolve().parents[2] / "config" / "default.toml"
         try:
             ucfg.parent.mkdir(parents=True, exist_ok=True)
             ucfg.write_text(
-                sample.read_text(encoding="utf-8")
-                if sample.is_file()
-                else _sample_config_text(),
+                _bundled_sample("default.toml") or _sample_config_text(),
                 encoding="utf-8",
             )
             print(f"  {console.ok_mark()} wrote sample config -> {ucfg}")
@@ -230,14 +227,18 @@ def cmd_setup(_args) -> int:
     # Drop a starter hotwords file next to the config if the user has none
     hotwords_path = ucfg.parent / "hotwords.txt"
     if not hotwords_path.is_file():
-        sample = Path(__file__).resolve().parents[2] / "config" / "hotwords.example.txt"
-        if sample.is_file():
+        text = _bundled_sample("hotwords.example.txt")
+        if text is None:
+            print(
+                "  " + console.warn_mark() + " could not find the starter hotwords file"
+            )
+        else:
             try:
-                hotwords_path.write_text(sample.read_text())
+                hotwords_path.write_text(text)
                 print(f"  {console.ok_mark()} starter hotwords -> {hotwords_path}")
                 print(console.note("(enable it with `hotwords_file` in your config)"))
-            except OSError:
-                pass
+            except OSError as e:
+                print(f"  {console.warn_mark()} could not write starter hotwords: {e}")
     elif hotwords_path.is_file():
         print(f"  {console.ok_mark()} hotwords file present -> {hotwords_path}")
 
@@ -297,6 +298,32 @@ def cmd_setup(_args) -> int:
     if getattr(_args, "download_model", False):
         return cmd_download(argparse.Namespace(model=None)) or (1 if fix_failed else 0)
     return 1 if fix_failed else 0
+
+
+def _bundled_sample(name: str) -> str | None:
+    """A shipped sample file (``default.toml``, ``hotwords.example.txt``)
+    from the package data, so seeding works identically from a checkout,
+    pipx, or wheel install (#580). Falls back to the source checkout's
+    ``config/`` copy when the package data is absent (e.g. a bare src
+    tree); None when neither exists."""
+    try:
+        from importlib.resources import files
+
+        resource = files("type_as_you_speak") / "data" / name
+        if resource.is_file():
+            return resource.read_text(encoding="utf-8")
+    except (ModuleNotFoundError, OSError, ValueError):
+        pass
+    return _checkout_sample(name)
+
+
+def _checkout_sample(name: str) -> str | None:
+    """The source checkout's ``config/`` copy of a sample file, when this
+    process runs from a checkout. None in an installed layout."""
+    checkout = Path(__file__).resolve().parents[2] / "config" / name
+    if checkout.is_file():
+        return checkout.read_text(encoding="utf-8")
+    return None
 
 
 def _sample_config_text() -> str:

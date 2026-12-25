@@ -295,6 +295,34 @@ def test_setup_keeps_an_existing_config_and_hotwords(monkeypatch, tmp_path, caps
     assert (tmp_path / "config.toml").read_text() == "model_name = 'large-v3'\n"
 
 
+def test_seeding_works_from_an_installed_layout(monkeypatch, tmp_path, capsys):
+    # #580: no source checkout behind __file__ (a wheel/pipx install) —
+    # the package data still seeds both files, with the usual lines.
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    monkeypatch.setattr(setup, "_checkout_sample", lambda name: None)
+    setup.cmd_setup(SimpleNamespace(download_model=False))
+    out = capsys.readouterr().out
+    assert "wrote sample config" in out
+    assert "starter hotwords" in out
+    assert (tmp_path / "config.toml").read_text() == (
+        ROOT / "config" / "default.toml"
+    ).read_text(encoding="utf-8")
+    assert (tmp_path / "hotwords.txt").read_text() == (
+        ROOT / "config" / "hotwords.example.txt"
+    ).read_text(encoding="utf-8")
+
+
+def test_bundled_samples_match_the_checkout_copies():
+    # #580: the shipped package data and the repo's config/ copies are
+    # one source of truth — drift fails here, not in a user's first run.
+    from importlib.resources import files
+
+    for name in ("default.toml", "hotwords.example.txt"):
+        assert (files("type_as_you_speak") / "data" / name).read_text(
+            encoding="utf-8"
+        ) == (ROOT / "config" / name).read_text(encoding="utf-8")
+
+
 def test_setup_writes_the_tray_autostart_entry_by_default(
     monkeypatch, tmp_path, capsys
 ):
