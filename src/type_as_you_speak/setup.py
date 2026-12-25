@@ -249,39 +249,66 @@ def cmd_setup(_args) -> int:
     # entry a package shipped.
     print()
     print(console.section("Desktop integration"))
-    from . import autostart
-
-    notice = autostart.provenance_notice(sys.executable)
-    if notice:
-        print(f"  {console.warn_mark()} {notice}")
-    try:
-        if system._config.load_config().get("tray_visible", True):
-            p = autostart.enable(sys.executable)
-            print(f"  {console.ok_mark()} tray icon autostart -> {p}")
-            print(
-                console.note("(turn it off in the settings window, Settings > Desktop)")
+    print(console.section("Desktop integration"))
+    if not _gui_extra_available():
+        # The tray icon and the Monitor menu entry both launch the GUI,
+        # which a core-only install cannot run: writing entries for it
+        # would only degrade at login (#590).
+        print(
+            "  "
+            + console.info_mark()
+            + " GUI extra not installed — skipping the tray autostart"
+            " and desktop menu entries"
+        )
+        print(
+            console.note(
+                "(install it with pip install 'type-as-you-speak[gui]',"
+                " or `uv sync --extra gui` in a source checkout)"
             )
-        else:
-            autostart.disable()
-            print(f"  {console.info_mark()} tray icon disabled (tray_visible = false)")
-    except OSError as e:
-        print(f"  {console.warn_mark()} could not write the tray autostart entry: {e}")
+        )
+    else:
+        from . import autostart
 
-    # The desktop menu entry (issue #269) opens the Monitor window and is
-    # independent of the tray icon: users who turn the tray off still need a
-    # way to start the application.
-    try:
-        entry, icon = autostart.install_app_entry()
-        print(f"  {console.ok_mark()} desktop menu entry -> {entry}")
-        if icon is None:
-            print(
-                console.note(
-                    "(the app icon could not be installed; the menu"
-                    " shows a generic icon)"
+        notice = autostart.provenance_notice(sys.executable)
+        if notice:
+            print(f"  {console.warn_mark()} {notice}")
+
+        try:
+            if system._config.load_config().get("tray_visible", True):
+                p = autostart.enable(sys.executable)
+                print(f"  {console.ok_mark()} tray icon autostart -> {p}")
+                print(
+                    console.note(
+                        "(turn it off in the settings window, Settings > Desktop)"
+                    )
                 )
+            else:
+                autostart.disable()
+                print(
+                    f"  {console.info_mark()} tray icon disabled (tray_visible = false)"
+                )
+        except OSError as e:
+            print(
+                f"  {console.warn_mark()} could not write the tray autostart entry: {e}"
             )
-    except OSError as e:
-        print(f"  {console.warn_mark()} could not write the desktop menu entry: {e}")
+
+        # The desktop menu entry (issue #269) opens the Monitor window and
+        # is independent of the tray icon: users who turn the tray off
+        # still need a way to start the application.
+        try:
+            entry, icon = autostart.install_app_entry()
+            print(f"  {console.ok_mark()} desktop menu entry -> {entry}")
+            if icon is None:
+                print(
+                    console.note(
+                        "(the app icon could not be installed; the menu"
+                        " shows a generic icon)"
+                    )
+                )
+        except OSError as e:
+            print(
+                f"  {console.warn_mark()} could not write the desktop menu entry: {e}"
+            )
 
     print()
     print(console.section("Next steps"))
@@ -324,6 +351,16 @@ def _checkout_sample(name: str) -> str | None:
     if checkout.is_file():
         return checkout.read_text(encoding="utf-8")
     return None
+
+
+def _gui_extra_available() -> bool:
+    """Whether the optional `gui` extra (PySide6 + tomlkit) is importable,
+    so the tray and Monitor entries setup writes can actually launch."""
+    import importlib.util
+
+    return all(
+        importlib.util.find_spec(name) is not None for name in ("PySide6", "tomlkit")
+    )
 
 
 def _sample_config_text() -> str:
