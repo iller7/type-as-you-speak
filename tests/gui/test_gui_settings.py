@@ -17,6 +17,9 @@ def gui_env(idle_status, monkeypatch, tmp_path):
     """An offscreen QApplication plus the patches a real SettingsWindow needs
     at construction (no GPU probes, no real ``tays`` subprocess)."""
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    # HOME too: SettingsWindow.save() writes autostart entries through
+    # _command, which prefers a stable ~/.local/bin/tays (#565).
+    monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     # The History page (#409) reads its store from the data directory — keep
@@ -1483,6 +1486,26 @@ def test_rules_and_replacements_editors_keep_mid_line_hashes(
     # The hotwords contract is deliberately unchanged: the runtime cuts at
     # ANY '#', and the editor shows what the runtime actually uses.
     assert standalone.hw_area.toPlainText() == "C"
+
+
+def test_save_names_the_stable_launcher_in_the_autostart_entry(
+    standalone, monkeypatch, tmp_path
+):
+    # #565 at the real caller: saving with the tray visible writes the
+    # autostart entry through autostart.enable, which must prefer the
+    # stable ~/.local/bin/tays over the running interpreter.
+    launcher = tmp_path / ".local" / "bin" / "tays"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    launcher.chmod(0o755)
+    standalone._fields["tray_visible"].setChecked(True)
+    monkeypatch.setattr(standalone, "_launch_tray", lambda: None)
+    monkeypatch.setattr(standalone, "_apply_dictation_key", lambda: None)
+    standalone.save()
+    entry = (tmp_path / "autostart" / "type-as-you-speak-tray.desktop").read_text(
+        encoding="utf-8"
+    )
+    assert f'Exec="{launcher}" tray --detach' in entry
 
 
 def test_reopen_then_save_round_trip_keeps_mid_line_hash_lines(

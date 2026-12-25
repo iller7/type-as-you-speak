@@ -44,7 +44,10 @@ def _env(monkeypatch, tmp_path, session, present, daemon_running=True, compatibl
     monkeypatch.delenv("YDOTOOL_SOCKET", raising=False)
     # cmd_setup writes the tray autostart entry (issue #207) and the desktop
     # menu entry + its icon (issue #269): keep them in the temp dir, never
-    # the real ~/.config/autostart or ~/.local/share.
+    # the real ~/.config/autostart or ~/.local/share. HOME too: the entry
+    # writers prefer a stable ~/.local/bin/tays (#565), so the real one
+    # must never leak into a setup test.
+    monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     # The GPU probes (#559) would otherwise read the real machine — a dev
@@ -304,6 +307,35 @@ def test_setup_writes_the_tray_autostart_entry_by_default(
     assert entry.is_file(), "the default-on tray icon needs its autostart entry"
     assert "Hidden" not in entry.read_text(encoding="utf-8")
     assert "tray icon autostart" in out
+
+
+def test_setup_names_the_stable_launcher_when_one_exists(monkeypatch, tmp_path, capsys):
+    # #565: with a stable ~/.local/bin/tays present, setup must write the
+    # entry against it, wherever the running interpreter lives.
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    launcher = tmp_path / ".local" / "bin" / "tays"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    launcher.chmod(0o755)
+    setup.cmd_setup(SimpleNamespace(download_model=False))
+    entry = (tmp_path / "autostart" / "type-as-you-speak-tray.desktop").read_text(
+        encoding="utf-8"
+    )
+    assert f'Exec="{launcher}" tray --detach' in entry
+
+
+def test_setup_falls_back_without_a_stable_launcher(monkeypatch, tmp_path, capsys):
+    # #565: HOME is synthetic, so no stable launcher exists — the entry
+    # must resolve through the interpreter-adjacent fallback, never the
+    # developer's real ~/.local/bin/tays.
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    assert not (tmp_path / ".local" / "bin" / "tays").exists()
+    setup.cmd_setup(SimpleNamespace(download_model=False))
+    entry = (tmp_path / "autostart" / "type-as-you-speak-tray.desktop").read_text(
+        encoding="utf-8"
+    )
+    assert "Exec=" in entry
+    assert ".local/bin/tays" not in entry
 
 
 def test_setup_hides_the_tray_autostart_when_disabled(monkeypatch, tmp_path, capsys):
