@@ -133,8 +133,16 @@ def cmd_setup(_args) -> int:
     # with the printed commands as the manual remedy.
     from . import input_setup
 
+    # A fixer returning 1 (declined, failed, or guidance-only) must reach
+    # the shell: scripts and unattended runs cannot tell "fixed" from
+    # "not fixed" from a success exit code.
+    fix_failed = False
     if input_setup.gaps(input_setup.detect()):
-        input_setup.ensure_input(assume_yes=getattr(_args, "fix_input", False))
+        fix_failed = (
+            fix_failed
+            or input_setup.ensure_input(assume_yes=getattr(_args, "fix_input", False))
+            != 0
+        )
 
     # The GPU runtime is the next gap the check list cannot see (#559): a
     # card proves nothing — CTranslate2 dlopens libcublas at the first
@@ -145,7 +153,10 @@ def cmd_setup(_args) -> int:
     from . import gpu_setup
 
     if gpu_setup.gaps(gpu_setup.detect()):
-        gpu_setup.ensure_gpu(assume_yes=getattr(_args, "fix_gpu", False))
+        fix_failed = (
+            fix_failed
+            or gpu_setup.ensure_gpu(assume_yes=getattr(_args, "fix_gpu", False)) != 0
+        )
 
     # Configured-engine readiness: the optional torch-chain tools are a real
     # requirement — report them with the same shared hint the start preflight
@@ -281,8 +292,8 @@ def cmd_setup(_args) -> int:
         f"  Then just try:  {console.paint('tays start', 'bold')}   (or: tays status)"
     )
     if getattr(_args, "download_model", False):
-        return cmd_download(argparse.Namespace(model=None))
-    return 0
+        return cmd_download(argparse.Namespace(model=None)) or (1 if fix_failed else 0)
+    return 1 if fix_failed else 0
 
 
 def _sample_config_text() -> str:

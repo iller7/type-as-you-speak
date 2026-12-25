@@ -125,7 +125,10 @@ def test_setup_reports_all_satisfied(monkeypatch, tmp_path, capsys):
 
 
 def test_setup_flags_missing_tools(monkeypatch, tmp_path, capsys):
+    from type_as_you_speak import input_setup
+
     _env(monkeypatch, tmp_path, "none", set())
+    monkeypatch.setattr(input_setup, "ensure_input", lambda **kw: 0)
     rc = setup.cmd_setup(SimpleNamespace(download_model=False))
     out = capsys.readouterr().out
     assert rc == 0
@@ -192,7 +195,7 @@ def test_setup_offers_the_input_fix_when_the_stack_is_incomplete(
     _env(monkeypatch, tmp_path, "wayland", _satisfied_tools(), daemon_running=False)
     calls = []
     monkeypatch.setattr(input_setup, "ensure_input", lambda **kw: calls.append(kw) or 1)
-    setup.cmd_setup(SimpleNamespace(download_model=False, fix_input=False))
+    assert setup.cmd_setup(SimpleNamespace(download_model=False, fix_input=False)) == 1
     assert calls == [{"assume_yes": False}]
 
 
@@ -202,8 +205,16 @@ def test_setup_fix_input_flag_is_explicit_consent(monkeypatch, tmp_path, capsys)
     _env(monkeypatch, tmp_path, "wayland", _satisfied_tools(), daemon_running=False)
     calls = []
     monkeypatch.setattr(input_setup, "ensure_input", lambda **kw: calls.append(kw) or 1)
-    setup.cmd_setup(SimpleNamespace(download_model=False, fix_input=True))
+    assert setup.cmd_setup(SimpleNamespace(download_model=False, fix_input=True)) == 1
     assert calls == [{"assume_yes": True}]
+
+
+def test_setup_exits_zero_when_a_fix_applies(monkeypatch, tmp_path, capsys):
+    from type_as_you_speak import input_setup
+
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools(), daemon_running=False)
+    monkeypatch.setattr(input_setup, "ensure_input", lambda **kw: 0)
+    assert setup.cmd_setup(SimpleNamespace(download_model=False, fix_input=True)) == 0
 
 
 def test_setup_does_not_offer_a_fix_when_the_stack_is_complete(
@@ -234,7 +245,7 @@ def test_setup_fix_gpu_flag_is_explicit_consent(monkeypatch, tmp_path, capsys):
     )
     calls = []
     monkeypatch.setattr(gpu_setup, "ensure_gpu", lambda **kw: calls.append(kw) or 1)
-    setup.cmd_setup(SimpleNamespace(download_model=False, fix_gpu=True))
+    assert setup.cmd_setup(SimpleNamespace(download_model=False, fix_gpu=True)) == 1
     assert calls == [{"assume_yes": True}]
 
 
