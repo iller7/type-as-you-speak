@@ -1037,11 +1037,27 @@ def run_session(reader, t0, prepared=None):
 
     # The loop below calls do_round(...) either way; only the engine differs.
     if provider.transcribe_words is not None:
-        do_round = do_round_words  # adapter engines with word timestamps (#288)
+        _round = do_round_words  # adapter engines with word timestamps (#288)
     elif provider.has_word_timestamps:
-        do_round = do_round_whisper  # whisper's faster-whisper path
+        _round = do_round_whisper  # whisper's faster-whisper path
     else:
-        do_round = do_round_blob  # wordless engines
+        _round = do_round_blob  # wordless engines
+
+    def do_round(*args, **kwargs):
+        # "Processing" is a published phase (#452): a decode round is
+        # recognising/committing, not listening. State returns to
+        # listening once speech has arrived, else preparing.
+        if not runtime._stop["flag"]:
+            runtime.RUNTIME["state"] = "processing"
+            runtime._write_live_state()
+        try:
+            return _round(*args, **kwargs)
+        finally:
+            if not runtime._stop["flag"]:
+                runtime.RUNTIME["state"] = (
+                    "listening" if last_speech is not None else "preparing"
+                )
+                runtime._write_live_state()
 
     interrupted = False
     while not runtime._stop["flag"]:

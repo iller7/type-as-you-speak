@@ -349,3 +349,12 @@ duck_ramp_ms = 400      # fade time per ramp, ms (smoothness of the dip/restore)
 # engine setting: the settings window applies a change to it right away
 # (starts/stops the icon), it doesn't wait for a session.
 tray_visible = true
+
+# Opt-in floating pill (#452): `tays monitor` also shows a compact,
+# draggable pill docked to a screen edge — phase, live level, last
+# committed line, and Stop/Cancel while a session runs. Clicking the
+# pill toggles dictation. Its position snaps to an edge and persists.
+# Default off. On Wayland the pill cannot stay above other windows —
+# stacking is the compositor's decision; use your desktop's window
+# rule if you want it pinned.
+pill_mode = false

@@ -85,7 +85,7 @@ def session(monkeypatch, tmp_path):
     # Replace-at-end (#468) talks to the desktop a11y bus: keep it out of the
     # suite by default — dedicated tests opt in.
     monkeypatch.setattr(engine.runtime, "REPLACE_AT_END", False)
-    notified, typed, decoded, ready, phases = [], [], [], [], []
+    notified, typed, decoded, ready, phases, round_states = [], [], [], [], [], []
     monkeypatch.setattr(
         engine.typing,
         "notify_ready",
@@ -135,6 +135,7 @@ def session(monkeypatch, tmp_path):
         def transcribe(audio, **kwargs):
             if not kwargs.get("word_timestamps"):
                 return iter(()), None
+            round_states.append(engine.runtime.RUNTIME.get("state"))
             decoded.append(kwargs)
             return (decode(audio, kwargs) if decode else iter([segment()])), None
 
@@ -151,6 +152,7 @@ def session(monkeypatch, tmp_path):
         decoded=decoded,
         ready=ready,
         phases=phases,
+        round_states=round_states,
     )
 
 
@@ -550,6 +552,13 @@ def test_silence_never_announces_listening(session):
     assert engine.runtime.RUNTIME["state"] == "preparing"
     session.run(chunks=[silence, np.ones(16000, dtype=np.float32)])
     assert session.ready == ["listening"]
+
+
+def test_decode_rounds_publish_the_processing_phase(session):
+    # #452: while a transcription round runs, live.json says "processing",
+    # not "listening"; between rounds it returns to listening.
+    assert session.run() == 0
+    assert session.round_states == ["processing"]
     assert engine.runtime.RUNTIME["state"] == "listening"
 
 

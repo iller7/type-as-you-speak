@@ -84,7 +84,10 @@ def _status_text(st: dict) -> str:
             on = f"{cpu} (CPU)" if cpu else "CPU"
         else:
             on = dev.upper()
-        phase = "Listening" if st.get("state") == "listening" else "Preparing"
+        phase = {
+            "listening": "Listening",
+            "processing": "Processing",
+        }.get(st.get("state"), "Preparing")
         text = f"● {phase} - {model} on {on}"
     else:
         cpu = st.get("cpu")

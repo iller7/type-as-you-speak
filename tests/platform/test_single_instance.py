@@ -173,7 +173,7 @@ def test_cmd_gui_alias_opens_the_monitor_on_the_settings_tab_and_holds_its_lock(
     monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
     observed = {}
 
-    def fake_main(initial_tab: int = 0):
+    def fake_main(initial_tab: int = 0, **_kw):
         observed["tab"] = initial_tab
         # while the window is open, a second launch must be denied
         observed["second_acquire"] = cli._acquire_lock("monitor.pid", 4242)
@@ -196,8 +196,8 @@ def _install_fake_monitor(monkeypatch, calls: list) -> None:
     """Stand in for the real PySide6 window module so cmd_monitor runs in
     tests (same both-sites patching as the gui fake)."""
 
-    def fake_main(initial_tab: int = 0):
-        calls.append(("monitor.main", initial_tab))
+    def fake_main(initial_tab: int = 0, **_kw):
+        calls.append(("monitor.main", initial_tab, _kw.get("pill", False)))
         return 0
 
     fake = SimpleNamespace(main=fake_main)
@@ -245,7 +245,7 @@ def test_cmd_monitor_opens_on_requested_tab(tmp_path, monkeypatch):
         calls = []
         _install_fake_monitor(monkeypatch, calls)
         assert cli.cmd_monitor(SimpleNamespace(settings=settings)) == 0
-        assert calls == [("monitor.main", want_tab)], calls
+        assert calls == [("monitor.main", want_tab, False)], calls
 
 
 @pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
@@ -253,7 +253,7 @@ def test_cmd_monitor_holds_the_lock_for_monitor_mains_lifetime(tmp_path, monkeyp
     monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
     observed = {}
 
-    def fake_main(initial_tab: int = 0):
+    def fake_main(initial_tab: int = 0, **_kw):
         # while the monitor is open, a second launch must be denied
         observed["second_acquire"] = cli._acquire_lock("monitor.pid", 4242)
         return 0

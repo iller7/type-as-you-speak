@@ -133,6 +133,10 @@ DEFAULTS = {
     # On KDE the panel applet can fill the same role; turning this off there
     # avoids the double icon.
     "tray_visible": True,
+    # Opt-in floating pill (#452): `tays monitor` also shows the compact
+    # edge pill (phase, level, last committed line, stop/cancel). Default
+    # off — the pill is a new surface, not a replacement for the window.
+    "pill_mode": False,
     # Whisper "end-of-speech" hallucinations: when it hits trailing silence it emits a
     # stock closing line (or re-emits your last phrase). These trailing phrases are
     # stripped before typing (see clean_hallucinations in engine.py). Add any you spot.
@@ -299,6 +303,7 @@ _ENV_MAP: dict[str, tuple[str, Callable[[str], object]]] = {
     "DICTATE_INPUT": ("input_device", str),
     "DICTATE_TYPE_MS": ("type_ms", int),
     "DICTATE_CLIPBOARD_RESTORE_S": ("clipboard_restore_s", float),
+    "DICTATE_PILL_MODE": ("pill_mode", _env_bool),
     "DICTATE_REPLACE_AT_END": ("replace_at_end", _env_bool),
     "DICTATE_CPU_THREADS": ("cpu_threads", int),
     "DICTATE_RESIDENT_ENGINE": ("resident_engine", _env_bool),
