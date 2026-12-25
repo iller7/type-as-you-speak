@@ -51,7 +51,7 @@ Use this model for the run (e.g.\ \fIsmall.en\fR, \fImedium.en\fR),
 overriding your configuration.
 .TP
 \-\-engine ENGINE
-Use this recognition engine for the run (\fIwhisper\fR or \fIgranite\fR),
+Use this recognition engine for the run (\fIwhisper\fR, \fIgranite\fR or \fIparakeet\fR),
 overriding your configuration.
 .RE
 .TP
@@ -83,7 +83,7 @@ to your Dictation key (see \fBtays keybind\fR).
 Model for the session you start (ignored when stopping).
 .TP
 \-\-engine ENGINE
-Engine for the session you start (\fIwhisper\fR or \fIgranite\fR),
+Engine for the session you start (\fIwhisper\fR, \fIgranite\fR or \fIparakeet\fR),
 ignored when stopping.
 .TP
 \-\-json
@@ -149,7 +149,7 @@ MODEL
 The model name to download.
 .TP
 \-\-engine ENGINE
-The engine whose model to download (\fIwhisper\fR or \fIgranite\fR);
+The engine whose model to download (\fIwhisper\fR, \fIgranite\fR or \fIparakeet\fR);
 defaults to your configured engine.
 .TP
 \-\-force
@@ -161,9 +161,9 @@ model; enable it with \fBcleanup_model\fR in the configuration.
 .RE
 .TP
 \fBmodels\fR [\-\-engine ENGINE]
-List the available models and sizes for an engine (\fIwhisper\fR or
-\fIgranite\fR), and your current choice; defaults to your configured
-engine.
+List the available models and sizes for an engine (\fIwhisper\fR,
+\fIgranite\fR or \fIparakeet\fR), and your current choice; defaults to
+your configured engine.
 .TP
 \fBuse-checkout\fR \fIpath\fR
 Make the source checkout at \fIpath\fR authoritative for every desktop

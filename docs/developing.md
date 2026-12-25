@@ -16,6 +16,7 @@ Developer documentation for people who build, test, package or contribute to typ
 | [Contributor setup](contributor-setup.md) | Prepare the editable checkout, run focused checks and preview the docs |
 | [Architecture](architecture.md) | Find the code responsible for capture, recognition, input, configuration and lifecycle |
 | [Testing and platforms](testing.md) | Choose automated checks and understand desktop/GPU qualification gaps |
+| [Test evidence](test-evidence.md) | Read the measurements and regressions behind the coverage claims |
 | [CI](ci.md) | Understand triggers, job selection, required gates and action pinning |
 | [Releases](releases.md) | Follow a change from feature PR through immutable publication and recovery |
 | [Distribution](distribution.md) | Distinguish release assets from package-manager channels and verify provenance |
