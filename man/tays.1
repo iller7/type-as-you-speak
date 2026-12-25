@@ -43,7 +43,9 @@ including from a repository checkout.
 .TP
 \fBstart\fR [\-\-model NAME] [\-\-engine ENGINE]
 Run a live session in the foreground. Output volume is ducked while the
-microphone is live. Ctrl-C stops.
+microphone is live. Ctrl-C stops. Idempotent: if a session is already
+running, it reports the running session and exits 0 instead of starting
+a second one.
 .RS
 .TP
 \-\-model NAME

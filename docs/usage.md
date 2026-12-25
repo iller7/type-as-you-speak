@@ -66,7 +66,7 @@ The toggle stays the default interaction. If you prefer hold-to-talk — hold th
 - **Sway and Hyprland** can express the pair: their configs can bind a command to a key's *release* event (`bindsym --release`; Hyprland's `bindr`). Sway caveat: if another key is pressed during the hold, the release binding may not fire — `tays stop` (or `tays toggle`) then ends the session.
 - **KDE, GNOME, XFCE and generic run-command shortcuts** fire on key press only — no release event is delivered — so the pair cannot be expressed there; the toggle stays the mode. On X11 an app-side key grab could express hold-to-talk; this app does not grab keys itself.
 
-The pair reuses the existing commands, so it inherits their guarantees: the single-instance lock refuses a duplicate session (a `tays start` while one is running reports the running session instead of starting a second one), and every state change is announced through the desktop notification — “Listening…” when the session starts, “Stopped.” when it ends.
+The pair reuses the existing commands, so it inherits their guarantees: the single-instance lock refuses a duplicate session (a `tays start` while one is running reports the running session instead of starting a second one, and still exits 0 — `start` is idempotent, so scripts tell "already running" from the message, not the exit code), and every state change is announced through the desktop notification — “Listening…” when the session starts, “Stopped.” when it ends.
 
 ## Where the rest lives
 
