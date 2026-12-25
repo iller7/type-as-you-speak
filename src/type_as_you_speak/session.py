@@ -1066,11 +1066,6 @@ def run_session(reader, t0, prepared=None):
         # AudioReader drainer thread (audio.AudioReader._publish_level), ~30 Hz,
         # so it tracks speech live rather than once per 300 ms chunk. Amplitude
         # only — never audio content.
-        if not runtime._stop["flag"] and runtime.RUNTIME["state"] != "listening":
-            runtime.RUNTIME["state"] = "listening"
-            runtime._write_live_state()
-            runtime._log(f"ready in {time.time() - t0:.2f}s — speak now")
-            typing.notify_ready()
         now = time.time()
         # Test mode: DICTATE_WAV + DICTATE_REALTIME=1 paces file playback
         # like a live mic, so the round/commit logic behaves realistically.
@@ -1079,6 +1074,14 @@ def run_session(reader, t0, prepared=None):
 
         prob = speech_prob(chunk)
         if prob >= runtime.VAD_THRESHOLD:
+            # "Listening" means speech is actually arriving (#579): flip
+            # only on the first VAD-positive chunk, so silence or noise
+            # never fires the ready notification before any speech.
+            if not runtime._stop["flag"] and runtime.RUNTIME["state"] != "listening":
+                runtime.RUNTIME["state"] = "listening"
+                runtime._write_live_state()
+                runtime._log(f"ready in {time.time() - t0:.2f}s — speak now")
+                typing.notify_ready()
             if last_speech is None:
                 # First speech of the session: seed pending with the retained
                 # pre-roll so a soft sentence onset isn't lost (#116), and log
