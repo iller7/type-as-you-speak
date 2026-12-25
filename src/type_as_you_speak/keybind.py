@@ -332,6 +332,62 @@ def pair_steps_for(
     )
 
 
+def _instructed_line(line: str) -> bool:
+    """True for the ``instructed`` key line of a monitor.conf section —
+    QSettings writes ``instructed=value``, a hand edit may space it."""
+    stripped = line.lstrip()
+    if not stripped.startswith("instructed"):
+        return False
+    rest = stripped[len("instructed") :].lstrip()
+    return rest[:1] in ("=", ":")
+
+
+def _record_instructed(cmd: str) -> None:
+    """Record the command this route just instructed the user to bind
+    (issue #566): ``tays doctor`` checks that the launcher it names still
+    exists, so a binding orphaned by a removal is reported instead of
+    dying silently on every press. Desktop chrome and best-effort — the
+    record is written line-wise so every line that is not ours survives
+    byte-for-byte (the GUI writes this file with QSettings), and an
+    unreadable or unwritable config never breaks the printed steps."""
+    if not cmd or "\n" in cmd or "\r" in cmd:
+        return
+    try:
+        from .config import user_config_path
+
+        path = user_config_path().parent / "monitor.conf"
+        lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    except OSError:
+        return
+    header = "[dictation]"
+    start = next((i for i, ln in enumerate(lines) if ln.strip() == header), None)
+    if start is None:
+        if lines:
+            lines.append("")
+        lines += [header, f"instructed={cmd}"]
+    else:
+        end = next(
+            (
+                i
+                for i in range(start + 1, len(lines))
+                if lines[i].lstrip().startswith("[")
+            ),
+            len(lines),
+        )
+        existing = next(
+            (i for i in range(start + 1, end) if _instructed_line(lines[i])), None
+        )
+        if existing is not None:
+            lines[existing] = f"instructed={cmd}"
+        else:
+            lines.insert(start + 1, f"instructed={cmd}")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    except OSError:
+        return
+
+
 def cmd_keybind(args) -> int:
     de = (args.de or _detect_de()).lower()
     if de not in _KEYBIND_STEPS:
@@ -356,6 +412,7 @@ def cmd_keybind(args) -> int:
         print("--push-to-talk prints it.)")
         return 0
     cmd = f"{exe} toggle"
+    _record_instructed(cmd)
     print("Bind this command to your Dictation key (a *toggle*: press to start,")
     print("press again to stop):\n")
     print(f"    {cmd}\n")

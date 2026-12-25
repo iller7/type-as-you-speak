@@ -11,8 +11,10 @@ GPU fallback ladder, the recorded keybind and the config warnings
 
 Privacy is the contract, not an afterthought: the report never carries
 speech, hotwords, credentials or private paths beyond the user's own
-config file. Probes report names, kinds and booleans; config warnings name
-keys and positions, never values. Every probe degrades to "not available"
+config file — the one path it names is the product's own launcher, when a
+dictation-key binding is dead and the user has to recognise it. Probes
+report names, kinds and booleans; config warnings name keys and
+positions, never values. Every probe degrades to "not available"
 instead of raising, so doctor runs on a machine that is anything but
 ready — that is the point of it.
 """
@@ -20,6 +22,7 @@ ready — that is the point of it.
 import configparser
 import ctypes.util
 import json
+import os
 import shutil
 
 from . import (
@@ -56,11 +59,11 @@ def _seccomp_available() -> bool:
         return False
 
 
-def _keybind_record() -> tuple[str, str]:
-    """(recorded combo, applied target) from the settings window's INI file,
-    or ('', '') when there is none or it cannot be read. Read with the stdlib
-    INI parser — the window writes QSettings IniFormat, and doctor must not
-    need the GUI extra to run."""
+def _keybind_record() -> tuple[str, str, str]:
+    """(recorded combo, applied target, instructed command) from the
+    settings window's INI file, or ('', '', '') when there is none or it
+    cannot be read. Read with the stdlib INI parser — the window writes
+    QSettings IniFormat, and doctor must not need the GUI extra to run."""
     p = config.user_config_path().parent / "monitor.conf"
     try:
         cp = configparser.ConfigParser(interpolation=None)
@@ -69,10 +72,37 @@ def _keybind_record() -> tuple[str, str]:
             return (
                 cp.get("dictation", "key", fallback=""),
                 cp.get("dictation", "applied", fallback=""),
+                cp.get("dictation", "instructed", fallback=""),
             )
     except Exception:
         pass
-    return "", ""
+    return "", "", ""
+
+
+def _dead_binding_launcher(instructed: str, applied: str) -> str:
+    """The launcher a recorded binding names that no longer exists, or ''.
+    ``instructed`` is the bare command the product printed for the user to
+    bind (issue #566); ``applied`` is ``{de}:{command}:{combo}`` from a
+    successful apply. The product checks only what it recorded itself —
+    never what a third-party shortcut store happens to hold."""
+    candidates = []
+    if instructed:
+        candidates.append(instructed.split(" ", 1)[0])
+    if applied:
+        parts = applied.split(":", 2)
+        if len(parts) == 3:
+            candidates.append(parts[1].split(" ", 1)[0])
+    for exe in candidates:
+        if not exe:
+            continue
+        if not os.path.isabs(exe):
+            # A bare name: the desktop's shortcut tool resolves it through
+            # PATH, so resolve it the same way before calling it dead.
+            if shutil.which(exe):
+                continue
+        if not keybind._is_launcher(exe):
+            return exe
+    return ""
 
 
 def _model_report(cfg: dict) -> dict:
@@ -134,7 +164,7 @@ def _report() -> dict:
     probe degrades to None/False/[] instead of raising."""
     cfg = config.load_config()
     de = keybind._detect_de()
-    recorded, applied = _keybind_record()
+    recorded, applied, instructed = _keybind_record()
     gpu = status._gpu_name()
     # The AMD surface (#559): the same detection the setup fixer uses, so
     # doctor and setup never disagree about the card or the guidance.
@@ -176,9 +206,11 @@ def _report() -> dict:
         "keybind": {
             "de": de,
             "recorded": recorded,
+            "instructed": instructed,
             "applied": bool(recorded)
             and applied == f"{de}:{keybind._toggle_command()}:{recorded}",
             "writable": de in keybind.APPLY_DES,
+            "dead_launcher": _dead_binding_launcher(instructed, applied),
         },
         "warnings": config.config_warnings(),
     }
@@ -190,10 +222,12 @@ def _mark(ok: bool, text: str) -> str:
 
 def _render(rep: dict) -> str:
     """The human report: sections in the order a first-run user walks them.
-    Names and kinds only — never a config value, an audio sample or a path
-    beyond the user's own config file. Styling comes from the shared console
-    module (#551): a terminal gets section headers, colour and hints on their
-    own line; every other stream keeps the historical plain markers."""
+    Names and kinds only — never a config value or an audio sample; the one
+    path it names is the product's own launcher, when a dictation-key
+    binding is dead and the user has to recognise it (issue #566). Styling
+    comes from the shared console module (#551): a terminal gets section
+    headers, colour and hints on their own line; every other stream keeps
+    the historical plain markers."""
     lines = [
         console.section(
             f"type-as-you-speak {rep['version']} - doctor (read-only readiness report)"
@@ -311,7 +345,19 @@ def _render(rep: dict) -> str:
     lines += ["", console.section("Keybind")]
     kb = rep["keybind"]
     lines.append(console.kv("recorded key", kb["recorded"] or "none"))
-    if kb["recorded"]:
+    if kb["dead_launcher"]:
+        # Issue #566: the launcher a recorded binding names is gone — every
+        # press fails inside the desktop's shortcut tool, silently. The path
+        # is the product's own launcher, named so the user can recognise the
+        # binding to remove or re-bind.
+        lines += console.check_lines(
+            False,
+            f"a dictation-key binding names {kb['dead_launcher']}, "
+            "which no longer exists",
+            "run: tays keybind for the current command, then bind it "
+            "in your desktop's shortcut settings",
+        )
+    elif kb["recorded"]:
         if kb["applied"]:
             lines.append(_mark(True, "the binding is applied to the desktop"))
         else:

@@ -833,6 +833,7 @@ class SettingsWindow(QMainWindow, SettingsLifecycle):
         self._dictation_saved = combo
         if not combo:
             s.remove("dictation/applied")
+            s.remove("dictation/instructed")
             s.sync()
             self._say(
                 self.tr(
@@ -848,9 +849,14 @@ class SettingsWindow(QMainWindow, SettingsLifecycle):
             ok, msg = keybind.apply_binding(combo, de=de, cmd=cmd)
             if ok:
                 s.setValue("dictation/applied", target)
+                s.remove("dictation/instructed")
                 s.sync()
                 self._say(msg, 8000)
             else:
+                # The apply failed: the steps below are the manual route,
+                # so the product now owns an instructed command too (#566).
+                s.setValue("dictation/instructed", cmd)
+                s.sync()
                 QMessageBox.warning(
                     self.window(),
                     self.tr("Dictation key"),
@@ -859,6 +865,10 @@ class SettingsWindow(QMainWindow, SettingsLifecycle):
                     + self._plain(keybind.steps_for(de=de, combo=combo, cmd=cmd)),
                 )
             return
+        # No app-writable store on this desktop: the steps below are the
+        # only route — record the command the product instructed (#566).
+        s.setValue("dictation/instructed", cmd)
+        s.sync()
         box = QMessageBox(
             QMessageBox.Icon.Information,
             self.tr("Dictation key"),

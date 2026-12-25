@@ -354,6 +354,80 @@ def test_dictation_key_guidance_dialog_for_kde(standalone, monkeypatch):
     clipboard.setText.assert_called_once_with("tays toggle")
 
 
+def test_dictation_key_records_the_instructed_command_for_kde(standalone, monkeypatch):
+    """Issue #566: on a desktop with no app-writable shortcut store, the
+    recorder keeps the command the guidance instructs (monitor.conf), so
+    `tays doctor` can later detect a binding whose launcher is gone - and
+    clearing the combo clears the record with it."""
+    from PySide6.QtGui import QKeySequence
+    from PySide6.QtWidgets import QMessageBox, QToolButton
+
+    from type_as_you_speak import gui_settings, keybind
+
+    monkeypatch.setattr(keybind, "_toggle_command", lambda: "/opt/tays toggle")
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
+    monkeypatch.setattr(gui_settings.SettingsWindow, "_launch_tray", lambda self: None)
+
+    class QuietBox(QMessageBox):
+        def exec(self):  # never block: the test only reads the record
+            return QMessageBox.StandardButton.Ok
+
+    monkeypatch.setattr(gui_settings, "QMessageBox", QuietBox)
+    standalone._dictation_edit.setKeySequence(QKeySequence("Ctrl+M"))
+    standalone.save()
+
+    conf = gui_settings.user_config_path().parent / "monitor.conf"
+    assert conf.is_file()
+    assert "instructed=/opt/tays toggle" in conf.read_text(encoding="utf-8")
+
+    # Clearing the combo clears the record too (issue #271's × path).
+    standalone._dictation_edit.findChildren(QToolButton)[0].click()
+    standalone.save()
+    assert "instructed" not in conf.read_text(encoding="utf-8")
+
+
+def test_app_applied_binding_supersedes_the_instructed_record(standalone, monkeypatch):
+    """Issue #566: once the app applies the binding itself (XFCE), the
+    instructed record is superseded - removed, not left pointing at a
+    command the desktop no longer holds."""
+    from PySide6.QtGui import QKeySequence
+    from PySide6.QtWidgets import QMessageBox
+
+    from type_as_you_speak import gui_settings, keybind
+
+    monkeypatch.setattr(keybind, "_toggle_command", lambda: "/opt/tays toggle")
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
+    monkeypatch.setattr(gui_settings.SettingsWindow, "_launch_tray", lambda self: None)
+
+    class QuietBox(QMessageBox):
+        def exec(self):
+            return QMessageBox.StandardButton.Ok
+
+    monkeypatch.setattr(gui_settings, "QMessageBox", QuietBox)
+    standalone._dictation_edit.setKeySequence(QKeySequence("Ctrl+M"))
+    standalone.save()
+    conf = gui_settings.user_config_path().parent / "monitor.conf"
+    assert "instructed=/opt/tays toggle" in conf.read_text(encoding="utf-8")
+
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "xfce")
+    applied = []
+    monkeypatch.setattr(
+        keybind,
+        "apply_binding",
+        lambda combo, de=None, cmd=None: (
+            applied.append((combo, de)),
+            (True, f"bound {combo}"),
+        )[1],
+    )
+    standalone._dictation_edit.setKeySequence(QKeySequence("Ctrl+Shift+M"))
+    standalone.save()
+
+    assert applied == [("Ctrl+Shift+M", "xfce")]
+    text = conf.read_text(encoding="utf-8")
+    assert "instructed" not in text
+    assert "applied" in text
+
+
 def test_dictation_key_clear_button_removes_the_record(standalone, monkeypatch):
     """The × inside the recorder is the way to remove a combo (issue #271):
     it names itself for hover discovery, clicking it empties the recorder,
