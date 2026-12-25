@@ -934,3 +934,57 @@ def test_whisper_setup_uses_offline_snapshot_check(
     assert (
         "Whisper model 'small.en' is cached" in capsys.readouterr().out
     ) == available
+
+
+# ---- desktop-write failure branches (#583): warn and continue ---------------
+
+
+def test_setup_warns_and_continues_when_the_sample_config_cannot_write(
+    monkeypatch, tmp_path, capsys
+):
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+
+    def boom(self, *args, **kwargs):
+        raise OSError("read-only filesystem")
+
+    monkeypatch.setattr(Path, "write_text", boom)
+    rc = setup.cmd_setup(SimpleNamespace(download_model=False))
+    out = capsys.readouterr().out
+    assert rc == 0  # a desktop-write failure never fails setup
+    assert "could not write sample config" in out
+
+
+def test_setup_warns_and_continues_when_the_autostart_write_fails(
+    monkeypatch, tmp_path, capsys
+):
+    from type_as_you_speak import autostart
+
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+
+    def boom(executable=None):
+        raise OSError("no autostart dir")
+
+    monkeypatch.setattr(autostart, "enable", boom)
+    rc = setup.cmd_setup(SimpleNamespace(download_model=False))
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "could not write the tray autostart entry" in out
+    assert "desktop menu entry" in out  # the menu write still ran
+
+
+def test_setup_warns_and_continues_when_the_menu_write_fails(
+    monkeypatch, tmp_path, capsys
+):
+    from type_as_you_speak import autostart
+
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+
+    def boom(executable=None):
+        raise OSError("no applications dir")
+
+    monkeypatch.setattr(autostart, "install_app_entry", boom)
+    rc = setup.cmd_setup(SimpleNamespace(download_model=False))
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "could not write the desktop menu entry" in out
+    assert "tray icon autostart" in out  # the tray write still ran
