@@ -592,3 +592,296 @@ def test_hosted_snapshot_falls_back_when_the_artifact_is_incomplete(
     out = capsys.readouterr().out
     assert "tokenizer.json" in out
     assert "locally" in out
+
+
+# ---- real load / envelope / calibration / toolchain paths (#578) --------------
+# The functions under test run for real against fake ctranslate2 /
+# tokenizers / transformers modules in sys.modules. No model, no network,
+# no torch: the fakes encode text as UTF-8 bytes so encode/decode round
+# trip exactly, the way the real libraries do.
+
+
+@pytest.fixture
+def ct2_stack(monkeypatch):
+    """Fake ctranslate2 + tokenizers modules; byte-id encoding."""
+    import sys as _sys
+    import types
+
+    class FakeTokenizer:
+        def __init__(self):
+            self.from_file_calls = []
+
+        @classmethod
+        def from_file(cls, path):
+            instance = cls()
+            instance.path = path
+            cls.last = instance
+            return instance
+
+        def encode(self, prompt):
+            ids = list(prompt.encode("utf-8"))
+            return SimpleNamespace(tokens=ids, ids=ids)
+
+        def decode(self, ids, skip_special_tokens=True):
+            return bytes(ids).decode("utf-8")
+
+    class FakeGenerator:
+        replies = []
+
+        def __init__(self, directory, device=None, inter_threads=None):
+            self.directory = directory
+            self.device = device
+            self.inter_threads = inter_threads
+            FakeGenerator.instances.append(self)
+
+        def generate_batch(self, batch, **kwargs):
+            text = FakeGenerator.replies.pop(0)
+            return [SimpleNamespace(sequences_ids=[list(text.encode("utf-8"))])]
+
+    FakeGenerator.instances = []
+    tokenizers = types.ModuleType("tokenizers")
+    tokenizers.Tokenizer = FakeTokenizer
+    ctranslate2 = types.ModuleType("ctranslate2")
+    ctranslate2.Generator = FakeGenerator
+    monkeypatch.setitem(_sys.modules, "tokenizers", tokenizers)
+    monkeypatch.setitem(_sys.modules, "ctranslate2", ctranslate2)
+    return SimpleNamespace(tokenizer=FakeTokenizer, generator=FakeGenerator)
+
+
+@pytest.fixture
+def fresh_runtime_cache(monkeypatch):
+    monkeypatch.setattr(cm, "_RUNTIME_CACHE", {})
+    return cm._RUNTIME_CACHE
+
+
+def test_load_runtime_loads_once_and_caches(ct2_stack, fresh_runtime_cache, tmp_path):
+    (tmp_path / "tokenizer.json").write_text("{}", encoding="utf-8")
+    first = cm._load_runtime(tmp_path)
+    second = cm._load_runtime(tmp_path)
+    assert first[0] is second[0] and first[1] is second[1]
+    assert len(ct2_stack.generator.instances) == 1
+    assert ct2_stack.generator.instances[0].device == "cpu"
+    assert ct2_stack.generator.instances[0].inter_threads == 1
+    assert isinstance(first[0], ct2_stack.tokenizer)
+    assert isinstance(first[1], ct2_stack.generator)
+
+
+def test_load_runtime_caches_per_directory(ct2_stack, fresh_runtime_cache, tmp_path):
+    other = tmp_path / "other"
+    other.mkdir()
+    for directory in (tmp_path, other):
+        (directory / "tokenizer.json").write_text("{}", encoding="utf-8")
+    assert cm._load_runtime(tmp_path) is not cm._load_runtime(other)
+    assert len(ct2_stack.generator.instances) == 2
+
+
+@pytest.fixture
+def transformers_stack(monkeypatch, ct2_stack):
+    """Fake transformers AutoTokenizer whose encode matches the plain
+    tokenizers fake (byte ids), plus a chat-template renderer."""
+    import sys as _sys
+    import types
+
+    class FakeHFTokenizer:
+        @classmethod
+        def from_pretrained(cls, path, local_files_only=True):
+            assert local_files_only is True
+            return cls()
+
+        def apply_chat_template(
+            self, messages, tokenize=False, add_generation_prompt=True
+        ):
+            assert tokenize is False
+            return (
+                "<sys>"
+                + messages[0]["content"]
+                + "<user>"
+                + messages[1]["content"]
+                + "<gen>"
+            )
+
+        def encode(self, prompt, add_special_tokens=True):
+            return list(prompt.encode("utf-8"))
+
+    transformers = types.ModuleType("transformers")
+    transformers.AutoTokenizer = FakeHFTokenizer
+    monkeypatch.setitem(_sys.modules, "transformers", transformers)
+    return transformers
+
+
+def _envelope_dirs(tmp_path):
+    source = tmp_path / "source"
+    target = tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    (target / "tokenizer.json").write_text("{}", encoding="utf-8")
+    return source, target
+
+
+def test_write_envelope_renders_and_proves_equivalence(
+    monkeypatch, transformers_stack, ct2_stack, tmp_path
+):
+    monkeypatch.setenv("USE_HUB_KERNELS", "NO")
+    source, target = _envelope_dirs(tmp_path)
+    cm._write_envelope(source, target)
+    data = json.loads((target / cm.ENVELOPE_FILE).read_text(encoding="utf-8"))
+    assert data["system"] == cm.SYSTEM_PROMPT
+    assert data["prefix"].endswith("<user>")
+    assert data["suffix"] == "<gen>"
+
+
+def test_write_envelope_refuses_a_tokenizer_mismatch(
+    monkeypatch, transformers_stack, tmp_path
+):
+    # The plain tokenizer disagreeing with the rendered template must
+    # fail validation before anything is written.
+    import sys as _sys
+
+    monkeypatch.setenv("USE_HUB_KERNELS", "NO")
+    source, target = _envelope_dirs(tmp_path)
+
+    class DriftedTokenizer:
+        @classmethod
+        def from_file(cls, path):
+            return cls()
+
+        def encode(self, prompt):
+            return SimpleNamespace(ids=list(prompt.encode("utf-8")) + [999])
+
+    from type_as_you_speak.model_cache import ModelValidationError
+
+    drifted = _sys.modules["tokenizers"]
+    monkeypatch.setattr(drifted, "Tokenizer", DriftedTokenizer)
+    with pytest.raises(ModelValidationError):
+        cm._write_envelope(source, target)
+    assert not (target / cm.ENVELOPE_FILE).exists()
+
+
+def _calibration_dir(tmp_path):
+    (tmp_path / cm.ENVELOPE_FILE).write_text(
+        json.dumps({"prefix": "P", "suffix": "S"}), encoding="utf-8"
+    )
+    (tmp_path / "tokenizer.json").write_text("{}", encoding="utf-8")
+    return tmp_path
+
+
+def test_calibrate_writes_metadata_on_a_valid_generation(
+    ct2_stack, fresh_runtime_cache, tmp_path, capsys
+):
+    _calibration_dir(tmp_path)
+    ct2_stack.generator.replies.append(cm.CALIBRATION_PROBE)
+    cm._calibrate(tmp_path, artifact="hosted")
+    metadata = json.loads((tmp_path / cm.METADATA_FILE).read_text(encoding="utf-8"))
+    assert metadata["repo"] == cm.MODEL_REPO
+    assert metadata["quantization"] == cm.QUANTIZATION
+    assert metadata["artifact"] == "hosted"
+    assert metadata["calibrated_at"]
+    assert "Cleanup model ready" in capsys.readouterr().out
+
+
+def test_calibrate_rejects_an_invalid_generation(
+    ct2_stack, fresh_runtime_cache, tmp_path
+):
+    from type_as_you_speak.model_cache import ModelValidationError
+
+    _calibration_dir(tmp_path)
+    ct2_stack.generator.replies.append("two words")
+    with pytest.raises(ModelValidationError):
+        cm._calibrate(tmp_path)
+    assert not (tmp_path / cm.METADATA_FILE).exists()
+
+
+def test_conversion_toolchain_uses_the_native_tools_dir(monkeypatch, tmp_path):
+    from type_as_you_speak import model_cache
+
+    tools = tmp_path / "tools"
+    for name in ("torch", "transformers"):
+        package = tools / name
+        package.mkdir(parents=True)
+        (package / "__init__.py").write_text("", encoding="utf-8")
+    monkeypatch.setattr(model_cache, "native_tools_dir", lambda: tools)
+    monkeypatch.setattr("sys.path", [str(tmp_path / "bin")])
+    cm._conversion_toolchain()
+    import sys
+
+    assert str(tools) in sys.path
+
+
+def test_conversion_toolchain_refuses_a_native_dir_missing_a_package(
+    monkeypatch, tmp_path
+):
+    from type_as_you_speak import model_cache
+
+    tools = tmp_path / "tools"
+    package = tools / "torch"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    monkeypatch.setattr(model_cache, "native_tools_dir", lambda: tools)
+    with pytest.raises(model_cache.ModelToolsError):
+        cm._conversion_toolchain()
+
+
+def test_conversion_toolchain_falls_back_to_the_active_environment(monkeypatch):
+    import importlib.util
+
+    from type_as_you_speak import model_cache
+
+    monkeypatch.setattr(model_cache, "native_tools_dir", lambda: None)
+    monkeypatch.setattr(
+        importlib.util, "find_spec", lambda name: SimpleNamespace(name=name)
+    )
+    cm._conversion_toolchain()  # no raise: both chain packages found
+
+
+def test_conversion_toolchain_refuses_a_missing_chain(monkeypatch):
+    import importlib.util
+
+    from type_as_you_speak import model_cache
+
+    monkeypatch.setattr(model_cache, "native_tools_dir", lambda: None)
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: None)
+    with pytest.raises(model_cache.ModelToolsError):
+        cm._conversion_toolchain()
+
+
+def test_conversion_toolchain_tolerates_a_broken_find_spec(monkeypatch):
+    import importlib.util
+
+    from type_as_you_speak import model_cache
+
+    def boom(name):
+        raise ImportError(name)
+
+    monkeypatch.setattr(model_cache, "native_tools_dir", lambda: None)
+    monkeypatch.setattr(importlib.util, "find_spec", boom)
+    with pytest.raises(model_cache.ModelToolsError):
+        cm._conversion_toolchain()
+
+
+def test_download_snapshot_fetches_with_the_shared_settings(monkeypatch, tmp_path):
+    import contextlib
+    import sys as _sys
+
+    import huggingface_hub
+    from type_as_you_speak import model_cache, privacy
+
+    calls = {}
+
+    def fake_snapshot(repo, **kwargs):
+        calls.update(repo=repo, **kwargs)
+        return str(tmp_path / "snap")
+
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", fake_snapshot)
+    monkeypatch.setattr(model_cache, "cache_root", lambda: tmp_path / "cache")
+    monkeypatch.setattr(
+        model_cache, "download_progress", lambda *a, **k: contextlib.nullcontext()
+    )
+    monkeypatch.setattr(privacy, "disable_inference_telemetry", lambda: None)
+
+    assert cm._download_snapshot(True) == tmp_path / "snap"
+    assert calls["repo"] == cm.MODEL_REPO
+    assert calls["cache_dir"] == str(tmp_path / "cache")
+    assert calls["allow_patterns"] == cm.DOWNLOAD_FILES
+    assert calls["force_download"] is True
+    assert calls["token"] is False
+    assert _sys.modules["huggingface_hub"] is huggingface_hub
