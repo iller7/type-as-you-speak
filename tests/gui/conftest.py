@@ -1,4 +1,19 @@
+import time
+
 import pytest
+from PySide6.QtWidgets import QApplication
+
+
+def wait_until(predicate, timeout=5.0):
+    """Pump the event loop until predicate() holds. Session actions now
+    run on the QThreadPool (#582), so tests wait for their completion
+    instead of assuming the click already did the work."""
+    deadline = time.monotonic() + timeout
+    while not predicate():
+        if time.monotonic() > deadline:
+            raise AssertionError("timed out waiting for the action to finish")
+        QApplication.processEvents()
+        time.sleep(0.005)
 
 
 @pytest.fixture
