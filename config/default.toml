@@ -155,6 +155,12 @@ no_repeat_ngram_size = 2
 # segments). true = older Whisper behaviour.
 condition_on_previous_text = false
 
+# Diagnostic (default off): log the head-trim's exact decision each round —
+# first VAD-speech frame, noise floor/threshold, onset boundary, and the RMS
+# profile of the lead-in it keeps. For diagnosing first-word drops: it tells
+# you whether the model gets a clean onset, lead-in noise, or an abrupt cut.
+debug_head = false
+
 # Diagnostics (end-of-speech hallucinations, issue #470): log the actual
 # decoded text of every decode — tagged main vs tail-recovery — to the live
 # log, so one evidence dictation attributes a stray phrase to the path that
