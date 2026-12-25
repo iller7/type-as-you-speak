@@ -70,6 +70,16 @@ def test_forced_cpu_never_probes_or_loads_a_gpu(model_factory, monkeypatch):
     assert engine.runtime.RUNTIME == {"model": "large-v3", "device": "cpu"}
 
 
+def test_load_is_cache_only_even_when_strict_offline_off(model_factory):
+    # Inference loads never fetch from the Hub: unchecking strict_offline
+    # disables the process guard, not the cache-only policy.
+    engine.runtime.CFG["device"] = "cpu"
+    engine.runtime.CFG["strict_offline"] = False
+    model_factory.install()
+    engine.build_model()
+    assert model_factory.calls[0][1]["local_files_only"] is True
+
+
 def test_primary_gpu_model_is_used_when_available(model_factory, monkeypatch, capsys):
     monkeypatch.setattr(engine.runtime, "_detect_gpu_name", lambda: "private-sentinel")
     model_factory.install()
@@ -171,12 +181,14 @@ def test_cpu_load_failure_propagates_without_a_misleading_runtime(model_factory)
 
 
 @pytest.mark.parametrize("strict", [True, False])
-def test_every_gpu_ladder_and_cpu_load_respects_offline_policy(model_factory, strict):
+def test_every_gpu_ladder_and_cpu_load_is_cache_only(model_factory, strict):
+    # Inference loads are cache-only under either strict_offline value:
+    # unchecking it disables the process guard, not the Hub.
     engine.runtime.CFG["strict_offline"] = strict
     model_factory.install(fail=lambda name, device: device == "cuda")
     engine.build_model()
     assert all(
-        options["local_files_only"] is strict for _, options in model_factory.calls
+        options["local_files_only"] is True for _, options in model_factory.calls
     )
 
 

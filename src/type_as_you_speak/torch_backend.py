@@ -81,11 +81,14 @@ def import_tools(missing_error, hint):
         raise failure(hint()) from error
 
 
-def _load(packages, repo, device, dtype, offline):
+def _load(packages, repo, device, dtype):
+    # Cache-only regardless of strict_offline: unchecking it disables the
+    # process guard, not the Hub. Downloads happen only via explicit
+    # commands (tays download / setup), never at dictation time.
     _, model_class, processor_class = packages
-    processor = processor_class.from_pretrained(repo, local_files_only=offline)
+    processor = processor_class.from_pretrained(repo, local_files_only=True)
     model = model_class.from_pretrained(
-        repo, device_map=device, dtype=dtype, local_files_only=offline
+        repo, device_map=device, dtype=dtype, local_files_only=True
     )
     model.eval()
     return processor, model
@@ -100,7 +103,7 @@ def validate_snapshot(directory: Path, packages, missing_error) -> bool:
     except Exception as error:
         raise ModelToolsError from error
     try:
-        _load(tools, str(directory), "cpu", tools[0].float32, offline=True)
+        _load(tools, str(directory), "cpu", tools[0].float32)
         return True
     except Exception as error:
         raise ModelValidationError from error
@@ -112,14 +115,14 @@ def build_model(
     """Try CUDA in auto mode. Only report the selected device after a successful load."""
     torch = packages[0]
     device = str(runtime.CFG.get("device", "auto")).lower()
-    offline = bool(runtime.CFG.get("strict_offline", True))
 
     def load(device_map, dtype):
         try:
-            processor, model = _load(packages, repo, device_map, dtype, offline)
+            processor, model = _load(packages, repo, device_map, dtype)
         except Exception as error:
-            # Transformers can wrap a Hub cache miss in an OSError.
-            if offline and any(
+            # Transformers can wrap a Hub cache miss in an OSError. Loads are
+            # cache-only, so a Hub-shaped error is always a missing cache.
+            if any(
                 type(cause).__name__
                 in (
                     "LocalEntryNotFoundError",
