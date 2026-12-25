@@ -20,9 +20,11 @@ from pathlib import Path
 try:
     from . import config as _cfgmod
     from . import commands as _cmdmod
+    from .xdg import xdg_base
 except ImportError:  # also allow running the file directly
     import config as _cfgmod
     import commands as _cmdmod
+    from xdg import xdg_base
 
 # All tunables live in config.py (defaults in config/default.toml), overridable
 # by the user config file or DICTATE_* env vars. Loaded once at import so the
@@ -46,8 +48,11 @@ def _log(msg):
 
 
 def _live_state_file() -> Path:
-    xdg = os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state"))
-    return Path(xdg) / "type-as-you-speak" / "live.json"
+    return (
+        xdg_base("XDG_STATE_HOME", ".local", "state")
+        / "type-as-you-speak"
+        / "live.json"
+    )
 
 
 def _write_live_state() -> None:
@@ -83,8 +88,11 @@ def _clear_live_state() -> None:
 
 
 def _level_file() -> Path:
-    xdg = os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state"))
-    return Path(xdg) / "type-as-you-speak" / "level.json"
+    return (
+        xdg_base("XDG_STATE_HOME", ".local", "state")
+        / "type-as-you-speak"
+        / "level.json"
+    )
 
 
 class LevelPublisher:
@@ -160,8 +168,11 @@ def _clear_level() -> None:
 
 
 def _transcript_file() -> Path:
-    xdg = os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state"))
-    return Path(xdg) / "type-as-you-speak" / "transcript.json"
+    return (
+        xdg_base("XDG_STATE_HOME", ".local", "state")
+        / "type-as-you-speak"
+        / "transcript.json"
+    )
 
 
 def _write_transcript(text: str) -> None:

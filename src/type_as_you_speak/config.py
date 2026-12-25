@@ -21,8 +21,10 @@ from pathlib import Path
 
 try:
     from . import engines as _engines
+    from .xdg import xdg_base
 except ImportError:  # also allow running the file directly
     import engines as _engines  # type: ignore[no-redef]
+    from xdg import xdg_base  # type: ignore[no-redef]
 
 # Built-in defaults (identical to the original hard-coded values).
 DEFAULTS = {
@@ -451,8 +453,7 @@ def replacement_entries(inline: object, text: str) -> tuple[list[tuple[str, str]
 
 
 def user_config_path() -> Path:
-    xdg = os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
-    return Path(xdg) / "type-as-you-speak" / "config.toml"
+    return xdg_base("XDG_CONFIG_HOME", ".config") / "type-as-you-speak" / "config.toml"
 
 
 def _load_user_config() -> dict:

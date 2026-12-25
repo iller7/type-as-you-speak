@@ -248,7 +248,12 @@ def install_man_page(project):
     source = Path(project) / "man" / "tays.1"
     if not source.is_file():
         return
-    xdg = os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))
+    # The XDG spec ignores empty and relative values; mirror it here (the
+    # package's xdg.xdg_base helper is unavailable to this standalone
+    # script) so the man page never lands under the working directory.
+    xdg = os.environ.get("XDG_DATA_HOME", "").strip()
+    if not xdg.startswith("/"):
+        xdg = str(Path.home() / ".local" / "share")
     target = Path(xdg) / "man" / "man1" / "tays.1"
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -269,7 +274,12 @@ def install_completions(project):
     how). Deliberately outside install(): the environment is the function,
     the completions are opt-in shell glue - a copy failure warns and moves
     on instead of rolling back a working install."""
-    xdg = os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))
+    # The XDG spec ignores empty and relative values; mirror it here (the
+    # package's xdg.xdg_base helper is unavailable to this standalone
+    # script) so completions never land under the working directory.
+    xdg = os.environ.get("XDG_DATA_HOME", "").strip()
+    if not xdg.startswith("/"):
+        xdg = str(Path.home() / ".local" / "share")
     staged = (
         (
             Path(project) / "completions" / "tays.bash",

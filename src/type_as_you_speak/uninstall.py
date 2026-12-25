@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import autostart, config, console, history, system, wiring
+from .xdg import xdg_base
 
 PROJECT_NAME = "type-as-you-speak"
 
@@ -91,10 +92,7 @@ class Guidance:
 def _xdg_data_home() -> Path:
     """The XDG data home, with the specification's own fallback: empty and
     relative values are ignored, exactly like install.sh and wiring.json."""
-    xdg = os.environ.get("XDG_DATA_HOME", "")
-    if not xdg.startswith("/"):
-        xdg = str(Path.home() / ".local" / "share")
-    return Path(xdg)
+    return xdg_base("XDG_DATA_HOME", ".local", "share")
 
 
 def _pipx_venv() -> Path | None:
