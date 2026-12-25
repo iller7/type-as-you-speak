@@ -208,3 +208,16 @@ def test_extension_describe_discloses_install_and_wiring():
     assert "wired_checkout" in text
     assert "install_path" in text
     assert "wiring_mismatch" in text
+
+
+def test_extension_resolves_the_launcher_stable_first():
+    """#577: stable ~/.local/bin/tays first, then the managed snapshot's
+    interpreter-adjacent python, then PATH — the same order the Python
+    launchers and the KDE applet use, so every surface launches one
+    install."""
+    js = _extension_js()
+    body = js[js.index("    _candidates() {") : js.index("    _baseCommand() {")]
+    stable = body.index(".local/bin/tays")
+    snapshot = body.index(".local/share/type-as-you-speak/venv/bin/python")
+    path = body.index("['tays']")
+    assert stable < snapshot < path, "stable link, snapshot python, PATH"
