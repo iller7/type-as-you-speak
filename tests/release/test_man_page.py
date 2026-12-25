@@ -84,6 +84,16 @@ def test_man_page_documents_every_declared_flag():
     assert not missing, f"flags missing from the man page: {missing}"
 
 
+def test_man_page_enumerates_every_engine():
+    """#586: the --engine choices are prose, not flags — pin that every
+    engine the parser accepts is named in the page."""
+    from type_as_you_speak import engines
+
+    text = MAN_PAGE.read_text(encoding="utf-8")
+    missing = [name for name in engines.names() if f"\\fI{name}\\fR" not in text]
+    assert not missing, f"engines missing from the man page: {missing}"
+
+
 def test_man_page_has_a_valid_header():
     text = MAN_PAGE.read_text(encoding="utf-8")
     first = text.splitlines()[0]
