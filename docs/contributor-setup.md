@@ -29,7 +29,7 @@ uv run --locked tays --help
 uv run --locked tays --version
 ```
 
-`make setup` runs `uv sync --locked --extra gui` using the selected interpreter. uv installs the project as editable and includes the `dev` dependency group by default; the `gui` extra adds PySide6 and TOML editing support. No cloud LLM account or private audio is required.
+`make setup` runs `uv sync --locked --extra gui` using the selected interpreter. uv installs the project as editable and includes the `dev` dependency group by default; the `gui` extra adds PySide6 and TOML editing support. No cloud LLM account or private audio is required. Then run `uv run --locked tays setup` once: `make setup` only synchronises the environment, and the second step is what diagnoses the system tools and writes the desktop entries (tray autostart and app-menu entry) for this checkout.
 
 Use `uv run --locked` so commands run against this checkout rather than a separately installed `tays`. Keep `uv.lock` committed. A deliberate dependency refresh uses `uv lock --upgrade`, followed by appropriate tests, dependency audits and package checks; do not hand-edit the lockfile.
 
@@ -45,7 +45,7 @@ uv run --locked tays start
 
 The download command fetches the model your configuration selects — `small.en` by default, the same model `tays setup` reports as missing — deliberately accesses the public model service and validates the local model. No environment overrides are needed: strict offline processing and the automatic device choice are already the configuration defaults; pass a model name to `tays download` only to fetch an extra model without changing the selection. The start command then captures your microphone and types into the focused window: use a disposable text editor and synthetic test phrases. Stop with Ctrl+C. Strict offline processing remains enabled; keep it enabled while developing the dictation path. See [privacy](privacy.md) for the process guard and [configuration](configuration.md) for override precedence and file locations.
 
-To inspect the settings UI, run `uv run --locked tays gui` (an alias that opens the Monitor window on the Settings tab). Use the GUI tests for automated checks; do not let ordinary tests capture a microphone or send input to the desktop. GPU development additionally needs the CUDA runtime libraries, which the base install does not ship: one `uv sync --locked --extra cuda` adds them to the development environment, after which `tays` runs as documented above, and `tays doctor` reports whether they resolve. Real hardware validation is described under [explicit GPU recognition](test-evidence.md#explicit-gpu-recognition).
+To inspect the settings UI, run `uv run --locked tays gui` (an alias that opens the Monitor window on the Settings tab). Use the GUI tests for automated checks; do not let ordinary tests capture a microphone or send input to the desktop. GPU development additionally needs the CUDA runtime libraries, which the base install does not ship: one `uv sync --locked --extra gui --extra cuda` adds them to the development environment, after which `tays` runs as documented above, and `tays doctor` reports whether they resolve. Real hardware validation is described under [explicit GPU recognition](test-evidence.md#explicit-gpu-recognition).
 
 ## Select checks for the change
 
