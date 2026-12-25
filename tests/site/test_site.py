@@ -64,6 +64,22 @@ def test_site_checker_accepts_baseurl_links_and_encoded_fragments(tmp_path):
     assert result.returncode == 0, result.stderr
 
 
+def test_site_checker_reports_every_error_in_one_run(tmp_path):
+    # Collect-all: a build with several broken links reports them all,
+    # not just the first.
+    (tmp_path / "index.html").write_text(
+        "<html><h1>Home</h1>"
+        '<a href="/type-as-you-speak/missing-one.html">One</a>'
+        '<a href="/type-as-you-speak/missing-two.html">Two</a>'
+        '<a href="#absent">Anchor</a></html>'
+    )
+    result = run_script("check-site.py", tmp_path)
+    assert result.returncode != 0
+    assert "missing-one.html" in result.stderr
+    assert "missing-two.html" in result.stderr
+    assert "Broken anchor" in result.stderr
+
+
 @pytest.mark.parametrize(
     "link,expected",
     [
