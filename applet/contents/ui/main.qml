@@ -97,11 +97,18 @@ PlasmoidItem {
     function candidateCommands() {
         const list = [];
         const home = root.homePath();
+        // Stable-first, mirroring the Python launcher contract (#469):
+        // the ~/.local/bin/tays link wins, then the managed snapshot's
+        // interpreter-adjacent python, then PATH. The "$HOME/…" literal
+        // is only the fallback when homePath() cannot resolve the home
+        // directory — with a resolved home it was a duplicate of the
+        // stable link above.
         if (home.length > 0) {
-            list.push(home + "/.local/share/type-as-you-speak/venv/bin/python -m type_as_you_speak");
             list.push(home + "/.local/bin/tays");
+            list.push(home + "/.local/share/type-as-you-speak/venv/bin/python -m type_as_you_speak");
+        } else {
+            list.push("$HOME/.local/bin/tays");
         }
-        list.push("$HOME/.local/bin/tays");
         list.push("tays");
         return list;
     }

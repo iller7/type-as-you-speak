@@ -170,15 +170,16 @@ export default class TaysExtension extends Extension {
     }
 
     // ----- command resolution (mirrors the applet's candidateCommands) --------
-    // The extension always knows $HOME, so the applet's "$HOME/…" fallback
-    // duplicates collapse: three distinct commands, tried in order and
-    // rotated on failure.
+    // Stable-first, mirroring the Python launcher contract (#469): the
+    // ~/.local/bin/tays link wins, then the managed snapshot's
+    // interpreter-adjacent python, then PATH. Three distinct commands,
+    // tried in order and rotated on failure.
     _candidates() {
         const home = GLib.get_home_dir();
         return [
+            [`${home}/.local/bin/tays`],
             [`${home}/.local/share/type-as-you-speak/venv/bin/python`,
                 '-m', 'type_as_you_speak'],
-            [`${home}/.local/bin/tays`],
             ['tays'],
         ];
     }

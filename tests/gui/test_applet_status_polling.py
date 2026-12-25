@@ -68,3 +68,25 @@ def test_applet_primes_status_on_load():
         re.DOTALL,
     )
     assert pattern.search(text), "the applet must prime the status immediately on load"
+
+
+def test_applet_resolves_the_launcher_stable_first():
+    """#577: the panel must launch the same install the dictation key and
+    autostart entry name — stable ~/.local/bin/tays first, then the
+    managed snapshot's interpreter-adjacent python, then PATH. The old
+    list carried the stable link twice (resolved home + $HOME literal)."""
+    text = _main_qml()
+    body = text[
+        text.index("function candidateCommands()") : text.index(
+            "function baseCommand()"
+        )
+    ]
+    stable = body.index('home + "/.local/bin/tays"')
+    snapshot = body.index(".local/share/type-as-you-speak/venv/bin/python")
+    path = body.index('list.push("tays")')
+    assert stable < snapshot < path, "stable link, snapshot python, PATH"
+    pushes = [ln for ln in body.splitlines() if "list.push" in ln]
+    assert sum("/.local/bin/tays" in ln for ln in pushes) == 2, (
+        "one resolved-home entry and one $HOME fallback, never a duplicate"
+    )
+    assert sum('"$HOME/.local/bin/tays"' in ln for ln in pushes) == 1
