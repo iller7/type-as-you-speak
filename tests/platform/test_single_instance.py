@@ -124,6 +124,29 @@ def test_cmd_start_refuses_a_live_holder(tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
+def test_cmd_start_json_already_running_is_idempotent_zero(
+    tmp_path, monkeypatch, capsys
+):
+    # #587: `tays start` is idempotent — a live holder is a success, not
+    # an error, in both human and JSON modes (callers distinguish via
+    # the message / status payload, not the exit code).
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    holder = cli._acquire_lock("live.pid", 12345)
+    try:
+        monkeypatch.setattr(
+            cli._config, "load_config", lambda: {"strict_offline": False}
+        )
+        monkeypatch.setattr(cli.system, "_prepare_env", lambda: None)
+        monkeypatch.setattr(
+            cli.status, "_status_dict", lambda: {"running": True, "pid": 12345}
+        )
+        assert cli.cmd_start(SimpleNamespace(json=True)) == 0
+    finally:
+        cli._release_lock(holder)
+    assert json.loads(capsys.readouterr().out)["running"] is True
+
+
+@pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
 def test_cmd_gui_alias_brings_the_open_window_to_the_settings_tab(
     tmp_path, monkeypatch, capsys
 ):
