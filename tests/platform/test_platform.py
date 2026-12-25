@@ -140,9 +140,7 @@ def _no_launchers(monkeypatch, tmp_path):
     monkeypatch.delenv("TAYS", raising=False)
     monkeypatch.setattr(cli.shutil, "which", lambda name: None)
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setattr(
-        keybind, "_running_env_launcher", lambda: str(tmp_path / "py" / "tays")
-    )
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "py" / "python"))
 
 
 def test_toggle_command_uses_tays_override(monkeypatch):
@@ -150,10 +148,27 @@ def test_toggle_command_uses_tays_override(monkeypatch):
     assert cli._toggle_command() == "/opt/custom/tays toggle"
 
 
-def test_toggle_command_prefers_path_lookup(monkeypatch):
+def test_toggle_command_prefers_path_lookup(monkeypatch, tmp_path):
+    # PATH is the fallback after the stable link and the interpreter-adjacent
+    # launcher (#573): isolate HOME and fake the interpreter so neither wins.
     monkeypatch.delenv("TAYS", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "py" / "python"))
     monkeypatch.setattr(cli.shutil, "which", lambda name: "/usr/local/bin/tays")
     assert cli._toggle_command() == "/usr/local/bin/tays toggle"
+
+
+@POSIX_ONLY
+def test_toggle_command_prefers_stable_launcher_over_path(monkeypatch, tmp_path):
+    # #573: the dictation key and the autostart entry must launch the same
+    # install — the stable link wins over a (possibly stale) PATH entry.
+    monkeypatch.delenv("TAYS", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "py" / "python"))
+    monkeypatch.setattr(cli.shutil, "which", lambda name: "/usr/local/bin/tays")
+    default = tmp_path / ".local" / "bin" / "tays"
+    _make_launcher(default)
+    assert cli._toggle_command() == f"{default} toggle"
 
 
 @POSIX_ONLY
@@ -185,7 +200,7 @@ def test_toggle_command_resolves_running_env_launcher_when_default_absent(
     monkeypatch.setenv("HOME", str(tmp_path))
     venv_tays = tmp_path / "venv" / "bin" / "tays"
     _make_launcher(venv_tays)
-    monkeypatch.setattr(keybind, "_running_env_launcher", lambda: str(venv_tays))
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "venv" / "bin" / "python"))
     assert cli._toggle_command() == f"{venv_tays} toggle"
 
 
@@ -199,13 +214,8 @@ def test_toggle_command_skips_non_executable_default(monkeypatch, tmp_path):
     default.write_text("#!/bin/sh\n")  # present but not executable
     venv_tays = tmp_path / "venv" / "bin" / "tays"
     _make_launcher(venv_tays)
-    monkeypatch.setattr(keybind, "_running_env_launcher", lambda: str(venv_tays))
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "venv" / "bin" / "python"))
     assert cli._toggle_command() == f"{venv_tays} toggle"
-
-
-def test_running_env_launcher_sits_beside_the_interpreter(monkeypatch):
-    monkeypatch.setattr(sys, "executable", "/opt/venv/bin/python")
-    assert keybind._running_env_launcher() == "/opt/venv/bin/tays"
 
 
 def test_toggle_command_never_returns_retired_wrappers(monkeypatch, tmp_path):
