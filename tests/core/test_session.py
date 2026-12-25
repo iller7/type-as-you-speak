@@ -542,6 +542,17 @@ def test_engine_failure_closes_reader_restores_audio_and_clears_state(
     assert cleaned == ["reader", "state"]
 
 
+def test_silence_never_announces_listening(session):
+    # #579: only a VAD-positive chunk flips preparing -> listening.
+    silence = np.zeros(16000, dtype=np.float32)
+    session.run(chunks=[silence, silence])
+    assert session.ready == []
+    assert engine.runtime.RUNTIME["state"] == "preparing"
+    session.run(chunks=[silence, np.ones(16000, dtype=np.float32)])
+    assert session.ready == ["listening"]
+    assert engine.runtime.RUNTIME["state"] == "listening"
+
+
 def test_listening_requires_first_audio_and_is_announced_once(session):
     session.run(chunks=[np.ones(16000, dtype=np.float32)] * 2)
     assert session.phases == ["preparing", "listening", "listening"]
