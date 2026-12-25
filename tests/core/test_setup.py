@@ -939,6 +939,21 @@ def test_whisper_setup_uses_offline_snapshot_check(
 # ---- desktop-write failure branches (#583): warn and continue ---------------
 
 
+def test_setup_skips_desktop_entries_without_the_gui_extra(
+    monkeypatch, tmp_path, capsys
+):
+    # #590: a core-only install cannot run the tray or the Monitor, so
+    # setup must not write entries for them — but still complete.
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    monkeypatch.setattr(setup, "_gui_extra_available", lambda: False)
+    rc = setup.cmd_setup(SimpleNamespace(download_model=False))
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "GUI extra not installed" in out
+    assert not (tmp_path / "autostart").exists()
+    assert not (tmp_path / "applications").exists()
+
+
 def test_setup_warns_and_continues_when_the_sample_config_cannot_write(
     monkeypatch, tmp_path, capsys
 ):
