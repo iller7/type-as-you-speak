@@ -194,8 +194,8 @@ def _lock_roots() -> list[Path]:
 def _lock_versions() -> dict[str, str]:
     """The pinned versions of the locked `cuda` extra, parsed from uv.lock
     when the lockfile is findable. Empty when no lockfile is findable — the
-    plan then installs unpinned and says so. Never a hardcoded version: the
-    lock is the single source of truth."""
+    plan then refuses to install unpinned and says so. Never a hardcoded
+    version: the lock is the single source of truth."""
     import tomllib
 
     for root in _lock_roots():
@@ -294,8 +294,8 @@ def rocm_guidance() -> list[str]:
 
 def _install_argv(state: State) -> list[str]:
     """The exact uv invocation for the detected route: the app environment's
-    own python, the four locked packages, pinned from uv.lock when it is
-    findable."""
+    own python and the four locked packages, pinned from uv.lock. Only
+    called when a lock was found — the no-lock route is guidance-only."""
     argv = ["uv", "pip", "install", "--python", str(state.venv_python)]
     for name in CUDA_EXTRA_PACKAGES:
         version = state.lock_versions.get(name)
@@ -344,15 +344,23 @@ def plan(state: State) -> list[Step]:
                     commands=[command],
                 )
             )
-        else:
-            if not state.lock_versions:
-                steps.append(
-                    Step(
-                        what="no uv.lock found for this route — the install "
-                        "will use the latest compatible versions instead of "
-                        "the locked ones"
-                    )
+        elif not state.lock_versions:
+            # Fail closed: without a lockfile the versions would be
+            # unpinned "latest compatible", and the repair must never
+            # silently install those. Guidance only — the locked routes
+            # are the source installer and a development checkout.
+            steps.append(
+                Step(
+                    what="no uv.lock found for this route — the app will not "
+                    "install unpinned CUDA wheels. Reinstall with the locked "
+                    "source installer (`./install.sh --cuda` from a source "
+                    "checkout, or `uv sync --locked --extra gui --extra cuda` "
+                    "in a development checkout), or use your distribution's "
+                    "CUDA packages that provide libcublas.so.12 (see the GPU "
+                    "runtime troubleshooting entry)"
                 )
+            )
+        else:
             steps.append(
                 Step(
                     what="install the locked CUDA runtime libraries into the "
