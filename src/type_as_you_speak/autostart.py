@@ -63,17 +63,18 @@ def provenance_notice(executable: str | None = None) -> str | None:
     )
 
 
-def _command(
-    executable: str, args: tuple[str, ...] = ("tray", "--detach")
-) -> list[str]:
-    """The launcher to run ``args`` with: the stable ``~/.local/bin/tays``
-    link when one exists and is executable (issue #469 — the entry contract
-    every surface honours), else the installation-aware launcher next to the
-    interpreter when there is one, else the interpreter itself (the package
-    is importable wherever the user installed it)."""
+def resolve_launcher(executable: str) -> str | None:
+    """The single launcher-resolution order every Python surface honours
+    (issue #469, unified by #573): the stable ``~/.local/bin/tays`` link
+    first when it exists and is executable, then the installation-aware
+    launcher next to the interpreter — the ``environments/`` parent,
+    ``tays-launcher``, then ``tays`` beside the interpreter. Returns
+    ``None`` when no existing launcher can be named; callers keep their
+    own fallback (``_command`` runs the interpreter itself, ``keybind``
+    binds the stable default with a warning)."""
     stable = _stable_launcher()
     if stable is not None:
-        return [str(stable), *args]
+        return str(stable)
     binary = Path(executable).parent
     environment = binary.parent
     candidates = []
@@ -82,7 +83,19 @@ def _command(
     candidates.extend((binary / "tays-launcher", binary / "tays"))
     for candidate in candidates:
         if candidate.is_file() and os.access(candidate, os.X_OK):
-            return [str(candidate), *args]
+            return str(candidate)
+    return None
+
+
+def _command(
+    executable: str, args: tuple[str, ...] = ("tray", "--detach")
+) -> list[str]:
+    """The launcher to run ``args`` with: the resolved launcher when one
+    exists (see :func:`resolve_launcher`), else the interpreter itself
+    (the package is importable wherever the user installed it)."""
+    launcher = resolve_launcher(executable)
+    if launcher is not None:
+        return [launcher, *args]
     return [executable, "-m", "type_as_you_speak", *args]
 
 

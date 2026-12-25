@@ -40,39 +40,31 @@ def _is_launcher(path: str) -> bool:
     return bool(path) and os.path.isfile(path) and os.access(path, os.X_OK)
 
 
-def _running_env_launcher() -> str:
-    """The launcher next to the interpreter running this process: on the
-    contributor route that is the checkout's environment (uv/venv), where
-    the `tays` script sits beside the python (issue #489)."""
-    exe = sys.executable
-    if not exe:
-        return ""
-    return str(Path(exe).parent / "tays")
-
-
 def _toggle_launcher() -> tuple[str, str | None]:
     """The launcher path to bind, and a user-facing warning when the product
     had to guess a launcher that does not exist yet (issue #489).
 
-    Lookup order: explicit TAYS override, PATH, the install.sh default, the
-    running environment's own launcher. The first candidate that is an
-    existing executable wins - a binding must never name a launcher that
-    isn't there. The explicit TAYS override is reported as-is: the user
-    chose that path. When nothing exists, the install.sh default is the
-    last resort: the installer creates the launcher there, so the binding
-    works once the install runs - and the warning says so plainly."""
+    Lookup order: explicit TAYS override, then the shared resolver
+    (``autostart.resolve_launcher`` — stable link first, then the
+    installation-aware launcher next to the running interpreter, issue
+    #573), then PATH. The first candidate that is an existing executable
+    wins - a binding must never name a launcher that isn't there. The
+    explicit TAYS override is reported as-is: the user chose that path.
+    When nothing exists, the install.sh default is the last resort: the
+    installer creates the launcher there, so the binding works once the
+    install runs - and the warning says so plainly."""
     override = os.environ.get("TAYS")
     if override:
         return override, None
+    from . import autostart
+
+    resolved = autostart.resolve_launcher(sys.executable)
+    if resolved is not None:
+        return resolved, None
     found = shutil.which("tays")
     if found:
         return found, None
     default = os.path.expanduser("~/.local/bin/tays")
-    if _is_launcher(default):
-        return default, None
-    running = _running_env_launcher()
-    if _is_launcher(running):
-        return running, None
     return default, (
         "Warning: that launcher does not exist yet, so the binding does nothing\n"
         "until tays is installed (`./install.sh` from a source checkout, or a\n"
