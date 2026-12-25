@@ -324,6 +324,50 @@ def test_setup_names_the_stable_launcher_when_one_exists(monkeypatch, tmp_path, 
     assert f'Exec="{launcher}" tray --detach' in entry
 
 
+def test_setup_discloses_a_stable_launcher_from_another_install(
+    monkeypatch, tmp_path, capsys
+):
+    # #581: the stable launcher resolves into a snapshot install while
+    # setup runs from a checkout — the entries still name the stable
+    # launcher (resolution order unchanged), but setup says so first.
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    target = tmp_path / "snapshot" / "bin" / "tays"
+    target.parent.mkdir(parents=True)
+    target.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    target.chmod(0o755)
+    stable = tmp_path / ".local" / "bin" / "tays"
+    stable.parent.mkdir(parents=True)
+    stable.symlink_to(target)
+    setup.cmd_setup(SimpleNamespace(download_model=False))
+    out = capsys.readouterr().out
+    assert "points at" in out
+    assert str(target) in out
+    entry = (tmp_path / "autostart" / "type-as-you-speak-tray.desktop").read_text(
+        encoding="utf-8"
+    )
+    assert f'Exec="{stable}" tray --detach' in entry
+
+
+def test_setup_is_quiet_when_the_stable_launcher_is_this_install(
+    monkeypatch, tmp_path, capsys
+):
+    # #581: stable launcher and invoking interpreter in the same
+    # environment — no provenance noise.
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    target = tmp_path / "venv" / "bin" / "tays"
+    target.parent.mkdir(parents=True)
+    target.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    target.chmod(0o755)
+    stable = tmp_path / ".local" / "bin" / "tays"
+    stable.parent.mkdir(parents=True)
+    stable.symlink_to(target)
+    monkeypatch.setattr(
+        setup.sys, "executable", str(tmp_path / "venv" / "bin" / "python")
+    )
+    setup.cmd_setup(SimpleNamespace(download_model=False))
+    assert "points at" not in capsys.readouterr().out
+
+
 def test_setup_falls_back_without_a_stable_launcher(monkeypatch, tmp_path, capsys):
     # #565: HOME is synthetic, so no stable launcher exists — the entry
     # must resolve through the interpreter-adjacent fallback, never the
