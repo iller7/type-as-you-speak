@@ -43,6 +43,25 @@ def test_reference_generation_uses_public_defaults_and_current_cli(tmp_path):
     assert (output / "assets/generated/app-icon.svg").is_file()
 
 
+def test_generated_reference_covers_every_dictate_override(tmp_path):
+    """#589: every user-facing DICTATE_* override in config._ENV_MAP must
+    appear in the generated reference with its config option, and the
+    diagnostic-only vars must be named in both configuration guides."""
+    from type_as_you_speak.config import _ENV_MAP
+
+    output = tmp_path / "docs"
+    result = run_script("prepare-docs.py", "--output-dir", output)
+    assert result.returncode == 0, result.stderr
+    reference = (output / "_includes/generated/reference.md").read_text()
+    for env, (key, _convert) in _ENV_MAP.items():
+        assert f"| `{env}` | `{key}` |" in reference, env
+    for guide in ("docs/configuration.md", "docs/fr/configuration.md"):
+        text = (ROOT / guide).read_text(encoding="utf-8")
+        for diagnostic in ("DICTATE_DRY_RUN", "DICTATE_WAV", "DICTATE_REALTIME"):
+            assert diagnostic in text, f"{diagnostic} missing from {guide}"
+            assert diagnostic not in _ENV_MAP, diagnostic
+
+
 def test_local_docs_build_needs_no_release_credentials(tmp_path):
     result = run_script("prepare-docs.py", "--output-dir", tmp_path)
     assert result.returncode == 0, result.stderr

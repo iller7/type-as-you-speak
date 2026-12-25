@@ -37,7 +37,9 @@ If Settings asks you to verify a file, check it before saving again. The dialog 
 
 Actual settings window with the default configuration, rendered on a Linux offscreen test display. Desktop integration and GPU operation were not exercised.
 
-The [generated reference](reference.md#configuration-defaults) lists every option and its shipped default. Download the complete sample there instead of maintaining a second copy of the defaults in this guide.
+The [generated reference](reference.md#configuration-defaults) lists every option and its shipped default. Download the complete sample there instead of maintaining a second copy of the defaults in this guide. The same reference lists every `DICTATE_*` environment variable and the config option it overrides for a single run ([Environment variable overrides](reference.md#environment-variable-overrides)).
+
+Diagnostic overrides, for testing only and never part of a config: `DICTATE_DRY_RUN` runs the pipeline without typing, `DICTATE_WAV` replaces the microphone with a WAV file, and `DICTATE_REALTIME` paces that file playback at chunk rate. They have no config-file equivalent.
 
 ## Text cleanup
 
