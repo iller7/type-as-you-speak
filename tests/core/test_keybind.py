@@ -115,3 +115,97 @@ def test_record_failure_never_breaks_the_printed_steps(pinned, monkeypatch, caps
     assert _run() == 0
     out = capsys.readouterr().out
     assert "/opt/tays toggle" in out
+
+
+# ---- apply failure branches (#583): config written, reload failed ----------
+
+
+def _completed(returncode=0, stderr=""):
+    import subprocess
+
+    return subprocess.CompletedProcess([], returncode, "", stderr)
+
+
+def test_apply_xfce_reports_a_missing_xfconf_query(monkeypatch):
+    def boom(argv):
+        raise OSError("no xfconf-query")
+
+    monkeypatch.setattr(keybind, "_run", boom)
+    ok, message = keybind._apply_xfce("Ctrl+M", "/opt/tays toggle")
+    assert not ok
+    assert "Could not run xfconf-query" in message
+
+
+def test_apply_xfce_reports_a_timed_out_xfconf_query(monkeypatch):
+    import subprocess
+
+    def boom(argv):
+        raise subprocess.TimeoutExpired("xfconf-query", 15)
+
+    monkeypatch.setattr(keybind, "_run", boom)
+    ok, message = keybind._apply_xfce("Ctrl+M", "/opt/tays toggle")
+    assert not ok
+    assert "Could not run xfconf-query" in message
+
+
+def test_apply_xfce_reports_a_failed_xfconf_query(monkeypatch):
+    monkeypatch.setattr(keybind, "_run", lambda argv: _completed(1, "bad property"))
+    ok, message = keybind._apply_xfce("Ctrl+M", "/opt/tays toggle")
+    assert not ok
+    assert "xfconf-query failed: bad property" in message
+
+
+def test_apply_sway_keeps_the_binding_when_the_reload_raises(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    config_path = tmp_path / ".config" / "sway" / "config"
+    config_path.parent.mkdir(parents=True)
+    config_path.write_text("set $mod Mod4\n", encoding="utf-8")
+
+    def boom(argv):
+        raise OSError("no swaymsg")
+
+    monkeypatch.setattr(keybind, "_run", boom)
+    ok, message = keybind._apply_sway("Ctrl+M", "/opt/tays toggle")
+    assert not ok
+    assert "Config updated, but reloading Sway failed" in message
+    # The config was written before the reload failed: the binding is there
+    # for the next login even though this apply reports failure.
+    assert "/opt/tays toggle" in config_path.read_text(encoding="utf-8")
+
+
+def test_apply_sway_reports_a_failed_reload(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    config_path = tmp_path / ".config" / "sway" / "config"
+    config_path.parent.mkdir(parents=True)
+    config_path.write_text("", encoding="utf-8")
+    monkeypatch.setattr(keybind, "_run", lambda argv: _completed(2, "cannot reload"))
+    ok, message = keybind._apply_sway("Ctrl+M", "/opt/tays toggle")
+    assert not ok
+    assert "Config updated, but `swaymsg reload` failed: cannot reload" in message
+
+
+def test_apply_hyprland_keeps_the_binding_when_the_reload_raises(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    config_path = tmp_path / ".config" / "hypr" / "hyprland.conf"
+    config_path.parent.mkdir(parents=True)
+    config_path.write_text("", encoding="utf-8")
+
+    def boom(argv):
+        raise OSError("no hyprctl")
+
+    monkeypatch.setattr(keybind, "_run", boom)
+    ok, message = keybind._apply_hyprland("Ctrl+M", "/opt/tays toggle")
+    assert not ok
+    assert "Config updated, but reloading Hyprland failed" in message
+    assert "/opt/tays toggle" in config_path.read_text(encoding="utf-8")
+
+
+def test_apply_hyprland_reports_a_failed_reload(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    config_path = tmp_path / ".config" / "hypr" / "hyprland.lua"
+    config_path.parent.mkdir(parents=True)
+    config_path.write_text("", encoding="utf-8")
+    monkeypatch.setattr(keybind, "_run", lambda argv: _completed(1, "parse error"))
+    ok, message = keybind._apply_hyprland("Ctrl+M", "/opt/tays toggle")
+    assert not ok
+    assert "Config updated, but `hyprctl reload` failed: parse error" in message
