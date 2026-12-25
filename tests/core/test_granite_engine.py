@@ -765,14 +765,20 @@ def test_native_worker_finds_private_tools_without_running_site_hooks(
     ambient.mkdir()
     (ambient / "torch.py").write_text("raise AssertionError('ambient torch')\n")
     monkeypatch.setattr(sys, "path", [str(tmp_path / "pydeps"), str(ambient)])
-    monkeypatch.setattr(sys, "modules", sys.modules.copy())
     target = granite_asr.native_tools_dir()
     assert target.is_relative_to(tmp_path / ".local" / "share")
     target.mkdir(parents=True)
     (target / "unsafe.pth").write_text("import sys; sys.path.clear()\n")
     for name in ("torch", "torchaudio", "transformers"):
         (target / f"{name}.py").write_text("AutoModelForCTC = AutoProcessor = None\n")
-        sys.modules.pop(name, None)
+        # Evict from the real sys.modules (and every submodule): assigning
+        # sys.modules a copy does not redirect the import system, which
+        # reads the interpreter's internal dict. Without this, a real
+        # torch/transformers imported earlier in the session (e.g. via
+        # ctranslate2.converters) shadows the private fakes. monkeypatch
+        # restores each entry at teardown.
+        for key in [k for k in sys.modules if k == name or k.startswith(name + ".")]:
+            monkeypatch.delitem(sys.modules, key, raising=False)
     torch, _, _ = granite_asr._packages()
     granite_asr._packages()
     assert sys.path == [str(tmp_path / "pydeps"), str(target), str(ambient)]
