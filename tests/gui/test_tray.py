@@ -34,6 +34,9 @@ def offscreen(idle_status, monkeypatch, tmp_path):
     """An offscreen QApplication plus the patches needed to construct real
     windows in a test (no GPU probes, no real ``tays`` subprocess)."""
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    # HOME too: SettingsWindow.save() writes autostart entries through
+    # _command, which prefers a stable ~/.local/bin/tays (#565).
+    monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     monkeypatch.delenv("DICTATE_STRICT_OFFLINE", raising=False)
