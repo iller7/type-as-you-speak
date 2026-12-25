@@ -1,4 +1,23 @@
+import tomllib
+from pathlib import Path
+
 from type_as_you_speak import config
+
+
+def test_sample_config_and_defaults_agree_on_keys():
+    """#588: config/default.toml is the shipped sample (and the generated
+    reference's source) while DEFAULTS is the runtime truth — a key in
+    only one of them lies in one of the two places users look."""
+    sample = tomllib.loads(
+        (Path(__file__).resolve().parents[2] / "config" / "default.toml").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert set(sample) == set(config.DEFAULTS), (
+        f"only in sample: {sorted(set(sample) - set(config.DEFAULTS))}; "
+        f"only in DEFAULTS: {sorted(set(config.DEFAULTS) - set(sample))}"
+    )
+    assert sample["debug_head"] == config.DEFAULTS["debug_head"]
 
 
 def test_config_precedence_and_unknown_keys(tmp_path, monkeypatch):
