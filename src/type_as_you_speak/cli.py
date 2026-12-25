@@ -267,6 +267,8 @@ def cmd_monitor(_args) -> int:
     Plasma applet) launches it in its own session and returns immediately, so
     the caller isn't held open for the lifetime of the window."""
     tab = "settings" if getattr(_args, "settings", False) else "monitor"
+    if getattr(_args, "pill", False):
+        tab = "pill"
     if getattr(_args, "detach", False):
         try:
             monitor_log = system._state_dir() / "monitor.log"
@@ -275,6 +277,8 @@ def cmd_monitor(_args) -> int:
             cmd = [sys.executable, "-m", "type_as_you_speak", "monitor"]
             if tab == "settings":
                 cmd.append("--settings")
+            if tab == "pill":
+                cmd.append("--pill")
             subprocess.Popen(
                 cmd,
                 stdout=out,
@@ -318,7 +322,8 @@ def cmd_monitor(_args) -> int:
                 file=sys.stderr,
             )
             return 1
-        return monitor.main(1 if tab == "settings" else 0)
+        pill = tab == "pill" or system._config.load_config().get("pill_mode", False)
+        return monitor.main(1 if tab == "settings" else 0, pill=pill)
     finally:
         lifecycle._release_lock(lock)
 
@@ -579,6 +584,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="launch in its own session and return immediately (used by the panel applet)",
     )
     mo.add_argument("--settings", action="store_true", help="open on the Settings tab")
+    mo.add_argument(
+        "--pill",
+        action="store_true",
+        help="also show the floating dictation pill (#452)",
+    )
     mo.set_defaults(func=cmd_monitor)
     tp = sub.add_parser(
         "tray",

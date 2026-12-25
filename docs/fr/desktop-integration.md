@@ -7,9 +7,13 @@ translated_from: desktop-integration.md
 
 # Intégration bureau
 
-Les surfaces bureau de l'application — la fenêtre Monitor, l'applet de panneau KDE, l'extension de panneau GNOME Shell et l'icône de la barre système — et ce qui varie par bureau.
+Les surfaces bureau de l'application — la fenêtre Monitor, la pastille flottante, l'applet de panneau KDE, l'extension de panneau GNOME Shell et l'icône de la barre système — et ce qui varie par bureau.
 
 {% include page-outline.md %}
+
+## Pastille flottante
+
+Activez-la avec `pill_mode` dans la configuration (désactivée par défaut). `tays monitor` affiche alors aussi une pastille compacte sans bordure, accrochée à un bord de l'écran : la phase de la session (inactif, préparation, écoute, traitement), le niveau d'entrée en direct, la dernière ligne validée, et Arrêter/Annuler pendant qu'une session tourne. Cliquer sur le corps de la pastille bascule la dictée. Glissez-la pour la déplacer ; au relâcher, elle s'accroche au bord le plus proche et mémorise le bord et le décalage pour la prochaine fois. La pastille ne lit que les fichiers d'état locaux que le moteur écrit déjà. Sous Wayland, elle ne peut pas rester au-dessus des autres fenêtres — le positionnement est décidé par le compositeur, utilisez donc la règle de fenêtre de votre bureau si vous voulez l'épingler ; sous X11, elle reste au premier plan.
 
 ## Fenêtre Monitor
 

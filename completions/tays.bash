@@ -45,7 +45,7 @@ _tays_complete() {
         devices) flags=(-h --help) ;;
         doctor) flags=(--json -h --help) ;;
         gui) flags=(--detach -h --help) ;;
-        monitor) flags=(--detach --settings -h --help) ;;
+        monitor) flags=(--detach --settings --pill -h --help) ;;
         tray) flags=(--detach -h --help) ;;
         keybind) flags=(--de --push-to-talk -h --help) ;;
         uninstall) flags=(-h --help) ;;

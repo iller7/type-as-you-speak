@@ -304,6 +304,13 @@ def cmd_start(_args) -> int:
         if hint:
             print(f"type-as-you-speak: {hint}", file=sys.stderr)
             return 2
+        if cfg.get("pill_mode"):
+            # #452: an open Monitor window shows its pill for the session.
+            # No window open = the request is consumed harmlessly.
+            try:
+                (system._state_dir() / "window.request").write_text("pill")
+            except OSError:
+                pass
         system._ensure_ydotool_daemon()
         system._bounded_log(
             system._logfile()
