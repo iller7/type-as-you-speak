@@ -410,6 +410,10 @@ def cmd_keybind(args) -> int:
             print(steps_for(de=de, cmd=f"{exe} toggle"))
         print("\n(The toggle stays the default - `tays keybind` without")
         print("--push-to-talk prints it.)")
+        # Record the press leg (issue #576): doctor checks the launcher the
+        # instructed binding names, and a push-to-talk user whose launcher
+        # disappears must be flagged just like a toggle user.
+        _record_instructed(f"{exe} start")
         return 0
     cmd = f"{exe} toggle"
     _record_instructed(cmd)

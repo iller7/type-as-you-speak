@@ -7,7 +7,8 @@ The record is desktop chrome with desktop-chrome rules: best-effort (a
 failing write never breaks the printed steps), line-wise (every line that
 is not the record survives byte-for-byte — the GUI writes the same file
 with QSettings), and replacement not duplication on a re-run. The
-push-to-talk route prints a start/stop pair and records nothing.
+push-to-talk route records its press leg (`tays start`) so doctor can
+flag a dead launcher for hold-to-talk users too.
 """
 
 from types import SimpleNamespace
@@ -84,14 +85,24 @@ def test_keybind_record_replaces_rather_than_duplicates(pinned, monkeypatch, cap
     assert "key=Ctrl+M" in conf.read_text(encoding="utf-8")
 
 
-def test_push_to_talk_records_nothing(pinned, capsys):
-    # The hold-to-talk route prints a start/stop pair (issue #432): there is
-    # no single instructed command to record.
+def test_push_to_talk_records_the_press_leg(pinned, capsys):
+    # The hold-to-talk route prints a start/stop pair (issue #432) and
+    # records the press leg (issue #576), so doctor can flag a dead
+    # launcher for push-to-talk users too.
     assert _run(push_to_talk=True) == 0
     out = capsys.readouterr().out
     assert "/opt/tays start" in out
     assert "/opt/tays stop" in out
-    assert not _monitor_conf().exists()
+    text = _monitor_conf().read_text(encoding="utf-8")
+    assert "instructed=/opt/tays start" in text
+    # A re-run replaces, never duplicates.
+    assert _run(push_to_talk=True) == 0
+    lines = [
+        ln
+        for ln in _monitor_conf().read_text(encoding="utf-8").splitlines()
+        if ln.lstrip().startswith("instructed")
+    ]
+    assert lines == ["instructed=/opt/tays start"]
 
 
 def test_record_failure_never_breaks_the_printed_steps(pinned, monkeypatch, capsys):
