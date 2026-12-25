@@ -27,7 +27,9 @@ def _state(**overrides):
         native_package=False,
         uv=True,
         x86_64=True,
-        lock_versions={},
+        # Non-empty by default: the install branch is the common case.
+        # No-lock (fail-closed) tests pass lock_versions={} explicitly.
+        lock_versions={"nvidia-cublas-cu12": "1.2.3"},
     )
     base.update(overrides)
     return gpu_setup.State(**base)
@@ -506,21 +508,18 @@ def test_plan_installs_into_the_apps_own_environment_when_it_can():
     ]
 
 
-def test_plan_says_so_when_no_lock_is_findable():
+def test_plan_fails_closed_when_no_lock_is_findable():
+    # No lockfile -> no unpinned install. The plan is guidance only: the
+    # locked source installer routes are the remedy.
     state = _state(
         nvidia="NVIDIA GeForce RTX 5090", runtime_present=False, lock_versions={}
     )
     steps = gpu_setup.plan(state)
-    assert len(steps) == 2
+    assert len(steps) == 1
     assert steps[0].argv is None
     assert "no uv.lock found" in steps[0].what
-    # Unpinned: the latest compatible versions, and the plan says so.
-    assert steps[1].argv[-4:] == [
-        "nvidia-cublas-cu12",
-        "nvidia-cudnn-cu12",
-        "nvidia-cuda-runtime-cu12",
-        "nvidia-cuda-nvrtc-cu12",
-    ]
+    assert "unpinned" in steps[0].what
+    assert "install.sh --cuda" in steps[0].what
 
 
 def test_plan_without_uv_prints_the_command_instead_of_running():
@@ -820,9 +819,9 @@ def test_answering_yes_applies_the_printed_plan(monkeypatch, capsys):
     assert "Applying the fix" in capsys.readouterr().out
 
 
-def test_the_apply_section_mixes_runs_and_guidance(monkeypatch, capsys):
-    # Consent applies what the route can run; the guidance steps stay
-    # printed beside them — the app never runs them.
+def test_no_lock_route_installs_nothing(monkeypatch, capsys):
+    # Fail closed (#574): without a lockfile the plan is guidance only —
+    # ensure_gpu runs nothing and reports the runtime still missing.
     calls = _record_run(monkeypatch)
     _stub_proof(monkeypatch, loaded=1)
     _fake_detect(
@@ -830,14 +829,15 @@ def test_the_apply_section_mixes_runs_and_guidance(monkeypatch, capsys):
         _state(
             nvidia="NVIDIA GeForce RTX 5090", runtime_present=False, lock_versions={}
         ),
-        _state(nvidia="NVIDIA GeForce RTX 5090", runtime_present=True),
+        _state(
+            nvidia="NVIDIA GeForce RTX 5090", runtime_present=False, lock_versions={}
+        ),
     )
-    assert gpu_setup.ensure_gpu(assume_yes=True) == 0
+    assert gpu_setup.ensure_gpu(assume_yes=True) == 1
     out = capsys.readouterr().out
-    # The unpinned warning stays printed beside the install it qualifies.
-    assert "[i]  no uv.lock found" in out
-    assert "->   install the locked CUDA runtime libraries" in out
-    assert len(calls) == 1
+    assert "no uv.lock found" in out
+    assert "CUDA runtime still missing" in out
+    assert calls == []
 
 
 def test_the_colour_plan_prints_runs_and_guidance(monkeypatch, capsys):
@@ -856,21 +856,19 @@ def test_the_colour_plan_prints_runs_and_guidance(monkeypatch, capsys):
 
 
 def test_the_colour_plan_runs_through_the_whole_fix(monkeypatch, capsys):
-    # The colour plan glyphs (→ / ·) and the painted command; the plain
-    # markers stay for every other stream.
+    # The colour plan glyphs and the painted command; the plain markers
+    # stay for every other stream. (Guidance glyphs are covered by
+    # test_the_colour_plan_prints_runs_and_guidance.)
     monkeypatch.setenv("FORCE_COLOR", "1")
     _record_run(monkeypatch)
     _stub_proof(monkeypatch, loaded=1)
     _fake_detect(
         monkeypatch,
-        _state(
-            nvidia="NVIDIA GeForce RTX 5090", runtime_present=False, lock_versions={}
-        ),
+        _state(nvidia="NVIDIA GeForce RTX 5090", runtime_present=False),
         _state(nvidia="NVIDIA GeForce RTX 5090", runtime_present=True),
     )
     assert gpu_setup.ensure_gpu(assume_yes=True) == 0
     out = capsys.readouterr().out
-    assert "·" in out  # the unpinned warning: guidance glyph
     assert "→" in out  # the install step: runnable glyph
 
 
