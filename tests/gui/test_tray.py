@@ -332,6 +332,9 @@ def test_main_exits_when_no_tray_host_exists(offscreen, monkeypatch, capsys):
 
 
 def test_autostart_enable_and_disable_roundtrip(monkeypatch, tmp_path):
+    # HOME stays synthetic: the stable-launcher check (#565) must not see
+    # the machine's real ~/.local/bin/tays, or the fallback breaks there.
+    monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     from type_as_you_speak import autostart
 
@@ -489,6 +492,7 @@ def test_tray_visible_tip_describes_the_tray_that_exists():
 def test_autostart_prefers_native_launcher_over_private_python(monkeypatch, tmp_path):
     from type_as_you_speak import autostart
 
+    monkeypatch.setenv("HOME", str(tmp_path))  # no real stable launcher (#565)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     binary = tmp_path / "native/bin"
     binary.mkdir(parents=True)
@@ -502,6 +506,7 @@ def test_autostart_prefers_native_launcher_over_private_python(monkeypatch, tmp_
 def test_autostart_uses_stable_source_launcher(monkeypatch, tmp_path):
     from type_as_you_speak import autostart
 
+    monkeypatch.setenv("HOME", str(tmp_path))  # no real stable launcher (#565)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     root = tmp_path / "source install"
     binary = root / "environments/generation/bin"
@@ -516,6 +521,7 @@ def test_autostart_uses_stable_source_launcher(monkeypatch, tmp_path):
 def test_autostart_escapes_desktop_entry_special_characters(monkeypatch, tmp_path):
     from type_as_you_speak import autostart
 
+    monkeypatch.setenv("HOME", str(tmp_path))  # no real stable launcher (#565)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     executable = '/example/space $`"%\\python'
     entry = autostart.enable(executable).read_text()

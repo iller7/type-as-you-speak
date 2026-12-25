@@ -3,7 +3,13 @@
 """Own the per-user desktop presence: the tray login (autostart) entry, the
 application menu entry, and the icon the menu entry resolves through the theme.
 
-A user entry shadows the native package's system entry. Preserve the native import path and source CUDA environment by selecting their launcher rather than invoking the interpreter directly. Hidden=true disables either tray entry.
+A user entry shadows the native package's system entry. Every writer resolves
+the entry's command through the stable ``~/.local/bin/tays`` link when one
+exists and is executable (issue #469), so a setup run or a login-toggle click
+never rewires the wiring the product owns; otherwise preserve the native
+import path and source CUDA environment by selecting the launcher next to the
+interpreter rather than invoking the interpreter directly. Hidden=true
+disables either tray entry.
 """
 
 import os
@@ -23,12 +29,29 @@ def entry_path() -> Path:
     return Path(xdg) / "autostart" / f"{APP_ID}.desktop"
 
 
+def _stable_launcher() -> Path | None:
+    """The stable ``~/.local/bin/tays`` link issue #469 made canonical, when
+    it exists and is executable. The path contract matches
+    ``write_login_entries()``; the legacy writers resolve through it first so
+    no code path rewires an entry's ``Exec=`` away from the wiring per entry.
+    """
+    launcher = Path.home() / ".local" / "bin" / "tays"
+    if launcher.is_file() and os.access(launcher, os.X_OK):
+        return launcher
+    return None
+
+
 def _command(
     executable: str, args: tuple[str, ...] = ("tray", "--detach")
 ) -> list[str]:
-    """The launcher to run ``args`` with: the installation-aware launcher next
-    to the interpreter when there is one, else the interpreter itself (the
-    package is importable wherever the user installed it)."""
+    """The launcher to run ``args`` with: the stable ``~/.local/bin/tays``
+    link when one exists and is executable (issue #469 — the entry contract
+    every surface honours), else the installation-aware launcher next to the
+    interpreter when there is one, else the interpreter itself (the package
+    is importable wherever the user installed it)."""
+    stable = _stable_launcher()
+    if stable is not None:
+        return [str(stable), *args]
     binary = Path(executable).parent
     environment = binary.parent
     candidates = []
