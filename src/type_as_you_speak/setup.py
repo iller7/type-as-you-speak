@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from . import console, input_tools, system
+from . import autostart, console, input_tools, system
 
 
 def _session() -> str:
@@ -118,6 +118,19 @@ def cmd_setup(_args) -> int:
             "notify-send (desktop notifications)",
             bool(shutil.which("notify-send")),
             "part of most desktops (libnotify)",
+        )
+    )
+    # A bare `tays` on PATH is the documented command for every install
+    # route except a dev checkout (#619): surface a missing launcher
+    # here instead of letting `tays doctor`/`start` fail with
+    # "command not found" and no explanation.
+    _launcher = autostart.launcher_state()
+    checks.append(
+        (
+            "tays command on PATH",
+            _launcher["stable"] is not None or _launcher["on_path"],
+            "re-run ./install.sh (source install) or reinstall the package; "
+            "a dev checkout has no bare tays — use `uv run --locked tays`",
         )
     )
 
@@ -267,8 +280,6 @@ def cmd_setup(_args) -> int:
             )
         )
     else:
-        from . import autostart
-
         notice = autostart.provenance_notice(sys.executable)
         if notice:
             print(f"  {console.warn_mark()} {notice}")

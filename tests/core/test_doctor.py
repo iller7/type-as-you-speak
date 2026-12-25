@@ -140,6 +140,22 @@ def test_doctor_human_output_has_every_section(quiet_probes, capsys):
     assert "small.en" in out
 
 
+def test_doctor_reports_launcher_state(quiet_probes, monkeypatch, capsys):
+    # #619: a missing stable launcher is a reported product state.
+    monkeypatch.setattr(
+        cli.doctor.autostart,
+        "launcher_state",
+        lambda: {"stable": None, "on_path": False},
+    )
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["launcher"] == {"stable": None, "on_path": False}
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "Launcher" in out
+    assert "no stable ~/.local/bin/tays launcher" in out
+
+
 def test_doctor_marks_missing_tools(quiet_probes, capsys):
     assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
     out = capsys.readouterr().out

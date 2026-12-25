@@ -30,6 +30,20 @@ def entry_path() -> Path:
     return xdg_base("XDG_CONFIG_HOME", ".config") / "autostart" / f"{APP_ID}.desktop"
 
 
+def launcher_state() -> dict:
+    """Whether a bare ``tays`` command resolves for the user (#619): the
+    stable link's path when it exists and is executable, and whether
+    ``tays`` is found on PATH. Setup and doctor report this so a missing
+    launcher surfaces as a product state, not a shell mystery."""
+    stable = Path.home() / ".local" / "bin" / "tays"
+    return {
+        "stable": str(stable)
+        if stable.is_file() and os.access(stable, os.X_OK)
+        else None,
+        "on_path": shutil.which("tays") is not None,
+    }
+
+
 def _stable_launcher() -> Path | None:
     """The stable ``~/.local/bin/tays`` link issue #469 made canonical, when
     it exists and is executable. The path contract matches

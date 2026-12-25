@@ -444,6 +444,12 @@ else
     *) warn "$BIN_DIR is not on your PATH — add it to your shell profile.";;
   esac
 fi
+# The link must actually run, not merely exist: a dangling or stale link is
+# the `tays: command not found` / dead-launcher failure users hit (#619).
+if ! "$BIN_LINK" --version >/dev/null 2>&1; then
+  fail "$BIN_LINK does not run — the install did not produce a working tays; inspect the error above and retry"
+  exit 1
+fi
 
 # ---- 4. Check the input client and the current session's daemon ----------------
 check_input() {

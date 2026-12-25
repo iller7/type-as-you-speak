@@ -27,6 +27,7 @@ import shutil
 
 from . import (
     __version__,
+    autostart,
     config,
     console,
     devices,
@@ -212,6 +213,7 @@ def _report() -> dict:
             "writable": de in keybind.APPLY_DES,
             "dead_launcher": _dead_binding_launcher(instructed, applied),
         },
+        "launcher": autostart.launcher_state(),
         "warnings": config.config_warnings(),
     }
 
@@ -236,6 +238,26 @@ def _render(rep: dict) -> str:
         console.section("Desktop"),
         console.kv("session", rep["desktop"]["session"]),
         console.kv("desktop environment", rep["desktop"]["de"]),
+        "",
+        console.section("Launcher"),
+    ]
+    launcher = rep.get("launcher") or {}
+    if launcher.get("stable"):
+        lines.append(_mark(True, f"stable launcher: {launcher['stable']}"))
+    else:
+        lines += console.check_lines(
+            False,
+            "no stable ~/.local/bin/tays launcher",
+            "re-run ./install.sh (source install) or reinstall the package; "
+            "a dev checkout uses `uv run --locked tays`",
+        )
+    if not launcher.get("on_path"):
+        lines += console.check_lines(
+            False,
+            "tays is not on PATH",
+            "add ~/.local/bin to your shell profile, then open a new terminal",
+        )
+    lines += [
         "",
         console.section("Input tools"),
     ]

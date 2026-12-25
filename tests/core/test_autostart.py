@@ -28,6 +28,19 @@ def _link(tmp_path: Path, target: Path) -> Path:
     return stable
 
 
+def test_launcher_state_reports_missing_and_present(monkeypatch, tmp_path):
+    # #619: setup and doctor both read this one state.
+    _home(monkeypatch, tmp_path)
+    monkeypatch.setattr(autostart.shutil, "which", lambda exe: None)
+    assert autostart.launcher_state() == {"stable": None, "on_path": False}
+    target = tmp_path / "snapshot" / "bin" / "tays"
+    _link(tmp_path, target)
+    monkeypatch.setattr(autostart.shutil, "which", lambda exe: "/usr/bin/tays")
+    state = autostart.launcher_state()
+    assert state["stable"] == str(tmp_path / ".local" / "bin" / "tays")
+    assert state["on_path"] is True
+
+
 def test_no_notice_without_a_stable_launcher(monkeypatch, tmp_path):
     _home(monkeypatch, tmp_path)
     assert autostart.provenance_notice("/opt/venv/bin/python") is None
