@@ -197,11 +197,13 @@ as a picker.
 Read-only readiness report: the desktop session, the ydotool client and
 daemon, notifications, the strict-offline guard, the capture sources,
 the model cache and any missing optional tools, the GPU fallback
-ladder, the recorded keybind, and configuration warnings (unknown
-settings, wrong types, failed overrides). Unlike \fBtays setup\fR it
-writes nothing. The report carries no speech, hotwords, credentials or
-private paths beyond your own configuration file, so it is safe to
-read, share or paste.
+ladder, the recorded keybind (including a dictation-key binding whose
+launcher is gone, named with its fix), and configuration warnings
+(unknown settings, wrong types, failed overrides). Unlike \fBtays setup\fR
+it writes nothing. The report carries no speech, hotwords, credentials or
+private paths beyond your own configuration file — the one path it names
+is the product's own launcher, when a dictation-key binding is dead and
+you have to recognise it — so it is safe to read, share or paste.
 .RS
 .TP
 \-\-json
@@ -241,7 +243,9 @@ autostart entry).
 .TP
 \fBkeybind\fR [\-\-de DE] [\-\-push\-to\-talk]
 Print the copy-paste steps to bind a Dictation key for your desktop
-(auto-detects KDE, GNOME, Sway, Hyprland, XFCE, or generic).
+(auto-detects KDE, GNOME, Sway, Hyprland, XFCE, or generic). The
+printed toggle command is recorded (\fImonitor.conf\fR), so \fBtays doctor\fR
+can later detect a dictation-key binding whose launcher is gone.
 .RS
 .TP
 \-\-de DE
@@ -281,8 +285,9 @@ The engine configuration (default
 written by \fBtays setup\fR and the settings window.
 .TP
 .I $XDG_CONFIG_HOME/type-as-you-speak/monitor.conf
-Per-user window state (help panel, recorded Dictation key) \- interface
-chrome, not engine configuration.
+Per-user window state (help panel, recorded Dictation key and the
+command \fBtays keybind\fR instructed) \- interface chrome, not engine
+configuration.
 .TP
 .I $XDG_STATE_HOME/type-as-you-speak/
 The live session state (default

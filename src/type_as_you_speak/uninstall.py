@@ -244,6 +244,17 @@ def build_plan(
                 apply=lambda: link.unlink(missing_ok=True),
             )
         )
+        # Issue #566: a binding made from the command `tays keybind`
+        # printed names this launcher. Removing it would leave the
+        # dictation key dead without a word — disclose the orphan now.
+        guidance.append(
+            Guidance(
+                "the dictation-key binding — a binding you made from the "
+                "command `tays keybind` printed names this launcher and "
+                "will do nothing once it is removed; remove it from your "
+                "desktop's shortcut settings"
+            )
+        )
     if state.autostart_entry is not None:
         tray_entry = state.autostart_entry
         steps.append(

@@ -207,12 +207,22 @@ def test_doctor_surfaces_config_warnings(quiet_probes, capsys):
     assert "type_ms" in capsys.readouterr().out
 
 
-def test_doctor_reports_the_recorded_keybind(quiet_probes, monkeypatch, capsys):
+def test_doctor_reports_the_recorded_keybind(
+    quiet_probes, monkeypatch, tmp_path, capsys
+):
     # quiet_probes pins _detect_de for the shape tests; here the report must
-    # follow the xfce path (an app-writable store) instead.
+    # follow the xfce path (an app-writable store) instead. The launcher the
+    # record names must exist (issue #566): a dead one is a separate, louder
+    # finding, tested below.
     monkeypatch.setattr(cli.doctor.keybind, "_detect_de", lambda: "xfce")
+    launcher = tmp_path / "tays"
+    launcher.write_text("", encoding="utf-8")
+    launcher.chmod(0o755)
+    monkeypatch.setattr(
+        cli.doctor.keybind, "_toggle_command", lambda: f"{launcher} toggle"
+    )
     _write_monitor_conf(
-        "[dictation]\nkey=Ctrl+Shift+M\napplied=xfce:/bin/tays toggle:Ctrl+Shift+M\n"
+        f"[dictation]\nkey=Ctrl+Shift+M\napplied=xfce:{launcher} toggle:Ctrl+Shift+M\n"
     )
     assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
     rep = json.loads(capsys.readouterr().out)
@@ -220,13 +230,19 @@ def test_doctor_reports_the_recorded_keybind(quiet_probes, monkeypatch, capsys):
     assert rep["keybind"]["recorded"] == "Ctrl+Shift+M"
     assert rep["keybind"]["writable"] is True
     assert rep["keybind"]["applied"] is True
-    # A stale record (the command changed) must not read as applied.
+    assert rep["keybind"]["dead_launcher"] == ""
+    # A stale record (the command changed, the launcher still there) must
+    # not read as applied.
+    other = tmp_path / "old-tays"
+    other.write_text("", encoding="utf-8")
+    other.chmod(0o755)
     _write_monitor_conf(
-        "[dictation]\nkey=Ctrl+Shift+M\napplied=xfce:/old/tays toggle:Ctrl+Shift+M\n"
+        f"[dictation]\nkey=Ctrl+Shift+M\napplied=xfce:{other} toggle:Ctrl+Shift+M\n"
     )
     assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
     rep = json.loads(capsys.readouterr().out)
     assert rep["keybind"]["applied"] is False
+    assert rep["keybind"]["dead_launcher"] == ""
 
 
 def test_doctor_survives_a_broken_monitor_conf(quiet_probes, capsys):
@@ -432,24 +448,86 @@ def test_doctor_reports_parakeet_gaps_in_the_report(quiet_probes, monkeypatch, c
     assert "single-model engine - no fallback ladder" in out
 
 
-def test_doctor_reports_keybind_state_in_the_report(quiet_probes, monkeypatch, capsys):
+def test_doctor_reports_keybind_state_in_the_report(
+    quiet_probes, monkeypatch, tmp_path, capsys
+):
     # The keybind section's human output: an applied binding reads ok, a
-    # stale one reads MISS, and an app-writable desktop reads ok.
+    # stale one reads MISS, and an app-writable desktop reads ok. The
+    # launcher the record names must exist (issue #566): a dead one is a
+    # separate, louder finding, tested below.
     monkeypatch.setattr(cli.doctor.keybind, "_detect_de", lambda: "xfce")
+    launcher = tmp_path / "tays"
+    launcher.write_text("", encoding="utf-8")
+    launcher.chmod(0o755)
+    monkeypatch.setattr(
+        cli.doctor.keybind, "_toggle_command", lambda: f"{launcher} toggle"
+    )
     _write_monitor_conf(
-        "[dictation]\nkey=Ctrl+Shift+M\napplied=xfce:/bin/tays toggle:Ctrl+Shift+M\n"
+        f"[dictation]\nkey=Ctrl+Shift+M\napplied=xfce:{launcher} toggle:Ctrl+Shift+M\n"
     )
     assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
     out = capsys.readouterr().out
     assert "[ok  ] the binding is applied to the desktop" in out
     assert "supports app-applied keybinds" in out
-    # A stale record (the command changed) must read MISS in the text too.
+    # A stale record (the command changed, the launcher still there) must
+    # read MISS in the text too.
+    other = tmp_path / "old-tays"
+    other.write_text("", encoding="utf-8")
+    other.chmod(0o755)
     _write_monitor_conf(
-        "[dictation]\nkey=Ctrl+Shift+M\napplied=xfce:/old/tays toggle:Ctrl+Shift+M\n"
+        f"[dictation]\nkey=Ctrl+Shift+M\napplied=xfce:{other} toggle:Ctrl+Shift+M\n"
     )
     assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
     out = capsys.readouterr().out
     assert "[MISS] the recorded binding is stale or unapplied" in out
+
+
+def test_doctor_reports_a_dead_dictation_key_binding(
+    quiet_probes, monkeypatch, tmp_path, capsys
+):
+    # Issue #566: the launcher a recorded binding names is gone - every
+    # press fails inside the desktop's shortcut tool, silently. The report
+    # must say so in both modes, naming the launcher and the fix. The
+    # instructed route (tays keybind's printed command) is the primary
+    # record; the applied route is checked too.
+    dead = tmp_path / "gone" / "tays"  # never created: the binding names it
+    _write_monitor_conf(f"[dictation]\ninstructed={dead} toggle\n")
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["keybind"]["dead_launcher"] == str(dead)
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert str(dead) in out
+    assert "tays keybind" in out
+
+    # An applied record whose launcher is gone reads dead as well, even
+    # when the record otherwise matches the current command.
+    _write_monitor_conf(
+        "[dictation]\nkey=Ctrl+M\napplied=xfce:/bin/tays toggle:Ctrl+M\n"
+    )
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["keybind"]["dead_launcher"] == "/bin/tays"
+
+    # A healthy launcher reads no dead flag.
+    live = tmp_path / "live-tays"
+    live.write_text("", encoding="utf-8")
+    live.chmod(0o755)
+    _write_monitor_conf(f"[dictation]\ninstructed={live} toggle\n")
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["keybind"]["dead_launcher"] == ""
+
+    # A bare name is resolved through PATH, the way the desktop's shortcut
+    # tool resolves it: on PATH it is healthy, off it the report says so.
+    _write_monitor_conf("[dictation]\ninstructed=tays toggle\n")
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["keybind"]["dead_launcher"] == ""  # quiet_probes: which finds it
+    monkeypatch.setattr(cli.doctor.shutil, "which", lambda exe: None)
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["keybind"]["dead_launcher"] == "tays"
 
 
 def test_doctor_points_at_the_input_fix_when_uinput_blocks_it(

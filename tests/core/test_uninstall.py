@@ -130,6 +130,31 @@ def test_detects_source_first_wiring(home):
     assert any(step.target == str(state_file) for step in steps)
 
 
+def test_removing_the_path_link_discloses_the_dictation_key_binding(home):
+    # Issue #566: a binding made from the command `tays keybind` printed
+    # names the launcher the plan removes — the guidance must say so, or
+    # the dictation key dies silently after the uninstall.
+    _install_tree(home)
+    _path_link(home)
+    state = uninstall.detect()
+    _steps, guidance = uninstall.build_plan(state, keep_history=None)
+    assert any("dictation-key binding" in item.what for item in guidance)
+
+
+def test_pipx_owns_the_link_so_no_binding_disclosure_is_owed(home):
+    # The pipx route leaves the link to pipx itself: the uninstall never
+    # removes it, so it owes no orphan-binding warning.
+    venv = home / ".local" / "share" / "pipx" / "venvs" / "type-as-you-speak"
+    venv.mkdir(parents=True)
+    link = home / ".local" / "bin" / "tays"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(venv / "bin" / "tays")
+    state = uninstall.detect()
+    assert state.path_link_pipx is True
+    _steps, guidance = uninstall.build_plan(state, keep_history=None)
+    assert not any("dictation-key binding" in item.what for item in guidance)
+
+
 def test_detects_pipx_and_leaves_the_link_to_it(home):
     venv = home / ".local" / "share" / "pipx" / "venvs" / "type-as-you-speak"
     venv.mkdir(parents=True)
