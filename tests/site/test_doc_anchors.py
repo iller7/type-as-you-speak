@@ -4,8 +4,9 @@ kramdown's heading-id rule (the site's renderer).
 
 kramdown folds non-ASCII letters out entirely (verified against the
 pinned kramdown: "Câblage" -> "cblage", "l'installation" -> "linstallation")
-and turns spaces into hyphens — so a French link written with the
-English fragment, or with accents kept, silently breaks. Generated
+and turns spaces into hyphens — so a link written with the English
+fragment only resolves where a compat `<a id>` anchor preserves it.
+Generated
 pages (`reference.md`) are excluded: their headings come from the
 generated include, not the source file.
 """
@@ -30,7 +31,13 @@ def _kramdown_id(heading: str) -> str:
 
 
 def _heading_ids(path: Path) -> set[str]:
-    return {_kramdown_id(h) for h in HEADING.findall(path.read_text(encoding="utf-8"))}
+    text = path.read_text(encoding="utf-8")
+    ids = {_kramdown_id(h) for h in HEADING.findall(text)}
+    # Explicit compat anchors (`<a id="english-fragment">`) placed above
+    # translated headings are valid targets too — the French pages keep
+    # them so English fragments keep resolving.
+    ids.update(re.findall(r'<a id="([^"]+)">', text))
+    return ids
 
 
 def test_doc_deep_links_resolve_to_headings():
