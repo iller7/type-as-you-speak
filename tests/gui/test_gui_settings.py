@@ -11,6 +11,8 @@ of its own to speak through).
 
 import pytest
 
+from conftest import wait_until
+
 
 @pytest.fixture
 def gui_env(idle_status, monkeypatch, tmp_path):
@@ -1094,6 +1096,7 @@ def test_toggle_failure_warns_and_refreshes_session_state(standalone, monkeypatc
     monkeypatch.setattr(standalone, "_tays", command)
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[-1]))
     standalone.session_btn.click()
+    wait_until(lambda: not standalone._status._action_in_flight)
     assert "toggle failed" in warnings[0]
     assert standalone.session_btn.text() == "Stop"
 
@@ -1251,6 +1254,7 @@ def test_pending_status_prevents_accidental_second_toggle(standalone, monkeypatc
     panel.session_btn.click()
     panel.session_btn.click()
     assert not panel.session_btn.isEnabled()
+    wait_until(lambda: not panel._action_in_flight)
     assert calls == [("toggle",)]
     panel._reader.updated.emit({"running": False})
     assert panel.session_btn.isEnabled()
@@ -1286,6 +1290,7 @@ def test_cancel_button_runs_only_while_a_session_is_live(standalone, monkeypatch
     feedback = []
     panel.sessionFeedback.connect(feedback.append)
     panel.cancel_btn.click()
+    wait_until(lambda: not panel._action_in_flight)
     assert calls == [("cancel",)]
     assert feedback == ["Dictation: cancelled"]
     panel._reader.updated.emit({"running": False})
@@ -1313,6 +1318,48 @@ def test_save_discloses_a_stable_launcher_from_another_install(
     message = standalone.statusBar().currentMessage()
     assert "points at" in message
     assert str(target) in message
+
+
+def test_slow_child_does_not_block_the_event_loop(standalone, monkeypatch):
+    # #582: the child runs on the QThreadPool. While it is still blocked,
+    # the UI thread must keep pumping events, the buttons stay down, and
+    # a second click must not start a second child.
+    import subprocess
+    import threading
+
+    from PySide6.QtWidgets import QApplication
+
+    started = threading.Event()
+    release = threading.Event()
+    idents = []
+    calls = []
+
+    def slow_tays(*args):
+        calls.append(args)
+        idents.append(threading.get_ident())
+        started.set()
+        release.wait(timeout=10)
+        return subprocess.CompletedProcess([], 0, "stopped\n")
+
+    monkeypatch.setattr(standalone, "_tays", slow_tays)
+    monkeypatch.setattr(
+        type(standalone._status._reader), "refresh", lambda self, **kw: None
+    )
+    panel = standalone._status
+    panel._reader.updated.emit({"running": True})
+    panel.session_btn.click()
+    wait_until(started.is_set)
+    assert panel._action_in_flight
+    assert not panel.session_btn.isEnabled()
+    assert not panel.cancel_btn.isEnabled()
+    QApplication.processEvents()  # the event loop still pumps
+    panel.session_btn.click()  # ignored: one child in flight
+    assert calls == [("toggle",)]
+    release.set()
+    wait_until(lambda: not panel._action_in_flight)
+    assert calls == [("toggle",)]
+    assert idents and idents[0] != threading.get_ident()
+    panel.stop()
 
 
 def test_system_and_typing_pages_can_be_built_without_a_window(gui_env, monkeypatch):

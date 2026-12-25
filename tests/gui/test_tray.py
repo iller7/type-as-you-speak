@@ -25,6 +25,8 @@ import sys
 
 import pytest
 
+from conftest import wait_until
+
 
 # ---- fixtures ----------------------------------------------------------------
 
@@ -450,6 +452,34 @@ def test_save_disables_tray_and_hides_the_autostart(settings, tmp_path, monkeypa
     )
     assert stopped == [1], "disabling must stop a running icon"
     assert settings._launched == [], "disabling must not launch the icon"
+
+
+def test_launch_tray_runs_off_the_ui_thread(offscreen, monkeypatch, destroy_window):
+    # #582: _launch_tray dispatches to the QThreadPool and returns at
+    # once; the child itself runs on a worker thread.
+    import threading
+
+    from type_as_you_speak import gui, gui_settings
+
+    seen = []
+    ran = threading.Event()
+
+    def fake_run(argv, **kwargs):
+        seen.append((argv, threading.get_ident()))
+        ran.set()
+
+    monkeypatch.setattr(gui_settings.subprocess, "run", fake_run)
+    window = gui.SettingsWindow()
+    try:
+        window._launch_tray()
+        wait_until(ran.is_set)
+        argv, ident = seen[0]
+        assert argv[1:4] == ["-m", "type_as_you_speak", "tray"]
+        assert argv[-1] == "--detach"
+        assert ident != threading.get_ident()
+    finally:
+        window._timer.stop()
+        destroy_window(window)
 
 
 def test_tray_launch_failure_keeps_the_saved_value(settings, monkeypatch):

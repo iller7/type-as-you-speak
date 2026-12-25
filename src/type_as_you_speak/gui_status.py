@@ -34,6 +34,17 @@ class _Result(QObject):
     ready = Signal(object)
 
 
+class _SessionResult(QObject):
+    """Carrier for one Start/Stop/Cancel subprocess (#582): the child runs
+    on the QThreadPool and reports back here, so a slow `tays` never blocks
+    the UI thread. Parenting to the panel lets a late result land nowhere
+    once the panel is gone."""
+
+    done = Signal(
+        str, object
+    )  # kind ("toggle"/"cancel"), CompletedProcess or Exception
+
+
 def _read(result: _Result) -> None:
     try:
         cfg = load_config()
@@ -137,6 +148,7 @@ class StatusPanel(QWidget):
     def __init__(self, owner, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._owner = owner
+        self._action_in_flight = False
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         self.status_label = QLabel()
@@ -179,8 +191,12 @@ class StatusPanel(QWidget):
         self._timer.stop()
 
     def _show_status(self, st: dict | None) -> None:
-        self.session_btn.setEnabled(True)
-        self.cancel_btn.setEnabled(st is not None and st["running"])
+        # A session action still running on the pool keeps both buttons
+        # down: a second click would race the child already in flight.
+        self.session_btn.setEnabled(not self._action_in_flight)
+        self.cancel_btn.setEnabled(
+            not self._action_in_flight and st is not None and st["running"]
+        )
         if st is None:
             self.session_btn.setText(self.tr("Toggle"))
             self.status_label.setText(self.tr("status: (unavailable)"))
@@ -197,50 +213,65 @@ class StatusPanel(QWidget):
                 self.sessionFeedback.emit(line)
 
     def _session_clicked(self) -> None:
-        self.session_btn.setEnabled(False)
-        line = ""
-        refused = False
-        try:
-            p = self._owner._tays("toggle")
-            detail = (p.stdout or p.stderr).strip().splitlines()
-            if detail:
-                line = detail[-1]
-            refused = p.returncode != 0
-        except Exception as e:
-            QMessageBox.warning(
-                self, self.tr("Session"), self.tr("toggle failed: {e!r}").format(e=e)
-            )
-        # The bar speaks the app's name, not the CLI's (#288 walk): a
-        # toggle line arrives as "type-as-you-speak: ..." and the status
-        # bar re-labels it "Dictation: ...".
-        if line.startswith("type-as-you-speak: "):
-            line = "Dictation: " + line[len("type-as-you-speak: ") :]
-        # A refusal must remain visible. For successful toggles, wait for a fresh snapshot before choosing the launch line or idle message.
-        self._feedback = None if refused else line
-        if refused and line:
-            self.sessionFeedback.emit(line)
-            self.startRefused.emit()
-        self._reader.refresh(force=True)
+        self._run_session_action("toggle")
 
     def _cancel_clicked(self) -> None:
         # Cancel (#458): the CLI tells the session to discard pending audio
         # and held text — nothing is typed. Unlike the toggle's deferred
         # feedback, the result is announced right away: cancel never starts
         # a new session, so there is no stale-line race to wait out.
+        self._run_session_action("cancel")
+
+    def _run_session_action(self, kind: str) -> None:
+        """Start/Stop/Cancel off the UI thread (#582): the child can wait
+        several seconds, and the window must stay responsive while it
+        does. Buttons go down for the flight; the result comes back
+        through _SessionResult.done."""
+        if self._action_in_flight:
+            return
+        self._action_in_flight = True
+        self.session_btn.setEnabled(False)
         self.cancel_btn.setEnabled(False)
-        line = ""
-        try:
-            p = self._owner._tays("cancel")
-            detail = (p.stdout or p.stderr).strip().splitlines()
-            if detail:
-                line = detail[-1]
-        except Exception as e:
+        result = _SessionResult(self)
+        result.done.connect(self._session_action_done)
+        owner = self._owner
+
+        def work() -> None:
+            try:
+                result.done.emit(kind, owner._tays(kind))
+            except Exception as e:
+                result.done.emit(kind, e)
+
+        QThreadPool.globalInstance().start(work)
+
+    @Slot(str, object)
+    def _session_action_done(self, kind: str, payload) -> None:
+        self._action_in_flight = False
+        if isinstance(payload, Exception):
             QMessageBox.warning(
-                self, self.tr("Session"), self.tr("cancel failed: {e!r}").format(e=e)
+                self,
+                self.tr("Session"),
+                self.tr("{k} failed: {e!r}").format(k=kind, e=payload),
             )
-        # The bar speaks the app's name, not the CLI's (the #288 relabel).
+            self._reader.refresh(force=True)
+            return
+        p = payload
+        detail = (p.stdout or p.stderr).strip().splitlines()
+        line = detail[-1] if detail else ""
+        # The bar speaks the app's name, not the CLI's (#288 walk): a
+        # toggle line arrives as "type-as-you-speak: ..." and the status
+        # bar re-labels it "Dictation: ...".
         if line.startswith("type-as-you-speak: "):
             line = "Dictation: " + line[len("type-as-you-speak: ") :]
-        if line:
+        if kind == "toggle":
+            refused = p.returncode != 0
+            # A refusal must remain visible. For successful toggles, wait
+            # for a fresh snapshot before choosing the launch line or
+            # idle message.
+            self._feedback = None if refused else line
+            if refused and line:
+                self.sessionFeedback.emit(line)
+                self.startRefused.emit()
+        elif line:
             self.sessionFeedback.emit(line)
         self._reader.refresh(force=True)

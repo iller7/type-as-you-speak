@@ -32,7 +32,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QSettings, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QObject, QSettings, QThreadPool, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QKeySequence, Qt
 from PySide6.QtWidgets import (
     QApplication,
@@ -75,6 +75,13 @@ from .config import (
 )
 from . import gui_data, gui_system
 from .gui_download import CleanupModelDownload, ModelDownload, ToolInstall
+
+
+class _LaunchTrayResult(QObject):
+    """Carrier for the off-thread tray launch (#582). Parenting to the
+    window means a late failure lands nowhere once it is gone."""
+
+    failed = Signal(str)
 
 
 def _heading_of(label_text: str) -> str:
@@ -711,12 +718,33 @@ class SettingsWindow(QMainWindow, SettingsLifecycle):
     def _launch_tray(self) -> None:
         """Start the tray icon in the background. A no-op if one is already
         running (the tray.pid lock in cmd_tray refuses the second launch
-        cleanly), so this is safe to call unconditionally."""
-        subprocess.run(
-            [sys.executable, "-m", "type_as_you_speak", "tray", "--detach"],
-            capture_output=True,
-            timeout=30,
-            env=privacy.python_environment(),
+        cleanly), so this is safe to call unconditionally. Dispatched to
+        the QThreadPool (#582): the child can take seconds, and saving
+        must not freeze the window waiting for it. A failure surfaces as
+        a warning when the worker reports back."""
+        result = _LaunchTrayResult(self)
+        result.failed.connect(self._launch_tray_failed)
+
+        def work() -> None:
+            try:
+                subprocess.run(
+                    [sys.executable, "-m", "type_as_you_speak", "tray", "--detach"],
+                    capture_output=True,
+                    timeout=30,
+                    env=privacy.python_environment(),
+                )
+            except Exception as e:
+                result.failed.emit(str(e))
+
+        QThreadPool.globalInstance().start(work)
+
+    def _launch_tray_failed(self, error: str) -> None:
+        QMessageBox.warning(
+            self.window(),
+            self.tr("Tray icon"),
+            self.tr(
+                "Saved to config, but the tray icon could not be started: {e}"
+            ).format(e=error),
         )
 
     def _apply_tray_visible(self) -> None:

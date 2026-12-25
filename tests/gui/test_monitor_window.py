@@ -19,6 +19,8 @@ import time
 
 import pytest
 
+from conftest import wait_until
+
 
 # ---- fixtures ----------------------------------------------------------------
 
@@ -731,6 +733,7 @@ def test_a_finished_session_leaves_the_bar_on_the_idle_words(make_monitor, monke
 
     monkeypatch.setattr(mon._settings, "_tays", fake_tays)
     mon._status._session_clicked()
+    wait_until(lambda: not mon._status._action_in_flight)
     assert mon.statusBar().currentMessage() == "Dictation: stopped"
 
 
@@ -753,6 +756,7 @@ def test_a_started_session_keeps_the_cli_feedback_line(make_monitor, monkeypatch
 
     monkeypatch.setattr(mon._settings, "_tays", fake_tays)
     mon._status._session_clicked()
+    wait_until(lambda: not mon._status._action_in_flight)
     assert mon.statusBar().currentMessage() == "session launched"
 
 
@@ -777,6 +781,7 @@ def test_a_refused_start_shows_why_in_the_bar(make_monitor, monkeypatch):
 
     monkeypatch.setattr(mon._settings, "_tays", fake_tays)
     mon._status._session_clicked()
+    wait_until(lambda: not mon._status._action_in_flight)
     assert "not cached" in mon.statusBar().currentMessage()
 
 
@@ -799,6 +804,7 @@ def test_cancel_puts_the_cli_feedback_line_on_the_bar(make_monitor, monkeypatch)
     monkeypatch.setattr(mon._settings, "_tays", fake_tays)
     monkeypatch.setattr(mon._status._reader, "refresh", lambda **_: None)
     mon._status.cancel_btn.click()
+    wait_until(lambda: not mon._status._action_in_flight)
     assert mon.statusBar().currentMessage() == "Dictation: cancelled"
 
 
@@ -862,6 +868,7 @@ def test_a_refused_start_relabels_the_bar_and_guides(make_monitor, monkeypatch):
 
     monkeypatch.setattr(mon._settings, "_tays", fake_tays)
     mon._status._session_clicked()
+    wait_until(lambda: not mon._status._action_in_flight)
     message = mon.statusBar().currentMessage()
     assert message.startswith("Dictation: ")
     assert "not cached" in message
