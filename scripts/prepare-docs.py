@@ -24,6 +24,8 @@ def prepare(output: Path, release: dict) -> None:
         iter_subcommands,
     )
 
+    from type_as_you_speak.config import _ENV_MAP
+
     cli = build_parser()
     command_help = []
     for name, _summary, command in iter_subcommands():
@@ -62,6 +64,20 @@ def prepare(output: Path, release: dict) -> None:
         else:
             rendered = json.dumps(value, ensure_ascii=False).replace("|", "&#124;")
         lines.append(f"| `{key}` | `{rendered}` |")
+    lines.extend(
+        [
+            "",
+            "## Environment variable overrides",
+            "",
+            "Every option can also be set for a single run with a `DICTATE_*`",
+            "environment variable, which takes precedence over `config.toml`:",
+            "",
+            "| Environment variable | Config option |",
+            "| --- | --- |",
+        ]
+    )
+    for env, (key, _convert) in sorted(_ENV_MAP.items()):
+        lines.append(f"| `{env}` | `{key}` |")
     (includes / "reference.md").write_text("\n".join(lines) + "\n")
     (data / "build.json").write_text(
         json.dumps(

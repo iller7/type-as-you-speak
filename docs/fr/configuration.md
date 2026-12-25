@@ -38,7 +38,9 @@ Si les Paramètres vous demandent de vérifier un fichier, vérifiez-le avant d'
 
 Fenêtre de paramètres réelle avec la configuration par défaut, rendue sur un affichage de test hors ligne Linux. L'intégration bureau et le fonctionnement GPU n'ont pas été testés.
 
-La [référence générée](reference.md#configuration-defaults) liste chaque option et sa valeur par défaut livrée. Téléchargez l'exemple complet depuis là plutôt que de maintenir une seconde copie des valeurs par défaut dans ce guide.
+La [référence générée](reference.md#configuration-defaults) liste chaque option et sa valeur par défaut livrée. Téléchargez l'exemple complet depuis là plutôt que de maintenir une seconde copie des valeurs par défaut dans ce guide. La même référence liste chaque variable d'environnement `DICTATE_*` et l'option de configuration qu'elle remplace pour un seul lancement ([Variables d'environnement](reference.md#environment-variable-overrides)).
+
+Remplacements diagnostiques, réservés aux tests et jamais partie d'une configuration : `DICTATE_DRY_RUN` exécute la chaîne sans taper, `DICTATE_WAV` remplace le microphone par un fichier WAV, et `DICTATE_REALTIME` rythme la lecture de ce fichier au rythme des blocs. Aucun n'a d'équivalent dans le fichier de configuration.
 
 ## Nettoyage du texte
 
