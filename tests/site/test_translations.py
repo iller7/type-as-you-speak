@@ -231,13 +231,15 @@ def test_a_locale_without_an_index_page_is_not_enforced(tmp_path):
     registry.write_text(registry.read_text() + "  - code: de\n    name: Deutsch\n")
     make_page(docs / "index.md", "en")
     make_page(docs / "guide.md", "en")
+    make_page(docs / "notes.md", "en")
     make_page(docs / "fr" / "index.md", "fr", translated_from="index.md")
     make_page(docs / "fr" / "guide.md", "fr", translated_from="guide.md")
+    make_page(docs / "fr" / "notes.md", "fr", translated_from="notes.md")
     git(repo, "add", "-A")
     git(repo, "commit", "-m", "initial", date="2026-01-01T00:00:00+00:00")
     # A locale the site never offers (no index page) does not trigger
     # coverage enforcement — availability is derived from the pages.
-    make_page(docs / "de" / "notes.md", "de", translated_from="guide.md")
+    make_page(docs / "de" / "notes.md", "de", translated_from="notes.md")
     git(repo, "add", "-A")
     git(repo, "commit", "-m", "german starts", date="2026-01-02T00:00:00+00:00")
     assert run_script(repo).returncode == 0
@@ -263,6 +265,73 @@ def test_broken_locale_pages_are_errors(tmp_path):
     assert "missing translated_from" in result.stderr
     assert "must declare lang: fr" in result.stderr
     assert "does not exist" in result.stderr
+
+
+def test_content_drift_flags_structure_and_code_changes(tmp_path):
+    # #591: heading-structure and code-block drift are stale even when
+    # commit timestamps say the translation is fresh.
+    repo, docs = scratch_repo(tmp_path)
+    make_page(docs / "guide.md", "en", body="## Section\n\n```sh\ntays start\n```")
+    make_page(docs / "fr" / "guide.md", "fr", translated_from="guide.md")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", "initial", date="2026-01-01T00:00:00+00:00")
+    result = run_script(repo)
+    assert result.returncode == 0, result.stderr
+    assert "heading structure differs" in result.stdout
+    assert "code blocks differ" in result.stdout
+    # Translated comments and mermaid labels are fine; only the
+    # command skeleton must match.
+    make_page(
+        docs / "fr" / "guide.md",
+        "fr",
+        body="## Section\n\n```sh\ntays start  # démarrer\n```",
+        translated_from="guide.md",
+    )
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", "translate", date="2026-01-02T00:00:00+00:00")
+    result = run_script(repo)
+    assert "STALE" not in result.stdout, result.stdout
+
+
+def test_recommitting_a_translation_does_not_hide_content_drift(tmp_path):
+    repo, docs = scratch_repo(tmp_path)
+    make_page(docs / "guide.md", "en", body="```sh\ntays start\n```")
+    make_page(
+        docs / "fr" / "guide.md",
+        "fr",
+        body="```sh\ntays start\n```",
+        translated_from="guide.md",
+    )
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", "initial", date="2026-01-01T00:00:00+00:00")
+    make_page(docs / "guide.md", "en", body="```sh\ntays start --foreground\n```")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", "english moves on", date="2026-01-02T00:00:00+00:00")
+    # Re-commit the translation with only a prose touch: timestamps now
+    # say "fresh", but the code block still does not match the source.
+    make_page(
+        docs / "fr" / "guide.md",
+        "fr",
+        body="Mise à jour.\n\n```sh\ntays start\n```",
+        translated_from="guide.md",
+    )
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", "refresh prose", date="2026-01-03T00:00:00+00:00")
+    result = run_script(repo)
+    assert "code blocks differ" in result.stdout
+    assert run_script(repo, "--strict").returncode == 1
+
+
+def test_translated_from_must_name_the_same_page(tmp_path):
+    repo, docs = scratch_repo(tmp_path)
+    make_page(docs / "guide.md", "en")
+    make_page(docs / "other.md", "en")
+    make_page(docs / "fr" / "guide.md", "fr", translated_from="other.md")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-m", "initial", date="2026-01-01T00:00:00+00:00")
+    result = run_script(repo)
+    assert result.returncode == 1
+    assert "must name the same page" in result.stderr
 
 
 def test_the_real_site_passes_integrity():

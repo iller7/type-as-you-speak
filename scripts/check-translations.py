@@ -16,7 +16,11 @@ honest:
 - a translation whose English source was committed after the translation
   itself was last committed is stale. Stale is a warning by default — an
   English fix must never be blocked by translations — and ``--strict``
-  turns it into an error for release checks.
+  turns it into an error for release checks;
+- staleness is also content-aware: a translation whose heading structure
+  or fenced code blocks no longer match its source is stale even when
+  commit timestamps would say it is fresh (a re-committed translation
+  clears the timestamp test without translating anything).
 
 Usage: python3 scripts/check-translations.py [--root PATH] [--strict]
 """
@@ -146,6 +150,70 @@ def full_history(root: Path) -> bool:
     return result.returncode == 0 and result.stdout.strip() == "false"
 
 
+def heading_levels(text: str) -> list[int]:
+    """The sequence of heading levels, ignoring the (translated) words."""
+    return [len(match.group(1)) for match in re.finditer(r"^(#{1,6})\s+\S", text, re.M)]
+
+
+def _code_skeleton(block: str) -> str:
+    """A code block minus its translated prose: translations translate
+    comments and mermaid node labels, but never commands, config keys
+    or shell. Comment-only lines drop out; trailing comments after code
+    drop too; quoted mermaid labels blank out — the remaining skeleton
+    must match exactly."""
+    if block.lstrip().startswith(("flowchart", "graph ", "classDiagram")):
+        return re.sub(r'"[^"]*"', '""', block)
+    if block.lstrip().startswith("sequenceDiagram"):
+        lines = []
+        for line in block.splitlines():
+            line = re.sub(r"\s+as\s+.*$", "", line)
+            line = re.sub(r"(:)\s*.*$", r"\1", line)
+            line = re.sub(
+                r"^(\s*(?:alt|else|loop|opt|par|break|critical|option))\s+.*$",
+                r"\1",
+                line,
+            )
+            lines.append(line)
+        return "\n".join(lines)
+    kept = []
+    for line in block.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        kept.append(line.split(" #", 1)[0].rstrip())
+    return "\n".join(kept)
+
+
+def code_blocks(text: str) -> list[str]:
+    """The fenced code blocks as comment-free skeletons, in order."""
+    blocks = []
+    current: list[str] | None = None
+    for line in text.splitlines():
+        if line.startswith("```"):
+            if current is None:
+                current = []
+            else:
+                blocks.append(_code_skeleton("\n".join(current)))
+                current = None
+        elif current is not None:
+            current.append(line)
+    return blocks
+
+
+def content_drift(source: Path, translation: Path) -> str | None:
+    """Why the translation's structure no longer matches its source, or
+    None when the shape still agrees. Content-based, so it catches drift
+    that commit timestamps cannot: a translation re-committed after an
+    English change, without being updated, looks fresh by time alone."""
+    source_text = source.read_text()
+    translation_text = translation.read_text()
+    reasons = []
+    if heading_levels(source_text) != heading_levels(translation_text):
+        reasons.append("heading structure differs from the English source")
+    if code_blocks(source_text) != code_blocks(translation_text):
+        reasons.append("code blocks differ from the English source")
+    return "; ".join(reasons) if reasons else None
+
+
 def last_commit_seconds(root: Path, relative: str) -> int | None:
     """When the path was last committed — None when it has no commit yet,
     because a brand-new file cannot be judged stale."""
@@ -225,7 +293,16 @@ def main() -> int:
                     f"{relative}: translated_from {source_name} does not exist"
                 )
                 continue
+            if Path(source_name).name != page.name:
+                errors.append(
+                    f"{relative}: translated_from {source_name} must name the "
+                    "same page in English"
+                )
+                continue
             translated += 1
+            drift = content_drift(source, page)
+            if drift:
+                stale.append(f"{relative}: {drift}")
             if not history:
                 continue
             source_ct = last_commit_seconds(root, source.relative_to(root).as_posix())
