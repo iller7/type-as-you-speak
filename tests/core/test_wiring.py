@@ -331,6 +331,42 @@ def test_wiring_respects_the_tray_opt_out(home, managed_snapshot, repo):
     assert "Hidden=true" in tray, "the Settings opt-out must survive the wiring"
 
 
+def test_legacy_writers_resolve_through_the_stable_launcher(home):
+    """Issue #565: setup and the login toggle hand the running interpreter to
+    the entry writers only as a fallback hint — with the stable link present
+    the entries must name it, wherever the interpreter lives (checkout venv,
+    pipx venv, snapshot environment)."""
+    launcher = home / ".local/bin/tays"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    launcher.chmod(0o755)
+    elsewhere = "/example/venv/bin/python3"
+
+    tray = autostart.enable(elsewhere).read_text(encoding="utf-8")
+    assert f'Exec="{launcher}" tray --detach' in tray
+
+    hidden = autostart.disable(elsewhere).read_text(encoding="utf-8")
+    assert f'Exec="{launcher}" tray --detach' in hidden
+    assert "Hidden=true" in hidden
+
+    menu, _icon = autostart.install_app_entry(elsewhere)
+    assert f'Exec="{launcher}" monitor' in menu.read_text(encoding="utf-8")
+
+
+def test_legacy_writers_ignore_a_stable_launcher_that_is_not_executable(home):
+    """The stable link only supersedes the interpreter-adjacent resolution
+    when it is an executable file; a non-executable one falls through to
+    today's behaviour (issue #565)."""
+    launcher = home / ".local/bin/tays"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+
+    entry = autostart.enable("/example/venv/bin/python3").read_text(encoding="utf-8")
+    assert (
+        'Exec="/example/venv/bin/python3" -m type_as_you_speak tray --detach' in entry
+    )
+
+
 def test_use_checkout_notes_when_the_icon_could_not_be_installed(
     home, repo, monkeypatch, capsys
 ):
