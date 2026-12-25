@@ -500,6 +500,13 @@ def test_doctor_reports_a_dead_dictation_key_binding(
     assert str(dead) in out
     assert "tays keybind" in out
 
+    # A push-to-talk record (issue #576) names the same launcher in its
+    # press leg: a dead one reads dead, not silent.
+    _write_monitor_conf(f"[dictation]\ninstructed={dead} start\n")
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["keybind"]["dead_launcher"] == str(dead)
+
     # An applied record whose launcher is gone reads dead as well, even
     # when the record otherwise matches the current command.
     _write_monitor_conf(
