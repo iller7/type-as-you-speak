@@ -41,6 +41,27 @@ def _stable_launcher() -> Path | None:
     return None
 
 
+def provenance_notice(executable: str | None = None) -> str | None:
+    """A disclosure when the stable launcher and the invoking interpreter
+    belong to different installs (#581): the entry will name the stable
+    launcher, not the install that ran setup. None when there is no stable
+    launcher, or when it resolves into the invoking interpreter's own
+    environment. Resolution order is unchanged — this is disclosure, not
+    a behaviour change to which install wins."""
+    stable = _stable_launcher()
+    if stable is None:
+        return None
+    target = stable.resolve()
+    invoking = Path(os.path.realpath(executable or sys.executable))
+    if target.parent == invoking.parent:
+        return None
+    return (
+        f"the stable launcher {stable} points at {target}, but this "
+        f"setup ran from {invoking} — the desktop entries will launch "
+        "the stable launcher's install, not this one"
+    )
+
+
 def _command(
     executable: str, args: tuple[str, ...] = ("tray", "--detach")
 ) -> list[str]:

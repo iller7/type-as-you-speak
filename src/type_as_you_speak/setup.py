@@ -250,6 +250,9 @@ def cmd_setup(_args) -> int:
     print(console.section("Desktop integration"))
     from . import autostart
 
+    notice = autostart.provenance_notice(sys.executable)
+    if notice:
+        print(f"  {console.warn_mark()} {notice}")
     try:
         if system._config.load_config().get("tray_visible", True):
             p = autostart.enable(sys.executable)
