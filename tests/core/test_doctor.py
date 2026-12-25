@@ -555,3 +555,21 @@ def test_doctor_points_at_the_input_fix_when_uinput_blocks_it(
     assert rep["input"]["uinput"] == "unwritable"
     assert rep["input"]["ydotool_daemon"] is False
     assert not config.user_config_path().exists(), "doctor must stay read-only"
+
+
+def test_dead_binding_launcher_skips_empty_candidates():
+    # #583: a record whose launcher token is empty (a leading space)
+    # must be skipped, not reported as a dead launcher named ''.
+    from type_as_you_speak import doctor
+
+    assert doctor._dead_binding_launcher(" tays toggle", "") == ""
+    assert doctor._dead_binding_launcher("", "de: toggle: Ctrl+M") == ""
+    assert doctor._dead_binding_launcher("", "") == ""
+
+
+def test_dead_binding_launcher_names_a_dead_absolute_path(tmp_path):
+    from type_as_you_speak import doctor
+
+    dead = tmp_path / "gone" / "tays"
+    assert doctor._dead_binding_launcher(f"{dead} toggle", "") == str(dead)
+    assert doctor._dead_binding_launcher("", f"xfce:{dead} toggle:Ctrl+M") == str(dead)

@@ -209,12 +209,15 @@ def test_running_env_launcher_sits_beside_the_interpreter(monkeypatch):
 
 
 def test_toggle_command_never_returns_retired_wrappers(monkeypatch, tmp_path):
+    # Isolate HOME and the running-environment launcher so the resolution
+    # order is exercised, not the developer's real ~/.local/bin/tays or
+    # .venv/bin/tays (#583: this passed by environment luck before).
     wrapper = tmp_path / "dictate.sh"
     wrapper.write_text("#!/bin/sh\n")
     wrapper.chmod(0o755)
-    monkeypatch.delenv("TAYS", raising=False)
-    monkeypatch.setattr(cli.shutil, "which", lambda name: None)
+    _no_launchers(monkeypatch, tmp_path)
     result = cli._toggle_command()
+    assert result == f"{tmp_path}/.local/bin/tays toggle"
     assert "dictate.sh" not in result
     assert "tays-toggle.sh" not in result
 
