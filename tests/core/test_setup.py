@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from type_as_you_speak import addons, gpu_setup, setup, wiring
+from type_as_you_speak import addons, gpu_setup, setup
 
 ROOT = Path(__file__).resolve().parents[2]
 
