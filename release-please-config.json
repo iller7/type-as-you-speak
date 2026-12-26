@@ -9,8 +9,8 @@
         {"path": "packaging/fedora/type-as-you-speak.spec", "type": "generic"},
         {"path": "packaging/aur/PKGBUILD.in", "type": "generic"},
         {"path": "data/type-as-you-speak.metainfo.xml", "type": "generic"},
-        {"path": "applet/metadata.json", "type": "json", "jsonpath": "$.KPlugin.Version"},
-        {"path": "gnome-extension/metadata.json", "type": "json", "jsonpath": "$.version"},
+        {"path": "src/type_as_you_speak/data/applet/metadata.json", "type": "json", "jsonpath": "$.KPlugin.Version"},
+        {"path": "src/type_as_you_speak/data/gnome-extension/metadata.json", "type": "json", "jsonpath": "$.version"},
         {"path": "uv.lock", "type": "toml", "jsonpath": "$.package[?(@.source.editable)].version"}
       ]
     }
