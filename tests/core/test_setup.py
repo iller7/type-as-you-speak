@@ -16,6 +16,13 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def _env(monkeypatch, tmp_path, session, present, daemon_running=True, compatible=True):
     monkeypatch.setattr(setup, "_session", lambda: session)
+    # A satisfied install has a stable launcher (#619); individual tests
+    # override this to exercise the missing-launcher branch.
+    monkeypatch.setattr(
+        setup.autostart,
+        "launcher_state",
+        lambda: {"stable": str(tmp_path / ".local" / "bin" / "tays"), "on_path": True},
+    )
     monkeypatch.setattr(
         setup.shutil,
         "which",
@@ -937,6 +944,20 @@ def test_whisper_setup_uses_offline_snapshot_check(
 
 
 # ---- desktop-write failure branches (#583): warn and continue ---------------
+
+
+def test_setup_flags_a_missing_tays_launcher(monkeypatch, tmp_path, capsys):
+    # #619: setup must say when no bare `tays` resolves, instead of
+    # leaving `tays doctor` to fail with "command not found".
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    monkeypatch.setattr(
+        setup.autostart, "launcher_state", lambda: {"stable": None, "on_path": False}
+    )
+    rc = setup.cmd_setup(SimpleNamespace(download_model=False))
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "tays command on PATH" in out
+    assert "re-run ./install.sh" in out
 
 
 def test_setup_skips_desktop_entries_without_the_gui_extra(
