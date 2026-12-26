@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The floating dictation pill (#452, mechanism B): a compact, frameless
 window showing phase, the shared waveform and the full transcript (#651),
-with Stop/Cancel while a session runs. Since #647 it is its own
+with Stop/Cancel while a session runs and a Copy button for the
+transcript (#661). Since #647 it is its own
 single-instance window — ``tays pill`` opens it, and starting a dictation
 launches it whether or not the Monitor window is open, so it outlives the
 Monitor and survives between dictations. It reads only the local state
@@ -193,7 +194,7 @@ class PillWindow(QMainWindow):
             # xdg-shell has no keep-above request; on X11 the hint works.
             flags |= Qt.WindowType.WindowStaysOnTopHint
         self.setWindowFlags(flags)
-        self.setFixedSize(340, 168)
+        self.setFixedSize(393, 168)
         self._action_in_flight = False
         self._last_status: dict | None = None
         self._last_text = ""
@@ -210,8 +211,9 @@ class PillWindow(QMainWindow):
 
         # The phase row stays the drag handle (and click-to-toggle body);
         # the waveform and transcript below it are display-only (#651).
-        # Spacing 6 (was 8): the ✕ (#660) has to fit the row's minimums
-        # inside the fixed 340px window.
+        # Spacing 6 (was 8) and the 393px width (was 340, #661): the ✕
+        # (#660) and the Copy button (#661) have to fit the row's
+        # minimums inside the fixed window.
         row = QHBoxLayout()
         row.setSpacing(6)
         self.grip = _GripLabel(central)
@@ -231,6 +233,20 @@ class PillWindow(QMainWindow):
         self.cancel_btn.setEnabled(False)
         self.cancel_btn.clicked.connect(lambda: self._run_action("cancel"))
         row.addWidget(self.cancel_btn)
+
+        # #661: the pill window takes no keyboard focus, so selection +
+        # Ctrl-C can never work there — Copy is the keyboard-free path
+        # to the transcript. Disabled while there is nothing to copy,
+        # like Stop/Cancel.
+        self.copy_btn = QToolButton(central)
+        self.copy_btn.setText(self.tr("Copy"))
+        self.copy_btn.setAutoRaise(True)
+        self.copy_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.copy_btn.setEnabled(False)
+        self.copy_btn.setAccessibleName(self.tr("Copy"))
+        self.copy_btn.setToolTip(self.tr("Copy the transcript to the clipboard"))
+        self.copy_btn.clicked.connect(self._copy_transcript)
+        row.addWidget(self.copy_btn)
 
         # #660: the frameless pill carries its own ✕ — the help panel's
         # tool-button convention (auto-raise, no focus). Closing asks
@@ -305,11 +321,21 @@ class PillWindow(QMainWindow):
             ).strip()
         except Exception:
             return
+        # #661: Copy lives or dies with the transcript, every tick —
+        # a new dictation can clear it to empty.
+        self.copy_btn.setEnabled(bool(text))
         if text != self._last_text:
             self._last_text = text
             self.transcript.setPlainText(text)
             sb = self.transcript.verticalScrollBar()
             sb.setValue(sb.maximum())
+
+    def _copy_transcript(self) -> None:
+        """#661: the whole transcript to the clipboard — the same
+        content the Monitor's Copy button puts there."""
+        text = self.transcript.toPlainText()
+        if text:
+            QApplication.clipboard().setText(text)
 
     def _tick_wave(self) -> None:
         sample = read_level(self._level_file)

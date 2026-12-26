@@ -526,7 +526,8 @@ TIPS = {
     "pill_mode": (
         "Show the floating dictation pill in its own window: "
         "session phase, the shared waveform and the full "
-        "transcript, with Stop/Cancel. Starting a dictation "
+        "transcript, with Stop/Cancel and a Copy button. "
+        "Starting a dictation "
         "opens it whether or not the Monitor is open, and it "
         "stays up between dictations - tays pill opens it by "
         "hand. Its ✕ (right-click Quit too) asks how to close: "

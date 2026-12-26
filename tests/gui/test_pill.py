@@ -276,6 +276,33 @@ def test_close_prompt_points_to_settings():
     assert box.buttonRole(cancel) == QMessageBox.ButtonRole.RejectRole
 
 
+def test_copy_button_copies_the_full_transcript(pill, monkeypatch, tmp_path):
+    # #661: the pill window takes no keyboard focus, so select-all +
+    # Ctrl-C can never work there — the Copy button is the
+    # keyboard-free path, and it copies the whole transcript.
+    app = QApplication.instance()
+    monkeypatch.setattr(cli, "_state_dir", lambda: tmp_path)
+    text = "first line\n" + "word " * 30 + "\nlast line"
+    (tmp_path / "transcript.json").write_text(
+        json.dumps({"text": text}), encoding="utf-8"
+    )
+    assert not pill.copy_btn.isEnabled(), "Copy must start disabled"
+    pill._tick_text()
+    assert pill.copy_btn.isEnabled()
+    pill.copy_btn.click()
+    assert app.clipboard().text() == text
+
+
+def test_copy_button_stays_disabled_when_empty(pill, monkeypatch, tmp_path):
+    # #661: no transcript text — no copy control to press.
+    monkeypatch.setattr(cli, "_state_dir", lambda: tmp_path)
+    (tmp_path / "transcript.json").write_text(
+        json.dumps({"text": ""}), encoding="utf-8"
+    )
+    pill._tick_text()
+    assert not pill.copy_btn.isEnabled()
+
+
 def test_pill_shows_the_full_transcript(pill, monkeypatch, tmp_path):
     # #651: the entire transcript in the pane — not a grayed 48-char last line.
     monkeypatch.setattr(cli, "_state_dir", lambda: tmp_path)
