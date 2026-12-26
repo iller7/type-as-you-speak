@@ -97,6 +97,28 @@ class AboutView(QWidget):
                 Qt.TextInteractionFlag.TextSelectableByMouse
             )
             v.addWidget(self._command_detail)
+        # Uninstall is deliberately terminal-only (issue #632, shape 3):
+        # uninstall() asks for consent in a terminal and must run after
+        # dictation, this window and the tray have stopped, so a button
+        # here would silently do nothing. Say so, and point at the docs.
+        remove_head = QLabel(self.tr("Remove this installation"))
+        remove_head.setStyleSheet("font-weight: bold;")
+        v.addWidget(remove_head)
+        remove_note = QLabel(
+            self.tr(
+                "Uninstalling is a terminal action: stop dictation, close "
+                "the Monitor and quit the tray, then run `tays uninstall` "
+                "in a terminal. It detects your install route, prints the "
+                "exact plan and applies only what you approve."
+            )
+        )
+        remove_note.setWordWrap(True)
+        v.addWidget(remove_note)
+        remove_link = QLabel(
+            '<a href="https://github.com/iller7/type-as-you-speak/blob/master/docs/install-source.md#remove-the-installation">Remove the installation</a>'
+        )
+        remove_link.setOpenExternalLinks(True)
+        v.addWidget(remove_link)
         v.addWidget(QLabel(self.tr("License: AGPL-3.0-only")))
         v.addStretch(1)
 
