@@ -426,4 +426,4 @@ def test_one_canonical_icon_set():
         "type-as-you-speak.svg",
     ]
     assert not (ROOT / "data/icons/type-as-you-speak.svg").exists()
-    assert not (ROOT / "applet/contents/icons").exists()
+    assert not (ROOT / "src/type_as_you_speak/data/applet/contents/icons").exists()

@@ -218,7 +218,7 @@ flowchart TD
     CAPREC --> OUTPUT
 ```
 
-Inference imports and microphone capture stay after offline enforcement. Configuration files, locks, status JSON and the model cache are shared contracts between processes, not shared Python memory. `applet/` and `gnome-extension/` are separately installed first-party integrations outside this package.
+Inference imports and microphone capture stay after offline enforcement. Configuration files, locks, status JSON and the model cache are shared contracts between processes, not shared Python memory. The KDE applet and GNOME extension ship as package data under `src/type_as_you_speak/data/` and are installed by `tays setup` for the detected desktop.
 
 | Boundary | Modules | Important contract |
 | --- | --- | --- |
@@ -252,7 +252,7 @@ Strict offline dictation applies an irreversible process-local Linux network res
 | `tests/` | Core, GUI, platform, privacy, recognition, installation, release, CI-policy and site regressions |
 | `config/` | Shipped defaults and example hotwords; not private user configuration |
 | `data/` | Runtime icons, desktop entry and AppStream identity shared with packaging |
-| `applet/` | Separately installed first-party KDE Plasma QML integration using status JSON |
+| `src/type_as_you_speak/data/applet/` and `data/gnome-extension/` | First-party KDE Plasma QML / GNOME Shell integrations, shipped as package data and installed by `tays setup` for the detected desktop |
 | `packaging/` | DEB/RPM/Arch/Flatpak definitions, container qualification and private input-helper build |
 | `packaging/third-party-notices/` | Supplemental upstream licence texts and manifest (exact versions, immutable release commits, SHA256) preserved in native packages |
 | `scripts/` | Installation, dependency audit, recognition, release verification, offline third-party-notice verification and documentation tooling |

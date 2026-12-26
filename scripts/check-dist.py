@@ -87,6 +87,17 @@ def check_distributions(directory: Path) -> None:
             raise ValueError("Wheel is missing the tays entry point")
         if "type_as_you_speak/gui.py" not in wheel.namelist():
             raise ValueError("Wheel is missing the settings window")
+        # The desktop add-ons ship as package data (#633): `tays setup`
+        # installs them from the wheel, so a wheel without them silently
+        # loses the feature on every pipx/distro install.
+        for addon in (
+            "type_as_you_speak/data/applet/metadata.json",
+            "type_as_you_speak/data/applet/contents/ui/main.qml",
+            "type_as_you_speak/data/gnome-extension/metadata.json",
+            "type_as_you_speak/data/gnome-extension/extension.js",
+        ):
+            if addon not in wheel.namelist():
+                raise ValueError(f"Wheel is missing the add-on data: {addon}")
     required = {
         "install.sh",
         "scripts/install-source.py",

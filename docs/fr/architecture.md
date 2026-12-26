@@ -219,7 +219,7 @@ flowchart TD
     CAPREC --> OUTPUT
 ```
 
-Les imports d'inférence et la capture micro restent après l'application hors ligne. Les fichiers de configuration, les verrous, le JSON d'état et le cache de modèles sont des contrats partagés entre processus, pas de la mémoire Python partagée. `applet/` et `gnome-extension/` sont des intégrations first-party installées séparément, hors de ce paquet.
+Les imports d'inférence et la capture micro restent après l'application hors ligne. Les fichiers de configuration, les verrous, le JSON d'état et le cache de modèles sont des contrats partagés entre processus, pas de la mémoire Python partagée. L'applet KDE et l'extension GNOME sont livrées en données du paquet sous `src/type_as_you_speak/data/` et installées par `tays setup` pour le bureau détecté.
 
 | Frontière | Modules | Contrat important |
 | --- | --- | --- |
@@ -253,7 +253,7 @@ La dictation strictement hors ligne applique une restriction réseau Linux irré
 | `tests/` | Régressions core, GUI, plateforme, confidentialité, reconnaissance, installation, release, politique CI et site |
 | `config/` | Valeurs par défaut livrées et hotwords d'exemple ; pas la configuration privée de l'utilisateur |
 | `data/` | Icônes d'exécution, entrée bureau et identité AppStream partagées avec l'empaquetage |
-| `applet/` | Intégration QML KDE Plasma first-party installée séparément, utilisant le JSON d'état |
+| `src/type_as_you_speak/data/applet/` et `data/gnome-extension/` | Intégrations first-party KDE Plasma QML / GNOME Shell, livrées en données du paquet et installées par `tays setup` pour le bureau détecté |
 | `packaging/` | Définitions DEB/RPM/Arch/Flatpak, qualification en conteneur et build privé de l'input-helper |
 | `packaging/third-party-notices/` | Textes de licence amont supplémentaires et manifeste (versions exactes, commits de release immuables, SHA256) préservés dans les paquets natifs |
 | `scripts/` | Outils d'installation, d'audit de dépendances, de reconnaissance, de vérification de release, de vérification hors ligne des notices tierces et de documentation |

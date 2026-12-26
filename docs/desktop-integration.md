@@ -36,16 +36,15 @@ For an always-present mic icon in your panel. The applet is a pure control — i
 
 The status poll is adaptive (#440): every two seconds while a session runs, every fifteen while stopped. An action issued from the applet refreshes the status immediately, so only changes made elsewhere (e.g. a session stopped from another terminal) wait for the next poll.
 
-Install it (needs the app installed as above — the applet finds `tays` in your usual locations; the mic icons go into your icon theme, where Plasma looks for applet icons):
+`tays setup` installs it automatically on KDE Plasma — the desktop is detected from `XDG_CURRENT_DESKTOP` / `XDG_SESSION_DESKTOP`, falling back to `plasmashell` presence — alongside the tray autostart and menu entries. The applet sources ship with the package, so this works from pipx, distro packages and checkouts alike; `./install.sh` does the same, and `--applet` forces the applet even when detection says otherwise. Opt out of the setup-time install with `tays setup --no-addons`. The applet finds `tays` in your usual locations, and the mic icons go into your icon theme, where Plasma looks for applet icons:
 
 ```bash
-cd type-as-you-speak
-./install.sh --applet
-# or, manually:
+tays setup   # installs the applet (plus the tray autostart and menu entry)
+# or, manually (from a checkout):
 #   mkdir -p ~/.local/share/icons/hicolor/scalable/apps
 #   cp src/type_as_you_speak/icons/type-as-you-speak-idle.svg ~/.local/share/icons/hicolor/scalable/apps/
 #   cp src/type_as_you_speak/icons/type-as-you-speak-active.svg ~/.local/share/icons/hicolor/scalable/apps/
-#   cp -r applet ~/.local/share/plasma/plasmoids/org.iller7.tays
+#   cp -r src/type_as_you_speak/data/applet ~/.local/share/plasma/plasmoids/org.iller7.tays
 ```
 
 Then right-click your panel → **Add Widgets…** → search "type-as-you-speak" → add.
@@ -66,14 +65,13 @@ The status poll is adaptive (#440): every two seconds while a session runs, ever
 
 The meter reads the local level file the runtime publishes while a session is live; nothing leaves the machine. The extension declares support for GNOME Shell 45 through 51 in its metadata.
 
-Install it (needs the app installed as above — the extension finds `tays` in your usual locations):
+`tays setup` installs and enables it automatically on GNOME, detected the same way; `./install.sh` does the same, and `--gnome-extension` forces the extension. Opt out of the setup-time install with `tays setup --no-addons`. The extension finds `tays` in your usual locations:
 
 ```bash
-cd type-as-you-speak
-./install.sh --gnome-extension
-# or, manually:
+tays setup   # installs and enables the extension
+# or, manually (from a checkout):
 #   mkdir -p ~/.local/share/gnome-shell/extensions
-#   cp -r gnome-extension ~/.local/share/gnome-shell/extensions/tays@iller7-github
+#   cp -r src/type_as_you_speak/data/gnome-extension ~/.local/share/gnome-shell/extensions/tays@iller7-github
 #   gnome-extensions enable tays@iller7-github
 ```
 

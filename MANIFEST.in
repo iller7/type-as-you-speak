@@ -5,7 +5,8 @@ recursive-include data *.desktop *.xml *.svg *.png
 recursive-include man *.1
 include completions/tays.bash completions/_tays
 recursive-include config *.toml *.txt
-recursive-include applet *.json *.qml *.svg
+recursive-include src/type_as_you_speak/data/applet *.json *.qml
+recursive-include src/type_as_you_speak/data/gnome-extension *.js *.css *.json *.svg
 recursive-include scripts *.py *.sh
 recursive-include packaging *.sh *.spec *.json *.md *.txt *.Dockerfile *.rules control PKGBUILD.in PKGBUILD
 recursive-include tests *.py

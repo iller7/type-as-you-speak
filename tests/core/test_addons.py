@@ -1,0 +1,181 @@
+"""Desktop add-on installation (#633): DE detection and the KDE/GNOME
+installers. Everything lands under a temporary XDG data home; the
+``gnome-extensions`` subprocess is a fake."""
+
+from types import SimpleNamespace
+
+import pytest
+
+from type_as_you_speak import addons
+
+
+def _which(*present):
+    return lambda name: ("/usr/bin/" + name) if name in present else None
+
+
+# ---- detection ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "env,want",
+    [
+        ({"XDG_CURRENT_DESKTOP": "KDE"}, "kde"),
+        ({"XDG_CURRENT_DESKTOP": "ubuntu:GNOME"}, "gnome"),
+        ({"XDG_CURRENT_DESKTOP": "GNOME:GNOME on Xorg"}, "gnome"),
+        ({"XDG_SESSION_DESKTOP": "plasma"}, "kde"),
+        ({"XDG_CURRENT_DESKTOP": "XFCE"}, None),
+        ({}, None),
+    ],
+)
+def test_detect_desktop_from_environment(env, want):
+    assert addons.detect_desktop(env=env, which=_which()) == want
+
+
+def test_detect_desktop_falls_back_to_binaries():
+    assert addons.detect_desktop(env={}, which=_which("plasmashell")) == "kde"
+    assert addons.detect_desktop(env={}, which=_which("kpackagetool")) == "kde"
+    assert addons.detect_desktop(env={}, which=_which("gnome-extensions")) == "gnome"
+
+
+def test_detect_desktop_environment_beats_binaries():
+    env = {"XDG_CURRENT_DESKTOP": "GNOME"}
+    assert addons.detect_desktop(env=env, which=_which("plasmashell")) == "gnome"
+
+
+# ---- KDE install ----------------------------------------------------------
+
+
+def test_install_kde_copies_the_applet_and_its_icons(tmp_path):
+    result = addons.install_kde(tmp_path)
+    dest = tmp_path / "plasma" / "plasmoids" / "org.iller7.tays"
+    assert result.desktop == "kde"
+    assert (dest / "metadata.json").is_file()
+    assert (dest / "contents" / "ui" / "main.qml").is_file()
+    for name in ("type-as-you-speak-idle.svg", "type-as-you-speak-active.svg"):
+        assert (tmp_path / "icons" / "hicolor" / "scalable" / "apps" / name).is_file()
+    assert result.enabled is None
+    assert "Add Widgets" in result.note
+
+
+def test_install_kde_refuses_a_foreign_destination(tmp_path):
+    dest = tmp_path / "plasma" / "plasmoids" / "org.iller7.tays"
+    dest.mkdir(parents=True)
+    (dest / "README").write_text("not ours")
+    with pytest.raises(ValueError, match="unexpected existing path"):
+        addons.install_kde(tmp_path)
+
+
+# ---- GNOME install --------------------------------------------------------
+
+
+def _fake_run(calls, returncode=0):
+    def run(argv, **_kwargs):
+        calls.append(argv)
+        return SimpleNamespace(returncode=returncode)
+
+    return run
+
+
+def test_install_gnome_copies_and_enables(tmp_path):
+    calls = []
+    result = addons.install_gnome(
+        tmp_path, run=_fake_run(calls), which=_which("gnome-extensions")
+    )
+    dest = tmp_path / "gnome-shell" / "extensions" / "tays@iller7-github"
+    assert (dest / "metadata.json").is_file()
+    assert (dest / "extension.js").is_file()
+    assert result.enabled is True
+    assert calls == [["gnome-extensions", "enable", "tays@iller7-github"]]
+    assert result.note is None
+
+
+def test_install_gnome_without_the_shell_tooling_copies_only(tmp_path):
+    calls = []
+    result = addons.install_gnome(tmp_path, run=_fake_run(calls), which=_which())
+    assert (tmp_path / "gnome-shell" / "extensions" / "tays@iller7-github").is_dir()
+    assert result.enabled is None
+    assert calls == []
+    assert "gnome-extensions enable" in result.note
+
+
+def test_install_gnome_failed_enable_says_so(tmp_path):
+    result = addons.install_gnome(
+        tmp_path,
+        run=_fake_run([], returncode=1),
+        which=_which("gnome-extensions"),
+    )
+    assert result.enabled is False
+    assert "not enabled" in result.note
+
+
+# ---- dispatch and main ----------------------------------------------------
+
+
+def test_install_for_dispatches_and_rejects_unknown(tmp_path):
+    assert addons.install_for("kde", tmp_path).desktop == "kde"
+    with pytest.raises(ValueError, match="unknown desktop"):
+        addons.install_for("sway", tmp_path)
+
+
+def test_main_forces_a_desktop(monkeypatch):
+    installed = []
+
+    def fake_install(desktop, *args):
+        installed.append(desktop)
+        return addons.AddonResult(desktop)
+
+    monkeypatch.setattr(addons, "install_for", fake_install)
+    assert addons.main(["--kde"]) == 0
+    assert installed == ["kde"]
+
+
+def test_main_auto_detects(monkeypatch):
+    seen = []
+    monkeypatch.setattr(addons, "detect_desktop", lambda *a, **k: "gnome")
+
+    def fake_install(desktop, *args):
+        seen.append(desktop)
+        return addons.AddonResult(desktop)
+
+    monkeypatch.setattr(addons, "install_for", fake_install)
+    assert addons.main([]) == 0
+    assert seen == ["gnome"]
+
+
+def test_main_no_desktop_is_a_skip(monkeypatch, capsys):
+    monkeypatch.setattr(addons, "detect_desktop", lambda *a, **k: None)
+    monkeypatch.setattr(
+        addons, "install_for", lambda *a, **k: pytest.fail("must not install")
+    )
+    assert addons.main([]) == 0
+    assert "skipping" in capsys.readouterr().out
+
+
+def test_module_entry_point_installs(tmp_path):
+    # `python -m type_as_you_speak.addons` is the install.sh delegation
+    # path — it must actually run main(), not just define it.
+    import os
+    import subprocess
+    import sys
+
+    env = {
+        **os.environ,
+        "HOME": str(tmp_path),
+        "XDG_DATA_HOME": str(tmp_path / "data"),
+    }
+    result = subprocess.run(
+        [sys.executable, "-m", "type_as_you_speak.addons", "--gnome"],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (
+        tmp_path
+        / "data"
+        / "gnome-shell"
+        / "extensions"
+        / "tays@iller7-github"
+        / "metadata.json"
+    ).is_file()

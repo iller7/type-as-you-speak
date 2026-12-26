@@ -104,8 +104,21 @@ where = ["src"]
 # install (and every deb/rpm that installs one) can find it next to the module.
 # The setup seeding files ship too (#580): a wheel/pipx install must seed the
 # sample config and starter hotwords exactly like a checkout does.
+# The desktop add-ons ship as package data too (#633): `tays setup` installs
+# the KDE applet / GNOME extension from the installed package, from any
+# install route, not just a checkout.
 [tool.setuptools.package-data]
-type_as_you_speak = ["*.qml", "icons/*.svg", "data/*.toml", "data/*.txt"]
+type_as_you_speak = [
+    "*.qml",
+    "icons/*.svg",
+    "data/*.toml",
+    "data/*.txt",
+    # `**` is required: setuptools matches package-data with glob, where
+    # `*` does not cross directory separators (the applet's ui/*.qml and
+    # the extension's icons/*.svg are nested).
+    "data/applet/**/*",
+    "data/gnome-extension/**/*",
+]
 
 [dependency-groups]
 # Dev tooling is declared as floors (>=) so developers and CI can use current

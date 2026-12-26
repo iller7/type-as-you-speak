@@ -117,7 +117,7 @@ after the bounded log resets. Ctrl-C ends the stream.
 Number of tail lines to show (default: 20).
 .RE
 .TP
-\fBsetup\fR [\-\-download-model] [\-\-fix-input] [\-\-fix-gpu]
+\fBsetup\fR [\-\-download-model] [\-\-fix-input] [\-\-fix-gpu] [\-\-no-addons]
 Check requirements and the typing daemon socket, then write a sample configuration if missing.
 .RS
 .TP
@@ -140,6 +140,11 @@ first (default no). Declining leaves the environment unchanged and
 dictation on its CPU fallback. After an applied install the report
 proves the installed libraries load; a library that fails to load is
 named with its error and the command exits non-zero.
+.TP
+\-\-no-addons
+Skip installing the desktop panel add-on (KDE Plasma applet or GNOME
+Shell extension) for the detected desktop. Setup installs the matching
+add-on by default, alongside the tray autostart and menu entries.
 .RE
 .TP
 \fBdownload\fR [MODEL] [\-\-engine ENGINE] [\-\-force] [\-\-cleanup]

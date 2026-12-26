@@ -86,6 +86,8 @@ if [ "$1" = -c ]; then
   echo 3.14
 elif [ "$3" = type_as_you_speak.autostart ]; then
   exec "$REAL_PYTHON" "$@"
+elif [ "$3" = type_as_you_speak.addons ]; then
+  exec "$REAL_PYTHON" "$@"
 elif [ "$1" = -I ]; then
   echo 'type-as-you-speak synthetic'
 else
@@ -176,6 +178,8 @@ if [ "$1" = "-" ]; then
 elif [ "$1" = -c ]; then
   echo 3.14
 elif [ "$3" = type_as_you_speak.autostart ]; then
+  exec "$REAL_PYTHON" "$@"
+elif [ "$3" = type_as_you_speak.addons ]; then
   exec "$REAL_PYTHON" "$@"
 elif [ "$1" = -I ]; then
   echo 'type-as-you-speak synthetic'
@@ -770,13 +774,18 @@ def test_gnome_extension_enable_failure_warns_but_install_succeeds(tmp_path):
     assert (tmp_path / GNOME_EXT_DST / "metadata.json").is_file()
 
 
-def test_gnome_extension_skipped_without_gnome_extensions(tmp_path):
-    """Non-GNOME hosts: warn and skip, exit 0, nothing installed."""
+def test_gnome_extension_without_gnome_extensions_copies_but_does_not_enable(
+    tmp_path,
+):
+    """Forced on a host without the shell tooling: the files land (the
+    user asked for them) but the enable is skipped with the exact command
+    printed, exit 0."""
     commands = _hermetic_installer_environment(tmp_path)
     result = _install_hermetic(tmp_path, commands, "--gnome-extension")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "gnome-extensions not found" in result.stdout
-    assert not (tmp_path / GNOME_EXT_DST).exists()
+    assert "gnome-extensions enable tays@iller7-github" in result.stdout
+    assert (tmp_path / GNOME_EXT_DST / "metadata.json").is_file()
 
 
 def test_gnome_extension_conflict_stops_before_upgrading(tmp_path):

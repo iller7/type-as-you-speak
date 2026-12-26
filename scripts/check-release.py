@@ -63,8 +63,12 @@ def check_versions(root: Path, tag: str | None = None) -> str:
     flatpak = json.loads(
         (root / "packaging/flatpak/io.github.iller7.TypeAsYouSpeak.json").read_text()
     )
-    applet = json.loads((root / "applet/metadata.json").read_text())
-    extension = json.loads((root / "gnome-extension/metadata.json").read_text())
+    applet = json.loads(
+        (root / "src/type_as_you_speak/data/applet/metadata.json").read_text()
+    )
+    extension = json.loads(
+        (root / "src/type_as_you_speak/data/gnome-extension/metadata.json").read_text()
+    )
     app_source = flatpak["modules"][-1]["sources"][0]
     if app_source.get("type") != "dir" or app_source.get("path") != "../..":
         raise ValueError("Flatpak prototype must build the current checkout")

@@ -520,6 +520,12 @@ def build_parser() -> argparse.ArgumentParser:
         "an NVIDIA card is present (or print the AMD/ROCm guidance) without "
         "prompting - explicit consent for unattended runs",
     )
+    setup_cmd.add_argument(
+        "--no-addons",
+        action="store_true",
+        help="skip installing the desktop panel add-on (KDE applet / GNOME "
+        "extension) for the detected desktop",
+    )
     setup_cmd.set_defaults(func=cmd_setup)
     download = sub.add_parser(
         "download", help="explicitly download a model for offline dictation"

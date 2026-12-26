@@ -18,8 +18,26 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-APPLET_MAIN = ROOT / "applet" / "contents" / "ui" / "main.qml"
-APPLET_SCOPE = ROOT / "applet" / "contents" / "ui" / "waveform.qml"
+APPLET_MAIN = (
+    ROOT
+    / "src"
+    / "type_as_you_speak"
+    / "data"
+    / "applet"
+    / "contents"
+    / "ui"
+    / "main.qml"
+)
+APPLET_SCOPE = (
+    ROOT
+    / "src"
+    / "type_as_you_speak"
+    / "data"
+    / "applet"
+    / "contents"
+    / "ui"
+    / "waveform.qml"
+)
 PACKAGE_SCOPE = ROOT / "src" / "type_as_you_speak" / "waveform.qml"
 
 
