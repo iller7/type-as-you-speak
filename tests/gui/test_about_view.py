@@ -93,6 +93,24 @@ def test_the_host_without_a_box_emits_the_reference(about_env):
     assert seen == [(f"tays {name}", cli.format_command_help(command))]
 
 
+def test_about_page_explains_uninstall_is_terminal_only(about_env):
+    """Issue #632 (shape 3): the command table lists `tays uninstall`, but
+    uninstall() is tty-consent-gated and must run after dictation, the
+    Monitor and the tray stop — so the About page must say so explicitly
+    (terminal, stop first, docs link) rather than imply a GUI action."""
+    from PySide6.QtWidgets import QLabel
+
+    from type_as_you_speak import gui_help
+
+    about = gui_help.AboutView()
+    texts = [label.text() for label in about.findChildren(QLabel)]
+    joined = " ".join(texts)
+    assert "tays uninstall" in joined
+    assert "terminal" in joined.lower()
+    assert "stop" in joined.lower()
+    assert any("remove-the-installation" in text for text in texts)
+
+
 def test_the_about_page_discloses_the_install_path(about_env, tmp_path):
     """Issue #469: the About page shows where this install lives and which
     checkout a source-first wiring points at — the disclosure every surface
