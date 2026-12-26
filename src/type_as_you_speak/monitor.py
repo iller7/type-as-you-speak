@@ -621,16 +621,7 @@ class MonitorWindow(QMainWindow):
                 if content and content != self._last_req:
                     self._last_req = content
                     tab = content.split(":", 1)[0]
-                    if tab == "pill":
-                        # #452: show (or create) the floating pill without
-                        # disturbing the main window's tab.
-                        if not hasattr(self, "pill"):
-                            from . import pill as pill_module
-
-                            self.pill = pill_module.PillWindow()
-                        self.pill.show()
-                        self.pill.raise_()
-                    elif tab == "guide":
+                    if tab == "guide":
                         # A refused start from any surface (#288 walk —
                         # one logic, every surface): the tray, a keybind
                         # or the CLI wrote this request instead of
@@ -654,9 +645,8 @@ class MonitorWindow(QMainWindow):
                             "about": 6,
                         }.get(tab, 0)
                         self.tabs.setCurrentIndex(index)
-                    if tab != "pill":
-                        self.raise_()
-                        self.activateWindow()
+                    self.raise_()
+                    self.activateWindow()
                 try:
                     self._req_file.unlink()
                 except OSError:
@@ -691,8 +681,6 @@ class MonitorWindow(QMainWindow):
         )
 
     def closeEvent(self, event) -> None:
-        if hasattr(self, "pill"):
-            self.pill.close()  # persists its snapped position
         self._save_help_state()  # persist the panel's last width
         for t in (self._t_wave, self._t_text, self._t_req):
             t.stop()
@@ -708,15 +696,10 @@ class MonitorWindow(QMainWindow):
         super().closeEvent(event)
 
 
-def main(initial_tab: int = 0, pill: bool = False) -> int:
+def main(initial_tab: int = 0) -> int:
     app = QApplication.instance() or QApplication(sys_argv())
     win = MonitorWindow(initial_tab)
     win.show()
-    if pill:
-        from . import pill as pill_module
-
-        win.pill = pill_module.PillWindow()
-        win.pill.show()
     return app.exec()
 
 

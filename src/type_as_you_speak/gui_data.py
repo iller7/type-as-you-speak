@@ -524,12 +524,15 @@ TIPS = {
         "session loads the model itself exactly as before."
     ),
     "pill_mode": (
-        "Show the floating dictation pill alongside the Monitor: "
+        "Show the floating dictation pill in its own window: "
         "session phase, the shared waveform and the full "
-        "transcript, with Stop/Cancel. Clicking the pill toggles "
-        "dictation; dragging it snaps it to a screen edge. On "
-        "Wayland it cannot stay above other windows - stacking "
-        "is the compositor's decision."
+        "transcript, with Stop/Cancel. Starting a dictation "
+        "opens it whether or not the Monitor is open, and it "
+        "stays up between dictations - tays pill opens it by "
+        "hand, right-click Quit closes it. Clicking the pill "
+        "toggles dictation; dragging it snaps it to a screen "
+        "edge. On Wayland it cannot stay above other windows - "
+        "stacking is the compositor's decision."
     ),
     "tray_visible": (
         "Keep an icon in your desktop's system tray - grey when "

@@ -36,6 +36,7 @@ _tays() {
         'doctor:read-only readiness report: desktop, input tools, audio, model, keybind, config warnings'
         "gui:alias: open the Monitor window on the Settings tab (optional 'gui' extra)"
         "monitor:open the main window (Monitor + Settings tabs, optional 'gui' extra)"
+        "pill:show the floating dictation pill in its own window — independent of the Monitor (optional 'gui' extra)"
         "tray:show the system tray icon for GNOME, XFCE, … (optional 'gui' extra)"
         'keybind:print the steps to bind a Dictation key for your desktop'
         'uninstall:remove this installation — detect the route, print the plan, apply only what you approve'
@@ -58,7 +59,8 @@ _tays() {
         devices) flags=(-h --help) ;;
         doctor) flags=(--json -h --help) ;;
         gui) flags=(--detach -h --help) ;;
-        monitor) flags=(--detach --settings --tab --pill -h --help) ;;
+        monitor) flags=(--detach --settings --tab -h --help) ;;
+        pill) flags=(--detach -h --help) ;;
         tray) flags=(--detach -h --help) ;;
         keybind) flags=(--de --push-to-talk -h --help) ;;
         uninstall) flags=(-h --help) ;;
