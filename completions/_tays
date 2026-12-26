@@ -10,9 +10,10 @@
 #     # ~/.zshrc, ahead of the compinit line:
 #     fpath=(~/.zsh/completions $fpath)
 #
-# The lists below are static — every subcommand and flag the CLI declares —
-# and tests/release/test_shell_completion.py checks them against
-# cli.build_parser(), so a new command or flag cannot ship unlisted.
+# The lists below are static — every subcommand, its parser summary and
+# every flag the CLI declares — and tests/release/test_shell_completion.py
+# checks them against cli.build_parser(), so a new command, flag or changed
+# summary cannot ship unlisted or stale.
 
 _tays() {
     local -a commands flags
@@ -22,22 +23,22 @@ _tays() {
     commands=(
         'start:run a live session in the foreground'
         'stop:stop the running session'
-        'cancel:abort the running session, discarding pending audio'
+        'cancel:abort the running session, discarding pending audio and held text - nothing is typed (stop instead finalises what was said)'
         'toggle:stop if running, else start (bind to a key)'
         'status:show session state and the model in use'
         'logs:tail the bounded session log'
         'setup:check requirements, write sample config and install the desktop panel add-on'
         'download:explicitly download a model for offline dictation'
         'models:list the available models and sizes for an engine'
-        'use-checkout:make a source checkout authoritative (source-first wiring)'
-        'use-snapshot:revert source-first wiring — the snapshot takes over again'
-        'devices:list the capture sources dictation can read from'
-        'doctor:read-only readiness report'
-        'gui:alias for the Monitor window on the Settings tab'
-        'monitor:open the main window (Monitor + Settings tabs)'
-        'tray:show the system tray icon'
-        'keybind:print the steps to bind a Dictation key'
-        'uninstall:remove this installation with consent — the exact plan, applied only with your approval'
+        'use-checkout:make a source checkout authoritative for the tray, menu and PATH (source-first wiring)'
+        'use-snapshot:revert source-first wiring — the snapshot install takes over again'
+        'devices:list the capture sources dictation can read from, and the current one'
+        'doctor:read-only readiness report: desktop, input tools, audio, model, keybind, config warnings'
+        "gui:alias: open the Monitor window on the Settings tab (optional 'gui' extra)"
+        "monitor:open the main window (Monitor + Settings tabs, optional 'gui' extra)"
+        "tray:show the system tray icon for GNOME, XFCE, … (optional 'gui' extra)"
+        'keybind:print the steps to bind a Dictation key for your desktop'
+        'uninstall:remove this installation — detect the route, print the plan, apply only what you approve'
     )
 
     # Flags: the main parser's at the top level, each subparser's below it.

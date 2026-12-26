@@ -82,7 +82,11 @@ def _zsh_completion_table():
     text = ZSH_COMPLETION.read_text(encoding="utf-8")
     block = re.search(r"^\s*commands=\(\n(.*?)^\s*\)$", text, re.M | re.S)
     assert block, "no commands list found in the zsh script"
-    entries = re.findall(r"'([^']*)'", block.group(1))
+    # Single-quoted, except summaries containing a quote ('gui' extra).
+    entries = [
+        pair[0] or pair[1]
+        for pair in re.findall(r"'([^']*)'|\"([^\"]*)\"", block.group(1))
+    ]
     assert entries, "the zsh commands list is empty"
     assert all(":" in entry for entry in entries), (
         "every zsh command entry needs a 'name:summary' form for _describe"
@@ -97,6 +101,22 @@ def _zsh_completion_table():
         )
     )
     return commands, default.group(1).split(), branches
+
+
+def _zsh_summaries():
+    """{name: summary} as the zsh script's ``name:summary`` entries declare
+    them — the only hand-written copy of a command's summary anywhere."""
+    text = ZSH_COMPLETION.read_text(encoding="utf-8")
+    block = re.search(r"^\s*commands=\(\n(.*?)^\s*\)$", text, re.M | re.S)
+    assert block, "no commands list found in the zsh script"
+    # Entries are single-quoted, except those whose summary itself contains
+    # a quote (the optional 'gui' extra) — split the matched pair by which
+    # alternative fired.
+    entries = [
+        pair[0] or pair[1]
+        for pair in re.findall(r"'([^']*)'|\"([^\"]*)\"", block.group(1))
+    ]
+    return dict(entry.split(":", 1) for entry in entries)
 
 
 def _assert_table_matches_parser(table, names, levels, script):
@@ -131,6 +151,29 @@ def test_zsh_completion_table_matches_the_parser():
     assert names, "the parser must define subcommands for this test to mean anything"
     _assert_table_matches_parser(
         _zsh_completion_table(), names, levels, ZSH_COMPLETION.name
+    )
+
+
+def test_zsh_completion_summaries_match_the_parser():
+    """The completion's descriptions are the same one-liners the About
+    page shows: they must be the parser's verbatim, not a paraphrase that
+    goes stale when a command's behaviour changes (the setup summary in
+    #636 was the proof). A behaviour change that alters a summary must
+    update this script in the same change."""
+    from type_as_you_speak import cli
+
+    parser_summaries = {
+        name: summary for name, summary, _command in cli.iter_subcommands()
+    }
+    assert parser_summaries, "the parser must define subcommands for this test"
+    assert _zsh_summaries() == parser_summaries, (
+        "zsh completion summaries drift from the parser: "
+        + ", ".join(
+            f"{name}: parser={parser_summaries.get(name)!r} "
+            f"_tays={_zsh_summaries().get(name)!r}"
+            for name in sorted(set(parser_summaries) | set(_zsh_summaries()))
+            if parser_summaries.get(name) != _zsh_summaries().get(name)
+        )
     )
 
 
