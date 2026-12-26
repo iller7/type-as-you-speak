@@ -203,6 +203,28 @@ def test_cancel_menu_item_drives_the_cancel_command(tray, monkeypatch):
     assert runs == [("cancel",)]
 
 
+def test_history_menu_item_shows_only_when_history_is_on(tray, monkeypatch):
+    from type_as_you_speak import config
+
+    monkeypatch.setattr(config, "load_config", lambda: {"transcript_history": False})
+    tray._refresh_history_visibility()
+    assert not tray.act_history.isVisible()
+    monkeypatch.setattr(config, "load_config", lambda: {"transcript_history": True})
+    tray._refresh_history_visibility()
+    assert tray.act_history.isVisible()
+
+
+def test_history_and_about_menu_items_open_the_named_tab(tray, monkeypatch):
+    runs = []
+    monkeypatch.setattr(tray, "_run", lambda *args: runs.append(args))
+    tray.act_history.trigger()
+    tray.act_about.trigger()
+    assert runs == [
+        ("monitor", "--tab", "history", "--detach"),
+        ("monitor", "--tab", "about", "--detach"),
+    ]
+
+
 # ---- the left-click: the quick dictate control (issue #221) ---------------------
 
 

@@ -266,7 +266,9 @@ def cmd_monitor(_args) -> int:
     Like ``gui``, it is an optional extra (PySide6). ``--detach`` (used by the
     Plasma applet) launches it in its own session and returns immediately, so
     the caller isn't held open for the lifetime of the window."""
-    tab = "settings" if getattr(_args, "settings", False) else "monitor"
+    tab = getattr(_args, "tab", None) or (
+        "settings" if getattr(_args, "settings", False) else "monitor"
+    )
     if getattr(_args, "pill", False):
         tab = "pill"
     if getattr(_args, "detach", False):
@@ -277,6 +279,8 @@ def cmd_monitor(_args) -> int:
             cmd = [sys.executable, "-m", "type_as_you_speak", "monitor"]
             if tab == "settings":
                 cmd.append("--settings")
+            elif tab != "monitor":
+                cmd += ["--tab", tab]
             if tab == "pill":
                 cmd.append("--pill")
             subprocess.Popen(
@@ -323,7 +327,21 @@ def cmd_monitor(_args) -> int:
             )
             return 1
         pill = tab == "pill" or system._config.load_config().get("pill_mode", False)
-        return monitor.main(1 if tab == "settings" else 0, pill=pill)
+        # Same tab map as the window.request handler in monitor.py.
+        return monitor.main(
+            {
+                "monitor": 0,
+                "settings": 1,
+                "model": 1,
+                "system": 2,
+                "corrections": 3,
+                "typing_stability": 4,
+                "advanced": 4,
+                "history": 5,
+                "about": 6,
+            }.get(tab, 0),
+            pill=pill,
+        )
     finally:
         lifecycle._release_lock(lock)
 
@@ -584,6 +602,22 @@ def build_parser() -> argparse.ArgumentParser:
         help="launch in its own session and return immediately (used by the panel applet)",
     )
     mo.add_argument("--settings", action="store_true", help="open on the Settings tab")
+    mo.add_argument(
+        "--tab",
+        choices=[
+            "monitor",
+            "settings",
+            "model",
+            "system",
+            "corrections",
+            "typing_stability",
+            "advanced",
+            "history",
+            "about",
+        ],
+        default=None,
+        help="open on the named tab (e.g. --tab history)",
+    )
     mo.add_argument(
         "--pill",
         action="store_true",

@@ -1373,7 +1373,13 @@ def test_system_and_typing_pages_can_be_built_without_a_window(gui_env, monkeypa
     system = gui_pages.SystemPage()
     typing = gui_pages.TypingPage()
     try:
-        assert set(system.fields) == {"duck_volume_pct", "duck_ramp_ms", "tray_visible"}
+        assert set(system.fields) == {
+            "duck_volume_pct",
+            "duck_ramp_ms",
+            "tray_visible",
+            "resident_engine",
+            "pill_mode",
+        }
         assert system.dictation_edit.maximumSequenceLength() == 1
         assert typing.fields["type_ms"].minimum() == 1
         assert typing.fields["commit_lag_s"].decimals() == 2

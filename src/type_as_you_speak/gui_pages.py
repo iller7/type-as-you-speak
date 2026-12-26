@@ -60,6 +60,14 @@ class SystemPage(QWidget):
         desktop = QGroupBox(self.tr("Desktop"))
         form = QFormLayout(desktop)
         form.addRow(self.fields["tray_visible"])
+        self.fields["resident_engine"] = QCheckBox(
+            self.tr("Keep the whisper engine warm between sessions")
+        )
+        form.addRow(self.fields["resident_engine"])
+        self.fields["pill_mode"] = QCheckBox(
+            self.tr("Show the floating dictation pill")
+        )
+        form.addRow(self.fields["pill_mode"])
         # The shortcut lives in monitor.conf, separate from the engine configuration.
         self.dictation_edit = QKeySequenceEdit()
         self.dictation_edit.setMaximumSequenceLength(1)
