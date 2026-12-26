@@ -529,10 +529,12 @@ TIPS = {
         "transcript, with Stop/Cancel. Starting a dictation "
         "opens it whether or not the Monitor is open, and it "
         "stays up between dictations - tays pill opens it by "
-        "hand, right-click Quit closes it. Clicking the pill "
-        "toggles dictation; dragging it snaps it to a screen "
-        "edge. On Wayland it cannot stay above other windows - "
-        "stacking is the compositor's decision."
+        "hand. Its ✕ (right-click Quit too) asks how to close: "
+        "just this time, or off until you turn this setting "
+        "back on in Settings. Clicking the pill toggles "
+        "dictation; dragging it snaps it to a screen edge. On "
+        "Wayland it cannot stay above other windows - stacking "
+        "is the compositor's decision."
     ),
     "tray_visible": (
         "Keep an icon in your desktop's system tray - grey when "

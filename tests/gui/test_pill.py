@@ -165,7 +165,8 @@ def test_pill_snaps_to_the_nearest_edge_and_persists(pill, monkeypatch, tmp_path
 def test_pill_quit_menu_closes_the_window(pill, monkeypatch):
     # #647: the pill is its own process now — right-click on the body
     # offers Quit, the way the tray does. Closing the window is what ends
-    # the process (and persists the snapped position).
+    # the process (and persists the snapped position). #660: Quit asks
+    # the close choice like the ✕ does — "once" closes it.
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtWidgets import QMenu
 
@@ -189,6 +190,10 @@ def test_pill_quit_menu_closes_the_window(pill, monkeypatch):
             return None
 
     monkeypatch.setattr(pill_module, "QMenu", _RecordingMenu)
+    asked: list = []
+    monkeypatch.setattr(
+        pill_module, "_ask_close_choice", lambda parent: asked.append(parent) or "once"
+    )
     central = pill.centralWidget()
     assert central.contextMenuPolicy() == Qt.ContextMenuPolicy.CustomContextMenu
     central.customContextMenuRequested.emit(QPoint(5, 5))
@@ -198,7 +203,77 @@ def test_pill_quit_menu_closes_the_window(pill, monkeypatch):
     assert "Quit" in actions[0].text()
     assert pill.isVisible()
     actions[0].trigger()
+    assert asked == [pill]
     assert not pill.isVisible()
+
+
+def test_close_button_asks_before_closing(pill, monkeypatch):
+    # #660: the frameless pill carries its own ✕ — the same tool-button
+    # convention as the help panel. Activating it prompts (just this
+    # time / turn off / cancel); "once" closes the pill.
+    from type_as_you_speak import pill as pill_module
+
+    asked: list = []
+    monkeypatch.setattr(
+        pill_module, "_ask_close_choice", lambda parent: asked.append(parent) or "once"
+    )
+    assert pill.close_btn.text() == "✕"
+    assert pill.close_btn.isEnabled()
+    assert pill.close_btn.accessibleName() == "Close"
+    pill.close_btn.click()
+    assert asked == [pill]
+    assert not pill.isVisible()
+
+
+def test_turn_off_persists_pill_mode_false(pill, monkeypatch, tmp_path):
+    # #660: "Turn off" writes pill_mode = false through the settings
+    # window's save path — the file's comments and other keys survive.
+    from type_as_you_speak import pill as pill_module
+    from type_as_you_speak.config import user_config_path
+
+    config_path = user_config_path()
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path.write_text(
+        '# my dictation setup\npill_mode = true\nmodel = "small"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(pill_module, "_ask_close_choice", lambda parent: "always")
+    pill.close_btn.click()
+    text = config_path.read_text(encoding="utf-8")
+    assert "# my dictation setup" in text
+    assert 'model = "small"' in text
+    assert "pill_mode = false" in text
+    assert not pill.isVisible()
+
+
+def test_cancel_keeps_the_pill_open(pill, monkeypatch):
+    # #660: cancel keeps the pill exactly as it was.
+    from type_as_you_speak import pill as pill_module
+
+    monkeypatch.setattr(pill_module, "_ask_close_choice", lambda parent: "")
+    pill.close_btn.click()
+    assert pill.isVisible()
+
+
+def test_close_prompt_points_to_settings():
+    # #660: the prompt must carry the way back — the exact Settings
+    # checkbox label — and default to keeping the pill open.
+    from PySide6.QtWidgets import QMessageBox
+
+    from type_as_you_speak import pill as pill_module
+
+    box, choices = pill_module._close_choice_box(None)
+    text = box.informativeText()
+    assert "Settings" in text
+    assert "Show the floating dictation pill" in text
+    assert [(button.text(), choice) for button, choice in choices] == [
+        ("Just this time", "once"),
+        ("Turn off", "always"),
+        ("Cancel", ""),
+    ]
+    cancel = choices[-1][0]
+    assert box.defaultButton() is cancel
+    assert box.buttonRole(cancel) == QMessageBox.ButtonRole.RejectRole
 
 
 def test_pill_shows_the_full_transcript(pill, monkeypatch, tmp_path):

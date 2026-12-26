@@ -12,9 +12,10 @@ files the engine already publishes (``live.json`` / ``level.json`` /
 Wayland stacking stays the compositor's decision (#267): the pill never
 claims to stay above other windows on Wayland. It snaps to a screen edge,
 remembers its edge and offset in ``monitor.conf``, clicking its body
-toggles dictation (like the tray), and right-clicking it offers Quit —
-closing the pill ends its process, so the next dictation respawns it
-(#659).
+toggles dictation (like the tray), and it carries its own ✕ (right-click
+also offers Quit): closing asks whether to hide the pill just this time
+or turn it off until Settings brings it back (#660). Closing ends the
+pill's process, so the next dictation respawns it (#659).
 
 Requires the optional ``gui`` extra (PySide6); the core stays lean.
 """
@@ -43,13 +44,17 @@ from PySide6.QtWidgets import (
     QLabel,
     QMainWindow,
     QMenu,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
-from . import cli, gui_wave, runtime
+import tomlkit
+
+from . import cli, gui_wave, runtime, settings_store
 from .config import user_config_path
 from .gui_status import StatusReader
 from .monitor_state import WaveHistory, read_level
@@ -102,6 +107,75 @@ class _GripLabel(QLabel):
         super().mouseReleaseEvent(event)
 
 
+def _close_choice_box(parent: QWidget | None) -> tuple[QMessageBox, list]:
+    """#660: build (not show) the close prompt — the box plus its
+    (button, choice) pairs, so tests can inspect the wording without
+    entering a modal loop."""
+    box = QMessageBox(parent)
+    box.setIcon(QMessageBox.Icon.Question)
+    box.setWindowTitle(box.tr("Close the dictation pill"))
+    box.setText(box.tr("Close the dictation pill?"))
+    box.setInformativeText(
+        box.tr(
+            "Just this time hides the pill until the next dictation. "
+            "Turn off stops it opening with dictations - to show it "
+            'again, open Settings and turn on "Show the floating '
+            'dictation pill".'
+        )
+    )
+    once_btn = box.addButton(
+        box.tr("Just this time"), QMessageBox.ButtonRole.AcceptRole
+    )
+    off_btn = box.addButton(box.tr("Turn off"), QMessageBox.ButtonRole.AcceptRole)
+    cancel_btn = box.addButton(box.tr("Cancel"), QMessageBox.ButtonRole.RejectRole)
+    box.setDefaultButton(cancel_btn)
+    return box, [(once_btn, "once"), (off_btn, "always"), (cancel_btn, "")]
+
+
+def _ask_close_choice(parent: QWidget | None) -> str:
+    """#660: "once", "always", or "" when the user cancels — Escape and
+    the default button both cancel, so a stray key never closes it."""
+    box, choices = _close_choice_box(parent)
+    box.exec()
+    clicked = box.clickedButton()
+    for button, choice in choices:
+        if clicked is button:
+            return choice
+    return ""
+
+
+def _persist_pill_off(parent: QWidget | None) -> None:
+    """#660: "Turn off" writes pill_mode = false to the user config
+    through the settings window's save path, keeping the file's comments
+    and layout. A failed write warns and does not block the close: the
+    pill then behaves as "just this time" and returns with the next
+    dictation."""
+    path = user_config_path()
+    try:
+        if path.is_file():
+            doc = tomlkit.parse(path.read_text(encoding="utf-8"))
+        else:
+            doc = tomlkit.parse("pill_mode = false\n")
+        doc["pill_mode"] = False
+        settings_store.save_settings(
+            [("config", path, tomlkit.dumps(doc))], path.parent
+        )
+    except Exception as exc:  # noqa: BLE001 - surfaced via a warning box
+        box = QMessageBox(parent)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle(box.tr("Setting not saved"))
+        box.setText(box.tr("Could not turn the pill off."))
+        box.setInformativeText(
+            box.tr(
+                "The setting could not be saved, so the pill will open "
+                "with the next dictation ({err}). To turn it off, open "
+                'Settings and clear "Show the floating dictation '
+                'pill".'
+            ).format(err=exc)
+        )
+        box.exec()
+
+
 class PillWindow(QMainWindow):
     """Frameless phase/waveform/transcript pill. Owns its status reader and
     action dispatch; the host (``cli.cmd_pill``, single-instance via the
@@ -136,8 +210,10 @@ class PillWindow(QMainWindow):
 
         # The phase row stays the drag handle (and click-to-toggle body);
         # the waveform and transcript below it are display-only (#651).
+        # Spacing 6 (was 8): the ✕ (#660) has to fit the row's minimums
+        # inside the fixed 340px window.
         row = QHBoxLayout()
-        row.setSpacing(8)
+        row.setSpacing(6)
         self.grip = _GripLabel(central)
         self.grip.setText("● Idle")
         self.grip.setMinimumWidth(110)
@@ -155,6 +231,18 @@ class PillWindow(QMainWindow):
         self.cancel_btn.setEnabled(False)
         self.cancel_btn.clicked.connect(lambda: self._run_action("cancel"))
         row.addWidget(self.cancel_btn)
+
+        # #660: the frameless pill carries its own ✕ — the help panel's
+        # tool-button convention (auto-raise, no focus). Closing asks
+        # first via _request_close.
+        self.close_btn = QToolButton(central)
+        self.close_btn.setText(self.tr("✕"))
+        self.close_btn.setAutoRaise(True)
+        self.close_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.close_btn.setAccessibleName(self.tr("Close"))
+        self.close_btn.setToolTip(self.tr("Close the pill"))
+        self.close_btn.clicked.connect(self._request_close)
+        row.addWidget(self.close_btn)
         lay.addLayout(row)
 
         # The shared waveform (#651): the same scope the Monitor feeds, so
@@ -321,11 +409,23 @@ class PillWindow(QMainWindow):
 
     def _show_quit_menu(self, pos: QPoint) -> None:
         """#647: right-click Quit — the pill outlives dictations and the
-        Monitor now, so it needs its own way out. close() runs closeEvent
-        (which persists the snapped position) and ends the process."""
+        Monitor now, so it needs its own way out. #660: Quit takes the
+        same close-choice path as the ✕. close() runs closeEvent (which
+        persists the snapped position) and ends the process (#659)."""
         menu = QMenu(self)
-        menu.addAction(self.tr("Quit")).triggered.connect(self.close)
+        menu.addAction(self.tr("Quit")).triggered.connect(self._request_close)
         menu.exec(self.mapToGlobal(pos))
+
+    def _request_close(self) -> None:
+        """#660: every close path asks first — just this time, or off
+        until the user turns the setting back on in Settings. Cancel
+        keeps the pill open; an accepted close ends the process (#659)."""
+        choice = _ask_close_choice(self)
+        if choice == "once":
+            self.close()
+        elif choice == "always":
+            _persist_pill_off(self)
+            self.close()
 
     def closeEvent(self, event) -> None:  # noqa: N802
         self._timer.stop()
