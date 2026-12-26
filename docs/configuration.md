@@ -198,3 +198,5 @@ Precedence: **env var > config file > built-in default**.
 - **`device = "cpu"`**: always CPU (int8). Works on any machine, just slower.
 
 Pick a smaller `model_name` (e.g. `small.en`) to reduce per-round GPU/CPU cost and increase transcription rate, at a small accuracy cost. If accuracy suffers — a first word or phrase-edge word keeps coming out wrong, for example — a bigger model is the usual fix on a GPU; see the [troubleshooting guide](troubleshooting.md#typing-and-recognition).
+
+`tays doctor` states which device a session will use and why; the [troubleshooting guide](troubleshooting.md#gpu-runtime) covers a CPU session on a GPU machine and the consent-gated runtime fix.
