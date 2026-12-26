@@ -269,8 +269,6 @@ def cmd_monitor(_args) -> int:
     tab = getattr(_args, "tab", None) or (
         "settings" if getattr(_args, "settings", False) else "monitor"
     )
-    if getattr(_args, "pill", False):
-        tab = "pill"
     if getattr(_args, "detach", False):
         try:
             monitor_log = system._state_dir() / "monitor.log"
@@ -281,8 +279,6 @@ def cmd_monitor(_args) -> int:
                 cmd.append("--settings")
             elif tab != "monitor":
                 cmd += ["--tab", tab]
-            if tab == "pill":
-                cmd.append("--pill")
             subprocess.Popen(
                 cmd,
                 stdout=out,
@@ -326,7 +322,6 @@ def cmd_monitor(_args) -> int:
                 file=sys.stderr,
             )
             return 1
-        pill = tab == "pill" or system._config.load_config().get("pill_mode", False)
         # Same tab map as the window.request handler in monitor.py.
         return monitor.main(
             {
@@ -339,8 +334,7 @@ def cmd_monitor(_args) -> int:
                 "advanced": 4,
                 "history": 5,
                 "about": 6,
-            }.get(tab, 0),
-            pill=pill,
+            }.get(tab, 0)
         )
     finally:
         lifecycle._release_lock(lock)
@@ -401,6 +395,65 @@ def cmd_tray(_args) -> int:
             )
             return 1
         return tray.main()
+    finally:
+        lifecycle._release_lock(lock)
+
+
+def cmd_pill(_args) -> int:
+    """Show the floating dictation pill — its own single-instance window
+    (#647), independent of the Monitor: session phase, the shared waveform
+    and the full transcript, with Stop/Cancel while a session runs.
+
+    Single instance via the pill.pid lock — a second launch (a new
+    dictation with the pill already up, or a manual ``tays pill`` while it
+    runs) is a clean no-op, which is exactly the behaviour that makes
+    "start it if not running" safe.
+
+    Like ``gui``/``monitor``/``tray`` it is an optional extra (PySide6);
+    the refusal happens before the import so it works even where the extra
+    is missing. ``--detach`` launches the pill in its own session and
+    returns immediately — the dictation start path uses it so the pill
+    outlives the start command."""
+    if getattr(_args, "detach", False):
+        try:
+            pill_log = system._state_dir() / "pill.log"
+            system._bounded_log(pill_log)
+            out = open(pill_log, "ab")
+            subprocess.Popen(
+                [sys.executable, "-m", "type_as_you_speak", "pill"],
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL,
+                start_new_session=True,
+                env=system._privacy.python_environment(),
+            )
+            return 0
+        except Exception as e:
+            print(
+                f"type-as-you-speak: failed to launch the pill: {e!r}",
+                file=sys.stderr,
+            )
+            return 1
+    lock = lifecycle._acquire_lock("pill.pid", os.getpid())
+    if lock is None:
+        holder = lifecycle._read_pid_file(system._state_dir() / "pill.pid") or "?"
+        print(f"type-as-you-speak: pill already running (pid {holder})")
+        return 0
+    try:
+        try:
+            from . import pill as pill_module
+        except ImportError as e:
+            missing = e.name or "PySide6"
+            print(
+                f"The pill needs the 'gui' extra (missing: {missing}).",
+                file=sys.stderr,
+            )
+            print(
+                "Install it with:  pip install 'type-as-you-speak[gui]'",
+                file=sys.stderr,
+            )
+            return 1
+        return pill_module.main()
     finally:
         lifecycle._release_lock(lock)
 
@@ -625,12 +678,18 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="open on the named tab (e.g. --tab history)",
     )
-    mo.add_argument(
-        "--pill",
-        action="store_true",
-        help="also show the floating dictation pill (#452)",
-    )
     mo.set_defaults(func=cmd_monitor)
+    pl = sub.add_parser(
+        "pill",
+        help="show the floating dictation pill in its own window — "
+        "independent of the Monitor (optional 'gui' extra)",
+    )
+    pl.add_argument(
+        "--detach",
+        action="store_true",
+        help="launch the pill in its own session and return immediately",
+    )
+    pl.set_defaults(func=cmd_pill)
     tp = sub.add_parser(
         "tray",
         help="show the system tray icon for GNOME, XFCE, … (optional 'gui' extra)",

@@ -197,7 +197,9 @@ def _install_fake_monitor(monkeypatch, calls: list) -> None:
     tests (same both-sites patching as the gui fake)."""
 
     def fake_main(initial_tab: int = 0, **_kw):
-        calls.append(("monitor.main", initial_tab, _kw.get("pill", False)))
+        # Records any extra kwargs too: since #647 the Monitor hosts no
+        # pill, so monitor.main must be called with the tab alone.
+        calls.append(("monitor.main", initial_tab, _kw))
         return 0
 
     fake = SimpleNamespace(main=fake_main)
@@ -230,8 +232,8 @@ def test_cmd_monitor_tab_opens_the_named_tab(tmp_path, monkeypatch, tab, want):
     monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
     calls = []
     _install_fake_monitor(monkeypatch, calls)
-    assert cli.cmd_monitor(SimpleNamespace(tab=tab, settings=False, pill=False)) == 0
-    assert calls == [("monitor.main", want, False)], calls
+    assert cli.cmd_monitor(SimpleNamespace(tab=tab, settings=False)) == 0
+    assert calls == [("monitor.main", want, {})], calls
 
 
 @pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
@@ -257,7 +259,7 @@ def test_cmd_monitor_opens_on_requested_tab(tmp_path, monkeypatch):
         calls = []
         _install_fake_monitor(monkeypatch, calls)
         assert cli.cmd_monitor(SimpleNamespace(settings=settings)) == 0
-        assert calls == [("monitor.main", want_tab, False)], calls
+        assert calls == [("monitor.main", want_tab, {})], calls
 
 
 @pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
@@ -280,6 +282,115 @@ def test_cmd_monitor_holds_the_lock_for_monitor_mains_lifetime(tmp_path, monkeyp
     after = cli._acquire_lock("monitor.pid", 4242)
     assert after is not None
     cli._release_lock(after)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
+def test_cmd_monitor_does_not_host_the_pill(tmp_path, monkeypatch):
+    # #647: the pill is its own process — the Monitor window no longer
+    # hosts it, even with pill_mode on.
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(cli.system._config, "load_config", lambda: {"pill_mode": True})
+    calls: list = []
+    _install_fake_monitor(monkeypatch, calls)
+    assert cli.cmd_monitor(SimpleNamespace(tab=None, settings=False)) == 0
+    assert calls == [("monitor.main", 0, {})], calls
+
+
+# ---- the pill is its own window (#647) ---------------------------------------
+
+
+def _install_fake_pill(monkeypatch, calls: list) -> None:
+    """Stand-in for the real PySide6 pill module so cmd_pill runs in tests
+    (same both-sites patching as the monitor fake)."""
+
+    def fake_main():
+        calls.append("pill.main")
+        return 0
+
+    fake = SimpleNamespace(main=fake_main)
+    monkeypatch.setitem(sys.modules, "type_as_you_speak.pill", fake)
+    monkeypatch.setattr(type_as_you_speak, "pill", fake, raising=False)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
+def test_cmd_pill_opens_and_holds_the_lock(tmp_path, monkeypatch):
+    # #647: the pill is its own single-instance window — mirroring the
+    # tray's pattern. While it is up a second launch is denied; once it
+    # closes the lock is free for the next dictation.
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    observed = {}
+
+    def fake_main():
+        observed["called"] = True
+        # while the pill is up, a second launch must be denied
+        observed["second_acquire"] = cli._acquire_lock("pill.pid", 4242)
+        return 0
+
+    fake = SimpleNamespace(main=fake_main)
+    monkeypatch.setitem(sys.modules, "type_as_you_speak.pill", fake)
+    monkeypatch.setattr(type_as_you_speak, "pill", fake, raising=False)
+
+    assert cli.cmd_pill(SimpleNamespace(detach=False)) == 0
+    assert observed.get("called") is True
+    assert observed["second_acquire"] is None, "a second pill slipped through"
+    # once the pill has closed, the lock is free for the next launch
+    after = cli._acquire_lock("pill.pid", 4242)
+    assert after is not None
+    cli._release_lock(after)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
+def test_cmd_pill_already_running_is_a_clean_noop(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    holder = cli._acquire_lock("pill.pid", 999)
+    try:
+        calls: list = []
+        _install_fake_pill(monkeypatch, calls)
+        assert cli.cmd_pill(SimpleNamespace(detach=False)) == 0
+    finally:
+        cli._release_lock(holder)
+    assert calls == [], "an already-open pill must not spawn a second one"
+    assert "already running" in capsys.readouterr().out
+
+
+@pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
+def test_start_launches_the_pill_when_pill_mode_is_on(isolated_start, monkeypatch):
+    # #647: starting dictation launches the pill as its own detached
+    # process — whether or not the Monitor window is open — and no longer
+    # leaves the orphan-prone window.request hand-off behind.
+    _notes, launched = _preflight_env(
+        monkeypatch, isolated_start, {"strict_offline": False, "pill_mode": True}
+    )
+    assert cli.cmd_start(SimpleNamespace()) == 0
+    assert len(launched) == 1, launched
+    cmd, kw = launched[0]
+    assert cmd[-1] == "pill"
+    assert kw.get("start_new_session") is True, "the pill must outlive the start"
+    assert not (isolated_start / "window.request").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
+def test_start_leaves_an_already_open_pill_alone(isolated_start, monkeypatch):
+    # Single instance: with a pill up, starting dictation spawns nothing.
+    _notes, launched = _preflight_env(
+        monkeypatch, isolated_start, {"strict_offline": False, "pill_mode": True}
+    )
+    holder = cli.lifecycle._acquire_lock("pill.pid", 999)
+    try:
+        assert cli.cmd_start(SimpleNamespace()) == 0
+    finally:
+        cli.lifecycle._release_lock(holder)
+    assert launched == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
+def test_start_without_pill_mode_launches_no_pill(isolated_start, monkeypatch):
+    _notes, launched = _preflight_env(
+        monkeypatch, isolated_start, {"strict_offline": False}
+    )
+    assert cli.cmd_start(SimpleNamespace()) == 0
+    assert launched == []
+    assert not (isolated_start / "window.request").exists()
 
 
 _WORKER = """

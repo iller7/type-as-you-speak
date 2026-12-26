@@ -1,16 +1,18 @@
 # SPDX-FileCopyrightText: 2026 Faizal Sahebdin
 # SPDX-License-Identifier: AGPL-3.0-only
 """The floating dictation pill (#452, mechanism B): a compact, frameless
-Monitor-window companion showing phase, the shared waveform and the full
-transcript (#651), with Stop/Cancel while a session runs. It reads only the
-local state files the engine already publishes (``live.json`` /
-``level.json`` / ``transcript.json`` via the shared status reader) —
-strict-offline safe.
+window showing phase, the shared waveform and the full transcript (#651),
+with Stop/Cancel while a session runs. Since #647 it is its own
+single-instance window — ``tays pill`` opens it, and starting a dictation
+launches it whether or not the Monitor window is open, so it outlives the
+Monitor and survives between dictations. It reads only the local state
+files the engine already publishes (``live.json`` / ``level.json`` /
+``transcript.json`` via the shared status reader) — strict-offline safe.
 
 Wayland stacking stays the compositor's decision (#267): the pill never
 claims to stay above other windows on Wayland. It snaps to a screen edge,
-remembers its edge and offset in ``monitor.conf``, and clicking its body
-toggles dictation, like the tray.
+remembers its edge and offset in ``monitor.conf``, clicking its body
+toggles dictation (like the tray), and right-clicking it offers Quit.
 
 Requires the optional ``gui`` extra (PySide6); the core stays lean.
 """
@@ -37,6 +39,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMenu,
     QPlainTextEdit,
     QPushButton,
     QVBoxLayout,
@@ -98,7 +101,8 @@ class _GripLabel(QLabel):
 
 class PillWindow(QMainWindow):
     """Frameless phase/waveform/transcript pill. Owns its status reader and
-    action dispatch; the host (``monitor.main``) owns its lifetime."""
+    action dispatch; the host (``cli.cmd_pill``, single-instance via the
+    pill.pid lock) owns its lifetime."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -119,6 +123,10 @@ class PillWindow(QMainWindow):
 
         central = QWidget(self)
         self.setCentralWidget(central)
+        # #647: the pill is its own window — right-click on the body offers
+        # Quit, the way the tray does. Closing it ends the process.
+        central.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        central.customContextMenuRequested.connect(self._show_quit_menu)
         lay = QVBoxLayout(central)
         lay.setContentsMargins(10, 6, 8, 6)
         lay.setSpacing(6)
@@ -307,6 +315,14 @@ class PillWindow(QMainWindow):
         s.setValue("pill/edge", edge)
         s.setValue("pill/offset", offset)
         s.sync()
+
+    def _show_quit_menu(self, pos: QPoint) -> None:
+        """#647: right-click Quit — the pill outlives dictations and the
+        Monitor now, so it needs its own way out. close() runs closeEvent
+        (which persists the snapped position) and ends the process."""
+        menu = QMenu(self)
+        menu.addAction(self.tr("Quit")).triggered.connect(self.close)
+        menu.exec(self.mapToGlobal(pos))
 
     def closeEvent(self, event) -> None:  # noqa: N802
         self._timer.stop()

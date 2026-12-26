@@ -241,6 +241,36 @@ def _request_window_guidance() -> None:
         pass
 
 
+def _ensure_pill() -> None:
+    """#647: the pill is its own single-instance window — starting a
+    dictation launches it detached (so it outlives the start command and
+    the Monitor window), unless one is already up. The pill.pid probe
+    keeps a running pill from spawning a second process; the child
+    re-checks the same lock, so any race stays harmless. Best-effort: a
+    failed launch must never block the dictation it only accompanies."""
+    try:
+        lock = _acquire_lock("pill.pid", None)  # probe: is one already up?
+        if lock is None:
+            return  # a pill is already running — nothing to do
+        _release_lock(lock)
+        pill_log = system._state_dir() / "pill.log"
+        system._bounded_log(pill_log)
+        out = open(pill_log, "ab")
+        try:
+            subprocess.Popen(
+                [sys.executable, "-m", "type_as_you_speak", "pill"],
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL,
+                start_new_session=True,
+                env=system._privacy.python_environment(),
+            )
+        finally:
+            out.close()
+    except OSError:
+        pass
+
+
 def _allow_start(strict_offline: bool) -> bool:
     if strict_offline:
         from . import offline
@@ -305,12 +335,10 @@ def cmd_start(_args) -> int:
             print(f"type-as-you-speak: {hint}", file=sys.stderr)
             return 2
         if cfg.get("pill_mode"):
-            # #452: an open Monitor window shows its pill for the session.
-            # No window open = the request is consumed harmlessly.
-            try:
-                (system._state_dir() / "window.request").write_text("pill")
-            except OSError:
-                pass
+            # #647: the pill is its own window — launch it here, the one
+            # chokepoint every start surface (CLI, toggle, tray, keybind,
+            # applet) passes through.
+            _ensure_pill()
         system._ensure_ydotool_daemon()
         system._bounded_log(
             system._logfile()

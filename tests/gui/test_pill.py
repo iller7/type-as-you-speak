@@ -161,6 +161,45 @@ def test_pill_snaps_to_the_nearest_edge_and_persists(pill, monkeypatch, tmp_path
     assert s.value("pill/offset", type=int) == 8
 
 
+def test_pill_quit_menu_closes_the_window(pill, monkeypatch):
+    # #647: the pill is its own process now — right-click on the body
+    # offers Quit, the way the tray does. Closing the window is what ends
+    # the process (and persists the snapped position).
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtWidgets import QMenu
+
+    from type_as_you_speak import pill as pill_module
+
+    class _RecordingMenu(QMenu):
+        """The real menu with an inert exec: QMenu.exec opens a modal
+        event loop, which a test must never enter. A Python subclass
+        overrides it reliably — patching the shiboken type's exec does
+        not intercept instance calls."""
+
+        last = None
+        execed = False
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            _RecordingMenu.last = self
+
+        def exec(self, *args, **kwargs):
+            _RecordingMenu.execed = True
+            return None
+
+    monkeypatch.setattr(pill_module, "QMenu", _RecordingMenu)
+    central = pill.centralWidget()
+    assert central.contextMenuPolicy() == Qt.ContextMenuPolicy.CustomContextMenu
+    central.customContextMenuRequested.emit(QPoint(5, 5))
+    assert _RecordingMenu.execed, "right-click did not open the quit menu"
+    actions = _RecordingMenu.last.actions()
+    assert len(actions) == 1
+    assert "Quit" in actions[0].text()
+    assert pill.isVisible()
+    actions[0].trigger()
+    assert not pill.isVisible()
+
+
 def test_pill_shows_the_full_transcript(pill, monkeypatch, tmp_path):
     # #651: the entire transcript in the pane — not a grayed 48-char last line.
     monkeypatch.setattr(cli, "_state_dir", lambda: tmp_path)

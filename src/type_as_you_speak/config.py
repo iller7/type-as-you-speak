@@ -133,9 +133,11 @@ DEFAULTS = {
     # On KDE the panel applet can fill the same role; turning this off there
     # avoids the double icon.
     "tray_visible": True,
-    # Opt-in floating pill (#452): `tays monitor` also shows the compact
-    # edge pill (phase, level, last committed line, stop/cancel). Default
-    # off — the pill is a new surface, not a replacement for the window.
+    # Opt-in floating pill (#452, own window since #647): starting a
+    # dictation shows the compact edge pill (phase, waveform, full
+    # transcript, stop/cancel) in its own window, and it stays up between
+    # dictations. Default off — the pill is a new surface, not a
+    # replacement for the window.
     "pill_mode": False,
     # Whisper "end-of-speech" hallucinations: when it hits trailing silence it emits a
     # stock closing line (or re-emits your last phrase). These trailing phrases are
