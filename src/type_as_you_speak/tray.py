@@ -155,10 +155,30 @@ class TrayIcon(QObject):
         self.act_settings.triggered.connect(
             lambda: self._run("monitor", "--settings", "--detach")
         )
+        self.act_history = m.addAction(self.tr("History"))
+        self.act_history.triggered.connect(
+            lambda: self._run("monitor", "--tab", "history", "--detach")
+        )
+        self._refresh_history_visibility()
         m.addSeparator()
+        self.act_about = m.addAction(self.tr("About"))
+        self.act_about.triggered.connect(
+            lambda: self._run("monitor", "--tab", "about", "--detach")
+        )
         quit_action = m.addAction(self.tr("Quit tray icon"))
         quit_action.triggered.connect(lambda: QApplication.instance().quit())
         self.tray_icon.setContextMenu(m)
+
+    def _refresh_history_visibility(self) -> None:
+        # History only while the feature is on: the menu reflects the
+        # saved config, refreshed on each status poll like the icon.
+        try:
+            from .config import load_config
+
+            enabled = bool(load_config().get("transcript_history", True))
+        except Exception:
+            enabled = True
+        self.act_history.setVisible(enabled)
 
     # ---- one-shot commands (the applet's exact command set) ----------------
     def _run(self, *args: str) -> None:
@@ -211,6 +231,7 @@ class TrayIcon(QObject):
     def _show_status(self, st: dict | None) -> None:
         if st is None:
             return  # Keep the last known state on a transient read error.
+        self._refresh_history_visibility()
         # The version shares the tooltip with the status line (issue #469):
         # every surface discloses which build it is, next to the wiring.
         version = st.get("version")

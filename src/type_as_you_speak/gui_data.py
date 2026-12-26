@@ -516,6 +516,21 @@ TIPS = {
         "time the history is written or opened - no timer and "
         "no background process ever touches it."
     ),
+    "resident_engine": (
+        "Keep the whisper engine warm between sessions: a holder "
+        "process loads the model once and serves each session over "
+        "a local socket, so the next dictation starts faster. "
+        "Linux and whisper only; when the holder is cold the "
+        "session loads the model itself exactly as before."
+    ),
+    "pill_mode": (
+        "Show the floating dictation pill alongside the Monitor: "
+        "session phase, live input level and the last committed "
+        "line, with Stop/Cancel. Clicking the pill toggles "
+        "dictation; dragging it snaps it to a screen edge. On "
+        "Wayland it cannot stay above other windows - stacking "
+        "is the compositor's decision."
+    ),
     "tray_visible": (
         "Keep an icon in your desktop's system tray - grey when "
         "stopped, red while dictating, with a one-line status "

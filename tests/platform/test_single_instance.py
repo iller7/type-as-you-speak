@@ -223,6 +223,18 @@ def test_cmd_monitor_already_open_switches_tab_not_second_window(
 
 
 @pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
+@pytest.mark.parametrize(
+    "tab,want", [("history", 5), ("about", 6), ("system", 2), ("monitor", 0)]
+)
+def test_cmd_monitor_tab_opens_the_named_tab(tmp_path, monkeypatch, tab, want):
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    calls = []
+    _install_fake_monitor(monkeypatch, calls)
+    assert cli.cmd_monitor(SimpleNamespace(tab=tab, settings=False, pill=False)) == 0
+    assert calls == [("monitor.main", want, False)], calls
+
+
+@pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
 def test_cmd_monitor_already_open_with_settings_targets_settings_tab(
     tmp_path, monkeypatch
 ):
