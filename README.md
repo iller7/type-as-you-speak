@@ -8,6 +8,8 @@ Linux packages and Python distributions are available in [the latest release](ht
 
 Linux desktop integration is available today. Dictation needs input permissions, and compatibility varies by application.
 
+![Settings window showing model, language, device and strict offline controls](docs/assets/settings-window.png)
+
 Audio stays on your machine. The first model download needs network access; recognition then runs locally. No cloud LLM provider or account is required.
 
 ## Get started
