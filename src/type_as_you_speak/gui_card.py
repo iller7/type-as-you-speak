@@ -37,6 +37,41 @@ TOP_BAR_HEIGHT = 34
 STATUS_HEIGHT = 24
 
 
+class WindowDragger:
+    """The press-and-move logic behind dragging a window from a surface.
+
+    The card's grip uses it (drag, plus click-to-toggle on a press that
+    never moved); the pill installs the same logic as an event filter over
+    its display-only surfaces so the whole body drags (#676)."""
+
+    def __init__(self) -> None:
+        self._offset: QPoint | None = None
+        self._moved = False
+
+    def press(self, surface: QWidget, event) -> bool:
+        """True when a left press started a drag gesture."""
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._offset = event.globalPosition().toPoint() - surface.window().pos()
+            self._moved = False
+            return True
+        return False
+
+    def move(self, surface: QWidget, event) -> bool:
+        if self._offset is None:
+            return False
+        self._moved = True
+        surface.window().move(event.globalPosition().toPoint() - self._offset)
+        return True
+
+    def release(self, surface: QWidget, event) -> bool:
+        """True when the gesture ended as a click (press without move)."""
+        if self._offset is None:
+            return False
+        click = not self._moved
+        self._offset = None
+        return click
+
+
 class Grip(QWidget):
     """The card's drag/click surface (the top bar): dragging moves the
     window, a click without drag fires ``on_click``. Hosts opt in — the
@@ -51,27 +86,22 @@ class Grip(QWidget):
         super().__init__(parent)
         self._on_click = on_click
         self._draggable = draggable
-        self._dragging: QPoint | None = None
-        self._moved = False
+        self._drag = WindowDragger()
         self.setMouseTracking(True)
         self.setFixedHeight(TOP_BAR_HEIGHT)
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._dragging = event.globalPosition().toPoint() - self.window().pos()
-            self._moved = False
+        self._drag.press(self, event)
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802
-        if self._dragging is not None and self._draggable:
-            self._moved = True
-            self.window().move(event.globalPosition().toPoint() - self._dragging)
+        if self._draggable:
+            self._drag.move(self, event)
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
-        if self._dragging is not None and not self._moved and self._on_click:
+        if self._drag.release(self, event) and self._on_click:
             self._on_click()
-        self._dragging = None
         super().mouseReleaseEvent(event)
 
 
@@ -127,8 +157,8 @@ class DictationCard(QWidget):
         self.wave.statusChanged.connect(lambda *_: self._apply_wave_colors())
 
         # ---- status line: privacy dot + phase words
-        self._status_row = QWidget(self)
-        status_row = QHBoxLayout(self._status_row)
+        self.status_row = QWidget(self)
+        status_row = QHBoxLayout(self.status_row)
         status_row.setContentsMargins(18, 0, 18, 0)
         self.dot = QLabel("●")
         self.status = QLabel()
@@ -136,7 +166,7 @@ class DictationCard(QWidget):
         status_row.addSpacing(7)
         status_row.addWidget(self.status)
         status_row.addStretch(1)
-        self._status_row.setFixedHeight(STATUS_HEIGHT)
+        self.status_row.setFixedHeight(STATUS_HEIGHT)
 
         # ---- the inset transcript box
         self.box = QFrame(self)
@@ -158,10 +188,11 @@ class DictationCard(QWidget):
 
         lay.addLayout(top)
         # The scope leads the split and the transcript follows (issue #224 —
-        # the waveform is the bigger of the two); the pill pins the band to
-        # a fixed height, the Monitor lets these stretches breathe.
+        # the waveform is the bigger of the two); the hosts size the band
+        # to taste (the pill raises the minimum, #676), the card's stretches
+        # distribute the rest.
         lay.addWidget(self.wave, 2)
-        lay.addWidget(self._status_row)
+        lay.addWidget(self.status_row)
         lay.addWidget(self.box, 1)
         lay.addWidget(self._actions_row)
 

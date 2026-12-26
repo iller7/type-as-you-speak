@@ -30,6 +30,7 @@ import sys
 import time
 
 from PySide6.QtCore import (
+    QEvent,
     QObject,
     QPoint,
     QSettings,
@@ -140,6 +141,32 @@ def _persist_pill_off(parent: QWidget | None) -> None:
         box.exec()
 
 
+class _BodyDragFilter(QObject):
+    """#676: the pill's display-only surfaces (wave, status line,
+    transcript) join the top bar as drag handles, so dragging anywhere
+    moves the pill. Click-to-toggle stays on the top bar; the buttons
+    keep their clicks."""
+
+    def __init__(self, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._drag = gui_card.WindowDragger()
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802
+        et = event.type()
+        if et == QEvent.Type.MouseButtonPress:
+            handled = self._drag.press(obj, event)
+        elif et == QEvent.Type.MouseMove:
+            handled = self._drag.move(obj, event)
+        elif et == QEvent.Type.MouseButtonRelease:
+            handled = self._drag.release(obj, event)
+        else:
+            return False
+        if handled:
+            event.accept()
+            return True
+        return False
+
+
 class PillWindow(QMainWindow):
     """Frameless phase/waveform/transcript pill. Owns its status reader and
     action dispatch; the host (``cli.cmd_pill``, single-instance via the
@@ -159,7 +186,9 @@ class PillWindow(QMainWindow):
         self.setWindowFlags(flags)
         # #671: the card's rounded corners show through the frameless window.
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setFixedSize(393, 252)
+        # #676: a little wider and taller than the first cut, so the wave
+        # band and the transcript box both get longer.
+        self.setFixedSize(440, 300)
         self._action_in_flight = False
         self._last_status: dict | None = None
         self._last_text = ""
@@ -174,10 +203,9 @@ class PillWindow(QMainWindow):
         lay.setContentsMargins(0, 0, 0, 0)
 
         # #671: the docs illustration's card — the same shared widget the
-        # Monitor's Live tab renders from. The top bar is the drag handle
-        # and the click-to-toggle body (#452 affordance, moved with the
-        # phase line into the card's title bar); the waveform and the
-        # transcript are display-only (#651).
+        # Monitor's Live tab renders from. The top bar is the click-to-
+        # toggle handle (#452 affordance); #676 lets the whole body drag:
+        # the display-only surfaces install the card's drag logic too.
         self.card = gui_card.DictationCard(
             central,
             title=self.tr("Dictation"),
@@ -186,6 +214,16 @@ class PillWindow(QMainWindow):
         )
         lay.addWidget(self.card)
         self.grip = self.card.status  # the phase line (#651 wording)
+
+        # #676: the whole body drags — the display-only surfaces (wave,
+        # status line, transcript) install the shared drag logic as an
+        # event filter; click-to-toggle stays on the top bar and the
+        # buttons keep their clicks. The wave band gets a longer minimum
+        # to match the taller window.
+        self._body_drag = _BodyDragFilter(self)
+        for surface in (self.card.wave, self.card.status_row, self.card.transcript):
+            surface.installEventFilter(self._body_drag)
+        self.card.wave.setMinimumHeight(84)
 
         self.stop_btn = QPushButton(self.tr("Stop"), self.card)
         self.stop_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -228,8 +266,9 @@ class PillWindow(QMainWindow):
 
         # The shared waveform (#651, restyled #671): the same scope the
         # Monitor feeds, so the pill and the Monitor cannot drift apart.
+        # #676: no longer pinned to a fixed height — the taller window
+        # lets the band breathe (the card's stretch leads the split).
         self.wave = self.card.wave
-        self.wave.setFixedHeight(64)
         self.wave.setSource(QUrl.fromLocalFile(gui_wave.wave_qml_path()))
         self.wave._fit()
 
