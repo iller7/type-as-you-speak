@@ -69,9 +69,11 @@ PlasmoidItem {
     property bool animating: false   // true while fresh level data is flowing
     readonly property string popupStatus: {
         if (root.running) {
-            return (root.phase === "listening"
-                    ? i18n("● Listening — %1", root.detail)
-                    : i18n("● Preparing — %1", root.detail));
+            if (root.phase === "listening")
+                return i18n("● Listening — %1", root.detail);
+            if (root.phase === "ready")
+                return i18n("● Ready — %1", root.detail);
+            return i18n("● Preparing — %1", root.detail);
         }
         return (root.statusOk
                 ? i18n("● Stopped — %1", root.detail)
@@ -236,7 +238,8 @@ PlasmoidItem {
             root.meterUrl = root.expanded && root.running ? String(st["meter_url"] || "") : "";
             if (!root.running) root.samples = [];
             root.phase = root.running
-                ? (st["state"] === "listening" ? "listening" : "preparing")
+                ? (st["state"] === "listening" ? "listening"
+                    : st["state"] === "ready" ? "ready" : "preparing")
                 : "stopped";
             root.detail = root.describe(st);
             if (was !== root.running) {
@@ -308,9 +311,11 @@ PlasmoidItem {
     toolTipMainText: i18n("type-as-you-speak")
     toolTipSubText: {
         if (root.running) {
-            return root.phase === "listening"
-                ? i18n("Listening — %1", root.detail)
-                : i18n("Preparing — %1", root.detail);
+            if (root.phase === "listening")
+                return i18n("Listening — %1", root.detail);
+            if (root.phase === "ready")
+                return i18n("Ready — %1", root.detail);
+            return i18n("Preparing — %1", root.detail);
         }
         return root.statusOk
             ? i18n("Stopped — %1", root.detail)

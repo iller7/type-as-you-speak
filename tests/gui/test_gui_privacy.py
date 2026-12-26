@@ -135,7 +135,12 @@ def test_settings_save_non_ascii_values_as_utf8(settings):
 
 @pytest.mark.parametrize(
     "phase,caption",
-    [(None, "Preparing"), ("preparing", "Preparing"), ("listening", "Listening")],
+    [
+        (None, "Preparing"),
+        ("preparing", "Preparing"),
+        ("ready", "Ready"),
+        ("listening", "Listening"),
+    ],
 )
 def test_status_caption_distinguishes_preparation(settings, phase, caption):
     assert caption in settings._status_line({"running": True, "state": phase})

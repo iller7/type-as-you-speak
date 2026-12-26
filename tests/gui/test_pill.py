@@ -44,6 +44,14 @@ def test_pill_shows_processing_phase_and_level(pill):
     assert pill.grip.text() == "● Listening"
 
 
+def test_pill_shows_the_ready_phase_before_speech(pill):
+    # #649: model loaded and waiting — the pill says so before the user
+    # talks, so "Preparing…" is never the last word on a slow first load.
+    pill._show_status({"running": True, "state": "ready", "level": None})
+    assert pill.grip.text() == "● Ready — speak now"
+    assert pill.stop_btn.isEnabled()
+
+
 def test_pill_action_runs_off_the_ui_thread(pill, monkeypatch):
     pill._show_status({"running": True, "state": "listening", "level": None})
     idents = []

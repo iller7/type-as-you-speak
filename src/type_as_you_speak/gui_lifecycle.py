@@ -407,11 +407,10 @@ class SettingsLifecycle:
                 on = f"{cpu} (CPU)" if cpu else self.tr("CPU (int8)")
             else:
                 on = dev.upper()
-            caption = (
-                self.tr("● Listening - {m} on {d}")
-                if st.get("state") == "listening"
-                else self.tr("● Preparing - {m} on {d}")
-            )
+            caption = {
+                "listening": self.tr("● Listening - {m} on {d}"),
+                "ready": self.tr("● Ready - {m} on {d}"),
+            }.get(st.get("state"), self.tr("● Preparing - {m} on {d}"))
             line = caption.format(m=model, d=on)
             # The bar states what runs and stays quiet otherwise (#226): the
             # always-on privacy and device tails were noise, and a config

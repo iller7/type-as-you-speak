@@ -559,13 +559,34 @@ def test_engine_failure_closes_reader_restores_audio_and_clears_state(
 
 
 def test_silence_never_announces_listening(session):
-    # #579: only a VAD-positive chunk flips preparing -> listening.
+    # #579: only a VAD-positive chunk flips ready -> listening; #649: the
+    # warm, waiting state before speech is "ready", not "preparing".
     silence = np.zeros(16000, dtype=np.float32)
     session.run(chunks=[silence, silence])
     assert session.ready == []
-    assert engine.runtime.RUNTIME["state"] == "preparing"
+    assert engine.runtime.RUNTIME["state"] == "ready"
     session.run(chunks=[silence, np.ones(16000, dtype=np.float32)])
     assert session.ready == ["listening"]
+
+
+def test_warmup_runs_while_preparing_then_the_session_is_ready(session, monkeypatch):
+    # #649: the VAD warm loop runs while the published state is still
+    # "preparing" (the model is not up yet); once warmup is done the state
+    # flips to "ready" — before the first chunk is even read.
+    seen = []
+
+    def vad(audio):
+        seen.append(engine.runtime.RUNTIME.get("state"))
+        return np.zeros(1, dtype=np.float32)
+
+    monkeypatch.setattr(engine.models, "get_vad", lambda: vad)
+    session.run(chunks=[np.ones(16000, dtype=np.float32)])
+    # The three warm-loop scores run pre-ready; the chunk's own VAD score
+    # runs post-ready. Every read_chunk records the state, including the
+    # EOF read that ends the loop.
+    assert seen[:3] == ["preparing", "preparing", "preparing"]
+    assert seen[3] == "ready"
+    assert session.phases == ["ready", "ready"]
 
 
 def test_decode_rounds_publish_the_processing_phase(session):
@@ -578,14 +599,18 @@ def test_decode_rounds_publish_the_processing_phase(session):
 
 def test_listening_requires_first_audio_and_is_announced_once(session):
     session.run(chunks=[np.ones(16000, dtype=np.float32)] * 2)
-    assert session.phases == ["preparing", "listening", "listening"]
+    # #649: the first chunk is read in "ready" (warm, waiting); the flip to
+    # "listening" lands on that first VAD-positive chunk (#579), so the
+    # second chunk and the EOF read already see "listening".
+    assert session.phases == ["ready", "listening", "listening"]
     assert session.ready == ["listening"]
 
 
 def test_capture_eof_never_announces_listening(session):
     assert session.run(chunks=[]) == 3
     assert session.ready == []
-    assert engine.runtime.RUNTIME["state"] == "preparing"
+    # #649: EOF with no speech still ends in "ready" — the model was up.
+    assert engine.runtime.RUNTIME["state"] == "ready"
 
 
 def test_stop_during_capture_does_not_announce_listening(session):

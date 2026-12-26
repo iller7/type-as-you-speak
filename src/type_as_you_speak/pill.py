@@ -48,6 +48,7 @@ from .privacy import python_environment
 PHASE_LABELS = {
     "stopped": "Idle",
     "preparing": "Preparing…",
+    "ready": "Ready — speak now",
     "listening": "Listening",
     "processing": "Processing…",
 }
