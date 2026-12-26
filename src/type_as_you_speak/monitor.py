@@ -46,10 +46,8 @@ from PySide6.QtWidgets import (
     QApplication,
     QFrame,
     QGraphicsOpacityEffect,
-    QHBoxLayout,
     QMainWindow,
     QPushButton,
-    QPlainTextEdit,
     QScrollArea,
     QSplitter,
     QStyle,
@@ -61,8 +59,10 @@ from PySide6.QtWidgets import (
 
 from . import __version__
 from . import cli
-from . import gui_data, gui_settings, gui_wave, keybind, runtime
+from . import gui_card, gui_data, gui_settings, gui_wave, keybind, runtime
 from .gui_help import AboutView, HelpPanel
+from .gui_status import StatusReader
+from .gui_wave import PHASE_LABELS
 from .config import user_config_path
 from .monitor_state import WaveHistory, read_level
 
@@ -264,6 +264,9 @@ class MonitorWindow(QMainWindow):
         self._t_req.setInterval(1000)
         self._t_req.timeout.connect(self._poll_request)
         self._t_req.timeout.connect(self._expire_hidden_transcript)
+        # The card's status line reads the same local state file as the
+        # pill's (#671) — refresh it on the existing 1 s request timer.
+        self._t_req.timeout.connect(self._phase_reader.refresh)
         self._t_req.start()
 
     def _icon(self):
@@ -314,32 +317,39 @@ class MonitorWindow(QMainWindow):
         root.setContentsMargins(10, 10, 10, 10)
         root.setSpacing(8)
 
-        # The shared live scope (one QML file, also used by the panel applet).
-        # A QQuickWidget hosts it in this Qt-Widgets window; we feed it the same
-        # {ts, lvl} ring the engine publishes and it does the ~60 fps rendering.
-        self.wave = gui_wave.ScopeView()
+        # #671: the docs illustration's card — the SAME shared widget the
+        # floating pill renders from, so the two live surfaces cannot drift
+        # apart in look. Inside it the shared live scope (one QML file, also
+        # used by the panel applet) leads and the transcript follows (issue
+        # #224 — the scope used to be behind and the transcript dominated);
+        # a QQuickWidget hosts the scope in this Qt-Widgets window and the
+        # card's feeds stay exactly as they were.
+        self.card = gui_card.DictationCard(w, title=self.tr("Dictation"))
+        root.addWidget(self.card, 1)
+        self.wave = self.card.wave
         self.wave.setMinimumHeight(72)
         self.wave.setSource(QUrl.fromLocalFile(self._wave_qml_path))
         self.wave._fit()
-        # The scope leads the split and the transcript follows (issue #224 —
-        # it used to be the other way round and the transcript dominated).
-        root.addWidget(self.wave, 3)
         self._help_register(self.wave, gui_data.TIPS["waveform"], self.tr("Waveform"))
 
-        self.transcript = QPlainTextEdit()
+        self.transcript = self.card.transcript
         self.transcript.setAccessibleName(self.tr("Transcript"))
-        self.transcript.setReadOnly(True)
         self.transcript.setPlaceholderText(
             "Start a session - the words you dictate appear here as they commit."
         )
-        root.addWidget(self.transcript, 2)
         self._help_register(
             self.transcript, gui_data.TIPS["transcript"], self.tr("Transcript")
         )
 
+        # The status line shows the phase like the pill (#671): the same
+        # local state file the shared status reader already watches.
+        self._phase_reader = StatusReader(self)
+        self._phase_reader.updated.connect(self._show_phase)
+        self._phase_reader.refresh()
+
         # No Start/Stop here: the shared bar above the tabs owns it. Both
         # buttons carry context help like every other view on this tab.
-        actions = QHBoxLayout()
+        actions = self.card.actions
         actions.addStretch(1)
         self.copy_btn = QPushButton(self.tr("Copy"))
         self.copy_btn.clicked.connect(self._copy)
@@ -360,7 +370,11 @@ class MonitorWindow(QMainWindow):
         self._help_register(self.pin_btn, pin_tip, self.tr("Pin on top"))
         actions.addWidget(self.copy_btn)
         actions.addWidget(self.pin_btn)
-        root.addLayout(actions)
+
+    def _show_phase(self, st: dict | None) -> None:
+        """The card's status line, the pill's words (#671)."""
+        state = (st or {}).get("state", "stopped")
+        self.card.set_status(PHASE_LABELS.get(state, "Idle"))
 
     def _push_wave(self, ts: float, level: float) -> None:
         gui_wave.push_wave(self.wave, self._history, ts, level)

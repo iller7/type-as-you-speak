@@ -32,7 +32,9 @@ def pill(idle_status, monkeypatch, tmp_path, destroy_window):
 
 
 def test_pill_starts_idle_and_disabled(pill):
-    assert pill.grip.text() == "● Idle"
+    # #671: the phase words live on the card's status line; the privacy
+    # dot is the card's own label, so the text carries words only.
+    assert pill.grip.text() == "Idle"
     assert not pill.stop_btn.isEnabled()
     assert not pill.cancel_btn.isEnabled()
     # #651: the shared waveform replaced the level bar.
@@ -42,19 +44,19 @@ def test_pill_starts_idle_and_disabled(pill):
 
 def test_pill_shows_processing_phase(pill):
     pill._show_status({"running": True, "state": "processing"})
-    assert pill.grip.text() == "● Processing…"
+    assert pill.grip.text() == "Processing…"
     assert pill.stop_btn.isEnabled()
     assert pill.cancel_btn.isEnabled()
     assert pill.stop_btn.text() == "Stop"
     pill._show_status({"running": True, "state": "listening"})
-    assert pill.grip.text() == "● Listening"
+    assert pill.grip.text() == "Listening"
 
 
 def test_pill_shows_the_ready_phase_before_speech(pill):
     # #649: model loaded and waiting — the pill says so before the user
     # talks, so "Preparing…" is never the last word on a slow first load.
     pill._show_status({"running": True, "state": "ready"})
-    assert pill.grip.text() == "● Ready — speak now"
+    assert pill.grip.text() == "Ready — speak now"
     assert pill.stop_btn.isEnabled()
 
 

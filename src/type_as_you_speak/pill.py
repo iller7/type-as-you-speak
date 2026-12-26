@@ -1,22 +1,24 @@
 # SPDX-FileCopyrightText: 2026 Faizal Sahebdin
 # SPDX-License-Identifier: AGPL-3.0-only
 """The floating dictation pill (#452, mechanism B): a compact, frameless
-window showing phase, the shared waveform and the full transcript (#651),
-with Stop/Cancel while a session runs and a Copy button for the
-transcript (#661). Since #647 it is its own
-single-instance window — ``tays pill`` opens it, and starting a dictation
-launches it whether or not the Monitor window is open, so it outlives the
-Monitor and survives between dictations. It reads only the local state
-files the engine already publishes (``live.json`` / ``level.json`` /
-``transcript.json`` via the shared status reader) — strict-offline safe.
+window in the documentation illustration's card language (#671 — the shared
+``gui_card.DictationCard`` the Monitor's Live tab renders from too),
+showing phase, the shared waveform and the full transcript (#651), with
+Stop/Cancel while a session runs and a Copy button for the transcript
+(#661). Since #647 it is its own single-instance window — ``tays pill``
+opens it, and starting a dictation launches it whether or not the Monitor
+window is open, so it outlives the Monitor and survives between
+dictations. It reads only the local state files the engine already
+publishes (``live.json`` / ``level.json`` / ``transcript.json`` via the
+shared status reader) — strict-offline safe.
 
 Wayland stacking stays the compositor's decision (#267): the pill never
 claims to stay above other windows on Wayland. It snaps to a screen edge,
-remembers its edge and offset in ``monitor.conf``, clicking its body
-toggles dictation (like the tray), and it carries its own ✕ (right-click
-also offers Quit): closing asks whether to hide the pill just this time
-or turn it off until Settings brings it back (#660). Closing ends the
-pill's process, so the next dictation respawns it (#659).
+remembers its edge and offset in ``monitor.conf``, dragging/clicking the
+card's top bar toggles dictation (like the tray), and it carries its own
+✕ (right-click also offers Quit): closing asks whether to hide the pill
+just this time or turn it off until Settings brings it back (#660).
+Closing ends the pill's process, so the next dictation respawns it (#659).
 
 Requires the optional ``gui`` extra (PySide6); the core stays lean.
 """
@@ -38,15 +40,12 @@ from PySide6.QtCore import (
     Signal,
     Slot,
 )
-from PySide6.QtGui import QGuiApplication, QMouseEvent
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QApplication,
-    QHBoxLayout,
-    QLabel,
     QMainWindow,
     QMenu,
     QMessageBox,
-    QPlainTextEdit,
     QPushButton,
     QToolButton,
     QVBoxLayout,
@@ -55,20 +54,12 @@ from PySide6.QtWidgets import (
 
 import tomlkit
 
-from . import cli, gui_wave, runtime, settings_store
+from . import cli, gui_card, gui_wave, runtime, settings_store
 from .config import user_config_path
 from .gui_status import StatusReader
+from .gui_wave import PHASE_LABELS
 from .monitor_state import WaveHistory, read_level
 from .privacy import python_environment
-
-# Phase words — one mapping, shared by every surface that shows phase.
-PHASE_LABELS = {
-    "stopped": "Idle",
-    "preparing": "Preparing…",
-    "ready": "Ready — speak now",
-    "listening": "Listening",
-    "processing": "Processing…",
-}
 
 _SNAP_PX = 24
 _DEFAULT_EDGE = "top"
@@ -78,34 +69,6 @@ class _ActionDone(QObject):
     """Carrier for one toggle/cancel subprocess (#582 pattern)."""
 
     done = Signal(str, object)
-
-
-class _GripLabel(QLabel):
-    """The pill's body: drag to move, click (no drag) to toggle."""
-
-    def __init__(self, parent: QWidget) -> None:
-        super().__init__(parent)
-        self._dragging: QPoint | None = None
-        self._moved = False
-        self.setMouseTracking(True)
-
-    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._dragging = event.globalPosition().toPoint() - self.window().pos()
-            self._moved = False
-        super().mousePressEvent(event)
-
-    def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
-        if self._dragging is not None:
-            self._moved = True
-            self.window().move(event.globalPosition().toPoint() - self._dragging)
-        super().mouseMoveEvent(event)
-
-    def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
-        if self._dragging is not None and not self._moved:
-            self.window()._toggle_requested()  # type: ignore[attr-defined]
-        self._dragging = None
-        super().mouseReleaseEvent(event)
 
 
 def _close_choice_box(parent: QWidget | None) -> tuple[QMessageBox, list]:
@@ -194,7 +157,9 @@ class PillWindow(QMainWindow):
             # xdg-shell has no keep-above request; on X11 the hint works.
             flags |= Qt.WindowType.WindowStaysOnTopHint
         self.setWindowFlags(flags)
-        self.setFixedSize(393, 168)
+        # #671: the card's rounded corners show through the frameless window.
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setFixedSize(393, 252)
         self._action_in_flight = False
         self._last_status: dict | None = None
         self._last_text = ""
@@ -206,39 +171,40 @@ class PillWindow(QMainWindow):
         central.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         central.customContextMenuRequested.connect(self._show_quit_menu)
         lay = QVBoxLayout(central)
-        lay.setContentsMargins(10, 6, 8, 6)
-        lay.setSpacing(6)
+        lay.setContentsMargins(0, 0, 0, 0)
 
-        # The phase row stays the drag handle (and click-to-toggle body);
-        # the waveform and transcript below it are display-only (#651).
-        # Spacing 6 (was 8) and the 393px width (was 340, #661): the ✕
-        # (#660) and the Copy button (#661) have to fit the row's
-        # minimums inside the fixed window.
-        row = QHBoxLayout()
-        row.setSpacing(6)
-        self.grip = _GripLabel(central)
-        self.grip.setText("● Idle")
-        self.grip.setMinimumWidth(110)
-        row.addWidget(self.grip)
-        row.addStretch(1)
+        # #671: the docs illustration's card — the same shared widget the
+        # Monitor's Live tab renders from. The top bar is the drag handle
+        # and the click-to-toggle body (#452 affordance, moved with the
+        # phase line into the card's title bar); the waveform and the
+        # transcript are display-only (#651).
+        self.card = gui_card.DictationCard(
+            central,
+            title=self.tr("Dictation"),
+            on_click=self._toggle_requested,
+            draggable=True,
+        )
+        lay.addWidget(self.card)
+        self.grip = self.card.status  # the phase line (#651 wording)
 
-        self.stop_btn = QPushButton(self.tr("Stop"), central)
+        self.stop_btn = QPushButton(self.tr("Stop"), self.card)
         self.stop_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.stop_btn.setEnabled(False)
         self.stop_btn.clicked.connect(lambda: self._run_action("toggle"))
-        row.addWidget(self.stop_btn)
+        self.card.actions.addWidget(self.stop_btn)
 
-        self.cancel_btn = QPushButton(self.tr("Cancel"), central)
+        self.cancel_btn = QPushButton(self.tr("Cancel"), self.card)
         self.cancel_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.cancel_btn.setEnabled(False)
         self.cancel_btn.clicked.connect(lambda: self._run_action("cancel"))
-        row.addWidget(self.cancel_btn)
+        self.card.actions.addWidget(self.cancel_btn)
 
         # #661: the pill window takes no keyboard focus, so selection +
         # Ctrl-C can never work there — Copy is the keyboard-free path
         # to the transcript. Disabled while there is nothing to copy,
-        # like Stop/Cancel.
-        self.copy_btn = QToolButton(central)
+        # like Stop/Cancel. #671: Copy and the ✕ live in the top bar's
+        # trailing end, next to the diamond glyph.
+        self.copy_btn = QToolButton(self.card)
         self.copy_btn.setText(self.tr("Copy"))
         self.copy_btn.setAutoRaise(True)
         self.copy_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -246,36 +212,32 @@ class PillWindow(QMainWindow):
         self.copy_btn.setAccessibleName(self.tr("Copy"))
         self.copy_btn.setToolTip(self.tr("Copy the transcript to the clipboard"))
         self.copy_btn.clicked.connect(self._copy_transcript)
-        row.addWidget(self.copy_btn)
+        self.card.add_top_control(self.copy_btn)
 
         # #660: the frameless pill carries its own ✕ — the help panel's
         # tool-button convention (auto-raise, no focus). Closing asks
         # first via _request_close.
-        self.close_btn = QToolButton(central)
+        self.close_btn = QToolButton(self.card)
         self.close_btn.setText(self.tr("✕"))
         self.close_btn.setAutoRaise(True)
         self.close_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.close_btn.setAccessibleName(self.tr("Close"))
         self.close_btn.setToolTip(self.tr("Close the pill"))
         self.close_btn.clicked.connect(self._request_close)
-        row.addWidget(self.close_btn)
-        lay.addLayout(row)
+        self.card.add_top_control(self.close_btn)
 
-        # The shared waveform (#651): the same scope the Monitor feeds, so
-        # the pill and the Monitor cannot drift apart.
-        self.wave = gui_wave.ScopeView(central)
-        self.wave.setFixedHeight(44)
+        # The shared waveform (#651, restyled #671): the same scope the
+        # Monitor feeds, so the pill and the Monitor cannot drift apart.
+        self.wave = self.card.wave
+        self.wave.setFixedHeight(64)
         self.wave.setSource(QUrl.fromLocalFile(gui_wave.wave_qml_path()))
         self.wave._fit()
-        lay.addWidget(self.wave)
 
         # The full transcript (#651): every committed line, scrollable —
         # not the old grayed 48-char last line.
-        self.transcript = QPlainTextEdit(central)
+        self.transcript = self.card.transcript
         self.transcript.setAccessibleName(self.tr("Transcript"))
-        self.transcript.setReadOnly(True)
         self.transcript.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        lay.addWidget(self.transcript)
 
         self._reader = StatusReader(self)
         self._reader.updated.connect(self._show_status)
@@ -308,7 +270,9 @@ class PillWindow(QMainWindow):
         self._last_status = st
         running = bool(st and st.get("running"))
         state = (st or {}).get("state", "stopped")
-        self.grip.setText("● " + PHASE_LABELS.get(state, "Idle"))
+        # #671: the privacy dot is the card's own label; the phase line
+        # carries the words only.
+        self.grip.setText(PHASE_LABELS.get(state, "Idle"))
         busy = self._action_in_flight
         self.stop_btn.setEnabled(running and not busy)
         self.cancel_btn.setEnabled(running and not busy)

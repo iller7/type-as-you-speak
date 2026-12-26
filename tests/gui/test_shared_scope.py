@@ -62,8 +62,9 @@ def test_applet_and_monitor_scope_are_byte_identical():
 
 def test_the_scope_has_no_bright_edge_stroke():
     # The bright wave-edge outline ("the line on the edge") was removed: the
-    # fill alone carries the trace. Guard against it creeping back into the
-    # shared file. (The faint #2a3342 centre axis is deliberate and stays.)
+    # fill alone carries the trace. Since #671 the scope is the docs
+    # illustration's bar band — no centre axis either. Guard against the old
+    # bright stroke creeping back into the shared file.
     text = PACKAGE_SCOPE.read_text()
     assert "#bffbf5" not in text, "the bright wave-edge stroke is back"
 
