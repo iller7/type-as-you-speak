@@ -5,9 +5,11 @@
 The floating pill and the Monitor's Live tab render from this card, so the
 two live surfaces share one implementation and cannot drift apart — the
 same philosophy as the shared ``waveform.qml``. The card paints the docs
-figure's parts: a rounded surface with a hairline border, a top bar (window
-dots, letter-spaced title, diamond glyph), the voice-bar band (the shared
-scope), a privacy-dot status line, and an inset rounded transcript box.
+figure's parts: a rounded surface with a hairline border, a top bar
+(letter-spaced title, centred — #677: the illustration's window dots stand
+for the DE's real decorations, which our surfaces do not fake), the
+voice-bar band (the shared scope), a privacy-dot status line, and an inset
+rounded transcript box.
 
 Colours come from the shared token table (:mod:`gui_wave`) and follow the
 system colour scheme the way the docs illustration follows the site theme
@@ -129,21 +131,20 @@ class DictationCard(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
 
-        # ---- top bar: dots, title, glyph (grip), host controls at the end
+        # ---- top bar: centred title (the grip), host controls at the end.
+        # #677: no faux window dots or diamond glyph — the illustration's
+        # dots stand for the DE's decorations; the Monitor gets real ones
+        # and the pill is a frameless float, so neither fakes them.
         top = QHBoxLayout()
         top.setContentsMargins(14, 0, 10, 0)
         self.top_bar = Grip(self, on_click=on_click, draggable=draggable)
         bar = QHBoxLayout(self.top_bar)
         bar.setContentsMargins(0, 0, 0, 0)
         bar.setSpacing(0)
-        self.dots = QLabel("● ● ●")
         self.title = QLabel(title.upper())
-        self.glyph = QLabel("◇")
-        bar.addWidget(self.dots)
         bar.addStretch(1)
         bar.addWidget(self.title)
         bar.addStretch(1)
-        bar.addWidget(self.glyph)
         top.addWidget(self.top_bar, 1)
         self._top_extra = QHBoxLayout()
         self._top_extra.setSpacing(6)
@@ -222,9 +223,7 @@ class DictationCard(QWidget):
     def _apply_tokens(self) -> None:
         t = self._tokens
         letter = "letter-spacing: 2px; font-weight: 650;"
-        self.dots.setStyleSheet(f"color: {t['muted']}; letter-spacing: 3px;")
         self.title.setStyleSheet(f"color: {t['muted']}; {letter}")
-        self.glyph.setStyleSheet(f"color: {t['accent']}; font-size: 15pt;")
         self.dot.setStyleSheet(f"color: {t['accent']}; font-size: 8pt;")
         self.status.setStyleSheet(f"color: {t['ink']};")
         self.box.setStyleSheet(
@@ -239,7 +238,8 @@ class DictationCard(QWidget):
         # The card's own controls, styled completely (the docs card is a
         # dark surface in the dark scheme; native light buttons would sit
         # on it like stickers). Push buttons get the panel step; tool
-        # buttons (the top bar's Copy/✕) stay quiet until hovered.
+        # buttons (the top bar's ✕) stay quiet until hovered — the
+        # diamond copy control carries its own scheme colour (#677).
         self.setStyleSheet(
             f"QPushButton {{ background: {t['panel']}; color: {t['ink']};"
             f" border: 1px solid {t['stroke']}; border-radius: 8px;"

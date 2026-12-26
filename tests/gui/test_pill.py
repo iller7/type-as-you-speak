@@ -463,3 +463,23 @@ def test_pill_size_and_wave_minimum(pill):
     # grows with it so the bars stay readable.
     assert (pill.width(), pill.height()) == (440, 300)
     assert pill.card.wave.minimumHeight() >= 84
+
+
+def test_copy_control_is_the_scheme_accent_diamond(pill, monkeypatch):
+    """#677: the pill's copy control is the card's purple diamond —
+    scheme-styled, muted while disabled."""
+    from type_as_you_speak import gui_wave
+
+    assert pill.copy_btn.text() == "◇"
+    assert pill.copy_btn.accessibleName() == "Copy"
+    # Light scheme: the accent, with the muted step kept for the disabled
+    # state the pill's rule requires.
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: False)
+    pill._apply_copy_icon()
+    style = pill.copy_btn.styleSheet()
+    assert "a413ec" in style
+    assert ":disabled" in style and "5f5c77" in style
+    # A scheme flip restyles the diamond live.
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
+    pill._apply_copy_icon()
+    assert "dea6f7" in pill.copy_btn.styleSheet()

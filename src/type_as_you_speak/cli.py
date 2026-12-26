@@ -326,13 +326,13 @@ def cmd_monitor(_args) -> int:
         return monitor.main(
             {
                 "monitor": 0,
-                "settings": 1,
-                "model": 1,
-                "system": 2,
-                "corrections": 3,
-                "typing_stability": 4,
-                "advanced": 4,
-                "history": 5,
+                "settings": 2,
+                "model": 2,
+                "system": 3,
+                "corrections": 4,
+                "typing_stability": 5,
+                "advanced": 5,
+                "history": 1,
                 "about": 6,
             }.get(tab, 0)
         )

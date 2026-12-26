@@ -238,12 +238,14 @@ class PillWindow(QMainWindow):
         self.card.actions.addWidget(self.cancel_btn)
 
         # #661: the pill window takes no keyboard focus, so selection +
-        # Ctrl-C can never work there — Copy is the keyboard-free path
-        # to the transcript. Disabled while there is nothing to copy,
-        # like Stop/Cancel. #671: Copy and the ✕ live in the top bar's
-        # trailing end, next to the diamond glyph.
+        # Ctrl-C can never work there — the copy control is the
+        # keyboard-free path to the transcript. Disabled while there is
+        # nothing to copy, like Stop/Cancel. #671: it and the ✕ live in
+        # the top bar's trailing end. #677: the control IS the card's
+        # purple diamond — the scheme's accent colours it (muted while
+        # disabled), restyled live on a scheme change.
         self.copy_btn = QToolButton(self.card)
-        self.copy_btn.setText(self.tr("Copy"))
+        self.copy_btn.setText("◇")
         self.copy_btn.setAutoRaise(True)
         self.copy_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.copy_btn.setEnabled(False)
@@ -251,6 +253,8 @@ class PillWindow(QMainWindow):
         self.copy_btn.setToolTip(self.tr("Copy the transcript to the clipboard"))
         self.copy_btn.clicked.connect(self._copy_transcript)
         self.card.add_top_control(self.copy_btn)
+        QGuiApplication.styleHints().colorSchemeChanged.connect(self._apply_copy_icon)
+        self._apply_copy_icon()
 
         # #660: the frameless pill carries its own ✕ — the help panel's
         # tool-button convention (auto-raise, no focus). Closing asks
@@ -332,6 +336,16 @@ class PillWindow(QMainWindow):
             self.transcript.setPlainText(text)
             sb = self.transcript.verticalScrollBar()
             sb.setValue(sb.maximum())
+
+    def _apply_copy_icon(self) -> None:
+        """#677: the diamond copy icon follows the scheme's accent, like
+        the card's chrome; disabled keeps the muted step so the state
+        still reads."""
+        t = gui_wave.current_palette()
+        self.copy_btn.setStyleSheet(
+            f"color: {t['accent']}; font-size: 12pt;"
+            f" :disabled {{ color: {t['muted']}; }}"
+        )
 
     def _copy_transcript(self) -> None:
         """#661: the whole transcript to the clipboard — the same

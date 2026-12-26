@@ -18,6 +18,7 @@
   --action-hover: #7f28aa;
   --on-action-hover: #eff0f5;
   --tint: #ede8f5;
+  --danger: #d23c56;
   --code: #e6e7ee;
   --table: #e1e2ea;
   --table-heading: #d8d9e3;
@@ -38,6 +39,7 @@
   --action-hover: #c25af0;
   --on-action-hover: #13111b;
   --tint: #2f263a;
+  --danger: #f0697f;
   --code: #1c1925;
   --table: #211e2b;
   --table-heading: #2a2636;
@@ -59,6 +61,7 @@
     --action-hover: #c25af0;
     --on-action-hover: #13111b;
     --tint: #2f263a;
+    --danger: #f0697f;
     --code: #1c1925;
     --table: #211e2b;
     --table-heading: #2a2636;

@@ -252,7 +252,7 @@ def test_poll_request_switches_to_the_requested_tab_and_consumes(make_monitor):
     mon._req_file.write_text("settings")
 
     mon._poll_request()
-    assert mon.tabs.currentIndex() == 1
+    assert mon.tabs.currentIndex() == 2
     assert not mon._req_file.exists(), "the request must be consumed once applied"
 
 
@@ -267,10 +267,10 @@ def test_poll_request_targets_the_about_tab(make_monitor):
 @pytest.mark.parametrize(
     "name,index",
     [
-        ("corrections", 3),
-        ("typing_stability", 4),
-        ("advanced", 4),
-        ("history", 5),
+        ("corrections", 4),
+        ("typing_stability", 5),
+        ("advanced", 5),
+        ("history", 1),
     ],
 )
 def test_poll_request_targets_the_flattened_settings_tabs(make_monitor, name, index):
@@ -403,6 +403,14 @@ def test_copy_and_pin_buttons_stream_help_to_the_panel(make_monitor):
     assert mon._help._body.toPlainText() == gui_data.TIPS["pin"]
 
 
+def test_copy_control_is_the_diamond_icon(make_monitor):
+    """#677: the text Copy button is gone — the control is the card's
+    diamond glyph, carrying the accessible name the text had."""
+    mon = make_monitor()
+    assert mon.copy_btn.text() == "◇"
+    assert mon.copy_btn.accessibleName() == "Copy"
+
+
 def test_wayland_pin_button_carries_the_wayland_tip(make_monitor, monkeypatch):
     """The Wayland variant explains why the button can't pin, then points at
     the detected desktop's own control (issue #267)."""
@@ -482,13 +490,15 @@ def test_close_shuts_down_an_in_flight_download(make_monitor):
 def test_window_has_one_flat_tab_strip(make_monitor):
     mon = make_monitor()
     assert mon.tabs.count() == 7
+    # #677: History sits next to Live; the settings family follows,
+    # About stays last.
     assert [mon.tabs.tabText(i) for i in range(7)] == [
         "Live",
+        "History",
         "Model && device",
         "System",
         "Corrections",
         "Typing/Stability",
-        "History",
         "About",
     ]
 
@@ -502,11 +512,11 @@ def test_settings_tabs_wrap_the_shared_settings_pages(make_monitor):
 
     mon = make_monitor()
     for index, key in (
-        (1, "model"),
-        (2, "system"),
-        (3, "corrections"),
-        (4, "typing_stability"),
-        (5, "history"),
+        (1, "history"),
+        (2, "model"),
+        (3, "system"),
+        (4, "corrections"),
+        (5, "typing_stability"),
     ):
         tab = mon.tabs.widget(index)
         assert isinstance(tab, QScrollArea), (
@@ -818,7 +828,7 @@ def test_a_first_open_with_nothing_cached_points_at_download(make_monitor):
     mon.show()
     assert mon._guidance_timer.isActive()
     mon._first_run_guidance()
-    assert mon.tabs.currentIndex() == 1  # Model & device
+    assert mon.tabs.currentIndex() == 2  # Model & device
     assert mon._settings.dl_btn.graphicsEffect() is not None
 
 
@@ -839,10 +849,10 @@ def test_the_guidance_flashes_even_when_the_model_tab_is_already_open(
 ):
     # `tays gui` opens on the settings pages — the flash still fires, the
     # tab simply doesn't move.
-    mon = make_monitor(initial_tab=1)
+    mon = make_monitor(initial_tab=2)
     mon.show()
     mon._first_run_guidance()
-    assert mon.tabs.currentIndex() == 1
+    assert mon.tabs.currentIndex() == 2
     assert mon._settings.dl_btn.graphicsEffect() is not None
 
 
@@ -872,7 +882,7 @@ def test_a_refused_start_relabels_the_bar_and_guides(make_monitor, monkeypatch):
     message = mon.statusBar().currentMessage()
     assert message.startswith("Dictation: ")
     assert "not cached" in message
-    assert mon.tabs.currentIndex() == 1  # the refusal guided the window too
+    assert mon.tabs.currentIndex() == 2  # the refusal guided the window too
     assert mon._settings.dl_btn.graphicsEffect() is not None
 
 
@@ -899,7 +909,7 @@ def test_a_torch_engine_with_missing_tools_flashes_install_not_download(
     mon.show()
     mon._guidance_timer.stop()
     mon._first_run_guidance()
-    assert mon.tabs.currentIndex() == 1
+    assert mon.tabs.currentIndex() == 2
     assert mon._settings.install_btn.graphicsEffect() is not None
     assert mon._settings.dl_btn.graphicsEffect() is None
 
@@ -953,7 +963,7 @@ def test_a_guide_request_applies_the_same_rule(make_monitor, monkeypatch):
     mon._guidance_timer.stop()
     mon._req_file.write_text("guide:4242:1")
     mon._poll_request()
-    assert mon.tabs.currentIndex() == 1
+    assert mon.tabs.currentIndex() == 2
     assert mon._settings.install_btn.graphicsEffect() is not None
     assert not mon._req_file.exists()  # the request is consumed
 
@@ -1475,7 +1485,7 @@ def test_correction_keyboard_path(gui_env, make_monitor, editor, key, label):
     from PySide6.QtGui import QAccessible
     from PySide6.QtTest import QTest
 
-    mon = make_monitor(3)
+    mon = make_monitor(4)  # Corrections (#677 order)
     mon.show()
     gui_env.processEvents()
     area = getattr(mon._settings, editor)

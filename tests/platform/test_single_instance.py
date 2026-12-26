@@ -184,7 +184,7 @@ def test_cmd_gui_alias_opens_the_monitor_on_the_settings_tab_and_holds_its_lock(
     monkeypatch.setattr(type_as_you_speak, "monitor", fake, raising=False)
 
     assert cli.cmd_gui(SimpleNamespace()) == 0
-    assert observed["tab"] == 1, "the alias must open on the Settings tab"
+    assert observed["tab"] == 2, "the alias must open on the Settings tab"
     assert observed["second_acquire"] is None, "a second window slipped through"
     # once the window has closed, the lock is free for the next launch
     after = cli._acquire_lock("monitor.pid", 4242)
@@ -226,7 +226,7 @@ def test_cmd_monitor_already_open_switches_tab_not_second_window(
 
 @pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
 @pytest.mark.parametrize(
-    "tab,want", [("history", 5), ("about", 6), ("system", 2), ("monitor", 0)]
+    "tab,want", [("history", 1), ("about", 6), ("system", 3), ("monitor", 0)]
 )
 def test_cmd_monitor_tab_opens_the_named_tab(tmp_path, monkeypatch, tab, want):
     monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
@@ -255,7 +255,7 @@ def test_cmd_monitor_already_open_with_settings_targets_settings_tab(
 @pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
 def test_cmd_monitor_opens_on_requested_tab(tmp_path, monkeypatch):
     monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
-    for settings, want_tab in ((False, 0), (True, 1)):
+    for settings, want_tab in ((False, 0), (True, 2)):
         calls = []
         _install_fake_monitor(monkeypatch, calls)
         assert cli.cmd_monitor(SimpleNamespace(settings=settings)) == 0
