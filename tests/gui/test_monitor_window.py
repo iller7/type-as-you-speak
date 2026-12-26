@@ -1518,3 +1518,23 @@ def test_accessible_view_names(make_monitor):
     ):
         interface = QAccessible.queryAccessibleInterface(widget)
         assert interface.text(QAccessible.Text.Name) == name
+
+
+def test_clear_button_presence_disabled_and_clears_the_pane(make_monitor):
+    """#673: Clear sits on the Live tab's action row; it is disabled
+    while nothing is shown and wipes the displayed transcript — the
+    shared state file, so the pill's preview clears with it."""
+    mon = make_monitor()
+    mon.show()
+    mon._guidance_timer.stop()
+    assert mon.clear_btn.text() == "Clear"
+    assert mon.clear_btn.accessibleName() == "Clear"
+    assert not mon.clear_btn.isEnabled(), "nothing shown — nothing to clear"
+
+    mon._transcript_file.write_text(json.dumps({"text": "a note"}), encoding="utf-8")
+    mon._tick_text()
+    assert mon.clear_btn.isEnabled()
+    mon.clear_btn.click()
+    assert mon.transcript.toPlainText() == ""
+    assert not mon.clear_btn.isEnabled()
+    assert json.loads(mon._transcript_file.read_text())["text"] == ""

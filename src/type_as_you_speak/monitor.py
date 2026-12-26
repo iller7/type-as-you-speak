@@ -10,7 +10,7 @@ Layout (one window, no duplication):
   │  Live History Model System Corrections Typing About   │  Help    │   status line
   │  ┌────────────────────────────────────────────────┐   │  panel   │   + Start/Stop,
   │  │ (tab content)                                   │   │  (split  │   + Help toggle,
-  │  │  Monitor    : waveform + transcript + Copy + Pin │   │   right, │   shared by
+  │  │  Monitor  : waveform + transcript + Copy + Clear │   │   right, │   shared by
   │  │  Model / System / Corrections / Typing: one page │   │   drag)  │   every tab —
   │  │  each (Save row below the strip); About: version │   │          │   any future
   │  └────────────────────────────────────────────────┘   │          │   tab inherits
@@ -33,11 +33,12 @@ focused; this window only MIRRORS the session by reading the files the engine
 already writes:
   * ``transcript.json`` — the committed text (drives the transcript pane)
   * ``level.json``      — the live voice level, ~30×/sec while the Live tab is visible
-The last transcript remains copyable for up to one hour or until the next session. Readers expire the private file on access; stopping clears live level state.
+The last transcript remains copyable for up to one hour or until the next session; **Clear** on the Live tab wipes the displayed transcript by hand (#673 — every surface reads the same state file, so the pill's preview clears with it). Readers expire the private file on access; stopping clears live level state.
 
 Requires the optional ``gui`` extra (PySide6); the core stays lean.
 """
 
+import json
 import time
 
 from PySide6.QtCore import QEvent, QPropertyAnimation, QSettings, QUrl, Qt, QTimer
@@ -384,6 +385,15 @@ class MonitorWindow(QMainWindow):
             pin_tip = gui_data.TIPS["pin"]
         self._help_register(self.pin_btn, pin_tip, self.tr("Pin on top"))
         actions.addWidget(self.copy_btn)
+        # #673: Clear wipes the displayed committed transcript by hand —
+        # disabled while there is nothing shown, styled like the rest of
+        # the card's controls in both schemes.
+        self.clear_btn = QPushButton(self.tr("Clear"))
+        self.clear_btn.setAccessibleName(self.tr("Clear"))
+        self.clear_btn.setToolTip(self.tr("Clear the displayed transcript"))
+        self.clear_btn.setEnabled(False)
+        self.clear_btn.clicked.connect(self._clear_transcript)
+        actions.addWidget(self.clear_btn)
         actions.addWidget(self.pin_btn)
 
     def _show_phase(self, st: dict | None) -> None:
@@ -438,6 +448,8 @@ class MonitorWindow(QMainWindow):
 
     def _tick_text(self) -> None:
         text = runtime._read_transcript(self._transcript_file)
+        # #673: Clear is only pressable while there is something shown.
+        self.clear_btn.setEnabled(bool(text))
         if text != self._last_text:
             self._last_text = text
             self.transcript.setPlainText(text)
@@ -684,6 +696,14 @@ class MonitorWindow(QMainWindow):
             pass
 
     # ---- actions -------------------------------------------------------------
+    def _clear_transcript(self) -> None:
+        """#673: wipe the displayed committed transcript. Every live
+        surface reads the same state file, so writing the empty text
+        clears this pane and the pill's preview together; the reader's
+        expiry semantics are untouched."""
+        self._transcript_file.write_text(json.dumps({"text": ""}), encoding="utf-8")
+        self._tick_text()
+
     def _apply_scheme_chrome(self) -> None:
         """#677: the Monitor's own chrome — the copy diamond and the tab
         strip — follows the scheme like the card does."""
