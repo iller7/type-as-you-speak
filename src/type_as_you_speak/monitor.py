@@ -38,12 +38,10 @@ The last transcript remains copyable for up to one hour or until the next sessio
 Requires the optional ``gui`` extra (PySide6); the core stays lean.
 """
 
-import os
 import time
 
 from PySide6.QtCore import QEvent, QPropertyAnimation, QSettings, QUrl, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
-from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -63,7 +61,7 @@ from PySide6.QtWidgets import (
 
 from . import __version__
 from . import cli
-from . import gui_data, gui_settings, keybind, runtime
+from . import gui_data, gui_settings, gui_wave, keybind, runtime
 from .gui_help import AboutView, HelpPanel
 from .config import user_config_path
 from .monitor_state import WaveHistory, read_level
@@ -79,9 +77,6 @@ _HISTORY_TAB_INDEX = 5
 
 # One flash on a blocked Start's fix button: two dips, one event.
 _FLASH_DURATION_MS = 1200
-
-_WAVE_ACTIVE_MS = 33
-_WAVE_IDLE_MS = 250
 
 
 def _on_wayland() -> bool:
@@ -100,31 +95,6 @@ def _pin_advice() -> str:
         gui_data.PIN_WAYLAND_ADVICE.get(keybind._detect_de())
         or gui_data.PIN_WAYLAND_ADVICE_DEFAULT
     )
-
-
-class _ScopeView(QQuickWidget):
-    """Hosts the shared ``waveform.qml`` and keeps its root item filling the
-    widget. The scope's root Item is the top-level QML object (no QML parent to
-    anchor to), so it does not size itself — we match it to the widget both when
-    the QML finishes loading and on every subsequent resize.
-    """
-
-    def __init__(self, parent=None) -> None:
-        super().__init__(parent)
-        # The root object only exists once the QML has loaded; fit as soon as it
-        # does (a resize can fire before the load completes, in which case the
-        # root was still None and the first fit is skipped).
-        self.statusChanged.connect(lambda *_: self._fit())
-
-    def resizeEvent(self, event) -> None:
-        super().resizeEvent(event)
-        self._fit()
-
-    def _fit(self) -> None:
-        root = self.rootObject()
-        if root is not None:
-            root.setProperty("width", self.width())
-            root.setProperty("height", self.height())
 
 
 class MonitorWindow(QMainWindow):
@@ -151,9 +121,7 @@ class MonitorWindow(QMainWindow):
         self._last_text = ""
         self._first_shown = False
         # Live scope (the shared QML file): its path + the ring of samples it draws.
-        self._wave_qml_path = os.path.join(
-            os.path.dirname(os.path.abspath(__file__)), "waveform.qml"
-        )
+        self._wave_qml_path = gui_wave.wave_qml_path()
         self._history = WaveHistory()
 
         # One embedded settings window, reused three ways (no duplication):
@@ -284,7 +252,7 @@ class MonitorWindow(QMainWindow):
 
         # The Live page owns both fast timers. Window requests stay active on every tab.
         self._t_wave = QTimer(self)
-        self._t_wave.setInterval(_WAVE_ACTIVE_MS)
+        self._t_wave.setInterval(gui_wave.WAVE_ACTIVE_MS)
         self._t_wave.timeout.connect(self._tick_wave)
         # Medium: committed text -> the transcript pane (updated on change).
         self._t_text = QTimer(self)
@@ -349,7 +317,7 @@ class MonitorWindow(QMainWindow):
         # The shared live scope (one QML file, also used by the panel applet).
         # A QQuickWidget hosts it in this Qt-Widgets window; we feed it the same
         # {ts, lvl} ring the engine publishes and it does the ~60 fps rendering.
-        self.wave = _ScopeView()
+        self.wave = gui_wave.ScopeView()
         self.wave.setMinimumHeight(72)
         self.wave.setSource(QUrl.fromLocalFile(self._wave_qml_path))
         self.wave._fit()
@@ -395,32 +363,23 @@ class MonitorWindow(QMainWindow):
         root.addLayout(actions)
 
     def _push_wave(self, ts: float, level: float) -> None:
-        root = self.wave.rootObject()
-        now = time.time()
-        if root is None or not self._history.push(ts, level, now):
-            return
-        ring = [{"ts": t, "lvl": lvl} for t, lvl in self._history.samples]
-        root.setProperty("samples", ring)
-        root.setProperty("animating", now - ts < 1.0)
+        gui_wave.push_wave(self.wave, self._history, ts, level)
 
     def _freeze_wave(self) -> None:
-        if self._history.freeze():
-            root = self.wave.rootObject()
-            if root is not None:
-                root.setProperty("animating", False)
+        gui_wave.freeze_wave(self.wave, self._history)
 
     def _tick_wave(self) -> None:
         sample = read_level(self._level_file)
         if sample is None:
             self._freeze_wave()
-            interval = _WAVE_IDLE_MS
+            interval = gui_wave.WAVE_IDLE_MS
         else:
             now = time.monotonic()
             if now >= self._next_meter_request:
                 cli.system.request_meter(self._level_file.with_name("monitor.meter"))
-                self._next_meter_request = now + 2.0
+                self._next_meter_request = now + gui_wave.METER_RENEWAL_S
             self._push_wave(*sample)
-            interval = _WAVE_ACTIVE_MS
+            interval = gui_wave.WAVE_ACTIVE_MS
         if self._t_wave.interval() != interval:
             self._t_wave.setInterval(interval)
 

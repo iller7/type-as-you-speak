@@ -1,10 +1,11 @@
 # SPDX-FileCopyrightText: 2026 Faizal Sahebdin
 # SPDX-License-Identifier: AGPL-3.0-only
 """The floating dictation pill (#452, mechanism B): a compact, frameless
-Monitor-window companion showing phase, live level and the last committed
-line, with Stop/Cancel while a session runs. It reads only the local state
-files the engine already publishes (``live.json`` / ``level.json`` /
-``transcript.json`` via the shared status reader) — strict-offline safe.
+Monitor-window companion showing phase, the shared waveform and the full
+transcript (#651), with Stop/Cancel while a session runs. It reads only the
+local state files the engine already publishes (``live.json`` /
+``level.json`` / ``transcript.json`` via the shared status reader) —
+strict-offline safe.
 
 Wayland stacking stays the compositor's decision (#267): the pill never
 claims to stay above other windows on Wayland. It snaps to a screen edge,
@@ -18,6 +19,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import time
 
 from PySide6.QtCore import (
     QObject,
@@ -26,6 +28,7 @@ from PySide6.QtCore import (
     QThreadPool,
     QTimer,
     Qt,
+    QUrl,
     Signal,
     Slot,
 )
@@ -34,14 +37,16 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
-    QProgressBar,
+    QPlainTextEdit,
     QPushButton,
+    QVBoxLayout,
     QWidget,
 )
 
-from . import cli, runtime
+from . import cli, gui_wave, runtime
 from .config import user_config_path
 from .gui_status import StatusReader
+from .monitor_state import WaveHistory, read_level
 from .privacy import python_environment
 
 # Phase words — one mapping, shared by every surface that shows phase.
@@ -92,8 +97,8 @@ class _GripLabel(QLabel):
 
 
 class PillWindow(QMainWindow):
-    """Frameless phase/level pill. Owns its status reader and action
-    dispatch; the host (``monitor.main``) owns its lifetime."""
+    """Frameless phase/waveform/transcript pill. Owns its status reader and
+    action dispatch; the host (``monitor.main``) owns its lifetime."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -107,43 +112,55 @@ class PillWindow(QMainWindow):
             # xdg-shell has no keep-above request; on X11 the hint works.
             flags |= Qt.WindowType.WindowStaysOnTopHint
         self.setWindowFlags(flags)
-        self.setFixedSize(340, 64)
+        self.setFixedSize(340, 168)
         self._action_in_flight = False
         self._last_status: dict | None = None
+        self._last_text = ""
 
         central = QWidget(self)
         self.setCentralWidget(central)
-        lay = QHBoxLayout(central)
+        lay = QVBoxLayout(central)
         lay.setContentsMargins(10, 6, 8, 6)
-        lay.setSpacing(8)
+        lay.setSpacing(6)
 
+        # The phase row stays the drag handle (and click-to-toggle body);
+        # the waveform and transcript below it are display-only (#651).
+        row = QHBoxLayout()
+        row.setSpacing(8)
         self.grip = _GripLabel(central)
         self.grip.setText("● Idle")
         self.grip.setMinimumWidth(110)
-        lay.addWidget(self.grip)
-
-        self.level = QProgressBar(central)
-        self.level.setRange(0, 100)
-        self.level.setTextVisible(False)
-        self.level.setFixedWidth(70)
-        lay.addWidget(self.level)
-
-        self.last_line = QLabel(central)
-        self.last_line.setText("")
-        self.last_line.setStyleSheet("color: palette(mid);")
-        lay.addWidget(self.last_line, 1)
+        row.addWidget(self.grip)
+        row.addStretch(1)
 
         self.stop_btn = QPushButton(self.tr("Stop"), central)
         self.stop_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.stop_btn.setEnabled(False)
         self.stop_btn.clicked.connect(lambda: self._run_action("toggle"))
-        lay.addWidget(self.stop_btn)
+        row.addWidget(self.stop_btn)
 
         self.cancel_btn = QPushButton(self.tr("Cancel"), central)
         self.cancel_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.cancel_btn.setEnabled(False)
         self.cancel_btn.clicked.connect(lambda: self._run_action("cancel"))
-        lay.addWidget(self.cancel_btn)
+        row.addWidget(self.cancel_btn)
+        lay.addLayout(row)
+
+        # The shared waveform (#651): the same scope the Monitor feeds, so
+        # the pill and the Monitor cannot drift apart.
+        self.wave = gui_wave.ScopeView(central)
+        self.wave.setFixedHeight(44)
+        self.wave.setSource(QUrl.fromLocalFile(gui_wave.wave_qml_path()))
+        self.wave._fit()
+        lay.addWidget(self.wave)
+
+        # The full transcript (#651): every committed line, scrollable —
+        # not the old grayed 48-char last line.
+        self.transcript = QPlainTextEdit(central)
+        self.transcript.setAccessibleName(self.tr("Transcript"))
+        self.transcript.setReadOnly(True)
+        self.transcript.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        lay.addWidget(self.transcript)
 
         self._reader = StatusReader(self)
         self._reader.updated.connect(self._show_status)
@@ -158,6 +175,16 @@ class PillWindow(QMainWindow):
         self._text_timer.timeout.connect(self._tick_text)
         self._text_timer.start()
 
+        # The waveform feed (#651): the pill renews its own meter lease, so
+        # the engine keeps publishing levels while the pill is up.
+        self._level_file = cli._state_dir() / "level.json"
+        self._history = WaveHistory()
+        self._next_meter_request = 0.0
+        self._wave_timer = QTimer(self)
+        self._wave_timer.setInterval(gui_wave.WAVE_ACTIVE_MS)
+        self._wave_timer.timeout.connect(self._tick_wave)
+        self._wave_timer.start()
+
         self._restore_position()
 
     # ---- status / text ---------------------------------------------------
@@ -167,8 +194,6 @@ class PillWindow(QMainWindow):
         running = bool(st and st.get("running"))
         state = (st or {}).get("state", "stopped")
         self.grip.setText("● " + PHASE_LABELS.get(state, "Idle"))
-        level = st.get("level") if st else None
-        self.level.setValue(int(round((level or 0.0) * 100)))
         busy = self._action_in_flight
         self.stop_btn.setEnabled(running and not busy)
         self.cancel_btn.setEnabled(running and not busy)
@@ -181,9 +206,26 @@ class PillWindow(QMainWindow):
             ).strip()
         except Exception:
             return
-        last = text.splitlines()[-1] if text else ""
-        if last != self.last_line.text():
-            self.last_line.setText(last[:48])
+        if text != self._last_text:
+            self._last_text = text
+            self.transcript.setPlainText(text)
+            sb = self.transcript.verticalScrollBar()
+            sb.setValue(sb.maximum())
+
+    def _tick_wave(self) -> None:
+        sample = read_level(self._level_file)
+        if sample is None:
+            gui_wave.freeze_wave(self.wave, self._history)
+            interval = gui_wave.WAVE_IDLE_MS
+        else:
+            now = time.monotonic()
+            if now >= self._next_meter_request:
+                cli.system.request_meter(self._level_file.with_name("pill.meter"))
+                self._next_meter_request = now + gui_wave.METER_RENEWAL_S
+            gui_wave.push_wave(self.wave, self._history, *sample)
+            interval = gui_wave.WAVE_ACTIVE_MS
+        if self._wave_timer.interval() != interval:
+            self._wave_timer.setInterval(interval)
 
     # ---- actions (off the UI thread, #582) -------------------------------
     def _toggle_requested(self) -> None:
@@ -269,6 +311,7 @@ class PillWindow(QMainWindow):
     def closeEvent(self, event) -> None:  # noqa: N802
         self._timer.stop()
         self._text_timer.stop()
+        self._wave_timer.stop()
         self._snap_and_save()
         super().closeEvent(event)
 

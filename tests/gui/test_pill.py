@@ -1,13 +1,17 @@
-"""The floating dictation pill (#452): phase, level, last committed line,
-off-UI-thread actions, edge snap and position persistence."""
+"""The floating dictation pill (#452): phase, the shared waveform and the
+full transcript (#651), off-UI-thread actions, edge snap and position
+persistence."""
 
+import json
 import subprocess
 import threading
+import time
 
 import pytest
 from PySide6.QtWidgets import QApplication
 
 from conftest import wait_until
+from type_as_you_speak import cli, gui_wave
 
 
 @pytest.fixture
@@ -30,26 +34,99 @@ def test_pill_starts_idle_and_disabled(pill):
     assert pill.grip.text() == "● Idle"
     assert not pill.stop_btn.isEnabled()
     assert not pill.cancel_btn.isEnabled()
-    assert pill.level.value() == 0
+    # #651: the shared waveform replaced the level bar.
+    assert isinstance(pill.wave, gui_wave.ScopeView)
+    assert pill.transcript.toPlainText() == ""
 
 
-def test_pill_shows_processing_phase_and_level(pill):
-    pill._show_status({"running": True, "state": "processing", "level": 0.42})
+def test_pill_shows_processing_phase(pill):
+    pill._show_status({"running": True, "state": "processing"})
     assert pill.grip.text() == "● Processing…"
-    assert pill.level.value() == 42
     assert pill.stop_btn.isEnabled()
     assert pill.cancel_btn.isEnabled()
     assert pill.stop_btn.text() == "Stop"
-    pill._show_status({"running": True, "state": "listening", "level": None})
+    pill._show_status({"running": True, "state": "listening"})
     assert pill.grip.text() == "● Listening"
 
 
 def test_pill_shows_the_ready_phase_before_speech(pill):
     # #649: model loaded and waiting — the pill says so before the user
     # talks, so "Preparing…" is never the last word on a slow first load.
-    pill._show_status({"running": True, "state": "ready", "level": None})
+    pill._show_status({"running": True, "state": "ready"})
     assert pill.grip.text() == "● Ready — speak now"
     assert pill.stop_btn.isEnabled()
+
+
+class _FakeScopeRoot:
+    """Records what the host writes into the shared scope, the way the QML
+    root object does for ``setProperty`` (same stand-in as the Monitor's)."""
+
+    def __init__(self) -> None:
+        self.props: dict = {}
+        self.set_calls: list = []
+
+    def setProperty(self, name, value) -> None:
+        self.set_calls.append(name)
+        self.props[name] = value
+
+
+class _FakeWave:
+    """A stand-in for ``gui_wave.ScopeView`` whose ``rootObject()`` records
+    writes, so the pill's feed wiring is tested without QML load timing."""
+
+    def __init__(self) -> None:
+        self.root = _FakeScopeRoot()
+
+    def rootObject(self):
+        return self.root
+
+
+# ---- the shared waveform (#651) ----------------------------------------------
+
+
+def test_pill_wave_feeds_the_shared_scope(pill, monkeypatch):
+    # The wave tick reads level.json and writes the same samples/animating
+    # contract into the scope that the Monitor feeds.
+    fake = _FakeWave()
+    monkeypatch.setattr(pill, "wave", fake)
+    pill._level_file.parent.mkdir(parents=True, exist_ok=True)
+    pill._level_file.write_text(
+        json.dumps({"level": 0.5, "ts": time.time()}), encoding="utf-8"
+    )
+    pill._tick_wave()
+    ring = fake.root.props["samples"]
+    assert len(ring) == 1
+    assert ring[0]["lvl"] == 0.5
+    assert fake.root.props["animating"] is True
+
+
+def test_pill_wave_renews_its_own_meter_lease(pill):
+    # #651: the pill keeps the engine publishing levels while its waveform
+    # is up — with its own viewer marker, not the Monitor's.
+    pill._level_file.parent.mkdir(parents=True, exist_ok=True)
+    pill._level_file.write_text(
+        json.dumps({"level": 0.25, "ts": time.time()}), encoding="utf-8"
+    )
+    pill._tick_wave()
+    assert pill._level_file.with_name("pill.meter").is_file()
+    assert not pill._level_file.with_name("monitor.meter").exists()
+
+
+def test_pill_wave_freezes_when_the_level_goes_stale(pill, monkeypatch):
+    fake = _FakeWave()
+    monkeypatch.setattr(pill, "wave", fake)
+    pill._level_file.parent.mkdir(parents=True, exist_ok=True)
+    pill._level_file.write_text(
+        json.dumps({"level": 0.5, "ts": time.time()}), encoding="utf-8"
+    )
+    pill._tick_wave()
+    assert fake.root.props["animating"] is True
+    # The session stopped: level.json ages past the freshness window.
+    pill._level_file.write_text(
+        json.dumps({"level": 0.0, "ts": time.time() - 5.0}), encoding="utf-8"
+    )
+    pill._tick_wave()
+    assert fake.root.props["animating"] is False
 
 
 def test_pill_action_runs_off_the_ui_thread(pill, monkeypatch):
@@ -84,12 +161,16 @@ def test_pill_snaps_to_the_nearest_edge_and_persists(pill, monkeypatch, tmp_path
     assert s.value("pill/offset", type=int) == 8
 
 
-def test_pill_shows_the_last_committed_line(pill, monkeypatch, tmp_path):
-    from type_as_you_speak import cli
-
+def test_pill_shows_the_full_transcript(pill, monkeypatch, tmp_path):
+    # #651: the entire transcript in the pane — not a grayed 48-char last line.
     monkeypatch.setattr(cli, "_state_dir", lambda: tmp_path)
+    long_line = "word " * 30  # 150 chars — past the old 48-char cut
+    text = f"first line\n{long_line}\nlast line"
     (tmp_path / "transcript.json").write_text(
-        '{"text": "first line\\nsecond line"}', encoding="utf-8"
+        json.dumps({"text": text}), encoding="utf-8"
     )
     pill._tick_text()
-    assert pill.last_line.text() == "second line"
+    assert pill.transcript.toPlainText() == text
+    # Newest text stays in view, like the Monitor pane.
+    sb = pill.transcript.verticalScrollBar()
+    assert sb.value() == sb.maximum()
