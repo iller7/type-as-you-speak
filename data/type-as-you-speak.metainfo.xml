@@ -60,8 +60,8 @@
     </screenshot>
   </screenshots>
   <releases>
-    <release version="0.12.0" date="2026-12-23" type="stable"> <!-- x-release-please-version-date -->
-      <url type="details">https://github.com/iller7/type-as-you-speak/releases/tag/v0.12.0</url> <!-- x-release-please-version -->
+    <release version="0.13.0" date="2026-12-26" type="stable"> <!-- x-release-please-version-date -->
+      <url type="details">https://github.com/iller7/type-as-you-speak/releases/tag/v0.13.0</url> <!-- x-release-please-version -->
     </release>
     <release version="0.5.3" date="2026-11-24" type="stable">
       <description>

@@ -2,7 +2,7 @@
   "uuid": "tays@iller7-github",
   "name": "type-as-you-speak",
   "description": "Panel control for type-as-you-speak — speak, and it types into your window. The icon is grey while stopped and red while the dictation session is live; the menu adds a live voice-level meter plus start/stop, cancel while running, Monitor and Settings. While the app itself is not installed, the menu offers an entry that opens the installation page.",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "shell-version": [
     "45",
     "46",
