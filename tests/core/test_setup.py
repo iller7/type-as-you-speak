@@ -4,12 +4,13 @@ with the external dependencies (PATH lookups, subprocess probes, the config
 module) stubbed, so no real daemon, GPU, or user config is touched."""
 
 import ctypes.util
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from type_as_you_speak import addons, gpu_setup, setup
+from type_as_you_speak import addons, gpu_setup, setup, wiring
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -57,6 +58,11 @@ def _env(monkeypatch, tmp_path, session, present, daemon_running=True, compatibl
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    # A test HOME has no dev checkout (#638): the real current_checkout()
+    # would find the test suite's own checkout and link tmp_path at it.
+    # Installed-product behaviour is the default; checkout tests point it
+    # at a fake tree instead.
+    monkeypatch.setattr(setup.wiring, "current_checkout", lambda *a, **kw: None)
     # The GPU probes (#559) would otherwise read the real machine — a dev
     # box can carry both an NVIDIA and an AMD card.
     monkeypatch.setattr(gpu_setup, "detect", lambda: _no_gpu_state())
@@ -425,6 +431,43 @@ def test_setup_falls_back_without_a_stable_launcher(monkeypatch, tmp_path, capsy
     )
     assert "Exec=" in entry
     assert ".local/bin/tays" not in entry
+
+
+def test_setup_wires_a_dev_checkout(monkeypatch, tmp_path, capsys):
+    """#638: setup from a checkout writes the stable ~/.local/bin/tays
+    launcher — the same path ./install.sh writes — and the tray entry
+    resolves through it, so bare `tays`, the panel add-on and the
+    documented keybind all work after setup, not just the venv fallback."""
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    checkout = tmp_path / "checkout"
+    (checkout / ".venv" / "bin").mkdir(parents=True)
+    (checkout / "src" / "type_as_you_speak").mkdir(parents=True)
+    (checkout / "pyproject.toml").write_text(
+        '[project]\nname = "type-as-you-speak"\nversion = "0.0.0"\n',
+        encoding="utf-8",
+    )
+    python = checkout / ".venv" / "bin" / "python"
+    python.write_text("#!/bin/sh\necho 'type-as-you-speak 0.0.0-test'\n")
+    python.chmod(0o755)
+    tays = checkout / ".venv" / "bin" / "tays"
+    tays.write_text("#!/bin/sh\nexit 0\n")
+    tays.chmod(0o755)
+    monkeypatch.setattr(
+        setup.wiring, "current_checkout", lambda *a, **kw: checkout
+    )
+    monkeypatch.setattr(
+        setup.sys, "executable", str(checkout / ".venv" / "bin" / "python")
+    )
+    setup.cmd_setup(SimpleNamespace(download_model=False))
+    out = capsys.readouterr().out
+    link = tmp_path / ".local" / "bin" / "tays"
+    assert link.is_symlink()
+    assert Path(os.readlink(link)) == tays
+    entry = (tmp_path / "autostart" / "type-as-you-speak-tray.desktop").read_text(
+        encoding="utf-8"
+    )
+    assert f'Exec="{link}" tray --detach' in entry
+    assert "stable launcher" in out
 
 
 def test_setup_hides_the_tray_autostart_when_disabled(monkeypatch, tmp_path, capsys):
@@ -958,7 +1001,8 @@ def test_whisper_setup_uses_offline_snapshot_check(
 
 def test_setup_flags_a_missing_tays_launcher(monkeypatch, tmp_path, capsys):
     # #619: setup must say when no bare `tays` resolves, instead of
-    # leaving `tays doctor` to fail with "command not found".
+    # leaving `tays doctor` to fail with "command not found". #638: the
+    # remedy now names the checkout wiring setup itself performs.
     _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
     monkeypatch.setattr(
         setup.autostart, "launcher_state", lambda: {"stable": None, "on_path": False}
@@ -967,7 +1011,7 @@ def test_setup_flags_a_missing_tays_launcher(monkeypatch, tmp_path, capsys):
     out = capsys.readouterr().out
     assert rc == 0
     assert "tays command on PATH" in out
-    assert "re-run ./install.sh" in out
+    assert "wire it" in out and "./install.sh" in out
 
 
 def test_setup_skips_desktop_entries_without_the_gui_extra(

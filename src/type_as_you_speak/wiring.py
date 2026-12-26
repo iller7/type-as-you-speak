@@ -64,6 +64,26 @@ def _path_link() -> Path:
     return Path.home() / ".local" / "bin" / "tays"
 
 
+def current_checkout(package_file: str | None = None) -> Path | None:
+    """The checkout this process's package lives under, or None when the
+    package is an installed product (pipx / wheel / source snapshot). The
+    first ``pyproject.toml`` found walking up decides: one naming the
+    project is a checkout, any other ends the search."""
+    here = Path(package_file or __file__)
+    for parent in here.parents:
+        pyproject = parent / "pyproject.toml"
+        if pyproject.is_file():
+            try:
+                import tomllib
+
+                with pyproject.open("rb") as handle:
+                    name = tomllib.load(handle).get("project", {}).get("name", "")
+            except (OSError, ValueError):
+                name = ""
+            return parent if name == PROJECT_NAME else None
+    return None
+
+
 def installation_path(package_file: str | None = None) -> str:
     """Where this process's type_as_you_speak lives, for disclosure:
 
@@ -77,22 +97,10 @@ def installation_path(package_file: str | None = None) -> str:
     A managed install wired source-first runs the checkout's venv python, so
     its installation path derives to the checkout; a mismatch with the wired
     checkout is exactly the drift the surfaces must show."""
+    checkout = current_checkout(package_file)
+    if checkout is not None:
+        return str(checkout)
     here = Path(package_file or __file__)
-    # (1) A checkout: walk up to the pyproject.toml naming the project. A
-    # pyproject.toml that names something else ends the search.
-    for parent in here.parents:
-        pyproject = parent / "pyproject.toml"
-        if pyproject.is_file():
-            try:
-                import tomllib
-
-                with pyproject.open("rb") as handle:
-                    name = tomllib.load(handle).get("project", {}).get("name", "")
-            except (OSError, ValueError):
-                name = ""
-            if name == PROJECT_NAME:
-                return str(parent)
-            break
     # (2) A managed snapshot root: the launcher beside the venv link.
     for parent in here.parents:
         if (parent / "tays").is_file() and os.path.lexists(parent / "venv"):
@@ -167,6 +175,78 @@ def _check_checkout_venv(root: Path) -> None:
     tays = venv / "bin" / "tays"
     if not tays.is_file() or not os.access(tays, os.X_OK):
         raise WiringError(f"{tays} is missing — run `uv sync` in the checkout first")
+
+
+def _record_unmanaged_wiring(
+    root: Path, *, path_link_created: bool, path_link_target: str
+) -> None:
+    """The wiring state for a checkout with no managed snapshot install:
+    only the PATH link, no venv link to restore."""
+    wiring_state = {
+        "mode": "unmanaged",
+        "checkout": str(root),
+        "managed_root": None,
+        "venv_link": None,
+        "venv_original": None,
+        "path_link_created": path_link_created,
+        "path_link_target": path_link_target,
+    }
+    out = wiring_path()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(wiring_state, indent=2) + "\n", encoding="utf-8")
+
+
+def wire_from_setup(package_file: str | None = None) -> dict:
+    """Write the stable PATH launcher for a dev checkout, as ./install.sh
+    does for a source install (#638): `tays setup` from a checkout must
+    leave the same end state — bare `tays` on PATH and every desktop
+    surface resolving through the stable link, including the panel add-on
+    whose only candidates are the stable link, the snapshot venv and PATH.
+
+    Only the unmanaged case is wired here. A managed snapshot install is
+    never hijacked by a diagnostics command — switch explicitly with
+    `tays use-checkout` — and a foreign ~/.local/bin/tays is never
+    overwritten. Desktop entries are left to the caller, which writes them
+    against the stable link once it exists.
+
+    Returns an outcome dict for the caller to report: "outcome" is one of
+    "wired", "already-wired", "snapshot-present", "foreign-link",
+    "venv-unrunnable" or "not-a-checkout"; "link" names the stable
+    launcher when relevant and "detail" carries the refusal reason."""
+    root = current_checkout(package_file)
+    if root is None:
+        return {"outcome": "not-a-checkout"}
+    # A managed install owns the stable launcher; setup does not take it
+    # over (use_checkout does, explicitly and reversibly).
+    if os.path.lexists(_managed_root() / "venv"):
+        return {"outcome": "snapshot-present"}
+    try:
+        _check_checkout_venv(root)
+    except WiringError as error:
+        return {"outcome": "venv-unrunnable", "detail": str(error)}
+    bin_link = _path_link()
+    target = root / ".venv" / "bin" / "tays"
+    if bin_link.is_symlink() and os.readlink(bin_link) == str(target):
+        state = read_wiring()
+        if not (state and state.get("checkout") == str(root)):
+            _record_unmanaged_wiring(
+                root, path_link_created=False, path_link_target=str(target)
+            )
+        return {"outcome": "already-wired", "link": str(bin_link)}
+    if os.path.lexists(bin_link):
+        return {
+            "outcome": "foreign-link",
+            "detail": (
+                f"{bin_link} already exists and does not point at this"
+                " checkout — move it aside before wiring"
+            ),
+        }
+    bin_link.parent.mkdir(parents=True, exist_ok=True)
+    bin_link.symlink_to(target)
+    _record_unmanaged_wiring(
+        root, path_link_created=True, path_link_target=str(target)
+    )
+    return {"outcome": "wired", "link": str(bin_link)}
 
 
 def use_checkout(path: str) -> None:

@@ -307,6 +307,121 @@ def test_rewiring_repoints_the_wiring_created_link(home, tmp_path):
     assert wiring.read_wiring()["checkout"] == str(second)
 
 
+# ---- wire_from_setup: `tays setup` writes the stable path (#638) ------------
+
+
+def _package_file(root: Path) -> str:
+    return str(root / "src" / "type_as_you_speak" / "__init__.py")
+
+
+def test_wire_from_setup_writes_the_stable_launcher(home, repo):
+    # The contributor flow must leave the same end state ./install.sh
+    # does: a stable ~/.local/bin/tays on PATH pointing at the checkout.
+    outcome = wiring.wire_from_setup(package_file=_package_file(repo))
+    assert outcome["outcome"] == "wired"
+    link = home / ".local/bin/tays"
+    assert link.is_symlink()
+    assert Path(os.readlink(link)) == repo / ".venv" / "bin" / "tays"
+    state = wiring.read_wiring()
+    assert state["mode"] == "unmanaged"
+    assert state["checkout"] == str(repo)
+    assert state["path_link_created"] is True
+    assert state["path_link_target"] == str(repo / ".venv" / "bin" / "tays")
+
+
+def test_wire_from_setup_is_idempotent(home, repo):
+    wiring.wire_from_setup(package_file=_package_file(repo))
+    again = wiring.wire_from_setup(package_file=_package_file(repo))
+    assert again["outcome"] == "already-wired"
+    assert wiring.read_wiring()["checkout"] == str(repo)
+
+
+def test_wire_from_setup_records_a_pre_existing_link(home, repo):
+    # A link already pointing at this checkout (made by hand) is not
+    # "foreign": setup records it as the wiring state instead.
+    link = home / ".local/bin/tays"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(repo / ".venv" / "bin" / "tays")
+    outcome = wiring.wire_from_setup(package_file=_package_file(repo))
+    assert outcome["outcome"] == "already-wired"
+    state = wiring.read_wiring()
+    assert state["checkout"] == str(repo)
+    assert state["path_link_created"] is False, (
+        "setup did not create this link; use-snapshot must not remove it"
+    )
+
+
+def test_wire_from_setup_leaves_a_snapshot_install_alone(home, managed_snapshot, repo):
+    # A managed install owns the stable launcher; a diagnostics command
+    # must not hijack it — switch explicitly with `tays use-checkout`.
+    outcome = wiring.wire_from_setup(package_file=_package_file(repo))
+    assert outcome["outcome"] == "snapshot-present"
+    assert not (home / ".local/bin/tays").exists()
+    assert wiring.read_wiring() is None
+
+
+def test_wire_from_setup_leaves_a_legacy_snapshot_install_alone(home, repo):
+    root = home / ".local/share/type-as-you-speak"
+    (root / "venv").mkdir(parents=True)
+    outcome = wiring.wire_from_setup(package_file=_package_file(repo))
+    assert outcome["outcome"] == "snapshot-present"
+    assert not (home / ".local/bin/tays").exists()
+
+
+def test_wire_from_setup_refuses_a_foreign_file(home, repo):
+    link = home / ".local/bin/tays"
+    link.parent.mkdir(parents=True)
+    link.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    link.chmod(0o755)
+    outcome = wiring.wire_from_setup(package_file=_package_file(repo))
+    assert outcome["outcome"] == "foreign-link"
+    assert link.is_file() and not link.is_symlink()
+    assert wiring.read_wiring() is None
+
+
+def test_wire_from_setup_refuses_a_foreign_symlink(home, repo, tmp_path):
+    other = tmp_path / "other-tays"
+    other.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    link = home / ".local/bin/tays"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(other)
+    outcome = wiring.wire_from_setup(package_file=_package_file(repo))
+    assert outcome["outcome"] == "foreign-link"
+    assert Path(os.readlink(link)) == other
+
+
+def test_wire_from_setup_refuses_an_unrunnable_checkout(home, repo):
+    (repo / ".venv" / "bin" / "tays").unlink()
+    outcome = wiring.wire_from_setup(package_file=_package_file(repo))
+    assert outcome["outcome"] == "venv-unrunnable"
+    assert not (home / ".local/bin/tays").exists()
+
+
+def test_wire_from_setup_is_a_no_op_for_an_installed_product(home, tmp_path):
+    # No pyproject.toml above the package file: a wheel/pipx install.
+    pkg = tmp_path / "site-packages" / "type_as_you_speak" / "__init__.py"
+    pkg.parent.mkdir(parents=True)
+    pkg.write_text("", encoding="utf-8")
+    assert wiring.wire_from_setup(package_file=str(pkg))["outcome"] == "not-a-checkout"
+    # A pyproject.toml naming something else ends the search too.
+    other = tmp_path / "other-project"
+    (other / "src" / "type_as_you_speak").mkdir(parents=True)
+    (other / "pyproject.toml").write_text(
+        '[project]\nname = "not-this-project"\n', encoding="utf-8"
+    )
+    assert (
+        wiring.wire_from_setup(
+            package_file=str(other / "src" / "type_as_you_speak" / "__init__.py")
+        )["outcome"]
+        == "not-a-checkout"
+    )
+    assert not (home / ".local/bin/tays").exists()
+
+
+def test_current_checkout_finds_the_checkout_root(repo):
+    assert wiring.current_checkout(package_file=_package_file(repo)) == repo
+
+
 # ---- the desktop entries: stable launcher, tray opt-out ----------------------------
 
 
