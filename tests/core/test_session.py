@@ -1360,6 +1360,38 @@ def test_warmup_failure_is_logged_never_swallowed(session, monkeypatch):
     )
 
 
+def test_vad_warm_loop_passes_frame_aligned_input(session, monkeypatch):
+    # The warm VAD loop must feed Silero frame multiples (#645): the VAD
+    # scores in 512-sample frames and asserts a frame-multiple input, and
+    # runtime.SR (16000) is not one (16000 % 512 = 128). An unpadded warm
+    # array raised on every session — VAD never warmed (the first real
+    # chunk paid the onset cost, #116) and a failure-looking line logged
+    # each time. The real scoring paths (speech_prob/silence_bounds)
+    # already pad; the warm loop must too.
+    from type_as_you_speak import system
+
+    lengths = []
+
+    def strict_vad(audio):
+        lengths.append(len(audio))
+        assert len(audio) % 512 == 0  # Silero's frame-multiple contract
+        blocks = np.asarray(audio).reshape(-1, 512)
+        return (np.max(np.abs(blocks), axis=1) > 0).astype(np.float32)
+
+    monkeypatch.setattr(engine.models, "get_vad", lambda: strict_vad)
+    lines = []
+    monkeypatch.setattr(system, "_log_line", lines.append)
+
+    assert session.run() == 0
+    assert session.typed == ["Hello world."]
+    # The warm loop runs before the session loop: the first three calls
+    # are the warm ones.
+    warm = lengths[:3]
+    assert len(warm) == 3
+    assert all(n % 512 == 0 for n in warm)
+    assert not any("warmup failed" in line for line in lines)
+
+
 def test_overrun_flagged_while_closing_after_a_clean_stop_still_finalises(session):
     # The drain thread races close(): an overrun it flags after the user
     # stopped is not a capture failure — the final commit must still run

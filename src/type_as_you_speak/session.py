@@ -229,9 +229,14 @@ def run_session(reader, t0, prepared=None):
             if provider.warmup is not None and not getattr(model, "resident", False):
                 provider.warmup(model)
             # Warm the VAD model too: a cold first scoring on the first real
-            # chunk is part of the onset-clip mechanism (#116).
+            # chunk is part of the onset-clip mechanism (#116). Silero scores
+            # in 512-sample frames and asserts a frame-multiple input; SR
+            # alone is not one (16000 % 512 = 128), so pad like
+            # speech_prob/silence_bounds do (#645).
+            rem = runtime.SR % 512
+            warm_samples = runtime.SR if not rem else runtime.SR + (512 - rem)
             for _ in range(3):
-                vad(np.zeros(runtime.SR, dtype=np.float32))
+                vad(np.zeros(warm_samples, dtype=np.float32))
         except Exception as e:
             # Never fatal — dictation still runs — but never silent either
             # (#553): the first real round pays the warmup cost, and a GPU
