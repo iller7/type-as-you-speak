@@ -55,8 +55,8 @@ def history_env(idle_status, monkeypatch, tmp_path, destroy_window):
 def test_history_page_offers_the_toggle_and_retention(history_env):
     page = history_env.page("history")
     assert set(page.fields) == {"transcript_history", "history_retention"}
-    # Opt-in (#409): off by default, no retention.
-    assert not page.fields["transcript_history"].isChecked()
+    # #626: on by default, no retention.
+    assert page.fields["transcript_history"].isChecked()
     assert page.fields["history_retention"].currentData() == "off"
 
 
@@ -109,6 +109,45 @@ def test_history_lists_entries_with_delete_controls(history_env):
     page.delete_buttons[0].click()
     assert [e["text"] for e in history.entries()] == ["second dictation"]
     assert page.entry_texts() == ["second dictation"]
+
+
+def test_history_filter_and_copy(history_env):
+    from PySide6.QtGui import QGuiApplication
+
+    from type_as_you_speak import history
+
+    history.append("alpha meeting notes", now=1000.0)
+    history.append("beta shopping list", now=2000.0)
+    history.append("alpha follow-up", now=3000.0)
+    page = history_env.page("history")
+    page.refresh()
+    page.filter_edit.setText("ALPHA")
+    assert page.entry_texts() == ["alpha meeting notes", "alpha follow-up"]
+    assert "2 of 3" in page.count_label.text()
+    page.copy_buttons[1].click()
+    assert QGuiApplication.clipboard().text() == "alpha follow-up"
+    # Clearing the filter restores the full view.
+    page.filter_edit.setText("")
+    assert page.entry_texts() == [
+        "alpha meeting notes",
+        "beta shopping list",
+        "alpha follow-up",
+    ]
+
+
+def test_history_shows_new_entries_when_the_tab_is_shown(history_env):
+    from type_as_you_speak import history
+
+    history.append("before", now=1000.0)
+    page = history_env.page("history")
+    page.refresh()
+    assert page.entry_texts() == ["before"]
+    history.append("after", now=2000.0)
+    # No timer: showing the tab re-reads the store.
+    history_env.show()
+    page.hide()
+    page.show()
+    assert page.entry_texts() == ["before", "after"]
 
 
 def test_history_delete_all_empties_the_store(history_env):

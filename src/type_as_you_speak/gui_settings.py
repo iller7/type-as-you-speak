@@ -175,6 +175,7 @@ class SettingsWindow(QMainWindow, SettingsLifecycle):
 
         typing_page = TypingPage(self)
         history_page = HistoryPage(self)
+        self._register(history_page.filter_edit, gui_data.TIPS["history_filter"])
         for page in (system_page, typing_page, history_page):
             for key, widget in page.fields.items():
                 self._fields[key] = widget
