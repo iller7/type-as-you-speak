@@ -176,7 +176,15 @@ def build_model():
             "for the ROCm build (then reinstall faster-whisper against it)."
         )
     m = _load_model(name, device="cpu", compute_type="int8")
-    runtime._log(f"model: {diagnostic_model(name)} on cpu (int8)")
+    # The decision line names why (#648): a silent CPU fallback reads as a
+    # stall, and "runtime missing vs GPU busy" is the difference between
+    # running `tays setup` and waiting the contention out. The cause is the
+    # fixed category error_detail() already classifies — never a backend
+    # message.
+    why = ""
+    if last_error is not None:
+        why = f" [auto: GPU unavailable — {error_detail(last_error)}]"
+    runtime._log(f"model: {diagnostic_model(name)} on cpu (int8){why}")
     runtime.RUNTIME.update(model=name, device="cpu")
     return m
 

@@ -102,6 +102,28 @@ def test_auto_device_falls_back_to_requested_model_on_cpu(model_factory):
     assert engine.runtime.RUNTIME == {"model": "large-v3", "device": "cpu"}
 
 
+def test_auto_cpu_fallback_names_the_runtime_cause(model_factory, monkeypatch):
+    # #648: the session-start decision line carries the classified cause —
+    # a missing runtime is a `tays setup` fix, a busy GPU is a wait-out.
+    # Fixed category only; the backend message never rides the log.
+    term = []
+    monkeypatch.setattr(engine.runtime, "_log", term.append)
+    model_factory.install(decode_fail=lambda name: True)
+    result = engine.build_model()
+    assert (result.name, result.device) == ("large-v3", "cpu")
+    line = next(t for t in term if "on cpu (int8)" in t)
+    assert "GPU runtime library missing or unloadable" in line
+
+
+def test_auto_cpu_fallback_names_the_classified_cause(model_factory, monkeypatch):
+    term = []
+    monkeypatch.setattr(engine.runtime, "_log", term.append)
+    model_factory.install(fail=lambda name, device: device == "cuda")
+    engine.build_model()
+    line = next(t for t in term if "on cpu (int8)" in t)
+    assert "backend failure" in line
+
+
 def test_gpu_ladder_logs_only_a_fixed_category(model_factory, monkeypatch):
     from type_as_you_speak import system
 

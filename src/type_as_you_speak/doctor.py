@@ -160,6 +160,43 @@ def _cuda_runtime_state(cfg: dict, gpu: str | None) -> bool | None:
     return models.cuda_runtime_present()
 
 
+def _effective_device(
+    configured: str, gpu: str | None, runtime_state: bool | None
+) -> str:
+    """What a session actually loads and why (#648): the decision a user
+    watching a slow first load needs — CPU-only machine, GPU present but
+    runtime missing (the setup fixer's offer), or the GPU path healthy.
+    A mid-session GPU failure ("busy") is not visible here: doctor is a
+    point-in-time report, and that fallback logs its reason when it
+    engages. Fixed strings only — the report never carries backend
+    messages."""
+    if configured == "cpu":
+        return 'cpu — forced by configuration (device = "cpu")'
+    if not gpu:
+        if configured == "auto":
+            return "cpu — no GPU detected"
+        return (
+            f'gpu requested (device = "{configured}") but no GPU was '
+            "detected — the session fails instead of silently falling back"
+        )
+    if runtime_state is False:
+        if configured == "auto":
+            return (
+                "cpu — GPU detected but the CUDA runtime is missing; "
+                "`tays setup` offers the fix"
+            )
+        return (
+            "gpu requested but the CUDA runtime is missing — the session "
+            "fails until the runtime is installed; `tays setup` offers the fix"
+        )
+    if configured == "auto":
+        return (
+            "gpu — the ladder picks the biggest model that fits; "
+            "CPU (int8) is the fallback when none fits"
+        )
+    return f'gpu — device = "{configured}" is forced'
+
+
 def _report() -> dict:
     """The whole readiness report as one JSON-safe dict. Read-only: every
     probe degrades to None/False/[] instead of raising."""
@@ -170,6 +207,15 @@ def _report() -> dict:
     # The AMD surface (#559): the same detection the setup fixer uses, so
     # doctor and setup never disagree about the card or the guidance.
     gpu_state = gpu_setup.detect()
+    runtime_state = _cuda_runtime_state(cfg, gpu)
+    # The device decision in one line (#648) — whisper ladder scope: the
+    # other engines carry their own device handling and the CTranslate2
+    # runtime probe does not apply to them.
+    effective = (
+        _effective_device(str(cfg.get("device", "auto")), gpu, runtime_state)
+        if str(cfg.get("engine", "whisper")) == "whisper"
+        else ""
+    )
     return {
         "version": __version__,
         "desktop": {"session": setup._session(), "de": de},
@@ -192,7 +238,8 @@ def _report() -> dict:
             "configured": cfg.get("device", "auto"),
             "gpu": gpu,
             "ladder": _ladder(cfg),
-            "cuda_runtime": _cuda_runtime_state(cfg, gpu),
+            "cuda_runtime": runtime_state,
+            "effective": effective,
             "amd_gpu": gpu_state.amd,
             # Only the machine's dictation GPU gets an AMD verdict: an
             # AMD card beside the NVIDIA one is not the dictation GPU and
@@ -330,6 +377,10 @@ def _render(rep: dict) -> str:
     device = rep["device"]
     lines.append(console.kv("configured device", device["configured"]))
     lines.append(console.kv("detected GPU", device["gpu"] or "none (CPU fallback)"))
+    if device["effective"]:
+        # #648: the decision and its reason in one line — a CPU session on
+        # a GPU machine is a question the report answers, not a stall.
+        lines.append(console.kv("sessions will run on", device["effective"]))
     runtime_state = device["cuda_runtime"]
     if runtime_state is True:
         lines += console.check_lines(

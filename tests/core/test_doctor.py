@@ -400,6 +400,67 @@ def test_doctor_reports_a_missing_cuda_runtime(quiet_probes, monkeypatch, capsys
     assert "tays setup" in out
 
 
+def test_doctor_states_the_device_decision_and_reason(quiet_probes, capsys):
+    # #648: one line names the device a session will use and why — the
+    # decision behind a slow first load, not a stall to guess at.
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["device"]["effective"] == (
+        "gpu — the ladder picks the biggest model that fits; "
+        "CPU (int8) is the fallback when none fits"
+    )
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "sessions will run on" in out
+
+
+def test_doctor_effective_device_cpu_forced(quiet_probes, capsys):
+    _write_config('device = "cpu"\n')
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["device"]["effective"] == (
+        'cpu — forced by configuration (device = "cpu")'
+    )
+
+
+def test_doctor_effective_device_without_a_gpu(quiet_probes, monkeypatch, capsys):
+    monkeypatch.setattr(cli.doctor.status, "_gpu_name", lambda: "")
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["device"]["effective"] == "cpu — no GPU detected"
+    # A forced device does not silently fall back: the report says so.
+    _write_config('device = "cuda"\n')
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["device"]["effective"].startswith("gpu requested")
+    assert "fails instead of silently falling back" in rep["device"]["effective"]
+
+
+def test_doctor_effective_device_runtime_missing(quiet_probes, monkeypatch, capsys):
+    monkeypatch.setattr(cli.doctor.models, "cuda_runtime_present", lambda: False)
+    # auto falls back to CPU, and the report names the fix.
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["device"]["effective"] == (
+        "cpu — GPU detected but the CUDA runtime is missing; "
+        "`tays setup` offers the fix"
+    )
+    # A forced device fails instead of falling back — the reason names it.
+    _write_config('device = "cuda"\n')
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert "fails until the runtime is installed" in rep["device"]["effective"]
+
+
+def test_doctor_effective_device_is_whisper_scope(quiet_probes, capsys):
+    # The other engines carry their own device handling and the
+    # CTranslate2 runtime probe does not apply — no decision line.
+    _write_config('engine = "granite"\n')
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["device"]["effective"] == ""
+
+
 def test_doctor_surfaces_the_amd_guidance_when_the_build_cannot_use_the_card(
     quiet_probes, monkeypatch, capsys
 ):

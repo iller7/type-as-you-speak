@@ -199,3 +199,5 @@ Priorité : **variable d'environnement > fichier de config > valeur par défaut 
 - **`device = "cpu"`** : toujours le CPU (int8). Fonctionne sur n'importe quelle machine, juste plus lentement.
 
 Choisissez un `model_name` plus petit (ex. `small.en`) pour réduire le coût GPU/CPU par tour et augmenter le taux de transcription, au prix d'une légère perte de précision. Si la précision souffre — par exemple un premier mot ou un mot en bordure de phrase ressort toujours mauvais — un modèle plus grand est la solution habituelle sur un GPU ; voir le [guide de dépannage](troubleshooting.md).
+
+`tays doctor` indique sur quel appareil tournera une session et pourquoi ; le [guide de dépannage](troubleshooting.md#runtime-gpu) couvre une session CPU sur une machine à GPU et le correctif d'exécution consenti.

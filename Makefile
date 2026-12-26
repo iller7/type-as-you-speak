@@ -2,6 +2,7 @@
 
 setup:
 	uv sync --locked --extra gui
+	@echo 'Next: uv run --locked tays setup — diagnoses the system tools and offers the consent-gated GPU runtime fix (asks before installing anything).'
 
 check: lint test
 	uv run --locked python scripts/check-release.py
