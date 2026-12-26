@@ -569,8 +569,8 @@ TIPS = {
     # too.
     "waveform": (
         "A live picture of your voice while you speak - the taller "
-        "the trace, the louder you're being. It shows volume only, "
-        "never the audio itself, and the trace rests a few seconds "
+        "the bar, the louder you're being. It shows volume only, "
+        "never the audio itself, and the bars rest a few seconds "
         "after you stop."
     ),
     "transcript": (

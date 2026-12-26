@@ -1,15 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
-// The shared live voice-level scope. One implementation, used by BOTH the
-// panel applet popup and the monitor window — so they cannot drift apart.
+// The shared live voice-level scope. One implementation, used by the panel
+// applet popup, the monitor window and the floating pill — so they cannot
+// drift apart.
 //
-// It is fed a ring of {ts, lvl} samples (ts in seconds, lvl 0..1) plus an
-// `animating` flag, and paints a smooth time-based trace (~6 s, newest at
-// right) that glides at ~60 fps. The 60 fps is DISPLAY-only: it re-positions
-// the whole trace against the clock every frame and interpolates the newest
-// edge out to "now", so a low sample rate still looks fluid. Peaks (top) are
-// bright; troughs (bottom) recede to a dim cool blue. There is deliberately no
-// bright outline — the fill alone carries the trace.
+// Look (#671): the documentation illustration's voice-bar band (the
+// .voice-signal figure on the docs landing page) — rounded vertical bars
+// over a radial tint, no centre axis. The bars are the live level ring
+// bucketed into fixed-length time slices spaced at the docs' bar+gap
+// rhythm, newest at the right. Every bar glides continuously with the
+// clock (positions are never quantised to slots — the smoothness the old
+// trace had), the newest edge extrapolates the last two samples out to
+// "now" at ~60 fps, and the field freezes when the data goes stale,
+// exactly like the trace this replaced.
+//
+// Data contract (pinned by tests/gui/test_shared_scope.py): fed a ring of
+// {ts, lvl} samples (ts in seconds, lvl 0..1) plus an `animating` flag.
+// The ~60 fps frame Timer runs while animating with >= 2 samples; a host
+// that mutates the bound array without reassigning leaves the timer off.
+//
+// Colours are properties so hosts can follow the system colour scheme from
+// the shared Python token table (gui_wave.PALETTE_*); the defaults are the
+// docs' dark values, which is also what a host that cannot override
+// them (the applet) renders.
 
 import QtQuick
 
@@ -21,16 +34,26 @@ Item {
     // ring of samples: [{ts: <seconds>, lvl: <0..1>}]
     property var samples: []
     // true while fresh data is flowing (drives the frame timer; false freezes
-    // the last trace in place rather than letting it scroll away)
+    // the last field in place rather than letting it scroll away)
     property bool animating: false
+    // the documentation illustration's palette (gui_wave.PALETTE_DARK)
+    property color faceColor: "#1b1825"
+    property color accentColor: "#dea6f7"
+    property color tintColor: "#2f263a"
 
     // Paint immediately when a new sample lands (covers the "just went stale —
-    // show the final frozen trace" case where the frame timer is not running).
+    // show the final frozen field" case where the frame timer is not running).
     onSamplesChanged: scope.requestPaint()
+    onFaceColorChanged: scope.requestPaint()
+    onAccentColorChanged: scope.requestPaint()
+    onTintColorChanged: scope.requestPaint()
 
     readonly property real waveSeconds: 6.0     // how much history is shown
     readonly property real floor: 0.30          // contrast stretch (quiet near 0)
     readonly property real span: 0.70
+    readonly property real barWidth: 5          // docs: .voice-signal span width
+    readonly property real barGap: 5            // docs: the gap between spans
+    readonly property real barPad: 26           // docs: horizontal padding
 
     // ~60 fps repaint, independent of the (much lower) sample cadence.
     Timer {
@@ -46,7 +69,7 @@ Item {
         anchors.fill: parent
         // Repaint when the host resizes us (the applet sizes us after load; the
         // monitor fits us on show) — otherwise the first paint happens at 0×0 and
-        // the face/axis never appear until a sample lands.
+        // the bars never appear until a sample lands.
         onWidthChanged: scope.requestPaint()
         onHeightChanged: scope.requestPaint()
         onPaint: {
@@ -54,84 +77,104 @@ Item {
             ctx.reset();
             const w = scope.width, h = scope.height, mid = h / 2;
 
-            // face + faint centre axis
-            ctx.fillStyle = "#10141c";
+            // face, then the docs' radial tint behind the bars
+            ctx.fillStyle = root.faceColor;
             ctx.fillRect(0, 0, w, h);
-            ctx.strokeStyle = "#2a3342";
-            ctx.lineWidth = 1;
-            ctx.beginPath(); ctx.moveTo(0, mid); ctx.lineTo(w, mid); ctx.stroke();
+            const tint = ctx.createRadialGradient(
+                w / 2, h / 2, 0, w / 2, h / 2, Math.max(w, h) * 0.6);
+            tint.addColorStop(0, root.tintColor);
+            tint.addColorStop(1, "rgba(0,0,0,0)");
+            ctx.fillStyle = tint;
+            ctx.fillRect(0, 0, w, h);
 
             const S = root.samples;
-            if (S && S.length >= 2) {
-                const now = Date.now() / 1000;
-                const pxPerSec = w / root.waveSeconds;
-                const disp = (l) => Math.max(0, Math.min(1, (l - root.floor) / root.span));
-                const H = mid - 2;
+            if (!S || S.length < 1) return;
+            const now = Date.now() / 1000;
+            const pad = root.barPad;
+            const area = Math.max(10, w - pad * 2);
+            const slot = root.barWidth + root.barGap;
+            const pxPerSec = area / root.waveSeconds;
+            // One bar per time slice, slices spaced exactly one slot apart on
+            // screen (the docs' bar+gap rhythm) whatever the width.
+            const slice = slot / pxPerSec;
+            const H = mid - 3;
 
-                // points, left→right: [x, topY, botY]
-                const pts = [];
-                for (let i = 0; i < S.length; i++) {
-                    const x = w - (now - S[i].ts) * pxPerSec;
-                    if (x < -2) continue;
-                    const cx = x < 0 ? 0 : x;
-                    const yoff = disp(S[i].lvl) * H;
-                    pts.push([cx, mid - yoff, mid + yoff]);
+            // The newest edge extrapolated to "now" (linear extrapolation of
+            // the last two samples, clamped) so the field glides to the
+            // present instead of stepping sample-to-sample.
+            let cur = null;
+            if (S.length >= 2) {
+                const a = S[S.length - 2], b = S[S.length - 1];
+                const dt = Math.max(0.001, b.ts - a.ts);
+                cur = Math.max(0, Math.min(1, b.lvl + (b.lvl - a.lvl) * ((now - b.ts) / dt)));
+            } else if (S.length === 1) {
+                cur = Math.max(0, Math.min(1, S[0].lvl));
+            }
+
+            const disp = (l) => Math.max(0, Math.min(1, (l - root.floor) / root.span));
+
+            // Bucket samples into absolute time slices; the loudest sample
+            // wins. Bar x is derived from the slice's START time WITHOUT
+            // quantising the position: every bar glides continuously with
+            // the clock (the old smooth trace did exactly this), so the
+            // field never steps slot-to-slot.
+            const buckets = {};
+            const add = (ts, lvl) => {
+                if (ts < now - root.waveSeconds || ts > now) return;
+                const k = Math.floor(ts / slice);
+                if (!(k in buckets) || lvl > buckets[k].lvl) {
+                    buckets[k] = { k: k, lvl: lvl, ts: ts };
                 }
-
-                // Interpolate the newest edge out to "now" (linear extrapolation
-                // of the last two samples, clamped) so the right edge glides to
-                // the present instead of stepping sample-to-sample.
-                if (pts.length >= 2) {
-                    const a = S[S.length - 2], b = S[S.length - 1];
-                    const dt = Math.max(0.001, b.ts - a.ts);
-                    let cur = b.lvl + (b.lvl - a.lvl) * ((now - b.ts) / dt);
-                    cur = Math.max(0, Math.min(1, cur));
-                    const cy = disp(cur) * H;
-                    pts.push([w, mid - cy, mid + cy]);
+            };
+            for (let i = 0; i < S.length; i++) add(S[i].ts, S[i].lvl);
+            if (cur !== null) {
+                const kNow = Math.floor(now / slice);
+                if (!(kNow in buckets) || cur > buckets[kNow].lvl) {
+                    buckets[kNow] = { k: kNow, lvl: cur, ts: now };
                 }
-                if (pts.length < 2) return;
+            }
 
-                const n = pts.length;
-                const top = [], bot = [];
-                for (let i = 0; i < n; i++) {
-                    top.push([pts[i][0], pts[i][1]]);
-                    bot.push([pts[i][0], pts[i][2]]);
-                }
+            // The docs' opacity texture (the .voice-signal nth-child pattern:
+            // later rules win, as in CSS), keyed by the bar's absolute slice
+            // so the pattern flows with the bars instead of shimmering.
+            const opacity = (k) => {
+                const n1 = k + 1;
+                let o = 0.65;
+                if (n1 % 3 === 0) o = 1;
+                if (n1 % 4 === 0) o = 0.8;
+                if (n1 % 5 === 0) o = 1;
+                if (n1 % 7 === 0) o = 0.5;
+                return o;
+            };
 
-                // Smooth a polyline through its midpoints (quadratic Bézier with
-                // each real sample as a control point) — a continuous waveform,
-                // not a faceted line.
-                const smooth = (p) => {
-                    for (let i = 1; i < n - 1; i++) {
-                        const mx = (p[i][0] + p[i + 1][0]) / 2;
-                        const my = (p[i][1] + p[i + 1][1]) / 2;
-                        ctx.quadraticCurveTo(p[i][0], p[i][1], mx, my);
-                    }
-                    ctx.lineTo(p[n - 1][0], p[n - 1][1]);
-                };
+            const hex = root.accentColor.toString();
+            const n = parseInt(hex.slice(1), 16);
+            const ar = (n >> 16) & 255, ag = (n >> 8) & 255, ab = n & 255;
 
-                // Asymmetric fill: peaks (top) stay bright so they pop, troughs
-                // (bottom) recede to a dim cool blue.
-                const grad = ctx.createLinearGradient(0, 0, 0, h);
-                grad.addColorStop(0.0, "#7ff5ea");
-                grad.addColorStop(0.5, "#1c4e6b");
-                grad.addColorStop(1.0, "#0f2839");
-
-                // Filled band: smooth top (left→right) + mirrored bottom (right→left).
-                // (No bright outline — the fill alone carries the trace.)
+            const paintBar = (x, y, bw, bh, r) => {
                 ctx.beginPath();
-                ctx.moveTo(top[0][0], top[0][1]);
-                smooth(top);
-                ctx.lineTo(bot[n - 1][0], bot[n - 1][1]);
-                for (let i = n - 2; i > 0; i--) {
-                    const mx = (bot[i][0] + bot[i - 1][0]) / 2;
-                    const my = (bot[i][1] + bot[i - 1][1]) / 2;
-                    ctx.quadraticCurveTo(bot[i][0], bot[i][1], mx, my);
-                }
-                ctx.lineTo(bot[0][0], bot[0][1]);
+                ctx.moveTo(x + r, y);
+                ctx.arcTo(x + bw, y, x + bw, y + bh, r);
+                ctx.arcTo(x + bw, y + bh, x, y + bh, r);
+                ctx.arcTo(x, y + bh, x, y, r);
+                ctx.arcTo(x, y, x + bw, y, r);
                 ctx.closePath();
-                ctx.fillStyle = grad;
                 ctx.fill();
+            };
+
+            for (const key in buckets) {
+                const b = buckets[key];
+                // Continuous glide: the slice's position is its start time's
+                // age against the clock, not a quantised slot index.
+                const age = now - b.k * slice;
+                if (age > root.waveSeconds) continue;
+                const x = Math.min(pad + area - age * pxPerSec - root.barWidth, pad + area - root.barWidth);
+                if (x + root.barWidth < pad - slot) continue;
+                // a quiet stub so the band never goes invisible, like the
+                // docs' shortest span
+                const yoff = Math.max(disp(b.lvl), 0.06) * H;
+                ctx.fillStyle = "rgba(" + ar + "," + ag + "," + ab + "," + opacity(b.k) + ")";
+                paintBar(x, mid - yoff, root.barWidth, yoff * 2, root.barWidth / 2);
             }
         }
     }

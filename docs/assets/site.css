@@ -1,68 +1,70 @@
-/* Site palette: Catppuccin v1.8.0 — Latte (light) and Mocha (dark); mauve
-   is the accent. Surfaces, text and strokes are the official flavour
-   values; tints, code and table shades are blends of them, weighted per
-   flavour so text/background pairs stay legible (ratios in the #663 PR). */
+/* Site palette: the light and dark themes of the docs illustration; mauve
+   is the accent. The values are tuned in-house — the product's own palette,
+   not a copy of any third-party one. Surfaces, text and strokes are the
+   palette's base values; tints, code and table shades are blends of them,
+   weighted per theme so text/background pairs stay legible (ratios in the
+   #663 PR). */
 :root {
   font-size: 95%;
   color-scheme: light;
-  --ink: #4c4f69;
-  --muted: #5c5f77;
-  --surface: #e6e9ef;
-  --panel: #eff1f5;
-  --stroke: #ccd0da;
-  --accent: #8839ef;
-  --accent-ink: #8839ef;
-  --on-accent: #eff1f5;
-  --action-hover: #7430cb;
-  --on-action-hover: #eff1f5;
-  --tint: #eae8f5;
-  --code: #e6e9ee;
-  --table: #e1e4ea;
-  --table-heading: #d8dce3;
+  --ink: #504c69;
+  --muted: #5f5c77;
+  --surface: #e6e7ef;
+  --panel: #eff0f5;
+  --stroke: #cccdda;
+  --accent: #a413ec;
+  --accent-ink: #a413ec;
+  --on-accent: #eff0f5;
+  --action-hover: #7f28aa;
+  --on-action-hover: #eff0f5;
+  --tint: #ede8f5;
+  --code: #e6e7ee;
+  --table: #e1e2ea;
+  --table-heading: #d8d9e3;
 }
 ::selection {
-  background: #8839ef4d;
+  background: #a413ec4d;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --ink: #cdd6f4;
-  --muted: #bac2de;
-  --surface: #181825;
-  --panel: #11111b;
-  --stroke: #313244;
-  --accent: #cba6f7;
-  --accent-ink: #cba6f7;
-  --on-accent: #11111b;
-  --action-hover: #9f5af0;
-  --on-action-hover: #11111b;
-  --tint: #2a263a;
-  --code: #191925;
-  --table: #1e1e2b;
-  --table-heading: #262636;
+  --ink: #cdcdf4;
+  --muted: #babade;
+  --surface: #1b1825;
+  --panel: #13111b;
+  --stroke: #343144;
+  --accent: #dea6f7;
+  --accent-ink: #dea6f7;
+  --on-accent: #13111b;
+  --action-hover: #c25af0;
+  --on-action-hover: #13111b;
+  --tint: #2f263a;
+  --code: #1c1925;
+  --table: #211e2b;
+  --table-heading: #2a2636;
 }
 :root[data-theme="dark"] ::selection {
-  background: #cba6f74d;
+  background: #dea6f74d;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --ink: #cdd6f4;
-    --muted: #bac2de;
-    --surface: #181825;
-    --panel: #11111b;
-    --stroke: #313244;
-    --accent: #cba6f7;
-    --accent-ink: #cba6f7;
-    --on-accent: #11111b;
-    --action-hover: #9f5af0;
-    --on-action-hover: #11111b;
-    --tint: #2a263a;
-    --code: #191925;
-    --table: #1e1e2b;
-    --table-heading: #262636;
+    --ink: #cdcdf4;
+    --muted: #babade;
+    --surface: #1b1825;
+    --panel: #13111b;
+    --stroke: #343144;
+    --accent: #dea6f7;
+    --accent-ink: #dea6f7;
+    --on-accent: #13111b;
+    --action-hover: #c25af0;
+    --on-action-hover: #13111b;
+    --tint: #2f263a;
+    --code: #1c1925;
+    --table: #211e2b;
+    --table-heading: #2a2636;
   }
   :root:not([data-theme="light"]) ::selection {
-    background: #cba6f74d;
+    background: #dea6f74d;
   }
 }
 /* Mermaid diagrams follow the site palette through mermaid 13's host-page

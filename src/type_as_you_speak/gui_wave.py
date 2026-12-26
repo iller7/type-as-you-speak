@@ -16,9 +16,62 @@ from __future__ import annotations
 import os
 import time
 
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtQuickWidgets import QQuickWidget
 
 from .monitor_state import WaveHistory
+
+# Phase words — one mapping, shared by every surface that shows phase
+# (#671: moved here from pill.py so the Monitor's status line reads the
+# same words without importing the pill).
+PHASE_LABELS = {
+    "stopped": "Idle",
+    "preparing": "Preparing…",
+    "ready": "Ready — speak now",
+    "listening": "Listening",
+    "processing": "Processing…",
+}
+
+# The documentation illustration's palette (#671): the light and dark
+# values the docs site uses for its dictation figure
+# (docs/assets/site.css). One table for every surface that mirrors
+# the docs look — the card chrome and the scope's bar band — so the pill,
+# the Monitor and the docs cannot drift apart. A drift-guard test pins
+# each value to the docs CSS. The dark values are also waveform.qml's
+# built-in defaults: a host that cannot override them (the applet) keeps
+# the identity look.
+PALETTE_LIGHT = {
+    "face": "#e6e7ef",  # --surface
+    "panel": "#eff0f5",  # --panel
+    "stroke": "#cccdda",  # --stroke
+    "ink": "#504c69",  # --ink
+    "muted": "#5f5c77",  # --muted
+    "accent": "#a413ec",  # --accent
+    "tint": "#ede8f5",  # --tint
+}
+PALETTE_DARK = {
+    "face": "#1b1825",
+    "panel": "#13111b",
+    "stroke": "#343144",
+    "ink": "#cdcdf4",
+    "muted": "#babade",
+    "accent": "#dea6f7",
+    "tint": "#2f263a",
+}
+
+
+def scheme_is_dark() -> bool:
+    """True when the system colour scheme is explicitly dark. An unknown
+    scheme reads as light — the docs' light theme — the same way the site
+    starts from its light palette before a dark preference arrives."""
+    return QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark
+
+
+def current_palette() -> dict[str, str]:
+    """The illustration palette for the active colour scheme."""
+    return PALETTE_DARK if scheme_is_dark() else PALETTE_LIGHT
+
 
 # Tick cadences: fast while levels flow, slow once the trace is frozen.
 # The Monitor and the pill share both (issue #651).
