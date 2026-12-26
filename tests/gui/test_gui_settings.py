@@ -1618,3 +1618,41 @@ def test_reopen_then_save_round_trip_keeps_mid_line_hash_lines(
     # Reopening shows the same fixed point.
     standalone.reload()
     assert standalone.replacements_area.toPlainText() == "C# => C Sharp\num =>"
+
+
+def test_reset_to_defaults_backs_up_then_reloads(standalone, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QMessageBox
+
+    from type_as_you_speak import config, gui_settings
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('model_name = "tiny.en"\n')
+    monkeypatch.setattr(
+        gui_settings.QMessageBox,
+        "question",
+        lambda *a, **k: QMessageBox.StandardButton.Yes,
+    )
+    standalone.reset_to_defaults()
+    assert 'model_name = "tiny.en"' not in path.read_text()
+    backups = list(path.parent.glob("config.toml.bak-*"))
+    assert len(backups) == 1
+    assert backups[0].read_text() == 'model_name = "tiny.en"\n'
+
+
+def test_reset_to_defaults_cancelled_changes_nothing(standalone, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from type_as_you_speak import config, gui_settings
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('model_name = "tiny.en"\n')
+    monkeypatch.setattr(
+        gui_settings.QMessageBox,
+        "question",
+        lambda *a, **k: QMessageBox.StandardButton.No,
+    )
+    standalone.reset_to_defaults()
+    assert path.read_text() == 'model_name = "tiny.en"\n'
+    assert not list(path.parent.glob("config.toml.bak-*"))

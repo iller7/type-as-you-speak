@@ -462,6 +462,24 @@ def user_config_path() -> Path:
     return xdg_base("XDG_CONFIG_HOME", ".config") / "type-as-you-speak" / "config.toml"
 
 
+def reset_to_defaults(sample_text: str) -> Path | None:
+    """Overwrite the user config with the shipped sample, backing up the
+    current file first. Returns the backup path, or None when there was
+    no config to back up. The backup is a plain byte copy, so a reset is
+    always reversible by hand."""
+    import shutil
+    import time
+
+    path = user_config_path()
+    backup = None
+    if path.is_file():
+        backup = path.with_name(path.name + ".bak-" + time.strftime("%Y%m%d-%H%M%S"))
+        shutil.copy2(path, backup)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path.write_text(sample_text, encoding="utf-8")
+    return backup
+
+
 def _load_user_config() -> dict:
     p = user_config_path()
     if not p.is_file():
