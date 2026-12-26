@@ -154,6 +154,30 @@ def test_documented_exemption_skips_the_dependency(tmp_path, monkeypatch):
     assert module.check_aur_dependencies(root) is None
 
 
+def test_metainfo_has_a_default_screenshot_backed_by_a_repo_asset():
+    """Issue #433: software centres show no imagery without a
+    <screenshots> entry. The default screenshot must point at an asset
+    that actually ships in the repo, so the entry cannot go stale."""
+    tree = ET.parse(ROOT / "data/type-as-you-speak.metainfo.xml")
+    shots = tree.getroot().findall("screenshots/screenshot")
+    assert shots, "metainfo has no <screenshots> entry"
+    defaults = [shot for shot in shots if shot.get("type") == "default"]
+    assert defaults, "no screenshot marked type=default"
+    image = defaults[0].findtext("image")
+    assert image and image.startswith("https://"), image
+    assert (ROOT / "docs/assets" / Path(image).name).is_file(), (
+        f"screenshot image {image} has no file under docs/assets"
+    )
+    assert defaults[0].findtext("caption"), "default screenshot needs a caption"
+
+
+def test_readme_shows_the_settings_window():
+    """Issue #433: the README carries no image at all; it must show the
+    settings window from the same repo asset the metainfo uses."""
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "](docs/assets/settings-window.png)" in readme
+
+
 @pytest.mark.parametrize("problem", ["wrong link", "missing link", "old description"])
 def test_rejects_stale_appstream_notes(tmp_path, problem):
     source = ROOT / "data/type-as-you-speak.metainfo.xml"
