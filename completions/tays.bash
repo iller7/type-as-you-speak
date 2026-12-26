@@ -37,7 +37,7 @@ _tays_complete() {
         toggle) flags=(--model --engine --json -h --help) ;;
         status) flags=(--json -h --help) ;;
         logs) flags=(--follow --lines -h --help) ;;
-        setup) flags=(--download-model --fix-input --fix-gpu -h --help) ;;
+        setup) flags=(--download-model --fix-input --fix-gpu --no-addons -h --help) ;;
         download) flags=(--engine --force --cleanup -h --help) ;;
         models) flags=(--engine -h --help) ;;
         use-checkout) flags=(-h --help) ;;

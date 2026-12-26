@@ -18,7 +18,7 @@ import tomllib
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-EXTENSION = ROOT / "gnome-extension"
+EXTENSION = ROOT / "src" / "type_as_you_speak" / "data" / "gnome-extension"
 
 
 def _metadata():
@@ -72,12 +72,15 @@ def test_icons_are_the_canonical_pair_byte_for_byte():
 
 
 def test_installer_enables_the_metadata_uuid():
-    """install.sh enables a hard-coded uuid; if it drifts from
+    """addons.py enables a hard-coded uuid; if it drifts from
     metadata.json the enable step silently targets the wrong extension."""
-    text = (ROOT / "install.sh").read_text(encoding="utf-8")
+    text = (ROOT / "src" / "type_as_you_speak" / "addons.py").read_text(
+        encoding="utf-8"
+    )
     uuid = _metadata()["uuid"]
-    assert f"gnome-extensions enable {uuid}" in text
-    assert f"extensions/{uuid}" in text
+    assert f'GNOME_EXTENSION_ID = "{uuid}"' in text
+    assert '["gnome-extensions", "enable", GNOME_EXTENSION_ID]' in text
+    assert '"gnome-shell" / "extensions" / GNOME_EXTENSION_ID' in text
 
 
 def test_extension_version_matches_the_project():

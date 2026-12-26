@@ -9,8 +9,9 @@
 #   5. writes a sample config
 #   6. writes the desktop entries: the tray icon's autostart entry and the
 #      app-menu entry (opens the Monitor window) plus the icon it resolves
-#   7. (optional, --applet) installs the KDE Plasma panel applet + its icon
-#   8. (optional, --gnome-extension) installs the GNOME Shell panel extension
+#   7. installs the panel add-on for the detected desktop (the KDE Plasma
+#      applet, or the GNOME Shell extension); --applet / --gnome-extension
+#      force a specific one instead of auto-detecting
 #
 # Re-run after fetching code to install a validated, non-editable source snapshot.
 # sudo is used only where you approved it, never silently: the distro package
@@ -22,8 +23,8 @@
 # Usage:
 #   ./install.sh              # everything
 #   ./install.sh --no-daemon  # skip enabling the ydotool daemon (I'll do it myself)
-#   ./install.sh --applet     # also install the KDE Plasma panel applet (+ its icon)
-#   ./install.sh --gnome-extension  # also install the GNOME Shell panel extension
+#   ./install.sh --applet     # force the KDE Plasma panel applet (+ its icon)
+#   ./install.sh --gnome-extension  # force the GNOME Shell panel extension
 #   ./install.sh --install-deps  # install missing OS packages without prompting
 #
 # One-step install (no checkout needed — installs the latest release):
@@ -264,6 +265,10 @@ if [ -e "$BIN_LINK" ] || [ -L "$BIN_LINK" ]; then
     exit 1
   fi
 fi
+# Fail fast on a forced add-on whose destination is already occupied by
+# something that is not ours — before spending a build cycle on it. The
+# same guard lives in type_as_you_speak.addons for `tays setup` and for
+# auto-detected installs.
 PKG_DST="$XDG_DATA_HOME/plasma/plasmoids/org.iller7.tays"
 if [ "$ENABLE_APPLET" = 1 ] && [ -e "$PKG_DST" ] && [ ! -f "$PKG_DST/metadata.json" ]; then
   fail "Unexpected existing applet path at $PKG_DST. Check its contents before installing."
@@ -493,51 +498,17 @@ else
   ok "config present at $CFG_FILE (left untouched)"
 fi
 
-# ---- 6. optional: KDE Plasma panel applet (./install.sh --applet) -------------
-if [ "$ENABLE_APPLET" = "1" ] && [ -d "$SCRIPT_DIR/applet" ]; then
-  say "Installing the KDE panel applet"
-  # The icon must resolve through the icon theme (that's how applet icons are
-  # looked up) — the standard place for an app icon is the hicolor theme.
-  # The applet bundles no icons of its own: the canonical grey/red status
-  # pair lives in the package's icons folder (the same files the Qt tray
-  # reads), and its theme names match the file names.
-  ICON_DIR="$XDG_DATA_HOME/icons/hicolor/scalable/apps"
-  mkdir -p "$ICON_DIR"
-  install -m 644 "$SCRIPT_DIR/src/type_as_you_speak/icons/type-as-you-speak-idle.svg" \
-                 "$SCRIPT_DIR/src/type_as_you_speak/icons/type-as-you-speak-active.svg" \
-                 "$ICON_DIR/"
-  ok "installed icons -> $ICON_DIR"
-
-  mkdir -p "$XDG_DATA_HOME/plasma/plasmoids"
-  rm -rf "$PKG_DST"
-  cp -R "$SCRIPT_DIR/applet" "$PKG_DST"
-  ok "installed applet -> $PKG_DST"
-  echo
-  echo "  Now: right-click the panel -> Add Widgets -> 'type-as-you-speak' -> add."
-  echo "  (If an old copy is on the panel, remove it first — Plasma keeps the"
-  echo "   version it first loaded in memory for the life of the session.)"
-fi
-
-# ---- 7. optional: GNOME Shell panel extension (./install.sh --gnome-extension) --
-if [ "$ENABLE_GNOME_EXT" = "1" ] && [ -d "$SCRIPT_DIR/gnome-extension" ]; then
-  if ! have gnome-extensions; then
-    warn "gnome-extensions not found — skipping the GNOME extension (not a GNOME session?)"
-  else
-    say "Installing the GNOME Shell extension"
-    mkdir -p "$(dirname "$EXT_DST")"
-    rm -rf "$EXT_DST"
-    cp -R "$SCRIPT_DIR/gnome-extension" "$EXT_DST"
-    ok "installed extension -> $EXT_DST"
-    if gnome-extensions enable tays@iller7-github; then
-      ok "enabled tays@iller7-github"
-      echo
-      echo "  The panel button should appear right away; if it does not,"
-      echo "  log out and back in (the shell caches the extension list)."
-    else
-      warn "extension installed but not enabled — enable it with:"
-      warn "  gnome-extensions enable tays@iller7-github"
-    fi
-  fi
+# ---- 6. panel add-on: KDE applet / GNOME extension ----------------------------
+# Auto-detected from the desktop session; --applet / --gnome-extension force
+# a specific one. The installed Python owns the copy logic (the sources
+# ship as package data), so this works from a checkout and from the
+# one-step download alike.
+addon_args=()
+[ "$ENABLE_APPLET" = "1" ] && addon_args+=(--kde)
+[ "$ENABLE_GNOME_EXT" = "1" ] && addon_args+=(--gnome)
+if ! "$VENV/bin/python" -I -m type_as_you_speak.addons "${addon_args[@]}"; then
+  fail "desktop add-on install failed"
+  exit 1
 fi
 
 # Use the installed app's desktop writer, including the same tray opt-out as Settings.

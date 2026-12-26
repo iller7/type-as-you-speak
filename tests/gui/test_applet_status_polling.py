@@ -14,7 +14,16 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-APPLET_MAIN = ROOT / "applet" / "contents" / "ui" / "main.qml"
+APPLET_MAIN = (
+    ROOT
+    / "src"
+    / "type_as_you_speak"
+    / "data"
+    / "applet"
+    / "contents"
+    / "ui"
+    / "main.qml"
+)
 
 
 def _main_qml() -> str:

@@ -30,7 +30,7 @@ uv run --locked tays --help
 uv run --locked tays --version
 ```
 
-`make setup` exécute `uv sync --locked --extra gui` avec l'interpréteur sélectionné. uv installe le projet en mode éditable et inclut le groupe de dépendances `dev` par défaut ; l'extra `gui` ajoute PySide6 et le support d'édition TOML. Aucun compte LLM cloud ni audio privé n'est requis. Exécutez ensuite `uv run --locked tays setup` une fois : `make setup` ne synchronise que l'environnement, et la seconde étape est celle qui diagnostique les outils système et écrit les entrées bureau (démarrage du plateau et entrée du menu d'applications) pour ce dépôt.
+`make setup` exécute `uv sync --locked --extra gui` avec l'interpréteur sélectionné. uv installe le projet en mode éditable et inclut le groupe de dépendances `dev` par défaut ; l'extra `gui` ajoute PySide6 et le support d'édition TOML. Aucun compte LLM cloud ni audio privé n'est requis. Exécutez ensuite `uv run --locked tays setup` une fois : `make setup` ne synchronise que l'environnement, et la seconde étape est celle qui diagnostique les outils système et écrit les entrées bureau (démarrage du plateau et entrée du menu d'applications) pour ce dépôt, plus l'addon de panneau du bureau détecté (applet KDE ou extension GNOME ; `--no-addons` s'en dispense).
 
 Utilisez `uv run --locked` pour que les commandes s'exécutent contre ce checkout plutôt que contre un `tays` installé séparément. Gardez `uv.lock` commité. Un rafraîchissement de dépendances délibéré utilise `uv lock --upgrade`, suivi de tests appropriés, d'audits de dépendances et de vérifications de paquets ; ne modifiez pas le fichier de verrouillage à la main.
 

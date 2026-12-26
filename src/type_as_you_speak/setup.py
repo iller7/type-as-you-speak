@@ -321,6 +321,30 @@ def cmd_setup(_args) -> int:
                 f"  {console.warn_mark()} could not write the desktop menu entry: {e}"
             )
 
+        # The panel add-on for this desktop (#633): KDE gets the Plasma
+        # applet, GNOME the Shell extension — both drive the CLI, so they
+        # belong to the same desktop-integration pass as the autostart
+        # and menu entries. --no-addons opts out.
+        if not getattr(_args, "no_addons", False):
+            from . import addons
+
+            desktop = addons.detect_desktop()
+            if desktop is None:
+                print(
+                    "  "
+                    + console.info_mark()
+                    + " no KDE Plasma or GNOME desktop detected"
+                    " — skipping the panel add-on"
+                )
+            else:
+                try:
+                    addons.print_result(addons.install_for(desktop))
+                except (OSError, ValueError) as e:
+                    print(
+                        f"  {console.warn_mark()} could not install the"
+                        f" {desktop} add-on: {e}"
+                    )
+
     print()
     print(console.section("Next steps"))
     print(

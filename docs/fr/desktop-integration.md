@@ -39,16 +39,15 @@ Pour une icône de micro toujours présente dans votre panneau. L'applet est un 
 
 La vérification d'état est adaptative (#440) : toutes les deux secondes pendant qu'une session tourne, toutes les quinze secondes à l'arrêt. Une action émise depuis l'applet actualise immédiatement l'état ; seules les modifications survenues ailleurs (par exemple une session arrêtée depuis un autre terminal) attendent la prochaine vérification.
 
-Installez-la (nécessite l'application installée comme ci-dessus — l'applet trouve `tays` dans vos emplacements habituels ; les icônes de micro vont dans votre thème d'icônes, là où Plasma cherche les icônes d'applet) :
+`tays setup` l'installe automatiquement sous KDE Plasma — le bureau est détecté depuis `XDG_CURRENT_DESKTOP` / `XDG_SESSION_DESKTOP`, en repli sur la présence de `plasmashell` — avec le démarrage du plateau et l'entrée du menu d'applications. Les sources de l'applet sont livrées avec le paquet, donc cela fonctionne depuis pipx, les paquets de distribution et les dépôts ; `./install.sh` fait de même, et `--applet` force l'applet même quand la détection dit autre chose. Pour ne pas l'installer au setup, utilisez `tays setup --no-addons`. L'applet trouve `tays` dans vos emplacements habituels, et les icônes de micro vont dans votre thème d'icônes, là où Plasma cherche les icônes d'applet :
 
 ```bash
-cd type-as-you-speak
-./install.sh --applet
-# ou, manuellement :
+tays setup   # installe l'applet (avec le démarrage du plateau et l'entrée du menu)
+# ou, manuellement (depuis un dépôt) :
 #   mkdir -p ~/.local/share/icons/hicolor/scalable/apps
 #   cp src/type_as_you_speak/icons/type-as-you-speak-idle.svg ~/.local/share/icons/hicolor/scalable/apps/
 #   cp src/type_as_you_speak/icons/type-as-you-speak-active.svg ~/.local/share/icons/hicolor/scalable/apps/
-#   cp -r applet ~/.local/share/plasma/plasmoids/org.iller7.tays
+#   cp -r src/type_as_you_speak/data/applet ~/.local/share/plasma/plasmoids/org.iller7.tays
 ```
 
 Ensuite, faites un clic droit sur votre panneau → **Add Widgets…** → cherchez "type-as-you-speak" → ajoutez.
@@ -71,14 +70,13 @@ La vérification d'état est adaptative (#440) : toutes les deux secondes pendan
 
 L'indicateur lit le fichier de niveau local que le moteur publie pendant qu'une session est en direct ; rien ne quitte la machine. L'extension déclare la prise en charge de GNOME Shell 45 à 51 dans ses métadonnées.
 
-Installez-la (nécessite l'application installée comme ci-dessus — l'extension trouve `tays` dans vos emplacements habituels) :
+`tays setup` l'installe et l'active automatiquement sous GNOME, détecté de la même façon ; `./install.sh` fait de même, et `--gnome-extension` force l'extension. Pour ne pas l'installer au setup, utilisez `tays setup --no-addons`. L'extension trouve `tays` dans vos emplacements habituels :
 
 ```bash
-cd type-as-you-speak
-./install.sh --gnome-extension
-# ou, manuellement :
+tays setup   # installe et active l'extension
+# ou, manuellement (depuis un dépôt) :
 #   mkdir -p ~/.local/share/gnome-shell/extensions
-#   cp -r gnome-extension ~/.local/share/gnome-shell/extensions/tays@iller7-github
+#   cp -r src/type_as_you_speak/data/gnome-extension ~/.local/share/gnome-shell/extensions/tays@iller7-github
 #   gnome-extensions enable tays@iller7-github
 ```
 

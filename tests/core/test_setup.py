@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from type_as_you_speak import gpu_setup, setup
+from type_as_you_speak import addons, gpu_setup, setup
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -1024,3 +1024,23 @@ def test_setup_warns_and_continues_when_the_menu_write_fails(
     assert rc == 0
     assert "could not write the desktop menu entry" in out
     assert "tray icon autostart" in out  # the tray write still ran
+
+
+def test_setup_installs_the_detected_desktop_addon(monkeypatch, tmp_path, capsys):
+    # #633: setup installs the panel add-on for the detected desktop
+    # alongside the autostart and menu entries.
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    monkeypatch.setattr(addons, "detect_desktop", lambda *a, **k: "kde")
+    rc = setup.cmd_setup(SimpleNamespace(download_model=False))
+    assert rc == 0
+    dest = tmp_path / "plasma" / "plasmoids" / "org.iller7.tays"
+    assert (dest / "metadata.json").is_file()
+    assert "Add Widgets" in capsys.readouterr().out
+
+
+def test_setup_no_addons_skips_the_panel_addon(monkeypatch, tmp_path):
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    monkeypatch.setattr(addons, "detect_desktop", lambda *a, **k: "kde")
+    rc = setup.cmd_setup(SimpleNamespace(download_model=False, no_addons=True))
+    assert rc == 0
+    assert not (tmp_path / "plasma" / "plasmoids" / "org.iller7.tays").exists()
