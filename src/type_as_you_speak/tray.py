@@ -85,6 +85,7 @@ def _status_text(st: dict) -> str:
         else:
             on = dev.upper()
         phase = {
+            "ready": "Ready",
             "listening": "Listening",
             "processing": "Processing",
         }.get(st.get("state"), "Preparing")

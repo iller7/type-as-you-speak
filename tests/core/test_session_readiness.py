@@ -43,6 +43,16 @@ def test_matching_live_session_can_report_listening(monkeypatch, tmp_path):
     assert cli._status_dict()["state"] == "listening"
 
 
+def test_matching_live_session_can_report_ready(monkeypatch, tmp_path):
+    # #649: "ready" (model up, waiting for speech) is a confirmed live
+    # state like listening/processing — status forwards it, not "preparing".
+    monkeypatch.setattr(cli.system, "_is_running", lambda: (True, 123))
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(cli.status, "_cpu_name", lambda: None)
+    (tmp_path / "live.json").write_text(json.dumps({"pid": 123, "state": "ready"}))
+    assert cli._status_dict()["state"] == "ready"
+
+
 def test_detached_launch_does_not_announce_listening(monkeypatch, tmp_path, capsys):
     events = []
     monkeypatch.setattr(cli.system, "_prepare_env", lambda: None)

@@ -137,6 +137,16 @@ def test_tray_icon_pair_ships_and_renders(offscreen):
             "● Preparing - small.en on Ryzen 9 (CPU)",
         ),
         (
+            {
+                "running": True,
+                "state": "ready",
+                "model": "small.en",
+                "device": "cpu",
+                "cpu": "Ryzen 9",
+            },
+            "● Ready - small.en on Ryzen 9 (CPU)",
+        ),
+        (
             {"running": False, "model": "small.en", "device": "auto"},
             "● Stopped - small.en (device: auto)",
         ),

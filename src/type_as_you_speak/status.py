@@ -156,7 +156,7 @@ def _session_status(cfg: dict) -> tuple[dict, bool]:
             st["level"] = lvl["level"]
         live = _read_live_state(pid)
         if live:
-            if live.get("state") in ("listening", "processing"):
+            if live.get("state") in ("ready", "listening", "processing"):
                 st["state"] = live["state"]
             st["strict_offline"] = live.get("strict_offline")
             st["network_guard"] = live.get("network_guard")

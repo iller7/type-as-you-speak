@@ -247,6 +247,13 @@ def run_session(reader, t0, prepared=None):
             )
 
     warmup()
+    # Model up, VAD warm: the session waits for speech, and that is a
+    # distinct publishable moment (#649) — the pill can say "ready, speak
+    # now" before the user talks, so a slow first load never reads as an
+    # endless "Preparing…". "listening" and the ready notification still
+    # wait for the first VAD-positive chunk (#579).
+    runtime.RUNTIME["state"] = "ready"
+    runtime._write_live_state()
     type_text = typing.make_type()
     _warn_output_tools()
 
@@ -1051,7 +1058,8 @@ def run_session(reader, t0, prepared=None):
     def do_round(*args, **kwargs):
         # "Processing" is a published phase (#452): a decode round is
         # recognising/committing, not listening. State returns to
-        # listening once speech has arrived, else preparing.
+        # listening once speech has arrived, else ready — the model is
+        # up by the first round (#649), so never back to "preparing".
         if not runtime._stop["flag"]:
             runtime.RUNTIME["state"] = "processing"
             runtime._write_live_state()
@@ -1060,7 +1068,7 @@ def run_session(reader, t0, prepared=None):
         finally:
             if not runtime._stop["flag"]:
                 runtime.RUNTIME["state"] = (
-                    "listening" if last_speech is not None else "preparing"
+                    "listening" if last_speech is not None else "ready"
                 )
                 runtime._write_live_state()
 

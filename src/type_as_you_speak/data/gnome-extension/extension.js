@@ -327,7 +327,8 @@ export default class TaysExtension extends Extension {
             this._statusOk = true;
             this._running = !!st.running;
             this._phase = this._running
-                ? (st.state === 'listening' ? 'listening' : 'preparing')
+                ? (st.state === 'listening' ? 'listening'
+                    : st.state === 'ready' ? 'ready' : 'preparing')
                 : 'stopped';
             this._detail = this._describe(st);
             if (was !== this._running) {
@@ -571,9 +572,11 @@ export default class TaysExtension extends Extension {
         if (!this._installed)
             return _('● Not installed');
         if (this._running) {
-            return this._phase === 'listening'
-                ? fmt(_('● Listening — %1'), this._detail)
-                : fmt(_('● Preparing — %1'), this._detail);
+            if (this._phase === 'listening')
+                return fmt(_('● Listening — %1'), this._detail);
+            if (this._phase === 'ready')
+                return fmt(_('● Ready — %1'), this._detail);
+            return fmt(_('● Preparing — %1'), this._detail);
         }
         return this._statusOk
             ? fmt(_('● Stopped — %1'), this._detail)
@@ -584,9 +587,11 @@ export default class TaysExtension extends Extension {
         if (!this._installed)
             return _('Not installed');
         if (this._running) {
-            return this._phase === 'listening'
-                ? fmt(_('Listening — %1'), this._detail)
-                : fmt(_('Preparing — %1'), this._detail);
+            if (this._phase === 'listening')
+                return fmt(_('Listening — %1'), this._detail);
+            if (this._phase === 'ready')
+                return fmt(_('Ready — %1'), this._detail);
+            return fmt(_('Preparing — %1'), this._detail);
         }
         return this._statusOk
             ? fmt(_('Stopped — %1'), this._detail)
