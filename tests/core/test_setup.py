@@ -119,6 +119,16 @@ def test_session_detects_a_live_wayland_socket(monkeypatch, tmp_path):
     assert setup._session() == "wayland"
 
 
+def test_setup_summary_mentions_the_panel_addon():
+    # The About table and generated reference read this string straight
+    # from the parser — it must stay honest about the add-on install
+    # (#633), not revert to the pre-add-on wording.
+    from type_as_you_speak import cli
+
+    summaries = {name: summary for name, summary, _cmd in cli.iter_subcommands()}
+    assert "add-on" in summaries["setup"]
+
+
 # ---- cmd_setup: the requirement check ---------------------------------------
 
 

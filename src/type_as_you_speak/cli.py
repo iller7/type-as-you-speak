@@ -9,7 +9,7 @@ Commands
           This is the command to bind to your Dictation key.
   status  Show session state and the current model and device.
   logs    Tail the bounded session log — --follow keeps streaming new lines.
-  setup   Check system requirements (GUI session, ydotool, deps) and write a sample config file for you to edit.
+  setup   Check system requirements (GUI session, ydotool, deps), write a sample config file for you to edit, and install the desktop panel add-on (KDE applet / GNOME extension) for the detected desktop.
   doctor  Read-only readiness report: desktop, input tools, audio, model, keybind and config warnings.
 
 The session is always managed via a PID file in the XDG state dir
@@ -500,7 +500,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     lg.set_defaults(func=cmd_logs)
     setup_cmd = sub.add_parser(
-        "setup", help="check requirements and write sample config"
+        "setup",
+        help="check requirements, write sample config and install the desktop panel add-on",
     )
     setup_cmd.add_argument(
         "--download-model",
