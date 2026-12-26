@@ -25,6 +25,7 @@ _DOCS_VAR = {
     "muted": "--muted",
     "accent": "--accent",
     "tint": "--tint",
+    "danger": "--danger",
 }
 
 
@@ -102,4 +103,35 @@ def test_card_status_and_scheme_restyle(monkeypatch):
     assert "babade" in card.title.styleSheet()  # dark muted on the title
     assert "cdcdf4" in card.status.styleSheet()  # dark ink on the status line
     assert "dea6f7" in card.dot.styleSheet()  # dark accent dot
+    card.deleteLater()
+
+
+def test_top_bar_fakes_no_decorations(monkeypatch):
+    """#677: the illustration's window dots stand for the DE's real
+    decorations — our surfaces do not fake them, and the decorative
+    diamond glyph slot is gone. The title stays centred between two
+    stretches."""
+    import pytest
+
+    try:
+        from PySide6.QtWidgets import QApplication
+
+        from type_as_you_speak import gui_card, gui_wave
+    except ImportError as e:  # pragma: no cover - gui extra not installed
+        pytest.skip(f"PySide6 not available: {e}")
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: False)
+    card = gui_card.DictationCard()
+    card.show()
+    assert not hasattr(card, "dots"), "the faux window dots are gone (#677)"
+    assert not hasattr(card, "glyph"), "the decorative glyph slot is gone (#677)"
+    bar = card.top_bar.layout()
+    assert bar.count() == 3, "the top bar is stretch, title, stretch"
+    assert bar.itemAt(1).widget() is card.title
+    assert bar.itemAt(0).widget() is None, "the title is flanked by stretches"
+    assert bar.itemAt(2).widget() is None, "the title is flanked by stretches"
     card.deleteLater()

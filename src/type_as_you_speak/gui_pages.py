@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import gui_data, history
+from . import gui_data, gui_wave, history
 from .config import load_config
 
 
@@ -190,6 +190,11 @@ class HistoryPage(QWidget):
         self._listed: list[str] = []
         self.copy_buttons: list[QToolButton] = []
         self.delete_buttons: list[QToolButton] = []
+        # The icon controls are scheme-styled like every other surface;
+        # a scheme flip while the page is up restyles them live.
+        QGuiApplication.styleHints().colorSchemeChanged.connect(
+            lambda _scheme: self._style_row_buttons()
+        )
 
     def showEvent(self, event) -> None:
         # The tab is a live view of the store: re-read when it becomes
@@ -235,14 +240,21 @@ class HistoryPage(QWidget):
             label.setWordWrap(True)
             label.setTextInteractionFlags(Qt.TextSelectableByMouse)
             rv.addWidget(label, 1)
+            # #677: icon controls — the copy diamond and the delete ✕ —
+            # carrying the words the text buttons showed as accessible
+            # names and tooltips; the scheme styles them (below).
             copy_button = QToolButton(row)
-            copy_button.setText(self.tr("Copy"))
+            copy_button.setText("◇")
+            copy_button.setAccessibleName(self.tr("Copy"))
+            copy_button.setToolTip(self.tr("Copy"))
             copy_button.clicked.connect(
                 lambda _=False, text=entry["text"]: self._copy(text)
             )
             rv.addWidget(copy_button)
             button = QToolButton(row)
-            button.setText(self.tr("Delete"))
+            button.setText("✕")
+            button.setAccessibleName(self.tr("Delete"))
+            button.setToolTip(self.tr("Delete"))
             button.clicked.connect(lambda _=False, i=index: self._delete_at(i))
             rv.addWidget(button)
             self._list_area.addWidget(row)
@@ -250,6 +262,10 @@ class HistoryPage(QWidget):
             self.copy_buttons.append(copy_button)
             self.delete_buttons.append(button)
         total = len(entries)
+        # Nothing to delete, nothing to press: the bulk control follows
+        # the store, not the filter (it always acts on every entry).
+        self.delete_all_btn.setEnabled(total > 0)
+        self._style_row_buttons()
         if total == 0:
             self.empty_label.setText(
                 self.tr(
@@ -278,6 +294,15 @@ class HistoryPage(QWidget):
     def entry_texts(self) -> list[str]:
         """The texts of the entries currently listed, oldest first."""
         return list(self._listed)
+
+    def _style_row_buttons(self) -> None:
+        """#677: the row icons follow the scheme — copy is the accent
+        diamond, delete the danger ✕."""
+        t = gui_wave.current_palette()
+        for button in self.copy_buttons:
+            button.setStyleSheet(f"color: {t['accent']}; font-size: 11pt;")
+        for button in self.delete_buttons:
+            button.setStyleSheet(f"color: {t['danger']}; font-size: 11pt;")
 
     def _copy(self, text: str) -> None:
         clipboard = QGuiApplication.clipboard()

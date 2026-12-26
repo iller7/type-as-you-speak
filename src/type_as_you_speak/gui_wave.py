@@ -49,6 +49,7 @@ PALETTE_LIGHT = {
     "muted": "#5f5c77",  # --muted
     "accent": "#a413ec",  # --accent
     "tint": "#ede8f5",  # --tint
+    "danger": "#d23c56",  # --danger (destructive controls, e.g. the history ✕)
 }
 PALETTE_DARK = {
     "face": "#1b1825",
@@ -58,6 +59,7 @@ PALETTE_DARK = {
     "muted": "#babade",
     "accent": "#dea6f7",
     "tint": "#2f263a",
+    "danger": "#f0697f",
 }
 
 

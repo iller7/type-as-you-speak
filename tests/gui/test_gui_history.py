@@ -189,3 +189,38 @@ def test_history_refresh_applies_the_configured_retention(history_env):
     page.refresh()
     assert page.entry_texts() == ["fresh"]
     assert [e["text"] for e in history.entries()] == ["fresh"]
+
+
+def test_history_icons_keep_the_text_buttons_rules(history_env, monkeypatch):
+    """#677: the row controls are icons — copy ◇, delete ✕ — carrying
+    the words the text buttons showed as accessible names and tooltips;
+    the bulk control is disabled while the store is empty; the icons
+    follow the scheme's colours."""
+    from type_as_you_speak import gui_wave, history
+
+    page = history_env.page("history")
+    # Empty store: nothing to delete, so the bulk control is disabled.
+    page.refresh()
+    assert not page.delete_all_btn.isEnabled()
+
+    history.append("a note", now=1000.0)
+    page.refresh()
+    assert page.delete_all_btn.isEnabled()
+    copy_button, delete_button = page.copy_buttons[0], page.delete_buttons[0]
+    assert copy_button.text() == "◇"
+    assert delete_button.text() == "✕"
+    assert copy_button.accessibleName() == "Copy"
+    assert delete_button.accessibleName() == "Delete"
+    assert copy_button.toolTip() == "Copy"
+    assert delete_button.toolTip() == "Delete"
+
+    # Light scheme: the accent diamond, the light danger ✕.
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: False)
+    page._style_row_buttons()
+    assert "a413ec" in copy_button.styleSheet()
+    assert "d23c56" in delete_button.styleSheet()
+    # Dark scheme: the dark accent and danger.
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
+    page._style_row_buttons()
+    assert "dea6f7" in copy_button.styleSheet()
+    assert "f0697f" in delete_button.styleSheet()

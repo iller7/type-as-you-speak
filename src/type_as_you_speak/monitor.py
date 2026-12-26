@@ -1,13 +1,13 @@
 # SPDX-FileCopyrightText: 2026 Faizal Sahebdin
 # SPDX-License-Identifier: AGPL-3.0-only
-"""The main window (``tays monitor``): a shared bar above five tabs.
+"""The main window (``tays monitor``): a shared bar above seven tabs.
 
 Layout (one window, no duplication):
 
   ┌──────────────────────────────────────────────────────────────────┐
   │ [shared bar]  ● Listening — small.en on RTX 5090   [Start][Help] │ <- the
   ├──────────────────────────────────────────────────────────────────┤   settings'
-  │  Live  Model  System  Corrections  Typing  About      │  Help    │   status line
+  │  Live History Model System Corrections Typing About   │  Help    │   status line
   │  ┌────────────────────────────────────────────────┐   │  panel   │   + Start/Stop,
   │  │ (tab content)                                   │   │  (split  │   + Help toggle,
   │  │  Monitor    : waveform + transcript + Copy + Pin │   │   right, │   shared by
@@ -66,14 +66,14 @@ from .gui_wave import PHASE_LABELS
 from .config import user_config_path
 from .monitor_state import WaveHistory, read_level
 
-# "Model && device" — the tab added second (see the addTab order in
+# "Model && device" — the tab added third (see the addTab order in
 # MonitorWindow.__init__); the first-run guidance switches to it.
-_MODEL_TAB_INDEX = 1
+_MODEL_TAB_INDEX = 2
 
-# "History" — the tab added sixth (see the addTab order in
+# "History" — the tab added second, next to Live (see the addTab order in
 # MonitorWindow.__init__); opening it refreshes the entry list from the
 # store, so a session that ended since the last visit is reflected.
-_HISTORY_TAB_INDEX = 5
+_HISTORY_TAB_INDEX = 1
 
 # One flash on a blocked Start's fix button: two dips, one event.
 _FLASH_DURATION_MS = 1200
@@ -173,6 +173,11 @@ class MonitorWindow(QMainWindow):
         self._help_targets: dict[QWidget, tuple[str, str]] = {}
 
         self.tabs = QTabWidget()
+        # #677: the tab strip is scheme-styled (a stylesheet rule makes
+        # Qt draw the tabs itself, so every surface the rule touches must
+        # be given): the padding keeps descenders (the "g" in
+        # "Typing/Stability") inside the tab in both schemes.
+        self._apply_tab_style()
         self._middle.addWidget(self.tabs)
         self._live_tab = QWidget()
         self._build_monitor_tab(self._live_tab)
@@ -183,21 +188,22 @@ class MonitorWindow(QMainWindow):
         # cropped. Their heights no longer set the window's floor (see
         # ``_scrollable``). About joins the wrap: its command table is the
         # tallest content of the lot and must not prop the window up either.
+        # #677: History sits next to Live; the settings family follows.
         self.tabs.addTab(
-            self._scrollable(self._settings.page("model")), self.tr("Model && device")
+            self._scrollable(self._settings.page("history")), self.tr("History")
         )  # 1
         self.tabs.addTab(
-            self._scrollable(self._settings.page("system")), self.tr("System")
+            self._scrollable(self._settings.page("model")), self.tr("Model && device")
         )  # 2
         self.tabs.addTab(
-            self._scrollable(self._settings.page("corrections")), self.tr("Corrections")
+            self._scrollable(self._settings.page("system")), self.tr("System")
         )  # 3
+        self.tabs.addTab(
+            self._scrollable(self._settings.page("corrections")), self.tr("Corrections")
+        )  # 4
         self.tabs.addTab(
             self._scrollable(self._settings.page("typing_stability")),
             self.tr("Typing/Stability"),
-        )  # 4
-        self.tabs.addTab(
-            self._scrollable(self._settings.page("history")), self.tr("History")
         )  # 5
         self._about = AboutView(self, detail_box=False)
         self.tabs.addTab(self._scrollable(self._about), self.tr("About"))  # 6
@@ -351,9 +357,18 @@ class MonitorWindow(QMainWindow):
         # buttons carry context help like every other view on this tab.
         actions = self.card.actions
         actions.addStretch(1)
-        self.copy_btn = QPushButton(self.tr("Copy"))
+        # #677: the card's purple diamond is the copy icon now — it sits
+        # where the Copy button was; the scheme's accent colours it. Like
+        # every help-registered view it carries no native tooltip: the
+        # Help panel is its only surface.
+        self.copy_btn = QPushButton("◇")
+        self.copy_btn.setAccessibleName(self.tr("Copy"))
         self.copy_btn.clicked.connect(self._copy)
         self._help_register(self.copy_btn, gui_data.TIPS["copy"], self.tr("Copy"))
+        QGuiApplication.styleHints().colorSchemeChanged.connect(
+            self._apply_scheme_chrome
+        )
+        self._apply_scheme_chrome()
         self.pin_btn = QPushButton(self.tr("Pin on top"))
         if _on_wayland():
             # xdg-shell has no keep-above request: the flag would be ignored,
@@ -649,13 +664,13 @@ class MonitorWindow(QMainWindow):
                         # "advanced" the renamed Typing/Stability page.
                         index = {
                             "monitor": 0,
-                            "settings": 1,
-                            "model": 1,
-                            "system": 2,
-                            "corrections": 3,
-                            "typing_stability": 4,
-                            "advanced": 4,
-                            "history": 5,
+                            "settings": 2,
+                            "model": 2,
+                            "system": 3,
+                            "corrections": 4,
+                            "typing_stability": 5,
+                            "advanced": 5,
+                            "history": 1,
                             "about": 6,
                         }.get(tab, 0)
                         self.tabs.setCurrentIndex(index)
@@ -669,6 +684,33 @@ class MonitorWindow(QMainWindow):
             pass
 
     # ---- actions -------------------------------------------------------------
+    def _apply_scheme_chrome(self) -> None:
+        """#677: the Monitor's own chrome — the copy diamond and the tab
+        strip — follows the scheme like the card does."""
+        self._apply_icon_colors()
+        self._apply_tab_style()
+
+    def _apply_icon_colors(self) -> None:
+        """#677: the diamond copy icon follows the scheme's accent, like
+        the card's chrome."""
+        self.copy_btn.setStyleSheet(
+            f"color: {gui_wave.current_palette()['accent']}; font-size: 12pt;"
+        )
+
+    def _apply_tab_style(self) -> None:
+        """#677: the tab strip in the scheme's tokens — unselected tabs
+        quiet (muted on panel), the selected one raised (ink on face,
+        blending into the pane), hover in the accent. The padding is what
+        keeps descenders un-cropped whatever the platform style does."""
+        t = gui_wave.current_palette()
+        self.tabs.tabBar().setStyleSheet(
+            f"QTabBar::tab {{ background: {t['panel']}; color: {t['muted']};"
+            f" border: 1px solid {t['stroke']}; padding: 7px 14px; }}"
+            f"QTabBar::tab:selected {{ background: {t['face']};"
+            f" color: {t['ink']}; border-bottom-color: {t['face']}; }}"
+            f"QTabBar::tab:hover:!selected {{ color: {t['accent']}; }}"
+        )
+
     def _copy(self) -> None:
         text = self.transcript.toPlainText()
         if text:
