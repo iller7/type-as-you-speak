@@ -58,6 +58,7 @@ import tomlkit
 
 from . import __version__
 from . import cli
+from . import config
 from . import privacy, settings_store
 from .gui_pages import HistoryPage, SystemPage, TypingPage
 from .gui_lifecycle import SettingsLifecycle
@@ -206,10 +207,12 @@ class SettingsWindow(QMainWindow, SettingsLifecycle):
         self.save_btn.clicked.connect(self.save)
         self.revert_btn = QPushButton(self.tr("Revert"))
         self.revert_btn.clicked.connect(self.reload)
+        self.reset_btn = QPushButton(self.tr("Reset to defaults…"))
+        self.reset_btn.clicked.connect(self.reset_to_defaults)
         self.open_btn = QPushButton(self.tr("Open config file"))
         self.open_btn.clicked.connect(self._open_config_file)
         actions.addStretch(1)
-        for b in (self.revert_btn, self.open_btn, self.save_btn):
+        for b in (self.reset_btn, self.revert_btn, self.open_btn, self.save_btn):
             actions.addWidget(b)
         av.addLayout(actions)
 
@@ -913,6 +916,34 @@ class SettingsWindow(QMainWindow, SettingsLifecycle):
         if box.clickedButton() is copy_btn:
             QApplication.clipboard().setText(cmd)
             self._say(self.tr("Dictation command copied."), 4000)
+
+    def reset_to_defaults(self) -> None:
+        """Restore the first-install sample config, backing up the current
+        one first. Destructive, so it asks — and says where the backup went."""
+        answer = QMessageBox.question(
+            self.window(),
+            self.tr("Reset to defaults"),
+            self.tr(
+                "Replace your configuration with the first-install defaults? "
+                "Your current settings are backed up first."
+            ),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        from . import setup
+
+        sample = setup._bundled_sample("default.toml") or setup._sample_config_text()
+        backup = config.reset_to_defaults(sample)
+        self.reload()
+        self._say(
+            self.tr("Defaults restored. Previous settings backed up to {p}.").format(
+                p=str(backup)
+            )
+            if backup
+            else self.tr("Defaults restored.")
+        )
 
     def _open_config_file(self) -> None:
         self._open_file(str(user_config_path()))

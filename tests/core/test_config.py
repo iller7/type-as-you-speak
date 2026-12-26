@@ -346,3 +346,20 @@ def test_input_device_default_and_env_override(tmp_path, monkeypatch):
     # DICTATE_INPUT keeps working as the per-run override on top.
     monkeypatch.setenv("DICTATE_INPUT", "alsa_input.headset")
     assert config.load_config()["input_device"] == "alsa_input.headset"
+
+
+def test_reset_to_defaults_backs_up_and_overwrites(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True)
+    path.write_text('model_name = "tiny.en"\n')
+    backup = config.reset_to_defaults('model_name = "base.en"\n')
+    assert backup is not None and backup.is_file()
+    assert backup.read_text() == 'model_name = "tiny.en"\n'
+    assert path.read_text() == 'model_name = "base.en"\n'
+
+
+def test_reset_to_defaults_without_an_existing_config(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert config.reset_to_defaults("fresh\n") is None
+    assert config.user_config_path().read_text() == "fresh\n"
