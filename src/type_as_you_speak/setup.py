@@ -50,14 +50,9 @@ def cmd_setup(_args) -> int:
     # state setup leaves behind, not the state it found.
     wiring_outcome = wiring.wire_from_setup()
     if wiring_outcome["outcome"] == "wired":
-        print(
-            f"  {console.ok_mark()} stable launcher -> {wiring_outcome['link']}"
-        )
+        print(f"  {console.ok_mark()} stable launcher -> {wiring_outcome['link']}")
     elif wiring_outcome["outcome"] == "already-wired":
-        print(
-            f"  {console.ok_mark()} stable launcher already points at"
-            " this checkout"
-        )
+        print(f"  {console.ok_mark()} stable launcher already points at this checkout")
     elif wiring_outcome["outcome"] == "snapshot-present":
         print(
             f"  {console.info_mark()} a source install is present — this"

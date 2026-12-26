@@ -452,9 +452,7 @@ def test_setup_wires_a_dev_checkout(monkeypatch, tmp_path, capsys):
     tays = checkout / ".venv" / "bin" / "tays"
     tays.write_text("#!/bin/sh\nexit 0\n")
     tays.chmod(0o755)
-    monkeypatch.setattr(
-        setup.wiring, "current_checkout", lambda *a, **kw: checkout
-    )
+    monkeypatch.setattr(setup.wiring, "current_checkout", lambda *a, **kw: checkout)
     monkeypatch.setattr(
         setup.sys, "executable", str(checkout / ".venv" / "bin" / "python")
     )

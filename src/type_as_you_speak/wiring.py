@@ -243,9 +243,7 @@ def wire_from_setup(package_file: str | None = None) -> dict:
         }
     bin_link.parent.mkdir(parents=True, exist_ok=True)
     bin_link.symlink_to(target)
-    _record_unmanaged_wiring(
-        root, path_link_created=True, path_link_target=str(target)
-    )
+    _record_unmanaged_wiring(root, path_link_created=True, path_link_target=str(target))
     return {"outcome": "wired", "link": str(bin_link)}
 
 
