@@ -105,7 +105,15 @@ def session(monkeypatch, tmp_path):
 
     monkeypatch.setattr(engine.models, "get_vad", lambda: vad)
 
-    def run(chunks=None, decode=None, stop=False, cancel=0, src="", overrun=False):
+    def run(
+        chunks=None,
+        decode=None,
+        stop=False,
+        cancel=0,
+        src="",
+        overrun=False,
+        overrun_on_close=False,
+    ):
         chunks = iter(
             chunks if chunks is not None else [np.ones(16000, dtype=np.float32)]
         )
@@ -123,10 +131,16 @@ def session(monkeypatch, tmp_path):
                 engine._on_signal(signal.SIGUSR1, None)
             return next(chunks, None)
 
+        def close():
+            # The drain thread can flag an overrun while close() joins it,
+            # after a clean stop — that late flag must not fail the session.
+            if overrun_on_close:
+                reader.overrun = True
+
         reader = SimpleNamespace(
             read_chunk=read_chunk,
             overrun=overrun,
-            close=lambda: None,
+            close=close,
             _src=src,
             _buf=b"",
             _thread=SimpleNamespace(is_alive=lambda: False),
@@ -1344,6 +1358,15 @@ def test_warmup_failure_is_logged_never_swallowed(session, monkeypatch):
         in line
         for line in lines
     )
+
+
+def test_overrun_flagged_while_closing_after_a_clean_stop_still_finalises(session):
+    # The drain thread races close(): an overrun it flags after the user
+    # stopped is not a capture failure — the final commit must still run
+    # and no "Audio buffer full" notice may fire. Regression for a 5 s clip
+    # reporting a buffer-full a while after dictation had stopped.
+    assert session.run(stop=True, overrun_on_close=True) == 0
+    assert session.typed
 
 
 def test_stop_during_an_overrun_skips_the_final_commit(session, monkeypatch):

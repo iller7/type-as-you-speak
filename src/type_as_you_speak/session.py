@@ -1152,6 +1152,10 @@ def run_session(reader, t0, prepared=None):
                 do_round(runtime.COMMIT_LAG_S, now)
 
     # Freeze the buffer before deciding whether it is safe to finalise. Stop can arrive while a slow decode is still running.
+    # Snapshot the overrun flag first: the drain thread still runs while
+    # close() joins it, and a flag it sets then — after a clean stop — is
+    # not a capture failure and must not suppress the final commit.
+    overrun_before_close = getattr(reader, "overrun", False)
     reader.close()
 
     def _cancel_discard():
@@ -1168,7 +1172,7 @@ def run_session(reader, t0, prepared=None):
     if runtime._stop.get("cancel"):
         _cancel_discard()
         return 3
-    if interrupted or getattr(reader, "overrun", False):
+    if interrupted or overrun_before_close:
         runtime._log("capture overrun: dictation stopped before the next commit")
         system._notify(
             "Dictation interrupted",

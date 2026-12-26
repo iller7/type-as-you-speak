@@ -190,6 +190,8 @@ class AudioReader:
                 break
             with self._ready:
                 if self._closed:
+                    # Closing (stop/cancel): discard quietly — a flag set
+                    # here would retroactively fail a clean stop.
                     break
                 if len(self._buf) + len(data) > cap:
                     self.overrun = True
