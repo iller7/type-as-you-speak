@@ -483,3 +483,23 @@ def test_copy_control_is_the_scheme_accent_diamond(pill, monkeypatch):
     monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
     pill._apply_copy_icon()
     assert "dea6f7" in pill.copy_btn.styleSheet()
+
+
+def test_pill_preview_clears_with_the_shared_state_file(pill, monkeypatch, tmp_path):
+    """#673: the pill keeps Copy only (compact transport row) — its
+    preview clears because it reads the same state file the Monitor's
+    Clear writes."""
+    monkeypatch.setattr(cli, "_state_dir", lambda: tmp_path)
+    text = "a note worth keeping"
+    (tmp_path / "transcript.json").write_text(
+        json.dumps({"text": text}), encoding="utf-8"
+    )
+    pill._tick_text()
+    assert pill.transcript.toPlainText() == text
+    # The Monitor's Clear writes the empty text into the same file.
+    (tmp_path / "transcript.json").write_text(
+        json.dumps({"text": ""}), encoding="utf-8"
+    )
+    pill._tick_text()
+    assert pill.transcript.toPlainText() == ""
+    assert not pill.copy_btn.isEnabled()
