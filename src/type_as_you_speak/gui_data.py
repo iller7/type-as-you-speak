@@ -525,8 +525,8 @@ TIPS = {
     ),
     "pill_mode": (
         "Show the floating dictation pill alongside the Monitor: "
-        "session phase, live input level and the last committed "
-        "line, with Stop/Cancel. Clicking the pill toggles "
+        "session phase, the shared waveform and the full "
+        "transcript, with Stop/Cancel. Clicking the pill toggles "
         "dictation; dragging it snaps it to a screen edge. On "
         "Wayland it cannot stay above other windows - stacking "
         "is the compositor's decision."

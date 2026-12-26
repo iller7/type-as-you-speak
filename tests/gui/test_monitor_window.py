@@ -91,8 +91,8 @@ class _FakeScopeRoot:
 
 
 class _FakeWave:
-    """A stand-in for ``_ScopeView`` whose ``rootObject()`` records writes, so
-    the feed contract is tested without depending on QML load timing."""
+    """A stand-in for ``gui_wave.ScopeView`` whose ``rootObject()`` records
+    writes, so the feed contract is tested without depending on QML load timing."""
 
     def __init__(self) -> None:
         self.root = _FakeScopeRoot()

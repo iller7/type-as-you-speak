@@ -101,7 +101,7 @@ class LevelPublisher:
     def __init__(self):
         self.directory = _level_file().parent
         self.next_check = self.next_status = self.next_plasma = 0.0
-        self.monitor = self.plasma = False
+        self.monitor = self.pill = self.plasma = False
 
     def _requested(self, viewer: str, now: float) -> bool:
         try:
@@ -116,9 +116,10 @@ class LevelPublisher:
         if now >= self.next_check:
             wall = time.time()
             self.monitor = self._requested("monitor", wall)
+            self.pill = self._requested("pill", wall)
             self.plasma = self._requested("plasma", wall)
             self.next_check = now + 0.25
-        if self.monitor or now >= self.next_status:
+        if self.monitor or self.pill or now >= self.next_status:
             _write_level(level)
             self.next_status = now + 0.25
         if self.plasma and now >= self.next_plasma:

@@ -203,6 +203,19 @@ def test_meter_demand_expires_and_only_drives_the_requested_view(monkeypatch):
         output(i)
     assert writes == [(i, False) for i in range(100)]
 
+    # #651: the pill's waveform renews its own lease and keeps the engine
+    # publishing levels — independently of the Monitor's, which may lapse.
+    os.utime(monitor, (start + 4, start + 4))  # age past the 5 s window
+    pill_marker = output.directory / "pill.meter"
+    system.request_meter(pill_marker)
+    os.utime(pill_marker, (start + 10, start + 10))
+    output.next_check = 0.0  # force both leases to be re-evaluated
+    writes.clear()
+    for i in range(100):
+        clock = 10 + i * 0.03
+        output(i)
+    assert writes == [(i, False) for i in range(100)]
+
 
 def test_meter_request_does_not_follow_a_link(tmp_path):
     target = tmp_path / "other"

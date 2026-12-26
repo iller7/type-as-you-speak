@@ -12,7 +12,7 @@ The app's desktop surfaces — the Monitor window, the floating pill, the KDE pa
 
 ## Floating pill
 
-Opt in with `pill_mode` in the configuration (default off). `tays monitor` then also shows a compact, frameless pill docked to a screen edge: the session phase (idle, preparing, ready, listening, processing), the live input level, the last committed line, and Stop/Cancel while a session runs. The ready phase means the model is loaded and the session is waiting for speech — you can start talking. Clicking the pill's body toggles dictation. Drag it to move it; on release it snaps to the nearest screen edge and remembers the edge and offset for next time. The pill reads only the local state files the engine already publishes. On Wayland it cannot stay above other windows — stacking is the compositor's decision, so use your desktop's window rule if you want it pinned; on X11 it stays on top.
+Opt in with `pill_mode` in the configuration (default off). `tays monitor` then also shows a compact, frameless pill docked to a screen edge: the session phase (idle, preparing, ready, listening, processing), the same live waveform the Monitor draws, the full transcript (not just the last line), and Stop/Cancel while a session runs. The ready phase means the model is loaded and the session is waiting for speech — you can start talking. Clicking the pill's body toggles dictation. Drag it to move it; on release it snaps to the nearest screen edge and remembers the edge and offset for next time. The pill reads only the local state files the engine already publishes. On Wayland it cannot stay above other windows — stacking is the compositor's decision, so use your desktop's window rule if you want it pinned; on X11 it stays on top.
 
 ## Monitor window
 
