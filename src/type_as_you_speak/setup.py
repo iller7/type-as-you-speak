@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from . import autostart, console, input_tools, system
+from . import autostart, console, input_tools, system, wiring
 
 
 def _session() -> str:
@@ -43,6 +43,23 @@ def _session() -> str:
 def cmd_setup(_args) -> int:
     print(console.section(f"type-as-you-speak {__version__} - setup check"))
     print()
+
+    # A dev checkout gets the same stable path ./install.sh writes, so bare
+    # `tays`, the panel add-on and the documented keybind resolve the same
+    # way after setup (#638). Wire it before the checks so they report the
+    # state setup leaves behind, not the state it found.
+    wiring_outcome = wiring.wire_from_setup()
+    if wiring_outcome["outcome"] == "wired":
+        print(f"  {console.ok_mark()} stable launcher -> {wiring_outcome['link']}")
+    elif wiring_outcome["outcome"] == "already-wired":
+        print(f"  {console.ok_mark()} stable launcher already points at this checkout")
+    elif wiring_outcome["outcome"] == "snapshot-present":
+        print(
+            f"  {console.info_mark()} a source install is present — this"
+            " checkout is not wired; run `tays use-checkout` to switch to it"
+        )
+    elif wiring_outcome["outcome"] in ("foreign-link", "venv-unrunnable"):
+        print(f"  {console.warn_mark()} {wiring_outcome['detail']}")
 
     sess = _session()
     checks: list[tuple[str, bool, str]] = []
@@ -121,16 +138,16 @@ def cmd_setup(_args) -> int:
         )
     )
     # A bare `tays` on PATH is the documented command for every install
-    # route except a dev checkout (#619): surface a missing launcher
-    # here instead of letting `tays doctor`/`start` fail with
-    # "command not found" and no explanation.
+    # route, including a dev checkout once setup wires it (#638): surface
+    # a missing launcher here instead of letting `tays doctor`/`start`
+    # fail with "command not found" and no explanation.
     _launcher = autostart.launcher_state()
     checks.append(
         (
             "tays command on PATH",
             _launcher["stable"] is not None or _launcher["on_path"],
-            "re-run ./install.sh (source install) or reinstall the package; "
-            "a dev checkout has no bare tays — use `uv run --locked tays`",
+            "no stable launcher at ~/.local/bin/tays — run `tays setup` from"
+            " the checkout to wire it, or ./install.sh (source install)",
         )
     )
 
@@ -325,7 +342,16 @@ def cmd_setup(_args) -> int:
         # applet, GNOME the Shell extension — both drive the CLI, so they
         # belong to the same desktop-integration pass as the autostart
         # and menu entries. --no-addons opts out.
-        if not getattr(_args, "no_addons", False):
+        if wiring_outcome["outcome"] in ("foreign-link", "venv-unrunnable"):
+            # The add-on would drive a launcher that does not resolve —
+            # installing it would only place a dead surface (#638).
+            print(
+                "  "
+                + console.warn_mark()
+                + " skipping the panel add-on — no working `tays` on PATH"
+                " to drive it"
+            )
+        elif not getattr(_args, "no_addons", False):
             from . import addons
 
             desktop = addons.detect_desktop()
