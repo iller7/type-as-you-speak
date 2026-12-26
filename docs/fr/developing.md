@@ -17,6 +17,7 @@ Documentation destinée aux personnes qui construisent, testent, empaquetent ou 
 | [Configuration des contributeurs](contributor-setup.md) | Préparer le checkout éditable, exécuter des vérifications ciblées et prévisualiser la documentation |
 | [Architecture](architecture.md) | Trouver le code responsable de la capture, de la reconnaissance, de la saisie, de la configuration et du cycle de vie |
 | [Tests et plateformes](testing.md) | Choisir les vérifications automatisées et comprendre les lacunes de qualification bureau/GPU |
+| [Preuves de tests](test-evidence.md) | Lire les mesures et les régressions qui étayent les affirmations de couverture |
 | [CI](ci.md) | Comprendre les déclencheurs, la sélection des jobs, les gates requis et l'épinglage des actions |
 | [Publications](releases.md) | Suivre un changement de la PR de fonctionnalité jusqu'à la publication immuable et la récupération |
 | [Distribution](distribution.md) | Distinguer les assets de release des canaux de gestionnaire de paquets et vérifier la provenance |
