@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import re
 import tomllib
 import shutil
@@ -21,6 +22,21 @@ def release_module():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def test_release_please_extra_files_exist():
+    """Every extra-files carrier must exist at the path release-please is
+    told to bump. #634 moved applet/ and gnome-extension/ under
+    src/type_as_you_speak/data/ without updating the config, so the
+    0.13.0 release PR silently skipped both carriers and only failed in
+    check-release.py. A stale path must fail here, on master, instead."""
+    config = json.loads((ROOT / "release-please-config.json").read_text())
+    entries = config["packages"]["."]["extra-files"]
+    assert entries, "release-please must carry the version carriers"
+    for entry in entries:
+        assert (ROOT / entry["path"]).is_file(), (
+            f"release-please extra-files path does not exist: {entry['path']}"
+        )
 
 
 def test_repository_versions_agree():
