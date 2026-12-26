@@ -26,7 +26,7 @@ _tays() {
         'toggle:stop if running, else start (bind to a key)'
         'status:show session state and the model in use'
         'logs:tail the bounded session log'
-        'setup:check requirements and write sample config'
+        'setup:check requirements, write sample config and install the desktop panel add-on'
         'download:explicitly download a model for offline dictation'
         'models:list the available models and sizes for an engine'
         'use-checkout:make a source checkout authoritative (source-first wiring)'
