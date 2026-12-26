@@ -8,6 +8,7 @@ import threading
 import time
 
 import pytest
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
 from conftest import wait_until
@@ -213,3 +214,27 @@ def test_pill_shows_the_full_transcript(pill, monkeypatch, tmp_path):
     # Newest text stays in view, like the Monitor pane.
     sb = pill.transcript.verticalScrollBar()
     assert sb.value() == sb.maximum()
+
+
+def test_close_ends_the_event_loop(pill):
+    """#659: a Qt::Tool window never triggers quitOnLastWindowClosed —
+    close() alone hid the window while the process (and its pill.lock
+    flock) stayed alive, so the next dictation never respawned the pill.
+    Closing must end the event loop, and with it the process. The
+    watchdog stands in for a hang: if the loop only ends on the watchdog,
+    the close did not end it and the test fails instead of hanging."""
+    app = QApplication.instance()
+    expired: list[bool] = []
+
+    def watchdog_fired() -> None:
+        expired.append(True)
+        app.quit()
+
+    watchdog = QTimer()
+    watchdog.setSingleShot(True)
+    watchdog.timeout.connect(watchdog_fired)
+    watchdog.start(3000)
+    QTimer.singleShot(0, pill.close)
+    app.exec()
+    watchdog.stop()
+    assert not expired, "close() did not end the event loop — the watchdog had to"

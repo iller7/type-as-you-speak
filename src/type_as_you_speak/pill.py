@@ -12,7 +12,9 @@ files the engine already publishes (``live.json`` / ``level.json`` /
 Wayland stacking stays the compositor's decision (#267): the pill never
 claims to stay above other windows on Wayland. It snaps to a screen edge,
 remembers its edge and offset in ``monitor.conf``, clicking its body
-toggles dictation (like the tray), and right-clicking it offers Quit.
+toggles dictation (like the tray), and right-clicking it offers Quit —
+closing the pill ends its process, so the next dictation respawns it
+(#659).
 
 Requires the optional ``gui`` extra (PySide6); the core stays lean.
 """
@@ -36,6 +38,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QGuiApplication, QMouseEvent
 from PySide6.QtWidgets import (
+    QApplication,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -330,6 +333,16 @@ class PillWindow(QMainWindow):
         self._wave_timer.stop()
         self._snap_and_save()
         super().closeEvent(event)
+        # #659: a Qt::Tool window never triggers quitOnLastWindowClosed —
+        # a close that only hid the window left the process (and its
+        # pill.lock flock) alive, so the next dictation never respawned
+        # the pill. End the event loop once the close is accepted: the
+        # process exits, cmd_pill releases the lock in its finally, and
+        # the next dictation opens the pill again.
+        if event.isAccepted():
+            app = QApplication.instance()
+            if app is not None:
+                app.quit()
 
 
 def _on_wayland() -> bool:
@@ -337,8 +350,6 @@ def _on_wayland() -> bool:
 
 
 def main() -> int:
-    from PySide6.QtWidgets import QApplication
-
     app = QApplication.instance() or QApplication(sys.argv)
     win = PillWindow()
     win.show()
