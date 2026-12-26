@@ -1,9 +1,12 @@
+import subprocess
+from types import SimpleNamespace
+
 import pytest
 
 
 @pytest.fixture(autouse=True)
 def hermetic_config_and_state(monkeypatch, tmp_path):
-    """Every test starts from an empty config/state world.
+    """Every test starts from an empty config/state/data world.
 
     The machine's real config.toml must never leak into a test that runs
     the real session loop: a maintainer who saves a non-default engine
@@ -13,9 +16,26 @@ def hermetic_config_and_state(monkeypatch, tmp_path):
     real state dir. DICTATE_* env overrides leak the same way. Tests that
     need a config write it themselves under these tmp dirs; tests that
     need an override set it with their own monkeypatch, which runs after
-    this fixture."""
+    this fixture.
+
+    XDG_DATA_HOME is isolated for the same reason (#641): the history
+    store lives there, and un-isolated session tests wrote synthetic
+    entries into the developer's real history. notify-send is guarded at
+    the subprocess layer (#641): overrun tests that run the real session
+    loop used to pop 'Audio buffer full' on the developer's desktop.
+    Tests that patch subprocess.run or shutil.which themselves still
+    exercise system._notify — their patches run after this fixture."""
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    _real_run = subprocess.run
+
+    def _guarded_run(cmd, *args, **kwargs):
+        if isinstance(cmd, (list, tuple)) and cmd and cmd[0] == "notify-send":
+            return SimpleNamespace(returncode=0)
+        return _real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", _guarded_run)
     from type_as_you_speak import config, engine, runtime
 
     for name in config._ENV_MAP:
