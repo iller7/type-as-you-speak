@@ -8,7 +8,8 @@ import threading
 import time
 
 import pytest
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QEvent, QPoint, QTimer, Qt
+from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication
 
 from conftest import wait_until
@@ -342,3 +343,123 @@ def test_close_ends_the_event_loop(pill):
     app.exec()
     watchdog.stop()
     assert not expired, "close() did not end the event loop — the watchdog had to"
+
+
+def _mouse_event(widget, etype, gpos, button, buttons):
+    local = widget.mapFromGlobal(gpos)
+    return QMouseEvent(
+        etype, local, gpos, button, buttons, Qt.KeyboardModifier.NoModifier
+    )
+
+
+@pytest.mark.parametrize("part", ["wave", "status_row", "transcript"])
+def test_pill_drag_from_display_surfaces(pill, part):
+    # #676: the whole body drags — the display-only surfaces move the
+    # window exactly like the top bar did.
+    surface = getattr(pill.card, part)
+    before = pill.pos()
+    centre = surface.mapToGlobal(QPoint(surface.width() // 2, surface.height() // 2))
+    QApplication.sendEvent(
+        surface,
+        _mouse_event(
+            surface,
+            QEvent.Type.MouseButtonPress,
+            centre,
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.LeftButton,
+        ),
+    )
+    moved = centre + QPoint(60, 40)
+    QApplication.sendEvent(
+        surface,
+        _mouse_event(
+            surface,
+            QEvent.Type.MouseMove,
+            moved,
+            Qt.MouseButton.NoButton,
+            Qt.MouseButton.LeftButton,
+        ),
+    )
+    QApplication.sendEvent(
+        surface,
+        _mouse_event(
+            surface,
+            QEvent.Type.MouseButtonRelease,
+            moved,
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.NoButton,
+        ),
+    )
+    assert pill.pos() == before + QPoint(60, 40)
+
+
+def test_pill_top_bar_drag_moves_and_click_toggles(pill):
+    # The top bar keeps both gestures: press+move drags without toggling;
+    # a click without movement toggles.
+    clicks: list[int] = []
+    pill.card.top_bar._on_click = lambda: clicks.append(1)
+    grip = pill.card.top_bar
+    before = pill.pos()
+    centre = grip.mapToGlobal(QPoint(grip.width() // 2, grip.height() // 2))
+    moved = centre + QPoint(60, 40)
+    QApplication.sendEvent(
+        grip,
+        _mouse_event(
+            grip,
+            QEvent.Type.MouseButtonPress,
+            centre,
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.LeftButton,
+        ),
+    )
+    QApplication.sendEvent(
+        grip,
+        _mouse_event(
+            grip,
+            QEvent.Type.MouseMove,
+            moved,
+            Qt.MouseButton.NoButton,
+            Qt.MouseButton.LeftButton,
+        ),
+    )
+    QApplication.sendEvent(
+        grip,
+        _mouse_event(
+            grip,
+            QEvent.Type.MouseButtonRelease,
+            moved,
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.NoButton,
+        ),
+    )
+    assert pill.pos() == before + QPoint(60, 40)
+    assert not clicks, "a drag must not fire the click-to-toggle"
+    QApplication.sendEvent(
+        grip,
+        _mouse_event(
+            grip,
+            QEvent.Type.MouseButtonPress,
+            centre,
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.LeftButton,
+        ),
+    )
+    QApplication.sendEvent(
+        grip,
+        _mouse_event(
+            grip,
+            QEvent.Type.MouseButtonRelease,
+            centre,
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.NoButton,
+        ),
+    )
+    assert clicks == [1], "a click without movement must toggle"
+    assert pill.pos() == before + QPoint(60, 40)
+
+
+def test_pill_size_and_wave_minimum(pill):
+    # #676: a little wider and taller window; the wave band's minimum
+    # grows with it so the bars stay readable.
+    assert (pill.width(), pill.height()) == (440, 300)
+    assert pill.card.wave.minimumHeight() >= 84
