@@ -366,6 +366,14 @@ def _render(rep: dict) -> str:
         lines.append("  single-model engine - no fallback ladder")
     lines += ["", console.section("Keybind")]
     kb = rep["keybind"]
+    # Advising a bare `tays keybind` when no `tays` resolves is the loop
+    # users report (#619): point at the Launcher section first instead.
+    _launcher = rep.get("launcher") or {}
+    keybind_hint = (
+        "fix the Launcher section above first, then run: tays keybind"
+        if not _launcher.get("stable") and not _launcher.get("on_path")
+        else "run: tays keybind"
+    )
     lines.append(console.kv("recorded key", kb["recorded"] or "none"))
     if kb["dead_launcher"]:
         # Issue #566: the launcher a recorded binding names is gone — every
@@ -386,7 +394,7 @@ def _render(rep: dict) -> str:
             lines += console.check_lines(
                 False,
                 "the recorded binding is stale or unapplied",
-                "run: tays keybind",
+                keybind_hint,
             )
     if kb["writable"]:
         lines.append(
@@ -396,7 +404,7 @@ def _render(rep: dict) -> str:
         lines += console.check_lines(
             False,
             f"the desktop ({kb['de']}) has no app-writable keybind store",
-            "run: tays keybind",
+            keybind_hint,
         )
     lines += ["", console.section("Configuration")]
     if rep["warnings"]:

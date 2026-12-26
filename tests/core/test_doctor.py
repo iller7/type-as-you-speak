@@ -52,6 +52,13 @@ def quiet_probes(monkeypatch):
     shape is tested against known answers. The cache helper is patched too:
     the real one calls into the Hub cache and sets telemetry env vars."""
     monkeypatch.setattr(cli.doctor.setup, "_session", lambda: "wayland")
+    # The launcher probe reads the real HOME/PATH (#619): pin it to a
+    # present launcher so the report shape is a known answer.
+    monkeypatch.setattr(
+        cli.doctor.autostart,
+        "launcher_state",
+        lambda: {"stable": "/home/test/.local/bin/tays", "on_path": True},
+    )
     monkeypatch.setattr(cli.doctor.keybind, "_detect_de", lambda: "kde")
     monkeypatch.setattr(
         cli.doctor.keybind, "_toggle_command", lambda: "/bin/tays toggle"
@@ -154,6 +161,21 @@ def test_doctor_reports_launcher_state(quiet_probes, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "Launcher" in out
     assert "no stable ~/.local/bin/tays launcher" in out
+
+
+def test_doctor_keybind_hint_does_not_advise_a_missing_tays(
+    quiet_probes, monkeypatch, capsys
+):
+    # #619: with no `tays` resolving, the keybind hint must not advise the
+    # bare command that fails — it points at the Launcher section first.
+    monkeypatch.setattr(
+        cli.doctor.autostart,
+        "launcher_state",
+        lambda: {"stable": None, "on_path": False},
+    )
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "fix the Launcher section above first, then run: tays keybind" in out
 
 
 def test_doctor_marks_missing_tools(quiet_probes, capsys):
