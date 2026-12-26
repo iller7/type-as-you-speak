@@ -3,7 +3,7 @@
    values; tints, code and table shades are blends of them, weighted per
    flavour so text/background pairs stay legible (ratios in the #663 PR). */
 :root {
-  font-size: 100%;
+  font-size: 95%;
   color-scheme: light;
   --ink: #4c4f69;
   --muted: #5c5f77;

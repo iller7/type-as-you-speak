@@ -25,12 +25,14 @@ build:
 	uv run --locked twine check dist/*.whl dist/*.tar.gz
 
 docs:
+	@command -v bundle >/dev/null 2>&1 || { echo 'error: bundle not found — docs builds need Ruby and Bundler; run `uv run --locked tays setup` from the checkout to check and install them, or see docs/contributor-setup.md#build-and-preview-the-documentation' >&2; exit 1; }
 	python3 scripts/prepare-docs.py
 	cd docs && bundle install && bundle exec jekyll build --strict_front_matter
 	python3 scripts/check-site.py docs/_site
 	python3 scripts/check-translations.py
 
 docs-serve:
+	@command -v bundle >/dev/null 2>&1 || { echo 'error: bundle not found — docs builds need Ruby and Bundler; run `uv run --locked tays setup` from the checkout to check and install them, or see docs/contributor-setup.md#build-and-preview-the-documentation' >&2; exit 1; }
 	python3 scripts/prepare-docs.py
 	cd docs && bundle install && bundle exec jekyll serve --incremental
 

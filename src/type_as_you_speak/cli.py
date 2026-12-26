@@ -575,6 +575,12 @@ def build_parser() -> argparse.ArgumentParser:
         "prompting - explicit consent for unattended runs",
     )
     setup_cmd.add_argument(
+        "--fix-docs",
+        action="store_true",
+        help="install the docs-build toolchain (Ruby + Bundler) in a source "
+        "checkout without prompting - explicit consent for unattended runs",
+    )
+    setup_cmd.add_argument(
         "--no-addons",
         action="store_true",
         help="skip installing the desktop panel add-on (KDE applet / GNOME "
