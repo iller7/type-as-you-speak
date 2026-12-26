@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from . import autostart, console, input_tools, system, wiring
+from . import autostart, console, docs_setup, input_tools, system, wiring
 
 
 def _session() -> str:
@@ -137,6 +137,22 @@ def cmd_setup(_args) -> int:
             "part of most desktops (libnotify)",
         )
     )
+    # The docs toolchain is a checkout-only requirement (#669): `make docs`
+    # needs Ruby/Bundler, which no install route provides. Report it with
+    # the other tools; the fixer below offers the consent-gated install.
+    _docs = docs_setup.detect()
+    if _docs.in_checkout:
+        _docs_missing = docs_setup.gaps(_docs)
+        checks.append(
+            (
+                "Docs build toolchain (Ruby + Bundler)",
+                not _docs_missing,
+                ""
+                if not _docs_missing
+                else "accept the docs fix offer below, or see"
+                " docs/contributor-setup.md#build-and-preview-the-documentation",
+            )
+        )
     # A bare `tays` on PATH is the documented command for every install
     # route, including a dev checkout once setup wires it (#638): surface
     # a missing launcher here instead of letting `tays doctor`/`start`
@@ -186,6 +202,17 @@ def cmd_setup(_args) -> int:
         fix_failed = (
             fix_failed
             or gpu_setup.ensure_gpu(assume_yes=getattr(_args, "fix_gpu", False)) != 0
+        )
+
+    # The docs toolchain is the next gap the check list surfaces but cannot
+    # fix (#669): a bare `bundle: not found` was a poor first run for a docs
+    # contributor, and no install route provides Ruby/Bundler. Same
+    # consent-gated fixer; --fix-docs is explicit consent for unattended
+    # runs; declining leaves `make docs` failing with the guard's message.
+    if docs_setup.gaps(_docs):
+        fix_failed = (
+            fix_failed
+            or docs_setup.ensure_docs(assume_yes=getattr(_args, "fix_docs", False)) != 0
         )
 
     # Configured-engine readiness: the optional torch-chain tools are a real

@@ -117,7 +117,7 @@ after the bounded log resets. Ctrl-C ends the stream.
 Number of tail lines to show (default: 20).
 .RE
 .TP
-\fBsetup\fR [\-\-download-model] [\-\-fix-input] [\-\-fix-gpu] [\-\-no-addons]
+\fBsetup\fR [\-\-download-model] [\-\-fix-input] [\-\-fix-gpu] [\-\-fix-docs] [\-\-no-addons]
 Check requirements and the typing daemon socket, write a sample configuration if missing, and install the desktop panel add-on (KDE Plasma applet or GNOME Shell extension) for the detected desktop.
 .RS
 .TP
@@ -140,6 +140,15 @@ first (default no). Declining leaves the environment unchanged and
 dictation on its CPU fallback. After an applied install the report
 proves the installed libraries load; a library that fails to load is
 named with its error and the command exits non-zero.
+.TP
+\-\-fix-docs
+Install the docs-build toolchain (Ruby and Bundler, for
+make docs) in a source checkout without prompting. This is explicit
+consent for unattended runs; an interactive setup prints every
+command and asks first (default no). Declining leaves the system
+unchanged and the docs build keeps failing with the missing-tool
+message. The check and the offer appear only in a source checkout;
+installed layouts have no docs tree to build.
 .TP
 \-\-no-addons
 Skip installing the desktop panel add-on (KDE Plasma applet or GNOME

@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from type_as_you_speak import addons, gpu_setup, setup
+from type_as_you_speak import addons, docs_setup, gpu_setup, setup
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -66,6 +66,10 @@ def _env(monkeypatch, tmp_path, session, present, daemon_running=True, compatibl
     # The GPU probes (#559) would otherwise read the real machine — a dev
     # box can carry both an NVIDIA and an AMD card.
     monkeypatch.setattr(gpu_setup, "detect", lambda: _no_gpu_state())
+    # The docs-toolchain probe (#669) would otherwise read the real machine
+    # through the shared shutil patch above — setup tests get a ready
+    # toolchain by default; docs tests point it at a missing one.
+    monkeypatch.setattr(docs_setup, "detect", lambda: _no_docs_state())
 
 
 def _satisfied_tools():
@@ -88,6 +92,23 @@ def _no_gpu_state(**overrides):
     )
     base.update(overrides)
     return gpu_setup.State(**base)
+
+
+def _no_docs_state(**overrides):
+    """A docs_setup.DocsState with the toolchain ready — the default for
+    setup tests, so the docs probe never reads the real machine."""
+    base = dict(
+        in_checkout=True,
+        pm="apt-get",
+        ruby_present=True,
+        bundle_present=True,
+        ruby_version="3.3.14",
+        bundle_version="4.1.1",
+        ruby_pin="3.3.14",
+        bundler_pin="4.1.1",
+    )
+    base.update(overrides)
+    return docs_setup.DocsState(**base)
 
 
 # ---- _session: which display server ------------------------------------------
@@ -293,6 +314,57 @@ def test_setup_does_not_offer_a_gpu_fix_when_the_runtime_is_present(
     out = capsys.readouterr().out
     assert "MISS" not in out
     assert "GPU runtime" not in out
+
+
+def test_setup_reports_the_missing_docs_toolchain(monkeypatch, tmp_path, capsys):
+    # #669: a source checkout without Ruby/Bundler gets the check line and
+    # the fixer offer; without --fix-docs the offer runs interactively.
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    monkeypatch.setattr(
+        docs_setup,
+        "detect",
+        lambda: _no_docs_state(
+            ruby_present=False,
+            ruby_version=None,
+            bundle_present=False,
+            bundle_version=None,
+        ),
+    )
+    calls = []
+    monkeypatch.setattr(docs_setup, "ensure_docs", lambda **kw: calls.append(kw) or 1)
+    assert setup.cmd_setup(SimpleNamespace(download_model=False)) == 1
+    out = capsys.readouterr().out
+    assert "Docs build toolchain" in out
+    assert calls == [{"assume_yes": False}]
+
+
+def test_setup_fix_docs_flag_is_explicit_consent(monkeypatch, tmp_path, capsys):
+    # The docs toolchain gap is owned by the docs fixer (#669); --fix-docs
+    # is its explicit unattended consent.
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    monkeypatch.setattr(
+        docs_setup,
+        "detect",
+        lambda: _no_docs_state(bundle_present=False, bundle_version=None),
+    )
+    calls = []
+    monkeypatch.setattr(docs_setup, "ensure_docs", lambda **kw: calls.append(kw) or 1)
+    assert setup.cmd_setup(SimpleNamespace(download_model=False, fix_docs=True)) == 1
+    assert calls == [{"assume_yes": True}]
+
+
+def test_setup_does_not_offer_a_docs_fix_when_the_toolchain_is_ready(
+    monkeypatch, tmp_path, capsys
+):
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    monkeypatch.setattr(
+        docs_setup,
+        "ensure_docs",
+        lambda **kw: pytest.fail("setup offered a docs fix with nothing missing"),
+    )
+    setup.cmd_setup(SimpleNamespace(download_model=False, fix_docs=True))
+    out = capsys.readouterr().out
+    assert "MISS" not in out
 
 
 def test_setup_reports_an_older_client_even_with_a_live_daemon(

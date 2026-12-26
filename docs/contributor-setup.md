@@ -15,7 +15,7 @@ Use an editable checkout to develop the application. The user-facing `install.sh
 
 Develop with Python 3.14 and uv 0.9 or later — CI pins a specific current uv for reproducibility, so a different-but-recent local uv is fine. Standard wheel-based environments support Python 3.11–3.14. Fedora 45 packages use Python 3.15 with the distro's native ONNX Runtime; that exception does not make a normal Python 3.15 `uv sync` supported. The lockfile pins the resolved Python dependencies and build tools.
 
-Install Git and Make, plus `actionlint` and ShellCheck for `make check`. CI pins actionlint 1.7.12; the lint commands also use Ruff, mypy and Zizmor from the locked development group. Native package builds need Docker with Buildx and Linux x86-64 execution. Documentation builds separately need Ruby 3.3.14 and Bundler 4.1.1 on `PATH`, matching `docs/.ruby-version` and `docs/Gemfile.lock`; the docs CI job installs the same Ruby with `ruby/setup-ruby`. Any version manager or equivalent installation providing Ruby 3.3.14 works; `.ruby-version` records the version, but not every manager reads it automatically, so confirm the selected version with `ruby --version` before building.
+Install Git and Make, plus `actionlint` and ShellCheck for `make check`. CI pins actionlint 1.7.12; the lint commands also use Ruff, mypy and Zizmor from the locked development group. Native package builds need Docker with Buildx and Linux x86-64 execution. Documentation builds separately need Ruby and Bundler on `PATH` — the reproducible pins are Ruby 3.3.14 (`docs/.ruby-version`) and Bundler 4.1.1 (`docs/Gemfile.lock`), and the docs CI job installs the same Ruby with `ruby/setup-ruby`. `tays setup` from this checkout checks for the toolchain and offers a consent-gated install of the distro packages (every command printed first; declining changes nothing) — the same offer as the input and GPU fixers. `.ruby-version` records the pin, but not every version manager reads it automatically, so confirm the selected version with `ruby --version` before building.
 
 Development and verification target Linux. Desktop dictation depends on Linux audio, input and process-isolation facilities; portable checks may pass elsewhere with Linux-only skips, but that does not establish desktop support on other operating systems. macOS and Windows are out of scope before v1; see the [platform matrix](testing.md).
 
@@ -29,13 +29,13 @@ uv run --locked tays --help
 uv run --locked tays --version
 ```
 
-`make setup` runs `uv sync --locked --extra gui` using the selected interpreter. uv installs the project as editable and includes the `dev` dependency group by default; the `gui` extra adds PySide6 and TOML editing support. No cloud LLM account or private audio is required. Then run `uv run --locked tays setup` once: `make setup` only synchronises the environment, and the second step is what diagnoses the system tools and writes the desktop entries (tray autostart and app-menu entry) for this checkout, plus the panel add-on for the detected desktop (KDE applet or GNOME extension; `--no-addons` opts out). It also detects the GPU: on a machine with an NVIDIA card but no CUDA runtime, it offers the consent-gated fix — every command is printed before it runs and nothing is installed before you agree; decline and dictation keeps working on CPU. `tays doctor` states which device a session will use and why. Setup also writes the stable launcher `~/.local/bin/tays` pointing at this checkout's venv — the same path `./install.sh` writes — so bare `tays` works afterwards and the panel add-on and keybind resolve through it. Use `uv run --locked tays …` to guarantee this checkout when another install is present.
+`make setup` runs `uv sync --locked --extra gui` using the selected interpreter. uv installs the project as editable and includes the `dev` dependency group by default; the `gui` extra adds PySide6 and TOML editing support. No cloud LLM account or private audio is required. Then run `uv run --locked tays setup` once: `make setup` only synchronises the environment, and the second step is what diagnoses the system tools and writes the desktop entries (tray autostart and app-menu entry) for this checkout, plus the panel add-on for the detected desktop (KDE applet or GNOME extension; `--no-addons` opts out). It also detects the GPU: on a machine with an NVIDIA card but no CUDA runtime, it offers the consent-gated fix — every command is printed before it runs and nothing is installed before you agree; decline and dictation keeps working on CPU. In a source checkout it also checks the docs-build toolchain (Ruby and Bundler for `make docs`) and offers the same consent-gated install when they are missing. `tays doctor` states which device a session will use and why. Setup also writes the stable launcher `~/.local/bin/tays` pointing at this checkout's venv — the same path `./install.sh` writes — so bare `tays` works afterwards and the panel add-on and keybind resolve through it. Use `uv run --locked tays …` to guarantee this checkout when another install is present.
 
 Use `uv run --locked` so commands run against this checkout rather than a separately installed `tays`. Keep `uv.lock` committed. A deliberate dependency refresh uses `uv lock --upgrade`, followed by appropriate tests, dependency audits and package checks; do not hand-edit the lockfile.
 
 ## Run the app on Linux
 
-Follow the [system requirements](install-source.md#requirements) for ffmpeg, `pactl`, compatible ydotool/client-daemon input access, clipboard tools, notifications and libseccomp. `tays setup` diagnoses tools and creates sample configuration; it does not grant device permissions or install the system packages for you.
+Follow the [system requirements](install-source.md#requirements) for ffmpeg, `pactl`, compatible ydotool/client-daemon input access, clipboard tools, notifications and libseccomp. `tays setup` diagnoses tools and creates sample configuration; with your consent it can install the missing system packages (input stack, GPU runtime, docs toolchain), but it does not grant device permissions.
 
 ```sh
 uv run --locked tays setup
@@ -91,7 +91,7 @@ Run `uv run --locked pytest tests/gui tests/privacy --cov=type_as_you_speak --co
 
 ## Build and preview the documentation
 
-From the repository root, with the Ruby/Bundler versions above available on `PATH`:
+From the repository root, with the docs toolchain available on `PATH` (`tays setup` checks for it and offers to install it):
 
 ```sh
 make docs
