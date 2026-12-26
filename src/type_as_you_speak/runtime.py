@@ -489,7 +489,7 @@ HOLDER_IDLE_S = _holder_idle_bound(CFG.get("holder_idle_s"))
 # applies to the next session. Retention follows the same policy: purge
 # happens on store access (history.append / history.entries), never on a
 # timer. Nothing here logs entry content.
-TRANSCRIPT_HISTORY = bool(CFG.get("transcript_history", False))
+TRANSCRIPT_HISTORY = bool(CFG.get("transcript_history", True))
 HISTORY_RETENTION = str(CFG.get("history_retention", "off"))
 
 # Speech readback (#441): the opt-in spoken confirmation of the last

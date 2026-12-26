@@ -227,6 +227,11 @@ def _lang_code(text: str) -> str:
 # detail (if any) comes after the first sentence. Also shown in the window's
 # Help panel as you hover or Tab to the field (context-sensitive help).
 TIPS = {
+    "history_filter": (
+        "Type words to show only the saved entries that contain "
+        "them. The list re-reads the store whenever this tab is "
+        "shown, so new dictations appear without a refresh button."
+    ),
     "engine": (
         "The speech-recognition component that listens while you "
         "dictate: it turns microphone audio into text. The picker "
@@ -498,8 +503,8 @@ TIPS = {
         "Keep a history of what you dictated, on this computer "
         "only. Each session's final text is saved to a plain-text "
         "file you own - never audio, never which app received "
-        "it, and nothing leaves your machine. Off by default: "
-        "nothing is stored unless you turn this on. Review the "
+        "it, and nothing leaves your machine. On by default; "
+        "turn this off to store nothing. Review the "
         "entries below, delete any of them or everything, and "
         "remember the file itself can be inspected or removed "
         "like any other file."

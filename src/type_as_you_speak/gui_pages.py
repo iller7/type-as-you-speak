@@ -5,6 +5,7 @@
 import time
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -14,6 +15,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QKeySequenceEdit,
     QLabel,
+    QLineEdit,
     QSpinBox,
     QToolButton,
     QVBoxLayout,
@@ -116,7 +118,7 @@ class TypingPage(QWidget):
 
 
 class HistoryPage(QWidget):
-    """The opt-in transcript history (#409): the toggle, the retention
+    """The transcript history (#409): the toggle, the retention
     choice and the entry list with its delete controls. The two fields are
     configuration and go through Save like every other page; the entry list
     is a live view of the local store, so its buttons act immediately.
@@ -154,6 +156,10 @@ class HistoryPage(QWidget):
         self.count_label = QLabel("")
         self.count_label.setWordWrap(True)
         ev.addWidget(self.count_label)
+        self.filter_edit = QLineEdit()
+        self.filter_edit.setPlaceholderText(self.tr("Filter entries…"))
+        self.filter_edit.textChanged.connect(self.refresh)
+        ev.addWidget(self.filter_edit)
         self._list_area = QVBoxLayout()
         ev.addLayout(self._list_area)
         self.empty_label = QLabel("")
@@ -174,7 +180,16 @@ class HistoryPage(QWidget):
 
         # Rebuilt on every refresh(): the listed rows and their buttons.
         self._listed: list[str] = []
+        self.copy_buttons: list[QToolButton] = []
         self.delete_buttons: list[QToolButton] = []
+
+    def showEvent(self, event) -> None:
+        # The tab is a live view of the store: re-read when it becomes
+        # visible (a dictation may have landed while another tab was up).
+        # No timer — showing the tab is the event, like every other
+        # surface that reads the engine's state files.
+        super().showEvent(event)
+        self.refresh()
 
     # ---- the list (a live view of the store, not configuration) -------------
 
@@ -192,12 +207,18 @@ class HistoryPage(QWidget):
             if item.widget() is not None:
                 item.widget().deleteLater()
         self._listed = []
+        self.copy_buttons = []
         self.delete_buttons = []
-        shown = entries[-self.MAX_ROWS :]
-        for offset, entry in enumerate(shown):
-            # The store index of this row: rows show the newest slice, but
-            # delete works on the store's own numbering.
-            index = len(entries) - len(shown) + offset
+        query = self.filter_edit.text().strip().casefold()
+        # (store index, entry): delete works on the store's own numbering,
+        # however the filter sliced the view.
+        numbered = list(enumerate(entries))
+        if query:
+            numbered = [
+                pair for pair in numbered if query in pair[1]["text"].casefold()
+            ]
+        shown = numbered[-self.MAX_ROWS :]
+        for index, entry in shown:
             row = QWidget(self.entries_box)
             rv = QHBoxLayout(row)
             rv.setContentsMargins(0, 0, 0, 0)
@@ -206,12 +227,19 @@ class HistoryPage(QWidget):
             label.setWordWrap(True)
             label.setTextInteractionFlags(Qt.TextSelectableByMouse)
             rv.addWidget(label, 1)
+            copy_button = QToolButton(row)
+            copy_button.setText(self.tr("Copy"))
+            copy_button.clicked.connect(
+                lambda _=False, text=entry["text"]: self._copy(text)
+            )
+            rv.addWidget(copy_button)
             button = QToolButton(row)
             button.setText(self.tr("Delete"))
             button.clicked.connect(lambda _=False, i=index: self._delete_at(i))
             rv.addWidget(button)
             self._list_area.addWidget(row)
             self._listed.append(entry["text"])
+            self.copy_buttons.append(copy_button)
             self.delete_buttons.append(button)
         total = len(entries)
         if total == 0:
@@ -225,16 +253,28 @@ class HistoryPage(QWidget):
             self.count_label.setText("")
         else:
             self.empty_label.setVisible(False)
-            note = self.tr("{total} saved, newest last.")
-            if total > len(shown):
-                note = self.tr(
-                    "Showing the newest {shown} of {total} saved, newest last."
+            if query:
+                self.count_label.setText(
+                    self.tr("{shown} of {total} saved match the filter.").format(
+                        shown=len(shown), total=total
+                    )
                 )
-            self.count_label.setText(note.format(total=total, shown=len(shown)))
+            else:
+                note = self.tr("{total} saved, newest last.")
+                if total > len(shown):
+                    note = self.tr(
+                        "Showing the newest {shown} of {total} saved, newest last."
+                    )
+                self.count_label.setText(note.format(total=total, shown=len(shown)))
 
     def entry_texts(self) -> list[str]:
         """The texts of the entries currently listed, oldest first."""
         return list(self._listed)
+
+    def _copy(self, text: str) -> None:
+        clipboard = QGuiApplication.clipboard()
+        if clipboard is not None:
+            clipboard.setText(text)
 
     def _delete_at(self, index: int) -> None:
         try:

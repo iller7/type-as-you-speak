@@ -309,9 +309,9 @@ text_hook_timeout_s = 30.0
 # the settings History tab; the file is plain text you can inspect or remove
 # yourself too. Retention auto-purges older entries the next time the
 # history is read or written ("off" | "7d" | "30d") — on access only, no
-# timer and no background process. Off by default: nothing is stored unless
-# you turn it on.
-transcript_history = false
+# timer and no background process. On by default (local-only,
+# owner-only file); the Settings History tab turns it off.
+transcript_history = true
 history_retention = "off"
 
 # ---- speech readback (opt-in spoken confirmation) --------------------------------

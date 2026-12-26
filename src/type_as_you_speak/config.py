@@ -245,8 +245,9 @@ DEFAULTS = {
     # never which application received it. Review and delete from the
     # settings History tab; retention auto-purges older entries on the
     # next store access ("off" | "7d" | "30d" — purge-on-access, no
-    # timer). Off by default: nothing is stored unless asked for.
-    "transcript_history": False,
+    # timer). On by default (local-only, owner-only file); the Settings
+    # toggle turns it off.
+    "transcript_history": True,
     "history_retention": "off",
     # ---- speech readback (opt-in spoken confirmation, #441) --------------------
     # When on, the LAST delivered segment of a session is read back through
