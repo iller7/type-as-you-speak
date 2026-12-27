@@ -251,7 +251,9 @@ def test_history_lists_oldest_first_regardless_of_file_order(history_env):
 def test_history_rows_clamp_to_two_lines(history_env):
     """#683: a long entry clamps to two lines with an ellipsis; a short
     one is untouched. The full entry stays reachable through the label's
-    full_text() — the hover help shows it."""
+    full_text() — the hover help shows it. #702: the rows clamp at the
+    width applied at construction — the test window is never shown, and
+    the width-driven re-clamp has its own twin below."""
     from type_as_you_speak import history
 
     long_text = "word " * 80  # far more than two lines at any real width
@@ -260,13 +262,49 @@ def test_history_rows_clamp_to_two_lines(history_env):
     page = history_env.page("history")
     page.refresh()
     long_label, short_label = page.row_labels
-    long_label.resize(400, 60)  # a real width, so the clamp computes
-    short_label.resize(400, 60)
     assert long_label.text().endswith("…")
     assert len(long_label.text().splitlines()) <= 2
+    assert long_label._clamped_width > 1, "the row clamped at a real width"
     assert long_label.full_text().endswith(long_text.strip())
     assert short_label.text() == short_label.full_text()
     assert "…" not in short_label.text()
+
+
+def test_resize_burst_clamps_once_at_the_settled_width(history_env, monkeypatch):
+    """#702: a resize storm coalesces into ONE clamp at the settled width.
+    The synchronous re-clamp turned a single 100-row rebuild into 7324
+    resize events and 475k font-metric calls (measured 3.8s): every
+    resize changed the label's sizeHint, which relayouts, which resizes.
+    A height-only change at an applied width must not re-measure either.
+    The probe is a shown top-level label — a resize only reaches widgets
+    the platform has shown, and no layout fights the test's widths."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak.gui_pages import _EntryLabel
+
+    label = _EntryLabel("word " * 80)
+    label.show()
+    label.resize(100, 40)
+    QApplication.processEvents()  # settle at 100 before spying
+
+    calls: list[int] = []
+    real_clamp = label._clamp
+    monkeypatch.setattr(
+        label,
+        "_clamp",
+        lambda text, width: (calls.append(width), real_clamp(text, width))[1],
+    )
+    try:
+        for width in (500, 560, 620):
+            label.resize(width, 60)
+        QApplication.processEvents()
+        assert calls == [620], "one clamp at the settled width, not one per resize"
+        # Height-only change at the applied width: the text is already right.
+        label.resize(620, 120)
+        QApplication.processEvents()
+        assert calls == [620], "a height-only resize must not re-measure"
+    finally:
+        label.close()
 
 
 def test_history_row_hover_streams_the_full_entry(history_env):
