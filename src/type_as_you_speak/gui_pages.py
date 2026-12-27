@@ -4,13 +4,14 @@
 
 import time
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QKeySequenceEdit,
@@ -125,6 +126,63 @@ class TypingPage(QWidget):
         layout.addStretch(1)
 
 
+class _EntryLabel(QLabel):
+    """A history row's text clamped to at most ``MAX_LINES`` wrapped lines,
+    the overflow ellipsised away (#683). The full entry lives on in
+    :meth:`full_text` — the row's hover help shows it — so the clamp hides
+    nothing the Help panel cannot reach. The clamp follows the label's
+    width: every resize re-elides, so a widened window shows more text
+    instead of a stale ellipsis."""
+
+    MAX_LINES = 2
+
+    def __init__(self, text: str = "", parent=None):
+        self._full = text
+        super().__init__(parent)
+        self.setWordWrap(True)
+        self._apply()
+
+    def full_text(self) -> str:
+        """The entry exactly as it was set — never the clamped copy."""
+        return self._full
+
+    def setText(self, text: str) -> None:
+        self._full = text
+        self._apply()
+
+    def _apply(self) -> None:
+        width = self.width()
+        # Before the first layout the width is meaningless; show the full
+        # text until a real width arrives via resizeEvent.
+        super().setText(self._full if width <= 1 else self._clamp(self._full, width))
+
+    def _clamp(self, text: str, width: int) -> str:
+        """Greedily wrap ``text`` into at most MAX_LINES lines at ``width``;
+        the final line is ellipsised when the entry overflows."""
+        metrics = self.fontMetrics()
+        lines: list[str] = []
+        line = ""
+        for word in text.split():
+            candidate = word if not line else f"{line} {word}"
+            if (
+                metrics.horizontalAdvance(candidate) <= width
+                or len(lines) + 1 == self.MAX_LINES
+            ):
+                line = candidate
+            else:
+                if line:
+                    lines.append(line)
+                line = word
+        if metrics.horizontalAdvance(line) > width:
+            line = metrics.elidedText(line, Qt.TextElideMode.ElideRight, width)
+        lines.append(line)
+        return "\n".join(lines)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._apply()
+
+
 class HistoryPage(QWidget):
     """The transcript history (#409): the toggle, the retention
     choice and the entry list with its delete controls. The two fields are
@@ -135,6 +193,11 @@ class HistoryPage(QWidget):
     #: Newest entries listed; the store itself is uncapped. The list is a
     #: review surface, not the storage — a huge history stays inspectable.
     MAX_ROWS = 100
+
+    #: (heading, help text) per hovered row (#683): the entry's full text
+    #: and its stamp. The host wires this into its help stream, so the row
+    #: hover reads in the Help panel like every other field.
+    entry_help = Signal(str, str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -186,14 +249,20 @@ class HistoryPage(QWidget):
         layout.addWidget(self.entries_box)
         layout.addStretch(1)
 
-        # Rebuilt on every refresh(): the listed rows and their buttons.
+        # Rebuilt on every refresh(): the listed rows, their labels and
+        # buttons, the separator lines between them (#683) and each row's
+        # hover help.
         self._listed: list[str] = []
+        self.row_labels: list[_EntryLabel] = []
         self.copy_buttons: list[QToolButton] = []
         self.delete_buttons: list[QToolButton] = []
-        # The icon controls are scheme-styled like every other surface;
-        # a scheme flip while the page is up restyles them live.
+        self._separators: list[QFrame] = []
+        self._row_tips: dict[QLabel, str] = {}
+        # The icon controls and the rules between rows are scheme-styled
+        # like every other surface; a scheme flip while the page is up
+        # restyles them live.
         QGuiApplication.styleHints().colorSchemeChanged.connect(
-            lambda _scheme: self._style_row_buttons()
+            lambda _scheme: self._style_rows()
         )
 
     def showEvent(self, event) -> None:
@@ -220,25 +289,42 @@ class HistoryPage(QWidget):
             if item.widget() is not None:
                 item.widget().deleteLater()
         self._listed = []
+        self.row_labels = []
         self.copy_buttons = []
         self.delete_buttons = []
+        self._separators = []
+        self._row_tips = {}
         query = self.filter_edit.text().strip().casefold()
         # (store index, entry): delete works on the store's own numbering,
-        # however the filter sliced the view.
-        numbered = list(enumerate(entries))
+        # however the filter sliced the view. #683: sorted oldest first
+        # explicitly — the store is the user's plain-text file, so the
+        # view must not lean on the file's own (append) order.
+        numbered = sorted(enumerate(entries), key=lambda pair: pair[1]["ts"])
         if query:
             numbered = [
                 pair for pair in numbered if query in pair[1]["text"].casefold()
             ]
         shown = numbered[-self.MAX_ROWS :]
-        for index, entry in shown:
+        for position, (index, entry) in enumerate(shown):
+            if position:
+                # A hairline rule between rows (#683) — the scheme's
+                # stroke token, restyled on a scheme flip like the icons.
+                sep = QFrame(self.entries_box)
+                sep.setFixedHeight(1)
+                self._list_area.addWidget(sep)
+                self._separators.append(sep)
             row = QWidget(self.entries_box)
             rv = QHBoxLayout(row)
-            rv.setContentsMargins(0, 0, 0, 0)
+            # A little padding around each row (#683): the rule alone left
+            # the text touching the line above and below.
+            rv.setContentsMargins(4, 4, 4, 4)
             stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(entry["ts"]))
-            label = QLabel(f"{stamp} — {entry['text']}")
-            label.setWordWrap(True)
+            label = _EntryLabel(f"{stamp} — {entry['text']}")
             label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            # #683: hovering the row streams that entry's full text and
+            # stamp to the Help panel — the clamp hides nothing.
+            label.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+            label.installEventFilter(self)
             rv.addWidget(label, 1)
             # #677: icon controls — the copy diamond and the delete ✕ —
             # carrying the words the text buttons showed as accessible
@@ -259,13 +345,15 @@ class HistoryPage(QWidget):
             rv.addWidget(button)
             self._list_area.addWidget(row)
             self._listed.append(entry["text"])
+            self.row_labels.append(label)
             self.copy_buttons.append(copy_button)
             self.delete_buttons.append(button)
+            self._row_tips[label] = label.full_text()
         total = len(entries)
         # Nothing to delete, nothing to press: the bulk control follows
         # the store, not the filter (it always acts on every entry).
         self.delete_all_btn.setEnabled(total > 0)
-        self._style_row_buttons()
+        self._style_rows()
         if total == 0:
             self.empty_label.setText(
                 self.tr(
@@ -295,14 +383,28 @@ class HistoryPage(QWidget):
         """The texts of the entries currently listed, oldest first."""
         return list(self._listed)
 
-    def _style_row_buttons(self) -> None:
+    def _style_rows(self) -> None:
         """#677: the row icons follow the scheme — copy is the accent
-        diamond, delete the danger ✕."""
+        diamond, delete the danger ✕. #683: the rules between rows take
+        the scheme's stroke token, so a flip restyles them too."""
         t = gui_wave.current_palette()
         for button in self.copy_buttons:
             button.setStyleSheet(f"color: {t['accent']}; font-size: 11pt;")
         for button in self.delete_buttons:
             button.setStyleSheet(f"color: {t['danger']}; font-size: 11pt;")
+        for sep in self._separators:
+            sep.setStyleSheet(f"background-color: {t['stroke']};")
+
+    def eventFilter(self, obj, ev) -> bool:
+        """#683: hovering a row streams that entry's full text and stamp
+        to the Help panel. The row labels are the page's own widgets, so
+        the page answers their hover; the host wires ``entry_help`` into
+        its help stream like every other field."""
+        if ev.type() == QEvent.Type.Enter:
+            tip = self._row_tips.get(obj)
+            if tip:
+                self.entry_help.emit(self.tr("History entry"), tip)
+        return super().eventFilter(obj, ev)
 
     def _copy(self, text: str) -> None:
         clipboard = QGuiApplication.clipboard()

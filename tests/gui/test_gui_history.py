@@ -216,11 +216,106 @@ def test_history_icons_keep_the_text_buttons_rules(history_env, monkeypatch):
 
     # Light scheme: the accent diamond, the light danger ✕.
     monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: False)
-    page._style_row_buttons()
+    page._style_rows()
     assert "a413ec" in copy_button.styleSheet()
     assert "d23c56" in delete_button.styleSheet()
     # Dark scheme: the dark accent and danger.
     monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
-    page._style_row_buttons()
+    page._style_rows()
     assert "dea6f7" in copy_button.styleSheet()
     assert "f0697f" in delete_button.styleSheet()
+
+
+# ---- the row polish (#683): order, clamp, hover help, separators ------------
+
+
+def test_history_lists_oldest_first_regardless_of_file_order(history_env):
+    """#683: the view sorts by stamp explicitly — the store is the user's
+    plain-text file, so a file whose lines are not in date order still
+    lists the earliest recording first, and the delete controls keep
+    acting on the store's own rows."""
+    from type_as_you_speak import history
+
+    history.append("newer note", now=2000.0)  # file order, not date order
+    history.append("older note", now=1000.0)
+    page = history_env.page("history")
+    page.refresh()
+    assert page.entry_texts() == ["older note", "newer note"]
+    # Row 1 is "newer note" — store index 0 — so its delete button must
+    # remove that entry, not the listed row's neighbour.
+    page.delete_buttons[1].click()
+    assert [e["text"] for e in history.entries()] == ["older note"]
+    assert page.entry_texts() == ["older note"]
+
+
+def test_history_rows_clamp_to_two_lines(history_env):
+    """#683: a long entry clamps to two lines with an ellipsis; a short
+    one is untouched. The full entry stays reachable through the label's
+    full_text() — the hover help shows it."""
+    from type_as_you_speak import history
+
+    long_text = "word " * 80  # far more than two lines at any real width
+    history.append(long_text.strip(), now=1000.0)
+    history.append("short note", now=2000.0)
+    page = history_env.page("history")
+    page.refresh()
+    long_label, short_label = page.row_labels
+    long_label.resize(400, 60)  # a real width, so the clamp computes
+    short_label.resize(400, 60)
+    assert long_label.text().endswith("…")
+    assert len(long_label.text().splitlines()) <= 2
+    assert long_label.full_text().endswith(long_text.strip())
+    assert short_label.text() == short_label.full_text()
+    assert "…" not in short_label.text()
+
+
+def test_history_row_hover_streams_the_full_entry(history_env):
+    """#683: hovering a row shows that entry's full text — and its stamp —
+    in the Help panel, through the window's one help stream (the Monitor
+    docks that stream). The clamped row hides nothing."""
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QEnterEvent
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import history
+
+    history.append("the full shopping list", now=1000.0)
+    page = history_env.page("history")
+    page.refresh()
+    tips: list[tuple[str, str]] = []
+    history_env.help_tip.connect(lambda title, tip: tips.append((title, tip)))
+
+    # A real hover delivers a QEnterEvent (a single-point event); the row
+    # label's text selection control reads its position, so a bare QEvent
+    # would not do.
+    QApplication.sendEvent(
+        page.row_labels[0], QEnterEvent(QPointF(0, 0), QPointF(0, 0), QPointF(0, 0))
+    )
+
+    assert len(tips) == 1, "the row hover must stream exactly one help tip"
+    title, tip = tips[0]
+    assert title, "the panel needs a heading"
+    assert "the full shopping list" in tip
+    stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(1000.0))
+    assert stamp in tip
+
+
+def test_history_rows_are_separated_and_follow_the_scheme(history_env, monkeypatch):
+    """#683: a horizontal rule between rows, painted with the scheme's
+    stroke token — a scheme flip restyles them like the icon controls."""
+    from type_as_you_speak import gui_wave, history
+
+    history.append("first", now=1000.0)
+    history.append("second", now=2000.0)
+    history.append("third", now=3000.0)
+    page = history_env.page("history")
+    page.refresh()
+    assert len(page._separators) == 2, "one rule between each pair of rows"
+    # Light scheme: the light stroke.
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: False)
+    page._style_rows()
+    assert all("cccdda" in sep.styleSheet() for sep in page._separators)
+    # Dark scheme: the dark stroke.
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
+    page._style_rows()
+    assert all("343144" in sep.styleSheet() for sep in page._separators)

@@ -177,6 +177,10 @@ class SettingsWindow(QMainWindow, SettingsLifecycle):
         typing_page = TypingPage(self)
         history_page = HistoryPage(self)
         self._register(history_page.filter_edit, gui_data.TIPS["history_filter"])
+        # #683: each history row streams its own help — the entry's full
+        # text and stamp on hover — through the window's one help stream,
+        # so the Help panel reads row hover like every other field.
+        history_page.entry_help.connect(self.help_tip)
         for page in (system_page, typing_page, history_page):
             for key, widget in page.fields.items():
                 self._fields[key] = widget
