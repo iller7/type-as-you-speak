@@ -382,6 +382,50 @@ def test_session_end_cleanup_model_disabled_flag_ignores_the_config(
     assert any("cleanup-model" in m and "ignored" in m for m in logs)
 
 
+def test_session_end_history_records_the_final_text(session, monkeypatch):
+    # #409: with the opt-in on, the session's final text — the same
+    # finalised transcript the swap delivers — reaches the store with the
+    # configured retention.
+    recorded = []
+    monkeypatch.setattr(
+        engine.session.history,
+        "append",
+        lambda text, **kw: recorded.append((text, kw)),
+    )
+    monkeypatch.setattr(engine.runtime, "TRANSCRIPT_HISTORY", True)
+    monkeypatch.setattr(engine.runtime, "HISTORY_RETENTION", "90d")
+    assert session.run() == 0
+    assert recorded == [("Hello world.", {"retention": "90d"})]
+
+
+def test_session_end_history_failure_never_fails_the_session(session, monkeypatch):
+    # The store write is best-effort (#409): a failed write is logged — the
+    # exception type only, never content — and the session still completes.
+    logs = []
+    monkeypatch.setattr(engine.session_log, "log", lambda msg: logs.append(msg))
+
+    def boom(text, **kw):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(engine.session.history, "append", boom)
+    monkeypatch.setattr(engine.runtime, "TRANSCRIPT_HISTORY", True)
+    assert session.run() == 0
+    assert session.typed == ["Hello world."]
+    assert any("history: store write failed (OSError)" in m for m in logs)
+
+
+def test_a_cancelled_session_never_reaches_the_history_store(session, monkeypatch):
+    # #409: a discarded dictation is never stored — cancel returns before
+    # the history phase.
+    recorded = []
+    monkeypatch.setattr(
+        engine.session.history, "append", lambda text, **kw: recorded.append(text)
+    )
+    monkeypatch.setattr(engine.runtime, "TRANSCRIPT_HISTORY", True)
+    assert session.run(cancel=1) == 3
+    assert recorded == []
+
+
 def test_silence_never_decodes_or_types(session):
     assert session.run(chunks=[np.zeros(16000, dtype=np.float32)]) == 3
     assert session.typed == []
