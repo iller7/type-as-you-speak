@@ -105,6 +105,39 @@ def test_card_status_and_scheme_restyle(monkeypatch):
     card.deleteLater()
 
 
+def test_glyph_icon_centres_its_ink(monkeypatch):
+    """#688: the inline glyphs rode the baseline, not the text's centre;
+    the helper draws the glyph centred in its own pixmap, so Qt centres
+    icon and text as one unit. The ink's bounding box sits at the
+    pixmap's centre."""
+    import pytest
+
+    try:
+        from PySide6.QtWidgets import QApplication
+
+        from type_as_you_speak import gui_card
+    except ImportError as e:  # pragma: no cover - gui extra not installed
+        pytest.skip(f"PySide6 not available: {e}")
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+
+    pix = gui_card.glyph_icon("▣", "#ffffff", 16).pixmap(16, 16)
+    img = pix.toImage()
+    xs, ys = [], []
+    for y in range(img.height()):
+        for x in range(img.width()):
+            if (img.pixel(x, y) >> 24) & 0xFF > 32:
+                xs.append(x)
+                ys.append(y)
+    assert xs and ys, "the glyph drew no ink"
+    cx = (min(xs) + max(xs)) / 2.0
+    cy = (min(ys) + max(ys)) / 2.0
+    assert abs(cx - (img.width() - 1) / 2.0) <= 1.0
+    assert abs(cy - (img.height() - 1) / 2.0) <= 1.0
+
+
 def test_action_row_leaves_room_above_the_buttons(monkeypatch):
     """#686: the buttons no longer sit hard against the transcript
     box's bottom edge — the shared card's action row carries top

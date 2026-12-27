@@ -15,7 +15,7 @@ from time import monotonic
 
 from PySide6.QtCore import QObject, QThreadPool, QTimer, Signal, Slot
 
-from PySide6.QtGui import Qt
+from PySide6.QtGui import QGuiApplication, QIcon, Qt
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import status
+from . import gui_card, gui_wave, status
 from .config import load_config
 
 
@@ -181,6 +181,14 @@ class StatusPanel(QWidget):
         self.cancel_btn.setEnabled(False)
         self.cancel_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.cancel_btn.clicked.connect(self._cancel_clicked)
+        # #688: the glyphs ride as real button icons — Qt centres an icon
+        # with its text as one unit, fixing the inline glyphs' baseline
+        # offset — and the state's colour rides with them. A scheme flip
+        # redraws them like the card's chrome does.
+        QGuiApplication.styleHints().colorSchemeChanged.connect(
+            self._apply_button_chrome
+        )
+        self._apply_button_chrome()
         lay.addWidget(self.status_label, 1)
         if session_controls:
             lay.addWidget(self.session_btn)
@@ -218,6 +226,32 @@ class StatusPanel(QWidget):
     def stop(self) -> None:
         self._timer.stop()
 
+    def _apply_button_chrome(self) -> None:
+        """#688: the buttons' glyphs and colours. Start wears the
+        scheme's accent with ▶, Stop the danger red with ■ — text and
+        icon together, so the state reads at a glance; Cancel's ✕ rides
+        the ink like its word. The unavailable state's plain Toggle
+        promises no action, so it carries neither. The colour lives on
+        the buttons themselves, so the standalone bar wears it too; the
+        disabled mute is restated here because the host card's own
+        disabled rule must not win over the button's state colour."""
+        t = gui_wave.current_palette()
+        self.cancel_btn.setIcon(gui_card.glyph_icon("✕", t["ink"]))
+        text = self.session_btn.text()
+        if text == self.tr("Stop"):
+            glyph, color = "■", t["danger"]
+        elif text == self.tr("Start"):
+            glyph, color = "▶", t["accent"]
+        else:
+            self.session_btn.setIcon(QIcon())
+            self.session_btn.setStyleSheet("")
+            return
+        self.session_btn.setIcon(gui_card.glyph_icon(glyph, color))
+        self.session_btn.setStyleSheet(
+            f"QPushButton {{ color: {color}; }}"
+            f"QPushButton:disabled {{ color: {t['muted']}; }}"
+        )
+
     def _show_status(self, st: dict | None) -> None:
         # A session action still running on the pool keeps both buttons
         # down: a second click would race the child already in flight.
@@ -226,13 +260,15 @@ class StatusPanel(QWidget):
             not self._action_in_flight and st is not None and st["running"]
         )
         if st is None:
-            self.session_btn.setText(self.tr("Toggle"))
+            word = self.tr("Toggle")
             self.status_label.setText(self.tr("status: (unavailable)"))
         else:
             self.status_label.setText(self._owner._status_line(st))
-            self.session_btn.setText(
-                self.tr("Stop") if st["running"] else self.tr("Start")
-            )
+            word = self.tr("Stop") if st["running"] else self.tr("Start")
+        if self.session_btn.text() != word:
+            # #688: the glyph and its colour follow the state switch.
+            self.session_btn.setText(word)
+            self._apply_button_chrome()
         if self._feedback is not None:
             line, self._feedback = self._feedback, None
             if st is not None and not st["running"]:

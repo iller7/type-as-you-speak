@@ -377,18 +377,22 @@ class MonitorWindow(QMainWindow):
         self._phase_reader.updated.connect(self._show_phase)
         self._phase_reader.refresh()
 
-        # #682/#686: the action row — Copy (the card's diamond, now with
-        # its word), Clear, the pill's Show/Hide button and the
-        # Monitor-only Pin on top keep the left; Start/Stop sits at the
-        # right end with Cancel just left of it. Start/Cancel are the
+        # #682/#686/#688: the action row — Copy, Clear, the pill's
+        # Show/Hide button and the Monitor-only Pin on top keep the
+        # left; Start/Stop sits at the right end with Cancel just left
+        # of it. Every control carries its glyph as a real button icon
+        # (#688): Qt centres an icon with its text as one unit, fixing
+        # the inline glyphs' baseline offset. Start/Cancel are the
         # shared bar's own buttons, relocated here: the bar keeps the
         # status line and Help. They carry context help like every other
         # view on this tab.
         actions = self.card.actions
-        # #677: the card's purple diamond is the copy icon — the scheme's
-        # accent colours it. Like every help-registered view it carries no
-        # native tooltip: the Help panel is its only surface.
-        self.copy_btn = QPushButton("◇ Copy")
+        # #677/#688: the card's purple diamond is the copy icon — the
+        # scheme's accent colours it, now as a real button icon so the
+        # glyph centres with its word. Like every help-registered view
+        # it carries no native tooltip: the Help panel is its only
+        # surface.
+        self.copy_btn = QPushButton(self.tr("Copy"))
         self.copy_btn.setAccessibleName(self.tr("Copy"))
         self.copy_btn.clicked.connect(self._copy)
         self._help_register(self.copy_btn, gui_data.TIPS["copy"], self.tr("Copy"))
@@ -402,9 +406,10 @@ class MonitorWindow(QMainWindow):
         self.clear_btn.setEnabled(False)
         self.clear_btn.clicked.connect(self._clear_transcript)
         actions.addWidget(self.clear_btn)
-        # #686: the pill control — a ◉ in the copy diamond's spirit, the
-        # scheme's accent colours it; the word carries the state and the
-        # 1 s tick keeps it honest.
+        # #686/#688: the pill control — a ▣ in the copy diamond's spirit;
+        # the word carries the state and the 1 s tick keeps it honest.
+        # Its glyph rides the ink like the other buttons' words (#688),
+        # not the accent.
         self.pill_btn = QPushButton(self.tr("Show Pill"))
         self.pill_btn.clicked.connect(self._pill_clicked)
         self._help_register(
@@ -758,28 +763,32 @@ class MonitorWindow(QMainWindow):
         """#686: the Live row's pill button mirrors the pill's reality —
         Show while it is down, Hide while one is up — however it got
         there: this button, ``tays pill``, a dictation start or a close
-        from the pill itself. The ◉ glyph stays; the word carries the
-        state, and the accessible name is the word alone."""
+        from the pill itself. #688: the ▣ rides as a real button icon,
+        so the word alone is the text — and the accessible name."""
         word = self.tr("Hide Pill") if lifecycle.pill_up() else self.tr("Show Pill")
-        text = f"◉ {word}"
-        if self.pill_btn.text() != text:
-            self.pill_btn.setText(text)
-            self.pill_btn.setAccessibleName(word)
+        if self.pill_btn.text() != word:
+            self.pill_btn.setText(word)
+        self.pill_btn.setAccessibleName(word)
 
     def _apply_scheme_chrome(self) -> None:
-        """#677: the Monitor's own chrome — the copy diamond, the pill
-        button's ◉ and the tab strip — follows the scheme like the card
-        does."""
+        """#677: the Monitor's own chrome — the row's glyph icons and the
+        tab strip — follows the scheme like the card does."""
         self._apply_icon_colors()
         self._apply_tab_style()
 
     def _apply_icon_colors(self) -> None:
-        """#677/#682: the copy control keeps the card's diamond, now with
-        its word, in the scheme's accent — like the card's chrome. #686:
-        the pill button's ◉ rides the same accent."""
-        accent = gui_wave.current_palette()["accent"]
-        self.copy_btn.setStyleSheet(f"QPushButton {{ color: {accent}; }}")
-        self.pill_btn.setStyleSheet(f"QPushButton {{ color: {accent}; }}")
+        """#677/#682/#688: the copy control keeps the card's diamond in
+        the scheme's accent. #688 moves every glyph into a real button
+        icon — centred with its word — and the row's other glyphs ride
+        the ink like their words. Only Start/Stop carry a state colour,
+        and that rides with the shared bar's own buttons."""
+        t = gui_wave.current_palette()
+        self.copy_btn.setIcon(gui_card.glyph_icon("◇", t["accent"]))
+        self.copy_btn.setStyleSheet(f"QPushButton {{ color: {t['accent']}; }}")
+        ink = t["ink"]
+        self.clear_btn.setIcon(gui_card.glyph_icon("⌫", ink))
+        self.pill_btn.setIcon(gui_card.glyph_icon("▣", ink))
+        self.pin_btn.setIcon(gui_card.glyph_icon("▲", ink))
 
     def _apply_tab_style(self) -> None:
         """#677: the tab strip in the scheme's tokens — unselected tabs
