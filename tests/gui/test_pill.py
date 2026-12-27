@@ -28,6 +28,9 @@ def pill(idle_status, monkeypatch, tmp_path, destroy_window):
     win = pill_module.PillWindow()
     win.show()
     yield win
+    # #682: every close routes through the confirmation — teardown closes
+    # directly, without the dialog.
+    win._close_confirmed = True
     win.close()
     destroy_window(win)
 
@@ -35,7 +38,7 @@ def pill(idle_status, monkeypatch, tmp_path, destroy_window):
 def test_pill_starts_idle_and_disabled(pill):
     # #671: the phase words live on the card's status line; the privacy
     # dot is the card's own label, so the text carries words only.
-    assert pill.grip.text() == "Idle"
+    assert pill.phase_label.text() == "Idle"
     assert not pill.stop_btn.isEnabled()
     assert not pill.cancel_btn.isEnabled()
     # #651: the shared waveform replaced the level bar.
@@ -45,19 +48,19 @@ def test_pill_starts_idle_and_disabled(pill):
 
 def test_pill_shows_processing_phase(pill):
     pill._show_status({"running": True, "state": "processing"})
-    assert pill.grip.text() == "Processing…"
+    assert pill.phase_label.text() == "Processing…"
     assert pill.stop_btn.isEnabled()
     assert pill.cancel_btn.isEnabled()
     assert pill.stop_btn.text() == "Stop"
     pill._show_status({"running": True, "state": "listening"})
-    assert pill.grip.text() == "Listening"
+    assert pill.phase_label.text() == "Listening"
 
 
 def test_pill_shows_the_ready_phase_before_speech(pill):
     # #649: model loaded and waiting — the pill says so before the user
     # talks, so "Preparing…" is never the last word on a slow first load.
     pill._show_status({"running": True, "state": "ready"})
-    assert pill.grip.text() == "Ready — speak now"
+    assert pill.phase_label.text() == "Ready — speak now"
     assert pill.stop_btn.isEnabled()
 
 
@@ -210,20 +213,17 @@ def test_pill_quit_menu_closes_the_window(pill, monkeypatch):
     assert not pill.isVisible()
 
 
-def test_close_button_asks_before_closing(pill, monkeypatch):
-    # #660: the frameless pill carries its own ✕ — the same tool-button
-    # convention as the help panel. Activating it prompts (just this
-    # time / turn off / cancel); "once" closes the pill.
+def test_decoration_close_asks_before_closing(pill, monkeypatch):
+    # #682/#660: the native decoration's ✕ posts a close request with no
+    # button behind it — every close path routes through the same
+    # confirmation; "once" closes the pill.
     from type_as_you_speak import pill as pill_module
 
     asked: list = []
     monkeypatch.setattr(
         pill_module, "_ask_close_choice", lambda parent: asked.append(parent) or "once"
     )
-    assert pill.close_btn.text() == "✕"
-    assert pill.close_btn.isEnabled()
-    assert pill.close_btn.accessibleName() == "Close"
-    pill.close_btn.click()
+    pill.close()  # what the decoration's ✕ does
     assert asked == [pill]
     assert not pill.isVisible()
 
@@ -241,7 +241,7 @@ def test_turn_off_persists_pill_mode_false(pill, monkeypatch, tmp_path):
         encoding="utf-8",
     )
     monkeypatch.setattr(pill_module, "_ask_close_choice", lambda parent: "always")
-    pill.close_btn.click()
+    pill.close()
     text = config_path.read_text(encoding="utf-8")
     assert "# my dictation setup" in text
     assert 'model = "small"' in text
@@ -250,11 +250,12 @@ def test_turn_off_persists_pill_mode_false(pill, monkeypatch, tmp_path):
 
 
 def test_cancel_keeps_the_pill_open(pill, monkeypatch):
-    # #660: cancel keeps the pill exactly as it was.
+    # #660: cancel keeps the pill exactly as it was — including a close
+    # request from the decoration (#682).
     from type_as_you_speak import pill as pill_module
 
     monkeypatch.setattr(pill_module, "_ask_close_choice", lambda parent: "")
-    pill.close_btn.click()
+    pill.close()
     assert pill.isVisible()
 
 
@@ -321,13 +322,16 @@ def test_pill_shows_the_full_transcript(pill, monkeypatch, tmp_path):
     assert sb.value() == sb.maximum()
 
 
-def test_close_ends_the_event_loop(pill):
-    """#659: a Qt::Tool window never triggers quitOnLastWindowClosed —
-    close() alone hid the window while the process (and its pill.lock
-    flock) stayed alive, so the next dictation never respawned the pill.
-    Closing must end the event loop, and with it the process. The
-    watchdog stands in for a hang: if the loop only ends on the watchdog,
-    the close did not end it and the test fails instead of hanging."""
+def test_close_ends_the_event_loop(pill, monkeypatch):
+    """#659: closing must end the event loop, and with it the process —
+    otherwise the pill.lock flock stays alive and the next dictation never
+    respawns the pill. #682: the close routes through the confirmation like
+    every other path; "once" is what ends it. The watchdog stands in for a
+    hang: if the loop only ends on the watchdog, the close did not end it
+    and the test fails instead of hanging."""
+    from type_as_you_speak import pill as pill_module
+
+    monkeypatch.setattr(pill_module, "_ask_close_choice", lambda parent: "once")
     app = QApplication.instance()
     expired: list[bool] = []
 
@@ -352,110 +356,65 @@ def _mouse_event(widget, etype, gpos, button, buttons):
     )
 
 
-@pytest.mark.parametrize("part", ["wave", "status_row", "transcript"])
-def test_pill_drag_from_display_surfaces(pill, part):
-    # #676: the whole body drags — the display-only surfaces move the
-    # window exactly like the top bar did.
-    surface = getattr(pill.card, part)
-    before = pill.pos()
+def _send(surface, etype):
     centre = surface.mapToGlobal(QPoint(surface.width() // 2, surface.height() // 2))
     QApplication.sendEvent(
         surface,
         _mouse_event(
-            surface,
-            QEvent.Type.MouseButtonPress,
-            centre,
-            Qt.MouseButton.LeftButton,
-            Qt.MouseButton.LeftButton,
+            surface, etype, centre, Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton
         ),
     )
-    moved = centre + QPoint(60, 40)
-    QApplication.sendEvent(
-        surface,
-        _mouse_event(
-            surface,
-            QEvent.Type.MouseMove,
-            moved,
-            Qt.MouseButton.NoButton,
-            Qt.MouseButton.LeftButton,
-        ),
-    )
-    QApplication.sendEvent(
-        surface,
-        _mouse_event(
-            surface,
-            QEvent.Type.MouseButtonRelease,
-            moved,
-            Qt.MouseButton.LeftButton,
-            Qt.MouseButton.NoButton,
-        ),
-    )
-    assert pill.pos() == before + QPoint(60, 40)
 
 
-def test_pill_top_bar_drag_moves_and_click_toggles(pill):
-    # The top bar keeps both gestures: press+move drags without toggling;
-    # a click without movement toggles.
-    clicks: list[int] = []
-    pill.card.top_bar._on_click = lambda: clicks.append(1)
-    grip = pill.card.top_bar
-    before = pill.pos()
-    centre = grip.mapToGlobal(QPoint(grip.width() // 2, grip.height() // 2))
-    moved = centre + QPoint(60, 40)
-    QApplication.sendEvent(
-        grip,
-        _mouse_event(
-            grip,
-            QEvent.Type.MouseButtonPress,
-            centre,
-            Qt.MouseButton.LeftButton,
-            Qt.MouseButton.LeftButton,
-        ),
-    )
-    QApplication.sendEvent(
-        grip,
-        _mouse_event(
-            grip,
-            QEvent.Type.MouseMove,
-            moved,
-            Qt.MouseButton.NoButton,
-            Qt.MouseButton.LeftButton,
-        ),
-    )
-    QApplication.sendEvent(
-        grip,
-        _mouse_event(
-            grip,
-            QEvent.Type.MouseButtonRelease,
-            moved,
-            Qt.MouseButton.LeftButton,
-            Qt.MouseButton.NoButton,
-        ),
-    )
-    assert pill.pos() == before + QPoint(60, 40)
-    assert not clicks, "a drag must not fire the click-to-toggle"
-    QApplication.sendEvent(
-        grip,
-        _mouse_event(
-            grip,
-            QEvent.Type.MouseButtonPress,
-            centre,
-            Qt.MouseButton.LeftButton,
-            Qt.MouseButton.LeftButton,
-        ),
-    )
-    QApplication.sendEvent(
-        grip,
-        _mouse_event(
-            grip,
-            QEvent.Type.MouseButtonRelease,
-            centre,
-            Qt.MouseButton.LeftButton,
-            Qt.MouseButton.NoButton,
-        ),
-    )
-    assert clicks == [1], "a click without movement must toggle"
-    assert pill.pos() == before + QPoint(60, 40)
+@pytest.mark.parametrize("part", ["wave", "status_row"])
+def test_double_click_on_display_surfaces_toggles(pill, part, monkeypatch):
+    # #682: the display-only surfaces carry the toggle — the shared card
+    # installs the same affordance the Monitor's Live tab has.
+    ran: list = []
+    monkeypatch.setattr(pill, "_run_action", lambda kind: ran.append(kind))
+    _send(getattr(pill.card, part), QEvent.Type.MouseButtonDblClick)
+    assert ran == ["toggle"]
+
+
+def test_single_click_does_not_toggle(pill, monkeypatch):
+    # #682: a single click on a display-only surface is inert.
+    ran: list = []
+    monkeypatch.setattr(pill, "_run_action", lambda kind: ran.append(kind))
+    _send(pill.card.wave, QEvent.Type.MouseButtonPress)
+    assert not ran
+
+
+def test_transcript_keeps_selection_and_does_not_toggle(pill, monkeypatch):
+    # #682: the transcript is not a toggle surface — selection stays the
+    # mouse's (the #676 drag filter that swallowed its presses is gone).
+    ran: list = []
+    monkeypatch.setattr(pill, "_run_action", lambda kind: ran.append(kind))
+    _send(pill.card.transcript, QEvent.Type.MouseButtonDblClick)
+    assert not ran
+
+
+def test_pill_is_a_decorated_window(pill):
+    # #682: the pill carries the desktop's own decorations — no frameless
+    # hint, and the title-bar hints are there (a Tool window asks for none;
+    # the Tool flag itself is Window|StaysOnTop, which the X11 keep-above
+    # hint shares, so the decoration hints are the honest check). It still
+    # takes no keyboard focus (#661).
+    flags = pill.windowFlags()
+    assert not flags & Qt.WindowType.FramelessWindowHint
+    assert flags & Qt.WindowType.WindowTitleHint
+    assert flags & Qt.WindowType.WindowDoesNotAcceptFocus
+
+
+def test_pill_action_row_mirrors_the_live_row(pill):
+    # #682: Copy (the diamond + its word), Start/Stop, Cancel, Clear —
+    # the same order the Monitor's Live row carries (plus its Pin).
+    buttons = [
+        pill.card.actions.itemAt(i).widget()
+        for i in range(pill.card.actions.count())
+        if pill.card.actions.itemAt(i).widget() is not None
+    ]
+    assert buttons == [pill.copy_btn, pill.stop_btn, pill.cancel_btn, pill.clear_btn]
+    assert pill.copy_btn.text() == "◇ Copy"
 
 
 def test_pill_size_and_wave_minimum(pill):
@@ -466,11 +425,11 @@ def test_pill_size_and_wave_minimum(pill):
 
 
 def test_copy_control_is_the_scheme_accent_diamond(pill, monkeypatch):
-    """#677: the pill's copy control is the card's purple diamond —
-    scheme-styled, muted while disabled."""
+    """#677/#682: the pill's copy control is the card's purple diamond
+    with its word — scheme-styled, muted while disabled."""
     from type_as_you_speak import gui_wave
 
-    assert pill.copy_btn.text() == "◇"
+    assert pill.copy_btn.text() == "◇ Copy"
     assert pill.copy_btn.accessibleName() == "Copy"
     # Light scheme: the accent, with the muted step kept for the disabled
     # state the pill's rule requires.
@@ -479,16 +438,34 @@ def test_copy_control_is_the_scheme_accent_diamond(pill, monkeypatch):
     style = pill.copy_btn.styleSheet()
     assert "a413ec" in style
     assert ":disabled" in style and "5f5c77" in style
-    # A scheme flip restyles the diamond live.
+    # A scheme flip restyles the control live.
     monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
     pill._apply_copy_icon()
     assert "dea6f7" in pill.copy_btn.styleSheet()
 
 
+def test_pill_clear_wipes_the_shared_state_file(pill, monkeypatch, tmp_path):
+    """#673/#682: the pill's Clear writes the empty text into the same
+    state file the Monitor's Clear writes — every live surface reads it, so
+    the panes clear together. Disabled while nothing is shown."""
+    monkeypatch.setattr(cli, "_state_dir", lambda: tmp_path)
+    text = "a note worth keeping"
+    (tmp_path / "transcript.json").write_text(
+        json.dumps({"text": text}), encoding="utf-8"
+    )
+    pill._tick_text()
+    assert pill.transcript.toPlainText() == text
+    assert pill.clear_btn.isEnabled()
+    pill.clear_btn.click()
+    assert json.loads((tmp_path / "transcript.json").read_text()) == {"text": ""}
+    assert pill.transcript.toPlainText() == ""
+    assert not pill.clear_btn.isEnabled()
+    assert not pill.copy_btn.isEnabled()
+
+
 def test_pill_preview_clears_with_the_shared_state_file(pill, monkeypatch, tmp_path):
-    """#673: the pill keeps Copy only (compact transport row) — its
-    preview clears because it reads the same state file the Monitor's
-    Clear writes."""
+    """#673: the pill's preview clears because it reads the same state
+    file the Monitor's Clear writes."""
     monkeypatch.setattr(cli, "_state_dir", lambda: tmp_path)
     text = "a note worth keeping"
     (tmp_path / "transcript.json").write_text(

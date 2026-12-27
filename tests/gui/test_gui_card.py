@@ -95,22 +95,21 @@ def test_card_status_and_scheme_restyle(monkeypatch):
     card.show()
     card.set_status("Listening")
     assert card.status.text() == "Listening"
-    assert "5f5c77" in card.title.styleSheet()  # light muted on the title
+    assert "a413ec" in card.dot.styleSheet()  # light accent dot
 
     # A scheme flip restyles the chrome live and repaints.
     monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
     card._scheme_changed(Qt.ColorScheme.Dark)
-    assert "babade" in card.title.styleSheet()  # dark muted on the title
     assert "cdcdf4" in card.status.styleSheet()  # dark ink on the status line
     assert "dea6f7" in card.dot.styleSheet()  # dark accent dot
     card.deleteLater()
 
 
-def test_top_bar_fakes_no_decorations(monkeypatch):
-    """#677: the illustration's window dots stand for the DE's real
-    decorations — our surfaces do not fake them, and the decorative
-    diamond glyph slot is gone. The title stays centred between two
-    stretches."""
+def test_card_has_no_faux_top_bar_or_drag_machinery(monkeypatch):
+    """#682: the faux top bar is gone — the window title lives in the
+    desktop's native decoration — and with it the client-side drag
+    (#676), which a Wayland compositor ignores anyway. The card is the
+    shared parts and nothing else."""
     import pytest
 
     try:
@@ -126,12 +125,61 @@ def test_top_bar_fakes_no_decorations(monkeypatch):
 
     monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: False)
     card = gui_card.DictationCard()
+    assert not hasattr(card, "top_bar"), "the faux top bar is gone (#682)"
+    assert not hasattr(card, "title"), "the window title lives in the decoration"
+    assert not hasattr(gui_card, "Grip"), "the drag grip went with the top bar"
+    assert not hasattr(gui_card, "WindowDragger"), "client-side drag is gone (#682)"
+    # The card is the shared parts: wave band, status line, transcript, row.
+    assert card.wave is not None
+    assert card.status_row is not None
+    assert card.transcript is not None
+    assert card.actions is not None
+    card.deleteLater()
+
+
+def test_double_click_on_display_surfaces_toggles(monkeypatch):
+    """#682: one double-click affordance for both hosts — the wave band
+    and the status line toggle; a single click is inert; the transcript
+    keeps mouse selection (it carries no filter)."""
+    import pytest
+
+    try:
+        from PySide6.QtCore import QEvent, QPoint, Qt
+        from PySide6.QtGui import QMouseEvent
+        from PySide6.QtWidgets import QApplication
+
+        from type_as_you_speak import gui_card, gui_wave
+    except ImportError as e:  # pragma: no cover - gui extra not installed
+        pytest.skip(f"PySide6 not available: {e}")
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: False)
+
+    card = gui_card.DictationCard()
     card.show()
-    assert not hasattr(card, "dots"), "the faux window dots are gone (#677)"
-    assert not hasattr(card, "glyph"), "the decorative glyph slot is gone (#677)"
-    bar = card.top_bar.layout()
-    assert bar.count() == 3, "the top bar is stretch, title, stretch"
-    assert bar.itemAt(1).widget() is card.title
-    assert bar.itemAt(0).widget() is None, "the title is flanked by stretches"
-    assert bar.itemAt(2).widget() is None, "the title is flanked by stretches"
+    calls: list = []
+    card.set_double_click_toggle(lambda: calls.append(1))
+
+    def send(surface, etype):
+        centre = surface.mapToGlobal(QPoint(5, 5))
+        QApplication.sendEvent(
+            surface,
+            QMouseEvent(
+                etype,
+                QPoint(5, 5),
+                centre,
+                Qt.MouseButton.LeftButton,
+                Qt.MouseButton.LeftButton,
+                Qt.KeyboardModifier.NoModifier,
+            ),
+        )
+
+    send(card.wave, QEvent.Type.MouseButtonDblClick)
+    send(card.status_row, QEvent.Type.MouseButtonDblClick)
+    assert calls == [1, 1], "a double click toggles on both display surfaces"
+    send(card.wave, QEvent.Type.MouseButtonPress)
+    send(card.transcript, QEvent.Type.MouseButtonDblClick)
+    assert calls == [1, 1], "a single click is inert; the transcript is not a surface"
     card.deleteLater()
