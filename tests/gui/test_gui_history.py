@@ -357,3 +357,94 @@ def test_history_rows_are_separated_and_follow_the_scheme(history_env, monkeypat
     monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
     page._style_rows()
     assert all("343144" in sep.styleSheet() for sep in page._separators)
+
+
+# ---- the three-column row (#702): date · content · actions ------------------
+
+
+def _row_widgets(row):
+    """The non-stretch widgets of a row's layout, in order."""
+    lay = row.layout()
+    return [
+        lay.itemAt(i).widget() for i in range(lay.count()) if lay.itemAt(i).widget()
+    ]
+
+
+def test_history_rows_have_three_columns(history_env):
+    """#702: each row is three columns — the date, the content, then the
+    two icon controls (copy, delete) — in that order."""
+    from type_as_you_speak import history
+
+    history.append("the first note", now=1000.0)
+    history.append("the second note", now=2000.0)
+    page = history_env.page("history")
+    page.refresh()
+    assert len(page.date_labels) == 2
+    for i, (date_label, content) in enumerate(
+        zip(page.date_labels, page.row_labels, strict=True)
+    ):
+        row = content.parent()
+        assert row is date_label.parent(), "date and content share the row"
+        widgets = _row_widgets(row)
+        assert widgets == [
+            date_label,
+            content,
+            page.copy_buttons[i],
+            page.delete_buttons[i],
+        ], f"row {i} must read date, content, copy, delete"
+
+
+def test_history_date_column_shows_relative_days(history_env):
+    """#702: the date column reads Today / Yesterday for the current and
+    previous day and the ISO date otherwise — and the content column
+    carries the entry's text alone, the stamp no longer prefixed."""
+    import datetime as _dt
+
+    from type_as_you_speak import history
+
+    today = _dt.date.today()
+
+    def noon(day):
+        return _dt.datetime(day.year, day.month, day.day, 12, 0, 0).timestamp()
+
+    history.append("older", now=noon(today - _dt.timedelta(days=4)))
+    history.append("yesterday's", now=noon(today - _dt.timedelta(days=1)))
+    history.append("today's", now=noon(today))
+    page = history_env.page("history")
+    page.refresh()
+    # Oldest first (#683): the words follow the rows.
+    assert [d.text() for d in page.date_labels] == [
+        (today - _dt.timedelta(days=4)).isoformat(),
+        "Yesterday",
+        "Today",
+    ]
+    # The content column is the text alone — no stamp prefixed any more.
+    assert page.row_labels[2].text() == "today's"
+    assert page.row_labels[2].full_text() == "today's"
+
+
+def test_history_hover_keeps_the_full_stamp(history_env):
+    """#702: moving the stamp out of the row must not lose it — the hover
+    help still streams the entry's full date-and-time stamp and text."""
+    import datetime as _dt
+
+    from type_as_you_speak import history
+
+    ts = _dt.datetime(2026, 3, 14, 9, 5, 0).timestamp()
+    history.append("the shopping list", now=ts)
+    page = history_env.page("history")
+    page.refresh()
+    tips = []
+    history_env.help_tip.connect(lambda title, tip: tips.append((title, tip)))
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QEnterEvent
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.sendEvent(
+        page.row_labels[0], QEnterEvent(QPointF(0, 0), QPointF(0, 0), QPointF(0, 0))
+    )
+    assert len(tips) == 1
+    _title, tip = tips[0]
+    assert "the shopping list" in tip
+    # The stamp is the full date AND time, as before the columns.
+    assert time.strftime("%Y-%m-%d %H:%M", time.localtime(ts)) in tip
