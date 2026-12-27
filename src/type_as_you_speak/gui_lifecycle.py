@@ -25,7 +25,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QThreadPool, QObject, Signal
 
-from . import cli, devices, gui_data, gui_system, privacy
+from . import devices, gui_data, gui_system, privacy, system
 from .config import COMMIT_LAG_FLOORS_S
 from .gui_download import OUTCOMES, CleanupModelDownload
 
@@ -439,7 +439,7 @@ class SettingsLifecycle:
         if not all(hasattr(os, flag) for flag in ("O_NOFOLLOW", "O_NONBLOCK")):
             return
         try:
-            path = cli._state_dir() / "model-download.log"
+            path = system.ensure_state_dir() / "model-download.log"
             descriptor = os.open(
                 path,
                 os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK,
@@ -450,7 +450,7 @@ class SettingsLifecycle:
                 if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
                     return
                 os.fchmod(stream.fileno(), 0o600)
-                if info.st_size > cli.system.MAX_LOG_BYTES:
+                if info.st_size > system.MAX_LOG_BYTES:
                     os.ftruncate(stream.fileno(), 0)
                 stamp = datetime.datetime.now().isoformat(timespec="seconds")
                 stream.write(f"{stamp} outcome={outcome} exit={exit_code}\n")

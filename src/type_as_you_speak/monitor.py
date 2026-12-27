@@ -64,9 +64,8 @@ from PySide6.QtWidgets import (
 )
 
 from . import __version__
-from . import cli
 from . import gui_card, gui_data, gui_settings, gui_wave, keybind, state_files
-from . import lifecycle
+from . import lifecycle, system
 from .gui_help import AboutView, HelpPanel
 from .gui_status import StatusReader
 from .gui_wave import PHASE_LABELS
@@ -119,7 +118,7 @@ class MonitorWindow(QMainWindow):
         if icon:
             self.setWindowIcon(icon)
 
-        state_dir = cli._state_dir()
+        state_dir = system.ensure_state_dir()
         self._level_file = state_files.level_file()
         self._next_meter_request = 0.0
         self._transcript_file = state_files.transcript_file()
@@ -460,7 +459,7 @@ class MonitorWindow(QMainWindow):
         else:
             now = time.monotonic()
             if now >= self._next_meter_request:
-                cli.system.request_meter(self._level_file.with_name("monitor.meter"))
+                system.request_meter(self._level_file.with_name("monitor.meter"))
                 self._next_meter_request = now + gui_wave.METER_RENEWAL_S
             self._push_wave(*sample)
             interval = gui_wave.WAVE_ACTIVE_MS

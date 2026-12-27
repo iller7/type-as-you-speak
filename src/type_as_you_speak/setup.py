@@ -286,7 +286,7 @@ def cmd_setup(_args) -> int:
         try:
             ucfg.parent.mkdir(parents=True, exist_ok=True)
             ucfg.write_text(
-                _bundled_sample("default.toml") or _sample_config_text(),
+                _bundled_sample("default.toml") or sample_config_text(),
                 encoding="utf-8",
             )
             print(f"  {console.ok_mark()} wrote sample config -> {ucfg}")
@@ -466,7 +466,7 @@ def _gui_extra_available() -> bool:
     )
 
 
-def _sample_config_text() -> str:
+def sample_config_text() -> str:
     lines = ["# type-as-you-speak — sample config", ""]
     for key, val in system._config.DEFAULTS.items():
         if isinstance(val, list):
@@ -478,6 +478,11 @@ def _sample_config_text() -> str:
         else:
             lines.append(f"{key} = {val!r}")
     return "\n".join(lines) + "\n"
+
+
+# Back-compat: the cli re-export hub still publishes the private name, and
+# tests patch it directly (#698 — public name is the definition now).
+_sample_config_text = sample_config_text
 
 
 def cmd_download(_args) -> int:
@@ -524,7 +529,7 @@ def cmd_download(_args) -> int:
     return CLI_STATUS.get(result, result)
 
 
-_MODELS = [
+MODELS = [
     ("tiny.en", "75 MB", "fastest, weakest - quick drafts or very low power"),
     ("base.en", "145 MB", "light and fast, noticeably rougher accuracy"),
     ("small.en", "484 MB", "good everyday balance - the default for most people"),
@@ -533,13 +538,16 @@ _MODELS = [
     ("large-v3", "3 GB", "highest accuracy, slowest and heaviest"),
 ]
 
+# Back-compat: the cli re-export hub still publishes the private name (#698).
+_MODELS = MODELS
+
 
 def _print_models_whisper(cfg) -> int:
     cur = cfg["model_name"]
     print(f"Current model: {cur}\n")
     print(f"  {'MODEL':16} {'SIZE':>8}   notes")
     print("  " + "-" * 60)
-    for name, size, note in _MODELS:
+    for name, size, note in MODELS:
         mark = "   * (current)" if name == cur else ""
         print(f"  {name:16} {size:>8}   {note}{mark}")
     print("\n  Change it:")
