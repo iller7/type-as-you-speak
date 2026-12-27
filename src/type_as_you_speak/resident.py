@@ -52,7 +52,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import config, lifecycle, offline, runtime, system
+from . import config, lifecycle, offline, runtime, session_log, system
 
 # How often the serve loop wakes while a session connection is open: prompt
 # enough to notice an EOF or a stop flag, cheap enough to be invisible.
@@ -113,7 +113,7 @@ def serve() -> int:
         except RuntimeError as error:
             # Type-only: the message can name libraries to install, and the
             # holder's log channel never carries messages.
-            runtime._log(
+            session_log.log(
                 f"resident holder: network guard unavailable ({type(error).__name__})"
             )
             return 2
@@ -134,7 +134,7 @@ def _serve(cfg: dict) -> int:
         provider = engines.get(str(cfg.get("engine", "whisper")).strip().lower())
         model = provider.build()
     except Exception as error:
-        runtime._log(f"resident holder: model load failed ({type(error).__name__})")
+        session_log.log(f"resident holder: model load failed ({type(error).__name__})")
         return 2
     if provider.warmup is not None:
         # The throwaway decode the session would otherwise run: the holder
@@ -145,7 +145,7 @@ def _serve(cfg: dict) -> int:
         try:
             provider.warmup(model)
         except Exception as e:
-            runtime._log(f"resident holder: warmup failed ({type(e).__name__})")
+            session_log.log(f"resident holder: warmup failed ({type(e).__name__})")
             system._log_line(f"resident holder warmup: {engines.error_detail(e)}")
     fingerprint = _config_fingerprint(cfg)
     srv = _bind_socket()
@@ -268,7 +268,7 @@ def _serve_request(conn, model, line: bytes) -> bool:
         reply = {"segments": _serialize_segments(segments)}
     except Exception as error:
         # Type-only: never the message, never the audio, never the kwargs.
-        runtime._log(f"resident holder: request failed ({type(error).__name__})")
+        session_log.log(f"resident holder: request failed ({type(error).__name__})")
         reply = {"error": type(error).__name__}
     try:
         conn.sendall((json.dumps(reply) + "\n").encode())
@@ -430,7 +430,7 @@ def spawn_holder() -> bool:
             env=env,
         )
     except Exception as error:
-        runtime._log(f"resident holder: spawn failed ({type(error).__name__})")
+        session_log.log(f"resident holder: spawn failed ({type(error).__name__})")
         return False
     return True
 

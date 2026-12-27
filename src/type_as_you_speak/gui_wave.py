@@ -81,7 +81,7 @@ WAVE_ACTIVE_MS = 33
 WAVE_IDLE_MS = 250
 
 # How often a viewer renews its meter lease (seconds). The engine allows one
-# missed renewal (see runtime.LevelPublisher), so a viewer that closes stops
+# missed renewal (see state_files.LevelPublisher), so a viewer that closes stops
 # publishing levels on its own.
 METER_RENEWAL_S = 2.0
 

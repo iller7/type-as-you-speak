@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from type_as_you_speak import cli, commands, engine, privacy
+from type_as_you_speak import cli, commands, engine, privacy, runtime, state_files
 
 
 def test_dry_run_does_not_log_dictation(monkeypatch, capsys):
@@ -42,12 +42,12 @@ def test_session_diagnostics_do_not_include_transcripts(monkeypatch, capsys):
     monkeypatch.setattr(
         engine.models, "get_vad", lambda: lambda a: np.ones((len(a) + 511) // 512)
     )
-    monkeypatch.setattr(engine.runtime, "_write_live_state", lambda: None)
+    monkeypatch.setattr(state_files, "write_live_state", lambda: None)
     # Keep the per-commit state-file writes hermetic (this test does not set
     # XDG_STATE_HOME) — they are the capture panel + level meter, asserted
     # elsewhere; here we only care that the log carries no transcript.
-    monkeypatch.setattr(engine.runtime, "_write_level", lambda *a, **kw: None)
-    monkeypatch.setattr(engine.runtime, "_write_transcript", lambda *a, **kw: None)
+    monkeypatch.setattr(state_files, "write_level", lambda *a, **kw: None)
+    monkeypatch.setattr(state_files, "write_transcript", lambda *a, **kw: None)
     monkeypatch.setattr(
         engine.typing,
         "make_type",
@@ -121,9 +121,9 @@ def test_decoded_text_logging_is_explicit_and_source_tagged(monkeypatch, capsys)
     monkeypatch.setattr(
         engine.models, "get_vad", lambda: lambda a: np.ones((len(a) + 511) // 512)
     )
-    monkeypatch.setattr(engine.runtime, "_write_live_state", lambda: None)
-    monkeypatch.setattr(engine.runtime, "_write_level", lambda *a, **kw: None)
-    monkeypatch.setattr(engine.runtime, "_write_transcript", lambda *a, **kw: None)
+    monkeypatch.setattr(state_files, "write_live_state", lambda: None)
+    monkeypatch.setattr(state_files, "write_level", lambda *a, **kw: None)
+    monkeypatch.setattr(state_files, "write_transcript", lambda *a, **kw: None)
     typed = []
     monkeypatch.setattr(
         engine.typing,
@@ -383,12 +383,12 @@ def test_live_metadata_is_atomic_and_private(monkeypatch, tmp_path):
     import json
 
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    monkeypatch.setattr(engine.runtime, "RUNTIME", {"state": "preparing"})
-    target = engine._live_state_file()
+    monkeypatch.setattr(runtime, "RUNTIME", {"state": "preparing"})
+    target = state_files.live_state_file()
     target.parent.mkdir(mode=0o755)
     target.write_text('{"state":"old"}')
     target.chmod(0o644)
-    engine._write_live_state()
+    state_files.write_live_state()
     assert json.loads(target.read_text())["state"] == "preparing"
     if os.name != "nt":
         assert target.stat().st_mode & 0o777 == 0o600
@@ -401,11 +401,11 @@ def test_transcript_file_is_private_and_atomic(monkeypatch, tmp_path):
     import json
 
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    target = engine._transcript_file()
+    target = state_files.transcript_file()
     target.parent.mkdir(mode=0o755)
     target.write_text("old")
     target.chmod(0o644)
-    engine._write_transcript("confidential customer account")
+    state_files.write_transcript("confidential customer account")
     payload = json.loads(target.read_text())
     assert payload["text"] == "confidential customer account"
     assert "ts" in payload
@@ -416,15 +416,15 @@ def test_transcript_file_is_private_and_atomic(monkeypatch, tmp_path):
 
 def test_failed_live_metadata_replace_preserves_previous_state(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    target = engine._live_state_file()
+    target = state_files.live_state_file()
     target.parent.mkdir()
     target.write_text('{"state":"old"}')
 
     def fail_replace(*args, **kwargs):
         raise OSError("disk failure")
 
-    monkeypatch.setattr(engine.os, "replace", fail_replace)
-    engine._write_live_state()
+    monkeypatch.setattr(state_files.os, "replace", fail_replace)
+    state_files.write_live_state()
     assert target.read_text() == '{"state":"old"}'
     assert list(target.parent.iterdir()) == [target]
 
@@ -485,9 +485,9 @@ def _run_synthetic_session(
     monkeypatch.setattr(
         engine.models, "get_vad", lambda: lambda a: np.ones((len(a) + 511) // 512)
     )
-    monkeypatch.setattr(engine.runtime, "_write_live_state", lambda *a, **kw: None)
-    monkeypatch.setattr(engine.runtime, "_write_level", lambda *a, **kw: None)
-    monkeypatch.setattr(engine.runtime, "_write_transcript", lambda *a, **kw: None)
+    monkeypatch.setattr(state_files, "write_live_state", lambda *a, **kw: None)
+    monkeypatch.setattr(state_files, "write_level", lambda *a, **kw: None)
+    monkeypatch.setattr(state_files, "write_transcript", lambda *a, **kw: None)
     monkeypatch.setattr(
         engine.typing, "make_type", lambda: lambda text: typed.append(text) or True
     )
@@ -751,9 +751,9 @@ def test_voice_command_phrase_never_reaches_the_model_or_the_log(monkeypatch, ca
     monkeypatch.setattr(
         engine.models, "get_vad", lambda: lambda a: np.ones((len(a) + 511) // 512)
     )
-    monkeypatch.setattr(engine.runtime, "_write_live_state", lambda *a, **kw: None)
-    monkeypatch.setattr(engine.runtime, "_write_level", lambda *a, **kw: None)
-    monkeypatch.setattr(engine.runtime, "_write_transcript", lambda *a, **kw: None)
+    monkeypatch.setattr(state_files, "write_live_state", lambda *a, **kw: None)
+    monkeypatch.setattr(state_files, "write_level", lambda *a, **kw: None)
+    monkeypatch.setattr(state_files, "write_transcript", lambda *a, **kw: None)
     monkeypatch.setattr(
         engine.typing, "make_type", lambda: lambda text: typed.append(text) or True
     )

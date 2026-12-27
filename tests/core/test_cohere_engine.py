@@ -19,7 +19,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from type_as_you_speak import cohere_asr, config, engines, granite_asr
+from type_as_you_speak import cohere_asr, config, engines, granite_asr, session_log
 
 NANO_REPO = "CohereLabs/cohere-transcribe-2.0-nano"
 TWO_REPO = "CohereLabs/cohere-transcribe-2.0"
@@ -233,7 +233,7 @@ def _cfg(monkeypatch, **overrides):
     cfg.update(overrides)
     monkeypatch.setattr(cohere_asr.runtime, "CFG", cfg)
     monkeypatch.setattr(cohere_asr.runtime, "RUNTIME", {})
-    monkeypatch.setattr(cohere_asr.runtime, "_log", lambda msg: None)
+    monkeypatch.setattr(session_log, "log", lambda msg: None)
 
 
 # ---- config surface -----------------------------------------------------------
@@ -423,7 +423,7 @@ def test_forced_cuda_failure_reports_only_the_category(monkeypatch):
     from type_as_you_speak import system
 
     term = []
-    monkeypatch.setattr(cohere_asr.runtime, "_log", term.append)
+    monkeypatch.setattr(session_log, "log", term.append)
     lines = []
     monkeypatch.setattr(system, "_log_line", lines.append)
     with pytest.raises(RuntimeError) as excinfo:
@@ -562,7 +562,7 @@ def test_transcribe_words_unsupported_language_degrades_to_detect(monkeypatch):
     fake_transformers(monkeypatch, record)
     _cfg(monkeypatch)
     logged = []
-    monkeypatch.setattr(cohere_asr.runtime, "_log", lambda msg: logged.append(msg))
+    monkeypatch.setattr(session_log, "log", lambda msg: logged.append(msg))
     monkeypatch.setattr(cohere_asr.runtime, "COHERE_LANG", "xx")
     model = cohere_asr.build_cohere_model()
     cohere_asr.transcribe_words(model, np.zeros(1600, dtype=np.float32))
@@ -962,8 +962,8 @@ def test_main_reports_missing_extra_and_exits_2(monkeypatch, capsys):
     monkeypatch.setattr(engine.runtime, "ENGINE", "cohere")
     monkeypatch.setattr(engine.runtime, "RUNTIME", {})
     monkeypatch.setattr(engine.signal, "signal", lambda *a: None)
-    monkeypatch.setattr(engine.runtime, "_write_live_state", lambda: None)
-    monkeypatch.setattr(engine.runtime, "_clear_live_state", lambda: None)
+    monkeypatch.setattr(engine.state_files, "write_live_state", lambda: None)
+    monkeypatch.setattr(engine.state_files, "clear_live_state", lambda: None)
     monkeypatch.setitem(sys.modules, "torch", None)  # no [cohere] extra
     monkeypatch.setattr(
         engine.audio, "AudioReader", lambda: pytest.fail("microphone opened")

@@ -16,7 +16,7 @@ import subprocess
 import time
 
 from . import __version__
-from . import config, runtime, system, wiring
+from . import config, runtime, state_files, system, wiring
 from .engines import diagnostic_model
 
 # A level sample older than this is treated as absent (null) — the engine
@@ -84,14 +84,12 @@ def _cpu_name() -> str | None:
 
 
 def _read_live_state(pid: int | None) -> dict | None:
-    """What the running session actually loaded (model/device) — engine.py
-    writes it; only trusted when its pid matches the live one."""
-    try:
-        st = json.loads((system._state_dir() / "live.json").read_text())
-        if isinstance(st, dict) and type(st.get("pid")) is int and st["pid"] == pid:
-            return st
-    except (OSError, ValueError):
-        pass
+    """What the running session actually loaded (model/device) — the session
+    publishes it (``state_files.write_live_state``); only trusted when its pid
+    matches the live one."""
+    st = state_files.read_live_state()
+    if st is not None and type(st.get("pid")) is int and st["pid"] == pid:
+        return st
     return None
 
 

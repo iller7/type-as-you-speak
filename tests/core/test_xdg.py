@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from type_as_you_speak import autostart, config, history, runtime, xdg
+from type_as_you_speak import autostart, config, history, state_files, xdg
 
 
 @pytest.fixture
@@ -44,9 +44,9 @@ def test_unset_falls_back(monkeypatch, home):
     [
         ("XDG_CONFIG_HOME", (".config",), lambda: autostart.entry_path().parent),
         ("XDG_CONFIG_HOME", (".config",), config.user_config_path),
-        ("XDG_STATE_HOME", (".local", "state"), runtime._live_state_file),
-        ("XDG_STATE_HOME", (".local", "state"), runtime._level_file),
-        ("XDG_STATE_HOME", (".local", "state"), runtime._transcript_file),
+        ("XDG_STATE_HOME", (".local", "state"), state_files.live_state_file),
+        ("XDG_STATE_HOME", (".local", "state"), state_files.level_file),
+        ("XDG_STATE_HOME", (".local", "state"), state_files.transcript_file),
         ("XDG_DATA_HOME", (".local", "share"), autostart.app_entry_path),
         ("XDG_DATA_HOME", (".local", "share"), autostart.app_icon_path),
         ("XDG_DATA_HOME", (".local", "share"), history.store_path),

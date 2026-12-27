@@ -1,30 +1,28 @@
 # SPDX-FileCopyrightText: 2026 Faizal Sahebdin
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Session runtime environment: every tunable, the shared mutable state, and
-the live-state / logging helpers.
+"""Session runtime environment: every tunable and the shared mutable state.
 
 All config-derived knobs live here as plain module globals so the rest of the
 package reads them as patchable globals (tests monkeypatch ``runtime.X``). This
 is the single source of truth for the values that used to be scattered across
 the top of ``engine.py``.
+
+The state-file protocol (live.json / level.json / transcript.json) lives in
+``state_files.py`` and the diagnostic log line in ``session_log.py`` (#697) —
+this module neither writes the state files nor logs.
 """
 
 import math
-import os
-import stat
-import sys
-import tempfile
-import time
 from pathlib import Path
 
 try:
     from . import config as _cfgmod
     from . import commands as _cmdmod
-    from .xdg import xdg_base
+    from . import session_log
 except ImportError:  # also allow running the file directly
     import config as _cfgmod
     import commands as _cmdmod
-    from xdg import xdg_base
+    import session_log
 
 # All tunables live in config.py (defaults in config/default.toml), overridable
 # by the user config file or DICTATE_* env vars. Loaded once at import so the
@@ -41,219 +39,6 @@ RUNTIME: dict = {}
 # held text instead of finalising them, and injects nothing. Reads go through
 # ``.get("cancel")`` so a bare ``{"flag": False}`` (tests) stays compatible.
 _stop = {"flag": False, "cancel": False}
-
-
-def _log(msg):
-    print(f"[live] {msg}", file=sys.stderr, flush=True)
-
-
-def _live_state_file() -> Path:
-    return (
-        xdg_base("XDG_STATE_HOME", ".local", "state")
-        / "type-as-you-speak"
-        / "live.json"
-    )
-
-
-def _write_live_state() -> None:
-    import json
-
-    temporary = None
-    try:
-        p = _live_state_file()
-        p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        p.parent.chmod(0o700)
-        state = {**RUNTIME, "pid": os.getpid()}
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=p.parent, prefix=".live-", delete=False
-        ) as stream:
-            temporary = Path(stream.name)
-            json.dump(state, stream)
-        os.replace(temporary, p)
-    except (OSError, TypeError, ValueError):
-        pass
-    finally:
-        if temporary is not None:
-            try:
-                temporary.unlink(missing_ok=True)
-            except OSError:
-                pass
-
-
-def _clear_live_state() -> None:
-    try:
-        _live_state_file().unlink()
-    except OSError:
-        pass
-
-
-def _level_file() -> Path:
-    return (
-        xdg_base("XDG_STATE_HOME", ".local", "state")
-        / "type-as-you-speak"
-        / "level.json"
-    )
-
-
-class LevelPublisher:
-    """One drainer owns the schedule. Keep a low-rate sample for status clients."""
-
-    def __init__(self):
-        self.directory = _level_file().parent
-        self.next_check = self.next_status = self.next_plasma = 0.0
-        self.monitor = self.pill = self.plasma = False
-
-    def _requested(self, viewer: str, now: float) -> bool:
-        try:
-            marker = (self.directory / f"{viewer}.meter").lstat()
-        except OSError:
-            return False
-        # Viewers renew every two seconds. Allow one missed renewal.
-        return stat.S_ISREG(marker.st_mode) and -0.001 <= now - marker.st_mtime < 5.0
-
-    def __call__(self, level: float) -> None:
-        now = time.monotonic()
-        if now >= self.next_check:
-            wall = time.time()
-            self.monitor = self._requested("monitor", wall)
-            self.pill = self._requested("pill", wall)
-            self.plasma = self._requested("plasma", wall)
-            self.next_check = now + 0.25
-        if self.monitor or self.pill or now >= self.next_status:
-            _write_level(level)
-            self.next_status = now + 0.25
-        if self.plasma and now >= self.next_plasma:
-            _write_level(level, plasma=True)
-            self.next_plasma = now + 0.05
-
-
-def _write_level(level: float, *, plasma: bool = False) -> None:
-    """Atomically publish amplitude and time. QtCore.Settings reads INI directly."""
-    import json
-
-    temporary = None
-    try:
-        p = _level_file()
-        if plasma:
-            p = p.with_suffix(".ini")
-        p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        p.parent.chmod(0o700)
-        payload = {"level": round(float(level), 4), "ts": round(time.time(), 3)}
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=p.parent, prefix=".level-", delete=False
-        ) as stream:
-            temporary = Path(stream.name)
-            if plasma:
-                stream.write(
-                    f"[General]\nlevel={payload['level']}\nts={payload['ts']}\n"
-                )
-            else:
-                json.dump(payload, stream)
-        os.replace(temporary, p)
-    except (OSError, TypeError, ValueError):
-        pass
-    finally:
-        if temporary is not None:
-            try:
-                temporary.unlink(missing_ok=True)
-            except OSError:
-                pass
-
-
-def _clear_level() -> None:
-    for path in (_level_file(), _level_file().with_suffix(".ini")):
-        try:
-            path.unlink()
-        except OSError:
-            pass
-
-
-def _transcript_file() -> Path:
-    return (
-        xdg_base("XDG_STATE_HOME", ".local", "state")
-        / "type-as-you-speak"
-        / "transcript.json"
-    )
-
-
-def _write_transcript(text: str) -> None:
-    """Atomically publish the full committed text of the current session.
-
-    Written on every commit (``session.commit``) so the applet panel can show
-    a live transcript of exactly what the engine has committed — the same text
-    it types. Amplitude-only ``level.json`` is the sibling; this is the text.
-    Temp + rename, so a concurrent reader never sees a partial file; the parent
-    dir is 0700 like live.json, keeping the 0600 file owner-only. The content
-    is never logged (the log is diagnostics-only); see the privacy contract.
-    """
-    import json
-    import time
-
-    temporary = None
-    try:
-        p = _transcript_file()
-        p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        p.parent.chmod(0o700)
-        payload = {"text": str(text), "ts": round(time.time(), 3)}
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=p.parent,
-            prefix=".transcript-",
-            delete=False,
-        ) as stream:
-            temporary = Path(stream.name)
-            json.dump(payload, stream)
-        os.replace(temporary, p)
-    except (OSError, TypeError, ValueError):
-        pass
-    finally:
-        if temporary is not None:
-            try:
-                temporary.unlink(missing_ok=True)
-            except OSError:
-                pass
-
-
-TRANSCRIPT_MAX_AGE_S = 3600
-
-
-def _read_transcript(path: Path) -> str:
-    """Read the last session for up to one hour; expire the file on access.
-
-    Physical deletion requires an app process to run. This is bounded display retention, not secure erasure or a background deletion service.
-    """
-    import json
-    import math
-    import time
-
-    try:
-        snapshot = path.read_text(encoding="utf-8")
-        payload = json.loads(snapshot)
-        stamp = float(payload["ts"] if "ts" in payload else path.stat().st_mtime)
-        age = time.time() - stamp
-        if not math.isfinite(age) or age < -60 or age >= TRANSCRIPT_MAX_AGE_S:
-            from .lifecycle import _acquire_lock, _release_lock
-
-            # Every engine writer owns live.lock. Recheck under that guard so expiry cannot unlink a new session or final commit that replaced the initial snapshot.
-            lock = _acquire_lock("live.pid")
-            if lock is not None:
-                try:
-                    if path.read_text(encoding="utf-8") == snapshot:
-                        path.unlink(missing_ok=True)
-                finally:
-                    _release_lock(lock)
-            return ""
-        return str(payload.get("text", ""))
-    except (OSError, ValueError, TypeError, AttributeError):
-        return ""
-
-
-def _clear_transcript() -> None:
-    try:
-        _transcript_file().unlink()
-    except OSError:
-        pass
 
 
 def _detect_gpu_name() -> str | None:
@@ -284,7 +69,9 @@ def _load_corrections(inline, path, label):
         try:
             text = _cfgmod.read_corrections(Path(path).expanduser())
         except (OSError, UnicodeError, RuntimeError) as exc:
-            _log(f"{label} file unreadable ({type(exc).__name__}) — inline list only")
+            session_log.log(
+                f"{label} file unreadable ({type(exc).__name__}) — inline list only"
+            )
     return _cfgmod.correction_entries(inline, text)
 
 
@@ -305,12 +92,12 @@ def load_cleanup_rules(inline, path):
         try:
             text = _cfgmod.read_corrections(Path(path).expanduser())
         except (OSError, UnicodeError, RuntimeError) as exc:
-            _log(
+            session_log.log(
                 f"cleanup rules file unreadable ({type(exc).__name__}) — inline rules only"
             )
     rules, bad = _cfgmod.cleanup_rule_entries(inline or [], text)
     if bad:
-        _log(f"cleanup rules: {bad} malformed line(s) skipped")
+        session_log.log(f"cleanup rules: {bad} malformed line(s) skipped")
     return rules
 
 
@@ -323,12 +110,12 @@ def load_replacements(inline, path):
         try:
             text = _cfgmod.read_corrections(Path(path).expanduser())
         except (OSError, UnicodeError, RuntimeError) as exc:
-            _log(
+            session_log.log(
                 f"replacements file unreadable ({type(exc).__name__}) — inline list only"
             )
     pairs, bad = _cfgmod.replacement_entries(inline or [], text)
     if bad:
-        _log(f"replacements: {bad} malformed line(s) skipped")
+        session_log.log(f"replacements: {bad} malformed line(s) skipped")
     return pairs
 
 
@@ -341,12 +128,12 @@ def load_voice_commands(inline, path):
         try:
             text = _cfgmod.read_corrections(Path(path).expanduser())
         except (OSError, UnicodeError, RuntimeError) as exc:
-            _log(
+            session_log.log(
                 f"voice-commands file unreadable ({type(exc).__name__}) — built-ins only"
             )
     entries, bad = _cmdmod.parse_entries(inline or [], text)
     if bad:
-        _log(f"voice commands: {bad} malformed line(s) skipped")
+        session_log.log(f"voice commands: {bad} malformed line(s) skipped")
     return _cmdmod.build_table(entries)
 
 

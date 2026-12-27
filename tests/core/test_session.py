@@ -6,7 +6,7 @@ import sys
 import numpy as np
 import pytest
 
-from type_as_you_speak import engine
+from type_as_you_speak import engine, state_files
 
 
 def segment(text="Hello world.", end=0.8):
@@ -252,7 +252,7 @@ def test_session_end_finalise_pass_feeds_replace_at_end(session, monkeypatch, tm
         lambda e, f, sender: recorded.append((e, f)) or "replaced",
     )
     logs = []
-    monkeypatch.setattr(engine.runtime, "_log", lambda msg: logs.append(msg))
+    monkeypatch.setattr(engine.session_log, "log", lambda msg: logs.append(msg))
     results = iter(
         [
             segment("that is all thanks for"),
@@ -306,7 +306,7 @@ def _cleanup_model_session(session, monkeypatch, reply):
         lambda e, f, sender: recorded.append((e, f)) or "replaced",
     )
     logs = []
-    monkeypatch.setattr(engine.runtime, "_log", lambda msg: logs.append(msg))
+    monkeypatch.setattr(engine.session_log, "log", lambda msg: logs.append(msg))
     return recorded, logs
 
 
@@ -376,7 +376,7 @@ def test_session_end_cleanup_model_disabled_flag_ignores_the_config(
     )
     monkeypatch.setattr(engine.runtime, "CLEANUP_MODEL", True)
     logs = []
-    monkeypatch.setattr(engine.runtime, "_log", lambda msg: logs.append(msg))
+    monkeypatch.setattr(engine.session_log, "log", lambda msg: logs.append(msg))
     assert session.run() == 0
     assert calls == []
     assert any("cleanup-model" in m and "ignored" in m for m in logs)
@@ -514,7 +514,7 @@ def test_inference_failure_retries_on_cpu_without_typing_partial_results(
     assert session.typed == ["Recovered words."]
     assert engine.runtime.RUNTIME["device"] == "cpu"
     assert engine.runtime.RUNTIME["model"] == "small.en"
-    state = json.loads(engine._live_state_file().read_text())
+    state = json.loads(state_files.live_state_file().read_text())
     assert (state["model"], state["device"]) == ("small.en", "cpu")
 
 
@@ -551,7 +551,7 @@ def test_engine_failure_closes_reader_restores_audio_and_clears_state(
         engine.typing.subprocess, "run", lambda cmd, **kw: cleaned.append(cmd[0])
     )
     monkeypatch.setattr(
-        engine.runtime, "_clear_live_state", lambda: cleaned.append("state")
+        engine.state_files, "clear_live_state", lambda: cleaned.append("state")
     )
     with pytest.raises(type(failure), match=str(failure)):
         engine.main()
@@ -626,8 +626,8 @@ def test_stop_during_model_preparation_does_not_open_capture(monkeypatch):
     monkeypatch.setattr(engine._offline, "enforce", lambda: None)
     monkeypatch.setattr(engine.signal, "signal", lambda *a: None)
     monkeypatch.setattr(engine.models, "_preload_nvidia", lambda: None)
-    monkeypatch.setattr(engine.runtime, "_clear_live_state", lambda: None)
-    monkeypatch.setattr(engine.runtime, "_write_live_state", lambda: None)
+    monkeypatch.setattr(engine.state_files, "clear_live_state", lambda: None)
+    monkeypatch.setattr(engine.state_files, "write_live_state", lambda: None)
     monkeypatch.setattr(
         engine.models, "build_model", lambda: engine._on_signal(None, None)
     )
@@ -684,7 +684,7 @@ def test_session_start_announces_the_audio_source_and_returns_the_session_code(
         lambda **kw: SimpleNamespace(close=lambda: closed.append("reader")),
     )
     monkeypatch.setattr(
-        engine.runtime, "_clear_live_state", lambda: closed.append("state")
+        engine.state_files, "clear_live_state", lambda: closed.append("state")
     )
     seen = {}
 
@@ -1572,7 +1572,7 @@ def test_warn_output_tools_names_both_missing_tools(monkeypatch):
     # tools actually ship in.
     monkeypatch.delenv("DICTATE_DRY_RUN", raising=False)
     logs = []
-    monkeypatch.setattr(engine.runtime, "_log", logs.append)
+    monkeypatch.setattr(engine.session_log, "log", logs.append)
     monkeypatch.setattr(engine.session.shutil, "which", lambda name: None)
     engine.session._warn_output_tools()
     assert len(logs) == 2
@@ -1583,7 +1583,7 @@ def test_warn_output_tools_names_both_missing_tools(monkeypatch):
 def test_warn_output_tools_is_silent_when_both_tools_exist(monkeypatch):
     monkeypatch.delenv("DICTATE_DRY_RUN", raising=False)
     logs = []
-    monkeypatch.setattr(engine.runtime, "_log", logs.append)
+    monkeypatch.setattr(engine.session_log, "log", logs.append)
     monkeypatch.setattr(engine.session.shutil, "which", lambda name: f"/usr/bin/{name}")
     engine.session._warn_output_tools()
     assert logs == []
@@ -1594,7 +1594,7 @@ def test_warn_output_tools_stays_silent_in_dry_run(monkeypatch):
     # degradation worth reporting.
     monkeypatch.setenv("DICTATE_DRY_RUN", "1")
     logs = []
-    monkeypatch.setattr(engine.runtime, "_log", logs.append)
+    monkeypatch.setattr(engine.session_log, "log", logs.append)
     monkeypatch.setattr(engine.session.shutil, "which", lambda name: None)
     engine.session._warn_output_tools()
     assert logs == []
@@ -1727,7 +1727,7 @@ def test_voice_command_log_carries_counts_never_the_phrase(session, monkeypatch)
     _enable_voice_commands(monkeypatch)
     _record_key_events(monkeypatch)
     logs = []
-    monkeypatch.setattr(engine.runtime, "_log", logs.append)
+    monkeypatch.setattr(engine.session_log, "log", logs.append)
     session.run(decode=lambda *_: iter([segment("select all", end=0.8)]))
     command_lines = [line for line in logs if line.startswith("voice command")]
     assert len(command_lines) == 1
@@ -1870,7 +1870,7 @@ def test_cancel_discards_pending_audio_and_types_nothing(
     # is typed and no completion notification goes out. Exit 3 = session
     # ended, nothing delivered (the stop twin still flushes — issue #458).
     logs = []
-    monkeypatch.setattr(engine.runtime, "_log", logs.append)
+    monkeypatch.setattr(engine.session_log, "log", logs.append)
     assert session.run(cancel=1) == 3
     assert session.typed == []
     assert session.notified == []
@@ -1926,7 +1926,7 @@ def test_cancel_during_the_final_round_discards_too(session, tmp_path, monkeypat
     # tail-recovery threshold, so no fourth decode competes.
     monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 0.5)
     logs = []
-    monkeypatch.setattr(engine.runtime, "_log", logs.append)
+    monkeypatch.setattr(engine.session_log, "log", logs.append)
     decodes = []
 
     def decode(audio, kwargs):

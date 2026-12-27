@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import sys
 
-from . import engines, runtime, system
+from . import engines, runtime, session_log, system
 from .model_cache import ModelToolsError, ModelValidationError, native_tools_dir
 
 DEPENDENCIES = ("torch", "transformers", "torchaudio")
@@ -151,14 +151,14 @@ def build_model(
                     "NVIDIA driver and that CUDA torch is installed in the "
                     f"[{name}] extra's environment."
                 ) from error
-            runtime._log(f"{name}: GPU unavailable ({type(error).__name__}) — cpu")
+            session_log.log(f"{name}: GPU unavailable ({type(error).__name__}) — cpu")
         else:
-            runtime._log(f"{name} model: {label} on cuda (bfloat16)")
+            session_log.log(f"{name} model: {label} on cuda (bfloat16)")
             runtime.RUNTIME.update(model=label, device="cuda")
             return result
 
     result = load("cpu", torch.float32)
     forced = " [device=cpu]" if device == "cpu" else ""
-    runtime._log(f"{name} model: {label} on cpu (float32){forced}")
+    session_log.log(f"{name} model: {label} on cpu (float32){forced}")
     runtime.RUNTIME.update(model=label, device="cpu")
     return result

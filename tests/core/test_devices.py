@@ -161,10 +161,10 @@ def test_cmd_devices_without_pactl_fails_clearly(monkeypatch, capsys):
 
 
 def _logged(monkeypatch):
-    from type_as_you_speak import runtime
+    from type_as_you_speak import session_log
 
     lines = []
-    monkeypatch.setattr(runtime, "_log", lambda msg: lines.append(msg))
+    monkeypatch.setattr(session_log, "log", lambda msg: lines.append(msg))
     return lines
 
 

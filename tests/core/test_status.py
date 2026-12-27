@@ -6,7 +6,7 @@ status dict, and both ``cmd_status`` paths."""
 import json
 from types import SimpleNamespace
 
-from type_as_you_speak import cli
+from type_as_you_speak import cli, state_files
 
 
 def _base(monkeypatch, tmp_path, running: bool = True, device: str = "cpu"):
@@ -14,6 +14,9 @@ def _base(monkeypatch, tmp_path, running: bool = True, device: str = "cpu"):
         cli.system, "_is_running", lambda: (running, 123 if running else None)
     )
     monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    # The state-file protocol resolves its own directory (#697): point the
+    # owner at the same tmp dir the system-level patch uses.
+    monkeypatch.setattr(state_files, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(cli.status, "_cpu_name", lambda: None)
     monkeypatch.setattr(
         cli.system,

@@ -107,7 +107,7 @@ def test_auto_cpu_fallback_names_the_runtime_cause(model_factory, monkeypatch):
     # a missing runtime is a `tays setup` fix, a busy GPU is a wait-out.
     # Fixed category only; the backend message never rides the log.
     term = []
-    monkeypatch.setattr(engine.runtime, "_log", term.append)
+    monkeypatch.setattr(engine.session_log, "log", term.append)
     model_factory.install(decode_fail=lambda name: True)
     result = engine.build_model()
     assert (result.name, result.device) == ("large-v3", "cpu")
@@ -117,7 +117,7 @@ def test_auto_cpu_fallback_names_the_runtime_cause(model_factory, monkeypatch):
 
 def test_auto_cpu_fallback_names_the_classified_cause(model_factory, monkeypatch):
     term = []
-    monkeypatch.setattr(engine.runtime, "_log", term.append)
+    monkeypatch.setattr(engine.session_log, "log", term.append)
     model_factory.install(fail=lambda name, device: device == "cuda")
     engine.build_model()
     line = next(t for t in term if "on cpu (int8)" in t)
@@ -129,7 +129,7 @@ def test_gpu_ladder_logs_only_a_fixed_category(model_factory, monkeypatch):
 
     model_factory.install(fail=lambda name, device: device == "cuda")
     term = []
-    monkeypatch.setattr(engine.runtime, "_log", term.append)
+    monkeypatch.setattr(engine.session_log, "log", term.append)
     lines = []
     monkeypatch.setattr(system, "_log_line", lines.append)
     engine.build_model()
@@ -156,7 +156,7 @@ def test_a_decode_failure_makes_the_candidate_unavailable_and_moves_down(
 
     model_factory.install(decode_fail=lambda name: name == "large-v3")
     term = []
-    monkeypatch.setattr(engine.runtime, "_log", term.append)
+    monkeypatch.setattr(engine.session_log, "log", term.append)
     lines = []
     monkeypatch.setattr(system, "_log_line", lines.append)
     assert engine.build_model().name == "medium.en"

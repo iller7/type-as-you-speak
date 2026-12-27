@@ -10,7 +10,7 @@ from typing import Protocol
 
 import numpy as np
 
-from . import runtime
+from . import runtime, session_log
 
 
 class _DecodedWord(Protocol):
@@ -276,7 +276,7 @@ def guard_trailing(
         if peak >= 0.5:
             kept.append(w)
             continue
-        runtime._log(f"word gate: dropped {w.start:.2f}-{w.end:.2f}s vad={peak:.2f}")
+        session_log.log(f"word gate: dropped {w.start:.2f}-{w.end:.2f}s vad={peak:.2f}")
     return kept
 
 

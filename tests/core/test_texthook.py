@@ -28,7 +28,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from type_as_you_speak import config, offline, runtime, texthook
+from type_as_you_speak import config, offline, runtime, session_log, texthook
 
 
 @pytest.fixture
@@ -38,7 +38,7 @@ def hook(monkeypatch, tmp_path):
     Returns (rewrite, spawned, logs, set_run): ``spawned`` collects the
     kwargs of every run() call; ``set_run`` installs the canned behaviour
     (a callable taking the captured kwargs and returning a CompletedProcess
-    stand-in, or raising). Logs capture runtime._log lines."""
+    stand-in, or raising). Logs capture session_log lines."""
     script = tmp_path / "rewrite.sh"
     script.write_text("#!/bin/sh\ncat\n")
     script.chmod(0o755)
@@ -51,7 +51,7 @@ def hook(monkeypatch, tmp_path):
 
     spawned: list[dict] = []
     logs: list[str] = []
-    monkeypatch.setattr(runtime, "_log", logs.append)
+    monkeypatch.setattr(session_log, "log", logs.append)
     behavior = {"run": None}
 
     def fake_run(args, **kwargs):
@@ -128,7 +128,7 @@ def test_hook_off_by_default(monkeypatch):
     monkeypatch.setattr(runtime, "TEXT_HOOK", "")
     monkeypatch.setitem(runtime.CFG, "strict_offline", False)
     logs = []
-    monkeypatch.setattr(runtime, "_log", logs.append)
+    monkeypatch.setattr(session_log, "log", logs.append)
     # No spawn machinery installed: rewrite() must not touch subprocess.
     assert texthook.rewrite("hello world") == "hello world"
     assert logs == []

@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from type_as_you_speak import _cliprestore, typing
+from type_as_you_speak import _cliprestore, session_log, typing
 
 
 PREVIOUS = b"previous clipboard \xe2\x80\x94 synthetic probe"
@@ -196,7 +196,7 @@ def test_restore_helper_launch_failure_logs_the_type_only(wayland, monkeypatch):
     type_text = typing.make_type()
     type_text(DICTATED)  # the fallback delivered: state for the handoff
     logged: list = []
-    monkeypatch.setattr(typing.runtime, "_log", logged.append)
+    monkeypatch.setattr(session_log, "log", logged.append)
 
     def explode(args, **kwargs):
         raise OSError("synthetic launch detail — must never reach the log")
@@ -217,7 +217,7 @@ def test_restore_helper_handoff_failure_logs_the_type_only(wayland, monkeypatch)
     type_text = typing.make_type()
     type_text(DICTATED)
     logged: list = []
-    monkeypatch.setattr(typing.runtime, "_log", logged.append)
+    monkeypatch.setattr(session_log, "log", logged.append)
 
     class _BrokenStdin:
         def write(self, blob):

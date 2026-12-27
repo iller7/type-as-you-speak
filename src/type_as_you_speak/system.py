@@ -1,8 +1,9 @@
 # SPDX-FileCopyrightText: 2026 Faizal Sahebdin
 # SPDX-License-Identifier: AGPL-3.0-only
-"""The tays base layer: state-dir locations and logs, a safe runtime
-environment (PATH, Wayland socket, ydotoold daemon), audio-output ducking,
-session process liveness, and desktop notifications.
+"""The tays base layer: the state directory's existence guarantee (its
+location is owned by ``state_files``) and logs, a safe runtime environment
+(PATH, Wayland socket, ydotoold daemon), audio-output ducking, session
+process liveness, and desktop notifications.
 
 Every other cli module (lifecycle, status, setup, keybind, the cli facade)
 reads these names through this module — ``system._notify(...)`` etc. — so a
@@ -22,7 +23,7 @@ from pathlib import Path
 
 from . import config as _config
 from . import privacy as _privacy
-from .xdg import xdg_base
+from . import state_files
 
 # The config/privacy aliases are this package's single import point: the other
 # cli modules (lifecycle, status, setup, the cli facade) read them through
@@ -33,7 +34,10 @@ __all__ = ["_config", "_privacy"]
 
 # ---- locations ----------------------------------------------------------------
 def _state_dir() -> Path:
-    d = xdg_base("XDG_STATE_HOME", ".local", "state") / "type-as-you-speak"
+    """The state directory, guaranteed to exist and owner-only. The location
+    itself is owned by ``state_files`` (#697); this is the exists-at-0700
+    guarantee the cli surfaces build on."""
+    d = state_files.state_dir()
     d.mkdir(mode=0o700, parents=True, exist_ok=True)
     d.chmod(0o700)
     return d

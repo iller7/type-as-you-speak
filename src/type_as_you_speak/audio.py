@@ -9,7 +9,7 @@ import subprocess
 import threading
 from typing import IO, TYPE_CHECKING, cast
 
-from . import devices, runtime
+from . import devices, runtime, state_files
 
 if TYPE_CHECKING:
     import numpy as np
@@ -95,7 +95,7 @@ class AudioReader:
         # from the drainer thread, DECOUPLED from the 300 ms transcription
         # chunks: a live waveform needs a ~30 Hz level stream, not one scalar
         # per chunk. Touches only this thread's own state (no lock needed).
-        self._level_output = runtime.LevelPublisher()
+        self._level_output = state_files.LevelPublisher()
         self._lvl_acc = bytearray()
         # The meter consumes whole float32 frames (4 bytes per sample). At the
         # fixed 16 kHz capture rate this is 1920 — a multiple of 4 — so the

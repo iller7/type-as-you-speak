@@ -16,7 +16,18 @@ import time
 
 import numpy as np
 
-from . import atspi, runtime, text, models, audio, typing, engines, system
+from . import (
+    atspi,
+    runtime,
+    session_log,
+    state_files,
+    text,
+    models,
+    audio,
+    typing,
+    engines,
+    system,
+)
 from . import cleanup_model, commands, history, readback, texthook
 
 
@@ -53,15 +64,15 @@ def _replace_at_end(typed_span, committed, typed_any, copied_any):
     ):
         return
     if typed_span == committed:
-        runtime._log(
+        session_log.log(
             "replace-at-end: skipped — final transcript matches the typed span"
         )
         return
     outcome = atspi.replace_span(typed_span, committed, typing.type_exact)
     if outcome == "replaced":
-        runtime._log("replace-at-end: final transcript replaced the typed span")
+        session_log.log("replace-at-end: final transcript replaced the typed span")
     else:
-        runtime._log(f"replace-at-end: {outcome} — field left as typed")
+        session_log.log(f"replace-at-end: {outcome} — field left as typed")
         system._notify(
             "Dictation",
             "The final text could not be placed automatically — it is in "
@@ -184,12 +195,12 @@ def _warn_output_tools() -> None:
     if system._dry():
         return
     if not shutil.which("ydotool"):
-        runtime._log(
+        session_log.log(
             "warning: ydotool not found - text will be copied to the "
             "clipboard instead of typed; install ydotool, then run tays setup"
         )
     if not shutil.which("pactl"):
-        runtime._log(
+        session_log.log(
             "warning: pactl not found - output will not be ducked while "
             "dictating; install pulseaudio-utils, then run tays setup"
         )
@@ -201,7 +212,7 @@ def run_session(reader, t0, prepared=None):
     runtime.RUNTIME["engine"] = (
         runtime.ENGINE
     )  # status/GUI/applet report which engine this session runs
-    runtime._write_live_state()
+    state_files.write_live_state()
 
     provider = engines.get(runtime.ENGINE)
     if prepared is None:
@@ -210,11 +221,11 @@ def run_session(reader, t0, prepared=None):
         vad = models.get_vad()
     else:
         model, vad = prepared
-    runtime._write_live_state()  # status/GUI/applet can now report the exact device
-    runtime._log(f"engine pid={os.getpid()}")
+    state_files.write_live_state()  # status/GUI/applet can now report the exact device
+    session_log.log(f"engine pid={os.getpid()}")
     configured_lag = float(runtime.CFG["commit_lag_s"])
     if runtime.COMMIT_LAG_S > configured_lag:
-        runtime._log(
+        session_log.log(
             f"commit_lag_s={configured_lag:.1f} is below the "
             f"{runtime.ENGINE} floor - using {runtime.COMMIT_LAG_S:.1f}s"
         )
@@ -253,7 +264,7 @@ def run_session(reader, t0, prepared=None):
     # endless "Preparing…". "listening" and the ready notification still
     # wait for the first VAD-positive chunk (#579).
     runtime.RUNTIME["state"] = "ready"
-    runtime._write_live_state()
+    state_files.write_live_state()
     type_text = typing.make_type()
     _warn_output_tools()
 
@@ -300,8 +311,8 @@ def run_session(reader, t0, prepared=None):
                 "small.en", device="cpu", compute_type="int8"
             )
             runtime.RUNTIME.update(model="small.en", device="cpu")
-            runtime._write_live_state()
-            runtime._log(f"{reason} — cpu small.en for the rest of this session")
+            state_files.write_live_state()
+            session_log.log(f"{reason} — cpu small.en for the rest of this session")
 
     def transcribe(audio_data, prompt, source="main"):
         """GPU model first; if it OOMs mid-session (or was engaged as the
@@ -337,7 +348,7 @@ def run_session(reader, t0, prepared=None):
                 # privacy promise is that normal diagnostics carry char
                 # counts, never dictated text.
                 decoded = " ".join(s.text.strip() for s in segs)
-                runtime._log(
+                session_log.log(
                     f"[decode:{source}] {decoded!r} "
                     f"(dur={len(audio_data) / runtime.SR:.2f}s, "
                     f"prompt={'yes' if prompt else 'no'})"
@@ -390,7 +401,7 @@ def run_session(reader, t0, prepared=None):
         if len(speech) == 0:
             return None
         start = _onset_head(
-            arr, probs, runtime.SR, log=runtime._log if runtime.DEBUG_HEAD else None
+            arr, probs, runtime.SR, log=session_log.log if runtime.DEBUG_HEAD else None
         )
         end = min(len(segment), int(speech[-1]) * 512 + 768)
         if end - start < runtime.SR * min_speech_s:
@@ -432,7 +443,7 @@ def run_session(reader, t0, prepared=None):
                 # pure retraction). Nothing to type — but return True: False
                 # means "typing failed, keep the audio and retry", and the
                 # same chunk would be re-read forever. The audio advances.
-                runtime._log("cleanup dropped a segment (nothing typed)")
+                session_log.log("cleanup dropped a segment (nothing typed)")
                 return True
             new_text = cleaned
         if runtime.REPLACEMENTS:
@@ -445,7 +456,7 @@ def run_session(reader, t0, prepared=None):
                 # The table removed the whole segment (removals only). Same
                 # contract as a cleanup wipe: nothing to deliver, but the
                 # audio advances — False would mean "failed, keep and retry".
-                runtime._log("replacements dropped a segment (nothing typed)")
+                session_log.log("replacements dropped a segment (nothing typed)")
                 return True
             new_text = replaced
         if runtime.VOICE_COMMANDS:
@@ -460,7 +471,7 @@ def run_session(reader, t0, prepared=None):
             if combos is not None:
                 if typing.send_key_events(combos):
                     events = sum(2 * len(combo) for combo in combos)
-                    runtime._log(f"voice command (+{events} key events)")
+                    session_log.log(f"voice command (+{events} key events)")
                     # Delivered: the segment is consumed, the audio
                     # advances — but nothing was typed, so the committed
                     # text and the typed span stay as they were.
@@ -494,8 +505,8 @@ def run_session(reader, t0, prepared=None):
         # Capture panel: publish the full committed text to the applet
         # (amplitude-only level.json is the sibling). Amplitude/text is
         # never logged — the log is diagnostics-only (char counts).
-        runtime._write_transcript(committed)
-        runtime._log(f"{mode} (+{len(new_text)} chars)")
+        state_files.write_transcript(committed)
+        session_log.log(f"{mode} (+{len(new_text)} chars)")
         # Speech readback (#441): stash the LAST delivered segment — the
         # session only stores; cmd_start fires it after the duck is fully
         # restored. Gated on the config key inside set_pending; the
@@ -561,7 +572,7 @@ def run_session(reader, t0, prepared=None):
             tail = committed.split()[-runtime.PROMPT_TAIL_WORDS :]
             if tail:
                 commit_prompt = " ".join(tail)
-        runtime._log(
+        session_log.log(
             f"round: lag={commit_lag:.1f}s region={start / runtime.SR:.2f}-{end / runtime.SR:.2f}s "
             f"dur={dur:.2f}s prompt={bool(prompt)}"
         )
@@ -569,7 +580,7 @@ def run_session(reader, t0, prepared=None):
             segs, _ = transcribe(segment, prompt)
             segs = list(segs)
         except Exception as e:
-            runtime._log(f"transcribe error: {type(e).__name__}")
+            session_log.log(f"transcribe error: {type(e).__name__}")
             last_round_at = now
             return
         # Hotword prompt leak: whisper can re-emit the hotword prompt itself
@@ -584,17 +595,19 @@ def run_session(reader, t0, prepared=None):
             leaked = [s for s in segs if text.hotword_leak(s.text)]
             if leaked:
                 for s in leaked:
-                    runtime._log(f"hotword leak dropped: {len(s.text.strip())} chars")
+                    session_log.log(
+                        f"hotword leak dropped: {len(s.text.strip())} chars"
+                    )
                 segs = [s for s in segs if not text.hotword_leak(s.text)]
         last_round_at = now
         for s in segs:
-            runtime._log(
+            session_log.log(
                 f"segment [{s.start:5.2f} -> {s.end:5.2f}]: {len(s.text.strip())} chars"
             )
         words = [w for s in segs for w in (s.words or [])]
         if not words:
             prev_reading = []
-            runtime._log("no word timestamps — skipping round")
+            session_log.log("no word timestamps — skipping round")
             return
         # Word-level stability: a word is finalised once it ended more than
         # `commit_lag` ago — exactly the Mac behaviour (words land a beat
@@ -645,7 +658,7 @@ def run_session(reader, t0, prepared=None):
             if fraction >= runtime.TAIL_SPEECH_FRACTION:
                 base = text.norm(committed + " " + stable_text)
                 tail_prompt = " ".join(base.split()[-runtime.PROMPT_TAIL_WORDS :])
-                runtime._log(
+                session_log.log(
                     f"tail recovery: {dur - covered:.2f}s untranscribed "
                     f"(speech {fraction:.2f})"
                 )
@@ -655,7 +668,7 @@ def run_session(reader, t0, prepared=None):
                     )
                 except Exception as e:
                     segs2 = []
-                    runtime._log(f"tail transcribe error: {type(e).__name__}")
+                    session_log.log(f"tail transcribe error: {type(e).__name__}")
                 tw = text.guard_trailing(
                     [w for s in segs2 for w in (s.words or [])], tail, vad
                 )
@@ -672,7 +685,7 @@ def run_session(reader, t0, prepared=None):
                     # silent branch does.
                     echo, t2 = text.split_on_screen_prefix(base, t2)
                     if echo:
-                        runtime._log(
+                        session_log.log(
                             f"tail re-echo dropped "
                             f"({len(echo)} chars already on screen)"
                         )
@@ -680,16 +693,16 @@ def run_session(reader, t0, prepared=None):
                 if t2:
                     stable_text = text.norm((stable_text + " " + t2).strip())
                     covered = dur
-                    runtime._log(f"tail recovered: {len(t2)} chars")
+                    session_log.log(f"tail recovered: {len(t2)} chars")
                     if runtime.LOG_DECODED_TEXT:
                         # The recovered text itself, opt-in (#470) — the
                         # tail-recovery path is one of the two places a
                         # stray word can enter, so its reading is tagged.
-                        runtime._log(f"tail recovered text: {t2!r}")
+                        session_log.log(f"tail recovered text: {t2!r}")
             else:
                 skipped = dur - covered
                 covered = dur
-                runtime._log(
+                session_log.log(
                     f"tail silent ({skipped:.2f}s, VAD {fraction:.2f}) — not re-decoded"
                 )
 
@@ -714,9 +727,9 @@ def run_session(reader, t0, prepared=None):
             drop = start + int(min(dur, covered) * runtime.SR) + 80
             advance_words(audio, drop, len(stable_words))
             if committed and all(w.word.strip() in committed for w in stable_words):
-                runtime._log("committed re-echo dropped (audio advanced)")
+                session_log.log("committed re-echo dropped (audio advanced)")
             else:
-                runtime._log("hallucination-only region dropped (nothing typed)")
+                session_log.log("hallucination-only region dropped (nothing typed)")
             return
         if committed and stable_text:
             # Continuation fixes: whisper treats every transcription as the
@@ -771,22 +784,22 @@ def run_session(reader, t0, prepared=None):
         start, end = max(0, start - pad), min(len(audio), end + pad)
         segment = audio[start:end]
         dur = (end - start) / runtime.SR
-        runtime._log(
+        session_log.log(
             f"round[{runtime.ENGINE}]: lag={commit_lag:.1f}s region={start / runtime.SR:.2f}-{end / runtime.SR:.2f}s "
             f"dur={dur:.2f}s"
         )
         try:
             words = provider.transcribe_words(model, segment, None)
         except Exception as e:
-            runtime._log(f"transcribe error: {type(e).__name__}")
+            session_log.log(f"transcribe error: {type(e).__name__}")
             last_round_at = now
             return
         last_round_at = now
         if not words:
             prev_reading = []
-            runtime._log("no word timestamps — skipping round")
+            session_log.log("no word timestamps — skipping round")
             return
-        runtime._log(f"reading: {len(words)} words")
+        session_log.log(f"reading: {len(words)} words")
         # The #120 gate, shared with the whisper path.
         limit = dur - commit_lag
         all_words = text.guard_trailing(words, segment, vad)
@@ -808,7 +821,7 @@ def run_session(reader, t0, prepared=None):
             # covered audio so it is not re-transcribed every round.
             drop = start + int(min(dur, covered) * runtime.SR) + 80
             advance_words(audio, drop, len(stable_words))
-            runtime._log("hallucination-only region dropped (nothing typed)")
+            session_log.log("hallucination-only region dropped (nothing typed)")
             return
         if committed and stable_text:
             # Continuation fixes, the whisper path's stance: the model
@@ -869,7 +882,7 @@ def run_session(reader, t0, prepared=None):
             tail = committed.split()[-runtime.PROMPT_TAIL_WORDS :]
             if tail:
                 prompt = " ".join(tail)
-        runtime._log(
+        session_log.log(
             f"round[{runtime.ENGINE}]: lag={commit_lag:.1f}s "
             f"region={start / runtime.SR:.2f}-{end / runtime.SR:.2f}s prompt={bool(prompt)}"
         )
@@ -879,7 +892,7 @@ def run_session(reader, t0, prepared=None):
             # No CPU fallback model to engage (that is whisper's ladder); a
             # mid-session failure just logs and retries next round — the
             # commit gate + clean_hallucinations are the net.
-            runtime._log(f"transcribe error: {type(e).__name__}")
+            session_log.log(f"transcribe error: {type(e).__name__}")
             last_round_at = now
             return
         last_round_at = now
@@ -887,10 +900,10 @@ def run_session(reader, t0, prepared=None):
         # a prompt API names your hotwords as genuine dictation (see
         # do_round_whisper); dropping such a reading would be data loss.
         if provider.injects_hotwords and text.hotword_leak(raw):
-            runtime._log(f"hotword leak dropped: {len(raw.strip())} chars")
+            session_log.log(f"hotword leak dropped: {len(raw.strip())} chars")
             return
         reading = text.norm(raw)
-        runtime._log(f"reading: {len(reading)} chars")
+        session_log.log(f"reading: {len(reading)} chars")
         if not reading:
             # Empty answer over a speech-certified region: hold and re-try
             # next round with more audio. Deliberately does NOT become the
@@ -1062,7 +1075,7 @@ def run_session(reader, t0, prepared=None):
         # up by the first round (#649), so never back to "preparing".
         if not runtime._stop["flag"]:
             runtime.RUNTIME["state"] = "processing"
-            runtime._write_live_state()
+            state_files.write_live_state()
         try:
             return _round(*args, **kwargs)
         finally:
@@ -1070,13 +1083,13 @@ def run_session(reader, t0, prepared=None):
                 runtime.RUNTIME["state"] = (
                     "listening" if last_speech is not None else "ready"
                 )
-                runtime._write_live_state()
+                state_files.write_live_state()
 
     interrupted = False
     while not runtime._stop["flag"]:
         elapsed = time.time() - session_start
         if elapsed > runtime.MAX_SESSION_S:
-            runtime._log("max session time reached")
+            session_log.log("max session time reached")
             break
         try:
             chunk = reader.read_chunk(timeout_s=1.0)
@@ -1084,7 +1097,7 @@ def run_session(reader, t0, prepared=None):
             interrupted = True
             break
         if chunk is None:
-            runtime._log(
+            session_log.log(
                 f"audio source ended: drain={getattr(reader, '_drain_exit', '?')}, "
                 f"buf={len(reader._buf)}b, thread_alive={reader._thread.is_alive()}"
             )
@@ -1108,15 +1121,15 @@ def run_session(reader, t0, prepared=None):
             # never fires the ready notification before any speech.
             if not runtime._stop["flag"] and runtime.RUNTIME["state"] != "listening":
                 runtime.RUNTIME["state"] = "listening"
-                runtime._write_live_state()
-                runtime._log(f"ready in {time.time() - t0:.2f}s — speak now")
+                state_files.write_live_state()
+                session_log.log(f"ready in {time.time() - t0:.2f}s — speak now")
                 typing.notify_ready()
             if last_speech is None:
                 # First speech of the session: seed pending with the retained
                 # pre-roll so a soft sentence onset isn't lost (#116), and log
                 # the window so any residual clip is measurable.
                 kept, kept_dur = preroll.pop()
-                runtime._log(
+                session_log.log(
                     f"first speech after {now - session_start:.2f}s "
                     f"(pre-roll kept {len(kept)} chunks / {kept_dur:.2f}s "
                     f"of a {runtime.PREROLL_S:.1f}s ring, chunk VAD {prob:.2f})"
@@ -1135,7 +1148,7 @@ def run_session(reader, t0, prepared=None):
             runtime.SILENCE_TIMEOUT_S > 0
             and now - since_speech >= runtime.SILENCE_TIMEOUT_S
         ):
-            runtime._log(f"auto-stop: {now - since_speech:.0f}s of silence")
+            session_log.log(f"auto-stop: {now - since_speech:.0f}s of silence")
             break
 
         if last_speech is None:
@@ -1180,13 +1193,13 @@ def run_session(reader, t0, prepared=None):
         # = session ended, nothing delivered. Cancel outranks the overrun
         # check: the discard is the user's explicit intent, not a capture
         # failure to announce.
-        runtime._log(f"cancel: discarding pending audio ({pending_dur:.1f}s)")
+        session_log.log(f"cancel: discarding pending audio ({pending_dur:.1f}s)")
 
     if runtime._stop.get("cancel"):
         _cancel_discard()
         return 3
     if interrupted or overrun_before_close:
-        runtime._log("capture overrun: dictation stopped before the next commit")
+        session_log.log("capture overrun: dictation stopped before the next commit")
         system._notify(
             "Dictation interrupted",
             "Audio buffer full. Check the last sentence and repeat any missing words.",
@@ -1213,12 +1226,12 @@ def run_session(reader, t0, prepared=None):
     # ordinary session changes nothing.
     finalised = text.finalise_transcript(committed)
     if finalised != committed:
-        runtime._log(
+        session_log.log(
             f"finalise: whole-text pass changed the transcript "
             f"({len(committed)} -> {len(finalised)} chars)"
         )
         committed = finalised
-        runtime._write_transcript(finalised)
+        state_files.write_transcript(finalised)
     # Cleanup-model pass (#455): the opt-in tier-2 rewrite of the finalised
     # transcript, once the session is over and before the swap below. The
     # pass never blocks live typing (it runs after the last commit) and never
@@ -1228,20 +1241,20 @@ def run_session(reader, t0, prepared=None):
     # sits behind cleanup_model.FEATURE_ENABLED (temporarily off — see the
     # flag's comment there).
     if runtime.CLEANUP_MODEL and not cleanup_model.FEATURE_ENABLED:
-        runtime._log(
+        session_log.log(
             "cleanup-model: temporarily disabled — cleanup_model config ignored"
         )
     elif cleanup_model.FEATURE_ENABLED and runtime.CLEANUP_MODEL:
         cleaned, reason = cleanup_model.clean_transcript(committed)
         if cleaned is not None and cleaned != committed:
-            runtime._log(
+            session_log.log(
                 f"cleanup-model: session-end pass changed the transcript "
                 f"({len(committed)} -> {len(cleaned)} chars)"
             )
             committed = cleaned
-            runtime._write_transcript(cleaned)
+            state_files.write_transcript(cleaned)
         elif reason:
-            runtime._log(f"cleanup-model: kept finalised transcript ({reason})")
+            session_log.log(f"cleanup-model: kept finalised transcript ({reason})")
     # Transcript history (#409): the opt-in local record of the session's
     # final text — the same finalised transcript the swap below delivers.
     # Text only, never audio; a cancelled or overrun session never gets
@@ -1252,7 +1265,7 @@ def run_session(reader, t0, prepared=None):
         try:
             history.append(committed, retention=runtime.HISTORY_RETENTION)
         except OSError as exc:
-            runtime._log(f"history: store write failed ({type(exc).__name__})")
+            session_log.log(f"history: store write failed ({type(exc).__name__})")
     # Replace-at-end (#468): swap the finalised span before the done signal —
     # the swap is part of delivery, and a failed swap must notify (D4).
     _replace_at_end(typed_span, committed, typed_any, copied_any)
@@ -1263,7 +1276,7 @@ def run_session(reader, t0, prepared=None):
         # after this process exits, so the session never lingers on its
         # lock. The notify_done() above reads the fallback state first.
         typing.schedule_clipboard_restore()
-    runtime._log(
+    session_log.log(
         f"done in {time.time() - session_start:.1f}s "
         f"typed_any={typed_any} copied_any={copied_any}"
     )

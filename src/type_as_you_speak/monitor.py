@@ -44,7 +44,6 @@ The last transcript remains copyable for up to one hour or until the next sessio
 Requires the optional ``gui`` extra (PySide6); the core stays lean.
 """
 
-import json
 import time
 
 from PySide6.QtCore import QEvent, QPropertyAnimation, QSettings, QUrl, Qt, QTimer
@@ -66,7 +65,7 @@ from PySide6.QtWidgets import (
 
 from . import __version__
 from . import cli
-from . import gui_card, gui_data, gui_settings, gui_wave, keybind, runtime
+from . import gui_card, gui_data, gui_settings, gui_wave, keybind, state_files
 from . import lifecycle
 from .gui_help import AboutView, HelpPanel
 from .gui_status import StatusReader
@@ -121,9 +120,9 @@ class MonitorWindow(QMainWindow):
             self.setWindowIcon(icon)
 
         state_dir = cli._state_dir()
-        self._level_file = state_dir / "level.json"
+        self._level_file = state_files.level_file()
         self._next_meter_request = 0.0
-        self._transcript_file = state_dir / "transcript.json"
+        self._transcript_file = state_files.transcript_file()
         self._req_file = state_dir / "window.request"
         self._last_req = None
         self._last_text = ""
@@ -489,11 +488,11 @@ class MonitorWindow(QMainWindow):
             age = time.time() - self._transcript_file.stat().st_mtime
         except OSError:
             return
-        if age >= runtime.TRANSCRIPT_MAX_AGE_S:
-            runtime._read_transcript(self._transcript_file)
+        if age >= state_files.TRANSCRIPT_MAX_AGE_S:
+            state_files.read_transcript(self._transcript_file)
 
     def _tick_text(self) -> None:
-        text = runtime._read_transcript(self._transcript_file)
+        text = state_files.read_transcript(self._transcript_file)
         # #673: Clear is only pressable while there is something shown.
         self.clear_btn.setEnabled(bool(text))
         if text != self._last_text:
@@ -747,7 +746,7 @@ class MonitorWindow(QMainWindow):
         surface reads the same state file, so writing the empty text
         clears this pane and the pill's preview together; the reader's
         expiry semantics are untouched."""
-        self._transcript_file.write_text(json.dumps({"text": ""}), encoding="utf-8")
+        state_files.write_transcript("")
         self._tick_text()
 
     def _pill_clicked(self) -> None:

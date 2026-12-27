@@ -21,7 +21,7 @@ def _hook(
     calls = {"replace": [], "notify": [], "log": []}
     monkeypatch.setattr(engine.runtime, "REPLACE_AT_END", enabled)
     monkeypatch.setattr(engine.session.system, "_dry", lambda: dry)
-    monkeypatch.setattr(engine.runtime, "_log", lambda msg: calls["log"].append(msg))
+    monkeypatch.setattr(engine.session_log, "log", lambda msg: calls["log"].append(msg))
     monkeypatch.setattr(
         engine.session.system,
         "_notify",

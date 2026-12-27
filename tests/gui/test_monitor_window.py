@@ -50,18 +50,24 @@ def gui_env(idle_status, monkeypatch, tmp_path):
 
 
 @pytest.fixture
-def make_monitor(gui_env, tmp_path, destroy_window):
+def make_monitor(gui_env, tmp_path, destroy_window, monkeypatch):
     """Build a real ``MonitorWindow`` with its state files pointed at a temp dir.
     The polling timers are stopped immediately so they don't race the direct
     method calls below; tests that need them running start them explicitly."""
     from type_as_you_speak import monitor as m
+    from type_as_you_speak import state_files
 
     made = []
 
     def factory(initial_tab: int = 0):
+        # The transcript protocol owns its path (#697) and Clear writes
+        # through the owner: point the owner at the temp dir, so the pane's
+        # file and the writer's file are the same one.
+        monkeypatch.setattr(
+            state_files, "transcript_file", lambda: tmp_path / "transcript.json"
+        )
         win = m.MonitorWindow(initial_tab)
         win._level_file = tmp_path / "level.json"
-        win._transcript_file = tmp_path / "transcript.json"
         win._req_file = tmp_path / "window.request"
         for t in (win._t_wave, win._t_text, win._t_req):
             t.stop()
@@ -1403,17 +1409,17 @@ def test_sys_argv_returns_the_process_args():
 def test_final_transcript_survives_stop_before_monitor_poll(
     make_monitor, monkeypatch, tmp_path
 ):
-    from type_as_you_speak import runtime, system
+    from type_as_you_speak import state_files, system
 
     monkeypatch.setattr(
-        runtime, "_transcript_file", lambda: tmp_path / "transcript.json"
+        state_files, "transcript_file", lambda: tmp_path / "transcript.json"
     )
     monkeypatch.setattr(system, "_state_dir", lambda: tmp_path)
     monkeypatch.setattr(system, "_pidfile", lambda: tmp_path / "live.pid")
     mon = make_monitor()
-    runtime._write_transcript("first words")
+    state_files.write_transcript("first words")
     mon._tick_text()
-    runtime._write_transcript("first words final sentence")
+    state_files.write_transcript("first words final sentence")
     system._remove_pid()
     mon._tick_text()
     assert mon.transcript.toPlainText() == "first words final sentence"
@@ -1447,13 +1453,13 @@ def test_monitor_expires_transcript(make_monitor):
 def test_next_session_clears_previous_transcript_and_level(
     make_monitor, monkeypatch, tmp_path
 ):
-    from type_as_you_speak import runtime, system
+    from type_as_you_speak import state_files, system
 
     monkeypatch.setattr(
-        runtime, "_transcript_file", lambda: tmp_path / "transcript.json"
+        state_files, "transcript_file", lambda: tmp_path / "transcript.json"
     )
     monkeypatch.setattr(system, "_state_dir", lambda: tmp_path)
-    runtime._write_transcript("previous session")
+    state_files.write_transcript("previous session")
     (tmp_path / "level.json").write_text("{}")
     mon = make_monitor()
     mon._tick_text()
@@ -1461,7 +1467,7 @@ def test_next_session_clears_previous_transcript_and_level(
     mon._tick_text()
     assert mon.transcript.toPlainText() == ""
     assert not (tmp_path / "level.json").exists()
-    runtime._write_transcript("new session")
+    state_files.write_transcript("new session")
     mon._tick_text()
     assert mon.transcript.toPlainText() == "new session"
 
@@ -1578,19 +1584,19 @@ def test_hidden_monitor_preserves_expiry_without_loading_fresh_text(
     make_monitor, monkeypatch
 ):
     import os
-    from type_as_you_speak import runtime
+    from type_as_you_speak import state_files
 
     mon = make_monitor()
     path = mon._transcript_file
     path.write_text(json.dumps({"text": "synthetic"}))
     with monkeypatch.context() as patch:
         patch.setattr(
-            runtime,
-            "_read_transcript",
-            lambda _: pytest.fail("unexpected transcript read"),
+            state_files,
+            "read_transcript",
+            lambda *a: pytest.fail("unexpected transcript read"),
         )
         mon._t_req.timeout.emit()
-    stamp = time.time() - runtime.TRANSCRIPT_MAX_AGE_S - 1
+    stamp = time.time() - state_files.TRANSCRIPT_MAX_AGE_S - 1
     path.write_text(json.dumps({"text": "synthetic", "ts": time.time()}))
     os.utime(path, (stamp, stamp))
     mon._t_req.timeout.emit()

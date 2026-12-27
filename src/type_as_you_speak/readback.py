@@ -39,7 +39,7 @@ import shutil
 import subprocess
 from typing import IO, cast
 
-from . import runtime, system
+from . import runtime, session_log, system
 
 _pending: str | None = None
 
@@ -67,12 +67,12 @@ def fire() -> None:
     if text is None:
         return
     if system._dry():
-        runtime._log("readback skipped (dry run)")
+        session_log.log("readback skipped (dry run)")
         return
     exe = shutil.which("spd-say")
     if exe is None:
         # No speech stack on this machine: readback simply does not sound.
-        runtime._log("readback skipped: spd-say not found")
+        session_log.log("readback skipped: spd-say not found")
         return
     payload = text
     if payload.startswith("!-!"):
@@ -90,7 +90,7 @@ def fire() -> None:
             start_new_session=True,
         )
     except Exception as e:
-        runtime._log(f"readback launch failed: {type(e).__name__}")
+        session_log.log(f"readback launch failed: {type(e).__name__}")
         return
     try:
         # stdin=PIPE guarantees the pipe; typeshed still types Popen.stdin
@@ -99,6 +99,6 @@ def fire() -> None:
         stdin.write(payload + "\n")
         stdin.close()
     except Exception as e:
-        runtime._log(f"readback handoff failed: {type(e).__name__}")
+        session_log.log(f"readback handoff failed: {type(e).__name__}")
         return
-    runtime._log(f"readback handed off ({len(text)} chars)")
+    session_log.log(f"readback handed off ({len(text)} chars)")

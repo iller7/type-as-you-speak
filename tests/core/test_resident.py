@@ -58,6 +58,7 @@ from type_as_you_speak import (
     offline,
     resident,
     runtime,
+    session_log,
     status,
     system,
 )
@@ -245,7 +246,7 @@ def test_serve_fails_closed_without_the_network_guard(monkeypatch):
     _write_user_config("resident_engine = true\n")
     _patch_engines(monkeypatch)
     logs = []
-    monkeypatch.setattr(runtime, "_log", logs.append)
+    monkeypatch.setattr(session_log, "log", logs.append)
 
     def boom():
         raise RuntimeError("install libseccomp2 (Debian/Ubuntu)")
@@ -291,7 +292,7 @@ def test_serve_records_a_warmup_failure_never_silent(monkeypatch):
     _write_user_config("resident_engine = true\n")
     monkeypatch.setattr(runtime, "HOLDER_IDLE_S", 0.2)
     live = []
-    monkeypatch.setattr(runtime, "_log", live.append)
+    monkeypatch.setattr(session_log, "log", live.append)
     system_lines = []
     monkeypatch.setattr(system, "_log_line", system_lines.append)
 
@@ -347,7 +348,7 @@ def test_serve_exits_two_when_the_model_load_fails(monkeypatch):
     # engine.main()) and logs the TYPE only — never the message.
     _write_user_config("resident_engine = true\n")
     logs = []
-    monkeypatch.setattr(runtime, "_log", logs.append)
+    monkeypatch.setattr(session_log, "log", logs.append)
 
     def boom():
         raise RuntimeError("the model boom")
@@ -458,7 +459,7 @@ def test_a_holder_decode_error_surfaces_as_resident_error(monkeypatch):
     # into ResidentError — the session's existing transcribe error path then
     # engages the in-process CPU fallback. Dictation is never lost.
     logs = []
-    monkeypatch.setattr(runtime, "_log", logs.append)
+    monkeypatch.setattr(session_log, "log", logs.append)
 
     def boom(audio, **kwargs):
         raise MemoryError("out of memory")
@@ -655,7 +656,7 @@ def test_spawn_is_best_effort_detached_and_typed(monkeypatch):
 
 def test_a_failed_spawn_never_touches_the_session(monkeypatch):
     logs = []
-    monkeypatch.setattr(runtime, "_log", logs.append)
+    monkeypatch.setattr(session_log, "log", logs.append)
 
     def boom(args, **kwargs):
         raise OSError("spawn refused")
