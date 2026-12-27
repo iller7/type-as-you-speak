@@ -7,7 +7,7 @@ nav_order: 2
 
 # How it works
 
-The Python app uses Silero VAD and PySide6. Whisper runs through faster-whisper and CTranslate2. The optional Granite Speech and Parakeet adapters load torch and transformers on demand, sharing one tools directory. Native installations keep [optional wheels](configuration.md#granite-speech) separate by Python version. Only the engine workers add that directory to their import path, ahead of ambient site packages. Settings checks package metadata without importing torch.
+The Python app uses Silero VAD and PySide6. Whisper runs through faster-whisper and CTranslate2. The optional Granite Speech, Parakeet and Cohere Transcribe adapters load torch and transformers on demand, sharing one tools directory. Native installations keep [optional wheels](configuration.md#granite-speech) separate by Python version. Only the engine workers add that directory to their import path, ahead of ambient site packages. Settings checks package metadata without importing torch.
 
 The decisions in [#21](https://github.com/iller7/type-as-you-speak/issues/21) and [#22](https://github.com/iller7/type-as-you-speak/issues/22) retain that stack; no Rust rewrite, Electron shell or Tauri port is currently planned. Desktop integration is Linux-specific. Keep capture, input, permissions and platform paths explicit when implementing the ports tracked in [#106](https://github.com/iller7/type-as-you-speak/issues/106).
 
@@ -121,7 +121,7 @@ Start at the command in `cli.build_parser`, follow its handler, then read the fo
 | --- | --- | --- |
 | A setting, default or override | `config.py`, `config/default.toml`, then its consumer | `tests/core/test_config.py`; GUI save/data tests when exposed in settings |
 | Speech onset, latency or when words become final | `audio.py`, `session.py`, `text.py` | Core audio/session/readiness tests, then explicit recognition qualification |
-| Device selection or model availability | `engines.py`, `models.py`, `torch_backend.py`, `granite_asr.py`, `parakeet_asr.py`, `model_cache.py`, `runtime.py` | Core model/cache tests; real hardware for GPU behaviour |
+| Device selection or model availability | `engines.py`, `models.py`, `torch_backend.py`, `granite_asr.py`, `parakeet_asr.py`, `cohere_asr.py`, `model_cache.py`, `runtime.py` | Core model/cache tests; real hardware for GPU behaviour |
 | Start/stop, status or cleanup | `lifecycle.py`, `status.py`, `system.py` | Platform single-instance, daemon and log-retention tests |
 | Settings interactions or downloads | `gui.py`, `gui_settings.py`, `gui_lifecycle.py`, `gui_settings_pages.py`, `gui_pages.py`, `gui_help.py`, `gui_data.py`, `gui_system.py`, `gui_download.py` | `tests/gui/`; real desktop QA for focus and accessibility |
 | Input helpers or privacy | `typing.py`, `system.py`, `privacy.py`, `offline.py` | Core input and privacy tests; Linux integration for enforcement/input |
@@ -154,7 +154,7 @@ flowchart TD
 1. **Capture** — the microphone produces 16 kHz mono audio in chunks of about 0.3 seconds. If recognition falls behind and the buffer fills, dictation stops with a warning. Check the last sentence and repeat any missing words. File playback waits for space instead.
 2. **Listen** — each chunk is scored by Silero VAD (speech vs silence).
 3. **Transcribe** — the selected engine decodes pending speech about every 0.9 seconds. Whisper uses committed words for context. Parakeet's adapter returns word-timestamped words from its TDT decode. Granite returns one reading without word timestamps.
-4. **Commit stable text** — Whisper uses word timestamps and `commit_lag_s`; Parakeet's adapter words commit through the same word-level gate. Granite (wordless) waits for the previous reading to persist as a prefix of a new reading. A pause or the pending-audio limit can settle the current reading. `commit_lag_s` is clamped to a per-engine floor (Whisper and Parakeet 2.5 s, Granite 0.5 s) so a short configured lag can never commit words before readings settle; the settings spin offers no value below the selected engine's floor.
+4. **Commit stable text** — Whisper uses word timestamps and `commit_lag_s`; Parakeet's and Cohere's adapter words commit through the same word-level gate. Granite (wordless) waits for the previous reading to persist as a prefix of a new reading. A pause or the pending-audio limit can settle the current reading. `commit_lag_s` is clamped to a per-engine floor (Whisper, Parakeet and Cohere 2.5 s, Granite 0.5 s) so a short configured lag can never commit words before readings settle; the settings spin offers no value below the selected engine's floor.
 5. **Polish** — hyphenated words are re-joined, the leading capital after a mid-sentence pause is lower-cased, and Whisper's end-of-speech hallucinations are stripped before anything is typed.
 6. **Type** — keystrokes go to the focused window via ydotool (clipboard fallback if that fails). Some utterances are commands, not dictation: a segment that equals a command phrase exactly (whole-utterance match, #430) sends the matching keystrokes through the same backend instead of typing text — see [Voice commands](configuration.md#voice-commands). The optional user text hook (`text_hook`, #456) then rewrites the final dictation text in a child process outside the dictation process before injection — refused under strict offline, and any hook failure injects the original text; see [Text hook](configuration.md#text-hook). Background output is ducked while the session is active; setting duck_volume_pct to zero uses muting.
 7. **Finalise at session end** — when dictation ends, one last whole-text pass re-runs the hallucination cleaner over the full committed transcript: artifacts that span a commit boundary (a repetition loop split across two commits, a stock phrase cut mid-phrase, a trailing repeat broken at the boundary) are invisible per segment but visible in the joined text, and are removed there. When the finalised text differs from the typed span, the app can silently replace the dictated span in the focused field — verified against the field, span-only, toggle `replace_at_end` (on by default), see [Replace at end](configuration.md#replace-at-end).
@@ -184,7 +184,7 @@ flowchart TD
 
     subgraph CAPREC["Capture and recognition"]
         AUDIO["audio.py, file_audio.py"]
-        ENGINES["torch_backend.py,<br/>granite_asr.py,<br/>parakeet_asr.py"]
+        ENGINES["torch_backend.py,<br/>granite_asr.py,<br/>parakeet_asr.py,<br/>cohere_asr.py"]
         AUDIO ~~~ ENGINES
         CORE["session.py, models.py,<br/>engines.py, runtime.py,<br/>text.py"]
         AUDIO --> CORE
@@ -228,15 +228,15 @@ Inference imports and microphone capture stay after offline enforcement. Configu
 | Desktop output | `typing.py` and Linux helpers in `system.py` | Send dictated text over stdin, retain clipboard fallback and restore the previous audio state on exit/failure |
 | Configuration | `config.py`, `config/default.toml` | Environment overrides user TOML, then defaults. Runtime settings load for the session. |
 | Settings persistence | `settings_store.py` | Save checks for duplicate destinations and snapshots changed originals before writing corrections, then TOML. In-place writes preserve existing permissions and links. New files and recovery copies are owner-only. |
-| Optional engines | `torch_backend.py`, `granite_asr.py`, `parakeet_asr.py` | Settings checks dependencies without importing PyTorch. Both workers share local validation, device selection and offline loading. Each registry adapter owns its decoder. |
-| Model setup/cache | `setup.py`, `model_cache.py`, `granite_asr.py`, `parakeet_asr.py`, `gui_download.py` | Shared download errors, local file checks and CPU load validation. Qt workers report prefetch and tool failures separately. The CLI maps these to exit codes 0 and 4 respectively. |
+| Optional engines | `torch_backend.py`, `granite_asr.py`, `parakeet_asr.py`, `cohere_asr.py` | Settings checks dependencies without importing PyTorch. All three workers share local validation, device selection and offline loading. Each registry adapter owns its decoder. |
+| Model setup/cache | `setup.py`, `model_cache.py`, `granite_asr.py`, `parakeet_asr.py`, `cohere_asr.py`, `gui_download.py` | Shared download errors, local file checks and CPU load validation. Qt workers report prefetch and tool failures separately. The CLI maps these to exit codes 0 and 4 respectively. |
 | Settings UI | `gui_settings.py`, `gui_lifecycle.py`, `gui_settings_pages.py`, `gui_pages.py`, `gui_help.py`, `gui_download.py` | The window shell composes a lifecycle mixin and page widgets. Settings and Monitor share the About and Help views. Downloads and tool installs share Qt process handling. Each attempt filters its own progress output. |
 | Level display | `monitor_state.py`, `monitor.py` | Level validation and six seconds of sample history run independently of Qt. The window owns timers and QML rendering. |
 | Privacy | `privacy.py`, `offline.py`, `engine.py` | Telemetry opt-outs before inference imports; Linux process network guard before model/helper execution |
 
 Settings can roll back ordinary write failures across directories. Concurrent edits, a crash or a power loss can still leave partial changes. On the next start after an interruption, check for private recovery copies in the [configuration directory](configuration.md#edit-settings).
 
-Whisper and Parakeet confirm words in order against the previous reading of the uncommitted audio. Each occurrence must match and pass the configured lag. A change in punctuation or word order stops the prefix, while a case change is allowed. Committing words removes them from the next comparison. Pauses, final reads and forced flushes use the current reading. [#120](https://github.com/iller7/type-as-you-speak/issues/120) records the churn regression and [#124](https://github.com/iller7/type-as-you-speak/issues/124) the onset-preservation fixes.
+Whisper, Parakeet and Cohere confirm words in order against the previous reading of the uncommitted audio. Each occurrence must match and pass the configured lag. A change in punctuation or word order stops the prefix, while a case change is allowed. Committing words removes them from the next comparison. Pauses, final reads and forced flushes use the current reading. [#120](https://github.com/iller7/type-as-you-speak/issues/120) records the churn regression and [#124](https://github.com/iller7/type-as-you-speak/issues/124) the onset-preservation fixes.
 
 ## Lifecycle and privacy boundaries
 

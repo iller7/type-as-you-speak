@@ -25,7 +25,7 @@ The maintainer approved GitHub Releases, PyPI, AUR, Copr and Flathub as destinat
 
 Use the [native environment matrix](testing.md#native-package-environment-matrix) to select the exact distro/Python combination. The [packaging guide](https://github.com/iller7/type-as-you-speak/blob/master/packaging/README.md) owns build commands, wheelhouse construction, private input-helper sources/licences, Fedora's native provider and upgrade qualification.
 
-Debian/Ubuntu packages include compatible private ydotool tools; installation does not enable services or grant input-device access. Whisper, Granite and Parakeet weights are separate downloads. The [licensing guide](licensing.md) distinguishes them from the bundled voice activity detector.
+Debian/Ubuntu packages include compatible private ydotool tools; installation does not enable services or grant input-device access. Whisper, Granite, Parakeet and Cohere weights are separate downloads. The [licensing guide](licensing.md) distinguishes them from the bundled voice activity detector.
 
 ## Evidence shipped with the artifacts
 

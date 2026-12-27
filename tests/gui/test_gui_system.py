@@ -87,6 +87,18 @@ def test_parakeet_available_checks_the_cache(monkeypatch):
     assert gui_system._parakeet_available("parakeet-tdt-other") is False
 
 
+def test_cohere_available_checks_the_cache(monkeypatch):
+    from type_as_you_speak import cohere_asr
+
+    monkeypatch.setattr(
+        cohere_asr,
+        "cached_cohere",
+        lambda name: ("/cache/" + name) if name == "2.0-nano" else None,
+    )
+    assert gui_system._cohere_available("2.0-nano") is True
+    assert gui_system._cohere_available("2.0") is False
+
+
 # ---- GPU detection -----------------------------------------------------------
 
 

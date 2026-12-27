@@ -783,7 +783,12 @@ def test_models_points_a_whisper_user_at_the_other_engines(monkeypatch, capsys):
     )
     setup.cmd_models(SimpleNamespace())
     out = capsys.readouterr().out
-    assert "Other engines: granite" in out
+    # The registry's order depends on which engine modules loaded first —
+    # assert membership, not a sequence the import order decides.
+    others = next(
+        line for line in out.splitlines() if line.startswith("  Other engines:")
+    )
+    assert all(name in others for name in ("granite", "parakeet", "cohere"))
 
 
 def test_models_rejects_an_unknown_engine(monkeypatch, capsys):

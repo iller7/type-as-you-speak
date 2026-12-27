@@ -14,9 +14,11 @@ strict_offline = true
 
 # ---- model & where it runs ----------------------------------------------------
 # Recognition engine: "whisper" (default), "granite" (IBM Granite Speech —
-# needs the [granite] extra: pip install "type-as-you-speak[granite]") or
+# needs the [granite] extra: pip install "type-as-you-speak[granite]"),
 # "parakeet" (NVIDIA Parakeet TDT — needs the [parakeet] extra: pip install
-# "type-as-you-speak[parakeet]"; the two extras share one torch chain).
+# "type-as-you-speak[parakeet]") or "cohere" (Cohere Transcribe — needs the
+# [cohere] extra: pip install "type-as-you-speak[cohere]"; the three extras
+# share one torch chain).
 # Without the extra the session fails with an install hint, never a silent
 # switch. Unknown values fall back to whisper.
 engine = "whisper"
@@ -35,6 +37,12 @@ granite_model = "470m"
 # release (~2.5 GB, 25 European languages, CC-BY-4.0 — attribution required);
 # a full owner/repo Hub id also works for advanced use.
 parakeet_model = "0.6b-v3"
+
+# Cohere Transcribe model (engine = "cohere" only): "2.0-nano" is the light
+# default (~0.9 GB, 450M parameters, 14 languages, Apache 2.0); "2.0" is the
+# heavier 2B accuracy weight (~4.3 GB); a full owner/repo Hub id also works
+# for advanced use.
+cohere_model = "2.0-nano"
 
 # Language code for Whisper.
 language = "en"

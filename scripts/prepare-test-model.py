@@ -17,7 +17,9 @@ def main():
         required=not os.environ.get("TAYS_TEST_MODEL_DIR"),
     )
     parser.add_argument(
-        "--engine", choices=("whisper", "granite", "parakeet"), default="whisper"
+        "--engine",
+        choices=("whisper", "granite", "parakeet", "cohere"),
+        default="whisper",
     )
     parser.add_argument(
         "--model-name",
@@ -40,17 +42,25 @@ def main():
         else assets[args.engine]
     )
     if args.output.is_dir():
-        allowed = set(model["files"]) | {".cache"}
+        # Manifest paths may nest (cohere's alignment_tokenizer/); the
+        # directories they live in are part of the allowed set too, but
+        # only as directories — a stray file still fails the check.
+        roots = {name.split("/", 1)[0] for name in model["files"]}
+        allowed = set(model["files"]) | {".cache"} | roots
         if any(
             entry.name not in allowed
             or entry.is_symlink()
-            or (entry.name != ".cache" and not entry.is_file())
+            or (
+                entry.name != ".cache"
+                and entry.name not in roots
+                and not entry.is_file()
+            )
             for entry in args.output.iterdir()
         ):
             parser.error(
                 "Use a separate directory for each test model. Unrelated files or symlinks found."
             )
-    # Both optional engines ship the same filenames. Check the entire directory before writing anything.
+    # Every file the manifest lists is checked before anything is written.
     missing = []
     for name, checksum in model["files"].items():
         path = args.output / name
@@ -60,7 +70,7 @@ def main():
                 continue
             if any(
                 digest == assets[key]["files"].get(name)
-                for key in ("model", "model_small", "granite", "parakeet")
+                for key in ("model", "model_small", "granite", "parakeet", "cohere")
             ):
                 parser.error("Use a separate directory for each test model.")
         missing.append(name)

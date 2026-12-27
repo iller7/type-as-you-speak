@@ -303,7 +303,9 @@ def main():
         help="Require imports from the installed package directory",
     )
     parser.add_argument(
-        "--engine", choices=("whisper", "granite", "parakeet"), default="whisper"
+        "--engine",
+        choices=("whisper", "granite", "parakeet", "cohere"),
+        default="whisper",
     )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--control", action="store_true", help=argparse.SUPPRESS)

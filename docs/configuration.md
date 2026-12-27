@@ -121,13 +121,13 @@ Strict offline does not refuse this feature — the deliberate deviation from th
 
 ## Engine
 
-`engine` selects the recognition engine: `"whisper"` (the default), `"granite"` (IBM's Granite Speech) or `"parakeet"` (NVIDIA's Parakeet TDT — optional extras, see below). An unknown value falls back to `whisper`, and `DICTATE_ENGINE` overrides it per run. Each engine's model is a separate setting: `model_name` for whisper, `granite_model` for granite, `parakeet_model` for parakeet (all in the reference).
+`engine` selects the recognition engine: `"whisper"` (the default), `"granite"` (IBM's Granite Speech), `"parakeet"` (NVIDIA's Parakeet TDT) or `"cohere"` (Cohere Transcribe — optional extras, see below). An unknown value falls back to `whisper`, and `DICTATE_ENGINE` overrides it per run. Each engine's model is a separate setting: `model_name` for whisper, `granite_model` for granite, `parakeet_model` for parakeet, `cohere_model` for cohere (all in the reference).
 
-**Commit lag.** The sample configuration sets `commit_lag_s` to 1.2 seconds. Settings and the engine apply a 2.5-second minimum for Whisper and Parakeet and a 0.5-second minimum for Granite. This controls how much recent speech to hold for context. A pause or the end of a session can commit words sooner.
+**Commit lag.** The sample configuration sets `commit_lag_s` to 1.2 seconds. Settings and the engine apply a 2.5-second minimum for Whisper, Parakeet and Cohere and a 0.5-second minimum for Granite. This controls how much recent speech to hold for context. A pause or the end of a session can commit words sooner.
 
 Check `commit_lag_s` in `tays status --json`. While stopped, it shows the effective value for the next session. During dictation it shows the current session’s value, or `null` if unavailable. Changing settings mid-session only affects the next launch.
 
-**Boundary overlap.** After a whole commit — forced progress or a pause — the committed region's `overlap_s` tail (default 1.5 seconds) stays decodable, so the next round re-hears the boundary in full: a word truncated at the region edge is recovered there instead of dropped. The re-hearing is gated like every other reading — it commits once it survives a re-decode, and a drifted re-hearing is held, never typed. Wordless engines only (Granite); Whisper and Parakeet commit with word timestamps and are unaffected. `0` turns retention off.
+**Boundary overlap.** After a whole commit — forced progress or a pause — the committed region's `overlap_s` tail (default 1.5 seconds) stays decodable, so the next round re-hears the boundary in full: a word truncated at the region edge is recovered there instead of dropped. The re-hearing is gated like every other reading — it commits once it survives a re-decode, and a drifted re-hearing is held, never typed. Wordless engines only (Granite); Whisper, Parakeet and Cohere commit with word timestamps and are unaffected. `0` turns retention off.
 
 ### Granite Speech
 
@@ -138,7 +138,7 @@ granite_model = "470m"   # the only release; a full owner/repo id also works
 
 Choose **Install system tools** in Settings, then **Download / verify** to check that the model loads. Whisper needs none of these optional packages.
 
-- **DEB, RPM and system Python installs** need `uv` on the desktop PATH. Install it with your distribution’s package manager if available. The button installs binary wheels for torch, transformers and torchaudio under `$XDG_DATA_HOME/type-as-you-speak/tools/<python-tag>`. The default is `~/.local/share/type-as-you-speak/tools/` followed by a directory such as `cpython-314`. One tools directory serves Granite and Parakeet alike — installs that predate the rename keep using the legacy `granite/` directory, so no re-download. No administrator privileges or system pip changes are needed for the tools.
+- **DEB, RPM and system Python installs** need `uv` on the desktop PATH. Install it with your distribution’s package manager if available. The button installs binary wheels for torch, transformers and torchaudio under `$XDG_DATA_HOME/type-as-you-speak/tools/<python-tag>`. The default is `~/.local/share/type-as-you-speak/tools/` followed by a directory such as `cpython-314`. One tools directory serves Granite, Parakeet and Cohere alike — installs that predate the rename keep using the legacy `granite/` directory, so no re-download. No administrator privileges or system pip changes are needed for the tools.
 - **[Source installs](install-source.md#optional-engine-tools) and virtual environments** install the matching extra into the app environment using its pip or, if absent, uv.
 
 After a distro Python upgrade, choose **Install system tools** again for the new Python version. If an interrupted native install leaves tools that fail verification, close the app, move the affected Python tag directory aside and retry. Keep the separate model cache. Avoid `sudo pip` and `--break-system-packages`.
@@ -164,6 +164,17 @@ The install story is identical to Granite's — same **Install system tools** bu
 
 Parakeet detects 25 European languages (including English) and supplies native punctuation. It transcribes word timestamps, so dictation commits word by word like Whisper's. The Whisper `language`, `hotwords` and `prompt_tail_words` settings have no effect on it.
 
+### Cohere Transcribe
+
+```toml
+engine = "cohere"
+cohere_model = "2.0-nano"   # "2.0" is the heavier weight; a full owner/repo id also works
+```
+
+The install story is identical to Granite's and Parakeet's — same **Install system tools** button, same shared tools directory, same **Download / verify** flow (the three extras carry the same packages). The two official weights are Cohere Transcribe 2 Nano — about 0.9 GB, 450M parameters, the default — and Cohere Transcribe 2, about 4.3 GB; the repository's `tests/` sample fixtures are not downloaded. The weights are [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0), see the [licensing guide](licensing.md). Strict-offline sessions need a cached model, and the adapter disables Hub kernels with `USE_HUB_KERNELS` like the other torch-chain engines.
+
+Cohere detects 14 languages (English, French, German, Italian, Spanish, Portuguese, Greek, Dutch, Polish, Mandarin Chinese, Japanese, Korean, Vietnamese and Arabic) and supplies punctuation. It transcribes word timestamps, so dictation commits word by word like Whisper's, and it stays quiet on silence — clips with no speech commit nothing. Audio longer than 35 seconds is split at quiet points and rejoined transparently, word times included. Auto-detected language is least accurate on very short clips; the model card measures the rise on clips under about 3–4 seconds. The Whisper `language`, `hotwords` and `prompt_tail_words` settings have no effect on it — the model documents no prompt or context API, so the committed-tail prompt is ignored.
+
 ### Resident engine
 
 Off by default. With `resident_engine = true`, a separate long-lived holder process keeps the whisper model warm between sessions: it loads the model once — including the throwaway warmup decode — and serves each session's `transcribe` requests over a Unix-domain socket in the owner-only state directory. A session that finds the holder warm connects to it instead of loading the model locally; the socket only appears once the load and warmup are done, so a warm connect never waits on a half-loaded model. Dictation is never lost to the holder: when it is cold the session loads locally exactly as before and, best-effort, spawns a holder for the next session; when the holder dies mid-session the session engages the in-process CPU fallback, the same path a GPU failure takes.
@@ -172,7 +183,7 @@ The holder exits after `holder_idle_s` (300 seconds by default) with no open ses
 
 The cost is disclosed, never hidden. While warm, the holder keeps the whole model resident, and `tays status` reports whether the feature is on, the holder's pid, its measured RSS from `/proc` (never an estimate) and the idle bound. On GPU the resident weights can contend with other GPU tenants — users who need that VRAM back keep the default (off) or shorten the idle bound. The first session after the holder starts (or after an idle unload) still pays the cold load; the holder removes the load cost from subsequent sessions inside the window.
 
-Linux-only: the feature needs `flock`, `AF_UNIX` and the strict-offline process guard; elsewhere the key is ignored with a warning naming the key, never a value. v1 covers the whisper engine only — with `engine = "granite"` or `"parakeet"` the key is ignored with a warning. The holder is the app's own inference code, so it runs under strict offline: it applies the same irreversible process guard before importing the inference stack, and fails closed — exits without loading a model — if the guard cannot be installed. Audio travels as base64 float32 over the socket; no dictated text, audio or config value is ever logged. Per-run overrides: `DICTATE_RESIDENT_ENGINE`, `DICTATE_HOLDER_IDLE_S`. A change to the engine, model or device config takes effect within one idle window: the holder re-checks its fingerprint on every new connection and exits on a mismatch, and turning the feature off ends the same way — the holder ages out after the last connection.
+Linux-only: the feature needs `flock`, `AF_UNIX` and the strict-offline process guard; elsewhere the key is ignored with a warning naming the key, never a value. v1 covers the whisper engine only — with `engine = "granite"`, `"parakeet"` or `"cohere"` the key is ignored with a warning. The holder is the app's own inference code, so it runs under strict offline: it applies the same irreversible process guard before importing the inference stack, and fails closed — exits without loading a model — if the guard cannot be installed. Audio travels as base64 float32 over the socket; no dictated text, audio or config value is ever logged. Per-run overrides: `DICTATE_RESIDENT_ENGINE`, `DICTATE_HOLDER_IDLE_S`. A change to the engine, model or device config takes effect within one idle window: the holder re-checks its fingerprint on every new connection and exits on a mismatch, and turning the feature off ends the same way — the holder ages out after the last connection.
 
 ## Per-run overrides
 

@@ -354,6 +354,39 @@ def test_parakeet_repository_survives_unrelated_save(settings):
     assert _cfg()["parakeet_model"] == "example/tdt"
 
 
+def test_save_writes_the_cohere_engine(settings):
+    """The #690 twin: picking cohere and saving writes engine +
+    cohere_model, and a reload brings the whole cohere state back."""
+    settings._eng_btns["cohere"].setChecked(True)
+    settings.save()
+    cfg = _cfg()
+    assert cfg["engine"] == "cohere"
+    assert cfg["cohere_model"] == "2.0-nano"
+
+    settings._eng_btns["whisper"].setChecked(True)
+    settings.reload()
+    assert settings._engine_value() == "cohere"  # the file wins over the widget
+    assert not settings.lang_combo.isEnabled()
+
+
+def test_cohere_repository_survives_unrelated_save(settings):
+    """The granite/parakeet repository twin (#690): a full owner/repo id
+    in the config stays the selection (the slider carries the whisper
+    slider's custom-value note) and survives an unrelated save."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('engine = "cohere"\ncohere_model = "example/asr"\n')
+    settings.reload()
+    assert settings._cohere_selected() == "example/asr"
+    assert settings._selected_download() == ("cohere", "example/asr")
+    settings._eng_btns["whisper"].setChecked(True)
+    settings.save()
+    assert _cfg()["engine"] == "whisper"
+    assert _cfg()["cohere_model"] == "example/asr"
+
+
 def test_browse_cancel_preserves_the_corrections_target(
     settings, monkeypatch, tmp_path
 ):

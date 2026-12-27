@@ -26,7 +26,7 @@ Le mainteneur a approuvé GitHub Releases, PyPI, AUR, Copr et Flathub comme dest
 
 Utilisez la [matrice d'environnement native](testing.md) pour sélectionner la combinaison distribution/Python exacte. Le [guide de packaging](https://github.com/iller7/type-as-you-speak/blob/master/packaging/README.md) couvre les commandes de build, la construction du wheelhouse, les sources/licences privées de l'input helper, le fournisseur natif de Fedora et la qualification de mise à niveau.
 
-Les paquets Debian/Ubuntu incluent des outils ydotool privés compatibles ; l'installation n'active pas de services ni ne donne d'accès aux périphériques de saisie. Les poids de Whisper, Granite et Parakeet sont des téléchargements séparés. Le [guide de licence](licensing.md) les distingue du détecteur d'activité vocale inclus.
+Les paquets Debian/Ubuntu incluent des outils ydotool privés compatibles ; l'installation n'active pas de services ni ne donne d'accès aux périphériques de saisie. Les poids de Whisper, Granite, Parakeet et Cohere sont des téléchargements séparés. Le [guide de licence](licensing.md) les distingue du détecteur d'activité vocale inclus.
 
 ## Les preuves livrées avec les artefacts
 
