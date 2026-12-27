@@ -1913,3 +1913,52 @@ def test_reset_to_defaults_cancelled_changes_nothing(standalone, monkeypatch):
     standalone.reset_to_defaults()
     assert path.read_text() == 'model_name = "tiny.en"\n'
     assert not list(path.parent.glob("config.toml.bak-*"))
+
+
+def test_lifecycle_controller_owns_the_window_surface(standalone):
+    """#701: the window HOLDS the lifecycle controller and routes every
+    historical name to it at call time — the delegate surface is
+    complete, the captured widget references ARE the window's widgets,
+    and the job/repo state lives on the controller (the window's
+    historical names forward to it)."""
+    from type_as_you_speak.gui_lifecycle import SettingsLifecycleController
+
+    lc = standalone._lifecycle
+    for name in SettingsLifecycleController.HOST_FACING:
+        assert callable(getattr(standalone, name)), name
+    for name in (
+        "model_slider",
+        "dl_btn",
+        "install_btn",
+        "cleanup_dl_btn",
+        "model_label",
+        "lang_combo",
+        "input_combo",
+    ):
+        assert getattr(lc, name) is getattr(standalone, name), name
+    sentinel = object()
+    standalone._download = sentinel
+    assert lc._download is sentinel
+    standalone._download = None
+    standalone._cohere_repo = "example/asr"
+    assert lc._cohere_repo == "example/asr"
+    standalone._cohere_repo = None
+
+
+def test_a_renamed_widget_fails_the_window_build(gui_env, monkeypatch):
+    """#701: the controller captures its widget references at
+    construction — a builder that stops assigning one fails the window
+    build loudly, right here, instead of silently breaking a lifecycle
+    method at some later tick (the mixin's failure mode).
+
+    Embedded: the partial window must not leave a LIVE StatusPanel
+    timer behind — a 1s timer still ticking after this test could
+    deliver a status-line refresh to a window that never finished
+    building, during some LATER test's event loop (#701 review). The
+    embedded path builds no panel, so the partial window is inert."""
+    from type_as_you_speak import gui_settings
+    from type_as_you_speak.gui_settings_pages import ModelPage
+
+    monkeypatch.setattr(ModelPage, "_model_rows", lambda self, f: None)
+    with pytest.raises(AttributeError):
+        gui_settings.SettingsWindow(embedded=True)

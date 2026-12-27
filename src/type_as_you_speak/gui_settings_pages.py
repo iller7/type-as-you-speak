@@ -5,16 +5,21 @@
 ModelPage and CorrectionsPage carry builder bodies moved verbatim out of
 gui_settings. They follow the gui_pages pattern (one page widget per tab)
 with one deliberate deviation: these pages take the window as ``owner``,
-because their builders reach into window lifecycle (``_register``, ``_say``,
-``_set_engine``, the download handlers, ...) that gui_pages pages never do.
+because their builders register widgets for context help (``_register``)
+and wire the window's lifecycle methods to their signals — the
+connections resolve through the window, which routes them to the
+lifecycle controller (#701). Since #701 the builders only BUILD widgets:
+the lifecycle state they used to establish during construction (the
+engine selection, the input-device enumeration, the model row's first
+paint) applies from SettingsWindow.__init__ once the controller exists.
 
 The owner contract has two halves, both structural:
 
 * **Mirror** — every attribute a builder assigns (``self._eng_btns = ...``,
-  ``self.lang_combo = ...``) is also set on the window, so reload/save, the
-  lifecycle mixin and the monitor keep finding the same widgets under the
-  window's names. The registries (``_fields``, ``_whisper_only``) are the
-  window's objects, shared not copied.
+  ``self.lang_combo = ...``) is also set on the window, so reload/save,
+  the lifecycle controller and the monitor keep finding the same widgets
+  under the window's names. The registries (``_fields``,
+  ``_whisper_only``) are the window's objects, shared not copied.
 * **Delegate** — attribute reads the page does not define (``self._register``,
   ``self._download_clicked``, ...) resolve to the owner's bound methods, so
   signal connections hold the window exactly as they did before the split.
@@ -171,7 +176,9 @@ class ModelPage(_OwnerPage):
             line.addWidget(_muted_label(blurb))
             line.addStretch(1)
             eng_col.addLayout(line)
-        self._set_engine(str(load_config().get("engine", "whisper")))
+        # (The engine selection from the config applies after construction,
+        # once the window's lifecycle controller exists — #701; reload()
+        # re-applies it from the config regardless.)
         eng_label = QLabel(self.tr("Engine:"))
         self._register(eng_label, gui_data.TIPS["engine"], title=self.tr("Engine"))
         f.addRow(eng_label, eng_col)
@@ -196,7 +203,15 @@ class ModelPage(_OwnerPage):
                 for c, native, flag in gui_data.LANGUAGES
             ]
         )
-        self.lang_combo.currentTextChanged.connect(self._model_lang_sync)
+        # the lambda drops the signal's text: _model_lang_sync reads the
+        # current selection from the combo itself, and the window's
+        # lifecycle delegates are variadic — PySide6 cannot adapt an
+        # argument count through them, so the connection must not hand
+        # the signal's argument to a zero-argument method (same wiring
+        # shape as the toggled lambdas below; #701).
+        self.lang_combo.currentTextChanged.connect(
+            lambda _text: self._model_lang_sync()
+        )
         self._fields["language"] = self.lang_combo
         f.addRow(self.tr("Language:"), self.lang_combo)
 
@@ -247,7 +262,8 @@ class ModelPage(_OwnerPage):
         self.install_status.setSizePolicy(
             QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed
         )
-        self._install_lines: list[str] = []
+        # (The install tail's state lives on the lifecycle controller,
+        # which owns it — #701.)
         iw = QHBoxLayout()
         iw.addWidget(self.install_btn)
         iw.addWidget(self.install_progress, 1)
@@ -265,7 +281,8 @@ class ModelPage(_OwnerPage):
         # one), they only added visual noise (user walk, 2026-12-27).
         self.model_slider.setTracking(False)
         self.model_slider.valueChanged.connect(self._slider_moved)
-        self.model_custom: str | None = None  # set: a model not on the slider
+        # (The custom-model note lives on the lifecycle controller,
+        # which owns it — #701.)
         # the slider shares its form row with the Download button, so the
         # label can't be found by walking the layout — name it explicitly
         self._register(
@@ -365,7 +382,8 @@ class ModelPage(_OwnerPage):
             QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed
         )
         self.model_status.setVisible(False)
-        self._model_lines: list[str] = []
+        # (The download tail's state lives on the lifecycle controller,
+        # which owns it — #701.)
         f.addRow("", self.model_status)
 
         # device: radio buttons. A vendor option is enabled ONLY when the
@@ -440,7 +458,8 @@ class ModelPage(_OwnerPage):
         self._register(self.input_combo, gui_data.TIPS["input_device"])
         self._fields["input_device"] = self.input_combo
         f.addRow(self.tr("Input device:"), self.input_combo)
-        self._load_input_devices()
+        # (The first enumeration runs from SettingsWindow.__init__, after
+        # the lifecycle controller exists — #701.)
 
         threads = spin_box("cpu_threads")
         self._fields["cpu_threads"] = threads
@@ -472,9 +491,6 @@ class ModelPage(_OwnerPage):
         # after every builder) applies the initial state.
         for rb in self._eng_btns.values():
             rb.toggled.connect(lambda _checked: self._apply_engine_state())
-
-        self._refresh_model_label()
-        self._update_download_btn()
 
 
 class CorrectionsPage(_OwnerPage):
@@ -510,7 +526,11 @@ class CorrectionsPage(_OwnerPage):
         self._register(self.cleanup_model_cb, gui_data.TIPS["cleanup_model"])
         self._fields["cleanup_model"] = self.cleanup_model_cb
         self.cleanup_dl_btn = QPushButton(self.tr("Download"))
-        self.cleanup_dl_btn.clicked.connect(self._cleanup_download_clicked)
+        # the lambda drops the clicked flag for the same reason as the
+        # language combo's wiring above (#701).
+        self.cleanup_dl_btn.clicked.connect(
+            lambda _checked: self._cleanup_download_clicked()
+        )
         crow = QHBoxLayout()
         crow.addWidget(self.cleanup_model_cb, 1)
         crow.addWidget(self.cleanup_dl_btn)
@@ -536,7 +556,8 @@ class CorrectionsPage(_OwnerPage):
             QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed
         )
         self.cleanup_output.setVisible(False)
-        self._cleanup_lines: list[str] = []
+        # (The cleanup tail's state lives on the lifecycle controller,
+        # which owns it — #701.)
         f.addRow("", self.cleanup_output)
 
         self.hw_area = self._listarea(self.tr("One word or phrase per line…"))
