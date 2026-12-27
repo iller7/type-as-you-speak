@@ -15,7 +15,7 @@ the ``feedback`` signal.
 The window reads the data tables (gui_data) and the system probing
 (gui_system) through their owning modules, so a test that patches
 ``gui.gui_data.<name>`` / ``gui.gui_system.<name>`` reaches every caller.
-The shared modules it calls into directly (privacy, cli, config) are patch
+The shared modules it calls into directly (privacy, setup, config) are patch
 targets by identity, as before.
 
 Issue #545 split the module without changing behaviour: the lifecycle
@@ -57,9 +57,9 @@ from PySide6.QtWidgets import (
 import tomlkit
 
 from . import __version__
-from . import cli
 from . import config
 from . import privacy, settings_store
+from . import setup
 from .gui_pages import HistoryPage, SystemPage, TypingPage
 from .gui_lifecycle import SettingsLifecycle
 from .gui_settings_pages import CorrectionsPage, ModelPage
@@ -707,7 +707,7 @@ class SettingsWindow(QMainWindow, SettingsLifecycle):
             else:
                 # No file yet: seed the full sample (all keys, with comments),
                 # then apply the values below.
-                doc = tomlkit.parse(cli._sample_config_text())
+                doc = tomlkit.parse(setup.sample_config_text())
             for key, widget in self._fields.items():
                 if key == "strict_offline" and "DICTATE_STRICT_OFFLINE" in os.environ:
                     continue

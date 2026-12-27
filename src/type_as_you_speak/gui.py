@@ -76,7 +76,6 @@ from PySide6.QtWidgets import (
 import tomlkit
 
 from . import __version__
-from . import cli
 from . import privacy
 from .config import load_config, user_config_path
 
@@ -114,7 +113,6 @@ __all__ = [
     "gui_settings",
     # shared aliases
     "__version__",
-    "cli",
     "privacy",
     "load_config",
     "user_config_path",

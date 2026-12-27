@@ -57,7 +57,7 @@ from PySide6.QtWidgets import (
 
 import tomlkit
 
-from . import cli, gui_card, gui_wave, settings_store, state_files
+from . import gui_card, gui_wave, settings_store, state_files, system
 from .config import user_config_path
 from .gui_status import StatusReader
 from .gui_wave import PHASE_LABELS
@@ -356,7 +356,7 @@ class PillWindow(QMainWindow):
         else:
             now = time.monotonic()
             if now >= self._next_meter_request:
-                cli.system.request_meter(self._level_file.with_name("pill.meter"))
+                system.request_meter(self._level_file.with_name("pill.meter"))
                 self._next_meter_request = now + gui_wave.METER_RENEWAL_S
             gui_wave.push_wave(self.wave, self._history, *sample)
             interval = gui_wave.WAVE_ACTIVE_MS

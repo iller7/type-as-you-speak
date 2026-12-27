@@ -7,7 +7,7 @@ these through this module so tests can patch ``gui.gui_data.<name>``."""
 
 import re
 
-from . import cli
+from . import setup
 
 # Spin-box ranges (key -> (min, max, single-step)).
 _SPIN_INT = {
@@ -55,12 +55,12 @@ def _model_name_at(rank: int, lang: str) -> str:
 def _model_size(name: str) -> str:
     """Approximate download size for a model name (the multilingual twins
     are the same order as their .en siblings)."""
-    for n, size, _note in cli._MODELS:
+    for n, size, _note in setup.MODELS:
         if n == name:
             return size
     twin = next((en for en, ml in MODEL_RANKS if ml == name), None)
     if twin:
-        for n, size, _note in cli._MODELS:
+        for n, size, _note in setup.MODELS:
             if n == twin:
                 return "≈" + size
     return ""

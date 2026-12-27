@@ -43,6 +43,13 @@ def _state_dir() -> Path:
     return d
 
 
+def ensure_state_dir() -> Path:
+    """Public face of ``_state_dir`` for callers outside the CLI (#698):
+    the same exists-at-0700 guarantee. A wrapper, not an alias, so a test
+    that patches ``_state_dir`` still redirects this call."""
+    return _state_dir()
+
+
 def request_meter(path: Path) -> None:
     """Renew a private, empty marker. A closed or crashed viewer stops renewing it."""
     try:
