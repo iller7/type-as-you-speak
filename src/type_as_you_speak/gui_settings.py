@@ -19,11 +19,14 @@ The shared modules it calls into directly (privacy, setup, config) are patch
 targets by identity, as before.
 
 Issue #545 split the module without changing behaviour: the lifecycle
-machinery is a mixin in gui_lifecycle composed into the window, the two
-hand-built pages are widgets in gui_settings_pages, and the shared status
-bar lives in gui_status (re-exported here for monitor and tests). Every
-patch target — QMessageBox, load_config, ModelDownload, ToolInstall, the
-job click handlers — stays in this module.
+machinery lives in gui_lifecycle, the two hand-built pages are widgets in
+gui_settings_pages, and the shared status bar lives in gui_status
+(re-exported here for monitor and tests). Issue #701 turned the lifecycle
+mixin into a controller the window HOLDS: it captures the widget
+references it drives at construction, and the window routes its historical
+lifecycle names to it (the HOST_FACING delegates installed below the class
+body). Every patch target — QMessageBox, load_config, ModelDownload,
+ToolInstall, the job click handlers — stays in this module.
 """
 
 import os
@@ -61,7 +64,7 @@ from . import config
 from . import privacy, settings_store
 from . import setup
 from .gui_pages import HistoryPage, SystemPage, TypingPage
-from .gui_lifecycle import SettingsLifecycle
+from .gui_lifecycle import SettingsLifecycleController
 from .gui_settings_pages import CorrectionsPage, ModelPage
 
 # StatusPanel + IDLE_STATUS are re-exported from here: monitor.py and the
@@ -75,7 +78,7 @@ from .config import (
     user_config_path,
 )
 from . import gui_data, gui_system
-from .gui_download import CleanupModelDownload, ModelDownload, ToolInstall
+from .gui_download import ModelDownload, ToolInstall
 
 
 class _LaunchTrayResult(QObject):
@@ -92,7 +95,7 @@ def _heading_of(label_text: str) -> str:
     return lines[0].rstrip(":").strip() if lines else ""
 
 
-class SettingsWindow(QMainWindow, SettingsLifecycle):
+class SettingsWindow(QMainWindow):
     """The settings logic owner: builds every page once, owns the fields,
     tips, save/revert and the model download. Standalone (``tays gui``) it
     shows itself — status panel + tab strip + action row. Embedded (a tab of
@@ -148,14 +151,6 @@ class SettingsWindow(QMainWindow, SettingsLifecycle):
         # the widget's own text can't name the field)
         self._titles: dict[QWidget, str] = {}
 
-        self._download: ModelDownload | None = None
-        self._install: ToolInstall | None = None
-        self._cleanup_download: CleanupModelDownload | None = None
-        self._repair_model: tuple[str, str] | None = None
-        self._download_target: tuple[str, str] | None = None
-        self._granite_repo: str | None = None
-        self._parakeet_repo: str | None = None
-        self._cohere_repo: str | None = None
         # The language combo is a VIEW of the active engine's language:
         # each engine keeps its own value here (whisper's is config
         # `language`, cohere's `cohere_language`), so switching engines
@@ -204,6 +199,23 @@ class SettingsWindow(QMainWindow, SettingsLifecycle):
             "typing_stability": typing_page,
             "history": history_page,
         }
+
+        # ---- lifecycle controller (#701: composition, not inheritance) ----
+        # Built once every page exists: it captures each widget reference
+        # it drives, so a widget renamed away in a builder fails HERE —
+        # loudly, at window construction — instead of silently breaking a
+        # lifecycle method at some later tick.
+        self._lifecycle = SettingsLifecycleController(self)
+        # The pages build widgets only; the lifecycle state they used to
+        # establish during construction applies here, once the controller
+        # exists: the engine selection (the radios' toggled wiring then
+        # applies the engine state — idempotent, and reload() applies it
+        # again), the input-device enumeration, and the model row's first
+        # paint.
+        self._set_engine(str(load_config().get("engine", "whisper")))
+        self._load_input_devices()
+        self._refresh_model_label()
+        self._update_download_btn()
 
         # ---- actions (one row, shared by every settings page) ------------------
         # Parented like the pages: the host places this widget once (standalone
@@ -419,52 +431,37 @@ class SettingsWindow(QMainWindow, SettingsLifecycle):
 
     # ---- model picker: notched slider + availability + download ----------------
     def _download_clicked(self) -> None:
-        if self._download is not None and self._download.running:
-            self._download.cancel()
-            self.dl_btn.setEnabled(False)
-            return
-        engine, name = self._selected_download()
-        if not name:
-            return
-        force = self._repair_model == (engine, name) and not Path(name).is_dir()
-        self._download_target = (engine, name)
-        job = ModelDownload(self)
-        self._download = job
-        job.finished.connect(self._download_finished)
-        job.phase.connect(self._download_phase)
-        self.model_status.setText("")
-        self._model_lines = []
-        self.model_label.setText(self.tr("Downloading and validating model…"))
-        self.dl_btn.setText(self.tr("Cancel download"))
-        # engine + model cross into the download child via argv — it only
-        # ever sees saved config on disk, never unsaved window state.
-        job.start(engine, name, force=force)
-        self._update_model_status()  # after start: running is set
+        # The job class is resolved from THIS module at call time — tests
+        # patch gui_settings.ModelDownload (#545 kept that patch surface);
+        # the orchestration itself is lifecycle and lives in the
+        # controller (#701).
+        self._lifecycle._download_clicked(ModelDownload)
 
     def _install_clicked(self) -> None:
-        """One-click installation of the engine tools: the child runs
-        under the privacy environment like the model download does; the
-        button greys out while it runs (no cancel in v1)."""
-        if self._install is not None and self._install.running:
-            return
-        self.install_status.setText("")
-        self._install_lines = []
-        job = ToolInstall(self)
-        self._install = job
-        job.finished.connect(self._install_finished)
-        job.phase.connect(self._install_phase)
-        job.start(self._device_value(), force_torch=self._gpu_tools_gap())
-        self._update_install_btn()
+        """One-click installation of the engine tools: the job class stays
+        patchable under gui_settings.ToolInstall (as ModelDownload above);
+        the orchestration lives in the controller (#701)."""
+        self._lifecycle._install_clicked(ToolInstall)
 
     def closeEvent(self, event) -> None:
         self._timer.stop()
-        if self._download is not None:
-            self._download.shutdown()
-        if self._install is not None:
-            self._install.shutdown()
-        if self._cleanup_download is not None:
-            self._cleanup_download.shutdown()
+        self._lifecycle.shutdown_downloads()
         super().closeEvent(event)
+
+    def shutdown_downloads(self) -> None:
+        """Stop any in-flight download/install child cleanly. The window's
+        own closeEvent calls this, and so does the monitor when it closes
+        over an embedded window (it owns the embedded window's job
+        lifetime)."""
+        self._lifecycle.shutdown_downloads()
+
+    def _log_download(self, outcome: str, exit_code: int) -> None:
+        """The download log write — the implementation lives on the
+        controller (its download lifecycles call it there). This adapter
+        keeps the window's historical surface, including the unbound
+        ``SettingsWindow._log_download(None, ...)`` call shape the FIFO
+        regression test uses: the write needs no instance state (#701)."""
+        SettingsLifecycleController._log_download(outcome, exit_code)
 
     # ---- corrections: one editor per list + one optional file ----------------
     def _default_file_for(self, key: str) -> str:
@@ -547,12 +544,12 @@ class SettingsWindow(QMainWindow, SettingsLifecycle):
     def _set_widget(self, key: str, widget: QWidget, value) -> None:
         if key == "granite_model":
             name = str(value).strip()
-            self._granite_repo = name if "/" in name else None
+            self._lifecycle._granite_repo = name if "/" in name else None
             widget.setText(self._granite_selected())
             return
         if key == "parakeet_model":
             name = str(value).strip()
-            self._parakeet_repo = name if "/" in name else None
+            self._lifecycle._parakeet_repo = name if "/" in name else None
             widget.setText(self._parakeet_selected())
             return
         if key == "cohere_model":
@@ -563,7 +560,7 @@ class SettingsWindow(QMainWindow, SettingsLifecycle):
             # set AFTER setValue: the valueChanged handler clears
             # _cohere_repo, so a custom id would be wiped immediately
             # otherwise (the whisper slider's ordering lesson, #690)
-            self._cohere_repo = name if "/" in name else None
+            self._lifecycle._cohere_repo = name if "/" in name else None
             return
         if key == "history_retention":
             index = widget.findData(str(value).strip())
@@ -587,7 +584,7 @@ class SettingsWindow(QMainWindow, SettingsLifecycle):
             )
             # set AFTER setValue: the valueChanged handler clears model_custom,
             # so the custom note would be wiped immediately otherwise
-            self.model_custom = None if rank is not None else str(value)
+            self._lifecycle.model_custom = None if rank is not None else str(value)
             self._refresh_model_label()
             return
         if key == "language":
@@ -993,6 +990,56 @@ class SettingsWindow(QMainWindow, SettingsLifecycle):
         QMessageBox.information(
             self.window(), self.tr("Open"), self.tr("No such file.")
         )
+
+
+def _lifecycle_delegate(name: str):
+    """A class-level delegate on the window routing one historical
+    lifecycle name to the controller at call time (#701). Class-level,
+    not instance: page builders connect signals during construction —
+    before the controller exists — and a connection resolves the name
+    then; the call itself lands after construction, when the controller
+    is there. Instance patches (the tests') shadow the delegate exactly
+    as they shadowed the mixin's methods."""
+
+    def call(self, *args, **kwargs):
+        return getattr(self._lifecycle, name)(*args, **kwargs)
+
+    call.__name__ = name
+    call.__qualname__ = f"SettingsWindow.{name}"
+    return call
+
+
+def _lifecycle_state(name: str):
+    """A property forwarding one in-flight-job attribute to and from the
+    controller: the monitor and the tests reach the jobs under the
+    window's historical names (_download/_install/_cleanup_download);
+    the controller owns them (#701). monkeypatch-compatible: reading
+    goes through the getter, restoring writes back through the setter."""
+
+    def get(self):
+        return getattr(self._lifecycle, name)
+
+    def set(self, value):
+        setattr(self._lifecycle, name, value)
+
+    return property(get, set)
+
+
+for _name in SettingsLifecycleController.HOST_FACING:
+    setattr(SettingsWindow, _name, _lifecycle_delegate(_name))
+# The in-flight jobs and the repo bookkeeping keep their historical
+# names on the window — the monitor and the tests reach them under
+# these names; the controller owns the values (#701).
+for _name in (
+    "_download",
+    "_install",
+    "_cleanup_download",
+    "_granite_repo",
+    "_parakeet_repo",
+    "_cohere_repo",
+):
+    setattr(SettingsWindow, _name, _lifecycle_state(_name))
+del _name
 
 
 def main() -> int:

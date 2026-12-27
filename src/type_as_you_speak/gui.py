@@ -31,8 +31,9 @@ This module is now a thin facade over the focused submodules:
                  tray integration (embedded in the Monitor window)
                  + main() — programmatic standalone construction, no CLI
                  surface since ``tays gui`` became the alias
-  gui_lifecycle — the window's lifecycle mixin (download/install/cleanup
-                 jobs, device picker, value mapping)
+  gui_lifecycle — the window's lifecycle controller (download/install/
+                 cleanup jobs, device picker, value mapping), held by
+                 SettingsWindow since #701
   gui_settings_pages — the Model & device and Corrections page widgets
 
 All of those names are re-exported here so ``import type_as_you_speak.gui``

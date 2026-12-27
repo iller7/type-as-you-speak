@@ -1,19 +1,24 @@
 # SPDX-FileCopyrightText: 2026 Faizal Sahebdin
 # SPDX-License-Identifier: AGPL-3.0-only
-"""The settings window's lifecycle machinery (issue #545 split of gui_settings).
+"""The settings window's lifecycle controller (issue #701: composition,
+replacing the #545 mixin).
 
-SettingsWindow composes this mixin so the window keeps ONE class while the
-module stays readable: the model accessors, the download/install/cleanup
-lifecycles, the status-line builders, the input-device picker and the
-value/widget mapping all live here, bodies unchanged. The two click handlers
-that instantiate a job class (``_download_clicked`` / ``_install_clicked``)
-stay in gui_settings so the ``gui_settings.ModelDownload`` /
-``gui_settings.ToolInstall`` patch identities keep working.
+The window HOLDS a :class:`SettingsLifecycleController` instead of
+inheriting one. The controller captures every widget reference it drives
+at construction — a widget renamed away in a page builder fails the
+window build loudly instead of silently breaking a lifecycle method at
+some later tick — owns the download/install state it drives, and reaches
+back into the window only through the small host interface: ``_say``
+(status-line messages, resolved at call time so tests can patch it on
+the window) and the shared registries (``_fields``, ``_lang_values``,
+``_whisper_only``), which stay the window's objects.
 
-The methods read window-owned attributes (``_eng_btns``, ``model_status``,
-``_fields``, ...) — the page builders in gui_settings_pages mirror every
-attribute they assign onto the window, and the registries are shared objects,
-so a method here always sees the same widgets the page built.
+The window keeps its historical surface: every name in ``HOST_FACING``
+is installed on ``SettingsWindow`` as a class-level delegate routing to
+the controller at call time (gui_settings installs them after the class
+body), so the signal connections built during page construction, the
+shared StatusPanel (``_status_line`` / ``_tays``) and the tests' direct
+calls all keep working unchanged.
 """
 
 import importlib
@@ -31,22 +36,121 @@ from .gui_download import OUTCOMES, CleanupModelDownload
 
 
 class _DevicesResult(QObject):
-    """Carrier for the off-thread capture-source listing (#431). Outlives a
-    closed window until the worker finishes — Qt disconnects deleted
-    receivers, so a late listing can never touch a destroyed picker."""
-
     ready = Signal(object)
 
 
-class SettingsLifecycle:
-    """Lifecycle, picker and value-mapping methods for SettingsWindow.
+class SettingsLifecycleController(QObject):
+    """Everything the settings window's lifecycle does that is not page
+    construction: the model accessors, the download/install/cleanup
+    lifecycles, the status-line builders, the input-device picker and the
+    value/widget mapping.
 
-    A plain mixin composed into the window class (no Qt base of its own):
-    every method runs with ``self`` = the window, exactly as before the
-    split. Attributes it reads are assigned by ``__init__`` or by the page
-    builders (mirrored onto the window); see the module docstring.
+    Construction takes the window (the host) and nothing else: every
+    widget reference is captured here, every piece of state is owned
+    here, and the host is reached only for ``_say`` and the shared
+    registries. A widget the controller needs but the host does not have
+    raises AttributeError right here — at window construction — rather
+    than as a mystery at the first click that needed it.
     """
 
+    # The window's historical lifecycle surface: gui_settings installs
+    # each name as a class-level delegate onto SettingsWindow, routing
+    # to this controller at call time. The tuple is the contract — the
+    # guard test in tests/gui asserts every name stays callable on a
+    # constructed window.
+    HOST_FACING = (
+        "_selected_model",
+        "_selected_lang",
+        "_granite_selected",
+        "_parakeet_selected",
+        "_cohere_selected",
+        "_torch_engine_selected",
+        "_slider_moved",
+        "_cohere_slider_moved",
+        "_refresh_model_label",
+        "_model_summary",
+        "_rebuild_lang_combo",
+        "_model_lang_sync",
+        "_update_download_btn",
+        "_download_phase",
+        "_update_model_status",
+        "_download_finished",
+        "_tools_missing",
+        "_gpu_tools_gap",
+        "_update_install_btn",
+        "_install_phase",
+        "_install_finished",
+        "_tays",
+        "_status_line",
+        "_update_cleanup_btn",
+        "_refresh_cleanup_status",
+        "_update_cleanup_output",
+        "_cleanup_download_clicked",
+        "_cleanup_download_phase",
+        "_cleanup_download_finished",
+        "_device_value",
+        "_set_device",
+        "_load_input_devices",
+        "_input_devices_ready",
+        "_engine_value",
+        "_set_engine",
+        "_apply_engine_state",
+        "_selected_download",
+        "_model_cached",
+    )
+
+    def __init__(self, host) -> None:
+        super().__init__(host)
+        self._host = host
+        # Every widget the lifecycle drives, captured once at
+        # construction. The pages build each widget exactly once and
+        # never reassign it (the Mirror contract in gui_settings_pages),
+        # so the captured references stay valid for the window's life.
+        self.model_slider = host.model_slider
+        self.lang_combo = host.lang_combo
+        self.model_label = host.model_label
+        self.model_status = host.model_status
+        self.dl_btn = host.dl_btn
+        self.install_label = host.install_label
+        self.install_btn = host.install_btn
+        self.install_progress = host.install_progress
+        self.install_status = host.install_status
+        self.cleanup_dl_btn = host.cleanup_dl_btn
+        self.cleanup_model_cb = host.cleanup_model_cb
+        self.cleanup_model_status = host.cleanup_model_status
+        self.cleanup_output = host.cleanup_output
+        self.cohere_slider = host.cohere_slider
+        self.granite_size_label = host.granite_size_label
+        self.parakeet_size_label = host.parakeet_size_label
+        self.input_combo = host.input_combo
+        self._eng_btns = host._eng_btns
+        self._dev_btns = host._dev_btns
+        # The window's registries, shared not copied: the window's
+        # reload/save and the monitor keep finding the same widgets
+        # under the window's names.
+        self._fields = host._fields
+        self._lang_values = host._lang_values
+        self._whisper_only = host._whisper_only
+        # Own state: the in-flight jobs (the window forwards its
+        # historical job names _download/_install/_cleanup_download to
+        # these via properties), the repair/target bookkeeping, the
+        # custom-model note, the rolling output tails and the device
+        # carrier.
+        self.model_custom: str | None = None
+        self._download = None
+        self._install = None
+        self._cleanup_download = None
+        self._repair_model: tuple[str, str] | None = None
+        self._download_target: tuple[str, str] | None = None
+        self._granite_repo: str | None = None
+        self._parakeet_repo: str | None = None
+        self._cohere_repo: str | None = None
+        self._model_lines: list[str] = []
+        self._install_lines: list[str] = []
+        self._cleanup_lines: list[str] = []
+        self._devices_result = None
+
+    # ---- model accessors: what the current selection means -------------------
     def _selected_model(self) -> str:
         if self.model_custom is not None:
             return self.model_custom
@@ -222,7 +326,7 @@ class SettingsLifecycle:
                 if gui_system._model_available(ml)
                 else self.tr("not downloaded yet - press Download")
             )
-            self._say(
+            self._host._say(
                 self.tr("{e} is English-only - using {m} for {n} ({state}).").format(
                     e=en, m=ml, n=native, state=state
                 )
@@ -230,6 +334,7 @@ class SettingsLifecycle:
         self._refresh_model_label()
         self._update_download_btn()
 
+    # ---- model download: the button, the rolling tail, the outcome ------------
     def _update_download_btn(self) -> None:
         engine, name = self._selected_download()
         self.dl_btn.setEnabled(True)
@@ -241,6 +346,33 @@ class SettingsLifecycle:
             self.dl_btn.setText(self.tr("Download / verify"))
         else:
             self.dl_btn.setText(self.tr("Download"))
+
+    def _download_clicked(self, job_class) -> None:
+        """Start or cancel the model download. The job CLASS is injected
+        by the window (gui_settings.ModelDownload): tests patch that name
+        under gui_settings (#545 kept the patch surface there), while the
+        orchestration itself is lifecycle and lives here (#701)."""
+        if self._download is not None and self._download.running:
+            self._download.cancel()
+            self.dl_btn.setEnabled(False)
+            return
+        engine, name = self._selected_download()
+        if not name:
+            return
+        force = self._repair_model == (engine, name) and not Path(name).is_dir()
+        self._download_target = (engine, name)
+        job = job_class(self._host)
+        self._download = job
+        job.finished.connect(self._download_finished)
+        job.phase.connect(self._download_phase)
+        self.model_status.setText("")
+        self._model_lines = []
+        self.model_label.setText(self.tr("Downloading and validating model…"))
+        self.dl_btn.setText(self.tr("Cancel download"))
+        # engine + model cross into the download child via argv — it only
+        # ever sees saved config on disk, never unsaved window state.
+        job.start(engine, name, force=force)
+        self._update_model_status()  # after start: running is set
 
     def _download_phase(self, text: str) -> None:
         """The hub's piped output as a rolling three-line tail — the
@@ -269,7 +401,7 @@ class SettingsLifecycle:
             self._model_lines = []
             self.model_status.setText("")
             self._refresh_model_label()
-            self._say(
+            self._host._say(
                 self.tr(
                     "Model files downloaded. Select Install system tools, then Download / verify to check the model."
                 )
@@ -366,6 +498,23 @@ class SettingsLifecycle:
             self.install_btn.setEnabled(False)
             self.install_btn.setText(self.tr("Tools installed ✓"))
 
+    def _install_clicked(self, job_class) -> None:
+        """One-click installation of the engine tools: the child runs
+        under the privacy environment like the model download does; the
+        button greys out while it runs (no cancel in v1). The job CLASS
+        is injected by the window (gui_settings.ToolInstall) — the same
+        patch-surface reason as _download_clicked (#545, #701)."""
+        if self._install is not None and self._install.running:
+            return
+        self.install_status.setText("")
+        self._install_lines = []
+        job = job_class(self._host)
+        self._install = job
+        job.finished.connect(self._install_finished)
+        job.phase.connect(self._install_phase)
+        job.start(self._device_value(), force_torch=self._gpu_tools_gap())
+        self._update_install_btn()
+
     def _install_phase(self, text: str) -> None:
         """pip's output, piped from the child into the three-line area: a
         rolling tail of phase lines (real package names and sizes — pip
@@ -395,7 +544,7 @@ class SettingsLifecycle:
                 )
             else:
                 self.install_status.setText("")
-                self._say(
+                self._host._say(
                     self.tr(
                         "Tools installed. Select Download / verify to check the model."
                     )
@@ -413,7 +562,7 @@ class SettingsLifecycle:
                     o=outcome, c=exit_code, q=quoted
                 )
             )
-            self._say(
+            self._host._say(
                 self.tr(
                     "Install system tools failed - the manual command is shown on the "
                     "Model & device page."
@@ -421,7 +570,12 @@ class SettingsLifecycle:
             )
         self._update_install_btn()
 
-    def _log_download(self, outcome: str, exit_code: int) -> None:
+    @staticmethod
+    def _log_download(outcome: str, exit_code: int) -> None:
+        """Stateless by design — a plain function of the outcome and exit
+        code, which is why the FIFO regression test may call it unbound
+        (``SettingsWindow._log_download(None, ...)`` routes through the
+        window's adapter; #701 keeps that call shape working)."""
         import datetime
         import stat
 
@@ -457,9 +611,19 @@ class SettingsLifecycle:
         except OSError:
             pass
 
+    # ---- job lifetime ----------------------------------------------------------
+    def shutdown_downloads(self) -> None:
+        """Stop every in-flight child cleanly. The window's closeEvent
+        calls this, and so does the monitor when it closes over an
+        embedded window (it owns the embedded window's job lifetime)."""
+        for job in (self._download, self._install, self._cleanup_download):
+            if job is not None:
+                job.shutdown()
+
     # ---- session control -----------------------------------------------------
-    # These are plain methods on the window (not the panel) so callers and tests
-    # can patch ``SettingsWindow._tays``; the shared StatusPanel drives itself
+    # Reachable on the window through its lifecycle delegates (plain class
+    # attributes, NOT instance attrs) so callers and tests can patch
+    # ``SettingsWindow._tays``; the shared StatusPanel drives itself
     # through the window's instances of them.
     def _tays(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run(
@@ -619,7 +783,7 @@ class SettingsLifecycle:
             self._cleanup_download.cancel()
             self.cleanup_dl_btn.setEnabled(False)
             return
-        job = CleanupModelDownload(self)
+        job = CleanupModelDownload(self._host)
         self._cleanup_download = job
         job.finished.connect(self._cleanup_download_finished)
         job.phase.connect(self._cleanup_download_phase)
@@ -657,7 +821,7 @@ class SettingsLifecycle:
             from . import cleanup_model
 
             if cleanup_model.FEATURE_ENABLED:
-                self._say(
+                self._host._say(
                     self.tr(
                         "Cleanup model downloaded and validated - the checkbox "
                         "above is now active; tick it and Save to enable the pass."
@@ -666,7 +830,7 @@ class SettingsLifecycle:
             else:
                 # the pass is temporarily disabled (#491): the download
                 # succeeded, but there is no toggle to activate yet
-                self._say(
+                self._host._say(
                     self.tr(
                         "Cleanup model downloaded and validated - the "
                         "session-end pass is temporarily disabled, so there "
@@ -718,6 +882,7 @@ class SettingsLifecycle:
             self._update_cleanup_btn()
         self._update_cleanup_output()
 
+    # ---- device choice --------------------------------------------------------
     def _device_value(self) -> str:
         for key, btn in self._dev_btns.items():
             if btn.isChecked():
@@ -735,9 +900,9 @@ class SettingsLifecycle:
         """Fill the picker from the capture-source listing, off the UI
         thread: pactl is a subprocess and the settings window must never
         block on it. The same discovery feeds `tays devices`. The carrier
-        lives on the window until the next enumeration — a closed window
-        simply loses the connection, so a late listing never lands on a
-        destroyed picker."""
+        lives on the controller until the next enumeration — a closed
+        window simply loses the connection, so a late listing never lands
+        on a destroyed picker."""
         result = self._devices_result = _DevicesResult()
         result.ready.connect(self._input_devices_ready)
 

@@ -836,12 +836,11 @@ class MonitorWindow(QMainWindow):
         for t in (self._t_wave, self._t_text, self._t_req):
             t.stop()
         self._status.stop()  # shared bar's status timer
-        # Clean up the embedded settings window (any in-flight download) — we
-        # own its lifetime here.
+        # Clean up the embedded settings window (any in-flight job) — we
+        # own their lifetime here.
         try:
             self._settings._timer.stop()
-            if self._settings._download is not None:
-                self._settings._download.shutdown()
+            self._settings.shutdown_downloads()
         except Exception:
             pass
         super().closeEvent(event)
