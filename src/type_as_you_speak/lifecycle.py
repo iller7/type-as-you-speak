@@ -167,6 +167,19 @@ def stop_tray() -> bool:
     return pid is not None and _stop_owner(path, pid, escalate=False)
 
 
+def stop_pill() -> bool:
+    """The pill process owns pill.lock for its entire lifetime (#686).
+
+    The Monitor's "Hide Pill" button calls this: the pill's SIGTERM
+    handler closes it through the normal close path — position saved, no
+    confirmation, the button being the explicit choice. Never a bare-PID
+    signal: the pidfd + flock-inode guard leaves an unrelated process
+    behind a stale pidfile alone."""
+    path = system._state_dir() / "pill.pid"
+    pid = _read_pid_file(path)
+    return pid is not None and _stop_owner(path, pid, escalate=False)
+
+
 # ---- commands -------------------------------------------------------------------
 def _start_blocked_hint(engine: str, model: str | None) -> str:
     """Why the selected engine cannot start right now, or "" when it can.
@@ -241,6 +254,19 @@ def _request_window_guidance() -> None:
         pass
 
 
+def pill_up() -> bool:
+    """True when a pill process is running (#686) — the Monitor's Show/Hide
+    button reads it on its 1 s tick, however the pill got up (this module's
+    start path, ``tays pill``, a previous session). A non-mutating probe of
+    the same lock: held means up; acquiring and giving it back changes
+    nothing, pid metadata belongs to the process that takes ownership."""
+    lock = _acquire_lock("pill.pid", None)
+    if lock is None:
+        return True
+    _release_lock(lock)
+    return False
+
+
 def _ensure_pill() -> None:
     """#647: the pill is its own single-instance window — starting a
     dictation launches it detached (so it outlives the start command and
@@ -249,10 +275,8 @@ def _ensure_pill() -> None:
     re-checks the same lock, so any race stays harmless. Best-effort: a
     failed launch must never block the dictation it only accompanies."""
     try:
-        lock = _acquire_lock("pill.pid", None)  # probe: is one already up?
-        if lock is None:
+        if pill_up():
             return  # a pill is already running — nothing to do
-        _release_lock(lock)
         pill_log = system._state_dir() / "pill.log"
         system._bounded_log(pill_log)
         out = open(pill_log, "ab")

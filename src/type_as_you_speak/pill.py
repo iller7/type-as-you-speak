@@ -29,6 +29,7 @@ Requires the optional ``gui`` extra (PySide6); the core stays lean.
 from __future__ import annotations
 
 import json
+import signal
 import subprocess
 import sys
 import time
@@ -466,8 +467,22 @@ def _on_wayland() -> bool:
     return QGuiApplication.platformName() == "wayland"
 
 
+def _hide_on_signal(win: PillWindow) -> None:
+    """#686: "Hide Pill" from another surface (the Monitor's Live row)
+    ends this process with SIGTERM (lifecycle.stop_pill). The handler
+    closes through the normal close path — the button is the explicit
+    choice, so no confirmation — and closeEvent still saves the position
+    on the way out. The engine installs its stop handlers the same way."""
+    win._close_confirmed = True
+    win.close()
+
+
 def main() -> int:
     app = QApplication.instance() or QApplication(sys.argv)
     win = PillWindow()
     win.show()
+    # #686: the Monitor's Hide Pill button signals this process — close
+    # gracefully rather than die on the default disposition, which would
+    # skip the position save.
+    signal.signal(signal.SIGTERM, lambda *_a: _hide_on_signal(win))
     return app.exec()

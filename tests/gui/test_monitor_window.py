@@ -413,24 +413,95 @@ def test_copy_control_is_the_diamond_icon(make_monitor):
 
 def test_shared_bar_keeps_status_and_help_only(make_monitor):
     """#682: the shared bar keeps the status line and the Help toggle —
-    Start/Cancel are the Live row's, so the row mirrors the pill's."""
+    Start/Cancel are the Live row's. #686: the row leads with
+    Copy/Clear/the pill button/Pin and right-aligns the session
+    controls — Cancel, then Start/Stop rightmost."""
     mon = make_monitor()
     bar = mon._status.layout()
     bar_widgets = [bar.itemAt(i).widget() for i in range(bar.count())]
     assert mon._status.session_btn not in bar_widgets
     assert mon._status.cancel_btn not in bar_widgets
     assert mon._help_btn in bar_widgets
-    # ... and they live on the Live row, in the mirrored order.
+    # ... and they live on the Live row's right end.
     row = mon.card.actions
     row_widgets = [row.itemAt(i).widget() for i in range(row.count())]
     row_widgets = [w for w in row_widgets if w is not None]
     assert row_widgets == [
         mon.copy_btn,
-        mon._status.session_btn,
-        mon._status.cancel_btn,
         mon.clear_btn,
+        mon.pill_btn,
         mon.pin_btn,
+        mon._status.cancel_btn,
+        mon._status.session_btn,
     ]
+    # One stretch splits the row; the session controls sit past it.
+    gaps = [i for i in range(row.count()) if row.itemAt(i).widget() is None]
+    assert len(gaps) == 1, "exactly one stretch separates the groups"
+    assert gaps[0] < row.indexOf(mon._status.cancel_btn)
+
+
+def test_pill_button_mirrors_the_pills_reality(make_monitor, monkeypatch):
+    """#686: the Live row's pill button shows Show Pill while no pill
+    runs and Hide Pill while one does — however it got there — with the
+    ◉ glyph kept and the accessible name carrying the word alone."""
+    from type_as_you_speak import lifecycle
+
+    mon = make_monitor()
+    monkeypatch.setattr(lifecycle, "pill_up", lambda: False)
+    mon._update_pill_button()
+    assert mon.pill_btn.text() == "◉ Show Pill"
+    assert mon.pill_btn.accessibleName() == "Show Pill"
+    monkeypatch.setattr(lifecycle, "pill_up", lambda: True)
+    mon._update_pill_button()
+    assert mon.pill_btn.text() == "◉ Hide Pill"
+    assert mon.pill_btn.accessibleName() == "Hide Pill"
+
+
+def test_pill_button_drives_both_paths(make_monitor, monkeypatch):
+    """#686: Show opens the pill through the dictation start's race-safe
+    detached launch; Hide signals the pill process (lifecycle owns both
+    paths, pidfd-guarded). The click routes on the live state."""
+    from type_as_you_speak import lifecycle
+
+    mon = make_monitor()
+    calls: list = []
+    monkeypatch.setattr(lifecycle, "_ensure_pill", lambda: calls.append("show"))
+    monkeypatch.setattr(lifecycle, "stop_pill", lambda: calls.append("hide"))
+    monkeypatch.setattr(lifecycle, "pill_up", lambda: False)
+    mon.pill_btn.click()
+    monkeypatch.setattr(lifecycle, "pill_up", lambda: True)
+    mon.pill_btn.click()
+    assert calls == ["show", "hide"]
+
+
+def test_pill_button_rides_the_scheme_accent(make_monitor, monkeypatch):
+    """#686: the ◉ button is coloured like the copy diamond — the
+    scheme's accent, in both schemes."""
+    from type_as_you_speak import gui_wave
+
+    mon = make_monitor()
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: False)
+    mon._apply_icon_colors()
+    assert "a413ec" in mon.pill_btn.styleSheet()
+    assert "a413ec" in mon.copy_btn.styleSheet()
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
+    mon._apply_icon_colors()
+    assert "dea6f7" in mon.pill_btn.styleSheet()
+
+
+def test_pill_button_carries_its_help_tip(make_monitor):
+    """#686: like every control on the row, the pill button reads in
+    the Help panel — the ◉ has no native tooltip."""
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui_data
+
+    mon = make_monitor()
+    assert mon.pill_btn.toolTip() == ""
+    QApplication.sendEvent(mon.pill_btn, QEvent(QEvent.Type.FocusIn))
+    assert mon._help._heading.text() == "Pill"
+    assert mon._help._body.toPlainText() == gui_data.TIPS["pill_toggle"]
 
 
 def test_live_row_actions_drive_the_shared_bar_engine(make_monitor):
