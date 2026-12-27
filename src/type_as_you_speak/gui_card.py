@@ -20,7 +20,16 @@ system colour scheme the way the docs illustration follows the site theme
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, Qt
-from PySide6.QtGui import QGuiApplication, QColor, QPainter, QPen
+from PySide6.QtGui import (
+    QFont,
+    QColor,
+    QIcon,
+    QPainter,
+    QPainterPath,
+    QGuiApplication,
+    QPen,
+    QPixmap,
+)
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -37,6 +46,38 @@ from .gui_wave import ScopeView
 # .dictation-illustration / .voice-signal / .illustration-text).
 CARD_RADIUS = 14
 STATUS_HEIGHT = 24
+
+
+def glyph_icon(glyph: str, color: str, px: int = 16) -> QIcon:
+    """#688: a glyph as a button icon, ink-centred in its own pixmap.
+
+    An inline glyph in button text rides the baseline, not the optical
+    centre of the text (the maintainer's screenshot); Qt, on the other
+    hand, centres an icon with the text as one unit. The colour is baked
+    into the pixmap — hosts redraw the icon when the scheme or the
+    button's state changes."""
+    pix = QPixmap(px, px)
+    pix.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pix)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    font = QFont()
+    font.setPixelSize(int(px * 0.8))
+    path = QPainterPath()
+    path.addText(0.0, 0.0, font, glyph)
+    ink = path.boundingRect()
+    if ink.isEmpty():
+        # The font lacks the glyph: fall back to centred text.
+        painter.drawText(pix.rect(), Qt.AlignmentFlag.AlignCenter, glyph)
+    else:
+        painter.translate(
+            (px - ink.width()) / 2.0 - ink.x(),
+            (px - ink.height()) / 2.0 - ink.y(),
+        )
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(color))
+        painter.drawPath(path)
+    painter.end()
+    return QIcon(pix)
 
 
 class _DoubleTapFilter(QObject):

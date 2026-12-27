@@ -405,10 +405,12 @@ def test_copy_and_pin_buttons_stream_help_to_the_panel(make_monitor):
 
 def test_copy_control_is_the_diamond_icon(make_monitor):
     """#677/#682: the control is the card's diamond glyph with its word —
-    carrying the accessible name the text had."""
+    carrying the accessible name the text had. #688: the diamond rides as
+    a real button icon, centred with the word, so the text is the word."""
     mon = make_monitor()
-    assert mon.copy_btn.text() == "◇ Copy"
+    assert mon.copy_btn.text() == "Copy"
     assert mon.copy_btn.accessibleName() == "Copy"
+    assert not mon.copy_btn.icon().isNull()
 
 
 def test_shared_bar_keeps_status_and_help_only(make_monitor):
@@ -443,17 +445,18 @@ def test_shared_bar_keeps_status_and_help_only(make_monitor):
 def test_pill_button_mirrors_the_pills_reality(make_monitor, monkeypatch):
     """#686: the Live row's pill button shows Show Pill while no pill
     runs and Hide Pill while one does — however it got there — with the
-    ◉ glyph kept and the accessible name carrying the word alone."""
+    accessible name carrying the word alone. #688: the ▣ rides as a real
+    button icon, so the word alone is the text."""
     from type_as_you_speak import lifecycle
 
     mon = make_monitor()
     monkeypatch.setattr(lifecycle, "pill_up", lambda: False)
     mon._update_pill_button()
-    assert mon.pill_btn.text() == "◉ Show Pill"
+    assert mon.pill_btn.text() == "Show Pill"
     assert mon.pill_btn.accessibleName() == "Show Pill"
     monkeypatch.setattr(lifecycle, "pill_up", lambda: True)
     mon._update_pill_button()
-    assert mon.pill_btn.text() == "◉ Hide Pill"
+    assert mon.pill_btn.text() == "Hide Pill"
     assert mon.pill_btn.accessibleName() == "Hide Pill"
 
 
@@ -474,24 +477,46 @@ def test_pill_button_drives_both_paths(make_monitor, monkeypatch):
     assert calls == ["show", "hide"]
 
 
-def test_pill_button_rides_the_scheme_accent(make_monitor, monkeypatch):
-    """#686: the ◉ button is coloured like the copy diamond — the
-    scheme's accent, in both schemes."""
+def test_every_row_control_carries_an_icon(make_monitor):
+    """#688: every control on the Live row carries its glyph as a real
+    button icon — Qt centres an icon with its text as one unit, fixing
+    the inline glyphs' baseline offset."""
+    mon = make_monitor()
+    for btn in (
+        mon.copy_btn,
+        mon.clear_btn,
+        mon.pill_btn,
+        mon.pin_btn,
+        mon._status.cancel_btn,
+    ):
+        assert not btn.icon().isNull(), "a row control lost its glyph"
+
+
+def test_row_glyphs_ride_the_scheme(make_monitor, monkeypatch):
+    """#688: the copy diamond keeps the scheme's accent; the row's other
+    glyphs (Clear, the pill button, Pin) ride the ink like their words —
+    the pill button's accent comes off. A scheme flip redraws them."""
     from type_as_you_speak import gui_wave
 
     mon = make_monitor()
+    glyphs = (mon.copy_btn, mon.clear_btn, mon.pill_btn, mon.pin_btn)
     monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: False)
     mon._apply_icon_colors()
-    assert "a413ec" in mon.pill_btn.styleSheet()
     assert "a413ec" in mon.copy_btn.styleSheet()
+    assert "a413ec" not in mon.pill_btn.styleSheet()
+    light = [b.icon().pixmap(16).toImage() for b in glyphs]
     monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
     mon._apply_icon_colors()
-    assert "dea6f7" in mon.pill_btn.styleSheet()
+    assert "dea6f7" in mon.copy_btn.styleSheet()
+    dark = [b.icon().pixmap(16).toImage() for b in glyphs]
+    assert all(one != two for one, two in zip(light, dark, strict=True)), (
+        "the flip redraws every glyph"
+    )
 
 
 def test_pill_button_carries_its_help_tip(make_monitor):
     """#686: like every control on the row, the pill button reads in
-    the Help panel — the ◉ has no native tooltip."""
+    the Help panel — the ▣ has no native tooltip."""
     from PySide6.QtCore import QEvent
     from PySide6.QtWidgets import QApplication
 

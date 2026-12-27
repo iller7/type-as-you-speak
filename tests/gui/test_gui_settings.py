@@ -1264,6 +1264,38 @@ def test_pending_status_prevents_accidental_second_toggle(standalone, monkeypatc
     panel.stop()
 
 
+def test_session_buttons_carry_their_glyphs_and_state_colours(standalone, monkeypatch):
+    # #688: Start/Stop/Cancel carry real button icons — Start in the
+    # scheme's accent, Stop in the danger red, Cancel's ✕ in the ink —
+    # and a scheme flip redraws them. The unavailable Toggle state
+    # promises no action, so it carries neither glyph nor colour.
+    from type_as_you_speak import gui_wave
+    from type_as_you_speak.gui_settings import StatusPanel
+
+    monkeypatch.setattr(
+        type(standalone._status._reader), "refresh", lambda self, **kw: None
+    )
+    panel = StatusPanel(standalone, standalone)
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: False)
+    assert panel.session_btn.icon().isNull()  # the Toggle state
+    assert not panel.cancel_btn.icon().isNull()
+    panel._reader.updated.emit({"running": False})
+    assert panel.session_btn.text() == "Start"
+    assert not panel.session_btn.icon().isNull()
+    assert "a413ec" in panel.session_btn.styleSheet()
+    panel._reader.updated.emit({"running": True})
+    assert panel.session_btn.text() == "Stop"
+    assert "d23c56" in panel.session_btn.styleSheet()
+    # The scheme flip redraws the state's colour.
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
+    panel._apply_button_chrome()
+    assert "f0697f" in panel.session_btn.styleSheet()
+    panel._reader.updated.emit(None)
+    assert panel.session_btn.text() == "Toggle"
+    assert panel.session_btn.icon().isNull()
+    panel.stop()
+
+
 def test_cancel_button_runs_only_while_a_session_is_live(standalone, monkeypatch):
     # Cancel (#458): the discard twin of Start/Stop on the shared bar — the
     # button exists always (a dead button explains the app better than a
