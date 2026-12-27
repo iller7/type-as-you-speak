@@ -408,13 +408,16 @@ def test_pill_is_a_decorated_window(pill):
 def test_pill_action_row_mirrors_the_live_row(pill):
     # #682: Copy (the diamond + its word), Start/Stop, Cancel, Clear —
     # the same order the Monitor's Live row carries (plus its Pin).
+    # DRY follow-up to #689: the word alone is the text again, the
+    # diamond rides as a real centred icon like the Live row's.
     buttons = [
         pill.card.actions.itemAt(i).widget()
         for i in range(pill.card.actions.count())
         if pill.card.actions.itemAt(i).widget() is not None
     ]
     assert buttons == [pill.copy_btn, pill.stop_btn, pill.cancel_btn, pill.clear_btn]
-    assert pill.copy_btn.text() == "◇ Copy"
+    assert pill.copy_btn.text() == "Copy"
+    assert not pill.copy_btn.icon().isNull()
 
 
 def test_pill_size_and_wave_minimum(pill):
@@ -425,23 +428,47 @@ def test_pill_size_and_wave_minimum(pill):
 
 
 def test_copy_control_is_the_scheme_accent_diamond(pill, monkeypatch):
-    """#677/#682: the pill's copy control is the card's purple diamond
-    with its word — scheme-styled, muted while disabled."""
+    """#677/#682, DRY follow-up to #689: the pill's copy control is the
+    card's purple diamond with its word — the glyph now a real centred
+    icon from gui_card's one table, scheme-styled and muted while
+    disabled, exactly like the Monitor's Live row's."""
     from type_as_you_speak import gui_wave
 
-    assert pill.copy_btn.text() == "◇ Copy"
+    assert pill.copy_btn.text() == "Copy"
     assert pill.copy_btn.accessibleName() == "Copy"
     # Light scheme: the accent, with the muted step kept for the disabled
     # state the pill's rule requires.
     monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: False)
-    pill._apply_copy_icon()
+    pill._apply_row_chrome()
     style = pill.copy_btn.styleSheet()
     assert "a413ec" in style
     assert ":disabled" in style and "5f5c77" in style
     # A scheme flip restyles the control live.
     monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
-    pill._apply_copy_icon()
+    pill._apply_row_chrome()
     assert "dea6f7" in pill.copy_btn.styleSheet()
+
+
+def test_stop_glyph_follows_the_state(pill, monkeypatch):
+    """#689's stance on the pill too: ■ in danger while it offers Stop,
+    ▶ in accent while Start — from gui_card's one table, the same
+    mapping the shared status bar uses."""
+    from type_as_you_speak import gui_card, gui_wave
+
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: False)
+    t = gui_wave.current_palette()
+    pill.stop_btn.setText("Stop")
+    pill._apply_row_chrome()
+    assert (
+        pill.stop_btn.icon().pixmap(16).toImage()
+        == gui_card.glyph_icon("■", t["danger"]).pixmap(16).toImage()
+    )
+    pill.stop_btn.setText("Start")
+    pill._apply_row_chrome()
+    assert (
+        pill.stop_btn.icon().pixmap(16).toImage()
+        == gui_card.glyph_icon("▶", t["accent"]).pixmap(16).toImage()
+    )
 
 
 def test_pill_clear_wipes_the_shared_state_file(pill, monkeypatch, tmp_path):

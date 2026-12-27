@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPlainTextEdit,
+    QPushButton,
     QVBoxLayout,
     QWidget,
 )
@@ -78,6 +79,53 @@ def glyph_icon(glyph: str, color: str, px: int = 16) -> QIcon:
         painter.drawPath(path)
     painter.end()
     return QIcon(pix)
+
+
+# The action row's glyphs and colour roles, in ONE place: every surface
+# that renders a card action button calls style_action_button() for it,
+# so the pill's row and the Monitor's Live row cannot drift (#689
+# re-iconed the Live row and left the pill's row behind; the
+# maintainer's walk caught the disconnect). A role is a key of
+# gui_wave.current_palette().
+ACTION_GLYPHS = {
+    "copy": ("◇", "accent"),
+    "clear": ("⌫", "ink"),
+    "cancel": ("✕", "ink"),
+    "pill": ("▣", "ink"),
+    "pin": ("▲", "ink"),
+    "start": ("▶", "accent"),
+    "stop": ("■", "danger"),
+}
+
+
+def style_action_button(btn: QPushButton, kind: str) -> None:
+    """Give one action-row button its glyph and colour role: the glyph
+    as a real centred icon (#688 — Qt centres an icon with the text as
+    one unit), the text colour on the button, and the disabled mute
+    restated so a host card's own disabled rule cannot win over the
+    button's state colour. The word alone stays the text and the
+    accessible name; hosts keep the behaviour (handlers, focus policy,
+    tooltips, help registration)."""
+    glyph, role = ACTION_GLYPHS[kind]
+    t = gui_wave.current_palette()
+    color = t[role]
+    btn.setIcon(glyph_icon(glyph, color))
+    btn.setStyleSheet(
+        f"QPushButton {{ color: {color}; }}"
+        f"QPushButton:disabled {{ color: {t['muted']}; }}"
+    )
+
+
+def session_kind(word: str, stop_word: str, start_word: str) -> str | None:
+    """The kind of a Start/Stop control from the word it shows; None for
+    the unavailable state's plain Toggle, which promises no action. Both
+    card surfaces own a Start/Stop control — this is the one place the
+    word-to-kind mapping lives."""
+    if word == stop_word:
+        return "stop"
+    if word == start_word:
+        return "start"
+    return None
 
 
 class _DoubleTapFilter(QObject):

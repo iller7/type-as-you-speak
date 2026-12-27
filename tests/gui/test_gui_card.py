@@ -75,6 +75,59 @@ def test_both_live_surfaces_render_from_one_card():
     assert "gui_card.DictationCard(" in src_monitor
 
 
+def test_action_rows_share_one_chrome_table(monkeypatch):
+    """DRY follow-up to #689: the glyphs and colour roles live in gui_card's
+    ONE table, and every surface that renders a card action row builds it
+    from there — no surface may bake a glyph/colour pair inline again (the
+    pill's row lagged the Live row's re-iconing that way, and the walk
+    caught the disconnect)."""
+    import inspect
+
+    import pytest
+    from PySide6.QtWidgets import QApplication, QPushButton
+
+    try:
+        from type_as_you_speak import gui_card, gui_status, gui_wave, monitor, pill
+    except ImportError as e:  # pragma: no cover - gui extra not installed
+        pytest.skip(f"PySide6 not available: {e}")
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: False)
+
+    # The table covers every kind, and styling one button sets glyph and
+    # colour role in a single call.
+    t = gui_wave.current_palette()
+    for kind, (_glyph, role) in gui_card.ACTION_GLYPHS.items():
+        btn = QPushButton()
+        gui_card.style_action_button(btn, kind)
+        assert not btn.icon().isNull(), kind
+        assert t[role] in btn.styleSheet(), kind
+
+    # Both card surfaces' chrome goes through the table.
+    for meth in (
+        pill.PillWindow._apply_row_chrome,
+        monitor.MonitorWindow._apply_icon_colors,
+        gui_status.StatusPanel._apply_button_chrome,
+    ):
+        src = inspect.getsource(meth)
+        assert "style_action_button" in src
+        assert 'glyph_icon("' not in src
+
+
+def test_session_kind_maps_the_word_or_says_nothing():
+    import pytest
+
+    try:
+        from type_as_you_speak import gui_card
+    except ImportError as e:  # pragma: no cover - gui extra not installed
+        pytest.skip(f"PySide6 not available: {e}")
+
+    assert gui_card.session_kind("Stop", "Stop", "Start") == "stop"
+    assert gui_card.session_kind("Start", "Stop", "Start") == "start"
+    assert gui_card.session_kind("Toggle", "Stop", "Start") is None
+
+
 def test_card_status_and_scheme_restyle(monkeypatch):
     import pytest
 
