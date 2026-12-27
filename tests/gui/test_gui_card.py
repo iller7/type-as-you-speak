@@ -26,6 +26,7 @@ _DOCS_VAR = {
     "accent": "--accent",
     "tint": "--tint",
     "danger": "--danger",
+    "amber": "--amber",
 }
 
 
@@ -217,7 +218,7 @@ def test_glyph_icon_centres_its_ink(monkeypatch):
     app = QApplication.instance() or QApplication([])
     assert app is not None
 
-    pix = gui_card.glyph_icon("▣", "#ffffff", 16).pixmap(16, 16)
+    pix = gui_card.glyph_icon("▶", "#ffffff", 16).pixmap(16, 16)
     img = pix.toImage()
     xs, ys = [], []
     for y in range(img.height()):

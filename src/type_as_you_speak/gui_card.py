@@ -86,15 +86,17 @@ def glyph_icon(glyph: str, color: str, px: int = 16) -> QIcon:
 # so the pill's row and the Monitor's Live row cannot drift (#689
 # re-iconed the Live row and left the pill's row behind; the
 # maintainer's walk caught the disconnect). A role is a key of
-# gui_wave.current_palette().
+# gui_wave.current_palette(). The glyph set is the maintainer's pick
+# of 2026-12-27 (#714): 🗑 Clear, 👁 Show/Hide pill, ⏹ Stop in the
+# amber role — the purple accent's complement.
 ACTION_GLYPHS = {
     "copy": ("◇", "accent"),
-    "clear": ("⌫", "ink"),
+    "clear": ("🗑", "ink"),
     "cancel": ("✕", "ink"),
-    "pill": ("▣", "ink"),
+    "pill": ("👁", "ink"),
     "pin": ("▲", "ink"),
     "start": ("▶", "accent"),
-    "stop": ("■", "danger"),
+    "stop": ("⏹", "amber"),
 }
 
 

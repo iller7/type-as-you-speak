@@ -230,7 +230,7 @@ class StatusPanel(QWidget):
         """#688, DRY follow-up: the glyphs and colours ride gui_card's
         one table (style_action_button / session_kind) — the same calls
         the pill's row makes, so the two rows cannot drift. Start wears
-        the scheme's accent with ▶, Stop the danger red with ■ — text and
+        the scheme's accent with ▶, Stop the amber with ⏹ — text and
         icon together, so the state reads at a glance; Cancel's ✕ rides
         the ink like its word. The unavailable state's plain Toggle
         promises no action, so it carries neither. The colour lives on
