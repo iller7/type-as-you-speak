@@ -7,6 +7,15 @@ audio and commits stable words while retaining sentence context.
 only its *home* changes. Every tunable and helper it uses is read through the
 owning module (runtime / text / models / audio / typing / texthook) so tests
 can patch the owner.
+
+The safe phases of the lifecycle (#700) are module-level functions with
+explicit inputs and outputs, behind the session's characterisation tests:
+preparation (`_prepare_session`), whole-dictation finalisation
+(`_finalise_whole_transcript`), the cleanup-model pass (`_cleanup_model_pass`)
+and the transcript-history record (`_record_transcript_history`). The
+streaming, round and main-loop phases stay inline until #635 (the consumer
+falling behind the drain buffer) is fixed — extracting them first would
+collide with that fix.
 """
 
 import os
@@ -206,7 +215,13 @@ def _warn_output_tools() -> None:
         )
 
 
-def run_session(reader, t0, prepared=None):
+def _prepare_session(prepared=None):
+    """Bring the session's engine up and publish the preparation
+    transitions: build (or accept the caller's) model and VAD, warm both,
+    move the published state from "preparing" to "ready", and hand back
+    what every round closes over — model, VAD, engine provider and the
+    typing path. (#700: the preparation phase of the dictation lifecycle,
+    extracted behind the session's characterisation tests.)"""
     runtime.RUNTIME["state"] = "preparing"
     runtime.RUNTIME["commit_lag_s"] = runtime.COMMIT_LAG_S
     runtime.RUNTIME["engine"] = (
@@ -230,34 +245,32 @@ def run_session(reader, t0, prepared=None):
             f"{runtime.ENGINE} floor - using {runtime.COMMIT_LAG_S:.1f}s"
         )
 
-    def warmup():
-        try:
-            # A resident model (#427) already ran the throwaway decode at
-            # holder-load time, before its socket existed: re-warming it
-            # through the proxy would pay the warmup cost a second time.
-            # The VAD warm loop below still runs — VAD is loaded locally
-            # either way (the holder serves transcribe only, v1 scope).
-            if provider.warmup is not None and not getattr(model, "resident", False):
-                provider.warmup(model)
-            # Warm the VAD model too: a cold first scoring on the first real
-            # chunk is part of the onset-clip mechanism (#116). Silero scores
-            # in 512-sample frames and asserts a frame-multiple input; SR
-            # alone is not one (16000 % 512 = 128), so pad like
-            # speech_prob/silence_bounds do (#645).
-            rem = runtime.SR % 512
-            warm_samples = runtime.SR if not rem else runtime.SR + (512 - rem)
-            for _ in range(3):
-                vad(np.zeros(warm_samples, dtype=np.float32))
-        except Exception as e:
-            # Never fatal — dictation still runs — but never silent either
-            # (#553): the first real round pays the warmup cost, and a GPU
-            # runtime failure here would otherwise go unreported (the
-            # ladder's validation decode already names the library case).
-            system._log_line(
-                f"warmup failed ({type(e).__name__}: {engines.error_detail(e)})"
-            )
+    try:
+        # A resident model (#427) already ran the throwaway decode at
+        # holder-load time, before its socket existed: re-warming it
+        # through the proxy would pay the warmup cost a second time.
+        # The VAD warm loop below still runs — VAD is loaded locally
+        # either way (the holder serves transcribe only, v1 scope).
+        if provider.warmup is not None and not getattr(model, "resident", False):
+            provider.warmup(model)
+        # Warm the VAD model too: a cold first scoring on the first real
+        # chunk is part of the onset-clip mechanism (#116). Silero scores
+        # in 512-sample frames and asserts a frame-multiple input; SR
+        # alone is not one (16000 % 512 = 128), so pad like
+        # speech_prob/silence_bounds do (#645).
+        rem = runtime.SR % 512
+        warm_samples = runtime.SR if not rem else runtime.SR + (512 - rem)
+        for _ in range(3):
+            vad(np.zeros(warm_samples, dtype=np.float32))
+    except Exception as e:
+        # Never fatal — dictation still runs — but never silent either
+        # (#553): the first real round pays the warmup cost, and a GPU
+        # runtime failure here would otherwise go unreported (the
+        # ladder's validation decode already names the library case).
+        system._log_line(
+            f"warmup failed ({type(e).__name__}: {engines.error_detail(e)})"
+        )
 
-    warmup()
     # Model up, VAD warm: the session waits for speech, and that is a
     # distinct publishable moment (#649) — the pill can say "ready, speak
     # now" before the user talks, so a slow first load never reads as an
@@ -267,6 +280,74 @@ def run_session(reader, t0, prepared=None):
     state_files.write_live_state()
     type_text = typing.make_type()
     _warn_output_tools()
+    return model, vad, provider, type_text
+
+
+def _finalise_whole_transcript(committed):
+    """Whole-dictation finalisation (#468): one last pass over the committed
+    transcript before the swap decision. Per-segment cleaning runs on each
+    decode in isolation, so it cannot see artifacts that span a commit
+    boundary — a repetition loop split across two commits, a stock closing
+    phrase cut mid-phrase, a trailing repeat broken at the boundary. The
+    full transcript is where they become visible. When the pass changes
+    the text, the capture panel is republished (a failed swap's D4 notice
+    points there) and replace-at-end swaps the finalised version into the
+    field. Identical to `committed` in the common case, so an ordinary
+    session changes nothing."""
+    finalised = text.finalise_transcript(committed)
+    if finalised != committed:
+        session_log.log(
+            f"finalise: whole-text pass changed the transcript "
+            f"({len(committed)} -> {len(finalised)} chars)"
+        )
+        state_files.write_transcript(finalised)
+    return finalised
+
+
+def _cleanup_model_pass(committed):
+    """Cleanup-model pass (#455): the opt-in tier-2 rewrite of the finalised
+    transcript, once the session is over and before the swap. The pass never
+    blocks live typing (it runs after the last commit) and never raises into
+    the session: clean_transcript returns (None, reason) on any rejection or
+    failure and the finalised text stands. Logs carry char counts and reason
+    categories only — never transcript content. The pass sits behind
+    cleanup_model.FEATURE_ENABLED (temporarily off — see the flag's comment
+    there)."""
+    if runtime.CLEANUP_MODEL and not cleanup_model.FEATURE_ENABLED:
+        session_log.log(
+            "cleanup-model: temporarily disabled — cleanup_model config ignored"
+        )
+    elif cleanup_model.FEATURE_ENABLED and runtime.CLEANUP_MODEL:
+        cleaned, reason = cleanup_model.clean_transcript(committed)
+        if cleaned is not None and cleaned != committed:
+            session_log.log(
+                f"cleanup-model: session-end pass changed the transcript "
+                f"({len(committed)} -> {len(cleaned)} chars)"
+            )
+            state_files.write_transcript(cleaned)
+            return cleaned
+        elif reason:
+            session_log.log(f"cleanup-model: kept finalised transcript ({reason})")
+    return committed
+
+
+def _record_transcript_history(committed):
+    """Transcript history (#409): the opt-in local record of the session's
+    final text — the same finalised transcript the swap delivers. Text only,
+    never audio; a cancelled or overrun session never gets here, so a
+    discarded dictation is never stored. The write is best-effort: a failed
+    store write is logged (type only, never content) and never fails the
+    session."""
+    if not runtime.TRANSCRIPT_HISTORY:
+        return
+    try:
+        history.append(committed, retention=runtime.HISTORY_RETENTION)
+    except OSError as exc:
+        session_log.log(f"history: store write failed ({type(exc).__name__})")
+
+
+def run_session(reader, t0, prepared=None):
+    model, vad, provider, type_text = _prepare_session(prepared)
 
     # ---- streaming state ----------------------------------------------------
     # pending: audio heard but not yet committed; re-transcribed each round.
@@ -1214,58 +1295,9 @@ def run_session(reader, t0, prepared=None):
     if runtime._stop.get("cancel"):
         _cancel_discard()
         return 3
-    # Whole-dictation finalisation (#468): one last pass over the committed
-    # transcript before the swap decision. Per-segment cleaning runs on each
-    # decode in isolation, so it cannot see artifacts that span a commit
-    # boundary — a repetition loop split across two commits, a stock closing
-    # phrase cut mid-phrase, a trailing repeat broken at the boundary. The
-    # full transcript is where they become visible. When the pass changes
-    # the text, the capture panel is republished (a failed swap's D4 notice
-    # points there) and replace-at-end below swaps the finalised version
-    # into the field. Identical to `committed` in the common case, so an
-    # ordinary session changes nothing.
-    finalised = text.finalise_transcript(committed)
-    if finalised != committed:
-        session_log.log(
-            f"finalise: whole-text pass changed the transcript "
-            f"({len(committed)} -> {len(finalised)} chars)"
-        )
-        committed = finalised
-        state_files.write_transcript(finalised)
-    # Cleanup-model pass (#455): the opt-in tier-2 rewrite of the finalised
-    # transcript, once the session is over and before the swap below. The
-    # pass never blocks live typing (it runs after the last commit) and never
-    # raises into the session: clean_transcript returns (None, reason) on any
-    # rejection or failure and the finalised text stands. Logs carry char
-    # counts and reason categories only — never transcript content. The pass
-    # sits behind cleanup_model.FEATURE_ENABLED (temporarily off — see the
-    # flag's comment there).
-    if runtime.CLEANUP_MODEL and not cleanup_model.FEATURE_ENABLED:
-        session_log.log(
-            "cleanup-model: temporarily disabled — cleanup_model config ignored"
-        )
-    elif cleanup_model.FEATURE_ENABLED and runtime.CLEANUP_MODEL:
-        cleaned, reason = cleanup_model.clean_transcript(committed)
-        if cleaned is not None and cleaned != committed:
-            session_log.log(
-                f"cleanup-model: session-end pass changed the transcript "
-                f"({len(committed)} -> {len(cleaned)} chars)"
-            )
-            committed = cleaned
-            state_files.write_transcript(cleaned)
-        elif reason:
-            session_log.log(f"cleanup-model: kept finalised transcript ({reason})")
-    # Transcript history (#409): the opt-in local record of the session's
-    # final text — the same finalised transcript the swap below delivers.
-    # Text only, never audio; a cancelled or overrun session never gets
-    # here, so a discarded dictation is never stored. The write is best-
-    # effort: a failed store write is logged (type only, never content)
-    # and never fails the session.
-    if runtime.TRANSCRIPT_HISTORY:
-        try:
-            history.append(committed, retention=runtime.HISTORY_RETENTION)
-        except OSError as exc:
-            session_log.log(f"history: store write failed ({type(exc).__name__})")
+    committed = _finalise_whole_transcript(committed)
+    committed = _cleanup_model_pass(committed)
+    _record_transcript_history(committed)
     # Replace-at-end (#468): swap the finalised span before the done signal —
     # the swap is part of delivery, and a failed swap must notify (D4).
     _replace_at_end(typed_span, committed, typed_any, copied_any)
