@@ -50,6 +50,8 @@ PALETTE_LIGHT = {
     "accent": "#a413ec",  # --accent
     "tint": "#ede8f5",  # --tint
     "danger": "#d23c56",  # --danger (destructive controls, e.g. the history ✕)
+    # --amber: the Stop control — the purple accent's complement (#714)
+    "amber": "#9a6a00",
 }
 PALETTE_DARK = {
     "face": "#1b1825",
@@ -60,6 +62,7 @@ PALETTE_DARK = {
     "accent": "#dea6f7",
     "tint": "#2f263a",
     "danger": "#f0697f",
+    "amber": "#f2b632",  # --amber
 }
 
 

@@ -57,7 +57,7 @@ from PySide6.QtWidgets import (
 
 import tomlkit
 
-from . import gui_card, gui_wave, settings_store, state_files, system
+from . import gui_card, gui_system, gui_wave, settings_store, state_files, system
 from .config import user_config_path
 from .gui_status import StatusReader
 from .gui_wave import PHASE_LABELS
@@ -152,6 +152,12 @@ class PillWindow(QMainWindow):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle(self.tr("Dictation pill"))
+        # The decoration's icon is the package's app icon, the same copy
+        # the Monitor and the Settings window set (#715) — without it the
+        # desktop falls back to a theme icon of its own.
+        icon = gui_system._icon()
+        if icon:
+            self.setWindowIcon(icon)
         # #682: a normally decorated window — the desktop's title bar moves
         # and closes it (no frameless hint, no Tool window). The pill still
         # takes no keyboard focus (#661: the copy control is the

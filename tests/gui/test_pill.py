@@ -486,9 +486,9 @@ def test_copy_control_is_the_scheme_accent_diamond(pill, monkeypatch):
 
 
 def test_stop_glyph_follows_the_state(pill, monkeypatch):
-    """#689's stance on the pill too: ■ in danger while it offers Stop,
-    ▶ in accent while Start — from gui_card's one table, the same
-    mapping the shared status bar uses."""
+    """The maintainer's 2026-12-27 pick (#714) on the pill too: ◼ in
+    amber while it offers Stop, ▶ in accent while Start — from gui_card's
+    one table, the same mapping the shared status bar uses."""
     from type_as_you_speak import gui_card, gui_wave
 
     monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: False)
@@ -497,7 +497,7 @@ def test_stop_glyph_follows_the_state(pill, monkeypatch):
     pill._apply_row_chrome()
     assert (
         pill.stop_btn.icon().pixmap(16).toImage()
-        == gui_card.glyph_icon("■", t["danger"]).pixmap(16).toImage()
+        == gui_card.glyph_icon("◼", t["amber"]).pixmap(16).toImage()
     )
     pill.stop_btn.setText("Start")
     pill._apply_row_chrome()
@@ -505,6 +505,17 @@ def test_stop_glyph_follows_the_state(pill, monkeypatch):
         pill.stop_btn.icon().pixmap(16).toImage()
         == gui_card.glyph_icon("▶", t["accent"]).pixmap(16).toImage()
     )
+
+
+def test_pill_window_carries_the_app_icon(pill):
+    """#715: the decoration's icon is the package's app icon — the same
+    copy gui_system serves the Monitor and the Settings window — not the
+    desktop's fallback (the maintainer's 2026-12-27 screenshot)."""
+    from type_as_you_speak import gui_system
+
+    icon = gui_system._icon()
+    assert icon is not None
+    assert pill.windowIcon().pixmap(16).toImage() == icon.pixmap(16).toImage()
 
 
 def test_pill_clear_wipes_the_shared_state_file(pill, monkeypatch, tmp_path):

@@ -67,7 +67,12 @@ def glyph_icon(glyph: str, color: str, px: int = 16) -> QIcon:
     path.addText(0.0, 0.0, font, glyph)
     ink = path.boundingRect()
     if ink.isEmpty():
-        # The font lacks the glyph: fall back to centred text.
+        # The font lacks the glyph: fall back to centred text. The pen
+        # carries the requested colour — the fallback rides the scheme
+        # like every other glyph, not the painter's default black (the
+        # scheme-flip test caught it: a runner without an emoji font
+        # drew both schemes' glyphs in black).
+        painter.setPen(QColor(color))
         painter.drawText(pix.rect(), Qt.AlignmentFlag.AlignCenter, glyph)
     else:
         painter.translate(
@@ -86,15 +91,21 @@ def glyph_icon(glyph: str, color: str, px: int = 16) -> QIcon:
 # so the pill's row and the Monitor's Live row cannot drift (#689
 # re-iconed the Live row and left the pill's row behind; the
 # maintainer's walk caught the disconnect). A role is a key of
-# gui_wave.current_palette().
+# gui_wave.current_palette(). The glyph set is the maintainer's pick
+# of 2026-12-27 (#714), revised the same day for cross-machine
+# certainty: the bin and eye codepoints render monochrome on some machines and colour emoji
+# on others (the codepoints live in both symbol and colour-emoji
+# fonts), so Clear and the pill button carry DejaVu Sans geometric
+# glyphs instead — ⊘ and ◎ — and Stop carries ◼, the DejaVu-safe
+# square, in the amber role.
 ACTION_GLYPHS = {
     "copy": ("◇", "accent"),
-    "clear": ("⌫", "ink"),
+    "clear": ("⊘", "ink"),
     "cancel": ("✕", "ink"),
-    "pill": ("▣", "ink"),
+    "pill": ("◎", "ink"),
     "pin": ("▲", "ink"),
     "start": ("▶", "accent"),
-    "stop": ("■", "danger"),
+    "stop": ("◼", "amber"),
 }
 
 
