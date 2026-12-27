@@ -121,7 +121,7 @@ Strict offline does not refuse this feature — the deliberate deviation from th
 
 ## Engine
 
-`engine` selects the recognition engine: `"whisper"` (the default), `"granite"` (IBM's Granite Speech), `"parakeet"` (NVIDIA's Parakeet TDT) or `"cohere"` (Cohere Transcribe — optional extras, see below). An unknown value falls back to `whisper`, and `DICTATE_ENGINE` overrides it per run. Each engine's model is a separate setting: `model_name` for whisper, `granite_model` for granite, `parakeet_model` for parakeet, `cohere_model` for cohere (all in the reference).
+`engine` selects the recognition engine: `"whisper"` (the default), `"cohere"` (Cohere Transcribe — optional extras, see below), `"granite"` (IBM's Granite Speech) or `"parakeet"` (NVIDIA's Parakeet TDT). An unknown value falls back to `whisper`, and `DICTATE_ENGINE` overrides it per run. Each engine's model is a separate setting: `model_name` for whisper, `granite_model` for granite, `parakeet_model` for parakeet, `cohere_model` for cohere (all in the reference).
 
 **Commit lag.** The sample configuration sets `commit_lag_s` to 1.2 seconds. Settings and the engine apply a 2.5-second minimum for Whisper, Parakeet and Cohere and a 0.5-second minimum for Granite. This controls how much recent speech to hold for context. A pause or the end of a session can commit words sooner.
 

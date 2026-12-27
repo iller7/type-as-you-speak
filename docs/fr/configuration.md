@@ -122,7 +122,7 @@ Le mode strictement hors ligne ne refuse pas cette fonctionnalité — l'écart 
 
 ## Moteur
 
-`engine` sélectionne le moteur de reconnaissance : `"whisper"` (par défaut), `"granite"` (Granite Speech d'IBM), `"parakeet"` (Parakeet TDT de NVIDIA) ou `"cohere"` (Cohere Transcribe — extras optionnels, voir ci-dessous). Une valeur inconnue retombe sur `whisper`, et `DICTATE_ENGINE` la remplace pour une exécution. Le modèle de chaque moteur est un réglage séparé : `model_name` pour whisper, `granite_model` pour granite, `parakeet_model` pour parakeet, `cohere_model` pour cohere (tout dans la référence).
+`engine` sélectionne le moteur de reconnaissance : `"whisper"` (par défaut), `"cohere"` (Cohere Transcribe — extras optionnels, voir ci-dessous), `"granite"` (Granite Speech d'IBM) ou `"parakeet"` (Parakeet TDT de NVIDIA). Une valeur inconnue retombe sur `whisper`, et `DICTATE_ENGINE` la remplace pour une exécution. Le modèle de chaque moteur est un réglage séparé : `model_name` pour whisper, `granite_model` pour granite, `parakeet_model` pour parakeet, `cohere_model` pour cohere (tout dans la référence).
 
 **Délai de validation.** La configuration fournie définit `commit_lag_s` à 1,2 seconde. Les paramètres et le moteur appliquent un minimum de 2,5 secondes pour Whisper, Parakeet et Cohere et de 0,5 seconde pour Granite. Ce délai conserve les mots récents pour tenir compte du contexte. Une pause ou la fin de la session peut les valider plus tôt.
 

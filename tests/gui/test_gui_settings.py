@@ -614,6 +614,29 @@ def test_engine_surfaces_explain_their_own_words(standalone):
     assert standalone._tips[standalone._eng_btns["cohere"]] == tips[4]
 
 
+def test_engine_list_order_puts_the_default_first_and_cohere_second(standalone):
+    """#692 (maintainer's walk, 2026-12-27): the engine list's order is a
+    rule, not an accident — the default engine leads and a promoted
+    engine sits right behind it. Whisper is the default, so Cohere is
+    second; the walk caught Cohere last. Read the radios' visual order
+    from the layout, not the build dict's insertion order."""
+    btns = standalone._eng_btns
+    page = btns["whisper"].parent()
+
+    def flatten(lay):
+        out = []
+        for i in range(lay.count()):
+            item = lay.itemAt(i)
+            if item.layout() is not None:
+                out += flatten(item.layout())
+            elif item.widget() is not None:
+                out.append(item.widget())
+        return out
+
+    order = [name for w in flatten(page.layout()) for name, b in btns.items() if w is b]
+    assert order == ["whisper", "cohere", "granite", "parakeet"]
+
+
 def test_engine_switch_swaps_the_picker_and_greys_whisper_knobs(standalone):
     standalone._eng_btns["granite"].setChecked(True)
     # the model row shows the granite picker…

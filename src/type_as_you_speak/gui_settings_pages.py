@@ -130,12 +130,24 @@ class ModelPage(_OwnerPage):
         # surface - only registered engines can be picked, so an unknown
         # engine can never be chosen into existence.
         eng_col = QVBoxLayout()
+        # The order is a rule, not an accident (maintainer, 2026-12-27,
+        # #692): the default engine leads the list; a promoted engine
+        # sits right behind it. Cohere is second while whisper is the
+        # default — if #692's decision makes Cohere the default, it
+        # leads and whisper drops to second, and the setup/packaging
+        # default references move with it.
         for name, text, blurb, tip_key in (
             (
                 "whisper",
                 self.tr("Whisper"),
                 self.tr("default · no extra deps · CPU-friendly"),
                 "engine_whisper",
+            ),
+            (
+                "cohere",
+                self.tr("Cohere Transcribe"),
+                self.tr("quiet on silence · 14 languages"),
+                "engine_cohere",
             ),
             (
                 "granite",
@@ -148,12 +160,6 @@ class ModelPage(_OwnerPage):
                 self.tr("Parakeet"),
                 self.tr("accuracy · 25 languages"),
                 "engine_parakeet",
-            ),
-            (
-                "cohere",
-                self.tr("Cohere Transcribe"),
-                self.tr("quiet on silence · 14 languages"),
-                "engine_cohere",
             ),
         ):
             rb = QRadioButton(text)
