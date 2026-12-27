@@ -10,8 +10,8 @@ Layout (one window, no duplication):
   │  Live History Model System Corrections Typing About   │  Help    │   status line
   │  ┌────────────────────────────────────────────────┐   │  panel   │   + Help toggle,
   │  │ (tab content)                                   │   │  (split  │   shared by
-  │  │  Monitor  : wave + status + transcript and a    │   │   right, │   every tab —
-  │  │  row of Copy/Start/Cancel/Clear/Pin (#682)      │   │   drag)  │   any future
+  │  │  Monitor  : wave + status + transcript; a row of│   │   right, │   every tab —
+  │  │  Copy/Clear/Pill/Pin, Start/Stop right (#686)   │   │   drag)  │   any future
   │  │  Model / System / Corrections / Typing: one page │   │          │   tab inherits
   │  │  each (Save row below the strip); About: version │   │          │   it
   │  └────────────────────────────────────────────────┘   │          │
@@ -19,7 +19,8 @@ Layout (one window, no duplication):
   └──────────────────────────────────────────────────────────────────┘
 
 #682: the shared bar keeps the status line and the Help toggle — Start/Stop
-and Cancel are the Live row's, mirroring the pill's action row.
+and Cancel are the Live row's. #686: the row right-aligns Start/Stop (Cancel
+just left of it) and carries the pill's Show/Hide button.
 
 The Help panel spans exactly the band between the shared bar and the action
 row — it never overlaps either (issue #230).
@@ -66,6 +67,7 @@ from PySide6.QtWidgets import (
 from . import __version__
 from . import cli
 from . import gui_card, gui_data, gui_settings, gui_wave, keybind, runtime
+from . import lifecycle
 from .gui_help import AboutView, HelpPanel
 from .gui_status import StatusReader
 from .gui_wave import PHASE_LABELS
@@ -283,6 +285,9 @@ class MonitorWindow(QMainWindow):
         # The card's status line reads the same local state file as the
         # pill's (#671) — refresh it on the existing 1 s request timer.
         self._t_req.timeout.connect(self._phase_reader.refresh)
+        # #686: the pill button's label mirrors the pill's reality on the
+        # same tick, however the pill got up or down.
+        self._t_req.timeout.connect(self._update_pill_button)
         self._t_req.start()
 
     def _icon(self):
@@ -372,11 +377,13 @@ class MonitorWindow(QMainWindow):
         self._phase_reader.updated.connect(self._show_phase)
         self._phase_reader.refresh()
 
-        # #682: the action row mirrors the pill's — Copy (the card's
-        # diamond, now with its word), Start/Stop, Cancel, Clear — plus the
-        # Monitor-only Pin on top. Start/Cancel are the shared bar's own
-        # buttons, relocated here: the bar keeps the status line and Help.
-        # Both carry context help like every other view on this tab.
+        # #682/#686: the action row — Copy (the card's diamond, now with
+        # its word), Clear, the pill's Show/Hide button and the
+        # Monitor-only Pin on top keep the left; Start/Stop sits at the
+        # right end with Cancel just left of it. Start/Cancel are the
+        # shared bar's own buttons, relocated here: the bar keeps the
+        # status line and Help. They carry context help like every other
+        # view on this tab.
         actions = self.card.actions
         # #677: the card's purple diamond is the copy icon — the scheme's
         # accent colours it. Like every help-registered view it carries no
@@ -386,7 +393,6 @@ class MonitorWindow(QMainWindow):
         self.copy_btn.clicked.connect(self._copy)
         self._help_register(self.copy_btn, gui_data.TIPS["copy"], self.tr("Copy"))
         actions.addWidget(self.copy_btn)
-        self._status.relocate_session_controls(actions)
         # #673: Clear wipes the displayed committed transcript by hand —
         # disabled while there is nothing shown, styled like the rest of
         # the card's controls in both schemes.
@@ -396,6 +402,15 @@ class MonitorWindow(QMainWindow):
         self.clear_btn.setEnabled(False)
         self.clear_btn.clicked.connect(self._clear_transcript)
         actions.addWidget(self.clear_btn)
+        # #686: the pill control — a ◉ in the copy diamond's spirit, the
+        # scheme's accent colours it; the word carries the state and the
+        # 1 s tick keeps it honest.
+        self.pill_btn = QPushButton(self.tr("Show Pill"))
+        self.pill_btn.clicked.connect(self._pill_clicked)
+        self._help_register(
+            self.pill_btn, gui_data.TIPS["pill_toggle"], self.tr("Pill")
+        )
+        actions.addWidget(self.pill_btn)
         self.pin_btn = QPushButton(self.tr("Pin on top"))
         if _on_wayland():
             # xdg-shell has no keep-above request: the flag would be ignored,
@@ -412,6 +427,10 @@ class MonitorWindow(QMainWindow):
         self._help_register(self.pin_btn, pin_tip, self.tr("Pin on top"))
         actions.addWidget(self.pin_btn)
         actions.addStretch(1)
+        # #686: the session controls join the row's right end — Cancel
+        # then Start/Stop, so Start/Stop sits rightmost.
+        self._status.relocate_session_controls(actions)
+        self._update_pill_button()
         QGuiApplication.styleHints().colorSchemeChanged.connect(
             self._apply_scheme_chrome
         )
@@ -725,18 +744,42 @@ class MonitorWindow(QMainWindow):
         self._transcript_file.write_text(json.dumps({"text": ""}), encoding="utf-8")
         self._tick_text()
 
+    def _pill_clicked(self) -> None:
+        """#686: Show opens the pill through the dictation start's own
+        race-safe detached launch; Hide signals the pill process, which
+        closes through its normal path — position saved, no confirmation,
+        the button being the explicit choice."""
+        if lifecycle.pill_up():
+            lifecycle.stop_pill()
+        else:
+            lifecycle._ensure_pill()
+
+    def _update_pill_button(self) -> None:
+        """#686: the Live row's pill button mirrors the pill's reality —
+        Show while it is down, Hide while one is up — however it got
+        there: this button, ``tays pill``, a dictation start or a close
+        from the pill itself. The ◉ glyph stays; the word carries the
+        state, and the accessible name is the word alone."""
+        word = self.tr("Hide Pill") if lifecycle.pill_up() else self.tr("Show Pill")
+        text = f"◉ {word}"
+        if self.pill_btn.text() != text:
+            self.pill_btn.setText(text)
+            self.pill_btn.setAccessibleName(word)
+
     def _apply_scheme_chrome(self) -> None:
-        """#677: the Monitor's own chrome — the copy diamond and the tab
-        strip — follows the scheme like the card does."""
+        """#677: the Monitor's own chrome — the copy diamond, the pill
+        button's ◉ and the tab strip — follows the scheme like the card
+        does."""
         self._apply_icon_colors()
         self._apply_tab_style()
 
     def _apply_icon_colors(self) -> None:
         """#677/#682: the copy control keeps the card's diamond, now with
-        its word, in the scheme's accent — like the card's chrome."""
-        self.copy_btn.setStyleSheet(
-            f"QPushButton {{ color: {gui_wave.current_palette()['accent']}; }}"
-        )
+        its word, in the scheme's accent — like the card's chrome. #686:
+        the pill button's ◉ rides the same accent."""
+        accent = gui_wave.current_palette()["accent"]
+        self.copy_btn.setStyleSheet(f"QPushButton {{ color: {accent}; }}")
+        self.pill_btn.setStyleSheet(f"QPushButton {{ color: {accent}; }}")
 
     def _apply_tab_style(self) -> None:
         """#677: the tab strip in the scheme's tokens — unselected tabs

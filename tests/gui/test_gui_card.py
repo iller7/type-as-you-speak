@@ -105,6 +105,30 @@ def test_card_status_and_scheme_restyle(monkeypatch):
     card.deleteLater()
 
 
+def test_action_row_leaves_room_above_the_buttons(monkeypatch):
+    """#686: the buttons no longer sit hard against the transcript
+    box's bottom edge — the shared card's action row carries top
+    breathing room, and both surfaces that render it get it."""
+    import pytest
+
+    try:
+        from PySide6.QtWidgets import QApplication
+
+        from type_as_you_speak import gui_card, gui_wave
+    except ImportError as e:  # pragma: no cover - gui extra not installed
+        pytest.skip(f"PySide6 not available: {e}")
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: False)
+    card = gui_card.DictationCard()
+    margins = card.actions.contentsMargins()
+    assert margins.top() >= 8, "the action row needs room above the buttons"
+    card.deleteLater()
+
+
 def test_card_has_no_faux_top_bar_or_drag_machinery(monkeypatch):
     """#682: the faux top bar is gone — the window title lives in the
     desktop's native decoration — and with it the client-side drag

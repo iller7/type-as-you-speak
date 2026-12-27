@@ -480,3 +480,97 @@ def test_pill_preview_clears_with_the_shared_state_file(pill, monkeypatch, tmp_p
     pill._tick_text()
     assert pill.transcript.toPlainText() == ""
     assert not pill.copy_btn.isEnabled()
+
+
+# ---- the Monitor's Show/Hide Pill control (#686) ---------------------------
+
+
+def test_pill_up_probes_without_taking_ownership(monkeypatch, tmp_path):
+    """#686: the Monitor's button reads pill_up() every tick — a
+    non-mutating probe of the same lock the dictation start uses."""
+    from type_as_you_speak import lifecycle
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    assert lifecycle.pill_up() is False
+    # A process holding the lock (this test stands in for the pill):
+    # the probe sees it up and changes nothing.
+    lock = lifecycle._acquire_lock("pill.pid", None)
+    assert lock is not None
+    assert lifecycle.pill_up() is True
+    lifecycle._release_lock(lock)
+    assert lifecycle.pill_up() is False
+
+
+def test_stop_pill_signals_the_lock_holder(monkeypatch, tmp_path):
+    """#686: Hide Pill signals the lock holder — the pidfd +
+    flock-inode guard, never a bare PID."""
+    import os
+    import sys
+
+    from type_as_you_speak import lifecycle
+
+    if not hasattr(os, "pidfd_open") or sys.platform != "linux":
+        pytest.skip("Linux pidfds and /proc/locks")
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    script = """
+import os, time
+from type_as_you_speak import lifecycle
+lock = lifecycle._acquire_lock("pill.pid", os.getpid())
+assert lock
+print("ready", flush=True)
+time.sleep(10)
+"""
+    with subprocess.Popen(
+        [sys.executable, "-c", script], stdout=subprocess.PIPE, text=True
+    ) as proc:
+        try:
+            assert proc.stdout.readline().strip() == "ready"
+            assert lifecycle.stop_pill()
+            assert proc.wait(timeout=5) == -15
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+
+
+def test_stop_pill_ignores_an_unrelated_live_process(monkeypatch, tmp_path):
+    """#686: a stale pidfile behind an unrelated live process is not
+    the lock holder — the guard refuses to signal it."""
+    from type_as_you_speak import lifecycle
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    state = tmp_path / "type-as-you-speak"
+    state.mkdir(parents=True)
+    proc = subprocess.Popen(["sleep", "30"])
+    try:
+        (state / "pill.pid").write_text(f"{proc.pid}\n")
+        assert lifecycle.stop_pill() is False
+        assert proc.poll() is None, "the unrelated process must live"
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
+def test_stop_pill_is_a_noop_without_a_live_holder(monkeypatch, tmp_path):
+    """#686: no pidfile, nothing to hide."""
+    from type_as_you_speak import lifecycle
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    assert lifecycle.stop_pill() is False
+
+
+def test_signal_hide_closes_without_the_dialog(pill, monkeypatch):
+    """#686: the Monitor's Hide Pill signals the pill process; the
+    handler closes through the normal close path — the button is the
+    explicit choice, so no confirmation — and the position saves on
+    the way out."""
+    from type_as_you_speak import pill as pill_module
+
+    monkeypatch.setattr(
+        pill_module,
+        "_ask_close_choice",
+        lambda *_a: pytest.fail("the signal hide must not ask"),
+    )
+    pill_module._hide_on_signal(pill)
+    assert pill._close_confirmed
+    assert not pill.isVisible()

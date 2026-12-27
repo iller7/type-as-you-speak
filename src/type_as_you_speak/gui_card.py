@@ -117,7 +117,9 @@ class DictationCard(QWidget):
         # ---- bottom action row (host buttons)
         self._actions_row = QWidget(self)
         self.actions = QHBoxLayout(self._actions_row)
-        self.actions.setContentsMargins(12, 0, 12, 10)
+        # #686: top breathing room — the buttons used to sit hard against
+        # the transcript box's bottom edge.
+        self.actions.setContentsMargins(12, 10, 12, 10)
 
         # The scope leads the split and the transcript follows (issue #224 —
         # the waveform is the bigger of the two); the hosts size the band

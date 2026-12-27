@@ -538,6 +538,15 @@ TIPS = {
         "title bar, which moves it. On Wayland it cannot stay above "
         "other windows - stacking is the compositor's decision."
     ),
+    "pill_toggle": (
+        "Show Pill opens the floating dictation pill by hand - the "
+        "same window a dictation opens when the setting is on - and "
+        "becomes Hide Pill while the pill is up, however it got "
+        "there. Hide Pill ends the pill just this time, saving its "
+        "position as any close does; with the setting on, the next "
+        "dictation opens it again. To keep the pill off until you "
+        "turn the setting back on, use Settings."
+    ),
     "tray_visible": (
         "Keep an icon in your desktop's system tray - grey when "
         "stopped, red while dictating, with a one-line status "
