@@ -116,6 +116,7 @@ class ModelPage(_OwnerPage):
             ("whisper", self.tr("Whisper"), "engine_whisper"),
             ("granite", self.tr("Granite Speech"), "engine_granite"),
             ("parakeet", self.tr("Parakeet"), "engine_parakeet"),
+            ("cohere", self.tr("Cohere Transcribe"), "engine_cohere"),
         ):
             rb = QRadioButton(text)
             self._register(rb, gui_data.TIPS[tip_key])
@@ -254,6 +255,27 @@ class ModelPage(_OwnerPage):
         self.parakeet_size_label.setVisible(False)
         self._fields["parakeet_model"] = self.parakeet_size_label
 
+        # cohere (#690): the slider treatment, unlike granite/parakeet's
+        # text — the engine ships two official weights users choose between
+        # (the 450M nano and the 2B Transcribe 2), so the notches control
+        # something. They follow the engine module's COHERE_MODELS order,
+        # smallest → largest. Hidden unless cohere is selected.
+        self.cohere_slider = QSlider(Qt.Orientation.Horizontal)
+        self.cohere_slider.setAccessibleName(self.tr("Model size"))
+        self.cohere_slider.setRange(0, max(len(gui_data._cohere_sizes()) - 1, 0))
+        self.cohere_slider.setPageStep(1)
+        self.cohere_slider.setSingleStep(1)
+        self.cohere_slider.setTickPosition(QSlider.TickPosition.TicksBelow)
+        self.cohere_slider.setTracking(False)
+        self.cohere_slider.valueChanged.connect(self._cohere_slider_moved)
+        self._register(
+            self.cohere_slider,
+            gui_data.TIPS["cohere_model"],
+            title=self.tr("Model size"),
+        )
+        self.cohere_slider.setVisible(False)
+        self._fields["cohere_model"] = self.cohere_slider
+
         self.dl_btn = QPushButton(self.tr("Download"))
         self.dl_btn.setToolTip(
             self.tr(
@@ -269,6 +291,7 @@ class ModelPage(_OwnerPage):
         mh.addWidget(self.model_slider, 1)
         mh.addWidget(self.granite_size_label, 1)
         mh.addWidget(self.parakeet_size_label, 1)
+        mh.addWidget(self.cohere_slider, 1)
         mh.addWidget(self.dl_btn)
         f.addRow(self.tr("Model size:"), mh)
         f.addRow("", self.model_label)

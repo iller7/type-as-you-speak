@@ -4,8 +4,9 @@
 
 Whisper registers here first; Granite Speech registered with its engine
 PR (#279); Parakeet registered with its engine PR (#288, the #274
-three-engine plan's step 4 resumed), and Qwen3-ASR has room when it is
-re-verified (#205 stays parked). A provider declares:
+three-engine plan's step 4 resumed); Cohere Transcribe registered with
+its engine PR (#690), and Qwen3-ASR has room when it is re-verified
+(#205 stays parked). A provider declares:
 
   name                 the config value that selects it (`engine = "…"`)
   has_word_timestamps  True  → the word-level commit gate (#120)
@@ -113,7 +114,11 @@ _PROVIDERS: dict = {}
 # `engine = "granite"` never silently falls back to whisper), but the engine
 # module — and its heavy optional dependencies — load only when the engine is
 # actually requested. A missing extra degrades at build() to an install hint.
-_LAZY_MODULES = {"granite": "granite_asr", "parakeet": "parakeet_asr"}
+_LAZY_MODULES = {
+    "granite": "granite_asr",
+    "parakeet": "parakeet_asr",
+    "cohere": "cohere_asr",
+}
 
 
 def register(provider: EngineProvider) -> None:

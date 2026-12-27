@@ -42,14 +42,20 @@ from . import (
 )
 
 # Per-engine model config key and default: the engines keep their model
-# names in separate keys (granite_model/parakeet_model), so one table keeps
-# the report, the cache check and the ladder in step.
+# names in separate keys (granite_model/parakeet_model/cohere_model), so
+# one table keeps the report, the cache check and the ladder in step.
 _MODEL_KEYS = {
     "whisper": "model_name",
     "granite": "granite_model",
     "parakeet": "parakeet_model",
+    "cohere": "cohere_model",
 }
-_DEFAULT_MODELS = {"whisper": "small.en", "granite": "470m", "parakeet": "0.6b-v3"}
+_DEFAULT_MODELS = {
+    "whisper": "small.en",
+    "granite": "470m",
+    "parakeet": "0.6b-v3",
+    "cohere": "2.0-nano",
+}
 
 
 def _seccomp_available() -> bool:
@@ -123,6 +129,11 @@ def _model_report(cfg: dict) -> dict:
 
         cached = parakeet_asr.cached_parakeet(model) is not None
         missing = parakeet_asr.missing_deps()
+    elif engine == "cohere":
+        from . import cohere_asr
+
+        cached = cohere_asr.cached_cohere(model) is not None
+        missing = cohere_asr.missing_deps()
     else:
         cached = model_cache.cached_model_path(model) is not None
         missing = []

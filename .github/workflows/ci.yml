@@ -9,7 +9,7 @@ on:
       validation:
         description: Run standard CI or a single offline CPU recognition probe
         type: choice
-        options: [standard, granite, parakeet]
+        options: [standard, granite, parakeet, cohere]
         default: standard
   schedule:
     - cron: "23 6 * * 1"
@@ -86,7 +86,7 @@ jobs:
           --docs-conditional "$DOCS_BUILD"
 
   recognition-probe:
-    if: github.event_name == 'workflow_dispatch' && (inputs.validation == 'granite' || inputs.validation == 'parakeet')
+    if: github.event_name == 'workflow_dispatch' && (inputs.validation == 'granite' || inputs.validation == 'parakeet' || inputs.validation == 'cohere')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:

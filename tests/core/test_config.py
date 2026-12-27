@@ -158,17 +158,20 @@ def test_commit_lag_floors_per_engine():
     # #288 install-tools walk (2026-12-15): a lag below the floor committed
     # words before readings settled — duplicates and dropped words. The
     # floors keep whisper/parakeet word timing stable; granite's blob gate
-    # survives a re-decode and tolerates the shorter lag.
+    # survives a re-decode and tolerates the shorter lag. Cohere shares the
+    # whisper word gate (#690), so it starts at the word-gate precedent.
     assert runtime.COMMIT_LAG_FLOORS_S == {
         "whisper": 2.5,
         "granite": 0.5,
         "parakeet": 2.5,
+        "cohere": 2.5,
     }
     assert runtime.commit_lag_for(0.5, "whisper") == 2.5
     assert runtime.commit_lag_for(0.1, "parakeet") == 2.5
     assert runtime.commit_lag_for(0.5, "granite") == 0.5
     assert runtime.commit_lag_for(0.1, "granite") == 0.5
     assert runtime.commit_lag_for(3.0, "granite") == 3.0  # above the floor: kept
+    assert runtime.commit_lag_for(0.5, "cohere") == 2.5
     assert runtime.commit_lag_for(0.5, "unregistered") == 2.5  # unknown: whisper stance
     # the import-time value goes through the same policy
     assert runtime.COMMIT_LAG_S == runtime.commit_lag_for(

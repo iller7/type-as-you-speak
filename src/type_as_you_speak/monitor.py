@@ -636,7 +636,7 @@ class MonitorWindow(QMainWindow):
         model that is not cached points at Download."""
         s = self._settings
         engine = s._engine_value()
-        if engine in ("granite", "parakeet") and (
+        if engine in ("granite", "parakeet", "cohere") and (
             s._tools_missing() or s._gpu_tools_gap()
         ):
             return s.install_btn, "the Install system tools button"

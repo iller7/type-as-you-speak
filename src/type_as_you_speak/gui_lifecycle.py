@@ -69,19 +69,40 @@ class SettingsLifecycle:
         names = list(gui_data._parakeet_sizes())
         return names[0] if names else ""
 
+    def _cohere_selected(self) -> str:
+        """The cohere twin of _granite_selected (#690) — but the picker is
+        a slider, so the notch's position names the weight; a saved full
+        repo id overrides it, the granite/parakeet stance."""
+        if self._cohere_repo:
+            return self._cohere_repo
+        names = list(gui_data._cohere_sizes())
+        if not names:
+            return ""
+        return names[min(self.cohere_slider.value(), len(names) - 1)]
+
     def _torch_engine_selected(self) -> str | None:
-        """The selected model name under a torch-chain engine (granite or
-        parakeet, #288), else None — whisper picks from the slider."""
+        """The selected model name under a torch-chain engine (granite,
+        parakeet, #288, or cohere, #690), else None — whisper picks from
+        the slider."""
         engine = self._engine_value()
         if engine == "granite":
             return self._granite_selected()
         if engine == "parakeet":
             return self._parakeet_selected()
+        if engine == "cohere":
+            return self._cohere_selected()
         return None
 
     def _slider_moved(self, _value: int) -> None:
         """A notch was picked: it is one of the standard models again."""
         self.model_custom = None
+        self._refresh_model_label()
+        self._update_download_btn()
+
+    def _cohere_slider_moved(self, _value: int) -> None:
+        """A cohere notch was picked: it is one of the standard weights
+        again (the _slider_moved twin, #690)."""
+        self._cohere_repo = None
         self._refresh_model_label()
         self._update_download_btn()
 
@@ -93,7 +114,7 @@ class SettingsLifecycle:
             self.model_label.setText(self.tr("Downloading and validating model…"))
             return
         engine = self._engine_value()
-        if engine in ("granite", "parakeet"):
+        if engine in ("granite", "parakeet", "cohere"):
             name = self._torch_engine_selected()
             if engine == "granite":
                 from . import granite_asr
@@ -101,12 +122,29 @@ class SettingsLifecycle:
                 base = granite_asr.model_label({"granite_model": name})
                 size = gui_data._granite_size(name)
                 cached = gui_system._granite_available(name)
-            else:
+            elif engine == "parakeet":
                 from . import parakeet_asr
 
                 base = parakeet_asr.model_label({"parakeet_model": name})
                 size = gui_data._parakeet_size(name)
                 cached = gui_system._parakeet_available(name)
+            else:
+                from . import cohere_asr
+
+                if self._cohere_repo is not None:
+                    # The same custom-value note the whisper slider carries:
+                    # an off-slider repo id stays visible, not silently
+                    # shown as the first notch (#690).
+                    self.model_label.setText(
+                        self.tr(
+                            "Currently set to '{m}' (not on this slider - moving the slider "
+                            "switches to the standard models)."
+                        ).format(m=self._cohere_repo)
+                    )
+                    return
+                base = cohere_asr.model_label({"cohere_model": name})
+                size = gui_data._cohere_size(name)
+                cached = gui_system._cohere_available(name)
             if size:
                 base += f"  ({size})"
             if cached:
@@ -263,13 +301,13 @@ class SettingsLifecycle:
 
     def _update_install_btn(self) -> None:
         """The install row's state: hidden under whisper; under the
-        torch-chain engines (granite, parakeet — one shared tools
+        torch-chain engines (granite, parakeet, cohere — one shared tools
         directory) the button greys out "Tools installed ✓" when the extra
         is present AND its wheels fit the Device choice, runs the pip child
         on click, and shows the indeterminate bar while it runs. A CPU-only
         torch under GPU-CUDA re-activates it (the switch case). A failure
         keeps its exact manual command on screen until the next run."""
-        tools = self._engine_value() in ("granite", "parakeet")
+        tools = self._engine_value() in ("granite", "parakeet", "cohere")
         self.install_label.setVisible(tools)
         self.install_btn.setVisible(tools)
         running = self._install is not None and self._install.running
@@ -714,6 +752,7 @@ class SettingsLifecycle:
         self.model_slider.setVisible(whisper)
         self.granite_size_label.setVisible(engine == "granite")
         self.parakeet_size_label.setVisible(engine == "parakeet")
+        self.cohere_slider.setVisible(engine == "cohere")
         for w in self._whisper_only:
             w.setEnabled(whisper)
         # The commit-lag spin obeys the engine's floor: a session clamps a
@@ -745,4 +784,6 @@ class SettingsLifecycle:
             return gui_system._granite_available(name)
         if engine == "parakeet":
             return gui_system._parakeet_available(name)
+        if engine == "cohere":
+            return gui_system._cohere_available(name)
         return gui_system._model_available(name)

@@ -67,7 +67,7 @@ La configuration déjà présente est préservée ; la nouvelle configuration d'
 
 L'installeur source crée un environnement privé sans pip. **Install system tools** utilise `uv pip install` avec l'interprèteur et la version exacts de l'application. Si le bureau ne trouve pas `uv`, rendez-le disponible sur votre PATH et exécutez depuis un terminal la commande affichée dans les Paramètres. Évitez `sudo` et le Python système.
 
-Les outils optionnels (Granite et Parakeet partagent une même chaîne) sont installés à la demande, en dehors de la synchronisation verrouillée initiale. Une mise à niveau depuis les sources crée un environnement frais, vérifiez donc à nouveau **Install system tools** après la mise à niveau. Le [cache de modèles](install-first-run.md) est séparé.
+Les outils optionnels (Granite, Parakeet et Cohere partagent une même chaîne) sont installés à la demande, en dehors de la synchronisation verrouillée initiale. Une mise à niveau depuis les sources crée un environnement frais, vérifiez donc à nouveau **Install system tools** après la mise à niveau. Le [cache de modèles](install-first-run.md) est séparé.
 
 ## Alternative : pipx ou pip
 

@@ -30,10 +30,11 @@ except ImportError:  # also allow running the file directly
 DEFAULTS = {
     "strict_offline": True,
     # model / device
-    "engine": "whisper",  # recognition engine: whisper | granite | parakeet
+    "engine": "whisper",  # recognition engine: whisper | granite | parakeet | cohere
     "model_name": "small.en",  # whisper: good everyday balance (tiny/base/small.en, medium.en, large-v3, …)
     "granite_model": "470m",  # granite: the 470M TurboCTC (the only release); a full owner/repo id works too
     "parakeet_model": "0.6b-v3",  # parakeet: the 0.6B TDT v3 (25 European languages, CC-BY-4.0); a full owner/repo id works too
+    "cohere_model": "2.0-nano",  # cohere: transcribe 2 nano (450M, 14 languages, Apache-2.0); "2.0" is the 2B sibling; a full owner/repo id works too
     "language": "en",
     "device": "auto",  # auto | cuda | rocm | cpu   (auto = GPU if present, else CPU)
     "cpu_threads": 2,  # CTranslate2 CPU-side threads (caps the per-round CPU spike)
@@ -273,7 +274,11 @@ DEFAULTS = {
 # lag. Sessions clamp a short configured value to the floor; the settings
 # spin offers none below it (saving Settings then stores the floored
 # value).
-COMMIT_LAG_FLOORS_S = {"whisper": 2.5, "granite": 0.5, "parakeet": 2.5}
+# Cohere shares the whisper word gate (#120's prefix-match over two readings,
+# _gated_words), so it starts at the word-gate precedent rather than granite's
+# blob-gate floor; #690's gate facts check whether its single-pass readings are
+# stable enough to lower.
+COMMIT_LAG_FLOORS_S = {"whisper": 2.5, "granite": 0.5, "parakeet": 2.5, "cohere": 2.5}
 
 
 def commit_lag_for(configured: float, engine: str) -> float:
@@ -301,6 +306,7 @@ _ENV_MAP: dict[str, tuple[str, Callable[[str], object]]] = {
     "DICTATE_MODEL": ("model_name", str),
     "DICTATE_GRANITE_MODEL": ("granite_model", str),
     "DICTATE_PARAKEET_MODEL": ("parakeet_model", str),
+    "DICTATE_COHERE_MODEL": ("cohere_model", str),
     "DICTATE_LANG": ("language", str),
     "DICTATE_DEVICE": ("device", str),
     "DICTATE_INPUT": ("input_device", str),

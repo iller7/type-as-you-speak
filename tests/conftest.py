@@ -64,7 +64,7 @@ def hermetic_config_and_state(monkeypatch, tmp_path):
 def pytest_addoption(parser):
     parser.addoption(
         "--cpu-probe",
-        choices=("granite", "parakeet"),
+        choices=("granite", "parakeet", "cohere"),
         help="Optional engine to exercise in the manual CPU suite",
     )
     parser.addoption(

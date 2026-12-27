@@ -585,13 +585,14 @@ def test_engine_defaults_to_whisper_and_shows_its_model_picker(standalone):
     assert not standalone.model_slider.isHidden()
     assert standalone.granite_size_label.isHidden()
     assert standalone.parakeet_size_label.isHidden()
+    assert standalone.cohere_slider.isHidden()
     assert standalone.lang_combo.isEnabled()
 
 
 def test_engine_surfaces_explain_their_own_words(standalone):
-    """Issue #274 step 5, #288: four hover surfaces, four jobs — the row
-    label explains what an engine is, each radio explains its own engine
-    and the trade-off from that side. No surface may carry another's
+    """Issue #274 step 5, #288, #690: five hover surfaces, five jobs — the
+    row label explains what an engine is, each radio explains its own
+    engine and the trade-off from that side. No surface may carry another's
     paragraph, and the wire pass must not lend the row label the first
     radio's tip."""
     from type_as_you_speak import gui_data
@@ -601,14 +602,16 @@ def test_engine_surfaces_explain_their_own_words(standalone):
         gui_data.TIPS["engine_whisper"],
         gui_data.TIPS["engine_granite"],
         gui_data.TIPS["engine_parakeet"],
+        gui_data.TIPS["engine_cohere"],
     )
-    assert len(set(tips)) == 4, "the four surfaces must differ"
+    assert len(set(tips)) == 5, "the five surfaces must differ"
     generic = [w for w, t in standalone._tips.items() if t == tips[0]]
     assert len(generic) == 1, "the generic engine tip belongs to one surface"
     assert standalone._titles[generic[0]] == "Engine"
     assert standalone._tips[standalone._eng_btns["whisper"]] == tips[1]
     assert standalone._tips[standalone._eng_btns["granite"]] == tips[2]
     assert standalone._tips[standalone._eng_btns["parakeet"]] == tips[3]
+    assert standalone._tips[standalone._eng_btns["cohere"]] == tips[4]
 
 
 def test_engine_switch_swaps_the_picker_and_greys_whisper_knobs(standalone):
@@ -669,6 +672,36 @@ def test_engine_switch_to_parakeet_swaps_the_picker_and_greys_whisper_knobs(
     standalone._eng_btns["whisper"].setChecked(True)
     assert not standalone.model_slider.isHidden()
     assert standalone.parakeet_size_label.isHidden()
+    assert standalone.cohere_slider.isHidden()
+    assert standalone.hw_area.isEnabled()
+
+
+def test_engine_switch_to_cohere_swaps_the_picker_and_greys_whisper_knobs(
+    standalone,
+):
+    """The #690 twin: the model row shows the cohere slider, the other
+    pickers hide, and the whisper-only knobs grey out exactly as under
+    granite/parakeet (cohere detects the language itself and has no
+    hotword injection or decode-stability settings)."""
+    standalone._eng_btns["cohere"].setChecked(True)
+    assert standalone.cohere_slider.isHidden() is False
+    assert standalone.granite_size_label.isHidden()
+    assert standalone.parakeet_size_label.isHidden()
+    assert standalone.model_slider.isHidden()
+    for key in (
+        "language",
+        "cpu_threads",
+        "no_repeat_ngram_size",
+        "condition_on_previous_text",
+    ):
+        assert not standalone._fields[key].isEnabled(), key
+    assert not standalone.hw_area.isEnabled()
+    # engine-independent controls stay live
+    assert standalone._fields["strict_offline"].isEnabled()
+    # …and switching back restores everything
+    standalone._eng_btns["whisper"].setChecked(True)
+    assert not standalone.model_slider.isHidden()
+    assert standalone.cohere_slider.isHidden()
     assert standalone.hw_area.isEnabled()
 
 
@@ -944,6 +977,59 @@ def test_parakeet_size_is_text_and_saves_the_supported_size(standalone):
     )
 
 
+def test_reload_reflects_a_cohere_config(standalone):
+    """The #690 twin of the parakeet reload: the radio follows the file,
+    the slider row swaps in, the whisper knobs grey, and the default
+    weight is the configured one."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('engine = "cohere"\n', encoding="utf-8")
+    standalone.reload()
+    assert standalone._engine_value() == "cohere"
+    assert standalone.cohere_slider.isHidden() is False
+    assert not standalone.lang_combo.isEnabled()
+    assert standalone._cohere_selected() == "2.0-nano"  # the config default
+
+
+def test_cohere_slider_moves_and_saves_the_notch(standalone):
+    """The slider's notches control something (unlike the text rows):
+    each follows the engine module's size order, and save writes the
+    notch's name back."""
+    from type_as_you_speak import gui_data
+
+    names = list(gui_data._cohere_sizes())
+    assert names == ["2.0-nano", "2.0"]  # light → heavy, the engine's order
+    standalone._set_engine("cohere")
+    standalone.cohere_slider.setValue(1)
+    assert standalone._cohere_selected() == "2.0"
+    assert standalone._value_for("cohere_model", standalone.cohere_slider) == "2.0"
+    # An unknown config value leaves the slider on the first notch — the
+    # selection falls back to it, the text rows' stance.
+    standalone._set_widget("cohere_model", standalone.cohere_slider, "999x")
+    assert standalone.cohere_slider.value() == 0
+    assert standalone._cohere_selected() == "2.0-nano"
+
+
+def test_cohere_custom_repo_shows_the_note_until_the_slider_moves(standalone):
+    """The whisper slider's custom-value stance (#690): an off-slider
+    repo id stays visible as a note — never silently shown as the first
+    notch; moving the slider switches back to the standard weights."""
+    standalone._set_engine("cohere")
+    standalone._set_widget("cohere_model", standalone.cohere_slider, "example/asr")
+    assert standalone._cohere_selected() == "example/asr"
+    standalone._refresh_model_label()
+    label = standalone.model_label.text()
+    assert "Currently set to" in label
+    assert "example/asr" in label
+    standalone.cohere_slider.setValue(1)  # fires _cohere_slider_moved
+    assert standalone._cohere_repo is None
+    assert standalone._cohere_selected() == "2.0"
+    standalone._refresh_model_label()
+    assert "Currently set to" not in standalone.model_label.text()
+
+
 def test_download_dispatches_the_engine_and_the_selected_model(standalone, monkeypatch):
     from type_as_you_speak import gui_settings as gs
 
@@ -1078,6 +1164,22 @@ def test_model_label_reflects_parakeet_availability(standalone, monkeypatch):
     assert "not downloaded" in standalone.model_label.text()
 
 
+def test_model_label_reflects_cohere_availability(standalone, monkeypatch):
+    """The parakeet label's twin (#690): the slider's notch plus the
+    download size, flipping with the cache state."""
+    from type_as_you_speak import gui
+
+    monkeypatch.setattr(gui.gui_system, "_cohere_available", lambda name: True)
+    standalone._eng_btns["cohere"].setChecked(True)
+    label = standalone.model_label.text()
+    assert "cohere-transcribe-2.0-nano" in label
+    assert "0.9 GB" in label  # the size is part of the journey
+    assert "cached locally" in label
+    monkeypatch.setattr(gui.gui_system, "_cohere_available", lambda name: False)
+    standalone._refresh_model_label()
+    assert "not downloaded" in standalone.model_label.text()
+
+
 def test_toggle_failure_warns_and_refreshes_session_state(standalone, monkeypatch):
     from PySide6.QtWidgets import QMessageBox
 
@@ -1200,6 +1302,12 @@ def test_the_commit_lag_spin_obey_the_engine_floor(standalone):
     standalone._set_engine("parakeet")
     standalone._apply_engine_state()
     assert lag.minimum() == 2.5
+    assert lag.value() == 2.5
+    # Cohere shares the whisper word gate (#690): the same floor.
+    standalone._set_engine("cohere")
+    standalone._apply_engine_state()
+    assert lag.minimum() == 2.5
+    lag.setValue(0.5)
     assert lag.value() == 2.5
 
 

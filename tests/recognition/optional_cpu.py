@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Explicit Granite and Parakeet probes. Kept outside normal pytest discovery and the Whisper matrix."""
+"""Explicit Granite, Parakeet and Cohere probes. Kept outside normal pytest discovery and the Whisper matrix."""
 
 import importlib.metadata
 import os
@@ -43,8 +43,11 @@ def cpu_model(pytestconfig, engine_name):
     directory = Path(pytestconfig.getoption("--recognition-model")).resolve()
     model = assets[engine_name]
     tools.verify_files(directory, model["files"])
-    assert {file.name for file in directory.iterdir() if file.name != ".cache"} == set(
-        model["files"]
+    # Manifest paths may nest (cohere's alignment_tokenizer/); the
+    # directory listing compares top-level names.
+    expected = {name.split("/", 1)[0] for name in model["files"]}
+    assert {file.name for file in directory.iterdir() if file.name != ".cache"} == (
+        expected
     )
     assert pytestconfig.getoption("--recognition-device") == "cpu"
     with pytest.MonkeyPatch.context() as patch:
@@ -103,7 +106,13 @@ def test_silence(replay):
 
 
 def test_missing_snapshot_has_an_actionable_offline_error(monkeypatch, engine_name):
-    from type_as_you_speak import engines, granite_asr, parakeet_asr, runtime
+    from type_as_you_speak import (
+        cohere_asr,
+        engines,
+        granite_asr,
+        parakeet_asr,
+        runtime,
+    )
 
     monkeypatch.setattr(
         runtime,
@@ -117,6 +126,7 @@ def test_missing_snapshot_has_an_actionable_offline_error(monkeypatch, engine_na
     error = {
         "granite": granite_asr.GraniteNotCachedError,
         "parakeet": parakeet_asr.ParakeetNotCachedError,
+        "cohere": cohere_asr.CohereNotCachedError,
     }[engine_name]
     with pytest.raises(error, match="tays download"):
         engines.get(engine_name).build()

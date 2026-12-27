@@ -216,6 +216,16 @@ def _start_blocked_hint(engine: str, model: str | None) -> str:
         ):
             return parakeet_asr.not_cached_message()
         return ""
+    if engine == "cohere":
+        from . import cohere_asr
+
+        if cohere_asr.missing_deps():
+            return cohere_asr.tools_missing_message()
+        if cfg.get("strict_offline", True) and not cohere_asr.cached_cohere(
+            cfg.get("cohere_model", "2.0-nano")
+        ):
+            return cohere_asr.not_cached_message()
+        return ""
     # whisper (and anything unknown — the engines fail on their own later)
     if not cfg.get("strict_offline", True):
         return ""

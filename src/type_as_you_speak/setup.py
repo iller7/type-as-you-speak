@@ -4,8 +4,8 @@
 sample-config drop), `download` (cached model for strict-offline dictation),
 and `models` (the model/size tables the GUI also lists). All three are
 engine-aware: they act on the configured engine (or `--engine`), so
-whisper, granite and parakeet share one command surface (issue #274 step 5,
-#288).
+whisper, granite, parakeet and cohere share one command surface (issue
+#274 step 5, #288, #690).
 
 The shared config / privacy aliases are read through the base layer
 (system), so a patch on ``cli.system._config`` / ``cli.system._privacy``
@@ -253,6 +253,21 @@ def cmd_setup(_args) -> int:
         else:
             print(f"  {console.info_mark()} Parakeet model '{label}' not cached yet")
             print(console.note("use `tays download` or the GUI Download button"))
+    elif engine == "cohere":
+        from . import cohere_asr
+
+        if cohere_asr.missing_deps():
+            for line in console.check_lines(
+                False, "Cohere engine tools", cohere_asr.tools_missing_message()
+            ):
+                print(line)
+        label = cohere_asr.model_label(cfg)
+        cached = cohere_asr.cached_cohere(cfg.get("cohere_model", "2.0-nano"))
+        if cached is not None:
+            print(f"  {console.ok_mark()} Cohere model '{label}' is cached")
+        else:
+            print(f"  {console.info_mark()} Cohere model '{label}' not cached yet")
+            print(console.note("use `tays download` or the GUI Download button"))
     else:
         model = cfg["model_name"]
         from .model_cache import cached_model_path
@@ -499,6 +514,8 @@ def cmd_download(_args) -> int:
             model = cfg.get("granite_model", "470m")
         elif engine == "parakeet":
             model = cfg.get("parakeet_model", "0.6b-v3")
+        elif engine == "cohere":
+            model = cfg.get("cohere_model", "2.0-nano")
         else:
             model = cfg["model_name"]
     from .model_cache import CLI_STATUS
@@ -576,6 +593,27 @@ def _print_models_parakeet(cfg) -> int:
     return 0
 
 
+def _print_models_cohere(cfg) -> int:
+    from . import cohere_asr
+
+    cur = str(cfg.get("cohere_model", "2.0-nano")).strip().lower()
+    print(f"Engine: cohere - current model: {cur}\n")
+    print(f"  {'SIZE':8} {'MODEL':<48} notes")
+    print("  " + "-" * 76)
+    for name, repo in cohere_asr.COHERE_MODELS.items():
+        size, note = cohere_asr.COHERE_INFO.get(
+            name.lower(), ("-", "see the model card on huggingface.co")
+        )
+        mark = "   * (current)" if name.lower() == cur else ""
+        print(f"  {name:8} {repo:<48} {note}{mark}")
+    print("\n  Change it:")
+    print("    per run:     tays start --engine cohere")
+    print('    permanently: engine = "cohere"  +  cohere_model = "<size>"')
+    print("                 in   ~/.config/type-as-you-speak/config.toml")
+    print(f"  Cohere needs the [cohere] extra. {cohere_asr.tools_hint()}")
+    return 0
+
+
 def cmd_models(_args) -> int:
     """List the models for an engine — the configured one, or `--engine`.
     A pointer to the other engines keeps the switch discoverable."""
@@ -594,6 +632,8 @@ def cmd_models(_args) -> int:
         rc = _print_models_granite(cfg)
     elif engine == "parakeet":
         rc = _print_models_parakeet(cfg)
+    elif engine == "cohere":
+        rc = _print_models_cohere(cfg)
     else:
         rc = _print_models_whisper(cfg)
     others = [n for n in engines.names() if n != engine]

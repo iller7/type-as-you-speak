@@ -66,7 +66,7 @@ Configuration already present is preserved; new sample configuration is private.
 
 The source installer creates a private environment without pip. **Install system tools** uses `uv pip install` with the app’s exact interpreter and version. If the desktop cannot find `uv`, make it available on your PATH and run the command shown in Settings from a terminal. Avoid `sudo` and system Python.
 
-The optional tools (Granite and Parakeet share one chain) are installed on demand, outside the initial locked sync. A source upgrade creates a fresh environment, so check **Install system tools** again after upgrading. The [model cache](install-first-run.md#download-a-model) is separate.
+The optional tools (Granite, Parakeet and Cohere share one chain) are installed on demand, outside the initial locked sync. A source upgrade creates a fresh environment, so check **Install system tools** again after upgrading. The [model cache](install-first-run.md#download-a-model) is separate.
 
 ## Alternative: pipx or pip
 

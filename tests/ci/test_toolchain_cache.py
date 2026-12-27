@@ -269,12 +269,12 @@ def test_cache_refresh_builds_only_toolchains_and_covers_all_toolchain_sources()
 
 
 @pytest.mark.parametrize("event", ["pull_request", "schedule", "workflow_dispatch"])
-@pytest.mark.parametrize("validation", ["standard", "granite", "parakeet"])
+@pytest.mark.parametrize("validation", ["standard", "granite", "parakeet", "cohere"])
 def test_only_manual_probes_replace_normal_ci(event, validation):
     ci = workflow("ci.yml")
     choice = ci["on"]["workflow_dispatch"]["inputs"]["validation"]
     assert choice["default"] == "standard"
-    assert choice["options"] == ["standard", "granite", "parakeet"]
+    assert choice["options"] == ["standard", "granite", "parakeet", "cohere"]
     jobs = ci["jobs"]
     manual = event == "workflow_dispatch" and validation != "standard"
     for name, expected in (

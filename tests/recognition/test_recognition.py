@@ -142,6 +142,7 @@ def _build_recognizer(
                 "whisper": "tiny.en",
                 "granite": "granite-speech-470m",
                 "parakeet": "parakeet-tdt-0.6b-v3",
+                "cohere": "cohere-transcribe-2.0-nano",
             }[engine_name],
             "device": device,
         },

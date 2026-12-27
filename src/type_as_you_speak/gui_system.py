@@ -62,6 +62,13 @@ def _parakeet_available(name: str) -> bool:
     return parakeet_asr.cached_parakeet(name) is not None
 
 
+def _cohere_available(name: str) -> bool:
+    """The cohere twin (#690): same lazy-import contract as granite's."""
+    from . import cohere_asr
+
+    return cohere_asr.cached_cohere(name) is not None
+
+
 def _nvidia_gpu() -> str | None:
     try:
         out = (

@@ -66,10 +66,10 @@ def _model_size(name: str) -> str:
     return ""
 
 
-# ---- granite + parakeet (issue #274 step 5, #288): the engine modules own
-# the truth; these helpers read it lazily so the window builds the engine
-# rows without the extra's heavy deps ever loading (both engine modules
-# import numpy only).
+# ---- granite + parakeet + cohere (issue #274 step 5, #288, #690): the
+# engine modules own the truth; these helpers read it lazily so the window
+# builds the engine rows without the extra's heavy deps ever loading (all
+# three engine modules import numpy only).
 def _granite_sizes() -> dict:
     from . import granite_asr
 
@@ -95,6 +95,20 @@ def _parakeet_size(name: str) -> str:
     from . import parakeet_asr
 
     info = parakeet_asr.PARAKEET_INFO.get(str(name).strip().lower())
+    return info[0] if info else ""
+
+
+def _cohere_sizes() -> dict:
+    from . import cohere_asr
+
+    return dict(cohere_asr.COHERE_MODELS)
+
+
+def _cohere_size(name: str) -> str:
+    """Approximate download size for a cohere model name ("" when unknown)."""
+    from . import cohere_asr
+
+    info = cohere_asr.COHERE_INFO.get(str(name).strip().lower())
     return info[0] if info else ""
 
 
@@ -243,9 +257,9 @@ TIPS = {
         "needs nothing extra. Compact models (tiny to "
         "large-v3) run efficiently on CPU, you choose the "
         "spoken language, and hotwords plus decode-stability "
-        "knobs tune recognition to your vocabulary. For the "
-        "highest accuracy, Granite Speech and Parakeet are "
-        "the dedicated options."
+        "knobs tune recognition to your vocabulary. The "
+        "dedicated options - Granite Speech, Parakeet and "
+        "Cohere Transcribe - are the accuracy picks."
     ),
     "engine_granite": (
         "Granite Speech - the accuracy pick: a dedicated "
@@ -268,10 +282,21 @@ TIPS = {
         "button installs for you. Model weights: CC-BY-4.0 "
         "(attribution required)."
     ),
+    "engine_cohere": (
+        "Cohere Transcribe - the quiet-room pick: a dedicated "
+        "speech-recognition engine that stays quiet on silence "
+        "and noise where the older models write text nobody "
+        "said, with word-level timestamps, punctuation and 14 "
+        "languages. Built-in language detection. Runs on the "
+        "same torch/transformers/torchaudio chain - the "
+        "[cohere] extra the Install system tools button "
+        "installs for you. Model weights: Apache 2.0."
+    ),
     "install_tools": (
-        "Granite Speech and Parakeet run on torch + "
-        "transformers + torchaudio - one shared chain, the "
-        "[granite]/[parakeet] extra. The core install leaves "
+        "Granite Speech, Parakeet and Cohere Transcribe run "
+        "on torch + transformers + torchaudio - one shared "
+        "chain, the [granite]/[parakeet]/[cohere] extra. The "
+        "core install leaves "
         "it out so whisper users never carry it. This "
         "button uses uv for distro packages and installs the wheels your Device choice "
         "needs - CPU: ≈1.3 GB CPU-only; GPU: ≈5.5 GB "
@@ -291,13 +316,23 @@ TIPS = {
         "CC-BY-4.0 weights; a full owner/repo Hub id also "
         "works for advanced use."
     ),
+    "cohere_model": (
+        "The model to download and run. Slide between the "
+        "450M nano (the quick, light weight) and the 2B "
+        "Transcribe 2 (the heavier accuracy weight) - both "
+        "official Apache 2.0 releases; a full owner/repo Hub "
+        "id also works for advanced use (set cohere_model "
+        "in the config file)."
+    ),
     "model_name": (
         "How big (and accurate) the speech-recognition model is. "
         "Slide right for better accuracy - bigger models are slower "
         "and use more memory. When your language isn't English, the "
         "notch automatically means the multilingual model of that "
         "size, so you're covered. Granite Speech and Parakeet "
-        "each have a single supported size, shown as text."
+        "each have a single supported size, shown as text; "
+        "Cohere Transcribe slides between its nano and 2B "
+        "weights."
     ),
     "device": (
         "Where the thinking happens. Auto picks the best option: your "

@@ -155,6 +155,7 @@ class SettingsWindow(QMainWindow, SettingsLifecycle):
         self._download_target: tuple[str, str] | None = None
         self._granite_repo: str | None = None
         self._parakeet_repo: str | None = None
+        self._cohere_repo: str | None = None
         # issue #241: the dictation key recorder is desktop chrome, persisted
         # in monitor.conf (never the engine's config.toml). _dictation_saved
         # tracks the persisted value so a save only acts when the combo
@@ -512,6 +513,8 @@ class SettingsWindow(QMainWindow, SettingsLifecycle):
             return self._granite_selected()
         if key == "parakeet_model":
             return self._parakeet_selected()
+        if key == "cohere_model":
+            return self._cohere_selected()
         if key == "history_retention":
             # The combo's display text is prose; the stored value is the
             # item's data ("off" | "7d" | "30d").
@@ -542,6 +545,16 @@ class SettingsWindow(QMainWindow, SettingsLifecycle):
             name = str(value).strip()
             self._parakeet_repo = name if "/" in name else None
             widget.setText(self._parakeet_selected())
+            return
+        if key == "cohere_model":
+            name = str(value).strip()
+            names = list(gui_data._cohere_sizes())
+            lower = name.lower()
+            widget.setValue(names.index(lower) if lower in names else 0)
+            # set AFTER setValue: the valueChanged handler clears
+            # _cohere_repo, so a custom id would be wiped immediately
+            # otherwise (the whisper slider's ordering lesson, #690)
+            self._cohere_repo = name if "/" in name else None
             return
         if key == "history_retention":
             index = widget.findData(str(value).strip())
