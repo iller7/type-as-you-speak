@@ -3,6 +3,7 @@
 """Settings forms. The host owns configuration, contextual help and shortcut registration."""
 
 import time
+from datetime import date, datetime, timedelta
 
 from PySide6.QtCore import QEvent, QTimer, Qt, Signal
 from PySide6.QtGui import QGuiApplication
@@ -274,10 +275,11 @@ class HistoryPage(QWidget):
         layout.addWidget(self.entries_box)
         layout.addStretch(1)
 
-        # Rebuilt on every refresh(): the listed rows, their labels and
-        # buttons, the separator lines between them (#683) and each row's
-        # hover help.
+        # Rebuilt on every refresh(): the listed rows, their date and
+        # content labels, their buttons, the separator lines between them
+        # (#683) and each row's hover help.
         self._listed: list[str] = []
+        self.date_labels: list[QLabel] = []
         self.row_labels: list[_EntryLabel] = []
         self.copy_buttons: list[QToolButton] = []
         self.delete_buttons: list[QToolButton] = []
@@ -300,6 +302,20 @@ class HistoryPage(QWidget):
 
     # ---- the list (a live view of the store, not configuration) -------------
 
+    def _date_word(self, ts: float) -> str:
+        """#702: the date column's word for an entry's stamp — Today or
+        Yesterday for the current and previous day, the ISO date
+        otherwise (#683's stamp format, date part). Calendar-day
+        arithmetic, so the words hold across the day boundary whatever
+        the clock does."""
+        day = datetime.fromtimestamp(ts).date()
+        today = date.today()
+        if day == today:
+            return self.tr("Today")
+        if day == today - timedelta(days=1):
+            return self.tr("Yesterday")
+        return day.isoformat()
+
     def refresh(self) -> None:
         """Rebuild the list from the store. Purge-on-access applies the
         SAVED retention (the config file — not the unsaved combo), so what
@@ -314,6 +330,7 @@ class HistoryPage(QWidget):
             if item.widget() is not None:
                 item.widget().deleteLater()
         self._listed = []
+        self.date_labels = []
         self.row_labels = []
         self.copy_buttons = []
         self.delete_buttons = []
@@ -330,6 +347,18 @@ class HistoryPage(QWidget):
                 pair for pair in numbered if query in pair[1]["text"].casefold()
             ]
         shown = numbered[-self.MAX_ROWS :]
+        # #702: the date column's width — the wider of the two day words
+        # and an ISO date, measured once per rebuild so the columns line
+        # up without a font-metric call per row.
+        fm = self.fontMetrics()
+        date_width = (
+            max(
+                fm.horizontalAdvance(self.tr("Today")),
+                fm.horizontalAdvance(self.tr("Yesterday")),
+                fm.horizontalAdvance("0000-00-00"),
+            )
+            + 8
+        )
         for position, (index, entry) in enumerate(shown):
             if position:
                 # A hairline rule between rows (#683) — the scheme's
@@ -344,7 +373,16 @@ class HistoryPage(QWidget):
             # the text touching the line above and below.
             rv.setContentsMargins(4, 4, 4, 4)
             stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(entry["ts"]))
-            label = _EntryLabel(f"{stamp} — {entry['text']}")
+            # #702: three columns — the day's word, the content, the two
+            # icon controls. The stamp (date and time) stays whole on the
+            # hover help below, so the column loses no information.
+            date_label = QLabel(self._date_word(entry["ts"]))
+            date_label.setFixedWidth(date_width)
+            date_label.setAlignment(
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
+            )
+            rv.addWidget(date_label)
+            label = _EntryLabel(entry["text"])
             label.setTextInteractionFlags(Qt.TextSelectableByMouse)
             # #683: hovering the row streams that entry's full text and
             # stamp to the Help panel — the clamp hides nothing.
@@ -370,10 +408,11 @@ class HistoryPage(QWidget):
             rv.addWidget(button)
             self._list_area.addWidget(row)
             self._listed.append(entry["text"])
+            self.date_labels.append(date_label)
             self.row_labels.append(label)
             self.copy_buttons.append(copy_button)
             self.delete_buttons.append(button)
-            self._row_tips[label] = label.full_text()
+            self._row_tips[label] = f"{stamp} — {entry['text']}"
         total = len(entries)
         # Nothing to delete, nothing to press: the bulk control follows
         # the store, not the filter (it always acts on every entry).
@@ -411,7 +450,9 @@ class HistoryPage(QWidget):
     def _style_rows(self) -> None:
         """#677: the row icons follow the scheme — copy is the accent
         diamond, delete the danger ✕. #683: the rules between rows take
-        the scheme's stroke token, so a flip restyles them too."""
+        the scheme's stroke token, so a flip restyles them too. #702: the
+        date column rides the muted token — the day is secondary to the
+        entry's words."""
         t = gui_wave.current_palette()
         for button in self.copy_buttons:
             button.setStyleSheet(f"color: {t['accent']}; font-size: 11pt;")
@@ -419,6 +460,8 @@ class HistoryPage(QWidget):
             button.setStyleSheet(f"color: {t['danger']}; font-size: 11pt;")
         for sep in self._separators:
             sep.setStyleSheet(f"background-color: {t['stroke']};")
+        for date_label in self.date_labels:
+            date_label.setStyleSheet(f"color: {t['muted']};")
 
     def eventFilter(self, obj, ev) -> bool:
         """#683: hovering a row streams that entry's full text and stamp
