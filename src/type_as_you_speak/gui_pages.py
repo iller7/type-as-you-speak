@@ -4,7 +4,7 @@
 
 import time
 
-from PySide6.QtCore import QEvent, Qt, Signal
+from PySide6.QtCore import QEvent, QTimer, Qt, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -131,15 +131,22 @@ class _EntryLabel(QLabel):
     the overflow ellipsised away (#683). The full entry lives on in
     :meth:`full_text` — the row's hover help shows it — so the clamp hides
     nothing the Help panel cannot reach. The clamp follows the label's
-    width: every resize re-elides, so a widened window shows more text
-    instead of a stale ellipsis."""
+    width: a resize re-elides (coalesced per burst, #702), so a widened
+    window shows more text instead of a stale ellipsis."""
 
     MAX_LINES = 2
 
     def __init__(self, text: str = "", parent=None):
         self._full = text
+        self._clamped_width = -1
         super().__init__(parent)
         self.setWordWrap(True)
+        # #702: one zero-interval single-shot timer coalesces the resize
+        # burst into a single clamp at the settled width — see
+        # resizeEvent for the storm it replaces.
+        self._clamp_timer = QTimer(self)
+        self._clamp_timer.setSingleShot(True)
+        self._clamp_timer.timeout.connect(self._apply)
         self._apply()
 
     def full_text(self) -> str:
@@ -148,13 +155,25 @@ class _EntryLabel(QLabel):
 
     def setText(self, text: str) -> None:
         self._full = text
+        # New text at any width needs the clamp again, even at a width
+        # already applied for the previous text.
+        self._clamped_width = -1
         self._apply()
 
     def _apply(self) -> None:
         width = self.width()
         # Before the first layout the width is meaningless; show the full
         # text until a real width arrives via resizeEvent.
-        super().setText(self._full if width <= 1 else self._clamp(self._full, width))
+        if width <= 1:
+            super().setText(self._full)
+            return
+        # #702: a height-only change (the clamp settling, a sibling row's
+        # height shifting) re-fires resizeEvent at the width already
+        # applied — the text is correct for it, so skip the re-measure.
+        if width == self._clamped_width:
+            return
+        self._clamped_width = width
+        super().setText(self._clamp(self._full, width))
 
     def _clamp(self, text: str, width: int) -> str:
         """Greedily wrap ``text`` into at most MAX_LINES lines at ``width``;
@@ -180,7 +199,13 @@ class _EntryLabel(QLabel):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        self._apply()
+        # #702: coalesce the burst. Clamping synchronously here made every
+        # resize change the label's sizeHint, which relayouts, which
+        # resizes — one 100-row rebuild measured 7324 resize events and
+        # 475k font-metric calls (3.8s). A zero-interval single-shot
+        # timer lets the burst settle and clamps once at the settled
+        # width; _apply's width guard skips height-only resizes.
+        self._clamp_timer.start()
 
 
 class HistoryPage(QWidget):
