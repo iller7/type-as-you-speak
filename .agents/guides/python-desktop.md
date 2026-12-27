@@ -6,7 +6,7 @@ This guide works with a local model and ordinary CLI tools. Read AGENTS.md first
 
 | Area                      | Current location                  | Read alongside it                                                    |
 | ------------------------- | --------------------------------- | -------------------------------------------------------------------- |
-| CLI and session lifecycle | `src/type_as_you_speak/cli.py`    | Configuration, state/log files, daemon and audio restoration tests   |
+| CLI and session lifecycle | `src/type_as_you_speak/cli.py`    | Configuration, daemon and audio restoration tests; the state-file protocol (`state_files.py`) and log line (`session_log.py`) with their tests |
 | Recognition and streaming | `src/type_as_you_speak/engine.py` | Audio readers, VAD, commit logic, model fallback and typing boundary |
 | User configuration        | `src/type_as_you_speak/config.py` | `config/default.toml`, GUI load/save and precedence tests            |
 | Settings UI               | `src/type_as_you_speak/gui.py`    | CLI JSON contract, model download lifecycle and Qt event loop        |

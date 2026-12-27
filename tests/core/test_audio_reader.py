@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from type_as_you_speak import audio, engine
+from type_as_you_speak import audio, engine, state_files
 
 
 def buffered_reader(samples):
@@ -90,29 +90,25 @@ def test_rms_to_level_below_the_floor_reads_silence():
 def _meter_reader(pub_bytes: int):
     reader = engine.AudioReader.__new__(engine.AudioReader)
     reader._np = np
-    reader._level_output = lambda level: audio.runtime._write_level(level)
+    reader._level_output = lambda level: state_files.write_level(level)
     reader._lvl_acc = bytearray()
     reader._lvl_pub_bytes = pub_bytes
     return reader
 
 
 def test_publish_level_emits_one_level_per_full_window(monkeypatch):
-    from type_as_you_speak import runtime
-
     reader = _meter_reader(64)  # 16 float32 samples
     levels = []
-    monkeypatch.setattr(runtime, "_write_level", levels.append)
+    monkeypatch.setattr(state_files, "write_level", levels.append)
     reader._publish_level(np.full(16, 0.5, dtype=np.float32).tobytes())
     assert len(levels) == 1
     assert 0.0 < levels[0] < 1.0
 
 
 def test_publish_level_holds_back_incomplete_windows(monkeypatch):
-    from type_as_you_speak import runtime
-
     reader = _meter_reader(64)
     levels = []
-    monkeypatch.setattr(runtime, "_write_level", levels.append)
+    monkeypatch.setattr(state_files, "write_level", levels.append)
     reader._publish_level(np.zeros(8, dtype=np.float32).tobytes())  # 32 B < 64 B
     assert levels == []
     reader._publish_level(np.zeros(8, dtype=np.float32).tobytes())  # now 64 B
@@ -120,11 +116,9 @@ def test_publish_level_holds_back_incomplete_windows(monkeypatch):
 
 
 def test_publish_level_never_feeds_a_partial_float32_frame(monkeypatch):
-    from type_as_you_speak import runtime
-
     reader = _meter_reader(65)  # not a multiple of 4 — the guard must bite
     levels = []
-    monkeypatch.setattr(runtime, "_write_level", levels.append)
+    monkeypatch.setattr(state_files, "write_level", levels.append)
     reader._publish_level(np.zeros(128, dtype=np.float32).tobytes())
     assert levels == []
 
@@ -291,7 +285,7 @@ def test_file_waits_at_capacity_and_delivers_every_sample(monkeypatch):
     from type_as_you_speak import runtime
 
     monkeypatch.setattr(runtime, "PREBUF_CAP_S", runtime.CHUNK_S)
-    monkeypatch.setattr(runtime, "_write_level", lambda *args: None)
+    monkeypatch.setattr(state_files, "write_level", lambda *args: None)
     samples = np.arange(20 * runtime.SR + 3, dtype=np.float32)
     with _pipe_env(monkeypatch, {"DICTATE_WAV": "synthetic.wav"}) as (reader, fd, _):
 
@@ -364,12 +358,10 @@ def test_drain_appends_the_ffmpeg_exit_code(monkeypatch):
 def test_level_meter_errors_never_disturb_the_session(monkeypatch):
     # The meter is cosmetic: a failing level write must not stop the drain —
     # the audio still has to reach the transcription buffer.
-    from type_as_you_speak import runtime
-
     def fail(level):
         raise OSError("synthetic")
 
-    monkeypatch.setattr(runtime, "_write_level", fail)
+    monkeypatch.setattr(state_files, "write_level", fail)
     with _pipe_env(monkeypatch) as (reader, write_fd, spawned):
         window = reader._lvl_pub_bytes
         os.write(write_fd, np.full(window // 4, 0.5, dtype=np.float32).tobytes())
@@ -387,7 +379,7 @@ def test_meter_keeps_frame_boundaries_and_scalar_levels(monkeypatch):
     window = 480
     reader = _meter_reader(window * 4)
     levels = []
-    monkeypatch.setattr(audio.runtime, "_write_level", levels.append)
+    monkeypatch.setattr(state_files, "write_level", levels.append)
     # Cross the silence floor and full scale, splitting even individual floats.
     tone = np.asarray(_sine(1.0, window), dtype=np.float32)
     waves = [tone * gain for gain in (0, 0.001, 0.0015, 0.25, 1, 2)]
@@ -435,7 +427,7 @@ def test_chunk_stays_read_only_and_independent_after_refill():
 def test_failed_meter_window_does_not_block_following_audio(monkeypatch):
     reader = _meter_reader(64)
     levels = []
-    monkeypatch.setattr(audio.runtime, "_write_level", levels.append)
+    monkeypatch.setattr(state_files, "write_level", levels.append)
 
     def fail(samples):
         raise ValueError("invalid meter window")

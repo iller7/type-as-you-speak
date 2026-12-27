@@ -13,7 +13,7 @@ from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication
 
 from conftest import wait_until
-from type_as_you_speak import cli, gui_wave
+from type_as_you_speak import gui_wave, state_files
 
 
 @pytest.fixture
@@ -289,7 +289,9 @@ def test_copy_button_copies_the_full_transcript(pill, monkeypatch, tmp_path):
     # Ctrl-C can never work there — the Copy button is the
     # keyboard-free path, and it copies the whole transcript.
     app = QApplication.instance()
-    monkeypatch.setattr(cli, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(
+        state_files, "transcript_file", lambda: tmp_path / "transcript.json"
+    )
     text = "first line\n" + "word " * 30 + "\nlast line"
     (tmp_path / "transcript.json").write_text(
         json.dumps({"text": text}), encoding="utf-8"
@@ -303,7 +305,9 @@ def test_copy_button_copies_the_full_transcript(pill, monkeypatch, tmp_path):
 
 def test_copy_button_stays_disabled_when_empty(pill, monkeypatch, tmp_path):
     # #661: no transcript text — no copy control to press.
-    monkeypatch.setattr(cli, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(
+        state_files, "transcript_file", lambda: tmp_path / "transcript.json"
+    )
     (tmp_path / "transcript.json").write_text(
         json.dumps({"text": ""}), encoding="utf-8"
     )
@@ -313,7 +317,9 @@ def test_copy_button_stays_disabled_when_empty(pill, monkeypatch, tmp_path):
 
 def test_pill_shows_the_full_transcript(pill, monkeypatch, tmp_path):
     # #651: the entire transcript in the pane — not a grayed 48-char last line.
-    monkeypatch.setattr(cli, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(
+        state_files, "transcript_file", lambda: tmp_path / "transcript.json"
+    )
     long_line = "word " * 30  # 150 chars — past the old 48-char cut
     text = f"first line\n{long_line}\nlast line"
     (tmp_path / "transcript.json").write_text(
@@ -505,7 +511,9 @@ def test_pill_clear_wipes_the_shared_state_file(pill, monkeypatch, tmp_path):
     """#673/#682: the pill's Clear writes the empty text into the same
     state file the Monitor's Clear writes — every live surface reads it, so
     the panes clear together. Disabled while nothing is shown."""
-    monkeypatch.setattr(cli, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(
+        state_files, "transcript_file", lambda: tmp_path / "transcript.json"
+    )
     text = "a note worth keeping"
     (tmp_path / "transcript.json").write_text(
         json.dumps({"text": text}), encoding="utf-8"
@@ -514,7 +522,7 @@ def test_pill_clear_wipes_the_shared_state_file(pill, monkeypatch, tmp_path):
     assert pill.transcript.toPlainText() == text
     assert pill.clear_btn.isEnabled()
     pill.clear_btn.click()
-    assert json.loads((tmp_path / "transcript.json").read_text()) == {"text": ""}
+    assert json.loads((tmp_path / "transcript.json").read_text())["text"] == ""
     assert pill.transcript.toPlainText() == ""
     assert not pill.clear_btn.isEnabled()
     assert not pill.copy_btn.isEnabled()
@@ -523,7 +531,9 @@ def test_pill_clear_wipes_the_shared_state_file(pill, monkeypatch, tmp_path):
 def test_pill_preview_clears_with_the_shared_state_file(pill, monkeypatch, tmp_path):
     """#673: the pill's preview clears because it reads the same state
     file the Monitor's Clear writes."""
-    monkeypatch.setattr(cli, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(
+        state_files, "transcript_file", lambda: tmp_path / "transcript.json"
+    )
     text = "a note worth keeping"
     (tmp_path / "transcript.json").write_text(
         json.dumps({"text": text}), encoding="utf-8"

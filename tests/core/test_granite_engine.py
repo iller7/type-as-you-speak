@@ -17,7 +17,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from type_as_you_speak import config, engines, granite_asr
+from type_as_you_speak import config, engines, granite_asr, session_log
 
 REPO = "ibm-granite/granite-speech-5.0-470m-turboctc"
 
@@ -144,7 +144,7 @@ def _cfg(monkeypatch, **overrides):
     cfg.update(overrides)
     monkeypatch.setattr(granite_asr.runtime, "CFG", cfg)
     monkeypatch.setattr(granite_asr.runtime, "RUNTIME", {})
-    monkeypatch.setattr(granite_asr.runtime, "_log", lambda msg: None)
+    monkeypatch.setattr(session_log, "log", lambda msg: None)
 
 
 # ---- config surface -----------------------------------------------------------
@@ -291,7 +291,7 @@ def test_build_auto_falls_back_to_cpu(monkeypatch):
     from type_as_you_speak import system
 
     term = []
-    monkeypatch.setattr(granite_asr.runtime, "_log", term.append)
+    monkeypatch.setattr(session_log, "log", term.append)
     lines = []
     monkeypatch.setattr(system, "_log_line", lines.append)
     granite_asr.build_granite_model()
@@ -335,7 +335,7 @@ def test_forced_cuda_failure_reports_only_the_category(monkeypatch):
     from type_as_you_speak import system
 
     term = []
-    monkeypatch.setattr(granite_asr.runtime, "_log", term.append)
+    monkeypatch.setattr(session_log, "log", term.append)
     lines = []
     monkeypatch.setattr(system, "_log_line", lines.append)
     with pytest.raises(RuntimeError) as excinfo:
@@ -707,8 +707,8 @@ def test_main_reports_missing_extra_and_exits_2(monkeypatch, capsys):
     monkeypatch.setattr(engine.runtime, "ENGINE", "granite")
     monkeypatch.setattr(engine.runtime, "RUNTIME", {})
     monkeypatch.setattr(engine.signal, "signal", lambda *a: None)
-    monkeypatch.setattr(engine.runtime, "_write_live_state", lambda: None)
-    monkeypatch.setattr(engine.runtime, "_clear_live_state", lambda: None)
+    monkeypatch.setattr(engine.state_files, "write_live_state", lambda: None)
+    monkeypatch.setattr(engine.state_files, "clear_live_state", lambda: None)
     monkeypatch.setitem(sys.modules, "torch", None)  # no [granite] extra
     monkeypatch.setattr(
         engine.audio, "AudioReader", lambda: pytest.fail("microphone opened")

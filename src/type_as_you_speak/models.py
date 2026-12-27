@@ -9,7 +9,7 @@ import os
 import site
 
 from . import privacy as _privacy
-from . import runtime, system
+from . import runtime, session_log, system
 from .engines import ModelSetupError, diagnostic_model, error_detail
 
 # The one cache-miss hint, shared by the load path below and the start
@@ -112,7 +112,7 @@ def build_model():
 
     if device == "cpu":
         m = _load_model(name, device="cpu", compute_type="int8")
-        runtime._log(f"model: {diagnostic_model(name)} on cpu (int8) [device=cpu]")
+        session_log.log(f"model: {diagnostic_model(name)} on cpu (int8) [device=cpu]")
         runtime.RUNTIME.update(model=name, device="cpu")
         return m
 
@@ -131,7 +131,7 @@ def build_model():
             # loads its GPU runtime libraries at the first inference, so the
             # candidate must survive a throwaway decode before it counts.
             _validate_gpu_decode(m)
-            runtime._log(
+            session_log.log(
                 f"model: {diagnostic_model(cand)} on {gpu_label} (cpu_threads={cpu_threads})"
             )
             runtime.RUNTIME.update(model=cand, device=gpu_label)
@@ -143,7 +143,7 @@ def build_model():
             raise
         except Exception as e:
             last_error = e
-            runtime._log(
+            session_log.log(
                 f"{gpu_label} {diagnostic_model(cand)} unavailable ({type(e).__name__})"
             )
             system._log_line(f"{gpu_label} model failure: {error_detail(e)}")
@@ -184,7 +184,7 @@ def build_model():
     why = ""
     if last_error is not None:
         why = f" [auto: GPU unavailable — {error_detail(last_error)}]"
-    runtime._log(f"model: {diagnostic_model(name)} on cpu (int8){why}")
+    session_log.log(f"model: {diagnostic_model(name)} on cpu (int8){why}")
     runtime.RUNTIME.update(model=name, device="cpu")
     return m
 

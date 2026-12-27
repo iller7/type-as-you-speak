@@ -184,17 +184,17 @@ def test_meter_matches_reference_on_reviewed_audio(monkeypatch):
     import numpy as np
     from benchmark_capture import scalar_level
     from test_recognition import _load_fixture, support
-    from type_as_you_speak import audio
+    from type_as_you_speak import audio, state_files
 
     tools = support()
     samples = _load_fixture(tools, tools.manifest()["recording"])
     reader = audio.AudioReader.__new__(audio.AudioReader)
     reader._np = np
-    reader._level_output = lambda level: audio.runtime._write_level(level)
+    reader._level_output = lambda level: state_files.write_level(level)
     reader._lvl_acc = bytearray()
     reader._lvl_pub_bytes = 480 * 4
     levels = []
-    monkeypatch.setattr(audio.runtime, "_write_level", levels.append)
+    monkeypatch.setattr(state_files, "write_level", levels.append)
     reader._publish_level(samples.tobytes())
     windows = samples[: len(samples) // 480 * 480].reshape(-1, 480)
     assert levels == pytest.approx([scalar_level(w) for w in windows], abs=1e-12)

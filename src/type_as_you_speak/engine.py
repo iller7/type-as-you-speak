@@ -12,7 +12,9 @@ logic using a recording instead of a microphone.
 
 This module is now a thin facade over the focused submodules:
 
-  runtime — every tunable + shared state (CFG, RUNTIME, live.json, logging)
+  runtime — every tunable + shared state (CFG, RUNTIME)
+  state_files — the session state protocol (live.json / level.json / transcript.json)
+  session_log — the [live] diagnostic log line
   text    — normalisation, hallucination stripping, word-level guards
   models  — model + VAD selection (GPU/CPU ladder, fallback)
   engines — the engine registry (config `engine` → provider)
@@ -47,6 +49,8 @@ except ImportError:  # pragma: no cover — legacy direct-run fallback; a bare
 from . import (
     devices,
     runtime,
+    session_log,
+    state_files,
     text,
     models,
     audio,
@@ -60,17 +64,7 @@ from .runtime import (
     CFG,
     RUNTIME,
     _stop,
-    _log,
-    _live_state_file,
-    _write_live_state,
-    _clear_live_state,
     _detect_gpu_name,
-    _level_file,
-    _write_level,
-    _clear_level,
-    _transcript_file,
-    _write_transcript,
-    _clear_transcript,
     load_tail_lines,
     load_hotwords,
     MODEL_NAME,
@@ -121,6 +115,8 @@ from .session import _on_signal, run_session
 __all__ = [
     # owner modules
     "runtime",
+    "session_log",
+    "state_files",
     "text",
     "models",
     "audio",
@@ -131,16 +127,6 @@ __all__ = [
     "CFG",
     "RUNTIME",
     "_stop",
-    "_log",
-    "_live_state_file",
-    "_write_live_state",
-    "_clear_live_state",
-    "_level_file",
-    "_write_level",
-    "_clear_level",
-    "_transcript_file",
-    "_write_transcript",
-    "_clear_transcript",
     "_detect_gpu_name",
     "load_tail_lines",
     "load_hotwords",
@@ -223,7 +209,7 @@ def _session_input_device() -> str:
         return device
     known = devices.list_sources()
     if known and device not in known:
-        runtime._log(
+        session_log.log(
             f"warning: input device '{device}' is not a capture source - "
             "using the default instead (`tays devices` lists the sources)"
         )
@@ -236,7 +222,7 @@ def main():
         try:
             _offline.enforce()
         except RuntimeError as error:
-            runtime._log(str(error))
+            session_log.log(str(error))
             return 2
     runtime.RUNTIME.update(
         state="preparing",
@@ -275,14 +261,14 @@ def main():
             models.get_vad(),
         )
     except engines.ModelSetupError as error:
-        runtime._log(str(error))
+        session_log.log(str(error))
         return 2
     except Exception as error:
         system._log_line(
             f"model preparation failure: {engines.error_detail(error)} "
             f"({engines.crash_fingerprint(error)})"
         )
-        runtime._log(
+        session_log.log(
             f"Model preparation failed ({type(error).__name__}). "
             "Check the engine tools and run `tays download` to verify the model."
         )
@@ -292,11 +278,11 @@ def main():
     input_device = _session_input_device()
     reader = audio.AudioReader(input_device=input_device)
     if os.environ.get("DICTATE_WAV"):
-        runtime._log("audio source: file")
+        session_log.log("audio source: file")
     elif input_device == "default":
-        runtime._log("audio source: mic")
+        session_log.log("audio source: mic")
     else:
-        runtime._log(f"audio source: mic ({input_device})")
+        session_log.log(f"audio source: mic ({input_device})")
     exit_code = 3
     try:
         exit_code = session.run_session(reader, t0, prepared=prepared)
@@ -306,7 +292,7 @@ def main():
             # The connection drop starts the holder's idle countdown (#427):
             # the session owns the connection's lifecycle, end to end.
             resident_model.close()
-        runtime._clear_live_state()
+        state_files.clear_live_state()
     return exit_code
 
 

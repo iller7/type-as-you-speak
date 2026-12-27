@@ -395,7 +395,7 @@ def test_popup_meter_reads_atomic_replacements_and_stops_when_hidden(
     from PySide6.QtCore import QUrl
     from PySide6.QtQml import QQmlComponent, QQmlEngine
     from PySide6.QtWidgets import QApplication
-    from type_as_you_speak import runtime
+    from type_as_you_speak import state_files
 
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state #1"))
@@ -411,12 +411,12 @@ def test_popup_meter_reads_atomic_replacements_and_stops_when_hidden(
     stale = []
     reader.sample.connect(lambda ts, level: samples.append(level))
     reader.stale.connect(lambda: stale.append(True))
-    path = runtime._level_file().with_suffix(".ini")
+    path = state_files.level_file().with_suffix(".ini")
     reader.setProperty("source", path.as_uri())
     assert not reader.property("running")
     reader.setProperty("active", True)
     assert reader.property("running")
-    runtime._write_level(0.35, plasma=True)
+    state_files.write_level(0.35, plasma=True)
     assert path.stat().st_mode & 0o777 == 0o600
     assert [s.split("=")[0] for s in path.read_text().splitlines()] == [
         "[General]",
@@ -434,14 +434,14 @@ def test_popup_meter_reads_atomic_replacements_and_stops_when_hidden(
     ]:
         path.write_text(f"[General]\nts={ts}\nlevel={level}\n")
         reader.read()
-    runtime._clear_level()
+    state_files.clear_level()
     reader.read()
     assert len(stale) == 5 and samples == [0.35]
-    runtime._write_level(0.0, plasma=True)
+    state_files.write_level(0.0, plasma=True)
     reader.read()
     assert samples == [0.35, 0]
     reader.setProperty("active", False)
     assert not reader.property("running")
-    runtime._write_level(0.9, plasma=True)
+    state_files.write_level(0.9, plasma=True)
     reader.read()
     assert samples == [0.35, 0]

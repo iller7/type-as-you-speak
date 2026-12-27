@@ -46,7 +46,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import engines, runtime, torch_backend
+from . import engines, runtime, session_log, torch_backend
 from .torch_backend import (
     cpu_torch_build as cpu_torch_build,
     missing_deps as missing_deps,
@@ -274,7 +274,7 @@ def _language_hint() -> str | None:
     if lang in ("", "auto"):
         return None
     if lang not in COHERE_LANGUAGES:
-        runtime._log(f"cohere: unsupported language {lang!r} - detecting instead")
+        session_log.log(f"cohere: unsupported language {lang!r} - detecting instead")
         return None
     return lang
 

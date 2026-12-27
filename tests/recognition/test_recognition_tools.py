@@ -62,8 +62,8 @@ def test_streaming_replay_windows_follow_audio_not_decoder_speed(
             "get_vad",
             lambda: lambda audio: np.ones(len(audio) // 512, dtype=np.float32),
         )
-        patch.setattr(engine.runtime, "_log", lambda *args: None)
-        patch.setattr(engine.runtime, "_write_live_state", lambda: None)
+        patch.setattr(engine.session_log, "log", lambda *args: None)
+        patch.setattr(engine.state_files, "write_live_state", lambda: None)
         run = harness._build_recognizer(
             model,
             patch,

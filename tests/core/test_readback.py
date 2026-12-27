@@ -34,7 +34,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from type_as_you_speak import config, engine, lifecycle, readback, runtime, system
+from type_as_you_speak import (
+    config,
+    engine,
+    lifecycle,
+    readback,
+    runtime,
+    session_log,
+    system,
+)
 
 
 # ---- the config key -------------------------------------------------------------
@@ -96,7 +104,7 @@ def env(monkeypatch):
 
     Returns a namespace with ``readback`` (the module), ``spawned`` (the
     kwargs of every Popen call), ``written`` (every stdin write) and
-    ``logs`` (runtime._log lines)."""
+    ``logs`` (session_log lines)."""
     monkeypatch.setattr(runtime, "SPEECH_READBACK", True)
     readback._pending = None
 
@@ -120,7 +128,7 @@ def env(monkeypatch):
         ),
     )
     monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/spd-say")
-    monkeypatch.setattr(runtime, "_log", logs.append)
+    monkeypatch.setattr(session_log, "log", logs.append)
     return SimpleNamespace(
         readback=readback, spawned=spawned, written=written, logs=logs
     )

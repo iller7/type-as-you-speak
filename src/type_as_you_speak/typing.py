@@ -13,7 +13,7 @@ import sys
 from collections.abc import Callable
 from typing import IO, cast
 
-from . import runtime
+from . import runtime, session_log
 
 
 def collapse_ws(text: str) -> str:
@@ -42,7 +42,7 @@ def _inject(args: list[str], text: str | None = None, timeout: float = 30) -> bo
         )
         return True
     except Exception as e:
-        runtime._log(f"ydotool failed: {type(e).__name__}")
+        session_log.log(f"ydotool failed: {type(e).__name__}")
         return False
 
 
@@ -54,7 +54,7 @@ def type_exact(text: str) -> bool:
     (KEY_BACKSPACE press+release): the gesture that deletes the AT-SPI
     selection the replace path just landed. Returns True on injection."""
     if os.environ.get("DICTATE_DRY_RUN") == "1":
-        runtime._log(f"dry-run exact type: {len(text)} chars")
+        session_log.log(f"dry-run exact type: {len(text)} chars")
         return True
     runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
     os.environ.setdefault("YDOTOOL_SOCKET", f"{runtime_dir}/.ydotool_socket")
@@ -95,7 +95,7 @@ def send_key_events(combos: list[tuple[int, ...]]) -> bool:
         return False
     if os.environ.get("DICTATE_DRY_RUN") == "1":
         events = sum(2 * len(combo) for combo in combos)
-        runtime._log(f"dry-run key events: {len(combos)} combo(s), {events} events")
+        session_log.log(f"dry-run key events: {len(combos)} combo(s), {events} events")
         return True
     runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
     os.environ.setdefault("YDOTOOL_SOCKET", f"{runtime_dir}/.ydotool_socket")
@@ -163,7 +163,7 @@ def _read_clipboard() -> bytes | None:
         )
         return result.stdout
     except Exception as e:
-        runtime._log(f"clipboard snapshot read failed: {type(e).__name__}")
+        session_log.log(f"clipboard snapshot read failed: {type(e).__name__}")
         return None
 
 
@@ -185,7 +185,7 @@ def make_type() -> Callable[[str], str | bool]:
 
     def _run(args: list[str], text: str) -> str | bool:
         if dry:
-            runtime._log(f"dry-run type: {len(text)} chars")
+            session_log.log(f"dry-run type: {len(text)} chars")
             return "typed"
         try:
             subprocess.run(
@@ -198,7 +198,7 @@ def make_type() -> Callable[[str], str | bool]:
             )
             return "typed"
         except Exception as e:
-            runtime._log(f"ydotool failed: {type(e).__name__}")
+            session_log.log(f"ydotool failed: {type(e).__name__}")
             return False
 
     # Result contract (#418): "typed" = keystrokes injected (or a dry run),
@@ -246,11 +246,11 @@ def make_type() -> Callable[[str], str | bool]:
                 stderr=subprocess.DEVNULL,
                 check=True,
             )
-            runtime._log("copied to clipboard instead")
+            session_log.log("copied to clipboard instead")
             _clip_last = text
             return "copied"
         except Exception as e2:
-            runtime._log(f"clipboard fallback failed: {type(e2).__name__}")
+            session_log.log(f"clipboard fallback failed: {type(e2).__name__}")
             return False
 
     def type_text(text: str) -> str | bool:
@@ -309,7 +309,7 @@ def schedule_clipboard_restore() -> None:
             start_new_session=True,
         )
     except Exception as e:
-        runtime._log(f"clipboard restore helper launch failed: {type(e).__name__}")
+        session_log.log(f"clipboard restore helper launch failed: {type(e).__name__}")
         return
     try:
         # stdin=PIPE guarantees the pipe; typeshed still types Popen.stdin
@@ -318,7 +318,7 @@ def schedule_clipboard_restore() -> None:
         stdin.write(payload)
         stdin.close()
     except Exception as e:
-        runtime._log(f"clipboard restore helper handoff failed: {type(e).__name__}")
+        session_log.log(f"clipboard restore helper handoff failed: {type(e).__name__}")
 
 
 def notify_done() -> None:

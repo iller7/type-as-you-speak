@@ -28,7 +28,6 @@ Requires the optional ``gui`` extra (PySide6); the core stays lean.
 
 from __future__ import annotations
 
-import json
 import signal
 import subprocess
 import sys
@@ -58,7 +57,7 @@ from PySide6.QtWidgets import (
 
 import tomlkit
 
-from . import cli, gui_card, gui_wave, runtime, settings_store
+from . import cli, gui_card, gui_wave, settings_store, state_files
 from .config import user_config_path
 from .gui_status import StatusReader
 from .gui_wave import PHASE_LABELS
@@ -268,7 +267,7 @@ class PillWindow(QMainWindow):
 
         # The waveform feed (#651): the pill renews its own meter lease, so
         # the engine keeps publishing levels while the pill is up.
-        self._level_file = cli._state_dir() / "level.json"
+        self._level_file = state_files.level_file()
         self._history = WaveHistory()
         self._next_meter_request = 0.0
         self._wave_timer = QTimer(self)
@@ -304,9 +303,7 @@ class PillWindow(QMainWindow):
 
     def _tick_text(self) -> None:
         try:
-            text = runtime._read_transcript(
-                cli._state_dir() / "transcript.json"
-            ).strip()
+            text = state_files.read_transcript().strip()
         except Exception:
             return
         # #661: Copy lives or dies with the transcript, every tick —
@@ -323,9 +320,7 @@ class PillWindow(QMainWindow):
         """#682: wipe the displayed transcript by hand, exactly like the
         Monitor's Clear — every live surface reads the same state file, so
         the panes clear together."""
-        (cli._state_dir() / "transcript.json").write_text(
-            json.dumps({"text": ""}), encoding="utf-8"
-        )
+        state_files.write_transcript("")
         self._tick_text()
 
     def _apply_row_chrome(self) -> None:

@@ -4,12 +4,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from type_as_you_speak import cli
+from type_as_you_speak import cli, state_files
 
 
 def _stub_status(monkeypatch, tmp_path, running):
     monkeypatch.setattr(cli.system, "_is_running", lambda: (running, 123))
     monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    # The state-file protocol resolves its own directory (#697): point the
+    # owner at the same tmp dir the system-level patches use.
+    monkeypatch.setattr(state_files, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(cli.status, "_cpu_name", lambda: None)
 
 
@@ -28,6 +31,7 @@ def test_running_process_without_confirmed_readiness_is_preparing(
 ):
     monkeypatch.setattr(cli.system, "_is_running", lambda: (True, 123))
     monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(state_files, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(cli.status, "_cpu_name", lambda: None)
     (tmp_path / "live.json").write_text(json.dumps(live))
     status = cli._status_dict()
@@ -38,6 +42,7 @@ def test_running_process_without_confirmed_readiness_is_preparing(
 def test_matching_live_session_can_report_listening(monkeypatch, tmp_path):
     monkeypatch.setattr(cli.system, "_is_running", lambda: (True, 123))
     monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(state_files, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(cli.status, "_cpu_name", lambda: None)
     (tmp_path / "live.json").write_text(json.dumps({"pid": 123, "state": "listening"}))
     assert cli._status_dict()["state"] == "listening"
@@ -48,6 +53,7 @@ def test_matching_live_session_can_report_ready(monkeypatch, tmp_path):
     # state like listening/processing — status forwards it, not "preparing".
     monkeypatch.setattr(cli.system, "_is_running", lambda: (True, 123))
     monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(state_files, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(cli.status, "_cpu_name", lambda: None)
     (tmp_path / "live.json").write_text(json.dumps({"pid": 123, "state": "ready"}))
     assert cli._status_dict()["state"] == "ready"
@@ -136,13 +142,11 @@ def test_write_level_publishes_and_clears(monkeypatch, tmp_path):
     # The writer resolves its path from XDG_STATE_HOME (like the reader), so
     # point it at a fresh dir and exercise the real atomic write + clear.
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    from type_as_you_speak import runtime
-
-    runtime._write_level(0.3)
-    p = runtime._level_file()
+    state_files.write_level(0.3)
+    p = state_files.level_file()
     assert p.exists()
     payload = json.loads(p.read_text())
     assert payload["level"] == 0.3
     assert "ts" in payload
-    runtime._clear_level()
+    state_files.clear_level()
     assert not p.exists()

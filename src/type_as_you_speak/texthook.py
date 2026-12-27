@@ -37,7 +37,7 @@ or the configured path.
 import os
 import subprocess
 
-from . import offline, runtime
+from . import offline, runtime, session_log
 
 # The per-commit timeout bound (#456 decision Q2, settled 2026-12-23) is
 # configurable via text_hook_timeout_s (default the implemented 30 s) and
@@ -91,7 +91,7 @@ def rewrite(text: str) -> str:
         # Decision 2 (#456): fail closed. The guard is only ever installed
         # under strict mode and a session without it never starts — but the
         # refusal must not depend on which of the two signals it sees.
-        runtime._log("text hook refused under strict offline (original typed)")
+        session_log.log("text hook refused under strict offline (original typed)")
         return text
     try:
         done = subprocess.run(
@@ -106,27 +106,27 @@ def rewrite(text: str) -> str:
     except subprocess.TimeoutExpired as e:
         # Type-only logging throughout: an exception message can name the
         # private path, the script's output never belongs in a log.
-        runtime._log(f"text hook timed out: {type(e).__name__} (original typed)")
+        session_log.log(f"text hook timed out: {type(e).__name__} (original typed)")
         return text
     except Exception as e:
-        runtime._log(f"text hook failed: {type(e).__name__} (original typed)")
+        session_log.log(f"text hook failed: {type(e).__name__} (original typed)")
         return text
     if done.returncode != 0:
-        runtime._log(f"text hook exited {done.returncode} (original typed)")
+        session_log.log(f"text hook exited {done.returncode} (original typed)")
         return text
     out = done.stdout or b""
     if len(out) > MAX_OUTPUT_BYTES:
-        runtime._log("text hook output exceeded the cap (original typed)")
+        session_log.log("text hook output exceeded the cap (original typed)")
         return text
     try:
         rewritten = out.decode("utf-8")
     except UnicodeDecodeError as e:
-        runtime._log(f"text hook failed: {type(e).__name__} (original typed)")
+        session_log.log(f"text hook failed: {type(e).__name__} (original typed)")
         return text
     # One trailing newline is the shell's line discipline, not content.
     if rewritten.endswith("\n"):
         rewritten = rewritten[:-1]
     if not rewritten.strip():
-        runtime._log("text hook returned empty output (original typed)")
+        session_log.log("text hook returned empty output (original typed)")
         return text
     return rewritten

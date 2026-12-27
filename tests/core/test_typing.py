@@ -5,7 +5,7 @@ import os
 import subprocess
 from types import SimpleNamespace
 
-from type_as_you_speak import runtime, typing
+from type_as_you_speak import runtime, session_log, typing
 
 
 # ---- clipboard tool selection ------------------------------------------------
@@ -67,7 +67,7 @@ def test_clipboard_read_args_picks_whichever_tool_is_installed(monkeypatch):
 
 def test_dry_run_types_without_a_display(monkeypatch):
     monkeypatch.setenv("DICTATE_DRY_RUN", "1")
-    monkeypatch.setattr(runtime, "_log", lambda *a: None)
+    monkeypatch.setattr(session_log, "log", lambda *a: None)
     # Dry run reports "typed" — the pipeline ran end to end, nothing was
     # merely copied (#418 result contract).
     assert typing.make_type()("hello   world") == "typed"
@@ -75,7 +75,7 @@ def test_dry_run_types_without_a_display(monkeypatch):
 
 def test_type_text_rejects_blank_and_paren_only(monkeypatch):
     monkeypatch.setenv("DICTATE_DRY_RUN", "1")
-    monkeypatch.setattr(runtime, "_log", lambda *a: None)
+    monkeypatch.setattr(session_log, "log", lambda *a: None)
     type_text = typing.make_type()
     assert type_text("") is False
     assert type_text("   ") is False
@@ -101,7 +101,7 @@ def test_type_text_uses_ydotool_when_it_succeeds(monkeypatch, tmp_path):
         "run",
         lambda cmd, **kw: calls.append(cmd) or SimpleNamespace(),
     )
-    monkeypatch.setattr(runtime, "_log", lambda *a: None)
+    monkeypatch.setattr(session_log, "log", lambda *a: None)
     assert typing.make_type()("hi") == "typed"
     assert calls and calls[0][0] == "ydotool"
 
@@ -117,7 +117,7 @@ def test_type_text_falls_back_to_clipboard_when_ydotool_fails(monkeypatch, tmp_p
         return SimpleNamespace()
 
     monkeypatch.setattr(typing.subprocess, "run", _run)
-    monkeypatch.setattr(runtime, "_log", lambda *a: None)
+    monkeypatch.setattr(session_log, "log", lambda *a: None)
     # Clipboard fallback succeeded: reported as "copied", never as "typed"
     # (#418) — the text sits on the clipboard, not in the focused window.
     assert typing.make_type()("hi") == "copied"
@@ -131,7 +131,7 @@ def test_type_text_is_false_when_every_injection_fails(monkeypatch, tmp_path):
         raise subprocess.CalledProcessError(1, cmd)
 
     monkeypatch.setattr(typing.subprocess, "run", _run)
-    monkeypatch.setattr(runtime, "_log", lambda *a: None)
+    monkeypatch.setattr(session_log, "log", lambda *a: None)
     assert typing.make_type()("hi") is False
 
 
@@ -155,7 +155,7 @@ def test_type_exact_types_verbatim_without_collapse(monkeypatch, tmp_path):
         "run",
         lambda cmd, **kw: calls.append((cmd, kw)) or SimpleNamespace(),
     )
-    monkeypatch.setattr(runtime, "_log", lambda *a: None)
+    monkeypatch.setattr(session_log, "log", lambda *a: None)
     assert typing.type_exact("hi   there") is True
     cmd, kw = calls[0]
     assert cmd[:2] == ["ydotool", "type"]
@@ -174,7 +174,7 @@ def test_type_exact_empty_text_is_one_backspace(monkeypatch, tmp_path):
         "run",
         lambda cmd, **kw: calls.append(cmd) or SimpleNamespace(),
     )
-    monkeypatch.setattr(runtime, "_log", lambda *a: None)
+    monkeypatch.setattr(session_log, "log", lambda *a: None)
     assert typing.type_exact("") is True
     assert calls == [["ydotool", "key", "14:1", "14:0"]]
 
@@ -191,7 +191,7 @@ def test_type_exact_never_falls_back_to_clipboard(monkeypatch, tmp_path):
         raise subprocess.CalledProcessError(1, cmd)
 
     monkeypatch.setattr(typing.subprocess, "run", _run)
-    monkeypatch.setattr(runtime, "_log", lambda *a: None)
+    monkeypatch.setattr(session_log, "log", lambda *a: None)
     assert typing.type_exact("hi") is False
 
 
@@ -209,7 +209,7 @@ def test_type_exact_dry_run_injects_nothing(monkeypatch):
 
     monkeypatch.setattr(typing.subprocess, "run", _run)
     logged: list = []
-    monkeypatch.setattr(runtime, "_log", logged.append)
+    monkeypatch.setattr(session_log, "log", logged.append)
     assert typing.type_exact("hello   there") is True
     # The log carries the character count only (the logging contract:
     # counts, never content) — and no socket/env side effect happened.
@@ -229,7 +229,7 @@ def test_send_key_events_emits_modifier_key_release_order(monkeypatch, tmp_path)
         "run",
         lambda cmd, **kw: calls.append(cmd) or SimpleNamespace(),
     )
-    monkeypatch.setattr(runtime, "_log", lambda *a: None)
+    monkeypatch.setattr(session_log, "log", lambda *a: None)
     monkeypatch.setattr(runtime, "TYPE_MS", 10)
     assert typing.send_key_events([(29, 47)]) is True
     assert calls == [
@@ -255,7 +255,7 @@ def test_send_key_events_sends_combos_in_order(monkeypatch, tmp_path):
         "run",
         lambda cmd, **kw: calls.append(cmd) or SimpleNamespace(),
     )
-    monkeypatch.setattr(runtime, "_log", lambda *a: None)
+    monkeypatch.setattr(session_log, "log", lambda *a: None)
     assert typing.send_key_events([(29, 30), (29, 46)]) is True
     assert calls[0][4:] == [
         "29:1",
@@ -279,7 +279,7 @@ def test_send_key_events_reports_injection_failure(monkeypatch, tmp_path):
         raise subprocess.CalledProcessError(1, cmd)
 
     monkeypatch.setattr(typing.subprocess, "run", _run)
-    monkeypatch.setattr(runtime, "_log", lambda *a: None)
+    monkeypatch.setattr(session_log, "log", lambda *a: None)
     assert typing.send_key_events([(29, 47)]) is False
 
 
@@ -297,7 +297,7 @@ def test_send_key_events_dry_run_injects_nothing(monkeypatch):
 
     monkeypatch.setattr(typing.subprocess, "run", _run)
     logged: list = []
-    monkeypatch.setattr(runtime, "_log", logged.append)
+    monkeypatch.setattr(session_log, "log", logged.append)
     assert typing.send_key_events([(29, 47)]) is True
     # Counts only — never the command's content (the logging contract).
     assert logged == ["dry-run key events: 1 combo(s), 4 events"]
