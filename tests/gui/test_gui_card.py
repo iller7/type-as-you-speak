@@ -233,6 +233,40 @@ def test_glyph_icon_centres_its_ink(monkeypatch):
     assert abs(cy - (img.height() - 1) / 2.0) <= 1.0
 
 
+def test_glyph_icon_fallback_keeps_the_requested_colour(monkeypatch):
+    """The fallback path (a machine whose fonts lack the glyph — the CI
+    runners have no emoji font) must carry the requested colour: the
+    scheme flip has to redraw the fallback like every other glyph
+    (#716's CI walk). An unassigned private-use codepoint stands in for
+    "no font has this"."""
+    import pytest
+
+    try:
+        from PySide6.QtGui import QImage
+        from PySide6.QtWidgets import QApplication
+
+        from type_as_you_speak import gui_card
+    except ImportError as e:  # pragma: no cover - gui extra not installed
+        pytest.skip(f"PySide6 not available: {e}")
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    QApplication.instance() or QApplication([])
+
+    img = gui_card.glyph_icon("\U000f0000", "#ff0000", 16).pixmap(16, 16).toImage()
+    # Premultiplied alpha would scale the channels by alpha; sample the
+    # raw colour instead.
+    img = img.convertToFormat(QImage.Format.Format_ARGB32)
+    red = [
+        (img.pixel(x, y) >> 24 & 0xFF) > 32
+        and (img.pixel(x, y) >> 16) & 0xFF > 200
+        and (img.pixel(x, y) >> 8 & 0xFF) < 80
+        and (img.pixel(x, y) & 0xFF) < 80
+        for y in range(img.height())
+        for x in range(img.width())
+    ]
+    assert any(red), "the fallback drew no ink in the requested colour"
+
+
 def test_action_row_leaves_room_above_the_buttons(monkeypatch):
     """#686: the buttons no longer sit hard against the transcript
     box's bottom edge — the shared card's action row carries top

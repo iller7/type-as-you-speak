@@ -67,7 +67,12 @@ def glyph_icon(glyph: str, color: str, px: int = 16) -> QIcon:
     path.addText(0.0, 0.0, font, glyph)
     ink = path.boundingRect()
     if ink.isEmpty():
-        # The font lacks the glyph: fall back to centred text.
+        # The font lacks the glyph: fall back to centred text. The pen
+        # carries the requested colour — the fallback rides the scheme
+        # like every other glyph, not the painter's default black (the
+        # scheme-flip test caught it: a runner without an emoji font
+        # drew both schemes' glyphs in black).
+        painter.setPen(QColor(color))
         painter.drawText(pix.rect(), Qt.AlignmentFlag.AlignCenter, glyph)
     else:
         painter.translate(
