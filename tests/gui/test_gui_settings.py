@@ -1949,10 +1949,16 @@ def test_a_renamed_widget_fails_the_window_build(gui_env, monkeypatch):
     """#701: the controller captures its widget references at
     construction — a builder that stops assigning one fails the window
     build loudly, right here, instead of silently breaking a lifecycle
-    method at some later tick (the mixin's failure mode)."""
+    method at some later tick (the mixin's failure mode).
+
+    Embedded: the partial window must not leave a LIVE StatusPanel
+    timer behind — a 1s timer still ticking after this test could
+    deliver a status-line refresh to a window that never finished
+    building, during some LATER test's event loop (#701 review). The
+    embedded path builds no panel, so the partial window is inert."""
     from type_as_you_speak import gui_settings
     from type_as_you_speak.gui_settings_pages import ModelPage
 
     monkeypatch.setattr(ModelPage, "_model_rows", lambda self, f: None)
     with pytest.raises(AttributeError):
-        gui_settings.SettingsWindow()
+        gui_settings.SettingsWindow(embedded=True)
