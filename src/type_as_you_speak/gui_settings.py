@@ -156,6 +156,12 @@ class SettingsWindow(QMainWindow, SettingsLifecycle):
         self._granite_repo: str | None = None
         self._parakeet_repo: str | None = None
         self._cohere_repo: str | None = None
+        # The language combo is a VIEW of the active engine's language:
+        # each engine keeps its own value here (whisper's is config
+        # `language`, cohere's `cohere_language`), so switching engines
+        # never carries one engine's choice into another, and save writes
+        # both keys back. reload() refreshes both from the config.
+        self._lang_values = {"whisper": "en", "cohere": "auto"}
         # issue #241: the dictation key recorder is desktop chrome, persisted
         # in monitor.conf (never the engine's config.toml). _dictation_saved
         # tracks the persisted value so a save only acts when the combo
@@ -526,7 +532,10 @@ class SettingsWindow(QMainWindow, SettingsLifecycle):
         if isinstance(widget, QSlider):
             return self._selected_model()
         if key == "language":
-            return self._selected_lang()
+            # The combo is the active engine's view; `language` is
+            # whisper's knob and keeps whisper's value even while another
+            # engine is showing (save writes cohere's separately).
+            return self._lang_values["whisper"]
         if isinstance(widget, QCheckBox):
             return widget.isChecked()
         if isinstance(widget, QDoubleSpinBox):
@@ -614,6 +623,13 @@ class SettingsWindow(QMainWindow, SettingsLifecycle):
                     # rather than showing an empty path
                     value = self._default_file_for(key)
                 self._set_widget(key, widget, value)
+        # The language values are refreshed after the widget pass, not
+        # before: _set_widget for `language` writes the whisper display
+        # into the combo, and the combo's sync handler would otherwise
+        # store it under whichever engine is active until the rebuild
+        # below swaps the view.
+        self._lang_values["whisper"] = str(cfg.get("language", "en"))
+        self._lang_values["cohere"] = str(cfg.get("cohere_language", "auto"))
         self._set_device(str(cfg.get("device", "auto")))
         self._set_engine(str(cfg.get("engine", "whisper")))
         self._apply_engine_state()
@@ -698,6 +714,7 @@ class SettingsWindow(QMainWindow, SettingsLifecycle):
                 doc[key] = self._value_for(key, widget)
             doc["device"] = self._device_value()
             doc["engine"] = self._engine_value()
+            doc["cohere_language"] = self._lang_values["cohere"]
             doc["hotwords"] = ",".join(inline["hotwords"])
             doc["hallucination_tails"] = inline["tails"]
             doc["cleanup_fillers"] = inline["fillers"]

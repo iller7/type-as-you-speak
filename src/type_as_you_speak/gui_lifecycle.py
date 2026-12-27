@@ -145,14 +145,7 @@ class SettingsLifecycle:
                 base = cohere_asr.model_label({"cohere_model": name})
                 size = gui_data._cohere_size(name)
                 cached = gui_system._cohere_available(name)
-            if size:
-                base += f"  ({size})"
-            if cached:
-                self.model_label.setText(base + " - " + self.tr("cached locally ✓"))
-            else:
-                self.model_label.setText(
-                    base + " - " + self.tr("not downloaded (press Download)")
-                )
+            self.model_label.setText(self._model_summary(base, size, cached))
             return
         if self.model_custom is not None:
             self.model_label.setText(
@@ -163,20 +156,64 @@ class SettingsLifecycle:
             )
             return
         name = gui_data._model_name_at(self.model_slider.value(), self._selected_lang())
-        size = gui_data._model_size(name)
-        base = name + (f"  ({size})" if size else "")
-        if gui_system._model_available(name):
-            self.model_label.setText(base + " - " + self.tr("cached locally ✓"))
-        else:
-            self.model_label.setText(
-                base + " - " + self.tr("not downloaded (press Download)")
+        self.model_label.setText(
+            self._model_summary(
+                name, gui_data._model_size(name), gui_system._model_available(name)
             )
+        )
+
+    def _model_summary(self, name: str, size: str, cached: bool) -> str:
+        """The line under the model picker, compact: name · size · state.
+        The Download button right above already says what pressing it
+        does, so the state stops spelling it out (user walk, 2026-12-27)."""
+        parts = [name]
+        if size:
+            parts.append(size)
+        parts.append(
+            self.tr("cached locally ✓") if cached else self.tr("not downloaded")
+        )
+        return " · ".join(parts)
+
+    def _rebuild_lang_combo(self, engine: str) -> None:
+        """Swap the language row's items to the engine's matrix and select
+        that engine's stored value. Signals stay blocked: a rebuild is a
+        view swap, not a user edit, and _model_lang_sync must not read it
+        as one (that would store the whisper display under the active
+        engine before the view changes)."""
+        if engine == "whisper":
+            entries = gui_data.lang_entries()
+        elif engine == "cohere":
+            from . import cohere_asr
+
+            entries = gui_data.lang_entries(cohere_asr.COHERE_LANGUAGES)
+        else:
+            # granite/parakeet accept no language hint (verified against
+            # transformers' processors): auto-detect is the whole matrix.
+            entries = gui_data.lang_entries(frozenset())
+        combo = self.lang_combo
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItems(
+            [gui_data.lang_item(c, native, flag) for c, native, flag in entries]
+        )
+        codes = [c for c, _native, _flag in entries]
+        want = self._lang_values.get(engine, "auto")
+        combo.setCurrentIndex(codes.index(want) if want in codes else 0)
+        combo.blockSignals(False)
 
     def _model_lang_sync(self) -> None:
-        """Language changed: the current notch now stands for its
-        multilingual twin (same size class, right language) — just say so
-        and refresh the label/button."""
+        """The combo changed: store the value under the ACTIVE engine (the
+        row is a per-engine view — whisper's is config `language`, cohere's
+        `cohere_language`), then, for whisper only, say which model family
+        the current notch now stands for."""
         lang = self._selected_lang()
+        engine = self._engine_value()
+        self._lang_values[engine] = lang
+        if engine != "whisper":
+            # Under a torch-chain engine nothing else moves: the model
+            # family and the download target do not depend on the language
+            # (granite/parakeet detect; cohere's picker is size-only).
+            return
         en, ml = gui_data.MODEL_RANKS[self.model_slider.value()]
         if self.model_custom is None and lang not in ("auto", "en", "") and en != ml:
             native = next((n for c, n, _f in gui_data.LANGUAGES if c == lang), lang)
@@ -753,6 +790,12 @@ class SettingsLifecycle:
         self.granite_size_label.setVisible(engine == "granite")
         self.parakeet_size_label.setVisible(engine == "parakeet")
         self.cohere_slider.setVisible(engine == "cohere")
+        # The language row is the active engine's matrix: live for whisper
+        # (every code — it also picks the model family) and cohere (the
+        # codes its API accepts); reduced to the single auto-detect row
+        # and disabled for granite/parakeet, whose APIs take no hint.
+        self.lang_combo.setEnabled(engine in ("whisper", "cohere"))
+        self._rebuild_lang_combo(engine)
         for w in self._whisper_only:
             w.setEnabled(whisper)
         # The commit-lag spin obeys the engine's floor: a session clamps a

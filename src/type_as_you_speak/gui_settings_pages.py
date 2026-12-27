@@ -27,6 +27,7 @@ objects, not duplicates.
 import os
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -49,6 +50,21 @@ from PySide6.QtWidgets import (
 from . import gui_data, gui_system
 from .config import load_config
 from .gui_pages import spin_box
+
+
+def _muted_label(text: str) -> QLabel:
+    """A secondary line in the style's hint grey: readable in both
+    schemes without a stylesheet to re-apply on a scheme change (the
+    PlaceholderText palette role follows the style), and not merely
+    disabled — it is chrome that stays valid, not a control you lost."""
+    lbl = QLabel(text)
+    lbl.setTextFormat(Qt.TextFormat.PlainText)
+    pal = lbl.palette()
+    pal.setColor(
+        QPalette.ColorRole.WindowText, pal.color(QPalette.ColorRole.PlaceholderText)
+    )
+    lbl.setPalette(pal)
+    return lbl
 
 
 class _OwnerPage(QWidget):
@@ -106,46 +122,76 @@ class ModelPage(_OwnerPage):
         # never be chosen into existence.
         self._eng_btns: dict[str, QRadioButton] = {}
         self._eng_group = QButtonGroup(self)
-        eng_row = QHBoxLayout()
-        # each radio explains its own engine and the trade-off from that
-        # side (issue #274 step 5); the row label carries the generic
-        # "what an engine is" instead - registered explicitly below, so
-        # the wire pass skips it rather than lending it the first radio's
-        # tip (labels already in _tips are left alone)
-        for name, text, tip_key in (
-            ("whisper", self.tr("Whisper"), "engine_whisper"),
-            ("granite", self.tr("Granite Speech"), "engine_granite"),
-            ("parakeet", self.tr("Parakeet"), "engine_parakeet"),
-            ("cohere", self.tr("Cohere Transcribe"), "engine_cohere"),
+        # One row per engine: the names differ enough in length that a
+        # single horizontal row left ragged gaps between the radios, and
+        # each engine's trade-off was hidden in its hover tip. Every row
+        # now carries the radio plus a short muted line, so the whole
+        # choice reads at a glance. The radios are the whole engine
+        # surface - only registered engines can be picked, so an unknown
+        # engine can never be chosen into existence.
+        eng_col = QVBoxLayout()
+        for name, text, blurb, tip_key in (
+            (
+                "whisper",
+                self.tr("Whisper"),
+                self.tr("default · no extra deps · CPU-friendly"),
+                "engine_whisper",
+            ),
+            (
+                "granite",
+                self.tr("Granite Speech"),
+                self.tr("accuracy · 7 languages"),
+                "engine_granite",
+            ),
+            (
+                "parakeet",
+                self.tr("Parakeet"),
+                self.tr("accuracy · 25 languages"),
+                "engine_parakeet",
+            ),
+            (
+                "cohere",
+                self.tr("Cohere Transcribe"),
+                self.tr("quiet on silence · 14 languages"),
+                "engine_cohere",
+            ),
         ):
             rb = QRadioButton(text)
             self._register(rb, gui_data.TIPS[tip_key])
             self._eng_group.addButton(rb)
             self._eng_btns[name] = rb
-            eng_row.addWidget(rb)
+            line = QHBoxLayout()
+            line.addWidget(rb)
+            line.addWidget(_muted_label(blurb))
+            line.addStretch(1)
+            eng_col.addLayout(line)
         self._set_engine(str(load_config().get("engine", "whisper")))
         eng_label = QLabel(self.tr("Engine:"))
         self._register(eng_label, gui_data.TIPS["engine"], title=self.tr("Engine"))
-        f.addRow(eng_label, eng_row)
+        f.addRow(eng_label, eng_col)
         # (The reason row that used to live here is gone: what granite
         # handles itself, and the extra it needs, is the granite radio's
         # own hover tip now — issue #274 step 5.)
 
-        # language: it decides which model family the slider means
-        # (.en vs multilingual). Whisper-only: the torch-chain engines
-        # detect the language themselves, so the row greys out under them.
+        # language: the row is the ACTIVE engine's matrix, not a whisper-
+        # only knob (user walk, 2026-12-27): whisper decides the model
+        # family with it (.en vs multilingual) and gets every code; cohere
+        # takes the code its API accepts; granite/parakeet accept no hint
+        # at all and show only auto-detect. The lifecycle rebuild swaps
+        # the items on engine switch; the value lives per engine in the
+        # window's _lang_values, so one engine's choice never leaks into
+        # another (auto-detect stays the torch engines' default).
         self.lang_combo = QComboBox()
         self.lang_combo.setEditable(True)
         self._register(self.lang_combo, gui_data.TIPS["language"])
         self.lang_combo.addItems(
             [
-                "🌐 Auto-detect" if c == "auto" else f"{flag} {native} ({c})"
+                gui_data.lang_item(c, native, flag)
                 for c, native, flag in gui_data.LANGUAGES
             ]
         )
         self.lang_combo.currentTextChanged.connect(self._model_lang_sync)
         self._fields["language"] = self.lang_combo
-        self._whisper_only.append(self.lang_combo)
         f.addRow(self.tr("Language:"), self.lang_combo)
 
         # install row (issue #274 step 5, #288): shown under the
@@ -208,7 +254,9 @@ class ModelPage(_OwnerPage):
         self.model_slider.setRange(0, len(gui_data.MODEL_RANKS) - 1)
         self.model_slider.setPageStep(1)
         self.model_slider.setSingleStep(1)
-        self.model_slider.setTickPosition(QSlider.TickPosition.TicksBelow)
+        # No tick marks: unlabelled ticks carry no information (the handle
+        # snaps per notch and the line under the row names the current
+        # one), they only added visual noise (user walk, 2026-12-27).
         self.model_slider.setTracking(False)
         self.model_slider.valueChanged.connect(self._slider_moved)
         self.model_custom: str | None = None  # set: a model not on the slider
@@ -265,7 +313,6 @@ class ModelPage(_OwnerPage):
         self.cohere_slider.setRange(0, max(len(gui_data._cohere_sizes()) - 1, 0))
         self.cohere_slider.setPageStep(1)
         self.cohere_slider.setSingleStep(1)
-        self.cohere_slider.setTickPosition(QSlider.TickPosition.TicksBelow)
         self.cohere_slider.setTracking(False)
         self.cohere_slider.valueChanged.connect(self._cohere_slider_moved)
         self._register(
@@ -393,7 +440,10 @@ class ModelPage(_OwnerPage):
         self._fields["cpu_threads"] = threads
         self._register(threads, gui_data.TIPS["cpu_threads"])
         f.addRow(self.tr("CPU threads:"), threads)
-        self._whisper_only.extend((self.lang_combo, self._fields["cpu_threads"]))
+        # cpu_threads stays whisper-only (CTranslate2's knob); the language
+        # row is no longer in this list — it is the active engine's matrix
+        # now (see _apply_engine_state).
+        self._whisper_only.append(self._fields["cpu_threads"])
 
         # strict offline sits at the bottom of the page: it governs the whole
         # session (network guard + the cache requirement), not one row above

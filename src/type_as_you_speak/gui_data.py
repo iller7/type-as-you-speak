@@ -220,18 +220,35 @@ LANGUAGES = [
 ]
 
 
+def lang_item(code: str, native: str, flag: str) -> str:
+    """The one display form of a language entry ("🌐 Auto-detect" or
+    "flag Native (code)"). The combo builder and both lookups call this,
+    so the formatting cannot drift between the surfaces that show or
+    parse a language."""
+    return "🌐 Auto-detect" if code == "auto" else f"{flag} {native} ({code})"
+
+
+def lang_entries(only: frozenset | None = None) -> list:
+    """The LANGUAGES rows for a combo: all of them, or just `only` plus
+    the auto-detect row. The per-engine matrix (whisper: all; cohere: the
+    codes its API accepts; granite/parakeet: auto only) filters through
+    here so every caller builds the rows the same way."""
+    if only is None:
+        return list(LANGUAGES)
+    return [e for e in LANGUAGES if e[0] == "auto" or e[0] in only]
+
+
 def _lang_display(code: str) -> str | None:
     for c, native, flag in LANGUAGES:
         if c == code:
-            return "🌐 Auto-detect" if c == "auto" else f"{flag} {native} ({c})"
+            return lang_item(c, native, flag)
     return None
 
 
 def _lang_code(text: str) -> str:
     t = text.strip()
     for c, native, flag in LANGUAGES:
-        disp = "🌐 Auto-detect" if c == "auto" else f"{flag} {native} ({c})"
-        if t == disp:
+        if t == lang_item(c, native, flag):
             return c
     m = re.search(r"\(([a-z]{2,3})\)\s*$", t)
     return m.group(1) if m else (t or "auto")

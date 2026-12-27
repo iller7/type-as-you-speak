@@ -44,8 +44,16 @@ parakeet_model = "0.6b-v3"
 # for advanced use.
 cohere_model = "2.0-nano"
 
-# Language code for Whisper.
+# Language code for Whisper (also picks the .en vs multilingual model
+# family at each slider notch).
 language = "en"
+
+# Language for Cohere Transcribe: one of its 14 supported ISO 639-1 codes
+# (ar de el en es fr it ja ko nl pl pt vi zh), or "auto" (default) to let
+# the model detect — detection is slightly less accurate on clips shorter
+# than ~3 s. Whisper's `language` above is a separate knob; Granite Speech
+# and Parakeet detect the language themselves and accept no hint.
+cohere_language = "auto"
 
 # Device:
 #   "auto" — use the GPU if it can hold a model, else fall back to CPU (default)
