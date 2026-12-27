@@ -45,7 +45,7 @@ from PySide6.QtCore import (
     Signal,
     Slot,
 )
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtWidgets import (
     QApplication,
     QMainWindow,
@@ -195,19 +195,20 @@ class PillWindow(QMainWindow):
 
         # #682: the action row mirrors the Monitor's Live row — Copy (the
         # card's diamond, now with its word), Start/Stop, Cancel, Clear.
-        # #661: the pill window takes no keyboard focus, so selection +
-        # Ctrl-C can never work there — the copy control is the
-        # keyboard-free path to the transcript. Disabled while there is
-        # nothing to copy, like Clear.
-        self.copy_btn = QPushButton(self.tr("◇ Copy"))
+        # DRY follow-up to #689: the row's glyphs and colours ride
+        # gui_card's one table (style_action_button), the same calls the
+        # Monitor's row makes — no inline glyph in the word any more, and
+        # the two rows cannot drift. #661: the pill window takes no
+        # keyboard focus, so selection + Ctrl-C can never work there —
+        # the copy control is the keyboard-free path to the transcript.
+        # Disabled while there is nothing to copy, like Clear.
+        self.copy_btn = QPushButton(self.tr("Copy"))
         self.copy_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.copy_btn.setEnabled(False)
         self.copy_btn.setAccessibleName(self.tr("Copy"))
         self.copy_btn.setToolTip(self.tr("Copy the transcript to the clipboard"))
         self.copy_btn.clicked.connect(self._copy_transcript)
         self.card.actions.addWidget(self.copy_btn)
-        QGuiApplication.styleHints().colorSchemeChanged.connect(self._apply_copy_icon)
-        self._apply_copy_icon()
 
         self.stop_btn = QPushButton(self.tr("Stop"), self.card)
         self.stop_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -231,6 +232,8 @@ class PillWindow(QMainWindow):
         self.clear_btn.clicked.connect(self._clear_transcript)
         self.card.actions.addWidget(self.clear_btn)
         self.card.actions.addStretch(1)
+        QGuiApplication.styleHints().colorSchemeChanged.connect(self._apply_row_chrome)
+        self._apply_row_chrome()
 
         # The shared waveform (#651, restyled #671): the same scope the
         # Monitor feeds, so the pill and the Monitor cannot drift apart.
@@ -283,7 +286,12 @@ class PillWindow(QMainWindow):
         busy = self._action_in_flight
         self.stop_btn.setEnabled(running and not busy)
         self.cancel_btn.setEnabled(running and not busy)
-        self.stop_btn.setText(self.tr("Stop") if running else self.tr("Start"))
+        word = self.tr("Stop") if running else self.tr("Start")
+        if self.stop_btn.text() != word:
+            # #689's stance on the pill too: the glyph and its colour
+            # follow the state switch (gui_card's one table).
+            self.stop_btn.setText(word)
+            self._apply_row_chrome()
 
     def _tick_text(self) -> None:
         try:
@@ -311,15 +319,23 @@ class PillWindow(QMainWindow):
         )
         self._tick_text()
 
-    def _apply_copy_icon(self) -> None:
-        """#677/#682: the copy control keeps the card's diamond, now with
-        its word, in the scheme's accent; disabled keeps the muted step so
-        the state still reads."""
-        t = gui_wave.current_palette()
-        self.copy_btn.setStyleSheet(
-            f"QPushButton {{ color: {t['accent']}; }}"
-            f"QPushButton:disabled {{ color: {t['muted']}; }}"
+    def _apply_row_chrome(self) -> None:
+        """#671/#689 follow-up (DRY): the row's glyphs and colours ride
+        gui_card's one table — the same calls the Monitor's Live row
+        makes — so the two rows cannot drift. The scheme flip restyles
+        the whole row live; the host keeps its own behaviour (NoFocus
+        per #661, the tooltips, the disabled states)."""
+        gui_card.style_action_button(self.copy_btn, "copy")
+        gui_card.style_action_button(self.cancel_btn, "cancel")
+        gui_card.style_action_button(self.clear_btn, "clear")
+        kind = gui_card.session_kind(
+            self.stop_btn.text(), self.tr("Stop"), self.tr("Start")
         )
+        if kind is None:
+            self.stop_btn.setIcon(QIcon())
+            self.stop_btn.setStyleSheet("")
+        else:
+            gui_card.style_action_button(self.stop_btn, kind)
 
     def _copy_transcript(self) -> None:
         """#661: the whole transcript to the clipboard — the same

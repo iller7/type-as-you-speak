@@ -778,17 +778,19 @@ class MonitorWindow(QMainWindow):
 
     def _apply_icon_colors(self) -> None:
         """#677/#682/#688: the copy control keeps the card's diamond in
-        the scheme's accent. #688 moves every glyph into a real button
-        icon — centred with its word — and the row's other glyphs ride
-        the ink like their words. Only Start/Stop carry a state colour,
-        and that rides with the shared bar's own buttons."""
-        t = gui_wave.current_palette()
-        self.copy_btn.setIcon(gui_card.glyph_icon("◇", t["accent"]))
-        self.copy_btn.setStyleSheet(f"QPushButton {{ color: {t['accent']}; }}")
-        ink = t["ink"]
-        self.clear_btn.setIcon(gui_card.glyph_icon("⌫", ink))
-        self.pill_btn.setIcon(gui_card.glyph_icon("▣", ink))
-        self.pin_btn.setIcon(gui_card.glyph_icon("▲", ink))
+        the scheme's accent, the row's other glyphs ride the ink like
+        their words, and only Start/Stop carry a state colour — that
+        rides with the shared bar's own buttons. DRY follow-up: the
+        glyphs and colours ride gui_card's one table
+        (style_action_button) — the same calls the pill's row makes, so
+        the two rows cannot drift."""
+        for btn, kind in (
+            (self.copy_btn, "copy"),
+            (self.clear_btn, "clear"),
+            (self.pill_btn, "pill"),
+            (self.pin_btn, "pin"),
+        ):
+            gui_card.style_action_button(btn, kind)
 
     def _apply_tab_style(self) -> None:
         """#677: the tab strip in the scheme's tokens — unselected tabs

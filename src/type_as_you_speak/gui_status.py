@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import gui_card, gui_wave, status
+from . import gui_card, status
 from .config import load_config
 
 
@@ -227,30 +227,23 @@ class StatusPanel(QWidget):
         self._timer.stop()
 
     def _apply_button_chrome(self) -> None:
-        """#688: the buttons' glyphs and colours. Start wears the
-        scheme's accent with ▶, Stop the danger red with ■ — text and
+        """#688, DRY follow-up: the glyphs and colours ride gui_card's
+        one table (style_action_button / session_kind) — the same calls
+        the pill's row makes, so the two rows cannot drift. Start wears
+        the scheme's accent with ▶, Stop the danger red with ■ — text and
         icon together, so the state reads at a glance; Cancel's ✕ rides
         the ink like its word. The unavailable state's plain Toggle
         promises no action, so it carries neither. The colour lives on
-        the buttons themselves, so the standalone bar wears it too; the
-        disabled mute is restated here because the host card's own
-        disabled rule must not win over the button's state colour."""
-        t = gui_wave.current_palette()
-        self.cancel_btn.setIcon(gui_card.glyph_icon("✕", t["ink"]))
-        text = self.session_btn.text()
-        if text == self.tr("Stop"):
-            glyph, color = "■", t["danger"]
-        elif text == self.tr("Start"):
-            glyph, color = "▶", t["accent"]
-        else:
+        the buttons themselves, so the standalone bar wears it too."""
+        kind = gui_card.session_kind(
+            self.session_btn.text(), self.tr("Stop"), self.tr("Start")
+        )
+        if kind is None:
             self.session_btn.setIcon(QIcon())
             self.session_btn.setStyleSheet("")
-            return
-        self.session_btn.setIcon(gui_card.glyph_icon(glyph, color))
-        self.session_btn.setStyleSheet(
-            f"QPushButton {{ color: {color}; }}"
-            f"QPushButton:disabled {{ color: {t['muted']}; }}"
-        )
+        else:
+            gui_card.style_action_button(self.session_btn, kind)
+        gui_card.style_action_button(self.cancel_btn, "cancel")
 
     def _show_status(self, st: dict | None) -> None:
         # A session action still running on the pool keeps both buttons
