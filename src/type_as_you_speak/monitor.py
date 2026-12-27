@@ -5,17 +5,21 @@
 Layout (one window, no duplication):
 
   ┌──────────────────────────────────────────────────────────────────┐
-  │ [shared bar]  ● Listening — small.en on RTX 5090   [Start][Help] │ <- the
-  ├──────────────────────────────────────────────────────────────────┤   settings'
+  │ [shared bar]  ● Listening — small.en on RTX 5090        [Help]   │ <- the
+  ├──────────────────────────────────────────────────────────────────┤   shared
   │  Live History Model System Corrections Typing About   │  Help    │   status line
-  │  ┌────────────────────────────────────────────────┐   │  panel   │   + Start/Stop,
-  │  │ (tab content)                                   │   │  (split  │   + Help toggle,
-  │  │  Monitor  : waveform + transcript + Copy + Clear │   │   right, │   shared by
-  │  │  Model / System / Corrections / Typing: one page │   │   drag)  │   every tab —
-  │  │  each (Save row below the strip); About: version │   │          │   any future
-  │  └────────────────────────────────────────────────┘   │          │   tab inherits
+  │  ┌────────────────────────────────────────────────┐   │  panel   │   + Help toggle,
+  │  │ (tab content)                                   │   │  (split  │   shared by
+  │  │  Monitor  : wave + status + transcript and a    │   │   right, │   every tab —
+  │  │  row of Copy/Start/Cancel/Clear/Pin (#682)      │   │   drag)  │   any future
+  │  │  Model / System / Corrections / Typing: one page │   │          │   tab inherits
+  │  │  each (Save row below the strip); About: version │   │          │   it
+  │  └────────────────────────────────────────────────┘   │          │
   │  [Save] [Revert] [Open config file]  (settings tabs only)        │
   └──────────────────────────────────────────────────────────────────┘
+
+#682: the shared bar keeps the status line and the Help toggle — Start/Stop
+and Cancel are the Live row's, mirroring the pill's action row.
 
 The Help panel spans exactly the band between the shared bar and the action
 row — it never overlaps either (issue #230).
@@ -25,8 +29,9 @@ pages, the shared bar and the action row are the SAME
 ``gui_settings.SettingsWindow`` (one embedded instance: its pages become the
 top-level tabs, its Save row sits below the strip, its ``_tays``/``_status_line``
 drive the bar), and the About tab is the same ``AboutView`` the settings window
-builds — so there is one implementation of the status line, the Start/Stop,
-the settings pages and the About content, not a copy per tab.
+builds — so there is one implementation of the status line, the Start/Stop
+(the shared bar's buttons, relocated to the Live row by #682), the settings
+pages and the About content, not a copy per tab.
 
 Passive — it is NOT the typing target. The engine types into whatever window is
 focused; this window only MIRRORS the session by reading the files the engine
@@ -138,9 +143,13 @@ class MonitorWindow(QMainWindow):
         self._settings = gui_settings.SettingsWindow(embedded=True)
         self._settings.setParent(self)
 
-        # Shared bar (status line + Start/Stop + Help toggle) above every
-        # tab — the same implementation the standalone settings window uses.
-        self._status = gui_settings.StatusPanel(self._settings, self)
+        # Shared bar (status line + Help toggle) above every tab — the same
+        # implementation the standalone settings window uses. #682: the
+        # bar keeps no session buttons; Start/Cancel are the Live row's
+        # (relocated below), mirroring the pill's action row.
+        self._status = gui_settings.StatusPanel(
+            self._settings, self, session_controls=False
+        )
 
         central = QWidget()
         self.setCentralWidget(central)
@@ -211,7 +220,7 @@ class MonitorWindow(QMainWindow):
 
         # The settings action row (Save / Revert / Open config + hint) lives
         # below the strip and shows only on the settings-family tabs — the
-        # Live tab has its own Copy/Pin row and About needs none. One
+        # Live tab has its own session row (#682) and About needs none. One
         # implementation: the settings window's own action row.
         self._settings_actions = self._settings.actions_widget
         root.addWidget(self._settings_actions)
@@ -330,14 +339,23 @@ class MonitorWindow(QMainWindow):
         # used by the panel applet) leads and the transcript follows (issue
         # #224 — the scope used to be behind and the transcript dominated);
         # a QQuickWidget hosts the scope in this Qt-Widgets window and the
-        # card's feeds stay exactly as they were.
-        self.card = gui_card.DictationCard(w, title=self.tr("Dictation"))
+        # card's feeds stay exactly as they were. #682: no faux top bar —
+        # the window's native decoration carries the title.
+        self.card = gui_card.DictationCard(w)
         root.addWidget(self.card, 1)
         self.wave = self.card.wave
         self.wave.setMinimumHeight(72)
         self.wave.setSource(QUrl.fromLocalFile(self._wave_qml_path))
         self.wave._fit()
         self._help_register(self.wave, gui_data.TIPS["waveform"], self.tr("Waveform"))
+        # #682: the display-only surfaces toggle dictation on a double
+        # click — the same affordance the pill carries — and the help panel
+        # notes it on both surfaces. The callback resolves the panel at
+        # fire time, so the action stays the shared bar's one engine.
+        self.card.set_double_click_toggle(lambda: self._status.toggle())
+        self._help_register(
+            self.card.status_row, gui_data.TIPS["status_line"], self.tr("Status line")
+        )
 
         self.transcript = self.card.transcript
         self.transcript.setAccessibleName(self.tr("Transcript"))
@@ -354,22 +372,30 @@ class MonitorWindow(QMainWindow):
         self._phase_reader.updated.connect(self._show_phase)
         self._phase_reader.refresh()
 
-        # No Start/Stop here: the shared bar above the tabs owns it. Both
-        # buttons carry context help like every other view on this tab.
+        # #682: the action row mirrors the pill's — Copy (the card's
+        # diamond, now with its word), Start/Stop, Cancel, Clear — plus the
+        # Monitor-only Pin on top. Start/Cancel are the shared bar's own
+        # buttons, relocated here: the bar keeps the status line and Help.
+        # Both carry context help like every other view on this tab.
         actions = self.card.actions
-        actions.addStretch(1)
-        # #677: the card's purple diamond is the copy icon now — it sits
-        # where the Copy button was; the scheme's accent colours it. Like
-        # every help-registered view it carries no native tooltip: the
-        # Help panel is its only surface.
-        self.copy_btn = QPushButton("◇")
+        # #677: the card's purple diamond is the copy icon — the scheme's
+        # accent colours it. Like every help-registered view it carries no
+        # native tooltip: the Help panel is its only surface.
+        self.copy_btn = QPushButton("◇ Copy")
         self.copy_btn.setAccessibleName(self.tr("Copy"))
         self.copy_btn.clicked.connect(self._copy)
         self._help_register(self.copy_btn, gui_data.TIPS["copy"], self.tr("Copy"))
-        QGuiApplication.styleHints().colorSchemeChanged.connect(
-            self._apply_scheme_chrome
-        )
-        self._apply_scheme_chrome()
+        actions.addWidget(self.copy_btn)
+        self._status.relocate_session_controls(actions)
+        # #673: Clear wipes the displayed committed transcript by hand —
+        # disabled while there is nothing shown, styled like the rest of
+        # the card's controls in both schemes.
+        self.clear_btn = QPushButton(self.tr("Clear"))
+        self.clear_btn.setAccessibleName(self.tr("Clear"))
+        self.clear_btn.setToolTip(self.tr("Clear the displayed transcript"))
+        self.clear_btn.setEnabled(False)
+        self.clear_btn.clicked.connect(self._clear_transcript)
+        actions.addWidget(self.clear_btn)
         self.pin_btn = QPushButton(self.tr("Pin on top"))
         if _on_wayland():
             # xdg-shell has no keep-above request: the flag would be ignored,
@@ -384,17 +410,12 @@ class MonitorWindow(QMainWindow):
             self.pin_btn.toggled.connect(self._pin_toggled)
             pin_tip = gui_data.TIPS["pin"]
         self._help_register(self.pin_btn, pin_tip, self.tr("Pin on top"))
-        actions.addWidget(self.copy_btn)
-        # #673: Clear wipes the displayed committed transcript by hand —
-        # disabled while there is nothing shown, styled like the rest of
-        # the card's controls in both schemes.
-        self.clear_btn = QPushButton(self.tr("Clear"))
-        self.clear_btn.setAccessibleName(self.tr("Clear"))
-        self.clear_btn.setToolTip(self.tr("Clear the displayed transcript"))
-        self.clear_btn.setEnabled(False)
-        self.clear_btn.clicked.connect(self._clear_transcript)
-        actions.addWidget(self.clear_btn)
         actions.addWidget(self.pin_btn)
+        actions.addStretch(1)
+        QGuiApplication.styleHints().colorSchemeChanged.connect(
+            self._apply_scheme_chrome
+        )
+        self._apply_scheme_chrome()
 
     def _show_phase(self, st: dict | None) -> None:
         """The card's status line, the pill's words (#671)."""
@@ -458,7 +479,7 @@ class MonitorWindow(QMainWindow):
 
     def _tab_changed(self, index: int) -> None:
         """The action row belongs to the settings pages: show it on the
-        settings-family tabs only (the Live tab has Copy/Pin of its own,
+        settings-family tabs only (the Live tab has its session row, #682;
         About needs no actions)."""
         self._settings_actions.setVisible(index in self._SETTINGS_TABS)
         if index == _HISTORY_TAB_INDEX:
@@ -711,10 +732,10 @@ class MonitorWindow(QMainWindow):
         self._apply_tab_style()
 
     def _apply_icon_colors(self) -> None:
-        """#677: the diamond copy icon follows the scheme's accent, like
-        the card's chrome."""
+        """#677/#682: the copy control keeps the card's diamond, now with
+        its word, in the scheme's accent — like the card's chrome."""
         self.copy_btn.setStyleSheet(
-            f"color: {gui_wave.current_palette()['accent']}; font-size: 12pt;"
+            f"QPushButton {{ color: {gui_wave.current_palette()['accent']}; }}"
         )
 
     def _apply_tab_style(self) -> None:

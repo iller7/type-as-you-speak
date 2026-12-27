@@ -21,7 +21,7 @@ Published packages and the default source installer include the settings UI. For
 
 ## The tabs
 
-Above the settings sit a live start/stop panel and a shared status bar. Beside Start/Stop sits **Cancel** — enabled only while a session runs; it discards the session (pending audio and held text, nothing typed) where Stop finalises it. The bar names the model and the exact runtime device — e.g. "● Listening - small.en on NVIDIA GeForce RTX 5090 (CUDA)" — and adds a tail only on a genuine disagreement with the saved config: the privacy tail when the running policy differs ("privacy setting changed; stop and restart to apply"), or "(configured: … - applies to the next session)" when the configured device is not what the session runs on. "auto" always resolves to the running device, so it never counts as drift.
+Above the settings sits the shared status bar. It names the model and the exact runtime device — e.g. "● Listening - small.en on NVIDIA GeForce RTX 5090 (CUDA)" — and adds a tail only on a genuine disagreement with the saved config: the privacy tail when the running policy differs ("privacy setting changed; stop and restart to apply"), or "(configured: … - applies to the next session)" when the configured device is not what the session runs on. "auto" always resolves to the running device, so it never counts as drift. Start/Stop and Cancel sit on the Live tab's action row (#682), mirroring the floating pill — Cancel is enabled only while a session runs; it discards the session (pending audio and held text, nothing typed) where Stop finalises it.
 
 Every config option sits on one flat tab strip — no tabs within tabs:
 
@@ -44,7 +44,7 @@ Every config option sits on one flat tab strip — no tabs within tabs:
 
 ## The Help panel
 
-Hover any field or its label (or **Tab** to the field) and the **Help** panel explains what it does in plain English — the panel is the help surface, so hover shows no duplicate tooltip. The **Help** button — on the shared status line, right of **Start** — opens and shuts the panel: it appears beside the tabs (below the status line, above the action row), resizable by dragging its edge, word-wrapped (long tips are never cropped), and it keeps updating while shut, so opening it always shows what the cursor is on. A **✕** in the panel's corner shuts it too; **F1** toggles it from the keyboard as well — F1 is never part of dictated text, so the dictation can't re-trigger it. Its open/shut state and width are remembered.
+Hover any field or its label (or **Tab** to the field) and the **Help** panel explains what it does in plain English — the panel is the help surface, so hover shows no duplicate tooltip. The **Help** button — at the end of the shared status line — opens and shuts the panel: it appears beside the tabs (below the status line, above the action row), resizable by dragging its edge, word-wrapped (long tips are never cropped), and it keeps updating while shut, so opening it always shows what the cursor is on. A **✕** in the panel's corner shuts it too; **F1** toggles it from the keyboard as well — F1 is never part of dictated text, so the dictation can't re-trigger it. Its open/shut state and width are remembered.
 
 ## Saving
 

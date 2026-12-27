@@ -136,16 +136,27 @@ class StatusPanel(QWidget):
 
     One implementation, reused by both the standalone settings window and the
     combined main window (where it sits above every tab, so the bar is identical
-    on all of them and any future tab inherits it automatically). ``sessionFeedback``
-    carries a toggle's one-line result to the host window's status bar, because a
-    plain QWidget has no status bar of its own."""
+    on all of them and any future tab inherits it automatically). #682: the
+    Monitor's bar keeps only the status line (and its Help toggle) — the two
+    buttons are built here as always but the host moves them onto the Live
+    row via :meth:`relocate_session_controls`, so the panel stays the one
+    implementation of the action (state driving, in-flight guard, feedback)
+    wherever the buttons live. ``sessionFeedback`` carries a toggle's
+    one-line result to the host window's status bar, because a plain QWidget
+    has no status bar of its own."""
 
     sessionFeedback = Signal(str)
     # A toggle that was refused (no model, tools missing): the host window
     # can point at what to do first, not only say why (#288 first-load walk).
     startRefused = Signal()
 
-    def __init__(self, owner, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        owner,
+        parent: QWidget | None = None,
+        *,
+        session_controls: bool = True,
+    ) -> None:
         super().__init__(parent)
         self._owner = owner
         self._action_in_flight = False
@@ -171,8 +182,9 @@ class StatusPanel(QWidget):
         self.cancel_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.cancel_btn.clicked.connect(self._cancel_clicked)
         lay.addWidget(self.status_label, 1)
-        lay.addWidget(self.session_btn)
-        lay.addWidget(self.cancel_btn)
+        if session_controls:
+            lay.addWidget(self.session_btn)
+            lay.addWidget(self.cancel_btn)
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
         self._reader = StatusReader(self)
@@ -182,10 +194,24 @@ class StatusPanel(QWidget):
         self._timer.start()
 
     def add_end_widget(self, w: QWidget) -> None:
-        """Append a widget to the end of the bar (after Start/Stop). The
-        monitor uses this for the Help toggle; the standalone settings
-        window never calls it, so its bar stays status + Start/Stop."""
+        """Append a widget to the end of the bar. The monitor uses this for
+        the Help toggle; the standalone settings window never calls it, so
+        its bar stays status + Start/Stop."""
         self.layout().addWidget(w)
+
+    def relocate_session_controls(self, layout) -> None:
+        """#682: move Start/Cancel into a host layout — the Monitor's Live
+        row, so the row mirrors the pill's and the shared bar keeps the
+        status line (and Help). The buttons keep their state driving,
+        in-flight guard and feedback here; only their home moves."""
+        layout.addWidget(self.session_btn)
+        layout.addWidget(self.cancel_btn)
+
+    def toggle(self) -> None:
+        """Start/Stop on demand — a host surface that carries no button of
+        its own (the Monitor's double-click affordance, #682) fires the
+        same action the bar's button would."""
+        self._session_clicked()
 
     def stop(self) -> None:
         self._timer.stop()

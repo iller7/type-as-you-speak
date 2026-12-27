@@ -526,16 +526,17 @@ TIPS = {
     "pill_mode": (
         "Show the floating dictation pill in its own window: "
         "session phase, the shared waveform and the full "
-        "transcript, with Stop/Cancel and a Copy button. "
+        "transcript, with a row of Copy, Start/Stop, Cancel and Clear. "
         "Starting a dictation "
         "opens it whether or not the Monitor is open, and it "
         "stays up between dictations - tays pill opens it by "
-        "hand. Its ✕ (right-click Quit too) asks how to close: "
-        "just this time, or off until you turn this setting "
-        "back on in Settings. Clicking the pill toggles "
-        "dictation; dragging it snaps it to a screen edge. On "
-        "Wayland it cannot stay above other windows - stacking "
-        "is the compositor's decision."
+        "hand. Its close (the window's ✕, right-click Quit too) asks "
+        "how to close: just this time, or off until you turn this "
+        "setting back on in Settings; closing snaps it to a screen "
+        "edge. Double-clicking the waveform or the status line "
+        "toggles dictation; the window carries the desktop's own "
+        "title bar, which moves it. On Wayland it cannot stay above "
+        "other windows - stacking is the compositor's decision."
     ),
     "tray_visible": (
         "Keep an icon in your desktop's system tray - grey when "
@@ -571,7 +572,13 @@ TIPS = {
         "A live picture of your voice while you speak - the taller "
         "the bar, the louder you're being. It shows volume only, "
         "never the audio itself, and the bars rest a few seconds "
-        "after you stop."
+        "after you stop. A double click on it toggles dictation - "
+        "start or stop without reaching for a button."
+    ),
+    "status_line": (
+        "The session's phase - idle, preparing, ready, listening, "
+        "processing. A double click on this line (or on the waveform "
+        "above it) toggles dictation."
     ),
     "transcript": (
         "The words you've dictated so far - text the app has "

@@ -404,11 +404,89 @@ def test_copy_and_pin_buttons_stream_help_to_the_panel(make_monitor):
 
 
 def test_copy_control_is_the_diamond_icon(make_monitor):
-    """#677: the text Copy button is gone — the control is the card's
-    diamond glyph, carrying the accessible name the text had."""
+    """#677/#682: the control is the card's diamond glyph with its word —
+    carrying the accessible name the text had."""
     mon = make_monitor()
-    assert mon.copy_btn.text() == "◇"
+    assert mon.copy_btn.text() == "◇ Copy"
     assert mon.copy_btn.accessibleName() == "Copy"
+
+
+def test_shared_bar_keeps_status_and_help_only(make_monitor):
+    """#682: the shared bar keeps the status line and the Help toggle —
+    Start/Cancel are the Live row's, so the row mirrors the pill's."""
+    mon = make_monitor()
+    bar = mon._status.layout()
+    bar_widgets = [bar.itemAt(i).widget() for i in range(bar.count())]
+    assert mon._status.session_btn not in bar_widgets
+    assert mon._status.cancel_btn not in bar_widgets
+    assert mon._help_btn in bar_widgets
+    # ... and they live on the Live row, in the mirrored order.
+    row = mon.card.actions
+    row_widgets = [row.itemAt(i).widget() for i in range(row.count())]
+    row_widgets = [w for w in row_widgets if w is not None]
+    assert row_widgets == [
+        mon.copy_btn,
+        mon._status.session_btn,
+        mon._status.cancel_btn,
+        mon.clear_btn,
+        mon.pin_btn,
+    ]
+
+
+def test_live_row_actions_drive_the_shared_bar_engine(make_monitor):
+    """#682: the relocated buttons keep the panel's action machinery —
+    Start/Cancel fire the same subprocess path the standalone bar uses."""
+    mon = make_monitor()
+    ran: list = []
+    mon._status._run_session_action = lambda kind: ran.append(kind)
+    # Cancel is only pressable while a session runs — show one first.
+    mon._status._show_status({"running": True})
+    mon._status.session_btn.click()
+    mon._status.cancel_btn.click()
+    assert ran == ["toggle", "cancel"]
+
+
+def test_double_click_on_display_surfaces_toggles(make_monitor, monkeypatch):
+    """#682: the wave band and the status line toggle dictation on a
+    double click — the same affordance the pill carries."""
+    from PySide6.QtCore import QEvent, QPoint, Qt
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    mon.show()
+    toggles: list = []
+    monkeypatch.setattr(mon._status, "toggle", lambda: toggles.append(1))
+
+    def send(surface):
+        centre = surface.mapToGlobal(QPoint(5, 5))
+        QApplication.sendEvent(
+            surface,
+            QMouseEvent(
+                QEvent.Type.MouseButtonDblClick,
+                QPoint(5, 5),
+                centre,
+                Qt.MouseButton.LeftButton,
+                Qt.MouseButton.LeftButton,
+                Qt.KeyboardModifier.NoModifier,
+            ),
+        )
+
+    send(mon.card.wave)
+    send(mon.card.status_row)
+    assert toggles == [1, 1]
+
+
+def test_status_line_and_waveform_note_the_double_click(make_monitor):
+    """#682: the help panel notes the affordance on both surfaces."""
+    from type_as_you_speak import gui_data
+
+    mon = make_monitor()
+    assert mon._help_targets[mon.card.status_row] == (
+        "Status line",
+        gui_data.TIPS["status_line"],
+    )
+    assert "double click" in gui_data.TIPS["waveform"]
 
 
 def test_wayland_pin_button_carries_the_wayland_tip(make_monitor, monkeypatch):
