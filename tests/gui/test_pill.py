@@ -486,7 +486,7 @@ def test_copy_control_is_the_scheme_accent_diamond(pill, monkeypatch):
 
 
 def test_stop_glyph_follows_the_state(pill, monkeypatch):
-    """The maintainer's 2026-12-27 pick (#714) on the pill too: ⏹ in
+    """The maintainer's 2026-12-27 pick (#714) on the pill too: ◼ in
     amber while it offers Stop, ▶ in accent while Start — from gui_card's
     one table, the same mapping the shared status bar uses."""
     from type_as_you_speak import gui_card, gui_wave
@@ -497,7 +497,7 @@ def test_stop_glyph_follows_the_state(pill, monkeypatch):
     pill._apply_row_chrome()
     assert (
         pill.stop_btn.icon().pixmap(16).toImage()
-        == gui_card.glyph_icon("⏹", t["amber"]).pixmap(16).toImage()
+        == gui_card.glyph_icon("◼", t["amber"]).pixmap(16).toImage()
     )
     pill.stop_btn.setText("Start")
     pill._apply_row_chrome()

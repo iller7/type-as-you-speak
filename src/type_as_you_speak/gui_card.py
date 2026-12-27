@@ -92,16 +92,20 @@ def glyph_icon(glyph: str, color: str, px: int = 16) -> QIcon:
 # re-iconed the Live row and left the pill's row behind; the
 # maintainer's walk caught the disconnect). A role is a key of
 # gui_wave.current_palette(). The glyph set is the maintainer's pick
-# of 2026-12-27 (#714): 🗑 Clear, 👁 Show/Hide pill, ⏹ Stop in the
-# amber role — the purple accent's complement.
+# of 2026-12-27 (#714), revised the same day for cross-machine
+# certainty: the bin and eye codepoints render monochrome on some machines and colour emoji
+# on others (the codepoints live in both symbol and colour-emoji
+# fonts), so Clear and the pill button carry DejaVu Sans geometric
+# glyphs instead — ⊘ and ◎ — and Stop carries ◼, the DejaVu-safe
+# square, in the amber role.
 ACTION_GLYPHS = {
     "copy": ("◇", "accent"),
-    "clear": ("🗑", "ink"),
+    "clear": ("⊘", "ink"),
     "cancel": ("✕", "ink"),
-    "pill": ("👁", "ink"),
+    "pill": ("◎", "ink"),
     "pin": ("▲", "ink"),
     "start": ("▶", "accent"),
-    "stop": ("⏹", "amber"),
+    "stop": ("◼", "amber"),
 }
 
 

@@ -451,7 +451,7 @@ def test_shared_bar_keeps_status_and_help_only(make_monitor):
 def test_pill_button_mirrors_the_pills_reality(make_monitor, monkeypatch):
     """#686: the Live row's pill button shows Show Pill while no pill
     runs and Hide Pill while one does — however it got there — with the
-    accessible name carrying the word alone. #688: the 👁 rides as a real
+    accessible name carrying the word alone. #688: the ◎ rides as a real
     button icon, so the word alone is the text."""
     from type_as_you_speak import lifecycle
 
@@ -522,7 +522,7 @@ def test_row_glyphs_ride_the_scheme(make_monitor, monkeypatch):
 
 def test_pill_button_carries_its_help_tip(make_monitor):
     """#686: like every control on the row, the pill button reads in
-    the Help panel — the 👁 has no native tooltip."""
+    the Help panel — the ◎ has no native tooltip."""
     from PySide6.QtCore import QEvent
     from PySide6.QtWidgets import QApplication
 

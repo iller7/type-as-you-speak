@@ -412,7 +412,7 @@ class MonitorWindow(QMainWindow):
             [self.clear_btn],
             path_getter=lambda: self._transcript_file,
         )
-        # #686/#688: the pill control — a 👁 (the maintainer's pick,
+        # #686/#688: the pill control — a ◎ (the maintainer's pick,
         # #714); the word carries the state and the 1 s tick keeps it
         # honest. Its glyph rides the ink like the other buttons' words
         # (#688), not the accent.
@@ -763,7 +763,7 @@ class MonitorWindow(QMainWindow):
         """#686: the Live row's pill button mirrors the pill's reality —
         Show while it is down, Hide while one is up — however it got
         there: this button, ``tays pill``, a dictation start or a close
-        from the pill itself. #688: the 👁 rides as a real button icon,
+        from the pill itself. #688: the ◎ rides as a real button icon,
         so the word alone is the text — and the accessible name."""
         word = self.tr("Hide Pill") if lifecycle.pill_up() else self.tr("Show Pill")
         if self.pill_btn.text() != word:
