@@ -209,13 +209,13 @@ class StatusPanel(QWidget):
 
     def relocate_session_controls(self, layout) -> None:
         """#682: move Start/Cancel into a host layout — the Monitor's Live
-        row — and the shared bar keeps the status line (and Help). #686:
-        the host adds a stretch first and this appends Cancel then
-        Start/Stop, so Start/Stop sits at the row's right end. The
-        buttons keep their state driving, in-flight guard and feedback
-        here; only their home moves."""
-        layout.addWidget(self.cancel_btn)
-        layout.addWidget(self.session_btn)
+        row — and the shared bar keeps the status line (and Help). #703:
+        the placement itself (stretch, Cancel, Start/Stop at the row's
+        right end) rides gui_card's one helper, the same call the pill's
+        row makes, so the two rows cannot drift. The buttons keep their
+        state driving, in-flight guard and feedback here; only their home
+        moves."""
+        gui_card.place_session_controls_end(layout, self.cancel_btn, self.session_btn)
 
     def toggle(self) -> None:
         """Start/Stop on demand — a host surface that carries no button of

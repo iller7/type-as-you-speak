@@ -193,13 +193,14 @@ class PillWindow(QMainWindow):
         self.card.set_double_click_toggle(self._toggle_requested)
         self.card.wave.setMinimumHeight(84)
 
-        # #682: the action row mirrors the Monitor's Live row — Copy (the
-        # card's diamond, now with its word), Start/Stop, Cancel, Clear.
-        # DRY follow-up to #689: the row's glyphs and colours ride
-        # gui_card's one table (style_action_button), the same calls the
-        # Monitor's row makes — no inline glyph in the word any more, and
-        # the two rows cannot drift. #661: the pill window takes no
-        # keyboard focus, so selection + Ctrl-C can never work there —
+        # #682/#703: the action row mirrors the Monitor's Live row —
+        # Copy and Clear lead; Cancel and Start/Stop sit at the row's
+        # right end (Start/Stop rightmost), placed through gui_card's one
+        # helper. DRY follow-up to #689: the row's glyphs and colours
+        # ride gui_card's one table (style_action_button), the same
+        # calls the Monitor's row makes — no inline glyph in the word any
+        # more, and the two rows cannot drift. #661: the pill window takes
+        # no keyboard focus, so selection + Ctrl-C can never work there —
         # the copy control is the keyboard-free path to the transcript.
         # Disabled while there is nothing to copy, like Clear.
         self.copy_btn = QPushButton(self.tr("Copy"))
@@ -210,18 +211,6 @@ class PillWindow(QMainWindow):
         self.copy_btn.clicked.connect(self._copy_transcript)
         self.card.actions.addWidget(self.copy_btn)
 
-        self.stop_btn = QPushButton(self.tr("Stop"), self.card)
-        self.stop_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.stop_btn.setEnabled(False)
-        self.stop_btn.clicked.connect(lambda: self._run_action("toggle"))
-        self.card.actions.addWidget(self.stop_btn)
-
-        self.cancel_btn = QPushButton(self.tr("Cancel"), self.card)
-        self.cancel_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.cancel_btn.setEnabled(False)
-        self.cancel_btn.clicked.connect(lambda: self._run_action("cancel"))
-        self.card.actions.addWidget(self.cancel_btn)
-
         # #682: Clear wipes the displayed transcript by hand, exactly like
         # the Monitor's — every surface reads the same state file, so the
         # panes clear together. Disabled while nothing is shown.
@@ -231,7 +220,22 @@ class PillWindow(QMainWindow):
         self.clear_btn.setToolTip(self.tr("Clear the displayed transcript"))
         self.clear_btn.clicked.connect(self._clear_transcript)
         self.card.actions.addWidget(self.clear_btn)
-        self.card.actions.addStretch(1)
+
+        self.stop_btn = QPushButton(self.tr("Stop"), self.card)
+        self.stop_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.stop_btn.setEnabled(False)
+        self.stop_btn.clicked.connect(lambda: self._run_action("toggle"))
+
+        self.cancel_btn = QPushButton(self.tr("Cancel"), self.card)
+        self.cancel_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.cancel_btn.setEnabled(False)
+        self.cancel_btn.clicked.connect(lambda: self._run_action("cancel"))
+        # #703: the session controls go through the shared placement
+        # helper — the Live row's right-end placement, one call, so the
+        # two rows cannot drift again.
+        gui_card.place_session_controls_end(
+            self.card.actions, self.cancel_btn, self.stop_btn
+        )
         QGuiApplication.styleHints().colorSchemeChanged.connect(self._apply_row_chrome)
         self._apply_row_chrome()
 
@@ -284,7 +288,12 @@ class PillWindow(QMainWindow):
         # carries the words only.
         self.phase_label.setText(PHASE_LABELS.get(state, "Idle"))
         busy = self._action_in_flight
-        self.stop_btn.setEnabled(running and not busy)
+        # #703: Start is pressable while idle, exactly like the Live
+        # tab's — the pill is a place to START dictation, not only to
+        # watch it. An action in flight keeps it down: a second click
+        # would race the child already running. Cancel stays down while
+        # idle — there is no session to discard.
+        self.stop_btn.setEnabled(not busy)
         self.cancel_btn.setEnabled(running and not busy)
         word = self.tr("Stop") if running else self.tr("Start")
         if self.stop_btn.text() != word:

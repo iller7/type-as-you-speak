@@ -35,11 +35,15 @@ def pill(idle_status, monkeypatch, tmp_path, destroy_window):
     destroy_window(win)
 
 
-def test_pill_starts_idle_and_disabled(pill):
+def test_pill_starts_idle_with_start_pressable(pill):
     # #671: the phase words live on the card's status line; the privacy
     # dot is the card's own label, so the text carries words only.
     assert pill.phase_label.text() == "Idle"
-    assert not pill.stop_btn.isEnabled()
+    # #703: idle Start is pressable — the Live tab's stance — so a
+    # dictation can be started from the pill; Cancel stays down while
+    # idle (there is no session to discard).
+    assert pill.stop_btn.isEnabled()
+    assert pill.stop_btn.text() == "Start"
     assert not pill.cancel_btn.isEnabled()
     # #651: the shared waveform replaced the level bar.
     assert isinstance(pill.wave, gui_wave.ScopeView)
@@ -406,18 +410,44 @@ def test_pill_is_a_decorated_window(pill):
 
 
 def test_pill_action_row_mirrors_the_live_row(pill):
-    # #682: Copy (the diamond + its word), Start/Stop, Cancel, Clear —
-    # the same order the Monitor's Live row carries (plus its Pin).
-    # DRY follow-up to #689: the word alone is the text again, the
-    # diamond rides as a real centred icon like the Live row's.
-    buttons = [
-        pill.card.actions.itemAt(i).widget()
-        for i in range(pill.card.actions.count())
-        if pill.card.actions.itemAt(i).widget() is not None
-    ]
-    assert buttons == [pill.copy_btn, pill.stop_btn, pill.cancel_btn, pill.clear_btn]
+    # #682/#703: Copy and Clear lead; Cancel and Start/Stop sit at the
+    # row's right end (Start/Stop rightmost) — the placement the Monitor's
+    # Live row carries too, through gui_card's one helper. The walk of
+    # 2026-12-27 caught the pill's lilac Start sitting mid-row and
+    # disabled at idle: the right-end placement and the idle-pressable
+    # Start are the Live tab's stance, now shared.
+    items = [pill.card.actions.itemAt(i) for i in range(pill.card.actions.count())]
+    buttons = [it.widget() for it in items if it.widget() is not None]
+    assert buttons == [pill.copy_btn, pill.clear_btn, pill.cancel_btn, pill.stop_btn]
+    # The session controls sit at the row's END: a stretch (an item with
+    # no widget) separates them from the leading controls.
+    cancel_item = next(it for it in items if it.widget() is pill.cancel_btn)
+    assert items[items.index(cancel_item) - 1].widget() is None
     assert pill.copy_btn.text() == "Copy"
     assert not pill.copy_btn.icon().isNull()
+
+
+def test_pill_start_is_pressable_while_idle(pill, monkeypatch):
+    # #703: the Live tab's stance carried to the pill — idle Start is
+    # enabled and pressing it starts dictation; only an action in flight
+    # keeps it down. The old rule left the pill's Start disabled while
+    # idle: the row's right-end button did nothing.
+    calls = []
+
+    def fake_run(*args, **kwargs):
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 0, "stopped\n")
+
+    monkeypatch.setattr("type_as_you_speak.pill.subprocess.run", fake_run)
+    pill._show_status({"running": False, "state": "stopped", "level": None})
+    assert pill.stop_btn.isEnabled(), "idle Start must be pressable, like the Live tab"
+    assert pill.stop_btn.text() == "Start"
+    pill.stop_btn.click()
+    wait_until(lambda: not pill._action_in_flight)
+    assert calls, "clicking idle Start fires the toggle action"
+    # Cancel stays down while idle — there is no session to discard.
+    pill._show_status({"running": False, "state": "stopped", "level": None})
+    assert not pill.cancel_btn.isEnabled()
 
 
 def test_pill_size_and_wave_minimum(pill):

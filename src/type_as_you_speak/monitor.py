@@ -431,9 +431,10 @@ class MonitorWindow(QMainWindow):
             pin_tip = gui_data.TIPS["pin"]
         self._help_register(self.pin_btn, pin_tip, self.tr("Pin on top"))
         actions.addWidget(self.pin_btn)
-        actions.addStretch(1)
-        # #686: the session controls join the row's right end — Cancel
-        # then Start/Stop, so Start/Stop sits rightmost.
+        # #686/#703: the session controls join the row's right end via
+        # gui_card's one placement helper — stretch, Cancel, Start/Stop —
+        # the same call the pill's row makes, so the two rows cannot
+        # drift.
         self._status.relocate_session_controls(actions)
         self._update_pill_button()
         QGuiApplication.styleHints().colorSchemeChanged.connect(

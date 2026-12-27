@@ -128,6 +128,47 @@ def test_session_kind_maps_the_word_or_says_nothing():
     assert gui_card.session_kind("Toggle", "Stop", "Start") is None
 
 
+def test_session_controls_place_at_the_row_end(monkeypatch):
+    """#703: the placement of the session controls lives in gui_card's
+    one helper — stretch, Cancel, Start/Stop — and both card surfaces
+    place them through it (the Live row via relocate_session_controls,
+    the pill's row directly), so the two rows cannot drift the way the
+    pill's row did before the walk of 2026-12-27."""
+    import inspect
+
+    import pytest
+    from PySide6.QtWidgets import QApplication, QHBoxLayout, QPushButton
+
+    try:
+        from type_as_you_speak import gui_card, gui_status, pill
+    except ImportError as e:  # pragma: no cover - gui extra not installed
+        pytest.skip(f"PySide6 not available: {e}")
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    QApplication.instance() or QApplication([])
+
+    # The helper's own contract: a stretch, then Cancel, then Start/Stop.
+    row = QHBoxLayout()
+    lead = QPushButton("Lead")
+    cancel = QPushButton("Cancel")
+    session = QPushButton("Start")
+    row.addWidget(lead)
+    gui_card.place_session_controls_end(row, cancel, session)
+    assert [row.itemAt(i).widget() for i in range(row.count())] == [
+        lead,
+        None,
+        cancel,
+        session,
+    ]
+
+    # Both surfaces place through it — the Live row via the panel's
+    # relocate, the pill's row directly in its build.
+    src_status = inspect.getsource(gui_status.StatusPanel.relocate_session_controls)
+    assert "place_session_controls_end" in src_status
+    src_pill = inspect.getsource(pill.PillWindow.__init__)
+    assert "place_session_controls_end" in src_pill
+
+
 def test_card_status_and_scheme_restyle(monkeypatch):
     import pytest
 

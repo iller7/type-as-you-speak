@@ -128,6 +128,20 @@ def session_kind(word: str, stop_word: str, start_word: str) -> str | None:
     return None
 
 
+def place_session_controls_end(layout, cancel_btn, session_btn) -> None:
+    """#703: the one home for where the session controls sit — the right
+    end of the action row: a stretch, then Cancel, then Start/Stop, so
+    Start/Stop sits rightmost. Both surfaces that render a card action
+    row place them through here — the Monitor's Live row via
+    :meth:`gui_status.StatusPanel.relocate_session_controls`, the pill's
+    row directly — so the placement cannot drift between the two the way
+    the glyphs did before #689's table (#682's stance, applied to
+    placement)."""
+    layout.addStretch(1)
+    layout.addWidget(cancel_btn)
+    layout.addWidget(session_btn)
+
+
 class _DoubleTapFilter(QObject):
     """#682: a double click on a display-only surface toggles dictation.
     A single click stays inert; the transcript is not a surface here, so
