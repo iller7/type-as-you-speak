@@ -71,6 +71,7 @@ from .gui_status import StatusReader
 from .gui_wave import PHASE_LABELS
 from .config import user_config_path
 from .monitor_state import WaveHistory, read_level
+from .transcript_pane import TranscriptPane
 
 # "Model && device" — the tab added third (see the addTab order in
 # MonitorWindow.__init__); the first-run guidance switches to it.
@@ -124,7 +125,6 @@ class MonitorWindow(QMainWindow):
         self._transcript_file = state_files.transcript_file()
         self._req_file = state_dir / "window.request"
         self._last_req = None
-        self._last_text = ""
         self._first_shown = False
         # Live scope (the shared QML file): its path + the ring of samples it draws.
         self._wave_qml_path = gui_wave.wave_qml_path()
@@ -404,6 +404,14 @@ class MonitorWindow(QMainWindow):
         self.clear_btn.setEnabled(False)
         self.clear_btn.clicked.connect(self._clear_transcript)
         actions.addWidget(self.clear_btn)
+        # #699: the polling loop and the clear write are shared with the
+        # pill. The monitor's Copy stays always-on (its empty-state feedback
+        # is the status bar), so only Clear rides the tick.
+        self._transcript = TranscriptPane(
+            self.transcript,
+            [self.clear_btn],
+            path_getter=lambda: self._transcript_file,
+        )
         # #686/#688: the pill control — a ▣ in the copy diamond's spirit;
         # the word carries the state and the 1 s tick keeps it honest.
         # Its glyph rides the ink like the other buttons' words (#688),
@@ -476,8 +484,7 @@ class MonitorWindow(QMainWindow):
             self._t_wave.stop()
             self._t_text.stop()
             self._freeze_wave()
-            self._last_text = ""
-            self.transcript.clear()
+            self._transcript.reset()
 
     def _expire_hidden_transcript(self) -> None:
         """Check file age on the existing request timer. The locked reader still decides whether to expire it."""
@@ -491,14 +498,9 @@ class MonitorWindow(QMainWindow):
             state_files.read_transcript(self._transcript_file)
 
     def _tick_text(self) -> None:
-        text = state_files.read_transcript(self._transcript_file)
-        # #673: Clear is only pressable while there is something shown.
-        self.clear_btn.setEnabled(bool(text))
-        if text != self._last_text:
-            self._last_text = text
-            self.transcript.setPlainText(text)
-            sb = self.transcript.verticalScrollBar()
-            sb.setValue(sb.maximum())
+        # #673: Clear is only pressable while there is something shown —
+        # the shared pane owns that rule (#699).
+        self._transcript.tick()
 
     def _tab_changed(self, index: int) -> None:
         """The action row belongs to the settings pages: show it on the
@@ -743,10 +745,9 @@ class MonitorWindow(QMainWindow):
     def _clear_transcript(self) -> None:
         """#673: wipe the displayed committed transcript. Every live
         surface reads the same state file, so writing the empty text
-        clears this pane and the pill's preview together; the reader's
-        expiry semantics are untouched."""
-        state_files.write_transcript("")
-        self._tick_text()
+        clears this pane and the pill's preview together (#699: the write
+        and the re-read are the shared pane's)."""
+        self._transcript.clear()
 
     def _pill_clicked(self) -> None:
         """#686: Show opens the pill through the dictation start's own

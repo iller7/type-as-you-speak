@@ -62,6 +62,7 @@ from .config import user_config_path
 from .gui_status import StatusReader
 from .gui_wave import PHASE_LABELS
 from .monitor_state import WaveHistory, read_level
+from .transcript_pane import TranscriptPane
 from .privacy import python_environment
 
 _SNAP_PX = 24
@@ -167,7 +168,6 @@ class PillWindow(QMainWindow):
         self.setFixedSize(440, 300)
         self._action_in_flight = False
         self._last_status: dict | None = None
-        self._last_text = ""
         # #682: the decoration's ✕ closes without a button behind it —
         # the confirmation flag decides whether closeEvent proceeds or
         # asks the close-choice question first.
@@ -252,6 +252,14 @@ class PillWindow(QMainWindow):
         self.transcript.setAccessibleName(self.tr("Transcript"))
         self.transcript.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
+        # #699: the polling loop and the clear write are shared with the
+        # Monitor's Live tab. The pill's Copy lives or dies with the
+        # transcript (#661); Clear wipes the shared file (#673) — both ride
+        # the same tick.
+        self._transcript = TranscriptPane(
+            self.transcript, [self.copy_btn, self.clear_btn]
+        )
+
         self._reader = StatusReader(self)
         self._reader.updated.connect(self._show_status)
         self._timer = QTimer(self)
@@ -302,26 +310,17 @@ class PillWindow(QMainWindow):
             self._apply_row_chrome()
 
     def _tick_text(self) -> None:
-        try:
-            text = state_files.read_transcript().strip()
-        except Exception:
-            return
         # #661: Copy lives or dies with the transcript, every tick —
         # a new dictation can clear it to empty. #682: Clear with it.
-        self.copy_btn.setEnabled(bool(text))
-        self.clear_btn.setEnabled(bool(text))
-        if text != self._last_text:
-            self._last_text = text
-            self.transcript.setPlainText(text)
-            sb = self.transcript.verticalScrollBar()
-            sb.setValue(sb.maximum())
+        # #699: the loop itself is shared with the Monitor's Live tab.
+        self._transcript.tick()
 
     def _clear_transcript(self) -> None:
         """#682: wipe the displayed transcript by hand, exactly like the
         Monitor's Clear — every live surface reads the same state file, so
-        the panes clear together."""
-        state_files.write_transcript("")
-        self._tick_text()
+        the panes clear together (#699: the write and the re-read are the
+        shared pane's)."""
+        self._transcript.clear()
 
     def _apply_row_chrome(self) -> None:
         """#671/#689 follow-up (DRY): the row's glyphs and colours ride
