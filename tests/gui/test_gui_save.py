@@ -366,7 +366,11 @@ def test_save_writes_the_cohere_engine(settings):
     settings._eng_btns["whisper"].setChecked(True)
     settings.reload()
     assert settings._engine_value() == "cohere"  # the file wins over the widget
-    assert not settings.lang_combo.isEnabled()
+    # The language row is cohere's matrix now: live, auto-detect by
+    # default, one item per code the model accepts plus auto.
+    assert settings.lang_combo.isEnabled()
+    assert settings.lang_combo.count() == 15
+    assert settings._selected_lang() == "auto"
 
 
 def test_cohere_repository_survives_unrelated_save(settings):

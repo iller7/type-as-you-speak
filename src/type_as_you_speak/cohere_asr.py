@@ -18,11 +18,15 @@ session's committed-tail prompt is ignored here — the same stance as granite
 and parakeet, and no hotword injection. Cohere HAS word timestamps: the
 session's word-level commit gate (#120) runs over them (do_round_words).
 
-Language is left to the model (language=None, the model card's auto-detect
-path; the chat template's <|unklang|> token) — the same stance as the other
-torch-chain engines, and the settings language row stays greyed under them.
-Detection is slightly less accurate on clips shorter than ~3 s (transformers
-docs); gate facts measure real round lengths against that caveat.
+Language is the model's own choice by default (config `cohere_language` =
+"auto", the model card's auto-detect path: the chat template's <|unklang|>
+token). A configured code is passed through when it is in COHERE_LANGUAGES,
+which also sidesteps detection being slightly less accurate on clips
+shorter than ~3 s (transformers docs); gate facts measure real round lengths
+against that caveat. Granite and Parakeet accept no language hint at all
+(verified against their processors), so their settings language row offers
+only auto-detect — Cohere's offers its supported codes (user walk,
+2026-12-27).
 
 The alignment tokenizer (the CTC head's own vocabulary, `alignment_tokenizer/`
 subfolder) is loaded explicitly and passed to the processor: transformers
@@ -66,6 +70,15 @@ COHERE_MODELS = {
     "2.0-nano": "CohereLabs/cohere-transcribe-2.0-nano",
     "2.0": "CohereLabs/cohere-transcribe-2.0",
 }
+
+# The language codes the model accepts — the upstream processor's own set
+# (transformers, models/cohere_asr_v2 processing: LANGUAGES). An "auto" or
+# empty config value means the model detects (the <|unklang|> template
+# token); anything outside this set degrades to detection with a log line
+# rather than failing a session over a hint.
+COHERE_LANGUAGES = frozenset(
+    {"ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh"}
+)
 
 # Display extras per size (download size + short note) for `tays models`
 # and the settings window. A size missing here still lists with a generic
@@ -253,6 +266,19 @@ def build_cohere_model():
     )
 
 
+def _language_hint() -> str | None:
+    """The configured cohere language for the decode, or None to let the
+    model detect. An unsupported code degrades to detection with a log
+    line — a hint is an optimisation, never a reason to fail a session."""
+    lang = str(runtime.COHERE_LANG).strip().lower()
+    if lang in ("", "auto"):
+        return None
+    if lang not in COHERE_LANGUAGES:
+        runtime._log(f"cohere: unsupported language {lang!r} - detecting instead")
+        return None
+    return lang
+
+
 def transcribe_words(model, audio, prompt=None):
     """One round: 16 kHz float32 mono -> word-timestamped words.
 
@@ -276,9 +302,10 @@ def transcribe_words(model, audio, prompt=None):
     """
     # No device= on the processor call: apply_transcription_request builds
     # the mel features itself; .to() moves them with the prompt after.
+    language = _language_hint()
     inputs = model.processor.apply_transcription_request(
         [np.asarray(audio, dtype=np.float32)],
-        language=None,
+        language=language,
         transcript_mode="verbatim",
     )
     inputs.to(model.model.device, dtype=model.model.dtype)
@@ -293,7 +320,7 @@ def transcribe_words(model, audio, prompt=None):
         texts,
         output.alignment_logits,
         inputs.attention_mask,
-        language=None,
+        language=language,
         audio_chunk_index=inputs.audio_chunk_index,
     )
     # Batched input -> one dict per audio; normalise the single-audio call.

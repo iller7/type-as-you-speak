@@ -358,6 +358,9 @@ ENGINE = str(
     CFG.get("engine", "whisper")
 ).lower()  # recognition engine (config `engine`)
 LANG = CFG["language"]
+# Cohere's own language knob: whisper's `language` is its own, and an
+# unsupported code degrades to detection in cohere_asr, never here.
+COHERE_LANG = str(CFG.get("cohere_language", "auto")).strip().lower()
 TYPE_MS = int(CFG["type_ms"])  # ydotool ms per key
 # Clipboard fallback (#429): snapshot the previous clipboard before the
 # fallback overwrites it, and restore it this many seconds after the

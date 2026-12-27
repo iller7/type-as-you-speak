@@ -681,20 +681,23 @@ def test_engine_switch_to_cohere_swaps_the_picker_and_greys_whisper_knobs(
 ):
     """The #690 twin: the model row shows the cohere slider, the other
     pickers hide, and the whisper-only knobs grey out exactly as under
-    granite/parakeet (cohere detects the language itself and has no
-    hotword injection or decode-stability settings)."""
+    granite/parakeet (cohere has no hotword injection or decode-stability
+    settings). The language row is the exception: it is cohere's matrix
+    now — live, auto-detect by default, one item per accepted code."""
     standalone._eng_btns["cohere"].setChecked(True)
     assert standalone.cohere_slider.isHidden() is False
     assert standalone.granite_size_label.isHidden()
     assert standalone.parakeet_size_label.isHidden()
     assert standalone.model_slider.isHidden()
     for key in (
-        "language",
         "cpu_threads",
         "no_repeat_ngram_size",
         "condition_on_previous_text",
     ):
         assert not standalone._fields[key].isEnabled(), key
+    assert standalone.lang_combo.isEnabled()
+    assert standalone.lang_combo.count() == 15
+    assert standalone._selected_lang() == "auto"
     assert not standalone.hw_area.isEnabled()
     # engine-independent controls stay live
     assert standalone._fields["strict_offline"].isEnabled()
@@ -703,6 +706,94 @@ def test_engine_switch_to_cohere_swaps_the_picker_and_greys_whisper_knobs(
     assert not standalone.model_slider.isHidden()
     assert standalone.cohere_slider.isHidden()
     assert standalone.hw_area.isEnabled()
+
+
+def test_language_matrix_follows_the_engine(standalone):
+    """The language row is each engine's matrix (user walk, 2026-12-27):
+    whisper gets every code, cohere only the codes its API accepts plus
+    auto-detect, granite/parakeet accept no hint at all and are reduced
+    to the single auto-detect row, disabled."""
+    from type_as_you_speak import cohere_asr, gui_data
+
+    whisper_items = [
+        standalone.lang_combo.itemText(i) for i in range(standalone.lang_combo.count())
+    ]
+    assert whisper_items == [
+        gui_data.lang_item(c, native, flag) for c, native, flag in gui_data.LANGUAGES
+    ]
+    standalone._eng_btns["cohere"].setChecked(True)
+    cohere_items = [
+        standalone.lang_combo.itemText(i) for i in range(standalone.lang_combo.count())
+    ]
+    assert cohere_items == [
+        gui_data.lang_item(c, native, flag)
+        for c, native, flag in gui_data.lang_entries(cohere_asr.COHERE_LANGUAGES)
+    ]
+    assert cohere_items[0] == "🌐 Auto-detect"  # auto stays the default row
+    for engine in ("granite", "parakeet"):
+        standalone._eng_btns[engine].setChecked(True)
+        assert not standalone.lang_combo.isEnabled()
+        assert standalone.lang_combo.count() == 1
+        assert standalone.lang_combo.itemText(0) == "🌐 Auto-detect"
+
+
+def test_language_choice_is_per_engine(standalone):
+    """One engine's choice never leaks into another: the combo is a view
+    of the active engine's slot, so whisper's en stays whisper's while
+    cohere keeps its own (auto-detect by default)."""
+    from type_as_you_speak import gui_data
+
+    fr = gui_data._lang_display("fr")
+    standalone._eng_btns["cohere"].setChecked(True)
+    standalone.lang_combo.setCurrentText(fr)
+    assert standalone._lang_values == {"whisper": "en", "cohere": "fr"}
+    standalone._eng_btns["whisper"].setChecked(True)
+    assert standalone.lang_combo.currentText() == gui_data._lang_display("en")
+    standalone._eng_btns["cohere"].setChecked(True)
+    assert standalone.lang_combo.currentText() == fr
+    assert standalone._lang_values["whisper"] == "en"
+
+
+def test_save_writes_both_language_keys(standalone):
+    """Save resolves the effective language per engine: whisper's key
+    keeps whisper's value even while cohere is showing, cohere's key
+    carries its own (the session reads them separately)."""
+    import tomllib
+
+    from type_as_you_speak import config, gui_data
+
+    standalone._eng_btns["cohere"].setChecked(True)
+    standalone.lang_combo.setCurrentText(gui_data._lang_display("de"))
+    standalone.save()
+    saved = tomllib.loads(config.user_config_path().read_text(encoding="utf-8"))
+    assert saved["language"] == "en"
+    assert saved["cohere_language"] == "de"
+
+
+def test_reload_reads_both_language_keys(standalone):
+    from type_as_you_speak import config, gui_data
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        'engine = "cohere"\nlanguage = "fr"\ncohere_language = "de"\n',
+        encoding="utf-8",
+    )
+    standalone.reload()
+    assert standalone._lang_values == {"whisper": "fr", "cohere": "de"}
+    assert standalone.lang_combo.currentText() == gui_data._lang_display("de")
+    standalone._eng_btns["whisper"].setChecked(True)
+    assert standalone.lang_combo.currentText() == gui_data._lang_display("fr")
+
+
+def test_language_sync_under_cohere_does_not_speak_whisper(standalone):
+    """The model-family twin note is whisper's story: under cohere a
+    language change must not claim the slider's notch is English-only."""
+    from type_as_you_speak import gui_data
+
+    standalone._eng_btns["cohere"].setChecked(True)
+    standalone.lang_combo.setCurrentText(gui_data._lang_display("fr"))
+    assert "English-only" not in standalone.statusBar().currentMessage()
 
 
 def test_install_row_tracks_the_extra_under_the_torch_engines(standalone, monkeypatch):
@@ -979,8 +1070,9 @@ def test_parakeet_size_is_text_and_saves_the_supported_size(standalone):
 
 def test_reload_reflects_a_cohere_config(standalone):
     """The #690 twin of the parakeet reload: the radio follows the file,
-    the slider row swaps in, the whisper knobs grey, and the default
-    weight is the configured one."""
+    the slider row swaps in, the whisper-only knobs grey (the language row
+    is cohere's matrix now, not one of them), and the default weight is
+    the configured one."""
     from type_as_you_speak import config
 
     path = config.user_config_path()
@@ -989,7 +1081,9 @@ def test_reload_reflects_a_cohere_config(standalone):
     standalone.reload()
     assert standalone._engine_value() == "cohere"
     assert standalone.cohere_slider.isHidden() is False
-    assert not standalone.lang_combo.isEnabled()
+    assert standalone.lang_combo.isEnabled()
+    assert standalone.lang_combo.count() == 15  # auto + the 14 accepted codes
+    assert standalone._selected_lang() == "auto"
     assert standalone._cohere_selected() == "2.0-nano"  # the config default
 
 

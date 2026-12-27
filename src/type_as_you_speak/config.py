@@ -36,6 +36,7 @@ DEFAULTS = {
     "parakeet_model": "0.6b-v3",  # parakeet: the 0.6B TDT v3 (25 European languages, CC-BY-4.0); a full owner/repo id works too
     "cohere_model": "2.0-nano",  # cohere: transcribe 2 nano (450M, 14 languages, Apache-2.0); "2.0" is the 2B sibling; a full owner/repo id works too
     "language": "en",
+    "cohere_language": "auto",  # cohere: one of its 14 ISO 639-1 codes, or "auto" to detect; granite/parakeet accept no hint
     "device": "auto",  # auto | cuda | rocm | cpu   (auto = GPU if present, else CPU)
     "cpu_threads": 2,  # CTranslate2 CPU-side threads (caps the per-round CPU spike)
     # ---- resident engine (opt-in, #427) ---------------------------------------
@@ -308,6 +309,7 @@ _ENV_MAP: dict[str, tuple[str, Callable[[str], object]]] = {
     "DICTATE_PARAKEET_MODEL": ("parakeet_model", str),
     "DICTATE_COHERE_MODEL": ("cohere_model", str),
     "DICTATE_LANG": ("language", str),
+    "DICTATE_COHERE_LANG": ("cohere_language", str),
     "DICTATE_DEVICE": ("device", str),
     "DICTATE_INPUT": ("input_device", str),
     "DICTATE_TYPE_MS": ("type_ms", int),

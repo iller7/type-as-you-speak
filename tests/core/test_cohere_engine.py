@@ -525,7 +525,7 @@ def test_transcribe_words_is_one_call_and_ignores_the_prompt(monkeypatch):
     audio_list, language, mode = record["request"]
     assert len(audio_list) == 1
     assert audio_list[0].shape == (1600,)
-    assert language is None  # auto-detect: the torch-chain stance
+    assert language is None  # "auto": the model detects (the config default)
     assert mode == "verbatim"  # the engine's committed decision (#690)
     assert record["inputs_to"] == ("cuda:0", "bfloat16")
     assert record["generated"]["return_alignment_logits"] is True
@@ -537,6 +537,38 @@ def test_transcribe_words_is_one_call_and_ignores_the_prompt(monkeypatch):
         ("The", 0.0, 0.2),
         ("weather.", 0.2, 0.5),
     ]
+
+
+def test_transcribe_words_passes_a_supported_language(monkeypatch):
+    """A configured cohere_language the model accepts is passed through to
+    both the request and the aligner (the settings matrix only offers
+    these codes; passing them avoids auto-detect's short-clip caveat)."""
+    fake_torch(monkeypatch)
+    record = {}
+    fake_transformers(monkeypatch, record)
+    _cfg(monkeypatch)
+    monkeypatch.setattr(cohere_asr.runtime, "COHERE_LANG", "fr")
+    model = cohere_asr.build_cohere_model()
+    cohere_asr.transcribe_words(model, np.zeros(1600, dtype=np.float32))
+    assert record["request"][1] == "fr"
+    assert record["align"][3] == "fr"
+
+
+def test_transcribe_words_unsupported_language_degrades_to_detect(monkeypatch):
+    """An off-matrix code in the config degrades to detection with a log
+    line — a hint is an optimisation, never a reason to fail a session."""
+    fake_torch(monkeypatch)
+    record = {}
+    fake_transformers(monkeypatch, record)
+    _cfg(monkeypatch)
+    logged = []
+    monkeypatch.setattr(cohere_asr.runtime, "_log", lambda msg: logged.append(msg))
+    monkeypatch.setattr(cohere_asr.runtime, "COHERE_LANG", "xx")
+    model = cohere_asr.build_cohere_model()
+    cohere_asr.transcribe_words(model, np.zeros(1600, dtype=np.float32))
+    assert record["request"][1] is None
+    assert record["align"][3] is None
+    assert any("xx" in line for line in logged)
 
 
 def test_transcribe_words_empty_chunks_return_empty(monkeypatch):
