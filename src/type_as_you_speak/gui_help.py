@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """About and contextual help shared between standalone Settings and Monitor."""
 
-from PySide6.QtCore import Signal
-from PySide6.QtGui import Qt
+import html
+
+from PySide6.QtCore import QUrl, Signal
+from PySide6.QtGui import QGuiApplication, Qt, QTextDocument
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHeaderView,
@@ -17,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import __version__, cli, wiring
+from . import __version__, cli, gui_vendors, wiring
 
 
 class AboutView(QWidget):
@@ -247,18 +249,63 @@ class HelpPanel(QWidget):
         self._body.setReadOnly(True)
         v.addLayout(header)
         v.addWidget(self._body, 1)
+        # The last tip shown, for the scheme-change re-render (#750): the
+        # vendor logo takes the palette's ink, so a scheme switch repaints
+        # the current tip instead of leaving the old scheme's mark on show.
+        self._last: tuple[str, str] = ("", "")
+        QGuiApplication.styleHints().colorSchemeChanged.connect(
+            lambda _scheme: self._reshow_last()
+        )
         self.show_hint()
 
     def show_hint(self) -> None:
         """The neutral first state: what the panel is for."""
+        self._last = ("", "")
         self._heading.setText(self.tr("Help"))
         self._body.setPlainText(
             self.tr("Hover over a setting - or Tab to it - to read what it does.")
         )
 
     def show_tip(self, title: str, tip: str) -> None:
-        """Show one field's help; an empty tip leaves the panel unchanged."""
+        """Show one field's help; an empty tip leaves the panel unchanged.
+
+        An engine's tip leads with its vendor block (#750): the logo, a
+        "by ⟨vendor⟩" line and the model-weights licence, each on its own
+        line, then the tip's own words. The block comes from gui_vendors —
+        the same table the chooser's radio logos read — so the two surfaces
+        cannot disagree about who made an engine or under what licence."""
         if not tip:
             return
+        self._last = (title, tip)
         self._heading.setText(title or self.tr("Help"))
-        self._body.setPlainText(tip)
+        vendor = gui_vendors.for_tip(tip)
+        if vendor is None:
+            self._body.setPlainText(tip)
+            return
+        pixmap = gui_vendors.logo_rich_pixmap(vendor.engine, gui_vendors.LOGO_HEIGHT)
+        if pixmap is None:
+            # A missing mark degrades to the tip's words alone (#750).
+            self._body.setPlainText(tip)
+            return
+        # The resource is supersampled (gui_vendors.RICH_SCALE) so
+        # QTextDocument's resampling has headroom; the img's geometry stays
+        # at the logical size, exactly as the radios show it.
+        scale = gui_vendors.RICH_SCALE
+        key = f"vendor-{vendor.engine}"
+        document = self._body.document()
+        document.addResource(
+            QTextDocument.ResourceType.ImageResource, QUrl(key), pixmap
+        )
+        self._body.setHtml(
+            f'<p><img src="{key}" width="{round(pixmap.width() / scale)}" '
+            f'height="{round(pixmap.height() / scale)}" alt="">'
+            f" <b>by {html.escape(vendor.name)}</b><br>"
+            f"{html.escape(vendor.licence)}</p>"
+            f"<p>{html.escape(tip)}</p>"
+        )
+
+    def _reshow_last(self) -> None:
+        """Repaint the current tip after a colour-scheme change (#750); the
+        neutral hint carries no mark, so an empty last tip is a no-op."""
+        if self._last[1]:
+            self.show_tip(*self._last)

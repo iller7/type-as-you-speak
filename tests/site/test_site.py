@@ -41,6 +41,13 @@ def test_reference_generation_uses_public_defaults_and_current_cli(tmp_path):
     data = json.loads((output / "_data/build.json").read_text())
     assert data["release_tag"] == "v9.9.9"
     assert (output / "assets/generated/app-icon.svg").is_file()
+    for name in (
+        "vendor-cohere.svg",
+        "vendor-ibm.svg",
+        "vendor-nvidia.svg",
+        "vendor-openai.svg",
+    ):
+        assert (output / "assets/generated" / name).is_file(), name
 
 
 def test_generated_reference_covers_every_dictate_override(tmp_path):

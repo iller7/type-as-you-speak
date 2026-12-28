@@ -94,6 +94,10 @@ def prepare(output: Path, release: dict) -> None:
         ROOT / "src/type_as_you_speak/icons/type-as-you-speak.svg",
         assets / "app-icon.svg",
     )
+    # The engines' vendor marks ride the docs site too (#750): the pages that
+    # name a model show its company's logo beside the attribution line.
+    for mark in (ROOT / "src/type_as_you_speak/icons").glob("vendor-*.svg"):
+        shutil.copy2(mark, assets / mark.name)
     shutil.copy2(ROOT / "config/default.toml", assets / "default.toml")
 
 

@@ -124,6 +124,8 @@ Le mode strictement hors ligne ne refuse pas cette fonctionnalité — l'écart 
 
 ## Moteur
 
+<img src="{{ '/assets/generated/vendor-openai.svg' | relative_url }}" width="20" height="20" alt="logo OpenAI"> Whisper — le moteur par défaut — est le modèle d'OpenAI.
+
 `engine` sélectionne le moteur de reconnaissance : `"whisper"` (par défaut), `"cohere"` (Cohere Transcribe — extras optionnels, voir ci-dessous), `"granite"` (Granite Speech d'IBM) ou `"parakeet"` (Parakeet TDT de NVIDIA). Une valeur inconnue retombe sur `whisper`, et `DICTATE_ENGINE` la remplace pour une exécution. Le modèle de chaque moteur est un réglage séparé : `model_name` pour whisper, `granite_model` pour granite, `parakeet_model` pour parakeet, `cohere_model` pour cohere (tout dans la référence).
 
 **Délai de validation.** La configuration fournie définit `commit_lag_s` à 1,2 seconde. Les paramètres et le moteur appliquent un minimum de 2,5 secondes pour Whisper, Parakeet et Cohere et de 0,5 seconde pour Granite. Ce délai conserve les mots récents pour tenir compte du contexte. Une pause ou la fin de la session peut les valider plus tôt.
@@ -133,6 +135,8 @@ Consultez `commit_lag_s` dans `tays status --json`. Au repos, la commande indiqu
 **Chevauchement de frontière.** Après une validation complète — progression forcée ou pause — la queue de la région validée (`overlap_s`, 1,5 seconde par défaut) reste décodable, afin que le tour suivant réécoute intégralement la frontière : un mot tronqué au bord de la région y est récupéré au lieu d'être perdu. Cette réécoute est soumise à la même validation que toute autre lecture — elle est validée une fois qu'elle survit à un second décodage, et une réécoute dévoyée est retenue, jamais tapée. Moteurs sans mots uniquement (Granite) ; Whisper, Parakeet et Cohere valident avec des minuteries de mots et ne sont pas affectés. `0` désactive la rétention.
 
 ### Granite Speech
+
+<img src="{{ '/assets/generated/vendor-ibm.svg' | relative_url }}" width="40" height="15" alt="logo IBM"> Granite Speech est le modèle de reconnaissance vocale d'IBM.
 
 ```toml
 engine = "granite"
@@ -158,6 +162,8 @@ Granite détecte l'anglais, le français, l'allemand, l'espagnol, le portugais, 
 
 ### Parakeet
 
+<img src="{{ '/assets/generated/vendor-nvidia.svg' | relative_url }}" width="20" height="20" alt="logo NVIDIA"> Parakeet est le modèle de reconnaissance vocale de NVIDIA.
+
 ```toml
 engine = "parakeet"
 parakeet_model = "0.6b-v3"   # la seule version publiée ; un identifiant complet propriétaire/dépôt fonctionne aussi
@@ -168,6 +174,8 @@ L'installation est identique à celle de Granite — même bouton **Install syst
 Parakeet détecte 25 langues européennes (y compris l'anglais) et fournit une ponctuation native. Il transcrit des horodatages par mot, donc la dictation valide mot à mot comme celle de Whisper. Les réglages Whisper `language`, `hotwords` et `prompt_tail_words` n'ont aucun effet sur lui.
 
 ### Cohere Transcribe
+
+<img src="{{ '/assets/generated/vendor-cohere.svg' | relative_url }}" width="20" height="20" alt="logo Cohere"> Cohere Transcribe est le modèle de Cohere.
 
 ```toml
 engine = "cohere"

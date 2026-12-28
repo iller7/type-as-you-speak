@@ -123,6 +123,8 @@ Strict offline does not refuse this feature — the deliberate deviation from th
 
 ## Engine
 
+<img src="{{ '/assets/generated/vendor-openai.svg' | relative_url }}" width="20" height="20" alt="OpenAI logo"> Whisper — the default engine — is OpenAI's model.
+
 `engine` selects the recognition engine: `"whisper"` (the default), `"cohere"` (Cohere Transcribe — optional extras, see below), `"granite"` (IBM's Granite Speech) or `"parakeet"` (NVIDIA's Parakeet TDT). An unknown value falls back to `whisper`, and `DICTATE_ENGINE` overrides it per run. Each engine's model is a separate setting: `model_name` for whisper, `granite_model` for granite, `parakeet_model` for parakeet, `cohere_model` for cohere (all in the reference).
 
 **Commit lag.** The sample configuration sets `commit_lag_s` to 1.2 seconds. Settings and the engine apply a 2.5-second minimum for Whisper, Parakeet and Cohere and a 0.5-second minimum for Granite. This controls how much recent speech to hold for context. A pause or the end of a session can commit words sooner.
@@ -132,6 +134,8 @@ Check `commit_lag_s` in `tays status --json`. While stopped, it shows the effect
 **Boundary overlap.** After a whole commit — forced progress or a pause — the committed region's `overlap_s` tail (default 1.5 seconds) stays decodable, so the next round re-hears the boundary in full: a word truncated at the region edge is recovered there instead of dropped. The re-hearing is gated like every other reading — it commits once it survives a re-decode, and a drifted re-hearing is held, never typed. Wordless engines only (Granite); Whisper, Parakeet and Cohere commit with word timestamps and are unaffected. `0` turns retention off.
 
 ### Granite Speech
+
+<img src="{{ '/assets/generated/vendor-ibm.svg' | relative_url }}" width="40" height="15" alt="IBM logo"> Granite Speech is IBM's speech-recognition model.
 
 ```toml
 engine = "granite"
@@ -157,6 +161,8 @@ Granite detects English, French, German, Spanish, Portuguese, Italian and Japane
 
 ### Parakeet
 
+<img src="{{ '/assets/generated/vendor-nvidia.svg' | relative_url }}" width="20" height="20" alt="NVIDIA logo"> Parakeet is NVIDIA's speech-recognition model.
+
 ```toml
 engine = "parakeet"
 parakeet_model = "0.6b-v3"   # the only release; a full owner/repo id also works
@@ -167,6 +173,8 @@ The install story is identical to Granite's — same **Install system tools** bu
 Parakeet detects 25 European languages (including English) and supplies native punctuation. It transcribes word timestamps, so dictation commits word by word like Whisper's. The Whisper `language`, `hotwords` and `prompt_tail_words` settings have no effect on it.
 
 ### Cohere Transcribe
+
+<img src="{{ '/assets/generated/vendor-cohere.svg' | relative_url }}" width="20" height="20" alt="Cohere logo"> Cohere Transcribe is the model from Cohere.
 
 ```toml
 engine = "cohere"

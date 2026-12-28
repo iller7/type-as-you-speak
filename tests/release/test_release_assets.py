@@ -412,11 +412,12 @@ def test_the_shared_desktop_entry_opens_the_monitor_window():
 
 def test_one_canonical_icon_set():
     """Icon standardisation: one canonical folder — the package's icons/
-    holds the coral app icon and the grey/red status pair (the Qt tray
-    reads them directly, install.sh --applet copies the status pair into
-    the hicolor theme, and every route's menu entry uses the bare name).
-    data/icons keeps only the pre-rendered packaging PNGs; the applet
-    bundles no icons of its own."""
+    holds the coral app icon, the grey/red status pair (the Qt tray reads
+    them directly, install.sh --applet copies the status pair into the
+    hicolor theme, and every route's menu entry uses the bare name) and the
+    engines' vendor marks (#750: the logo beside each engine name and in the
+    Help panel's vendor block). data/icons keeps only the pre-rendered
+    packaging PNGs; the applet bundles no icons of its own."""
     icons = sorted(
         path.name for path in (ROOT / "src/type_as_you_speak/icons").glob("*.svg")
     )
@@ -424,6 +425,10 @@ def test_one_canonical_icon_set():
         "type-as-you-speak-active.svg",
         "type-as-you-speak-idle.svg",
         "type-as-you-speak.svg",
+        "vendor-cohere.svg",
+        "vendor-ibm.svg",
+        "vendor-nvidia.svg",
+        "vendor-openai.svg",
     ]
     assert not (ROOT / "data/icons/type-as-you-speak.svg").exists()
     assert not (ROOT / "src/type_as_you_speak/data/applet/contents/icons").exists()
