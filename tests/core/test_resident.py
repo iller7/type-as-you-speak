@@ -898,6 +898,37 @@ def test_engine_main_spawns_best_effort_when_cold(monkeypatch, main_harness):
     assert model is built
 
 
+def test_engine_main_ignores_a_warm_holder_for_a_non_whisper_engine(
+    monkeypatch, main_harness
+):
+    # v1 scope: the holder serves whisper only (serve()'s own check). A
+    # non-whisper session must neither connect to nor spawn for a warm
+    # whisper holder: the proxy exposes transcribe() only, so the engine's
+    # round loop meets an AttributeError on every round and the session
+    # types nothing (observed: cohere session + warm holder, issue #769).
+    # The session loads locally exactly as with the feature off.
+    monkeypatch.setattr(runtime, "ENGINE", "cohere")
+    monkeypatch.setitem(runtime.CFG, "resident_engine", True)
+    monkeypatch.setattr(
+        resident,
+        "try_connect",
+        lambda: pytest.fail("a non-whisper session must not connect to the holder"),
+    )
+    monkeypatch.setattr(
+        resident,
+        "spawn_holder",
+        lambda: pytest.fail("the holder serves whisper only - no spawn"),
+    )
+    built = object()
+    monkeypatch.setattr(engines, "get", lambda name: _provider(built))
+    monkeypatch.setattr(models, "get_vad", lambda: lambda arr: None)
+    from type_as_you_speak import engine
+
+    assert engine.main() == 0
+    model, _vad = main_harness["prepared"]
+    assert model is built
+
+
 def test_engine_main_is_untouched_when_the_feature_is_off(monkeypatch, main_harness):
     # Off by default: no probe, no spawn — the status quo path, verbatim.
     monkeypatch.setattr(
