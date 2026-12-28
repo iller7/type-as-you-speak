@@ -143,7 +143,12 @@ class StatusPanel(QWidget):
     implementation of the action (state driving, in-flight guard, feedback)
     wherever the buttons live. ``sessionFeedback`` carries a toggle's
     one-line result to the host window's status bar, because a plain QWidget
-    has no status bar of its own."""
+    has no status bar of its own.
+
+    The owner declares the two things the panel calls — ``status_line(st)``
+    for the bar's text and ``tays(kind)`` to run a session command (#803) —
+    through public methods, not privates the panel would have to know the
+    owner's class to reach."""
 
     sessionFeedback = Signal(str)
     # A toggle that was refused (no model, tools missing): the host window
@@ -256,7 +261,7 @@ class StatusPanel(QWidget):
             word = self.tr("Toggle")
             self.status_label.setText(self.tr("status: (unavailable)"))
         else:
-            self.status_label.setText(self._owner._status_line(st))
+            self.status_label.setText(self._owner.status_line(st))
             word = self.tr("Stop") if st["running"] else self.tr("Start")
         if self.session_btn.text() != word:
             # #688: the glyph and its colour follow the state switch.
@@ -295,7 +300,7 @@ class StatusPanel(QWidget):
 
         def work() -> None:
             try:
-                result.done.emit(kind, owner._tays(kind))
+                result.done.emit(kind, owner.tays(kind))
             except Exception as e:
                 result.done.emit(kind, e)
 

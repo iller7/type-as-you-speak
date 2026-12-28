@@ -1067,12 +1067,16 @@ def test_a_refused_start_relabels_the_bar_and_guides(make_monitor, monkeypatch):
 def _stub_engine(mon, monkeypatch, engine, tools_missing, model_cached):
     """Point the guidance predicate at a fixed engine state, hermetically:
     the radio value, the tools check and the cache check are all stubbed so
-    the test needs neither the torch chain nor a model download."""
-    s = mon._settings
-    monkeypatch.setattr(s, "_engine_value", lambda: engine)
-    monkeypatch.setattr(s, "_tools_missing", lambda: ["torch"] if tools_missing else [])
-    monkeypatch.setattr(s, "_gpu_tools_gap", lambda: False)
-    monkeypatch.setattr(s, "_model_cached", lambda name: model_cached)
+    the test needs neither the torch chain nor a model download. The stubs
+    target the controller — the rule's data owner since #803 (the window's
+    delegates route to it at call time, so this is the one seam)."""
+    lc = mon._settings._lifecycle
+    monkeypatch.setattr(lc, "_engine_value", lambda: engine)
+    monkeypatch.setattr(
+        lc, "_tools_missing", lambda: ["torch"] if tools_missing else []
+    )
+    monkeypatch.setattr(lc, "_gpu_tools_gap", lambda: False)
+    monkeypatch.setattr(lc, "_model_cached", lambda name: model_cached)
 
 
 def test_a_torch_engine_with_missing_tools_flashes_install_not_download(
@@ -1716,3 +1720,50 @@ def test_clear_button_presence_disabled_and_clears_the_pane(make_monitor):
     assert mon.transcript.toPlainText() == ""
     assert not mon.clear_btn.isEnabled()
     assert json.loads(mon._transcript_file.read_text())["text"] == ""
+
+
+def test_no_cross_module_reach_into_settings_privates():
+    # #803: the settings window's host interface is declared, not reached
+    # into — the monitor drives it through guidance_target()/teardown(),
+    # the StatusPanel through the owner's public status_line()/tays().
+    # A ``_settings._``/``owner._`` access is the private web the audit
+    # flagged: any rename degrades silently behind a swallow.
+    import re
+    from pathlib import Path
+
+    from type_as_you_speak import gui_status, monitor
+
+    msrc = Path(monitor.__file__).read_text(encoding="utf-8")
+    gsrc = Path(gui_status.__file__).read_text(encoding="utf-8")
+    assert not re.findall(r"self\._settings\._", msrc), (
+        "the monitor must drive the settings window through its public interface"
+    )
+    assert not re.findall(r"owner\._", gsrc), (
+        "StatusPanel must use the owner's declared public interface"
+    )
+
+
+def test_guidance_target_is_the_settings_window_public_rule(make_monitor, monkeypatch):
+    # #803: the guidance rule lives with its data — the settings window
+    # exposes it as guidance_target(); the monitor relays it instead of
+    # re-deriving it from five privates and two button references.
+    from type_as_you_speak import gui_system
+
+    mon = make_monitor()
+    s = mon._settings
+    btn, what = s.guidance_target()
+    assert btn is s.dl_btn, "nothing cached: point at the Download button"
+    assert what == "the Download button"
+    monkeypatch.setattr(gui_system, "_model_available", lambda name: True)
+    assert s.guidance_target() == (None, ""), "a cached model: no guidance"
+
+
+def test_monitor_close_runs_the_settings_teardown(make_monitor, monkeypatch):
+    # #803: the monitor owns the embedded window's lifetime — closing
+    # runs its teardown (timer stop + job shutdown) through the public
+    # method, with no blanket swallow in between.
+    mon = make_monitor()
+    calls = []
+    monkeypatch.setattr(mon._settings, "teardown", lambda: calls.append("teardown"))
+    mon.close()
+    assert calls == ["teardown"]
