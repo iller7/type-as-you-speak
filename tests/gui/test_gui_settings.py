@@ -838,6 +838,64 @@ def test_reload_reads_both_language_keys(standalone):
     assert standalone.lang_combo.currentText() == gui_data._lang_display("fr")
 
 
+# ---- appearance picker (#830) ------------------------------------------------
+
+
+def test_appearance_override_drives_scheme_is_dark(gui_env):
+    """#830: the appearance choice wins over the platform scheme - "dark"
+    and "light" force the palette; "system" follows the desktop (an unknown
+    platform scheme reads as light, the docs' light theme)."""
+    from type_as_you_speak import gui_wave
+
+    gui_wave.set_appearance("dark")
+    try:
+        assert gui_wave.scheme_is_dark() is True
+        gui_wave.set_appearance("light")
+        assert gui_wave.scheme_is_dark() is False
+        gui_wave.set_appearance("system")
+        assert gui_wave.scheme_is_dark() is False
+    finally:
+        gui_wave.set_appearance(None)
+
+
+def test_appearance_is_read_from_config(gui_env):
+    """#830: with no in-process override set, the appearance is read from
+    config.toml (once per process - the cache is what set_appearance clears)."""
+    from type_as_you_speak import config, gui_wave
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('appearance = "dark"\n', encoding="utf-8")
+    gui_wave.set_appearance(None)  # clear the cache so the next read hits config
+    try:
+        assert gui_wave.scheme_is_dark() is True
+    finally:
+        gui_wave.set_appearance(None)
+
+
+def test_appearance_combo_round_trips(standalone):
+    """#830: the Appearance combo stores its data value ("system"/"light"/
+    "dark") in config.toml and reload reads it back - the same prose-text /
+    stored-data pattern as history_retention. Saving also applies the choice
+    in-process (the palette cache updates)."""
+    import tomllib
+
+    from type_as_you_speak import config, gui_wave
+
+    combo = standalone._fields["appearance"]
+    assert combo.currentData() == "system"  # the default, from config defaults
+    combo.setCurrentIndex(combo.findData("dark"))
+    standalone.save()
+    saved = tomllib.loads(config.user_config_path().read_text(encoding="utf-8"))
+    assert saved["appearance"] == "dark"
+    assert gui_wave.scheme_is_dark() is True  # the save applied it in-process
+    # Reload reads the stored value back into the combo.
+    combo.setCurrentIndex(combo.findData("system"))
+    standalone.reload()
+    assert standalone._fields["appearance"].currentData() == "dark"
+    gui_wave.set_appearance(None)  # leave no cache behind for other tests
+
+
 def test_language_sync_under_cohere_does_not_speak_whisper(standalone):
     """The model-family twin note is whisper's story: under cohere a
     language change must not claim the slider's notch is English-only."""
@@ -1697,6 +1755,7 @@ def test_system_and_typing_pages_can_be_built_without_a_window(gui_env, monkeypa
             "tray_visible",
             "resident_engine",
             "pill_mode",
+            "appearance",
         }
         assert system.dictation_edit.maximumSequenceLength() == 1
         assert typing.fields["type_ms"].minimum() == 1
