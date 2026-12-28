@@ -10,6 +10,12 @@ Linux desktop integration is available today. Dictation needs input permissions,
 
 ![Settings window showing model, language, device and strict offline controls](docs/assets/settings-window.png)
 
+Press the key, speak, and the words appear — a short demo of the monitor window:
+
+![Dictation demo: toggle dictation, speak, and watch the transcript appear in the monitor window](docs/assets/dictation-demo.gif)
+
+The demo is recorded with the public CC-BY-4.0 fixture audio from the test suite — no microphone and no private speech; see the [licensing guide](docs/licensing.md).
+
 Audio stays on your machine. The first model download needs network access; recognition then runs locally. No cloud LLM provider or account is required.
 
 ## Get started

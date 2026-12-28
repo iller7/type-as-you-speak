@@ -28,6 +28,7 @@ Pour des autorisations différentes, voir les [demandes de licence commerciale](
 | Marques des fournisseurs | Les logos des moteurs livrés dans le paquet (OpenAI, NVIDIA, IBM, Cohere) identifient de façon descriptive le fournisseur de chaque moteur — ils indiquent de qui est le modèle d'un moteur. Ces noms et logos sont des marques de leurs propriétaires respectifs ; leur présence n'implique aucune approbation ni aucune affiliation et ne concède aucun droit de marque. |
 | Outils optionnels | Granite, Parakeet et Cohere installent PyTorch, torchaudio et Transformers séparément — un répertoire d'outils partagé sert les trois moteurs. Ces paquets, leurs dépendances et les bibliothèques NVIDIA optionnelles conservent leurs propres termes. |
 | Enregistrements de test | L'archive source inclut des [enregistrements LibriSpeech et un extrait dérivé](https://github.com/iller7/type-as-you-speak/tree/master/tests/fixtures/audio) sous [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Le guide des fixtures crédite les auteurs et documente les modifications. |
+| Médias de démonstration | Le GIF de démonstration du README et les captures d'écran AppStream de `docs/assets/` sont des captures de l'interface du produit. Les mots prononcés et la forme d'onde proviennent de la [fixture LibriSpeech](https://github.com/iller7/type-as-you-speak/tree/master/tests/fixtures/audio) sous CC-BY-4.0 ; les médias héritent donc de cette attribution. Aucun discours ni texte privé n'apparaît dans la démonstration. |
 
 ## Avant de redistribuer
 
