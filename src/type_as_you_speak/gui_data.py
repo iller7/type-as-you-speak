@@ -564,11 +564,11 @@ TIPS = {
         "no background process ever touches it."
     ),
     "resident_engine": (
-        "Keep the whisper engine warm between sessions: a holder "
+        "Keep the engine warm between sessions: a holder "
         "process loads the model once and serves each session over "
         "a local socket, so the next dictation starts faster. "
-        "Linux and whisper only; when the holder is cold the "
-        "session loads the model itself exactly as before."
+        "Linux only; every engine is supported; when the holder is "
+        "cold the session loads the model itself exactly as before."
     ),
     "pill_mode": (
         "Show the floating dictation pill in its own window: "

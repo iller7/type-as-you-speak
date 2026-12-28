@@ -63,7 +63,7 @@ class SystemPage(QWidget):
         form = QFormLayout(desktop)
         form.addRow(self.fields["tray_visible"])
         self.fields["resident_engine"] = QCheckBox(
-            self.tr("Keep the whisper engine warm between sessions")
+            self.tr("Keep the engine warm between sessions")
         )
         form.addRow(self.fields["resident_engine"])
         self.fields["pill_mode"] = QCheckBox(

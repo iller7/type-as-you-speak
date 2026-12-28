@@ -48,7 +48,8 @@ DEFAULTS = {
     # keeps the whole model resident (VRAM can contend with other GPU
     # tenants), and the first session after the holder starts still pays the
     # cold load. Linux-only (flock + AF_UNIX + the process guard): elsewhere
-    # the key is ignored with a warning. v1 covers the whisper engine only.
+    # the key is ignored with a warning. Every registered engine is a valid
+    # holder engine (maintainer decision 2026-12-28, recorded on #427).
     "resident_engine": False,
     # Idle bound for the holder (#427): it exits after this many seconds with
     # no open session connection and no in-flight request — a running session
@@ -706,10 +707,10 @@ def config_warnings() -> list[str]:
                 f"'text_hook' {source} is not executable - the hook will not run"
             )
     # The resident engine (#427): opt-in, Linux-only (flock + AF_UNIX + the
-    # process guard), whisper-only in v1. The warning names the key — and the
-    # engine, which the unknown-engine warning above already names — never a
-    # value, and load_config()'s behaviour is untouched: the key simply has
-    # no effect where it cannot work.
+    # process guard); every registered engine is a valid holder engine
+    # (maintainer decision 2026-12-28, recorded on #427). The warning names
+    # the key, never a value, and load_config()'s behaviour is untouched:
+    # the key simply has no effect where it cannot work.
     resident_cfg = load_config()
     if resident_cfg.get("resident_engine"):
         if os.name != "posix" or not hasattr(socket, "AF_UNIX"):
@@ -717,13 +718,6 @@ def config_warnings() -> list[str]:
                 "resident_engine is Linux-only (flock + AF_UNIX + the process "
                 "guard) - ignored on this platform"
             )
-        else:
-            engine = str(resident_cfg.get("engine", "whisper")).strip().lower()
-            if engine != "whisper":
-                warnings.append(
-                    "resident_engine covers the whisper engine only - ignored "
-                    f"(engine is '{engine}')"
-                )
     # Speech readback (#441): opt-in; a machine without the speech stack
     # simply does not speak, but an enabled key deserves the visible
     # "enabled but will not run" signal. The warning names the key and the

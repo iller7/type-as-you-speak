@@ -69,13 +69,14 @@ cpu_threads = 2
 
 # Keep the ASR model warm between sessions (opt-in): a separate long-lived
 # holder process loads the model once (including the warmup decode), serves
-# transcribe requests over a Unix-domain socket in the owner-only state dir,
+# decode requests over a Unix-domain socket in the owner-only state dir,
 # and exits after holder_idle_s with no open session connection, releasing
 # RAM/VRAM completely. Off by default: while warm the holder keeps the whole
 # model resident (VRAM can contend with other GPU tenants), and the first
 # session after the holder starts still pays the cold load. Linux-only
 # (flock + AF_UNIX + the process guard): elsewhere the key is ignored with a
-# warning. v1 covers the whisper engine only. `tays status` discloses the
+# warning. Every registered engine is a valid holder engine (maintainer
+# decision 2026-12-28, recorded on #427). `tays status` discloses the
 # holder's measured RSS and the idle bound. DICTATE_RESIDENT_ENGINE and
 # DICTATE_HOLDER_IDLE_S override per run.
 resident_engine = false
