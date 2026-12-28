@@ -36,9 +36,7 @@ class AboutView(QWidget):
         v = QVBoxLayout(self)
         # The header is the window title's string, version included: the
         # version does not get a line of its own (issue #224 follow-up).
-        name = QLabel(
-            self.tr("Dictation (type-as-you-speak {v})").format(v=__version__)
-        )
+        name = QLabel(self.tr("tays Dictation ({v})").format(v=__version__))
         name.setStyleSheet("font-weight: bold; font-size: 14pt;")
         v.addWidget(name)
         # Source-first disclosure (issue #469): where this install lives, and

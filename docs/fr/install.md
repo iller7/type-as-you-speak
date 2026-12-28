@@ -7,7 +7,7 @@ has_toc: false
 translated_from: install.md
 ---
 
-# Installer type-as-you-speak
+# Installer tays Dictation
 
 Choisissez le paquet pour votre distribution Linux. Les téléchargements publiés viennent d'abord ; l'installation depuis les sources est disponible séparément. L'intégration bureau cible actuellement Linux x86-64, et l'acceptation réelle bureau/GPU reste en cours.
 

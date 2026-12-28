@@ -113,7 +113,7 @@ def test_not_installed_state_has_its_own_menu_wording():
     needs a distinct not-installed label and an install entry."""
     js = _extension_js()
     assert "Not installed" in js
-    assert "Install type-as-you-speak" in js
+    assert "Install tays Dictation" in js
 
 
 def test_cancel_item_sits_beside_stop_and_drives_the_cli():

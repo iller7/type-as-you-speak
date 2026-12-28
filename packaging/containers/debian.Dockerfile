@@ -72,7 +72,7 @@ RUN --mount=type=cache,id=tays-apt-${BASE_IMAGE}-${TARGETARCH}-archives,target=/
     apt-get update && apt-get install -y --no-install-recommends /packages/*.deb && \
     test -f /etc/xdg/autostart/type-as-you-speak-tray.desktop && \
     dpkg -V type-as-you-speak && \
-    test "$(tays --version)" = "type-as-you-speak $(dpkg-query --show --showformat='${Version}' type-as-you-speak)" && \
+    test "$(tays --version)" = "tays Dictation $(dpkg-query --show --showformat='${Version}' type-as-you-speak)" && \
     tays --help && \
     PY="$(sed -n '1s/^#!//p' /usr/bin/tays)" && "$PY" -c 'import sys; sys.path.insert(0,"/opt/type-as-you-speak/pydeps"); import numpy, onnxruntime, faster_whisper; from PySide6.QtWidgets import QApplication; app=QApplication([])' && \
     PATH="/opt/type-as-you-speak/bin:$PATH" PYTHONPATH=/opt/type-as-you-speak/pydeps "$PY" /tmp/check-input-helper.py && \

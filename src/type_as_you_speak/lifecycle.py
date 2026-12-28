@@ -327,7 +327,7 @@ def cmd_start(_args) -> int:
     # carries the same warnings.
     if not getattr(_args, "json", False):
         for warning in system._config.config_warnings():
-            print(f"type-as-you-speak: {warning}")
+            print(f"tays: {warning}")
     system._prepare_env()
     lock = _acquire_lock("live.pid", os.getpid())
     if lock is None:
@@ -341,10 +341,7 @@ def cmd_start(_args) -> int:
         if getattr(_args, "json", False):
             print(json.dumps(status._status_dict()))
         else:
-            print(
-                f"type-as-you-speak: already running (pid {running_pid}) "
-                f"— use 'tays stop' first"
-            )
+            print(f"tays: already running (pid {running_pid}) — use 'tays stop' first")
         return 0
     restore_audio = False
     try:
@@ -366,7 +363,7 @@ def cmd_start(_args) -> int:
         engine = cfg.get("engine", "whisper")
         hint = _start_blocked_hint(engine, cfg.get("model_name"))
         if hint:
-            print(f"type-as-you-speak: {hint}", file=sys.stderr)
+            print(f"tays: {hint}", file=sys.stderr)
             return 2
         if cfg.get("pill_mode"):
             # #647: the pill is its own window — launch it here, the one
@@ -432,7 +429,7 @@ def cmd_stop(_args) -> int:
         if as_json:
             print(json.dumps(status._status_dict()))
         else:
-            print("type-as-you-speak: not running")
+            print("tays: not running")
         return 0
     return _stop_session(_args, pid)
 
@@ -442,7 +439,7 @@ def _stop_session(args, pid: int) -> int:
     system._log_line(f"STOP (manual) session_pid={pid}")
     stopped = _stop_owner(system._pidfile(), pid, escalate=True)
     if not stopped and system._is_running() == (True, pid):
-        print("type-as-you-speak: cannot confirm session shutdown", file=sys.stderr)
+        print("tays: cannot confirm session shutdown", file=sys.stderr)
         if as_json:
             print(json.dumps(status._status_dict()))
         return 1
@@ -451,7 +448,7 @@ def _stop_session(args, pid: int) -> int:
         print(json.dumps(status._status_dict()))
         return 0
     system._notify("Dictation", "Stopped.")
-    print("type-as-you-speak: stopped")
+    print("tays: stopped")
     return 0
 
 
@@ -472,7 +469,7 @@ def cmd_cancel(_args) -> int:
         if as_json:
             print(json.dumps(status._status_dict()))
         else:
-            print("type-as-you-speak: not running")
+            print("tays: not running")
         return 0
     return _cancel_session(pid, as_json)
 
@@ -485,7 +482,7 @@ def _cancel_session(pid: int, as_json: bool) -> int:
     # the signal — a killed session commits nothing either.
     cancelled = _stop_owner(system._pidfile(), pid, escalate=True, sig=signal.SIGUSR1)
     if not cancelled and system._is_running() == (True, pid):
-        print("type-as-you-speak: cannot confirm session shutdown", file=sys.stderr)
+        print("tays: cannot confirm session shutdown", file=sys.stderr)
         if as_json:
             print(json.dumps(status._status_dict()))
         return 1
@@ -501,7 +498,7 @@ def _cancel_session(pid: int, as_json: bool) -> int:
         print(json.dumps(status._status_dict()))
         return 0
     system._notify("Dictation", "Cancelled.")
-    print("type-as-you-speak: cancelled")
+    print("tays: cancelled")
     return 0
 
 
@@ -526,7 +523,7 @@ def cmd_toggle(_args) -> int:
         if not getattr(_args, "json", False):
             system._notify("Dictation not started", hint)
             _request_window_guidance()
-        print(f"type-as-you-speak: {hint}")
+        print(f"tays: {hint}")
         return 2
 
     # Start a detached session so this keypress command returns immediately.
@@ -543,9 +540,7 @@ def cmd_toggle(_args) -> int:
     try:
         out = open(system._logfile(), "ab")
     except OSError as e:
-        print(
-            f"type-as-you-speak: cannot open log: {type(e).__name__}", file=sys.stderr
-        )
+        print(f"tays: cannot open log: {type(e).__name__}", file=sys.stderr)
         return 1
     if not getattr(_args, "json", False):
         system._notify(
@@ -563,7 +558,7 @@ def cmd_toggle(_args) -> int:
         )
     except Exception as e:
         print(
-            f"type-as-you-speak: failed to launch session: {type(e).__name__}",
+            f"tays: failed to launch session: {type(e).__name__}",
             file=sys.stderr,
         )
         return 1
@@ -574,7 +569,7 @@ def cmd_toggle(_args) -> int:
     if child.poll() is not None:
         _cleanup_session(child.pid)
         print(
-            f"type-as-you-speak: session failed to start "
+            f"tays: session failed to start "
             f"(exit {child.returncode}); see {system._logfile()}",
             file=sys.stderr,
         )

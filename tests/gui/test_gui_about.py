@@ -56,7 +56,7 @@ def test_about_names_the_product_and_documents_the_cli(window):
     page = tw.widget(tw.count() - 1)
     texts = [lbl.text() for lbl in page.findChildren(QLabel)]
     joined = "\n".join(texts)
-    header = f"Dictation (type-as-you-speak {__version__})"
+    header = f"tays Dictation ({__version__})"
     assert header in joined, "the header is the window title's string"
     assert f"v{__version__}" not in joined, (
         "the version lives in the header, not on a line of its own"

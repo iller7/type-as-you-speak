@@ -69,13 +69,12 @@ def cmd_logs(args) -> int:
     if data is None:
         if path.exists():
             print(
-                f"type-as-you-speak: cannot read the session log at {path}",
+                f"tays: cannot read the session log at {path}",
                 file=sys.stderr,
             )
         else:
             print(
-                "type-as-you-speak: no session log yet - run 'tays start' or "
-                "'tays toggle' first",
+                "tays: no session log yet - run 'tays start' or 'tays toggle' first",
                 file=sys.stderr,
             )
         return 1
@@ -95,7 +94,7 @@ def _follow_log(path: Path, count: int) -> int:
     if data is None:
         if path.exists():
             print(
-                f"type-as-you-speak: cannot read the session log at {path}",
+                f"tays: cannot read the session log at {path}",
                 file=sys.stderr,
             )
             return 1
@@ -127,7 +126,7 @@ def _follow_log(path: Path, count: int) -> int:
                     pending = b""
                 if not waiting:
                     print(
-                        "type-as-you-speak: waiting for the session log to appear…",
+                        "tays: waiting for the session log to appear…",
                         file=sys.stderr,
                     )
                     waiting = True
@@ -158,8 +157,7 @@ def _follow_log(path: Path, count: int) -> int:
                 # Truncated underneath us — the bounded log's reset at a new
                 # session start: resume from the beginning.
                 print(
-                    "type-as-you-speak: the session log was truncated - "
-                    "resuming from the start",
+                    "tays: the session log was truncated - resuming from the start",
                     file=sys.stderr,
                 )
                 handle.seek(0)

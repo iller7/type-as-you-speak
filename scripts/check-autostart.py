@@ -43,7 +43,7 @@ def main():
                 timeout=30,
                 check=True,
             )
-            if result.stdout.strip() != f"type-as-you-speak {__version__}":
+            if result.stdout.strip() != f"tays Dictation {__version__}":
                 raise ValueError("Installed login launcher reports the wrong version")
             autostart.disable(args.python)
             desktop.read(entry, encoding="utf-8")

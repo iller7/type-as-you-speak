@@ -78,8 +78,8 @@ def validate(environment, expected=None):
     result = subprocess.check_output(
         command + ["--version"], env=child_environment(), text=True, timeout=30
     ).strip()
-    if not result.startswith("type-as-you-speak ") or (
-        expected is not None and result != f"type-as-you-speak {expected}"
+    if not result.startswith("tays Dictation ") or (
+        expected is not None and result != f"tays Dictation {expected}"
     ):
         raise ValueError("Installed application version does not match the source")
     subprocess.run(

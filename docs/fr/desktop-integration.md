@@ -66,7 +66,7 @@ L'équivalent GNOME Shell de l'[applet de panneau](#panel-applet-kde-plasma) : u
 
 - **Icône de micro grise** à l'arrêt, **rouge** pendant que la session est en direct.
 - **Clic** — le menu affiche l'état (le modèle + où il tourne — nom du GPU, ou nom du CPU sur CPU — plus l'indication du câblage source-first lorsqu'il est actif), un indicateur de niveau vocal en direct pendant que la session est en direct, Start/Stop, Cancel dictation (seulement pendant que la session est en direct), **Monitor** et **Settings** ; si une action échoue, le menu dit pourquoi au lieu de ne rien faire.
-- **Sans l'application installée** — le menu affiche "● Not installed" et une seule entrée **Install type-as-you-speak…** qui ouvre la [page d'installation](install.md) dans votre navigateur. Start/Stop, **Monitor** et **Settings** reprennent leur place dès que l'application est installée — aucune déconnexion nécessaire ; le panneau se revérifie de lui-même.
+- **Sans l'application installée** — le menu affiche "● Not installed" et une seule entrée **Install tays Dictation…** qui ouvre la [page d'installation](install.md) dans votre navigateur. Start/Stop, **Monitor** et **Settings** reprennent leur place dès que l'application est installée — aucune déconnexion nécessaire ; le panneau se revérifie de lui-même.
 
 La vérification d'état est adaptative (#440) : toutes les deux secondes pendant qu'une session tourne, toutes les quinze secondes à l'arrêt. Une action émise depuis le menu actualise immédiatement l'état ; seules les modifications survenues ailleurs (par exemple une session arrêtée depuis un autre terminal) attendent la prochaine vérification.
 

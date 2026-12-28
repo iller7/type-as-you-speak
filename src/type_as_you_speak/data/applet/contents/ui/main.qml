@@ -308,7 +308,7 @@ PlasmoidItem {
         ? PlasmaCore.Types.ActiveStatus
         : PlasmaCore.Types.PassiveStatus
 
-    toolTipMainText: i18n("type-as-you-speak")
+    toolTipMainText: i18n("tays Dictation")
     toolTipSubText: {
         if (root.running) {
             if (root.phase === "listening")

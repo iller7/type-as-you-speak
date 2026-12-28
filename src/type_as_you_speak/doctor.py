@@ -290,7 +290,7 @@ def _render(rep: dict) -> str:
     the historical plain markers."""
     lines = [
         console.section(
-            f"type-as-you-speak {rep['version']} - doctor (read-only readiness report)"
+            f"tays Dictation ({rep['version']}) - doctor (read-only readiness report)"
         ),
         "",
         console.section("Desktop"),

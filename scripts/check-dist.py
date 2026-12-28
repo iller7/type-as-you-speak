@@ -250,7 +250,7 @@ def check_installed_wheel(directory: Path) -> None:
             text=True,
             timeout=15,
         ).strip()
-        if reported != f"type-as-you-speak {version}":
+        if reported != f"tays Dictation {version}":
             raise ValueError("Installed wheel identity differs from release metadata")
         subprocess.run(
             [str(python), "-I", "-m", "type_as_you_speak", "--help"],

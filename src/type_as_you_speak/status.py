@@ -302,13 +302,13 @@ def cmd_status(_args) -> int:
     disclosure = wiring.report()
     resident = _resident_status(system._config.load_config())
     if not running:
-        print("type-as-you-speak: not running")
+        print("tays: not running")
         _print_install_disclosure(disclosure)
         _print_resident_line(resident)
         for warning in warnings:
             print(f"  warning: {warning}")
         return 1
-    print(f"type-as-you-speak: running (pid {pid})")
+    print(f"tays: running (pid {pid})")
     _print_install_disclosure(disclosure)
     _print_resident_line(resident)
     live = _read_live_state(pid) or {}

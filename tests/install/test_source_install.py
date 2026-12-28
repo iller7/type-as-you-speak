@@ -63,7 +63,7 @@ def source(tmp_path, monkeypatch):
     (project / "uv.lock").write_text("synthetic lock\n")
     (package / "__init__.py").write_text('VERSION = "1.0.0"\n')
     (package / "__main__.py").write_text(
-        'from . import VERSION\nimport os,sys\nprint(os.environ.get("LD_LIBRARY_PATH","") if "--library-path" in sys.argv else "type-as-you-speak " + VERSION)\n'
+        'from . import VERSION\nimport os,sys\nprint(os.environ.get("LD_LIBRARY_PATH","") if "--library-path" in sys.argv else "tays Dictation " + VERSION)\n'
     )
     uv = tmp_path / "uv"
     uv.write_text(
@@ -109,15 +109,15 @@ def test_installed_code_is_independent_and_upgrade_keeps_previous(source):
     project, root = source
     tools = installer()
     first = tools.install(project, root, sys.executable)
-    assert version(root / "venv") == "type-as-you-speak 1.0.0"
+    assert version(root / "venv") == "tays Dictation 1.0.0"
     (project / "src/type_as_you_speak/__init__.py").write_text('VERSION = "1.0.1"\n')
     (project / "pyproject.toml").write_text('[project]\nversion = "1.0.1"\n')
-    assert version(root / "venv") == "type-as-you-speak 1.0.0"
+    assert version(root / "venv") == "tays Dictation 1.0.0"
     second = tools.install(project, root, sys.executable)
-    assert version(root / "venv") == "type-as-you-speak 1.0.1"
+    assert version(root / "venv") == "tays Dictation 1.0.1"
     assert first != second
     assert (root / "previous-venv").resolve() == first
-    assert version(first) == "type-as-you-speak 1.0.0"
+    assert version(first) == "tays Dictation 1.0.0"
 
 
 @pytest.mark.parametrize("fault", ["sync", "pip", "smoke"])
@@ -135,7 +135,7 @@ def test_failed_update_preserves_working_environment_and_config(
     with pytest.raises((subprocess.CalledProcessError, ValueError)):
         tools.install(project, root, sys.executable)
     assert (root / "venv").resolve() == first
-    assert version(root / "venv") == "type-as-you-speak 1.0.0"
+    assert version(root / "venv") == "tays Dictation 1.0.0"
     assert list((root / "environments").iterdir()) == [first]
     assert config.read_text() == "strict_offline = true\n"
     assert config.stat().st_mode == before.st_mode
@@ -160,7 +160,7 @@ def test_legacy_environment_is_retained_and_rollback_needs_no_download(
     assert (root / "previous-venv").resolve() == candidate
     assert (
         subprocess.check_output([str(root / "tays"), "--version"], text=True).strip()
-        == "type-as-you-speak 1.0.0"
+        == "tays Dictation 1.0.0"
     )
 
 
@@ -221,7 +221,7 @@ def test_uv_below_the_floor_is_rejected(source):
 )
 def test_real_locked_app_installs_outside_checkout(tmp_path):
     environment = installer().install(ROOT, tmp_path / "real", sys.executable)
-    assert version(environment).startswith("type-as-you-speak ")
+    assert version(environment).startswith("tays Dictation ")
     imported = subprocess.check_output(
         [
             str(environment / "bin/python"),
@@ -334,7 +334,7 @@ def test_real_locked_app_installs_outside_checkout(tmp_path):
         installer().install(broken, tmp_path / "real", sys.executable)
     assert (tmp_path / "real/venv").resolve() == environment
     assert (broken / "uv.lock").read_bytes() == lock_before
-    assert version(environment).startswith("type-as-you-speak ")
+    assert version(environment).startswith("tays Dictation ")
 
 
 def test_interrupted_legacy_promotion_restores_original_directory(source, monkeypatch):
@@ -392,7 +392,7 @@ def test_interrupt_after_active_swap_restores_previous_state(source, monkeypatch
     with pytest.raises(KeyboardInterrupt):
         tools.install(project, root, sys.executable)
     assert (root / "venv").resolve() == first
-    assert version(root / "venv") == "type-as-you-speak 1.0.0"
+    assert version(root / "venv") == "tays Dictation 1.0.0"
     assert not (root / "previous-venv").exists()
     assert list((root / "environments").iterdir()) == [first]
 
@@ -415,7 +415,7 @@ def test_symlinked_root_never_deletes_active_environment_on_error(source, monkey
     with pytest.raises(OSError):
         tools.install(project, alias, sys.executable)
     assert (root / "venv").resolve() == first.resolve()
-    assert version(root / "venv") == "type-as-you-speak 1.0.0"
+    assert version(root / "venv") == "tays Dictation 1.0.0"
 
 
 def test_interruption_after_completed_commit_reports_valid_active_install(
@@ -433,7 +433,7 @@ def test_interruption_after_completed_commit_reports_valid_active_install(
     monkeypatch.setattr(tools, "activate", interrupt_after_commit)
     committed = tools.install(project, root, sys.executable)
     assert (root / "venv").resolve() == committed
-    assert version(committed) == "type-as-you-speak 1.0.0"
+    assert version(committed) == "tays Dictation 1.0.0"
     assert (root / "previous-venv").resolve() == first
 
 
@@ -557,7 +557,7 @@ def test_hard_stop_keeps_the_correct_rollback_generation(source, timing, monkeyp
     tools.rollback(root)
     assert (root / "venv").resolve() == (older if timing == "before" else active)
     assert (root / "previous-venv").resolve() == expected
-    assert version(root / "venv") == "type-as-you-speak 1.0.0"
+    assert version(root / "venv") == "tays Dictation 1.0.0"
 
 
 def test_hard_stop_during_legacy_migration_recovers_offline(source, monkeypatch):
@@ -573,7 +573,7 @@ def test_hard_stop_during_legacy_migration_recovers_offline(source, monkeypatch)
     monkeypatch.setenv("PATH", "/nonexistent")
     tools.rollback(root)
     assert subprocess.check_output([root / "tays", "--version"], text=True).strip() == (
-        "type-as-you-speak 1.0.0"
+        "tays Dictation 1.0.0"
     )
 
 
@@ -694,7 +694,7 @@ def test_prune_preserves_sessions_and_rollback(source, monkeypatch, capsys):
     assert (root / "previous-venv").resolve() == previous
     tools.rollback(root)
     assert (root / "venv").resolve() == previous
-    assert version(previous) == "type-as-you-speak 1.0.0"
+    assert version(previous) == "tays Dictation 1.0.0"
 
 
 @pytest.fixture

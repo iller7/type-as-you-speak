@@ -1535,7 +1535,7 @@ def test_cancel_button_runs_only_while_a_session_is_live(standalone, monkeypatch
 
     def tays(*args):
         calls.append(args)
-        return subprocess.CompletedProcess([], 0, "type-as-you-speak: cancelled\n")
+        return subprocess.CompletedProcess([], 0, "tays: cancelled\n")
 
     monkeypatch.setattr(standalone, "_tays", tays)
     monkeypatch.setattr(
@@ -1550,7 +1550,7 @@ def test_cancel_button_runs_only_while_a_session_is_live(standalone, monkeypatch
     panel.cancel_btn.click()
     wait_until(lambda: not panel._action_in_flight)
     assert calls == [("cancel",)]
-    assert feedback == ["Dictation: cancelled"]
+    assert feedback == ["tays Dictation: cancelled"]
     panel._reader.updated.emit({"running": False})
     assert not panel.cancel_btn.isEnabled()
     panel.stop()
