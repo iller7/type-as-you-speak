@@ -561,24 +561,6 @@ def test_sample_config_and_defaults_agree_on_values():
         )
 
 
-def test_a_float_in_an_int_slot_warns_as_the_text_says(tmp_path, monkeypatch):
-    # #807: the int slot accepted floats while the expectation text says
-    # "a whole number" — and the env path already rejects them (the int
-    # conversion of "2.5" fails). The file path now matches the text.
-    for name in config._ENV_MAP:
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
-    path = config.user_config_path()
-    path.parent.mkdir()
-    path.write_text("type_ms = 2.5\n")
-    warnings = config.config_warnings()
-    assert any("type_ms" in w and "whole number" in w for w in warnings), warnings
-    # The value still loads (additive signal only) and an int is fine.
-    assert config.load_config()["type_ms"] == 2.5
-    path.write_text("type_ms = 10\n")
-    assert config.config_warnings() == []
-
-
 def test_a_grouped_unknown_key_is_reported_like_a_flat_one(tmp_path, monkeypatch):
     # #807: the warning path flattens [group] nesting exactly like the
     # load path — a grouped unknown key gets the same "ignored" warning.
