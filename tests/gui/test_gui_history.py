@@ -66,14 +66,15 @@ def test_history_lists_entries_with_delete_controls(history_env):
     history.append("second dictation", now=2000.0)
     page = history_env.page("history")
     page.refresh()
-    assert page.entry_texts() == ["first dictation", "second dictation"]
+    assert page.entry_texts() == ["second dictation", "first dictation"]
     assert len(page.delete_buttons) == 2
 
     # Per-entry delete removes that entry from the store — and the list
-    # shows the store, not a copy of it.
+    # shows the store, not a copy of it. Row 1 is the newest (#734),
+    # store index 1.
     page.delete_buttons[0].click()
-    assert [e["text"] for e in history.entries()] == ["second dictation"]
-    assert page.entry_texts() == ["second dictation"]
+    assert [e["text"] for e in history.entries()] == ["first dictation"]
+    assert page.entry_texts() == ["first dictation"]
 
 
 def test_history_filter_and_copy(history_env):
@@ -87,17 +88,18 @@ def test_history_filter_and_copy(history_env):
     page = history_env.page("history")
     page.refresh()
     page.filter_edit.setText("ALPHA")
-    assert page.entry_texts() == ["alpha meeting notes", "alpha follow-up"]
+    assert page.entry_texts() == ["alpha follow-up", "alpha meeting notes"]
     assert "2 of 3" in page.count_label.text()
     page.copy_buttons[1].click()
-    assert QGuiApplication.clipboard().text() == "alpha follow-up"
-    # Clearing the filter restores the full view.
+    assert QGuiApplication.clipboard().text() == "alpha meeting notes"
+    # Clearing the filter restores the full view — newest first (#734).
     page.filter_edit.setText("")
     assert page.entry_texts() == [
-        "alpha meeting notes",
-        "beta shopping list",
         "alpha follow-up",
+        "beta shopping list",
+        "alpha meeting notes",
     ]
+    assert page.count_label.text() == "3 saved, newest first."
 
 
 def test_history_shows_new_entries_when_the_tab_is_shown(history_env):
@@ -112,7 +114,7 @@ def test_history_shows_new_entries_when_the_tab_is_shown(history_env):
     history_env.show()
     page.hide()
     page.show()
-    assert page.entry_texts() == ["before", "after"]
+    assert page.entry_texts() == ["after", "before"]
 
 
 def test_history_delete_all_empties_the_store(history_env):
@@ -194,10 +196,10 @@ def test_history_icons_keep_the_text_buttons_rules(history_env, monkeypatch):
 # ---- the row polish (#683): order, clamp, hover help, separators ------------
 
 
-def test_history_lists_oldest_first_regardless_of_file_order(history_env):
-    """#683: the view sorts by stamp explicitly — the store is the user's
-    plain-text file, so a file whose lines are not in date order still
-    lists the earliest recording first, and the delete controls keep
+def test_history_lists_newest_first_regardless_of_file_order(history_env):
+    """#683/#734: the view sorts by stamp explicitly — the store is the
+    user's plain-text file, so a file whose lines are not in date order
+    still lists the newest recording first, and the delete controls keep
     acting on the store's own rows."""
     from type_as_you_speak import history
 
@@ -205,10 +207,10 @@ def test_history_lists_oldest_first_regardless_of_file_order(history_env):
     history.append("older note", now=1000.0)
     page = history_env.page("history")
     page.refresh()
-    assert page.entry_texts() == ["older note", "newer note"]
+    assert page.entry_texts() == ["newer note", "older note"]
     # Row 1 is "newer note" — store index 0 — so its delete button must
     # remove that entry, not the listed row's neighbour.
-    page.delete_buttons[1].click()
+    page.delete_buttons[0].click()
     assert [e["text"] for e in history.entries()] == ["older note"]
     assert page.entry_texts() == ["older note"]
 
@@ -226,7 +228,9 @@ def test_history_rows_clamp_to_two_lines(history_env):
     history.append("short note", now=2000.0)
     page = history_env.page("history")
     page.refresh()
-    long_label, short_label = page.row_labels
+    # Newest first (#734): the short note (ts 2000) leads, the long one
+    # follows.
+    short_label, long_label = page.row_labels
     assert long_label.text().endswith("…")
     assert len(long_label.text().splitlines()) <= 2
     assert long_label._clamped_width > 1, "the row clamped at a real width"
@@ -324,7 +328,7 @@ def test_history_rows_are_separated_and_follow_the_scheme(history_env, monkeypat
     assert all("343144" in sep.styleSheet() for sep in page._separators)
 
 
-# ---- the three-column row (#702): date · content · actions ------------------
+# ---- the three-column row (#702, reordered #734): content · date · actions ---
 
 
 def _row_widgets(row):
@@ -336,8 +340,8 @@ def _row_widgets(row):
 
 
 def test_history_rows_have_three_columns(history_env):
-    """#702: each row is three columns — the date, the content, then the
-    two icon controls (copy, delete) — in that order."""
+    """#702/#734: each row is three columns — the content, then the date,
+    then the two icon controls (copy, delete) — in that order."""
     from type_as_you_speak import history
 
     history.append("the first note", now=1000.0)
@@ -352,11 +356,11 @@ def test_history_rows_have_three_columns(history_env):
         assert row is date_label.parent(), "date and content share the row"
         widgets = _row_widgets(row)
         assert widgets == [
-            date_label,
             content,
+            date_label,
             page.copy_buttons[i],
             page.delete_buttons[i],
-        ], f"row {i} must read date, content, copy, delete"
+        ], f"row {i} must read content, date, copy, delete"
 
 
 def test_history_date_column_shows_relative_days(history_env):
@@ -377,15 +381,15 @@ def test_history_date_column_shows_relative_days(history_env):
     history.append("today's", now=noon(today))
     page = history_env.page("history")
     page.refresh()
-    # Oldest first (#683): the words follow the rows.
+    # Newest first (#734): the words follow the rows.
     assert [d.text() for d in page.date_labels] == [
-        (today - _dt.timedelta(days=4)).isoformat(),
-        "Yesterday",
         "Today",
+        "Yesterday",
+        (today - _dt.timedelta(days=4)).isoformat(),
     ]
     # The content column is the text alone — no stamp prefixed any more.
-    assert page.row_labels[2].text() == "today's"
-    assert page.row_labels[2].full_text() == "today's"
+    assert page.row_labels[0].text() == "today's"
+    assert page.row_labels[0].full_text() == "today's"
 
 
 def test_history_hover_keeps_the_full_stamp(history_env):

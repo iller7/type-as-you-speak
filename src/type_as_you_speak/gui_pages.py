@@ -350,15 +350,17 @@ class HistoryPage(QWidget):
         self._row_tips = {}
         query = self.filter_edit.text().strip().casefold()
         # (store index, entry): delete works on the store's own numbering,
-        # however the filter sliced the view. #683: sorted oldest first
-        # explicitly — the store is the user's plain-text file, so the
-        # view must not lean on the file's own (append) order.
-        numbered = sorted(enumerate(entries), key=lambda pair: pair[1]["ts"])
+        # however the filter sliced the view. #683/#734: sorted newest
+        # first explicitly — the store is the user's plain-text file, so
+        # the view must not lean on the file's own (append) order.
+        numbered = sorted(
+            enumerate(entries), key=lambda pair: pair[1]["ts"], reverse=True
+        )
         if query:
             numbered = [
                 pair for pair in numbered if query in pair[1]["text"].casefold()
             ]
-        shown = numbered[-self.MAX_ROWS :]
+        shown = numbered[: self.MAX_ROWS]
         # #702: the date column's width — the wider of the two day words
         # and an ISO date, measured once per rebuild so the columns line
         # up without a font-metric call per row.
@@ -385,15 +387,10 @@ class HistoryPage(QWidget):
             # the text touching the line above and below.
             rv.setContentsMargins(4, 4, 4, 4)
             stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(entry["ts"]))
-            # #702: three columns — the day's word, the content, the two
-            # icon controls. The stamp (date and time) stays whole on the
-            # hover help below, so the column loses no information.
-            date_label = QLabel(self._date_word(entry["ts"]))
-            date_label.setFixedWidth(date_width)
-            date_label.setAlignment(
-                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
-            )
-            rv.addWidget(date_label)
+            # #702/#734: three columns — the content, then the day's
+            # word, then the two icon controls. The stamp (date and time)
+            # stays whole on the hover help below, so the column loses
+            # no information.
             label = _EntryLabel(entry["text"])
             label.setTextInteractionFlags(Qt.TextSelectableByMouse)
             # #683: hovering the row streams that entry's full text and
@@ -401,6 +398,12 @@ class HistoryPage(QWidget):
             label.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
             label.installEventFilter(self)
             rv.addWidget(label, 1)
+            date_label = QLabel(self._date_word(entry["ts"]))
+            date_label.setFixedWidth(date_width)
+            date_label.setAlignment(
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
+            )
+            rv.addWidget(date_label)
             # #677: icon controls — the copy diamond and the delete ✕ —
             # carrying the words the text buttons showed as accessible
             # names and tooltips; the scheme styles them (below).
@@ -448,10 +451,10 @@ class HistoryPage(QWidget):
                     )
                 )
             else:
-                note = self.tr("{total} saved, newest last.")
+                note = self.tr("{total} saved, newest first.")
                 if total > len(shown):
                     note = self.tr(
-                        "Showing the newest {shown} of {total} saved, newest last."
+                        "Showing the newest {shown} of {total} saved, newest first."
                     )
                 self.count_label.setText(note.format(total=total, shown=len(shown)))
         # #678: an open map window is the same live view as the list —
@@ -460,7 +463,7 @@ class HistoryPage(QWidget):
             self.map_window.refresh()
 
     def entry_texts(self) -> list[str]:
-        """The texts of the entries currently listed, oldest first."""
+        """The texts of the entries currently listed, newest first."""
         return list(self._listed)
 
     def _style_rows(self) -> None:
