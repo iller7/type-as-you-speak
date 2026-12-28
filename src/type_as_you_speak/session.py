@@ -450,6 +450,109 @@ class _Stream:
         self.cpu_fallback = None
 
 
+def _commit_delivery(stream, new_text, type_text):
+    """Type brand-new words after everything committed so far."""
+    if runtime._stop.get("cancel"):
+        # Cancel (#458) landed while a round was still decoding and this
+        # commit is reached after the signal: inject nothing — the segment
+        # is discarded with the rest of the pending audio. True (not False)
+        # so the discard is not read as a failure that keeps and retries.
+        return True
+    new_text = text.norm(new_text)
+    if not new_text:
+        return False
+    if runtime.CLEANUP_TEXT:
+        cleaned = text.cleanup_dictation(
+            new_text, runtime.CLEANUP_FILLERS, runtime.CLEANUP_RULES
+        )
+        if not cleaned:
+            # Cleanup dropped the whole segment (a filler-only chunk, a
+            # pure retraction). Nothing to type — but return True: False
+            # means "typing failed, keep the audio and retry", and the
+            # same chunk would be re-read forever. The audio advances.
+            session_log.log("cleanup dropped a segment (nothing typed)")
+            return True
+        new_text = cleaned
+    if runtime.REPLACEMENTS:
+        # Replacements (#457): the user's substitution table acts on the
+        # segment after cleanup and before the typing path, so each word
+        # is substituted exactly once. Combined order: guards -> cleanup
+        # -> replacements -> voice commands -> hook -> commit.
+        replaced = text.apply_replacements(new_text, runtime.REPLACEMENTS)
+        if not replaced.strip():
+            # The table removed the whole segment (removals only). Same
+            # contract as a cleanup wipe: nothing to deliver, but the
+            # audio advances — False would mean "failed, keep and retry".
+            session_log.log("replacements dropped a segment (nothing typed)")
+            return True
+        new_text = replaced
+    if runtime.VOICE_COMMANDS:
+        # Voice commands (#430): a segment that is EXACTLY a command
+        # phrase — whole-utterance matching, after cleanup and
+        # replacements — is delivered as key events through the
+        # injection backend, never typed as text. An embedded phrase
+        # never fires. The command never reaches the model as text
+        # (committed stays untouched, so it never enters the decode
+        # prompt either) and nothing leaves the process.
+        combos = commands.match_command(new_text, runtime.VOICE_COMMAND_TABLE)
+        if combos is not None:
+            if typing.send_key_events(combos):
+                events = sum(2 * len(combo) for combo in combos)
+                session_log.log(f"voice command (+{events} key events)")
+                # Delivered: the segment is consumed, the audio
+                # advances — but nothing was typed, so the committed
+                # text and the typed span stay as they were.
+                return True
+            # Injection failed: the same contract as a failed type —
+            # keep the audio and retry. Never fall through to typing
+            # the phrase as text.
+            return False
+    if runtime.TEXT_HOOK:
+        # User text hook (#456): the FINAL dictation text — after guards,
+        # cleanup, replacements and voice-command matching (a command-
+        # matched utterance commits no text and never reaches the hook) —
+        # goes through the user's own executable before injection. Any
+        # hook failure injects the ORIGINAL text, so this slot can never
+        # cost the user their dictation.
+        new_text = texthook.rewrite(new_text)
+    lead = " " if stream.committed else ""
+    result = type_text(lead + new_text)
+    if result == "copied":
+        mode = "copied"
+        stream.copied_any = True
+    elif result:  # "typed" — a truthy result from a patched make_type stub
+        mode = "typed"
+        stream.typed_any = True
+        # Record the dictated span exactly as the keystroke path saw it
+        # (#468): same collapse _type applies before injection.
+        stream.typed_span += typing.collapse_ws(lead + new_text)
+    else:
+        return False
+    stream.committed = text.norm(stream.committed + lead + new_text)
+    # Capture panel: publish the full committed text to the applet
+    # (amplitude-only level.json is the sibling). Amplitude/text is
+    # never logged — the log is diagnostics-only (char counts).
+    state_files.write_transcript(stream.committed)
+    session_log.log(f"{mode} (+{len(new_text)} chars)")
+    # Speech readback (#441): stash the LAST delivered segment — the
+    # session only stores; cmd_start fires it after the duck is fully
+    # restored. Gated on the config key inside set_pending; the
+    # voice-command, wipe and cancel paths never reach here, so they
+    # never stash.
+    readback.set_pending(new_text)
+    return True
+
+
+def _advance_words(stream, samples, drop, consumed):
+    """Advance audio and its confirmation baseline together, only after accepting or discarding a region."""
+    keep = samples[drop:]
+    if keep.size >= 1600:
+        stream.pending, stream.pending_dur = [keep], keep.size / runtime.SR
+        stream.prev_reading = stream.prev_reading[consumed:]
+    else:
+        stream.pending, stream.pending_dur, stream.prev_reading = [], 0.0, []
+
+
 def run_session(reader, t0, prepared=None):
     model, vad, provider, type_text = _prepare_session(prepared)
 
@@ -830,7 +933,7 @@ def run_session(reader, t0, prepared=None):
             # silence — drop the region, or we re-transcribe the same
             # silence every round.
             drop = start + int(min(dur, covered) * runtime.SR) + 80
-            advance_words(audio, drop, len(stable_words))
+            _advance_words(stream, audio, drop, len(stable_words))
             if stream.committed and all(
                 w.word.strip() in stream.committed for w in stable_words
             ):
@@ -850,7 +953,7 @@ def run_session(reader, t0, prepared=None):
             last_char = stream.committed.rstrip()[-1]
             if last_char not in ".!?'\"" and head.isupper():
                 stable_text = stable_text[0].lower() + stable_text[1:]
-        if not commit(stable_text):
+        if not _commit_delivery(stream, stable_text, type_text):
             return
         if len(stable_words) < len(all_words):
             # The next word can start before Whisper’s estimated boundary. Keep a short acoustic lead-in only while words remain uncommitted.
@@ -859,7 +962,7 @@ def run_session(reader, t0, prepared=None):
             )
         else:
             drop = start + int(min(dur, covered) * runtime.SR) + 80
-        advance_words(audio, drop, len(stable_words))
+        _advance_words(stream, audio, drop, len(stable_words))
 
     def do_round_words(commit_lag, now, force_commit=False):
         """Word-timestamp round for adapter engines (#288): the provider's
@@ -926,7 +1029,7 @@ def run_session(reader, t0, prepared=None):
             # no re-echo case: a hallucination over the region — drop the
             # covered audio so it is not re-transcribed every round.
             drop = start + int(min(dur, covered) * runtime.SR) + 80
-            advance_words(audio, drop, len(stable_words))
+            _advance_words(stream, audio, drop, len(stable_words))
             session_log.log("hallucination-only region dropped (nothing typed)")
             return
         if stream.committed and stable_text:
@@ -941,10 +1044,10 @@ def run_session(reader, t0, prepared=None):
             last_char = stream.committed.rstrip()[-1]
             if last_char not in ".!?'\"" and head.isupper():
                 stable_text = stable_text[0].lower() + stable_text[1:]
-        if not commit(stable_text):
+        if not _commit_delivery(stream, stable_text, type_text):
             return
         drop = start + int(min(dur, covered) * runtime.SR) + 80
-        advance_words(audio, drop, len(stable_words))
+        _advance_words(stream, audio, drop, len(stable_words))
 
     def do_round_blob(commit_lag, now, force_commit=False):
         """Wordless commit round — the #120 gate generalised to engines that
@@ -1065,7 +1168,7 @@ def run_session(reader, t0, prepared=None):
             stable = base  # only the extension that survived a re-decode;
             # growth past it waits for its own re-decode, same rule as the
             # mid-utterance gate
-            if not commit(stable):
+            if not _commit_delivery(stream, stable, type_text):
                 return  # typing failed — keep the audio and the state, retry
             stream.overlap_span = 0
             stream.overlap_ext = []
@@ -1122,7 +1225,7 @@ def run_session(reader, t0, prepared=None):
                 stable = stable[:-1]
         if stable and _already_on_screen(stream.committed, stable):
             stable = ""  # pure echo of on-screen text — advance, don't retype
-        if stable and not commit(stable):
+        if stable and not _commit_delivery(stream, stable, type_text):
             return  # typing failed — keep the audio, retry
         # Advance the buffer. A whole-reading commit (pause/final or the
         # max-pending guard) put the whole region on screen: keep only the
