@@ -275,6 +275,19 @@ def pill_up() -> bool:
     return False
 
 
+def monitor_up() -> bool:
+    """True when the Monitor window is open (#834) — the same non-mutating
+    monitor.pid probe the refusal-guide path uses: held means a window is
+    alive to show the live surface. The start path uses it to skip the
+    redundant auto-launched pill, since the Monitor's Live tab already
+    renders the same phase/waveform/transcript card."""
+    lock = _acquire_lock("monitor.pid", None)
+    if lock is None:
+        return True
+    _release_lock(lock)
+    return False
+
+
 def _ensure_pill() -> None:
     """#647: the pill is its own single-instance window — starting a
     dictation launches it detached (so it outlives the start command and
@@ -285,6 +298,12 @@ def _ensure_pill() -> None:
     try:
         if pill_up():
             return  # a pill is already running — nothing to do
+        if monitor_up():
+            # #834: the Monitor's Live tab already renders this surface, so an
+            # auto-launched pill would only duplicate it (and on Wayland it
+            # re-centres, which reads as a glitch). The Monitor's Show Pill
+            # button remains the manual path when a user wants both.
+            return
         pill_log = system._state_dir() / "pill.log"
         system._bounded_log(pill_log)
         out = open(pill_log, "ab")
