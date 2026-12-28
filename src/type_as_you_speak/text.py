@@ -202,11 +202,22 @@ def trim_fast_tail(
     return words[:i]
 
 
+def pad_to_vad_frames(arr: np.ndarray) -> np.ndarray:
+    """Zero-pad to a whole number of VAD frames (#800 — the one idiom):
+    Silero scores in ``runtime.VAD_FRAME``-sample frames and asserts a
+    frame-multiple input; 16000 % 512 = 128, so a ragged tail is padded
+    (#645). Every VAD caller pads through this."""
+    rem = arr.size % runtime.VAD_FRAME
+    if not rem:
+        return arr
+    return np.concatenate([arr, np.zeros(runtime.VAD_FRAME - rem, dtype=np.float32)])
+
+
 def _span_peak(
     vad: _Vad, audio: np.ndarray, start_s: float, end_s: float
 ) -> float | None:
     """Peak VAD probability over a word's audio-relative span, or None when
-    the span is too short to judge (< 512 samples — one VAD frame).
+    the span is too short to judge (< one VAD frame).
 
     Peak (not mean): a word timestamp extending into trailing silence must
     not have its genuine speech diluted below the threshold. Padding to a
@@ -215,12 +226,9 @@ def _span_peak(
     s = max(0, int(start_s * runtime.SR))
     e = min(len(audio), int(end_s * runtime.SR))
     span = np.ascontiguousarray(audio[s:e], dtype=np.float32)
-    if span.size < 512:
+    if span.size < runtime.VAD_FRAME:
         return None
-    rem = span.size % 512
-    if rem:
-        span = np.concatenate([span, np.zeros(512 - rem, dtype=np.float32)])
-    return float(np.max(np.asarray(vad(span))))
+    return float(np.max(np.asarray(vad(pad_to_vad_frames(span)))))
 
 
 def span_has_speech(
@@ -244,10 +252,7 @@ def _speech_frames(vad: _Vad, audio: np.ndarray) -> np.ndarray:
     where the continuous grid — the reading the rest of the session uses
     (silence_bounds, speech_fraction) — heard 0.98 over the same samples."""
     arr = np.ascontiguousarray(audio, dtype=np.float32)
-    rem = arr.size % 512
-    if rem:
-        arr = np.concatenate([arr, np.zeros(512 - rem, dtype=np.float32)])
-    return np.asarray(vad(arr), dtype=np.float32)
+    return np.asarray(vad(pad_to_vad_frames(arr)), dtype=np.float32)
 
 
 def guard_trailing(
@@ -281,10 +286,10 @@ def guard_trailing(
     for w in words:
         s = max(0, int(w.start * runtime.SR))
         e = min(len(audio), int(w.end * runtime.SR))
-        if e - s < 512:  # too short to judge — keep the word
+        if e - s < runtime.VAD_FRAME:  # too short to judge — keep the word
             kept.append(w)
             continue
-        peak = float(np.max(grid[s // 512 : -(-e // 512)]))
+        peak = float(np.max(grid[s // runtime.VAD_FRAME : -(-e // runtime.VAD_FRAME)]))
         if peak >= 0.5:
             kept.append(w)
             continue
@@ -298,12 +303,9 @@ def speech_fraction(vad: _Vad, audio: np.ndarray) -> float:
     a silent tail scores ~0, a tail containing any real speech scores well
     above the recovery gate."""
     arr = np.ascontiguousarray(audio, dtype=np.float32)
-    if arr.size < 512:
+    if arr.size < runtime.VAD_FRAME:
         return 0.0
-    rem = arr.size % 512
-    if rem:
-        arr = np.concatenate([arr, np.zeros(512 - rem, dtype=np.float32)])
-    probs = np.asarray(vad(arr), dtype=np.float64)
+    probs = np.asarray(vad(pad_to_vad_frames(arr)), dtype=np.float64)
     return float(np.count_nonzero(probs >= 0.5) / probs.size)
 
 
