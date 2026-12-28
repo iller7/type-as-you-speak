@@ -17,7 +17,8 @@ The window keeps its historical surface: every name in ``HOST_FACING``
 is installed on ``SettingsWindow`` as a class-level delegate routing to
 the controller at call time (gui_settings installs them after the class
 body), so the signal connections built during page construction, the
-shared StatusPanel (``_status_line`` / ``_tays``) and the tests' direct
+shared StatusPanel (through the window's public ``status_line`` /
+``tays`` host methods, which route here — #803) and the tests' direct
 calls all keep working unchanged.
 """
 
@@ -1009,3 +1010,24 @@ class SettingsLifecycleController(QObject):
         if engine == "cohere":
             return gui_system._cohere_available(name)
         return gui_system._model_available(name)
+
+    def guidance_target(self):
+        """The button that fixes whatever blocks Start, or None when the
+        engine is ready. One rule for every engine (#288 walk — every
+        combination should not need testing by hand): under a torch-chain
+        engine, missing tools (or a CPU build under an explicit GPU) come
+        first — the documented order, Install system tools then Download
+        / verify, and the refusal text names the same button; otherwise a
+        model that is not cached points at Download. The rule lives here
+        because its data does (#803): the window exposes it as the
+        public ``guidance_target()``, and the monitor relays it instead
+        of re-deriving it from privates."""
+        engine = self._engine_value()
+        if engine in ("granite", "parakeet", "cohere") and (
+            self._tools_missing() or self._gpu_tools_gap()
+        ):
+            return self.install_btn, "the Install system tools button"
+        _engine, name = self._selected_download()
+        if not name or not self._model_cached(name):
+            return self.dl_btn, "the Download button"
+        return None, ""

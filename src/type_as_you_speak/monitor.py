@@ -648,25 +648,6 @@ class MonitorWindow(QMainWindow):
             self._guidance_timer.timeout.connect(self._first_run_guidance)
             self._guidance_timer.start()
 
-    def _guidance_target(self):
-        """The button that fixes whatever blocks Start, or None when the
-        engine is ready. One rule for every engine (#288 walk — every
-        combination should not need testing by hand): under a torch-chain
-        engine, missing tools (or a CPU build under an explicit GPU) come
-        first — the documented order, Install system tools then Download
-        / verify, and the refusal text names the same button; otherwise a
-        model that is not cached points at Download."""
-        s = self._settings
-        engine = s._engine_value()
-        if engine in ("granite", "parakeet", "cohere") and (
-            s._tools_missing() or s._gpu_tools_gap()
-        ):
-            return s.install_btn, "the Install system tools button"
-        _engine, name = s._selected_download()
-        if not name or not s._model_cached(name):
-            return s.dl_btn, "the Download button"
-        return None, ""
-
     def _first_run_guidance(self) -> None:
         """The first open with nothing to dictate points at the one thing
         that must happen first — the button that fixes whatever blocks
@@ -677,7 +658,9 @@ class MonitorWindow(QMainWindow):
         and the way to fix it arrive together. A ready engine means
         dictation can start: no guidance."""
         try:
-            btn, what = self._guidance_target()
+            # The rule lives with its data on the settings window (#803) —
+            # relayed through its public interface, not re-derived here.
+            btn, what = self._settings.guidance_target()
         except Exception as e:
             print(f"monitor: first-run guidance check failed ({type(e).__name__})")
             return
@@ -853,12 +836,10 @@ class MonitorWindow(QMainWindow):
             t.stop()
         self._status.stop()  # shared bar's status timer
         # Clean up the embedded settings window (any in-flight job) — we
-        # own their lifetime here.
-        try:
-            self._settings._timer.stop()
-            self._settings.shutdown_downloads()
-        except Exception:
-            pass
+        # own their lifetime here. The teardown owns the ordering: the
+        # shutdown runs even if the timer stop raises (#803), and nothing
+        # here swallows a failure past it.
+        self._settings.teardown()
         super().closeEvent(event)
 
 

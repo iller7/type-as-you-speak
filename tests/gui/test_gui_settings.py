@@ -2007,3 +2007,24 @@ def test_cadence_spin_follows_the_engine_default(standalone, monkeypatch, tmp_pa
     assert spin.value() == 2.0
     standalone._eng_btns["cohere"].setChecked(True)
     assert spin.value() == 2.0
+
+
+def test_teardown_shutdown_runs_even_if_the_timer_stop_raises(standalone, monkeypatch):
+    # #803: the monitor's old closeEvent swallowed everything around the
+    # embedded window's timer stop and download shutdown — a raising stop
+    # could skip the shutdown. teardown()'s ordering makes the skip
+    # impossible: the shutdown runs whatever the stop does, and the
+    # failure stays visible instead of being swallowed.
+    calls = []
+    monkeypatch.setattr(
+        standalone._lifecycle, "shutdown_downloads", lambda: calls.append("shutdown")
+    )
+
+    class _RaisingTimer:
+        def stop(self):
+            raise RuntimeError("timer stop failed")
+
+    monkeypatch.setattr(standalone, "_timer", _RaisingTimer())
+    with pytest.raises(RuntimeError):
+        standalone.teardown()
+    assert calls == ["shutdown"], "the shutdown must not be skipped"

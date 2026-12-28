@@ -449,9 +449,20 @@ class SettingsWindow(QMainWindow):
         self._lifecycle._install_clicked(ToolInstall)
 
     def closeEvent(self, event) -> None:
-        self._timer.stop()
-        self._lifecycle.shutdown_downloads()
+        self.teardown()
         super().closeEvent(event)
+
+    def teardown(self) -> None:
+        """Own the window's teardown (#803): stop the status timer and
+        shut the job lifetime down. The shutdown runs even if the timer
+        stop raises — the monitor's old closeEvent swallowed everything
+        around both, so a raising stop could skip the shutdown. Hosts
+        (the monitor closing over the embedded window) call this instead
+        of reaching for the privates."""
+        try:
+            self._timer.stop()
+        finally:
+            self.shutdown_downloads()
 
     def shutdown_downloads(self) -> None:
         """Stop any in-flight download/install child cleanly. The window's
@@ -459,6 +470,26 @@ class SettingsWindow(QMainWindow):
         over an embedded window (it owns the embedded window's job
         lifetime)."""
         self._lifecycle.shutdown_downloads()
+
+    def guidance_target(self):
+        """The button that fixes whatever blocks Start, or None when the
+        engine is ready (#288 rule, exposed publicly — #803: the rule
+        lives on the controller with its data; the monitor relays it
+        instead of re-deriving it from privates)."""
+        return self._lifecycle.guidance_target()
+
+    def status_line(self, st: dict) -> str:
+        """The shared bar's declared host interface (#803): the status
+        line the StatusPanel shows for a session state. Routes to the
+        controller's ``_status_line`` at call time, like every host-
+        facing name — patchable on the window."""
+        return self._status_line(st)
+
+    def tays(self, *args: str):
+        """The shared bar's declared host interface (#803): run one
+        ``tays`` command for the panel's session buttons. Routes to the
+        controller's ``_tays`` at call time — patchable on the window."""
+        return self._tays(*args)
 
     def _log_download(self, outcome: str, exit_code: int) -> None:
         """The download log write — the implementation lives on the
