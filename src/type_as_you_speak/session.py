@@ -159,6 +159,39 @@ def _log_onset_head(log, first, n, rms, floor, thr, j, start, capped, sr):
     log(f"head-trim: {pre_desc}; lead-in rms[{lo}..{hi - 1}]: {trace}")
 
 
+def _speech_prob(vad, chunk):
+    """Mean VAD probability of a chunk, frame-aligned: Silero scores in 512
+    samples and asserts a frame-multiple input, and runtime.SR (16000) is not
+    one (16000 % 512 = 128), so a ragged tail is zero-padded (#645)."""
+    arr = chunk
+    rem = len(arr) % 512
+    if rem:
+        arr = np.concatenate([arr, np.zeros(512 - rem, dtype=np.float32)])
+    probs = vad(arr)
+    return float(np.mean(probs))
+
+
+def _silence_bounds(vad, segment, min_speech_s=0.5):
+    """Return the speech range before decoder-context padding, or None for silence and short regions."""
+    rem = len(segment) % 512
+    arr = (
+        segment
+        if not rem
+        else np.concatenate([segment, np.zeros(512 - rem, dtype=np.float32)])
+    )
+    probs = np.asarray(vad(arr))
+    speech = np.where(probs >= 0.5)[0]
+    if len(speech) == 0:
+        return None
+    start = _onset_head(
+        arr, probs, runtime.SR, log=session_log.log if runtime.DEBUG_HEAD else None
+    )
+    end = min(len(segment), int(speech[-1]) * 512 + 768)
+    if end - start < runtime.SR * min_speech_s:
+        return None
+    return start, end
+
+
 def _gated_words(all_words, limit, prev_reading_words, commit_lag, force_commit):
     """Confirm only the ordered prefix of two readings of the same pending audio.
 
@@ -191,6 +224,37 @@ def _word_parts(stable_words):
         else:
             parts.append(p)
     return parts
+
+
+def _strip_echo(prompt_text, echo_text):
+    """Drop leading words of `text` that merely repeat the prompt tail.
+    Whisper primed with context either re-emits the prompt or skips over
+    it — either way the repeated words are already typed, so strip them
+    (largest overlap wins; a full re-echo strips to empty)."""
+    words = echo_text.split()
+    pw = [text._wordkey(x) for x in prompt_text.split()]
+    fw = [text._wordkey(x) for x in words]
+    if not pw or not fw:
+        return echo_text
+    for k in range(min(len(pw), len(fw)), 0, -1):
+        if fw[:k] == pw[-k:]:
+            return " ".join(words[k:])
+    return echo_text
+
+
+def _already_on_screen(committed, candidate):
+    """True if `candidate`'s words appear as one contiguous run in the
+    committed text — typing it would echo text the user already has
+    (e.g. a later reading regressed to a span an earlier round already
+    committed, and _strip_echo can't catch it because the echo isn't at
+    the prompt tail)."""
+    if not committed or not candidate:
+        return False
+    cw = [text._wordkey(w) for w in committed.split()]
+    sw = [text._wordkey(w) for w in candidate.split()]
+    if len(sw) > len(cw):
+        return False
+    return any(cw[i : i + len(sw)] == sw for i in range(len(cw) - len(sw) + 1))
 
 
 def _warn_output_tools() -> None:
@@ -257,7 +321,7 @@ def _prepare_session(prepared=None):
         # chunk is part of the onset-clip mechanism (#116). Silero scores
         # in 512-sample frames and asserts a frame-multiple input; SR
         # alone is not one (16000 % 512 = 128), so pad like
-        # speech_prob/silence_bounds do (#645).
+        # _speech_prob/_silence_bounds do (#645).
         rem = runtime.SR % 512
         warm_samples = runtime.SR if not rem else runtime.SR + (512 - rem)
         for _ in range(3):
@@ -446,63 +510,6 @@ def run_session(reader, t0, prepared=None):
             engage_cpu_fallback(f"GPU transcribe failed ({type(e).__name__})")
             return _decode(_cpu_fallback[0])
 
-    def speech_prob(chunk):
-        arr = chunk
-        rem = len(arr) % 512
-        if rem:
-            arr = np.concatenate([arr, np.zeros(512 - rem, dtype=np.float32)])
-        probs = vad(arr)
-        return float(np.mean(probs))
-
-    def strip_echo(prompt_text, echo_text):
-        """Drop leading words of `text` that merely repeat the prompt tail.
-        Whisper primed with context either re-emits the prompt or skips over
-        it — either way the repeated words are already typed, so strip them
-        (largest overlap wins; a full re-echo strips to empty)."""
-        words = echo_text.split()
-        pw = [text._wordkey(x) for x in prompt_text.split()]
-        fw = [text._wordkey(x) for x in words]
-        if not pw or not fw:
-            return echo_text
-        for k in range(min(len(pw), len(fw)), 0, -1):
-            if fw[:k] == pw[-k:]:
-                return " ".join(words[k:])
-        return echo_text
-
-    def silence_bounds(segment, min_speech_s=0.5):
-        """Return the speech range before decoder-context padding, or None for silence and short regions."""
-        rem = len(segment) % 512
-        arr = (
-            segment
-            if not rem
-            else np.concatenate([segment, np.zeros(512 - rem, dtype=np.float32)])
-        )
-        probs = np.asarray(vad(arr))
-        speech = np.where(probs >= 0.5)[0]
-        if len(speech) == 0:
-            return None
-        start = _onset_head(
-            arr, probs, runtime.SR, log=session_log.log if runtime.DEBUG_HEAD else None
-        )
-        end = min(len(segment), int(speech[-1]) * 512 + 768)
-        if end - start < runtime.SR * min_speech_s:
-            return None
-        return start, end
-
-    def already_on_screen(candidate):
-        """True if `candidate`'s words appear as one contiguous run in the
-        committed text — typing it would echo text the user already has
-        (e.g. a later reading regressed to a span an earlier round already
-        committed, and strip_echo can't catch it because the echo isn't at
-        the prompt tail)."""
-        if not committed or not candidate:
-            return False
-        cw = [text._wordkey(w) for w in committed.split()]
-        sw = [text._wordkey(w) for w in candidate.split()]
-        if len(sw) > len(cw):
-            return False
-        return any(cw[i : i + len(sw)] == sw for i in range(len(cw) - len(sw) + 1))
-
     def commit(new_text):
         """Type brand-new words after everything committed so far."""
         nonlocal committed, typed_span, typed_any, copied_any
@@ -617,7 +624,7 @@ def run_session(reader, t0, prepared=None):
         if not pending:
             return
         audio = np.concatenate(pending)
-        b = silence_bounds(audio)
+        b = _silence_bounds(vad, audio)
         if b is None:
             # < 0.5s of speech in the buffer. If speech is recent, this is a
             # word in progress: the first round fires on the first VAD chunk,
@@ -716,7 +723,7 @@ def run_session(reader, t0, prepared=None):
         stable_text = text.norm(" ".join(parts))
         covered = stable_words[-1].end if stable_words else 0.0
         if commit_prompt:
-            stable_text = text.norm(strip_echo(commit_prompt, stable_text))
+            stable_text = text.norm(_strip_echo(commit_prompt, stable_text))
             if stable_words and not stable_text and len(stable_words) < len(all_words):
                 # Only the prompt was confirmed. Its timestamps cannot locate the next word.
                 # Keep this reading and its audio together until more words settle or the pending limit forces a flush.
@@ -754,11 +761,11 @@ def run_session(reader, t0, prepared=None):
                     [w for s in segs2 for w in (s.words or [])], tail, vad
                 )
                 t2 = text.norm(
-                    strip_echo(tail_prompt, " ".join(w.word.strip() for w in tw))
+                    _strip_echo(tail_prompt, " ".join(w.word.strip() for w in tw))
                 )
                 if t2:
                     # A primed decode can re-emit a middle chunk of the
-                    # priming text over the near-silent tail; strip_echo
+                    # priming text over the near-silent tail; _strip_echo
                     # only catches echoes aligned at the prompt tail, so a
                     # mid-phrase re-echo would type a duplicate of words
                     # already on screen (#474). Drop the leading run that is
@@ -790,7 +797,7 @@ def run_session(reader, t0, prepared=None):
         # Echo-strip: the decode was primed with the committed tail, so the
         # model may re-emit a committed word at the head — don't repeat it.
         if commit_prompt and stable_text:
-            stable_text = text.norm(strip_echo(commit_prompt, stable_text))
+            stable_text = text.norm(_strip_echo(commit_prompt, stable_text))
 
         # Strip Whisper end-of-speech hallucinations before typing (a stock
         # closing line and/or a trailing "X X" repeat). If the region turned
@@ -849,7 +856,7 @@ def run_session(reader, t0, prepared=None):
         if not pending:
             return
         audio = np.concatenate(pending)
-        b = silence_bounds(audio)
+        b = _silence_bounds(vad, audio)
         if b is None:
             # Same first-round hold as the whisper path: the buffer may be a
             # word in progress under the 0.5s guard (#124).
@@ -944,7 +951,7 @@ def run_session(reader, t0, prepared=None):
         if not pending:
             return
         audio = np.concatenate(pending)
-        b = silence_bounds(audio)
+        b = _silence_bounds(vad, audio)
         if b is None:
             if last_speech is not None and now - last_speech < 1.0:
                 return
@@ -998,7 +1005,7 @@ def run_session(reader, t0, prepared=None):
             # Boundary re-transcription (#448): the last whole commit kept the
             # region tail (overlap_span samples), so this reading covers
             # already-committed audio plus fresh speech. Align it against the
-            # committed tail (strip_echo) and gate the extension exactly like
+            # committed tail (_strip_echo) and gate the extension exactly like
             # the mid-utterance gate: it commits once it survives a re-decode.
             # A drifted re-hearing of the committed span churns and is held —
             # never typed (the walk's triple sentence, 2026-12-15, stays
@@ -1006,7 +1013,7 @@ def run_session(reader, t0, prepared=None):
             # window that caused it).
             body = reading
             if prompt:
-                body = text.norm(strip_echo(prompt, body))
+                body = text.norm(_strip_echo(prompt, body))
             if committed and body:
                 # Continuation fix, same as the stable chain below.
                 head = body[:1]
@@ -1017,7 +1024,7 @@ def run_session(reader, t0, prepared=None):
                     if last_char not in ".!?'\"" and body[0].isupper():
                         body = body[0].lower() + body[1:]
             body = text.clean_hallucinations(body)
-            if body and already_on_screen(body):
+            if body and _already_on_screen(committed, body):
                 body = ""
             prev_blob_reading[0] = reading
             if not body:
@@ -1072,7 +1079,7 @@ def run_session(reader, t0, prepared=None):
         # Settle the text — the whisper path's chain, word-free:
         stable = text.norm(stable)
         if prompt and stable:
-            stable = text.norm(strip_echo(prompt, stable))
+            stable = text.norm(_strip_echo(prompt, stable))
         if committed and stable:
             # Continuation fix: the model treats each transcription as the
             # start of a new sentence, so it may prepend a stray period or
@@ -1096,7 +1103,7 @@ def run_session(reader, t0, prepared=None):
             # final period — cosmetic, rarer than the artifact.
             while stable and stable[-1] in ".!?":
                 stable = stable[:-1]
-        if stable and already_on_screen(stable):
+        if stable and _already_on_screen(committed, stable):
             stable = ""  # pure echo of on-screen text — advance, don't retype
         if stable and not commit(stable):
             return  # typing failed — keep the audio, retry
@@ -1190,7 +1197,7 @@ def run_session(reader, t0, prepared=None):
         if reader._src and os.environ.get("DICTATE_REALTIME"):
             time.sleep(runtime.CHUNK_S)
 
-        prob = speech_prob(chunk)
+        prob = _speech_prob(vad, chunk)
         if prob >= runtime.VAD_THRESHOLD:
             # "Listening" means speech is actually arriving (#579): flip
             # only on the first VAD-positive chunk, so silence or noise

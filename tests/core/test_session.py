@@ -1408,7 +1408,7 @@ def test_vad_warm_loop_passes_frame_aligned_input(session, monkeypatch):
     # runtime.SR (16000) is not one (16000 % 512 = 128). An unpadded warm
     # array raised on every session — VAD never warmed (the first real
     # chunk paid the onset cost, #116) and a failure-looking line logged
-    # each time. The real scoring paths (speech_prob/silence_bounds)
+    # each time. The real scoring paths (_speech_prob/_silence_bounds)
     # already pad; the warm loop must too.
     from type_as_you_speak import system
 
