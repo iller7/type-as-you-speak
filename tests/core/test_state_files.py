@@ -250,3 +250,67 @@ def test_meter_request_does_not_follow_a_link(tmp_path):
     marker.symlink_to(target)
     system.request_meter(marker)
     assert target.stat().st_mtime_ns == before
+
+
+def test_owner_exposes_every_protocol_name(monkeypatch, tmp_path):
+    # #798/#802: every protocol filename derives from the owner — the pid
+    # file, the plasma INI twin and the viewer meter markers. Surfaces call
+    # these instead of hand-rolling names (the scan below keeps it so).
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    assert state_files.pid_file().name == "live.pid"
+    assert state_files.pid_file().parent == state_files.state_dir()
+    assert state_files.plasma_level_file().name == "level.ini"
+    assert state_files.meter_file("monitor").name == "monitor.meter"
+    state_files.write_level(0.5, plasma=True)
+    assert state_files.plasma_level_file().exists()
+    state_files.clear_level()
+    assert not state_files.plasma_level_file().exists()
+
+
+def test_no_hand_rolled_protocol_filenames_outside_the_owner():
+    # #798: the owner's knowledge must not be copied. A protocol filename
+    # hand-written in another module keeps deleting yesterday's file set
+    # when the protocol changes — the hand-rolled lists in system.py and
+    # status.py were correct today, and that was the point: nothing made
+    # them stay correct. Comments and docstrings may name the files —
+    # documentation is allowed; only code is scanned.
+    import ast
+
+    src = Path(state_files.__file__).parent
+    protocol = (
+        "live.json",
+        "level.json",
+        "level.ini",
+        "transcript.json",
+        "live.pid",
+    )
+    offenders = []
+    for path in sorted(src.rglob("*.py")):
+        if path.name == "state_files.py":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        docstrings = {
+            id(node.body[0].value)
+            for node in ast.walk(tree)
+            if isinstance(
+                node,
+                (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef),
+            )
+            and node.body
+            and isinstance(node.body[0], ast.Expr)
+            and isinstance(node.body[0].value, ast.Constant)
+            and isinstance(node.body[0].value.value, str)
+        }
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Constant)
+                and isinstance(node.value, str)
+                and id(node) not in docstrings
+            ):
+                text = node.value
+                if any(name in text for name in protocol) or text.endswith(".meter"):
+                    offenders.append(f"{path.name}:{node.lineno}: {text!r}")
+    assert not offenders, (
+        "protocol filenames belong to state_files — call its APIs "
+        f"(pid_file/meter_file/plasma_level_file/level_file/...): {offenders}"
+    )

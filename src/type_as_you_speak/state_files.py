@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Faizal Sahebdin
 # SPDX-License-Identifier: AGPL-3.0-only
-"""The session state files: one owner for live.json, level.json and
-transcript.json (#697).
+"""The session state files: one owner for the session's protocol files —
+live.pid, live.json, level.json/level.ini, transcript.json and the viewer
+meter markers (#697, #798).
 
 This is the app's inter-process display protocol: the session publishes on
 the writer side, and the desktop surfaces — the monitor window, the pill,
@@ -19,6 +20,11 @@ one place:
   a meter lease.
 - ``PHASES`` is the phase vocabulary (#797): the state values every
   surface reads its words from, owned by the side that writes live.json.
+- Every protocol filename is declared here (#798): surfaces call
+  ``pid_file()``, ``level_file()``, ``plasma_level_file()``,
+  ``meter_file(viewer)`` … instead of hand-rolling names. A drift-guard
+  test (tests/core/test_state_files.py) keeps hand-written copies out of
+  every other module.
 
 These were private helpers wedged into ``runtime.py`` between the stop flag
 and the GPU lookup — a shared protocol disguised as internals. ``runtime``
@@ -61,6 +67,12 @@ def state_dir() -> Path:
 
 def live_state_file() -> Path:
     return state_dir() / "live.json"
+
+
+def pid_file() -> Path:
+    """The session's pid file — the lock ``tays start/stop/toggle`` guard
+    (#798: one owner for the name; the lock mechanism stays in lifecycle)."""
+    return state_dir() / "live.pid"
 
 
 def read_live_state() -> dict | None:
@@ -113,6 +125,19 @@ def level_file() -> Path:
     return state_dir() / "level.json"
 
 
+def plasma_level_file() -> Path:
+    """The plasma lane's INI twin of level.json — QtCore.Settings reads it
+    directly (#798: the suffix knowledge lives with the name)."""
+    return level_file().with_suffix(".ini")
+
+
+def meter_file(viewer: str) -> Path:
+    """A viewer's meter-renewal marker: the lease ``LevelPublisher`` reads
+    and each viewer renews (#802: the name is defined once, on both sides
+    of the protocol)."""
+    return state_dir() / f"{viewer}.meter"
+
+
 class LevelPublisher:
     """One drainer owns the schedule. Keep a low-rate sample for status clients."""
 
@@ -123,7 +148,7 @@ class LevelPublisher:
 
     def _requested(self, viewer: str, now: float) -> bool:
         try:
-            marker = (self.directory / f"{viewer}.meter").lstat()
+            marker = meter_file(viewer).lstat()
         except OSError:
             return False
         # Viewers renew every two seconds. Allow one missed renewal.
@@ -151,7 +176,7 @@ def write_level(level: float, *, plasma: bool = False) -> None:
     try:
         p = level_file()
         if plasma:
-            p = p.with_suffix(".ini")
+            p = plasma_level_file()
         p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         p.parent.chmod(0o700)
         payload = {"level": round(float(level), 4), "ts": round(time.time(), 3)}
@@ -177,7 +202,7 @@ def write_level(level: float, *, plasma: bool = False) -> None:
 
 
 def clear_level() -> None:
-    for path in (level_file(), level_file().with_suffix(".ini")):
+    for path in (level_file(), plasma_level_file()):
         try:
             path.unlink()
         except OSError:

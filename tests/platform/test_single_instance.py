@@ -106,8 +106,9 @@ def test_stop_owner_refuses_pids_it_must_not_signal(tmp_path):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
-def test_cmd_start_refuses_a_live_holder(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+def test_cmd_start_refuses_a_live_holder(monkeypatch, capsys):
+    # #798: the lock and the pid read both resolve through the owner's
+    # directory — no seam stub needed for them to meet.
     holder = cli._acquire_lock("live.pid", 12345)
     try:
         monkeypatch.setattr(
@@ -451,7 +452,12 @@ def _worker(state):
 def isolated_start(tmp_path, monkeypatch):
     from type_as_you_speak import engine
 
-    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    # #798: the owner's state directory is the one seam. conftest isolates
+    # XDG_STATE_HOME per test; system._state_dir delegates to the owner and
+    # creates the directory 0700; every protocol path resolves through it —
+    # in this process and in the _worker children, which inherit the same
+    # environment. No stub: the lock, the pid read and the worker all meet.
+    state = cli.system._state_dir()
     monkeypatch.setattr(
         cli.system._config, "load_config", lambda: {"strict_offline": False}
     )
@@ -465,7 +471,7 @@ def isolated_start(tmp_path, monkeypatch):
     monkeypatch.setattr(cli.system, "_duck_on", lambda pid: None)
     monkeypatch.setattr(cli.system, "_log_line", lambda message: None)
     monkeypatch.setattr(engine, "main", lambda: 0)
-    return tmp_path
+    return state
 
 
 @pytest.mark.skipif(os.name != "posix", reason="flock is POSIX-only")
@@ -518,9 +524,12 @@ def test_concurrent_start_has_only_one_winner(tmp_path):
 
 
 @pytest.mark.skipif(os.name != "posix", reason="flock is POSIX-only")
-def test_killed_holder_releases_lock_despite_stale_pid(tmp_path, monkeypatch):
-    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
-    with _worker(tmp_path) as holder:
+def test_killed_holder_releases_lock_despite_stale_pid(monkeypatch):
+    # #798: the worker and the parent meet on the owner's directory — the
+    # child inherits the isolated XDG environment and the argv seam points
+    # at the same place.
+    state = cli.system._state_dir()
+    with _worker(state) as holder:
         assert _acquire_in_worker(holder) == "held"
         holder.kill()
         holder.wait(timeout=5)
@@ -533,20 +542,22 @@ def test_killed_holder_releases_lock_despite_stale_pid(tmp_path, monkeypatch):
             cli._release_lock(successor)
 
 
-def test_status_cannot_remove_metadata_published_after_its_read(tmp_path, monkeypatch):
-    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
-    (tmp_path / "live.pid").write_text("111\n")
+def test_status_cannot_remove_metadata_published_after_its_read(monkeypatch):
+    # #798: the metadata resolves through the owner, so the race is between
+    # two writers of the owner's directory, not a stubbed one.
+    state = cli.system._state_dir()
+    (state / "live.pid").write_text("111\n")
 
     def publish_successor(pid):
         assert pid == 111
-        (tmp_path / "live.pid").write_text("222\n")
-        (tmp_path / "live.json").write_text('{"pid": 222}')
+        (state / "live.pid").write_text("222\n")
+        (state / "live.json").write_text('{"pid": 222}')
         return False
 
     monkeypatch.setattr(cli.system, "_alive", publish_successor)
     assert cli.system._is_running() == (False, None)
     assert cli.system._read_pid() == 222
-    assert json.loads((tmp_path / "live.json").read_text())["pid"] == 222
+    assert json.loads((state / "live.json").read_text())["pid"] == 222
 
 
 @pytest.mark.skipif(os.name != "posix", reason="flock is POSIX-only")

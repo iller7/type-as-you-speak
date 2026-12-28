@@ -361,7 +361,7 @@ class PillWindow(QMainWindow):
         else:
             now = time.monotonic()
             if now >= self._next_meter_request:
-                system.request_meter(self._level_file.with_name("pill.meter"))
+                system.request_meter(state_files.meter_file("pill"))
                 self._next_meter_request = now + gui_wave.METER_RENEWAL_S
             gui_wave.push_wave(self.wave, self._history, *sample)
             interval = gui_wave.WAVE_ACTIVE_MS
