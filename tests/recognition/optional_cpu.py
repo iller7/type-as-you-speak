@@ -55,6 +55,9 @@ def cpu_model(pytestconfig, engine_name):
             runtime,
             "CFG",
             {
+                # Full defaults under the probe's overrides: the session
+                # reads keys like commit_lag_s unconditionally (#708).
+                **runtime.CFG,
                 "strict_offline": True,
                 "device": "cpu",
                 f"{engine_name}_model": str(directory),
@@ -63,10 +66,12 @@ def cpu_model(pytestconfig, engine_name):
         patch.setattr(runtime, "RUNTIME", {})
         start = time.perf_counter()
         bundle = engines.get(engine_name).build()
+        # The runtime guarantee the probe needs: the model runs on CPU.
+        # The torch *build* may carry CUDA (the documented extras install
+        # CUDA-bundled wheels); a CUDA-build torch executing device="cpu"
+        # is a supported configuration (#708).
         assert bundle.model.device.type == "cpu"
         assert bundle.model.dtype == bundle.torch.float32
-        if platform.system() == "Linux":
-            assert bundle.torch.version.cuda is None
         versions = ", ".join(
             f"{name} {importlib.metadata.version(name)}"
             for name in ("torch", "torchaudio", "transformers")
