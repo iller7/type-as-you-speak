@@ -702,5 +702,5 @@ def test_cli_use_checkout_and_snapshot_roundtrip(home, repo, capsys):
 def test_cli_refuses_with_a_clear_message(home, tmp_path, capsys):
     assert cli.cmd_use_checkout(SimpleNamespace(path=str(tmp_path))) == 1
     err = capsys.readouterr().err
-    assert "type-as-you-speak:" in err
+    assert "tays:" in err
     assert wiring.read_wiring() is None

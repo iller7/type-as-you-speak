@@ -336,7 +336,7 @@ def notify_done() -> None:
             [
                 "notify-send",
                 "-a",
-                "type-as-you-speak",
+                "tays Dictation",
                 "-i",
                 "audio-microphone",
                 "Dictation",

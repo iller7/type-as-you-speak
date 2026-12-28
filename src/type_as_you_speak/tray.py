@@ -123,7 +123,7 @@ class TrayIcon(QObject):
 
         # ---- the tray icon itself ------------------------------------------
         self.tray_icon = QSystemTrayIcon(self._icon_idle or QIcon(), self)
-        self.tray_icon.setToolTip("type-as-you-speak")
+        self.tray_icon.setToolTip("tays Dictation")
         self.tray_icon.activated.connect(self._activated)
         self._build_menu()
 
@@ -236,7 +236,7 @@ class TrayIcon(QObject):
         # The version shares the tooltip with the status line (issue #469):
         # every surface discloses which build it is, next to the wiring.
         version = st.get("version")
-        title = f"type-as-you-speak {version}" if version else "type-as-you-speak"
+        title = f"tays Dictation ({version})" if version else "tays Dictation"
         tooltip = title + " - " + _status_text(st).lstrip("● ").strip()
         if tooltip != self.tray_icon.toolTip():
             self.tray_icon.setToolTip(tooltip)
@@ -264,7 +264,7 @@ def main() -> int:
     platform = app.platformName()
     if platform in _HEADLESS_PLATFORMS:
         print(
-            f"type-as-you-speak: the tray icon needs a desktop session - "
+            f"tays: the tray icon needs a desktop session - "
             f"the Qt platform '{platform}' is headless, so no icon can "
             "appear. Start the tray from a desktop session instead.",
             file=sys.stderr,
@@ -274,7 +274,7 @@ def main() -> int:
     icon.tray_icon.show()
     if not icon.tray_available():
         print(
-            "type-as-you-speak: no system tray is available on this desktop "
+            "tays: no system tray is available on this desktop "
             "(no StatusNotifier host) - use `tays monitor` or bind `tays toggle`.",
             file=sys.stderr,
         )

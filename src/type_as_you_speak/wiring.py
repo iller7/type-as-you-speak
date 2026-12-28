@@ -427,7 +427,7 @@ def cmd_use_checkout(args) -> int:
     try:
         use_checkout(args.path)
     except WiringError as error:
-        print(f"{PROJECT_NAME}: {error}", file=sys.stderr)
+        print(f"tays: {error}", file=sys.stderr)
         return 1
     return 0
 

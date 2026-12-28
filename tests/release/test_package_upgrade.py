@@ -32,7 +32,7 @@ if name=='rpm':
     print(state['version']); sys.exit(0)
 if name=='tays':
     if state['version'] is None: sys.exit(1)
-    print('type-as-you-speak '+state['version']); sys.exit(0)
+    print('tays Dictation '+state['version']); sys.exit(0)
 if name not in ('apt-get','dpkg','dnf'): sys.exit(86)
 if 'update' in args: sys.exit(0)
 if 'remove' in args:

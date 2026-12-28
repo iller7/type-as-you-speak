@@ -289,7 +289,7 @@ def cmd_monitor(_args) -> int:
             )
             return 0
         except Exception as e:
-            print(f"type-as-you-speak: failed to launch window: {e!r}", file=sys.stderr)
+            print(f"tays: failed to launch window: {e!r}", file=sys.stderr)
             return 1
     # Single instance: one window. Checked before the window is imported so the
     # already-open path works even where the 'gui' extra is missing.
@@ -304,8 +304,7 @@ def cmd_monitor(_args) -> int:
         except OSError:
             pass
         print(
-            f"type-as-you-speak: window already open (pid {holder}) - "
-            f"bringing it to the {tab} tab"
+            f"tays: window already open (pid {holder}) - bringing it to the {tab} tab"
         )
         return 0
     try:
@@ -371,14 +370,14 @@ def cmd_tray(_args) -> int:
             return 0
         except Exception as e:
             print(
-                f"type-as-you-speak: failed to launch the tray icon: {e!r}",
+                f"tays: failed to launch the tray icon: {e!r}",
                 file=sys.stderr,
             )
             return 1
     lock = lifecycle._acquire_lock("tray.pid", os.getpid())
     if lock is None:
         holder = lifecycle._read_pid_file(system._state_dir() / "tray.pid") or "?"
-        print(f"type-as-you-speak: tray icon already running (pid {holder})")
+        print(f"tays: tray icon already running (pid {holder})")
         return 0
     try:
         try:
@@ -430,14 +429,14 @@ def cmd_pill(_args) -> int:
             return 0
         except Exception as e:
             print(
-                f"type-as-you-speak: failed to launch the pill: {e!r}",
+                f"tays: failed to launch the pill: {e!r}",
                 file=sys.stderr,
             )
             return 1
     lock = lifecycle._acquire_lock("pill.pid", os.getpid())
     if lock is None:
         holder = lifecycle._read_pid_file(system._state_dir() / "pill.pid") or "?"
-        print(f"type-as-you-speak: pill already running (pid {holder})")
+        print(f"tays: pill already running (pid {holder})")
         return 0
     try:
         try:
@@ -473,11 +472,10 @@ def cmd_uninstall(_args) -> int:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="tays",
-        description="type-as-you-speak - Mac-like type-as-you-speak dictation "
-        "for Linux (Wayland & X11).",
+        description="tays Dictation - Mac-like dictation for Linux (Wayland & X11).",
     )
     p.add_argument(
-        "--version", action="version", version=f"type-as-you-speak {__version__}"
+        "--version", action="version", version=f"tays Dictation {__version__}"
     )
     sub = p.add_subparsers(dest="cmd")
     st = sub.add_parser("start", help="run a live session in the foreground")

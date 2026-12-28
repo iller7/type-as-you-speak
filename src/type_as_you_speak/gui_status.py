@@ -126,7 +126,7 @@ class StatusReader(QObject):
 # The idle state's words (issue #224): the shared bar opens on them on load
 # and shows them again after a session ends, so one state never carries two
 # names. The CLI's own stop line stays terminal copy.
-IDLE_STATUS = "Dictation: stopped"
+IDLE_STATUS = "tays Dictation: stopped"
 
 
 class StatusPanel(QWidget):
@@ -316,10 +316,10 @@ class StatusPanel(QWidget):
         detail = (p.stdout or p.stderr).strip().splitlines()
         line = detail[-1] if detail else ""
         # The bar speaks the app's name, not the CLI's (#288 walk): a
-        # toggle line arrives as "type-as-you-speak: ..." and the status
-        # bar re-labels it "Dictation: ...".
-        if line.startswith("type-as-you-speak: "):
-            line = "Dictation: " + line[len("type-as-you-speak: ") :]
+        # toggle line arrives as "tays: ..." and the status bar re-labels
+        # it "tays Dictation: ...".
+        if line.startswith("tays: "):
+            line = "tays Dictation: " + line[len("tays: ") :]
         if kind == "toggle":
             refused = p.returncode != 0
             # A refusal must remain visible. For successful toggles, wait

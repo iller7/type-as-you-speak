@@ -144,8 +144,8 @@ def _write(command: list[str], hidden: bool) -> Path:
     lines = [
         "[Desktop Entry]",
         "Type=Application",
-        "Name=type-as-you-speak (tray icon)",
-        "Comment=The type-as-you-speak system tray icon: live voice-level "
+        "Name=tays Dictation (tray icon)",
+        "Comment=The tays Dictation system tray icon: live voice-level "
         "meter, start/stop, monitor and settings.",
         "Exec=" + _exec_arg(command[0]) + " " + " ".join(command[1:]),
         "Terminal=false",
@@ -212,7 +212,7 @@ def _write_app_entry(command: list[str]) -> tuple[Path, Path | None]:
     lines = [
         "[Desktop Entry]",
         "Type=Application",
-        "Name=Type As You Speak",
+        "Name=tays Dictation",
         "GenericName=Dictation",
         "Comment=Speak, and your words are typed into the focused window in real time",
         "Exec=" + _exec_arg(command[0]) + " " + " ".join(command[1:]),

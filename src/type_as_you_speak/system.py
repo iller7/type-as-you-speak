@@ -468,7 +468,7 @@ def _notify(summary: str, body: str) -> None:
             [
                 "notify-send",
                 "-a",
-                "type-as-you-speak",
+                "tays Dictation",
                 "-i",
                 "audio-microphone",
                 summary,

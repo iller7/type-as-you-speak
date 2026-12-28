@@ -41,7 +41,7 @@ def _session() -> str:
 
 
 def cmd_setup(_args) -> int:
-    print(console.section(f"type-as-you-speak {__version__} - setup check"))
+    print(console.section(f"tays Dictation ({__version__}) - setup check"))
     print()
 
     # A dev checkout gets the same stable path ./install.sh writes, so bare
@@ -467,7 +467,7 @@ def _gui_extra_available() -> bool:
 
 
 def sample_config_text() -> str:
-    lines = ["# type-as-you-speak — sample config", ""]
+    lines = ["# tays Dictation — sample config", ""]
     for key, val in system._config.DEFAULTS.items():
         if isinstance(val, list):
             lines.append(f"{key} = [")
@@ -505,7 +505,7 @@ def cmd_download(_args) -> int:
     engine = getattr(_args, "engine", None) or cfg.get("engine", "whisper")
     if engine not in engines.names():
         print(
-            f"type-as-you-speak: unknown engine {engine!r} "
+            f"tays: unknown engine {engine!r} "
             f"(available: {', '.join(engines.names())})",
             file=sys.stderr,
         )
@@ -631,7 +631,7 @@ def cmd_models(_args) -> int:
     engine = getattr(_args, "engine", None) or cfg.get("engine", "whisper")
     if engine not in engines.names():
         print(
-            f"type-as-you-speak: unknown engine {engine!r} "
+            f"tays: unknown engine {engine!r} "
             f"(available: {', '.join(engines.names())})",
             file=sys.stderr,
         )

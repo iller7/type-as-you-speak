@@ -843,13 +843,13 @@ def test_window_title_uses_the_dictation_name(make_monitor):
     from type_as_you_speak import __version__
 
     mon = make_monitor()
-    assert mon.windowTitle() == f"Dictation (type-as-you-speak {__version__})"
+    assert mon.windowTitle() == f"tays Dictation ({__version__})"
 
 
 def test_status_bar_opens_on_an_idle_placeholder(make_monitor):
     """The bar never sits blank on load: it opens stating the idle state."""
     mon = make_monitor()
-    assert mon.statusBar().currentMessage() == "Dictation: stopped"
+    assert mon.statusBar().currentMessage() == "tays Dictation: stopped"
 
 
 def test_waveform_pane_leads_the_transcript(make_monitor):
@@ -919,12 +919,12 @@ def test_a_finished_session_leaves_the_bar_on_the_idle_words(make_monitor, monke
 
     def fake_tays(*args):
         assert args == ("toggle",)
-        return subprocess.CompletedProcess([], 0, "type-as-you-speak: stopped\n")
+        return subprocess.CompletedProcess([], 0, "tays: stopped\n")
 
     monkeypatch.setattr(mon._settings, "_tays", fake_tays)
     mon._status._session_clicked()
     wait_until(lambda: not mon._status._action_in_flight)
-    assert mon.statusBar().currentMessage() == "Dictation: stopped"
+    assert mon.statusBar().currentMessage() == "tays Dictation: stopped"
 
 
 def test_a_started_session_keeps_the_cli_feedback_line(make_monitor, monkeypatch):
@@ -964,7 +964,7 @@ def test_a_refused_start_shows_why_in_the_bar(make_monitor, monkeypatch):
         return subprocess.CompletedProcess(
             [],
             2,
-            "type-as-you-speak: Model is not cached. Use the GUI "
+            "tays: Model is not cached. Use the GUI "
             "Download button or `tays download` before strict "
             "offline dictation.\n",
         )
@@ -989,13 +989,13 @@ def test_cancel_puts_the_cli_feedback_line_on_the_bar(make_monitor, monkeypatch)
 
     def fake_tays(*args):
         assert args == ("cancel",)
-        return subprocess.CompletedProcess([], 0, "type-as-you-speak: cancelled\n")
+        return subprocess.CompletedProcess([], 0, "tays: cancelled\n")
 
     monkeypatch.setattr(mon._settings, "_tays", fake_tays)
     monkeypatch.setattr(mon._status._reader, "refresh", lambda **_: None)
     mon._status.cancel_btn.click()
     wait_until(lambda: not mon._status._action_in_flight)
-    assert mon.statusBar().currentMessage() == "Dictation: cancelled"
+    assert mon.statusBar().currentMessage() == "tays Dictation: cancelled"
 
 
 def test_a_first_open_with_nothing_cached_points_at_download(make_monitor):
@@ -1038,7 +1038,7 @@ def test_the_guidance_flashes_even_when_the_model_tab_is_already_open(
 
 def test_a_refused_start_relabels_the_bar_and_guides(make_monitor, monkeypatch):
     """#288 walk: the bar speaks "Dictation:", never the CLI's
-    "type-as-you-speak:" — and a refusal points at the Download button,
+    "tays:" — and a refusal points at the Download button,
     so the warning and the fix arrive together."""
     import subprocess
 
@@ -1051,7 +1051,7 @@ def test_a_refused_start_relabels_the_bar_and_guides(make_monitor, monkeypatch):
         return subprocess.CompletedProcess(
             [],
             2,
-            "type-as-you-speak: Model is not cached. Use the GUI "
+            "tays: Model is not cached. Use the GUI "
             "Download button or `tays download` before strict "
             "offline dictation.\n",
         )
@@ -1060,7 +1060,7 @@ def test_a_refused_start_relabels_the_bar_and_guides(make_monitor, monkeypatch):
     mon._status._session_clicked()
     wait_until(lambda: not mon._status._action_in_flight)
     message = mon.statusBar().currentMessage()
-    assert message.startswith("Dictation: ")
+    assert message.startswith("tays Dictation: ")
     assert "not cached" in message
     assert mon.tabs.currentIndex() == 2  # the refusal guided the window too
     assert mon._settings.dl_btn.graphicsEffect() is not None

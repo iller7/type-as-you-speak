@@ -109,7 +109,7 @@ export default class TaysExtension extends Extension {
         this._settingsItem.connect('activate', () => this._runSettings());
         // Shown only while no status candidate exists: the entry replaces
         // the session controls the standalone route cannot serve yet (#420).
-        this._installItem = new PopupMenu.PopupMenuItem(_('Install type-as-you-speak…'));
+        this._installItem = new PopupMenu.PopupMenuItem(_('Install tays Dictation…'));
         this._installItem.connect('activate', () => this._openInstallPage());
         this._installItem.visible = false;
 

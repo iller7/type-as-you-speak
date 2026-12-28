@@ -136,7 +136,7 @@ def exercise(kind: str, previous: Path, candidate: Path, home: Path) -> None:
         reported = subprocess.check_output(
             ["tays", "--version"], env=env, text=True, timeout=15
         ).strip()
-        if reported != f"{PACKAGE} {version}":
+        if reported != f"tays Dictation {version}":
             raise ValueError("Installed CLI version differs from the package database")
         subprocess.run(
             ["tays", "--help"],

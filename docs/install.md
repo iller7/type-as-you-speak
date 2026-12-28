@@ -6,7 +6,7 @@ has_children: true
 has_toc: false
 ---
 
-# Install type-as-you-speak
+# Install tays Dictation
 
 Choose the package for your Linux distribution. Published downloads come first; source installation is available separately. Desktop integration currently targets Linux x86-64, and real desktop/GPU acceptance remains in progress.
 

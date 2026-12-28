@@ -119,7 +119,9 @@ class SettingsWindow(QMainWindow):
     def __init__(self, embedded: bool = False) -> None:
         super().__init__()
         self._embedded = embedded
-        self.setWindowTitle(self.tr("Dictation {v} - settings").format(v=__version__))
+        self.setWindowTitle(
+            self.tr("tays Dictation ({v}) - settings").format(v=__version__)
+        )
         icon = gui_system._icon()
         if icon:
             self.setWindowIcon(icon)

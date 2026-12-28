@@ -7,7 +7,7 @@
 pkgname=type-as-you-speak
 pkgver=0.13.0  # x-release-please-version
 pkgrel=1
-pkgdesc="Mac-like, type-as-you-speak dictation for Linux (Wayland & X11) — 100% local"
+pkgdesc="tays Dictation - Mac-like dictation for Linux (Wayland & X11) — 100% local"
 arch=(x86_64)
 url="https://github.com/iller7/type-as-you-speak"
 license=(AGPL-3.0-only)
