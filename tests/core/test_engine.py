@@ -80,7 +80,7 @@ def _fake_session(chunks, timeout_s, monkeypatch, tmp_path):
         "make_type",
         lambda: lambda text: typed.append(text) or True,
     )
-    status = engine.run_session(reader, clock[0], prepared=(fake_model, fake_vad))
+    status = engine.run_session(reader, prepared=(fake_model, fake_vad))
     return status, consumed[0], "".join(typed), audios
 
 

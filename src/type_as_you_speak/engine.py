@@ -31,7 +31,7 @@ import signal
 import subprocess  # noqa: F401  (re-exported for engine.subprocess)
 import sys
 import threading  # noqa: F401  (re-exported for engine.threading)
-import time
+import time  # noqa: F401  (re-exported for engine.time — the test clock patches it)
 
 try:
     from . import config as _cfgmod
@@ -253,7 +253,6 @@ def main():
     # the session throws pending audio and held text away instead of committing.
     signal.signal(signal.SIGUSR1, session._on_signal)
 
-    t0 = time.time()
     # Optional resident engine (#427): when the feature is on (and the
     # platform supports it — flock + AF_UNIX + the process guard), a warm
     # holder serves the model through the proxy and no local load runs. A
@@ -311,7 +310,7 @@ def main():
         session_log.log(f"audio source: mic ({input_device})")
     exit_code = 3
     try:
-        exit_code = session.run_session(reader, t0, prepared=prepared)
+        exit_code = session.run_session(reader, prepared=prepared)
     finally:
         reader.close()
         if resident_model is not None:

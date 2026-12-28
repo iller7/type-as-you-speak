@@ -46,6 +46,12 @@ class _SessionResult(QObject):
 
 
 def _read(result: _Result) -> None:
+    # The full config load stays per tick (#807): the snapshot reports
+    # the configured engine/model/device, which change whenever the
+    # settings window saves — this surface's job is the live configured
+    # state within one poll, and the parse is bounded (one small TOML
+    # file). The rarely-changing flag is tray's history visibility,
+    # which caches by the file's mtime at its own site.
     try:
         cfg = load_config()
         st, gpu = status._session_status(cfg)

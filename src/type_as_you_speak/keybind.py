@@ -345,9 +345,9 @@ def _record_instructed(cmd: str) -> None:
     if not cmd or "\n" in cmd or "\r" in cmd:
         return
     try:
-        from .config import user_config_path
+        from .config import monitor_conf_path
 
-        path = user_config_path().parent / "monitor.conf"
+        path = monitor_conf_path()
         lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
     except OSError:
         return

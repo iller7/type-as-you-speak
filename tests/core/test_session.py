@@ -159,7 +159,7 @@ def session(monkeypatch, tmp_path):
         monkeypatch.setattr(
             engine.models, "build_model", lambda: SimpleNamespace(transcribe=transcribe)
         )
-        return engine.run_session(reader, clock.now)
+        return engine.run_session(reader)
 
     return SimpleNamespace(
         run=run,
@@ -785,7 +785,7 @@ def test_session_start_announces_the_audio_source_and_returns_the_session_code(
     )
     seen = {}
 
-    def run(reader, t0, prepared=None):
+    def run(reader, prepared=None):
         seen["prepared"] = prepared
         return 0
 
@@ -2172,3 +2172,17 @@ def test_round_policy_constants_have_one_owner():
     assert tsrc.count("np.concatenate") == 1, (
         "the pad-to-frame idiom lives in pad_to_vad_frames only"
     )
+
+
+def test_run_session_carries_no_dead_clock_parameter():
+    # #807: the t0 clock was threaded through engine and session but never
+    # read — it implied a timing contract that doesn't exist (the session
+    # clock is run_session's own time.time()). The signature stays honest.
+    import inspect
+
+    from type_as_you_speak import session
+
+    assert list(inspect.signature(session.run_session).parameters) == [
+        "reader",
+        "prepared",
+    ]

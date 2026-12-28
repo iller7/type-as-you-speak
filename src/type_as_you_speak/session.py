@@ -502,7 +502,7 @@ def _commit_delivery(stream, new_text, type_text):
         combos = commands.match_command(new_text, runtime.VOICE_COMMAND_TABLE)
         if combos is not None:
             if typing.send_key_events(combos):
-                events = sum(2 * len(combo) for combo in combos)
+                events = typing.key_event_count(combos)
                 session_log.log(f"voice command (+{events} key events)")
                 # Delivered: the segment is consumed, the audio
                 # advances — but nothing was typed, so the committed
@@ -1205,7 +1205,7 @@ def _round_blob(stream, prepared, commit_lag, now, force_commit=False):
     stream.blob_advance_at = now
 
 
-def _stream_loop(reader, stream, vad, round_fn, session_start, t0):
+def _stream_loop(reader, stream, vad, round_fn, session_start):
     """The main loop (#700): read chunks, gate on VAD, fire rounds on
     the cadence, stop on silence/max-time/EOF. `round_fn` is the
     session's phase-publishing wrapper — the teardown's final commit
@@ -1305,7 +1305,7 @@ def _stream_loop(reader, stream, vad, round_fn, session_start, t0):
                 round_fn(runtime.COMMIT_LAG_S, now)
 
 
-def run_session(reader, t0, prepared=None):
+def run_session(reader, prepared=None):
     model, vad, provider, type_text = _prepare_session(prepared)
     engine = _Prepared(model, vad, provider, type_text)
 
@@ -1344,7 +1344,7 @@ def run_session(reader, t0, prepared=None):
                 )
                 state_files.write_live_state()
 
-    _stream_loop(reader, stream, vad, do_round, session_start, t0)
+    _stream_loop(reader, stream, vad, do_round, session_start)
 
     # Freeze the buffer before deciding whether it is safe to finalise. Stop can arrive while a slow decode is still running.
     reader.close()

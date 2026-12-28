@@ -117,7 +117,7 @@ def blob_session(
             describe=lambda: "drain=EOF, buf=0b, thread_alive=False",
         )
         return engine.run_session(
-            reader, clock.now, prepared=(model if model is not None else object(), vad)
+            reader, prepared=(model if model is not None else object(), vad)
         )
 
     return SimpleNamespace(run=run, typed=typed, calls=calls, vad=vad)

@@ -962,7 +962,7 @@ def main_harness(monkeypatch):
     )
     captured = {}
 
-    def fake_run_session(reader, t0, prepared=None):
+    def fake_run_session(reader, prepared=None):
         captured["prepared"] = prepared
         return 0
 
@@ -1181,7 +1181,7 @@ def test_run_session_skips_the_provider_warmup_for_a_resident_model(monkeypatch)
         engines.get("whisper"), "warmup", lambda model: warmed.append(model)
     )
     marker = SimpleNamespace(resident=True, transcribe=lambda audio, **kw: ([], None))
-    engine.run_session(exhausted_reader(), 1e6, prepared=(marker, fake_vad))
+    engine.run_session(exhausted_reader(), prepared=(marker, fake_vad))
     assert warmed == []
     assert len(vad_calls) == 3  # the local VAD still warms
 
@@ -1195,7 +1195,7 @@ def test_run_session_warms_a_local_model_as_today(monkeypatch):
         engines.get("whisper"), "warmup", lambda model: warmed.append(model)
     )
     local = SimpleNamespace(transcribe=lambda audio, **kw: ([], None))
-    engine.run_session(exhausted_reader(), 1e6, prepared=(local, fake_vad))
+    engine.run_session(exhausted_reader(), prepared=(local, fake_vad))
     assert warmed == [local]
     assert len(vad_calls) == 3
 

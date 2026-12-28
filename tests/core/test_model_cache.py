@@ -334,3 +334,22 @@ def test_model_repository_is_the_one_name_to_repo_resolver():
     assert (repo, known) == ("myuser/mycustom-model", False)
     with pytest.raises(ValueError):
         mc.model_repository("somecustom")
+
+
+def test_cached_model_path_never_raises_even_when_the_machinery_blows_up(monkeypatch):
+    # #807: the availability check fails safe by design — a refused name
+    # or a hub error reports "not cached", never an exception on the GUI's
+    # poll or the doctor's report; the download path does not swallow, so
+    # a real corruption self-heals. The swallow is a contract, not an
+    # accident: this test is its owner.
+    module = cache_module()
+    # An unknown bare name: model_repository refuses it (ValueError).
+    assert module.cached_model_path("somecustom") is None
+    # A hub error of any shape on the resolve path: still a miss.
+    import huggingface_hub
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("hub exploded")
+
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", boom)
+    assert module.cached_model_path("Systran/faster-whisper-base") is None

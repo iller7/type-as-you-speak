@@ -79,7 +79,7 @@ export default class TaysExtension extends Extension {
             file: Gio.File.new_for_path(`${this.path}/icons/type-as-you-speak-active.svg`),
         });
         // The runtime publishes the level file under the XDG state dir
-        // (runtime.py's _level_file): $XDG_STATE_HOME/type-as-you-speak/level.json.
+        // (state_files.py's level_file): $XDG_STATE_HOME/type-as-you-speak/level.json.
         this._levelPath =
             `${GLib.get_user_state_dir()}/type-as-you-speak/level.json`;
 

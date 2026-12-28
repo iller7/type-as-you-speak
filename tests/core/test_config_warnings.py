@@ -77,8 +77,18 @@ def test_each_default_family_has_its_own_expectation():
 def test_a_numeric_value_in_a_numeric_slot_is_fine():
     # int where float is expected (commit_lag_s = 2) works everywhere the
     # code reads it - a warning there would be noise on a valid config.
-    _write_config("commit_lag_s = 2\ntype_ms = 10.5\n")
+    _write_config("commit_lag_s = 2\n")
     assert config.config_warnings() == []
+
+
+def test_a_float_in_an_int_slot_warns_as_the_text_says():
+    # #807: the other direction is the type error the text promises —
+    # "a whole number" — and the env path rejects it the same way (its
+    # int conversion fails). Additive signal only: the value still loads.
+    _write_config("type_ms = 10.5\n")
+    warnings = config.config_warnings()
+    assert any("type_ms" in w and "whole number" in w for w in warnings), warnings
+    assert config.load_config()["type_ms"] == 10.5
 
 
 def test_an_unparseable_file_warns_and_never_crashes():

@@ -336,3 +336,23 @@ def test_notify_done_fires_and_swallows_errors(monkeypatch):
 
     monkeypatch.setattr(typing.subprocess, "run", _run)
     typing.notify_done()  # must not raise
+
+
+def test_key_event_count_lives_with_the_injection_backend():
+    # #807: the ydotool event arithmetic — each combo element presses and
+    # releases, two events per element — was defined twice: once in the
+    # injection backend and once in the session loop's voice-command log.
+    # One owner, and the formula stays out of the session.
+    from pathlib import Path
+
+    import type_as_you_speak
+
+    assert typing.key_event_count([(42,)]) == 2
+    assert typing.key_event_count([(29, 47), (42,)]) == 6
+    pkg = Path(type_as_you_speak.__file__).parent
+    offenders = [
+        p.name
+        for p in sorted(pkg.glob("*.py"))
+        if p.name != "typing.py" and "2 * len(combo)" in p.read_text(encoding="utf-8")
+    ]
+    assert not offenders, f"the event formula duplicated outside typing.py: {offenders}"

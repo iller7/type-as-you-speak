@@ -772,3 +772,45 @@ def test_recovery_never_unlinks_a_replaced_new_file(settings, monkeypatch):
     assert first.read_bytes() == b"independent\n"
     assert str(first) in settings._dialogs[-1][-1]
     assert not settings._launched
+
+
+def test_a_first_save_seeds_the_commented_sample(settings):
+    # #807: the save path seeded the generated all-keys text (one header
+    # comment, no explanations) while the reset button and `tays setup`
+    # write the bundled commented sample — two GUI seeding paths, two
+    # different files. All seeding surfaces share one owner now
+    # (setup.bundled_sample_text), so a first save carries the comments
+    # the user reads the config by.
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    assert not path.is_file()
+    settings.save()
+    text = path.read_text(encoding="utf-8")
+    comments = [ln for ln in text.splitlines() if ln.lstrip().startswith("#")]
+    assert len(comments) > 1, (
+        f"a first save wrote the commentless generated text "
+        f"({len(comments)} comment line(s)); the bundled sample has 258"
+    )
+    # The bundle's own guidance survives the tomlkit round-trip.
+    assert any("Copy this file to" in ln for ln in comments), comments[:5]
+
+
+def test_the_seeding_decision_has_one_owner():
+    # #807: "bundled sample, else generated text" was written out twice
+    # outside its owner; the fallback expression lives in
+    # setup.bundled_sample_text() alone.
+    import re
+    from pathlib import Path
+
+    import type_as_you_speak
+
+    pkg = Path(type_as_you_speak.__file__).parent
+    pattern = '_bundled_sample("default.toml") or'
+    offenders = [
+        p.name
+        for p in sorted(pkg.glob("*.py"))
+        if p.name != "setup.py"
+        and re.search(re.escape(pattern), p.read_text(encoding="utf-8"))
+    ]
+    assert not offenders, f"the seeding fallback left setup.py: {offenders}"

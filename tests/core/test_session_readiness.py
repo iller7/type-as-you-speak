@@ -236,7 +236,7 @@ def test_preparation_end_announces_ready(monkeypatch):
     # The resident marker skips the warmup decode — this test is about the
     # notification, not the model.
     model = SimpleNamespace(resident=True)
-    engine.run_session(exhausted_reader(), 1e6, prepared=(model, silence_vad))
+    engine.run_session(exhausted_reader(), prepared=(model, silence_vad))
     assert notified == [True]
 
 
@@ -266,7 +266,7 @@ def test_first_speech_stays_silent(monkeypatch):
         )
 
     model = SimpleNamespace(resident=True)
-    engine.run_session(one_chunk_reader(), 1e6, prepared=(model, speech_vad))
+    engine.run_session(one_chunk_reader(), prepared=(model, speech_vad))
     # Exactly one go-ahead — the preparation end. The speech flip publishes
     # "listening" but adds no announcement.
     assert notified == [True]

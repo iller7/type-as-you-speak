@@ -69,7 +69,7 @@ from . import lifecycle, system
 from .gui_help import AboutView, HelpPanel
 from .gui_status import StatusReader
 from .gui_wave import PHASE_LABELS
-from .config import user_config_path
+from .config import monitor_conf_path
 from .monitor_state import WaveHistory, read_level
 from .transcript_pane import TranscriptPane
 
@@ -310,12 +310,13 @@ class MonitorWindow(QMainWindow):
         self._t_req.start()
 
     def _icon(self):
-        try:
-            from . import gui_system
+        # The old blanket swallow around gui_system._icon() was dead
+        # defence — the icon lookup cannot realistically raise (a path
+        # check plus a QIcon), and the except would hide a real
+        # regression as a missing window icon (#807).
+        from . import gui_system
 
-            return gui_system._icon()
-        except Exception:
-            return None
+        return gui_system._icon()
 
     @staticmethod
     def _scrollable(page: QWidget) -> QWidget:
@@ -558,13 +559,9 @@ class MonitorWindow(QMainWindow):
 
     # ---- Help panel state (issue #230) -----------------------------------------
     def _help_settings(self) -> QSettings:
-        """Per-user UI state in ~/.config/type-as-you-speak/monitor.conf —
-        deliberately not the engine's config.toml. An explicit path (not
-        ``QSettings(org, app)``) so the file is resolved from the *current*
-        XDG_CONFIG_HOME on every access: the org/app form caches its storage
-        process-wide and would ignore a changed environment."""
-        path = user_config_path().parent / "monitor.conf"
-        return QSettings(str(path), QSettings.Format.IniFormat)
+        """Per-user UI state in monitor.conf (#807: the path has one owner
+        in config) — deliberately not the engine's config.toml."""
+        return QSettings(str(monitor_conf_path()), QSettings.Format.IniFormat)
 
     def _help_toggled(self, on: bool) -> None:
         self._set_help_open(on, save=True)

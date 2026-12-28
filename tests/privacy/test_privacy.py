@@ -55,7 +55,7 @@ def test_session_diagnostics_do_not_include_transcripts(monkeypatch, capsys):
     monkeypatch.setattr(engine.typing, "notify_done", lambda: None)
     monkeypatch.setattr(engine.typing, "notify_ready", lambda: None)
     monkeypatch.setattr(engine.runtime, "_stop", {"flag": False})
-    assert engine.run_session(reader, engine.time.time()) == 0
+    assert engine.run_session(reader) == 0
     assert secret in " ".join(typed)
     output = capsys.readouterr().err
     assert secret not in output
@@ -132,7 +132,7 @@ def test_decoded_text_logging_is_explicit_and_source_tagged(monkeypatch, capsys)
     monkeypatch.setattr(engine.typing, "notify_ready", lambda: None)
     monkeypatch.setattr(engine.runtime, "_stop", {"flag": False})
     monkeypatch.setattr(engine.runtime, "LOG_DECODED_TEXT", True)
-    assert engine.run_session(reader, engine.time.time()) == 0
+    assert engine.run_session(reader) == 0
     assert secret in " ".join(typed)  # the tail recovery must not lose it
     output = capsys.readouterr().err
     assert "[decode:main]" in output
@@ -508,7 +508,7 @@ def _run_synthetic_session(
     # User text hook (#456): off unless the test passes a path — no existing
     # test may ever spawn the developer's real hook executable.
     monkeypatch.setattr(engine.runtime, "TEXT_HOOK", text_hook or "")
-    return engine.run_session(reader, engine.time.time())
+    return engine.run_session(reader)
 
 
 def test_readable_private_word_files_feed_inference_without_logging(tmp_path, capsys):
@@ -757,7 +757,7 @@ def test_voice_command_phrase_never_reaches_the_model_or_the_log(monkeypatch, ca
     monkeypatch.setattr(engine.typing, "notify_ready", lambda: None)
     monkeypatch.setattr(engine.runtime, "_stop", {"flag": False})
     # 3 = session ended, nothing typed: the command fired instead.
-    assert engine.run_session(reader, engine.time.time()) == 3
+    assert engine.run_session(reader) == 3
     assert sent == [[(29, 31)]]  # ctrl+s
     assert typed == []
     # The command never reached the model as text: no decode ran primed
