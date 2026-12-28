@@ -753,9 +753,11 @@ class SettingsWindow(QMainWindow):
             if path.is_file():
                 doc = tomlkit.parse(path.read_text(encoding="utf-8"))
             else:
-                # No file yet: seed the full sample (all keys, with comments),
+                # No file yet: seed the full sample — the bundled commented
+                # file when present, exactly like the reset button and
+                # `tays setup` (#807: one seeding owner, one file shape) —
                 # then apply the values below.
-                doc = tomlkit.parse(setup.sample_config_text())
+                doc = tomlkit.parse(setup.bundled_sample_text())
             for key, widget in self._fields.items():
                 if key == "strict_offline" and "DICTATE_STRICT_OFFLINE" in os.environ:
                     continue
@@ -1015,7 +1017,7 @@ class SettingsWindow(QMainWindow):
             return
         from . import setup
 
-        sample = setup._bundled_sample("default.toml") or setup._sample_config_text()
+        sample = setup.bundled_sample_text()
         backup = config.reset_to_defaults(sample)
         self.reload()
         self._say(

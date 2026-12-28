@@ -285,10 +285,7 @@ def cmd_setup(_args) -> int:
     if not ucfg.is_file():
         try:
             ucfg.parent.mkdir(parents=True, exist_ok=True)
-            ucfg.write_text(
-                _bundled_sample("default.toml") or sample_config_text(),
-                encoding="utf-8",
-            )
+            ucfg.write_text(bundled_sample_text(), encoding="utf-8")
             print(f"  {console.ok_mark()} wrote sample config -> {ucfg}")
             print(console.note("(edit it to change model, device, lag, phrases, …)"))
         except OSError as e:
@@ -492,6 +489,15 @@ def sample_config_text() -> str:
         else:
             lines.append(f"{key} = {val!r}")
     return "\n".join(lines) + "\n"
+
+
+def bundled_sample_text() -> str:
+    """The text every seeding surface writes: the shipped sample —
+    comments and all — with the generated all-keys text as the fallback
+    when the bundle is not installed. One owner, because the reset
+    button, `tays setup` and a first GUI save must write the same file
+    shape (#807)."""
+    return _bundled_sample("default.toml") or sample_config_text()
 
 
 # Back-compat: the cli re-export hub still publishes the private name, and
