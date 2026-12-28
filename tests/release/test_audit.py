@@ -27,7 +27,10 @@ def distribution(root, name, version):
 
 def test_inventory_excludes_only_the_first_party_app(tmp_path):
     audit = load_audit()
-    distribution(tmp_path, "type_as_you_speak", "0.5.1")
+    # The first-party fixture must track pyproject's [project].name: the
+    # exclusion is derived from there, so a rename that forgets this fixture
+    # would audit the app itself and fail to resolve it on any index (#327).
+    distribution(tmp_path, "tays", "0.5.1")
     distribution(tmp_path, "numpy", "2.5.5")
     distribution(tmp_path, "PySide6", "6.12.0")
     assert audit.requirements(tmp_path) == ["numpy==2.5.5", "pyside6==6.12.0"]
