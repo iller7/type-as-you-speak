@@ -260,11 +260,14 @@ def make_type() -> Callable[[str], str | bool]:
 
 
 def notify_ready() -> None:
+    """The go-ahead announcement (#774): fires at preparation end, when the
+    session is genuinely ready to hear speech. The first-speech Listening
+    prompt is gone — a first-speech prompt is noise."""
     from .cli import _notify
 
     _notify(
-        "Listening…",
-        "Speak now — it types as you talk; press the key again to stop.",
+        "Dictation ready",
+        "Start speaking now — it types as you talk; press the key again to stop.",
     )
 
 

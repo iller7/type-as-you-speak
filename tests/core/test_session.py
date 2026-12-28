@@ -595,13 +595,18 @@ def test_engine_failure_closes_reader_restores_audio_and_clears_state(
 
 def test_silence_never_announces_listening(session):
     # #579: only a VAD-positive chunk flips ready -> listening; #649: the
-    # warm, waiting state before speech is "ready", not "preparing".
+    # warm, waiting state before speech is "ready", not "preparing";
+    # #774: the one go-ahead announcement fires at preparation end (state
+    # "ready") and the listening flip itself is silent.
     silence = np.zeros(16000, dtype=np.float32)
     session.run(chunks=[silence, silence])
-    assert session.ready == []
+    assert session.ready == ["ready"]
     assert engine.runtime.RUNTIME["state"] == "ready"
     session.run(chunks=[silence, np.ones(16000, dtype=np.float32)])
-    assert session.ready == ["listening"]
+    # Speech flips the state — but silently: no "listening" entry ever
+    # appears in the announcement record.
+    assert engine.runtime.RUNTIME["state"] == "listening"
+    assert session.ready == ["ready", "ready"]
 
 
 def test_warmup_runs_while_preparing_then_the_session_is_ready(session, monkeypatch):
@@ -632,25 +637,32 @@ def test_decode_rounds_publish_the_processing_phase(session):
     assert engine.runtime.RUNTIME["state"] == "listening"
 
 
-def test_listening_requires_first_audio_and_is_announced_once(session):
+def test_listening_requires_first_audio_and_is_silent(session):
     session.run(chunks=[np.ones(16000, dtype=np.float32)] * 2)
     # #649: the first chunk is read in "ready" (warm, waiting); the flip to
     # "listening" lands on that first VAD-positive chunk (#579), so the
     # second chunk and the EOF read already see "listening".
     assert session.phases == ["ready", "listening", "listening"]
-    assert session.ready == ["listening"]
+    # #774: the flip is silent — the only announcement is the preparation-end
+    # go-ahead, which fired while the state was still "ready".
+    assert session.ready == ["ready"]
 
 
 def test_capture_eof_never_announces_listening(session):
     assert session.run(chunks=[]) == 3
-    assert session.ready == []
+    # #774: the go-ahead fired at preparation end; EOF with no speech never
+    # flips to listening.
+    assert session.ready == ["ready"]
     # #649: EOF with no speech still ends in "ready" — the model was up.
     assert engine.runtime.RUNTIME["state"] == "ready"
 
 
 def test_stop_during_capture_does_not_announce_listening(session):
     session.run(stop=True)
-    assert session.ready == []
+    # #774: preparation completed, so the go-ahead fired — but the stop flag
+    # blocks the listening flip: no "listening" entry in the record.
+    assert session.ready == ["ready"]
+    assert engine.runtime.RUNTIME["state"] == "ready"
 
 
 def test_stop_during_model_preparation_does_not_open_capture(monkeypatch):
@@ -736,7 +748,9 @@ def test_session_start_announces_the_audio_source_and_returns_the_session_code(
 
 def test_empty_audio_chunks_do_not_announce_listening(session):
     assert session.run(chunks=[np.array([], dtype=np.float32)]) == 3
-    assert session.ready == []
+    # #774: the go-ahead fired at preparation end; an empty chunk never
+    # flips to listening (chunk.size == 0 → continue, then EOF).
+    assert session.ready == ["ready"]
 
 
 def test_stop_during_typing_setup_never_announces_listening(session, monkeypatch):
