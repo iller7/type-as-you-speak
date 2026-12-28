@@ -96,7 +96,6 @@ from .gui_data import (
 from .gui_system import (
     _icon,
     _hf_hub_dir,
-    _model_repo,
     _model_available,
     _nvidia_gpu,
     _amd_gpu,
@@ -131,7 +130,6 @@ __all__ = [
     # gui_system
     "_icon",
     "_hf_hub_dir",
-    "_model_repo",
     "_model_available",
     "_nvidia_gpu",
     "_amd_gpu",

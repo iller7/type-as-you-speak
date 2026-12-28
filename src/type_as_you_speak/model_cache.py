@@ -154,6 +154,14 @@ def native_tools_dir() -> Path | None:
 
 
 def model_repository(name: str) -> tuple[str, bool]:
+    """The one name→repo resolver (#805): faster-whisper's own mapping
+    first — names like large-v3-turbo resolve to their real owners, not a
+    guessed convention — then a full 'owner/repo' passes through, and an
+    unknown bare name is refused rather than guessed. Returns
+    (repo, known): known says whether the repo is one of faster-whisper's
+    own, which is what makes the download anonymous (token=False). The GUI
+    displays this answer or "unknown"; it never guesses (the download
+    path refuses what this resolver refuses)."""
     privacy.configure_environment()
     from faster_whisper.utils import _MODELS
 

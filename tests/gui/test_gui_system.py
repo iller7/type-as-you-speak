@@ -1,6 +1,7 @@
-"""GUI system probing (gui_system.py): icon, HF cache path, model-repo
-resolution, model availability, and GPU detection (NVIDIA/AMD/CTranslate2
-count). Stubbed at the subprocess/import boundary so no real GPU is queried."""
+"""GUI system probing (gui_system.py): icon, HF cache path, model
+availability, and GPU detection (NVIDIA/AMD/CTranslate2 count). Stubbed at
+the subprocess/import boundary so no real GPU is queried. Name→repo
+resolution is model_cache's alone (#805) — see test_model_cache.py."""
 
 from types import SimpleNamespace
 
@@ -26,31 +27,25 @@ def test_hf_hub_dir_follows_the_cache_root(monkeypatch):
 # ---- model resolution + availability ----------------------------------------
 
 
-def test_model_repo_uses_faster_whisper_own_mapping():
-    # large-v3-turbo is NOT a Systran repo — faster-whisper's table wins.
-    assert gui_system._model_repo("large-v3-turbo") == (
-        "mobiuslabsgmbh/faster-whisper-large-v3-turbo"
+def test_the_gui_does_not_guess_repos():
+    # #805: one name→repo resolver lives in model_cache (the cache owner);
+    # the GUI displays its answer or "unknown", never a guess of its own.
+    # The convention-based guess (Systran/faster-whisper-<name>) must not
+    # reappear in any GUI module — the download path refuses names it does
+    # not know, so a guessed repo is a display the action cannot honour.
+    from pathlib import Path
+
+    import type_as_you_speak
+
+    pkg = Path(type_as_you_speak.__file__).parent
+    offenders = []
+    for path in sorted(pkg.glob("gui*.py")) + [pkg / "monitor.py"]:
+        src = path.read_text(encoding="utf-8")
+        if "Systran/faster-whisper-" in src or "_model_repo" in src:
+            offenders.append(path.name)
+    assert not offenders, (
+        f"the GUI must not guess or re-export a repo guesser: {offenders}"
     )
-    assert gui_system._model_repo("base.en") == "Systran/faster-whisper-base.en"
-
-
-def test_model_repo_passes_a_full_owner_repo_through():
-    assert gui_system._model_repo("myuser/mycustom-model") == "myuser/mycustom-model"
-
-
-def test_model_repo_defaults_unknown_bare_names_to_systran():
-    assert gui_system._model_repo("somecustom") == "Systran/faster-whisper-somecustom"
-
-
-def test_model_repo_falls_back_when_the_mapping_import_fails(monkeypatch):
-    import sys
-
-    # A None entry in sys.modules halts the import with ImportError — the
-    # same boundary trick the gpu_count tests use — so a broken
-    # faster-whisper install lands in the except branch and still
-    # resolves a repo instead of crashing the settings window.
-    monkeypatch.setitem(sys.modules, "faster_whisper.utils", None)
-    assert gui_system._model_repo("somecustom") == "Systran/faster-whisper-somecustom"
 
 
 def test_model_available_checks_the_cache(monkeypatch):

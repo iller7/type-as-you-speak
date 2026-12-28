@@ -27,20 +27,6 @@ def _hf_hub_dir() -> Path:
     return model_cache.cache_root()
 
 
-def _model_repo(name: str) -> str:
-    """Hugging Face repo a model name resolves to — from faster-whisper's
-    own mapping, so names like large-v3-turbo (mobiuslabsgmbh/…) are handled
-    correctly. A full 'owner/repo' entered by the user passes through."""
-    try:
-        from faster_whisper.utils import _MODELS
-
-        if name in _MODELS:
-            return _MODELS[name]
-    except Exception:
-        pass
-    return name if "/" in name else f"Systran/faster-whisper-{name}"
-
-
 def _model_available(name: str) -> bool:
     return model_cache.cached_model_path(name) is not None
 
