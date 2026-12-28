@@ -240,13 +240,25 @@ def test_restore_helper_handoff_failure_logs_the_type_only(wayland, monkeypatch)
 # ---- the done notification ---------------------------------------------------
 
 
+@pytest.fixture
+def notify_send_present(monkeypatch):
+    """The shared notify helper skips when notify-send is not installed
+    (#794 — notify_done routes through it now) — these tests pin the
+    body logic, not the machine's packages."""
+    monkeypatch.setattr(
+        "type_as_you_speak.system.shutil.which", lambda name: f"/usr/bin/{name}"
+    )
+
+
 def _done_body(calls):
     notes = [args for args, _ in calls if args[0] == "notify-send"]
     assert notes, "no done notification fired"
     return notes[-1][-1]
 
 
-def test_done_notification_says_the_text_is_on_the_clipboard(wayland):
+def test_done_notification_says_the_text_is_on_the_clipboard(
+    wayland, notify_send_present
+):
     type_text = typing.make_type()
     type_text("Hello there")
     typing.notify_done()
@@ -258,14 +270,16 @@ def test_done_notification_says_the_text_is_on_the_clipboard(wayland):
     assert "previous clipboard" in body
 
 
-def test_done_notification_without_a_fallback_is_unchanged(wayland):
+def test_done_notification_without_a_fallback_is_unchanged(
+    wayland, notify_send_present
+):
     typing.make_type()
     typing.notify_done()
     assert _done_body(wayland) == "Dictation finished."
 
 
 def test_done_notification_omits_the_restore_note_when_restore_is_disabled(
-    wayland, monkeypatch
+    wayland, notify_send_present, monkeypatch
 ):
     monkeypatch.setattr(typing.runtime, "CLIPBOARD_RESTORE_S", 0.0)
     type_text = typing.make_type()
