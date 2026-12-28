@@ -78,6 +78,100 @@ PALETTE_DARK = {
     "amber": "#f2b632",  # --amber
 }
 
+# The appearance themes (#830): the identity pair above plus a curated
+# starter set. A theme is just another token table — the same nine keys — so
+# every surface that reads the table reads a theme without knowing. The
+# curated colours adapt values from the kitty-themes collection (MIT licence,
+# copyright (c) 2019 Fabrizio Destro, https://github.com/dexpota/kitty-themes;
+# see NOTICE); the derived roles follow one documented rule set: muted is the
+# mix toward ink (raised until it clears 4.5:1), panel the 10% inner step,
+# stroke the 40% border step, tint the 20% accent wash. Contrast contract
+# pinned by tests: ink/muted >= 4.5:1 and accent/danger/amber >= 3:1 against
+# the face, panel/stroke visibly separate.
+THEMES = {
+    "light": PALETTE_LIGHT,
+    "dark": PALETTE_DARK,
+    "dracula": {  # Dracula
+        "face": "#1e1f28",
+        "panel": "#34353c",
+        "stroke": "#757679",
+        "ink": "#f8f8f2",
+        "muted": "#a1a1a1",
+        "accent": "#bd92f8",
+        "tint": "#3e3652",
+        "danger": "#ff5555",
+        "amber": "#f0fa8b",
+    },
+    "monokai": {  # Monokai
+        "face": "#272822",
+        "panel": "#3c3d37",
+        "stroke": "#7b7b75",
+        "ink": "#f8f8f2",
+        "muted": "#a4a59f",
+        "accent": "#ae81ff",
+        "tint": "#423a4e",
+        "danger": "#f92672",
+        "amber": "#e6db74",
+    },
+    "one-dark": {  # One Dark — the theme's bright foreground (color15): its
+        # plain foreground leaves no room for a muted step below 4.5:1
+        "face": "#282c34",
+        "panel": "#353942",
+        "stroke": "#5c626c",
+        "ink": "#abb2bf",
+        "muted": "#9197a3",
+        "accent": "#61afef",
+        "tint": "#334659",
+        "danger": "#e06c75",
+        "amber": "#e5c07b",
+    },
+    "gruvbox-dark": {  # Gruvbox Dark
+        "face": "#282828",
+        "panel": "#3c3a36",
+        "stroke": "#76705f",
+        "ink": "#ebdbb2",
+        "muted": "#9d937b",
+        "accent": "#83a598",
+        "tint": "#3a413e",
+        "danger": "#fb4934",
+        "amber": "#fabd2d",
+    },
+    "snazzy": {  # Snazzy
+        "face": "#282a36",
+        "panel": "#3c3e48",
+        "stroke": "#78797e",
+        "ink": "#eff0eb",
+        "muted": "#9fa1a3",
+        "accent": "#57c7ff",
+        "tint": "#31495e",
+        "danger": "#ff5c57",
+        "amber": "#f3f99d",
+    },
+    "ayu-mirage": {  # Ayu Mirage
+        "face": "#212733",
+        "panel": "#333942",
+        "stroke": "#6b6d71",
+        "ink": "#d9d7ce",
+        "muted": "#8f9190",
+        "accent": "#73d0ff",
+        "tint": "#31495c",
+        "danger": "#ed8274",
+        "amber": "#ffd580",
+    },
+}
+
+# The combo's prose names — proper nouns except the identity pair.
+THEME_NAMES = {
+    "light": "Light",
+    "dark": "Dark",
+    "dracula": "Dracula",
+    "monokai": "Monokai",
+    "one-dark": "One Dark",
+    "gruvbox-dark": "Gruvbox Dark",
+    "snazzy": "Snazzy",
+    "ayu-mirage": "Ayu Mirage",
+}
+
 
 # The scheme bridge (#836): the ONE restyle trigger every surface connects
 # to. It forwards the platform's colour-scheme changes and emits when the
@@ -107,12 +201,12 @@ def _forward_platform_scheme(_scheme) -> None:
 QGuiApplication.styleHints().colorSchemeChanged.connect(_forward_platform_scheme)
 
 
-# Appearance (#830): "system" follows the desktop colour scheme, "light" /
-# "dark" force the app's palette regardless of the desktop. Cached per
-# process — the settings save path calls set_appearance() so a change
-# applies at once without re-reading config on every palette lookup.
+# Appearance (#830): "system" follows the desktop colour scheme; any other
+# value names a theme in THEMES and forces that palette regardless of the
+# desktop. Cached per process — the settings save path calls set_appearance()
+# so a change applies at once without re-reading config on every lookup.
 _appearance_cache: str | None = None
-_APPEARANCES = ("system", "light", "dark")
+_APPEARANCES = ("system",) + tuple(THEMES)
 
 
 def _appearance() -> str:
@@ -137,8 +231,15 @@ def set_appearance(value: str | None) -> None:
     surface restyles at once."""
     global _appearance_cache
     before = _effective_scheme()
-    _appearance_cache = value.strip().lower() if value else None
+    new = value.strip().lower() if value else None
+    if new is not None and new not in _APPEARANCES:
+        new = "system"  # the same safe direction the config read takes
+    _appearance_cache = new
     after = _effective_scheme()
+    # The probe above re-reads config when the cache was cleared (None), so
+    # put the intended value back: clearing means the NEXT lookup re-reads,
+    # not that this call caches config's answer.
+    _appearance_cache = new
     if after != before:
         _bridge.scheme_changed.emit(after)
 
@@ -159,23 +260,42 @@ def apply_platform_scheme() -> None:
         hints.unsetColorScheme()
 
 
-def scheme_is_dark() -> bool:
-    """True when the active palette is dark. The appearance override (#830)
-    wins: "dark"/"light" force it. "system" follows the desktop colour
-    scheme, where an unknown scheme reads as light — the docs' light theme —
-    the same way the site starts from its light palette before a dark
-    preference arrives."""
-    appearance = _appearance()
-    if appearance == "dark":
-        return True
-    if appearance == "light":
-        return False
+def _platform_dark() -> bool:
     return QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark
 
 
+def _face_is_dark(tokens: dict[str, str]) -> bool:
+    """A palette reads dark when its face (the window background) is dark —
+    the same reading the docs site starts from before a dark preference
+    arrives."""
+    return QColor(tokens["face"]).lightness() < 128
+
+
+def _active_tokens() -> dict[str, str]:
+    """The token table for the active appearance: "system" follows the
+    desktop colour scheme through scheme_is_dark() — the one seam surfaces
+    and tests flip — and any other value names a theme in the table."""
+    appearance = _appearance()
+    if appearance == "system":
+        return PALETTE_DARK if scheme_is_dark() else PALETTE_LIGHT
+    return THEMES.get(appearance, PALETTE_LIGHT)
+
+
+def scheme_is_dark() -> bool:
+    """True when the active palette is dark. The appearance choice (#830)
+    wins: a theme reads its own scheme from its face token, so a dark theme
+    stays dark whatever the desktop is. "system" follows the desktop colour
+    scheme, where an unknown scheme reads as light — the docs' light theme."""
+    appearance = _appearance()
+    if appearance == "system":
+        return _platform_dark()
+    return _face_is_dark(THEMES.get(appearance, PALETTE_LIGHT))
+
+
 def current_palette() -> dict[str, str]:
-    """The illustration palette for the active colour scheme."""
-    return PALETTE_DARK if scheme_is_dark() else PALETTE_LIGHT
+    """The palette for the active appearance — the identity table or the
+    chosen theme, resolved through one seam."""
+    return _active_tokens()
 
 
 def app_palette() -> QPalette:

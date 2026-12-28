@@ -576,10 +576,11 @@ TIPS = {
     "appearance": (
         "Choose the app's colours independently of your desktop. "
         "Follow the system matches your desktop's light or dark setting "
-        "and tracks it live; Light and Dark fix the look whatever your "
-        "desktop is set to. It colours every surface that shares the app's "
-        "palette - the dictation card, the pill, the Monitor's tabs and "
-        "History. Saving applies your choice."
+        "and tracks it live; Light and Dark are the product's identity "
+        "palettes, and the entries after them are curated themes - each "
+        "fixes the look whatever your desktop is set to. It colours every "
+        "surface that shares the app's palette - the dictation card, the "
+        "pill, the Monitor's tabs and History. Saving applies your choice."
     ),
     "pill_mode": (
         "Show the floating dictation pill in its own window: "
