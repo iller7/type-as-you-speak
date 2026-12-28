@@ -57,6 +57,7 @@ export default class TaysExtension extends Extension {
         this._statusOk = false;
         this._phase = 'stopped';
         this._detail = '';
+        this._version = '';
         this._lastError = '';
         this._busy = false;            // a start/stop/settings/monitor command in flight
         this._statusRunning = false;
@@ -107,6 +108,10 @@ export default class TaysExtension extends Extension {
         this._monitorItem.connect('activate', () => this._runMonitor());
         this._settingsItem = new PopupMenu.PopupMenuItem(_('Settings'));
         this._settingsItem.connect('activate', () => this._runSettings());
+        // Version disclosure (#18-B): the build this extension resolved,
+        // the applet's version corner (#416) parity — shown once the first
+        // status poll has reported one.
+        this._versionItem = new PopupMenu.PopupMenuItem('', {reactive: false});
         // Shown only while no status candidate exists: the entry replaces
         // the session controls the standalone route cannot serve yet (#420).
         this._installItem = new PopupMenu.PopupMenuItem(_('Install tays Dictation…'));
@@ -126,6 +131,7 @@ export default class TaysExtension extends Extension {
         menu.addMenuItem(this._cancelItem);
         menu.addMenuItem(this._monitorItem);
         menu.addMenuItem(this._settingsItem);
+        menu.addMenuItem(this._versionItem);
 
         menu.connect('open-state-changed', (_menu, isOpen) => {
             this._menuOpen = isOpen;
@@ -331,6 +337,7 @@ export default class TaysExtension extends Extension {
                     : st.state === 'ready' ? 'ready' : 'preparing')
                 : 'stopped';
             this._detail = this._describe(st);
+            this._version = st.version || '';
             if (was !== this._running) {
                 log(`type-as-you-speak: ${this._running ? 'RUNNING' : 'stopped'} — ${this._detail}`);
                 // The adaptive interval follows the running state: re-arm
@@ -558,6 +565,10 @@ export default class TaysExtension extends Extension {
         this._monitorItem.visible = this._installed;
         this._settingsItem.visible = this._installed;
         this._installItem.visible = !this._installed;
+        // #18-B: the build identity, visible only once a version has been
+        // reported (a failed poll keeps the last known one).
+        this._versionItem.label.text = this._version ? 'v' + this._version : '';
+        this._versionItem.visible = this._version.length > 0;
         this._icon.gicon = this._running ? this._activeIcon : this._idleIcon;
         this._meterRow.visible = this._running;
         this._meterSeparator.visible = this._running;

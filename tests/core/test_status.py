@@ -380,6 +380,17 @@ def test_status_human_output_discloses_the_install_path(monkeypatch, tmp_path, c
     assert "installed at" in out
 
 
+def test_status_human_output_names_the_version(monkeypatch, tmp_path, capsys):
+    # #18-B: the human status text shows the build next to the install
+    # location — the JSON contract already carries it; the surface must too.
+    from type_as_you_speak import __version__
+
+    _base(monkeypatch, tmp_path, running=False)
+    cli.cmd_status(SimpleNamespace(json=False))
+    out = capsys.readouterr().out
+    assert __version__ in out
+
+
 def test_status_human_output_warns_on_wiring_drift(monkeypatch, tmp_path, capsys):
     _base(monkeypatch, tmp_path, running=True)
     state = tmp_path / "state" / "type-as-you-speak"

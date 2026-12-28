@@ -68,6 +68,8 @@ The source installer creates a private environment without pip. **Install system
 
 The optional tools (Granite, Parakeet and Cohere share one chain) are installed on demand, outside the initial locked sync. A source upgrade creates a fresh environment, so check **Install system tools** again after upgrading. The [model cache](install-first-run.md#download-a-model) is separate.
 
+A later explicit `uv sync` that omits these extras removes the installed chain from the environment (uv's precise sync prunes packages outside the lock and the requested extras); re-add them with **Install system tools** or `uv sync --locked --extra gui --extra granite` (likewise `--extra parakeet` / `--extra cohere`).
+
 ## Alternative: pipx or pip
 
 ```bash

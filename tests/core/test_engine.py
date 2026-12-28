@@ -164,3 +164,67 @@ def test_hallucination_filter_preserves_real_words():
 def test_repetition_detection_distinguishes_a_loop_from_normal_speech():
     assert engine.has_repetition_loop(["hello", "hello", "hello", "hello"])
     assert not engine.has_repetition_loop(["the", "meeting", "starts", "now"])
+
+
+# ---- session install identity (#18-B) -----------------------------------------
+
+
+def test_identity_line_names_the_version_and_the_install(monkeypatch):
+    # #18-B (decision recorded on #18): every session attributes itself in
+    # the session log — the recorded tray-vs-applet drift (the checkout's
+    # session honoured a feature the installed one lacked) must be
+    # diagnosable from live.log alone, without shell forensics.
+    from type_as_you_speak import wiring
+
+    monkeypatch.setattr(wiring, "installation_path", lambda *a, **k: "/fake/install")
+    monkeypatch.setattr(wiring, "read_wiring", lambda: None)
+    line = engine._identity_line()
+    assert line.startswith("session: tays Dictation ")
+    assert "install /fake/install" in line
+    assert "WARNING" not in line
+
+
+def test_identity_line_flags_a_wiring_mismatch(monkeypatch):
+    from type_as_you_speak import wiring
+
+    monkeypatch.setattr(wiring, "installation_path", lambda *a, **k: "/fake/install")
+    monkeypatch.setattr(
+        wiring,
+        "read_wiring",
+        lambda: {"mode": "unmanaged", "checkout": "/other/checkout"},
+    )
+    line = engine._identity_line()
+    assert "/other/checkout" in line
+    assert "WARNING" in line
+
+
+def test_identity_line_stays_quiet_when_the_wiring_matches(monkeypatch):
+    from type_as_you_speak import wiring
+
+    monkeypatch.setattr(wiring, "installation_path", lambda *a, **k: "/fake/install")
+    monkeypatch.setattr(
+        wiring,
+        "read_wiring",
+        lambda: {"mode": "unmanaged", "checkout": "/fake/install"},
+    )
+    line = engine._identity_line()
+    assert "WARNING" not in line
+
+
+def test_main_logs_the_identity_before_anything_else(monkeypatch, capsys):
+    # The identity is the session's FIRST log line: even a refused start (the
+    # strict-offline enforcement failing) stays attributable to an install.
+    from type_as_you_speak import wiring
+
+    monkeypatch.setattr(wiring, "installation_path", lambda *a, **k: "/fake/install")
+    monkeypatch.setattr(wiring, "read_wiring", lambda: None)
+    monkeypatch.setattr(engine.runtime, "CFG", {"strict_offline": True})
+
+    def refuse():
+        raise RuntimeError("guard unavailable")
+
+    monkeypatch.setattr(engine._offline, "enforce", refuse)
+    assert engine.main() == 2
+    lines = capsys.readouterr().err.splitlines()
+    assert lines[0].startswith("[live] session: tays Dictation ")
+    assert "/fake/install" in lines[0]

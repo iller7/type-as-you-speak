@@ -69,6 +69,8 @@ L'installeur source crée un environnement privé sans pip. **Install system too
 
 Les outils optionnels (Granite, Parakeet et Cohere partagent une même chaîne) sont installés à la demande, en dehors de la synchronisation verrouillée initiale. Une mise à niveau depuis les sources crée un environnement frais, vérifiez donc à nouveau **Install system tools** après la mise à niveau. Le [cache de modèles](install-first-run.md) est séparé.
 
+Une `uv sync` explicite ultérieure qui omet ces extras retire la chaîne installée de l'environnement (la synchronisation précise d'uv élimine les paquets hors du lock et des extras demandés) ; réinstallez-les avec **Install system tools** ou `uv sync --locked --extra gui --extra granite` (de même `--extra parakeet` / `--extra cohere`).
+
 ## Alternative : pipx ou pip
 
 ```bash
