@@ -68,10 +68,6 @@ class Preroll:
         return out, total / runtime.SR
 
 
-class AudioOverrun(RuntimeError):
-    """Live capture has a gap. Never join speech across the gap."""
-
-
 class AudioReader:
     """Read float32 chunks from a microphone or a replayable file.
 
@@ -88,7 +84,6 @@ class AudioReader:
         self._buf = bytearray()
         self._ready = threading.Condition()
         self._eof = False
-        self.overrun = False
         self._closed = False
         # Real-time level for the applet visualizer (amplitude only — never
         # audio content). We accumulate audio and publish a level every ~30 ms
@@ -170,13 +165,17 @@ class AudioReader:
         fd = self._fh.fileno()
         while not self._closed:
             size = 65536
-            if self._src:
-                # A full pipe can pause file decoding without losing samples.
-                with self._ready:
-                    self._ready.wait_for(lambda: self._closed or len(self._buf) < cap)
-                    if self._closed:
-                        break
-                    size = min(size, cap - len(self._buf))
+            # Backpressure at capacity, both sources (#635): wait while the
+            # buffer is full, then read only what fits. A full pipe pauses
+            # file decoding without losing samples; on the microphone it
+            # pauses capture instead — during a long stall PulseAudio drops
+            # samples upstream, but the pending audio survives rather than
+            # the session aborting on a fatal overrun.
+            with self._ready:
+                self._ready.wait_for(lambda: self._closed or len(self._buf) < cap)
+                if self._closed:
+                    break
+                size = min(size, cap - len(self._buf))
             try:
                 # os.read() on a pipe returns as soon as >=1 byte is
                 # available. BufferedReader.read(n) would block until n full
@@ -190,12 +189,7 @@ class AudioReader:
                 break
             with self._ready:
                 if self._closed:
-                    # Closing (stop/cancel): discard quietly — a flag set
-                    # here would retroactively fail a clean stop.
-                    break
-                if len(self._buf) + len(data) > cap:
-                    self.overrun = True
-                    self._drain_exit = "capture overrun"
+                    # Closing (stop/cancel): stop draining quietly.
                     break
                 self._buf.extend(data)
                 if len(self._buf) >= runtime.CHUNK_BYTES:
@@ -237,7 +231,7 @@ class AudioReader:
             pass
 
     def read_chunk(self, timeout_s: float = 1.0) -> "np.ndarray | None":
-        """Return the next float32 chunk, None on timeout or EOF, or raise AudioOverrun on a gap."""
+        """Return the next float32 chunk, None on timeout or EOF."""
         with self._ready:
             available = self._ready.wait_for(
                 lambda: (
@@ -245,8 +239,6 @@ class AudioReader:
                 ),
                 timeout=timeout_s,
             )
-            if self.overrun:
-                raise AudioOverrun()
             if self._closed or not available or not self._buf:
                 return None
             count = min(len(self._buf), runtime.CHUNK_BYTES)

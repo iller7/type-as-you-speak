@@ -29,7 +29,7 @@ def wake_ms(poll):
     reader._np = np
     reader._ready = threading.Condition()
     reader._buf = bytearray()
-    reader._closed = reader._eof = reader.overrun = False
+    reader._closed = reader._eof = False
     payload = bytes(runtime.CHUNK_BYTES)
     written = 0.0
 

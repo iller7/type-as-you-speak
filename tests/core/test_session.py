@@ -111,8 +111,6 @@ def session(monkeypatch, tmp_path):
         stop=False,
         cancel=0,
         src="",
-        overrun=False,
-        overrun_on_close=False,
     ):
         chunks = iter(
             chunks if chunks is not None else [np.ones(16000, dtype=np.float32)]
@@ -131,16 +129,9 @@ def session(monkeypatch, tmp_path):
                 engine._on_signal(signal.SIGUSR1, None)
             return next(chunks, None)
 
-        def close():
-            # The drain thread can flag an overrun while close() joins it,
-            # after a clean stop — that late flag must not fail the session.
-            if overrun_on_close:
-                reader.overrun = True
-
         reader = SimpleNamespace(
             read_chunk=read_chunk,
-            overrun=overrun,
-            close=close,
+            close=lambda: None,
             _src=src,
             _buf=b"",
             _thread=SimpleNamespace(is_alive=lambda: False),
@@ -1389,24 +1380,6 @@ def test_startup_sanitises_backend_failures_before_capture(
     assert failure.__name__ in error
 
 
-def test_overrun_during_warmup_or_decode_never_reports_success(session, monkeypatch):
-    from type_as_you_speak import system
-
-    notices = []
-    monkeypatch.setattr(
-        system, "_notify", lambda title, message: notices.append(message)
-    )
-
-    def stream():
-        yield np.ones(16000, dtype=np.float32)
-        raise engine.audio.AudioOverrun()
-
-    assert session.run(chunks=stream()) == 2
-    assert session.notified == []
-    assert len(notices) == 1
-    assert "repeat" in notices[0]
-
-
 def test_warmup_failure_is_logged_never_swallowed(session, monkeypatch):
     # A warmup decode failure must not vanish silently (#553): the session
     # still runs — dictation is never lost to the warmup — but the failure
@@ -1459,27 +1432,6 @@ def test_vad_warm_loop_passes_frame_aligned_input(session, monkeypatch):
     assert len(warm) == 3
     assert all(n % 512 == 0 for n in warm)
     assert not any("warmup failed" in line for line in lines)
-
-
-def test_overrun_flagged_while_closing_after_a_clean_stop_still_finalises(session):
-    # The drain thread races close(): an overrun it flags after the user
-    # stopped is not a capture failure — the final commit must still run
-    # and no "Audio buffer full" notice may fire. Regression for a 5 s clip
-    # reporting a buffer-full a while after dictation had stopped.
-    assert session.run(stop=True, overrun_on_close=True) == 0
-    assert session.typed
-
-
-def test_stop_during_an_overrun_skips_the_final_commit(session, monkeypatch):
-    from type_as_you_speak import system
-
-    notices = []
-    monkeypatch.setattr(
-        system, "_notify", lambda title, message: notices.append(message)
-    )
-    assert session.run(stop=True, overrun=True) == 2
-    assert not session.typed and not session.notified
-    assert len(notices) == 1
 
 
 def test_whisper_reordering_never_commits_a_contradictory_prefix(session, monkeypatch):
@@ -2026,15 +1978,6 @@ def test_history_skips_a_cancelled_session(session, monkeypatch, tmp_path):
     assert not _history_file(tmp_path).exists()
 
 
-def test_history_skips_an_overrun_session(session, monkeypatch, tmp_path):
-    # An overrun stops dictation before the final commit: there is no final
-    # text to record, and the partial one was never finalised.
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
-    monkeypatch.setattr(engine.runtime, "TRANSCRIPT_HISTORY", True)
-    assert session.run(overrun=True) == 2
-    assert not _history_file(tmp_path).exists()
-
-
 # ---- speech readback stash (#441) ------------------------------------------------
 
 
@@ -2098,14 +2041,6 @@ def test_cancelled_session_never_stashes_readback(session, monkeypatch):
     # Cancel (#458) discards the session — there is nothing to confirm.
     readback = _enable_readback(monkeypatch)
     assert session.run(cancel=1) == 3
-    assert readback._pending is None
-
-
-def test_overrun_during_warmup_stashes_nothing(session, monkeypatch):
-    # An overrun before any delivery leaves the stash empty (the exit-code
-    # gate in cmd_start covers overruns after a delivery).
-    readback = _enable_readback(monkeypatch)
-    assert session.run(overrun=True) == 2
     assert readback._pending is None
 
 

@@ -21,5 +21,5 @@ def test_notify_send_subprocess_is_intercepted_not_executed():
     # The guard sits at the subprocess layer: a notify-send call returns
     # success without spawning the desktop notification daemon. Other
     # subprocess calls still delegate (checked by the rest of the suite).
-    result = subprocess.run(["notify-send", "Dictation", "Audio buffer full."])
+    result = subprocess.run(["notify-send", "Dictation", "Test notification."])
     assert result.returncode == 0

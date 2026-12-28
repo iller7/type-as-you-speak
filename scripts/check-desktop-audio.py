@@ -93,9 +93,9 @@ def check_capture():
         reader._proc.returncode is None
         or reader._thread.is_alive()
         or not reader._fh.closed
-        or reader.overrun
+        or reader._drain_exit.startswith("read error")
     ):
-        raise RuntimeError("Capture overran or failed to shut down")
+        raise RuntimeError("Capture failed to shut down cleanly")
     print("PASS strict offline FFmpeg capture, synthetic onset and shutdown")
 
 
