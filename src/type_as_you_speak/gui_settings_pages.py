@@ -665,8 +665,11 @@ class CorrectionsPage(_OwnerPage):
             ),
         )
 
+        # Worked examples, not just grammar (#826): the placeholder names
+        # real phrases so the format is visible before the first keystroke;
+        # the help tip carries the full before→after.
         self.rules_area = self._listarea(
-            self.tr("drop-after: <phrase>  /  keep-after: <phrase>")
+            self.tr("e.g. drop-after: the bold  /  keep-after: I mean")
         )
         self._register(self.rules_area, gui_data.TIPS["cleanup_rules"])
         f.addRow(self.tr("Cleanup rules\nextra self-corrections:"), self.rules_area)
@@ -682,8 +685,10 @@ class CorrectionsPage(_OwnerPage):
         # Replacements (#457): the user's substitution table, applied after
         # the cleanup pass. Engine-agnostic like the rest of the corrections —
         # it acts on committed text, so nothing greys out under any engine.
+        # A concrete substitution instead of the bare "from => to" (#826);
+        # the tip carries the full before→after.
         self.replacements_area = self._listarea(
-            self.tr("from => to  (one substitution per line)")
+            self.tr("e.g. teh => the  (one substitution per line)")
         )
         self._register(self.replacements_area, gui_data.TIPS["replacements"])
         f.addRow(

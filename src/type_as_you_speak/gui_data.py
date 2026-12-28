@@ -492,11 +492,13 @@ TIPS = {
         "there."
     ),
     "cleanup_rules": (
-        "Extra self-correction rules, one per line: "
-        "'drop-after: <phrase>' drops the phrase and everything "
-        "after it; 'keep-after: <phrase>' keeps only what comes "
-        "after it. The built-in rules ('I mean', 'never mind') "
-        "always apply."
+        "Extra self-correction rules, one per line. "
+        "'drop-after: the bold' drops the phrase and everything "
+        "after it - 'let's go the bold part' becomes 'let's go'. "
+        "'keep-after: I mean' keeps only what comes after it - "
+        "'the red one, I mean the blue' becomes 'the blue'. The "
+        "built-in corrections always apply - 'I mean' only with "
+        "a dash, 'never mind' drops the retraction."
     ),
     "cleanup_rules_file": (
         "A text file that holds the cleanup rules, so it's "
@@ -517,12 +519,13 @@ TIPS = {
     ),
     "replacements": (
         "Words or phrases to always write a certain way - one "
-        "'from => to' substitution per line. Hotwords help the "
-        "app hear you; replacements fix the text afterwards "
-        "(spellings, preferred wordings, jargon, names). "
-        "Matching ignores case and honours word boundaries; the "
-        "longest phrase applies first. An empty right-hand side "
-        "removes the phrase."
+        "'from => to' substitution per line, e.g. 'teh => the' "
+        "turns 'I saw teh cat' into 'I saw the cat'. Hotwords "
+        "help the app hear you; replacements fix the text "
+        "afterwards (spellings, preferred wordings, jargon, "
+        "names). Matching ignores case and honours word "
+        "boundaries; the longest phrase applies first. An empty "
+        "right-hand side removes the phrase."
     ),
     "replacements_file": (
         "A text file that holds the replacements list, so "
