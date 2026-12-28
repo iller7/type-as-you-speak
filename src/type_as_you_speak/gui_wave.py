@@ -22,15 +22,27 @@ from PySide6.QtQuickWidgets import QQuickWidget
 
 from .monitor_state import WaveHistory
 
-# Phase words — one mapping, shared by every surface that shows phase
-# (#671: moved here from pill.py so the Monitor's status line reads the
-# same words without importing the pill).
+# Phase words — one owner for every surface that shows phase (#671: moved
+# here from pill.py so the Monitor's status line reads the same words
+# without importing the pill; #797: the tray reads the compact family
+# instead of keeping its own dict). The keys are the state machine's phase
+# vocabulary (state_files.PHASES); drift-guard tests pin both families to
+# it. ``label`` — the full status-line words (Monitor, pill). ``short`` —
+# the compact tooltip words the tray shows; the JS/QML desktop mirrors
+# carry their own translations of the same compact words (separate
+# runtimes, guarded key sets).
 PHASE_LABELS = {
     "stopped": "Idle",
     "preparing": "Preparing…",
     "ready": "Ready — speak now",
     "listening": "Listening",
     "processing": "Processing…",
+}
+PHASE_SHORT = {
+    "preparing": "Preparing",
+    "ready": "Ready",
+    "listening": "Listening",
+    "processing": "Processing",
 }
 
 # The documentation illustration's palette (#671): the light and dark

@@ -17,6 +17,8 @@ one place:
 - ``LevelPublisher`` owns the publish schedule: one drainer, a low-rate
   sample for status clients, and a faster plasma lane for viewers renewing
   a meter lease.
+- ``PHASES`` is the phase vocabulary (#797): the state values every
+  surface reads its words from, owned by the side that writes live.json.
 
 These were private helpers wedged into ``runtime.py`` between the stop flag
 and the GPU lookup — a shared protocol disguised as internals. ``runtime``
@@ -34,6 +36,17 @@ import time
 from pathlib import Path
 
 from .xdg import xdg_base
+
+# The phase vocabulary (#797): every state value the status contract can
+# publish. Surfaces map these keys to their own words — gui_wave owns both
+# word families — and nothing may invent a state outside this set or
+# silently swallow one: the drift-guard tests
+# (tests/gui/test_phase_vocabulary.py) pin every mirror to this set, from
+# the state machine's assignments to the JS/QML desktop mirrors.
+# PHASES_RUNNING is what a running session publishes; "stopped" is the
+# not-running value the status contract adds.
+PHASES = frozenset({"stopped", "preparing", "ready", "listening", "processing"})
+PHASES_RUNNING = PHASES - {"stopped"}
 
 
 def state_dir() -> Path:
