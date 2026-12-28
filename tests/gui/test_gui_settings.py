@@ -895,7 +895,7 @@ def test_install_click_runs_the_child_and_a_failure_shows_the_manual_command(
 
         def start(self, device="auto", *, force_torch=False):
             started.append((device, force_torch))
-            self.command = ["pip", "install", "type-as-you-speak[granite]"]
+            self.command = ["pip", "install", "tays[granite]"]
             self.running = True
 
         def deleteLater(self):
@@ -934,7 +934,7 @@ def test_install_click_runs_the_child_and_a_failure_shows_the_manual_command(
     # failure: the exact manual command stays on screen, button live for retry
     standalone._install_finished("install-failed", 1)
     assert "pip install" in standalone.install_status.text()
-    assert "type-as-you-speak[granite]" in standalone.install_status.text()
+    assert "tays[granite]" in standalone.install_status.text()
     assert standalone.install_status.isHidden() is False
     assert standalone.install_btn.isEnabled()
     assert standalone.install_btn.text() == "Install system tools"

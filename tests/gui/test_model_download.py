@@ -522,7 +522,7 @@ def test_install_in_unseeded_source_environment(monkeypatch, device, force):
         assert "--reinstall-package" in command
         assert "torch" in command
     else:
-        assert f"type-as-you-speak[granite]=={__version__}" in command
+        assert f"tays[granite]=={__version__}" in command
     assert env["HF_HUB_DISABLE_TELEMETRY"] == "1"
 
 

@@ -227,18 +227,14 @@ def test_model_label():
 
 def test_missing_extra_gives_install_hint(monkeypatch):
     monkeypatch.setitem(sys.modules, "torch", None)  # import -> ImportError
-    with pytest.raises(
-        RuntimeError, match=r"pip install type-as-you-speak\[parakeet\]"
-    ):
+    with pytest.raises(RuntimeError, match=r"pip install tays\[parakeet\]"):
         parakeet_asr.build_parakeet_model()
 
 
 def test_missing_transformers_gives_install_hint(monkeypatch):
     fake_torch(monkeypatch)
     monkeypatch.setitem(sys.modules, "transformers", None)
-    with pytest.raises(
-        RuntimeError, match=r"pip install type-as-you-speak\[parakeet\]"
-    ):
+    with pytest.raises(RuntimeError, match=r"pip install tays\[parakeet\]"):
         parakeet_asr.build_parakeet_model()
 
 
@@ -878,4 +874,4 @@ def test_main_reports_missing_extra_and_exits_2(monkeypatch, capsys):
         engine.audio, "AudioReader", lambda: pytest.fail("microphone opened")
     )
     assert engine.main() == 2
-    assert "pip install type-as-you-speak[parakeet]" in capsys.readouterr().err
+    assert "pip install tays[parakeet]" in capsys.readouterr().err

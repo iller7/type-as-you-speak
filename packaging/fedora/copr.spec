@@ -5,7 +5,7 @@ Release:        0.1.copr%{?dist}
 Summary:        Local dictation for Linux (Wayland and X11)
 License:        AGPL-3.0-only
 URL:            https://github.com/iller7/type-as-you-speak
-Source0:        type_as_you_speak-%{version}.tar.gz
+Source0:        tays-%{version}.tar.gz
 BuildArch:      noarch
 
 %if 0%{?fedora} == 44
@@ -36,7 +36,7 @@ Requires:       ydotool wl-clipboard xclip libseccomp ffmpeg-free pulseaudio-uti
 Local, streaming speech-to-text dictation using Fedora system packages.
 
 %prep
-%autosetup -n type_as_you_speak-%{version}
+%autosetup -n tays-%{version}
 # Fedora provides the full PySide6 bindings. Fail on changed upstream constraints
 # so new requirements are reviewed before applying the distro overrides.
 grep -Fq '"setuptools>=84.2.1"' pyproject.toml

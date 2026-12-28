@@ -320,7 +320,7 @@ def build_plan(
             )
     if state.pipx_venv is not None or state.path_link_pipx:
         guidance.append(
-            Guidance("remove the pipx install", [f"pipx uninstall {PROJECT_NAME}"])
+            Guidance("remove the pipx install", [f"pipx uninstall {wiring.DIST_NAME}"])
         )
     if state.plasmoid is not None:
         guidance.append(

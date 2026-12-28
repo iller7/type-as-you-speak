@@ -10,7 +10,7 @@ Release:        1%{?dist}
 Summary:        Local dictation for Linux (Wayland and X11)
 License:        AGPL-3.0-only
 URL:            https://github.com/iller7/type-as-you-speak
-Source0:        type_as_you_speak-%{version}.tar.gz
+Source0:        tays-%{version}.tar.gz
 Source1:        wheelhouse.tar.gz
 # Wheel-private DSOs and optional Qt plugins are not system RPM capabilities.
 # Their OS dependencies are declared below and checked in a clean runtime image.
@@ -42,7 +42,7 @@ Local, streaming speech-to-text dictation using faster-whisper. Includes the
 settings window and a locked Python dependency bundle. Audio stays on-device.
 
 %prep
-%setup -q -n type_as_you_speak-%{version}
+%setup -q -n tays-%{version}
 mkdir wheelhouse
 tar -xzf %{SOURCE1} -C wheelhouse
 
@@ -53,7 +53,7 @@ tar -xzf %{SOURCE1} -C wheelhouse
 python3 -m pip install --no-compile --no-index --no-deps --require-hashes \
   --find-links=wheelhouse --target %{buildroot}/opt/%{name}/pydeps -r wheelhouse/requirements.txt
 python3 -m pip install --no-compile --no-index --no-deps \
-  --target %{buildroot}/opt/%{name}/pydeps wheelhouse/type_as_you_speak-*.whl
+  --target %{buildroot}/opt/%{name}/pydeps wheelhouse/tays-*.whl
 rm -rf %{buildroot}/opt/%{name}/pydeps/bin
 install -Dm755 /dev/null %{buildroot}/usr/bin/tays
 cat > %{buildroot}/usr/bin/tays <<'PY'

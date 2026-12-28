@@ -334,7 +334,7 @@ def cmd_setup(_args) -> int:
         )
         print(
             console.note(
-                "(install it with pip install 'type-as-you-speak[gui]',"
+                "(install it with pip install 'tays[gui]',"
                 " or `uv sync --extra gui` in a source checkout)"
             )
         )

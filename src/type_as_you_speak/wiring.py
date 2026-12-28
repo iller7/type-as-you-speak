@@ -24,6 +24,12 @@ from .xdg import xdg_base
 
 PROJECT_NAME = "type-as-you-speak"
 
+# The distribution name — pyproject's [project].name, the package name on
+# PyPI and in pip/pipx commands. It is deliberately NOT PROJECT_NAME above:
+# the data, state and venv directories keep the repository's name, so
+# existing installs and install.sh stay compatible with the rename.
+DIST_NAME = "tays"
+
 
 class WiringError(RuntimeError):
     """A wiring request that would leave a desktop surface inconsistent —
@@ -80,7 +86,7 @@ def current_checkout(package_file: str | None = None) -> Path | None:
                     name = tomllib.load(handle).get("project", {}).get("name", "")
             except (OSError, ValueError):
                 name = ""
-            return parent if name == PROJECT_NAME else None
+            return parent if name == DIST_NAME else None
     return None
 
 
@@ -131,9 +137,7 @@ def _checkout_root(path: str) -> Path:
     root = Path(path).expanduser().resolve()
     pyproject = root / "pyproject.toml"
     if not root.is_dir() or not pyproject.is_file():
-        raise WiringError(
-            f"{root} is not a {PROJECT_NAME} checkout (no pyproject.toml)"
-        )
+        raise WiringError(f"{root} is not a {DIST_NAME} checkout (no pyproject.toml)")
     try:
         import tomllib
 
@@ -141,8 +145,8 @@ def _checkout_root(path: str) -> Path:
             name = tomllib.load(handle).get("project", {}).get("name", "")
     except (OSError, ValueError):
         name = ""
-    if name != PROJECT_NAME:
-        raise WiringError(f"{root} is not a {PROJECT_NAME} checkout")
+    if name != DIST_NAME:
+        raise WiringError(f"{root} is not a {DIST_NAME} checkout")
     return root
 
 
@@ -167,7 +171,10 @@ def _check_checkout_venv(root: Path) -> None:
         ).stdout
     except (OSError, subprocess.SubprocessError):
         out = ""
-    if not out.strip().startswith(PROJECT_NAME):
+    if not out.strip().startswith(DIST_NAME):
+        # The CLI's --version line names the product ("tays Dictation …");
+        # the distribution name is its prefix (#749 renamed the product,
+        # and the check must name what the CLI actually answers).
         raise WiringError(
             f"{python} does not answer the version check — the checkout's venv "
             "cannot import type_as_you_speak; run `uv sync` in it first"

@@ -206,14 +206,14 @@ def test_model_label():
 
 def test_missing_extra_gives_install_hint(monkeypatch):
     monkeypatch.setitem(sys.modules, "torch", None)  # import -> ImportError
-    with pytest.raises(RuntimeError, match=r"pip install type-as-you-speak\[granite\]"):
+    with pytest.raises(RuntimeError, match=r"pip install tays\[granite\]"):
         granite_asr.build_granite_model()
 
 
 def test_missing_transformers_gives_install_hint(monkeypatch):
     fake_torch(monkeypatch)
     monkeypatch.setitem(sys.modules, "transformers", None)
-    with pytest.raises(RuntimeError, match=r"pip install type-as-you-speak\[granite\]"):
+    with pytest.raises(RuntimeError, match=r"pip install tays\[granite\]"):
         granite_asr.build_granite_model()
 
 
@@ -714,7 +714,7 @@ def test_main_reports_missing_extra_and_exits_2(monkeypatch, capsys):
         engine.audio, "AudioReader", lambda: pytest.fail("microphone opened")
     )
     assert engine.main() == 2
-    assert "pip install type-as-you-speak[granite]" in capsys.readouterr().err
+    assert "pip install tays[granite]" in capsys.readouterr().err
 
 
 def test_native_tools_are_discovered_without_importing_or_changing_whisper(

@@ -18,7 +18,7 @@ def main():
     match = re.search(r"^pkgver=(\d+\.\d+\.\d+)\s", recipe, re.MULTILINE)
     if not match or recipe.count("@SOURCE_SHA256@") != 1:
         parser.error("Invalid PKGBUILD template")
-    name = f"type_as_you_speak-{match[1]}.tar.gz"
+    name = f"tays-{match[1]}.tar.gz"
     lines = (args.directory / "SHA256SUMS").read_text().splitlines()
     pattern = re.compile(r"([0-9a-f]{64}) [ *]" + re.escape(name))
     entries = [match[1] for line in lines if (match := pattern.fullmatch(line))]

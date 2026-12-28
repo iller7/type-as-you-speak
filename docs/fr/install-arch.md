@@ -27,7 +27,7 @@ work=$(mktemp -d)
 cd "$work"
 git clone --depth 1 "https://github.com/$repo.git" source
 version=$(sed -n 's/^pkgver=\([^ ]*\).*/\1/p' source/packaging/aur/PKGBUILD.in)
-archive="type_as_you_speak-$version.tar.gz"
+archive="tays-$version.tar.gz"
 gh release download "v$version" -R "$repo" -p "$archive" -p SHA256SUMS
 gh release verify-asset "v$version" "$archive" -R "$repo"
 gh release verify-asset "v$version" SHA256SUMS -R "$repo"

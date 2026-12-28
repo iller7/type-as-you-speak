@@ -119,7 +119,7 @@ def check_distributions(directory: Path) -> None:
     }
     with tarfile.open(sources[0]) as source:
         names = {name.split("/", 1)[1] for name in source.getnames() if "/" in name}
-        prefix = f"type_as_you_speak-{project['version']}"
+        prefix = f"tays-{project['version']}"
         try:
             metadata = BytesParser().parsebytes(
                 source.extractfile(f"{prefix}/PKG-INFO").read()
@@ -167,8 +167,8 @@ def check_release_assets(directory: Path) -> None:
     expected = {
         *debs,
         *rpms,
-        f"type_as_you_speak-{version}-py3-none-any.whl",
-        f"type_as_you_speak-{version}.tar.gz",
+        f"tays-{version}-py3-none-any.whl",
+        f"tays-{version}.tar.gz",
         # The one-step installer is attached to every release (issue #270).
         "install.sh",
         *(f"{distro}-dependencies.cdx.json" for distro in debian),

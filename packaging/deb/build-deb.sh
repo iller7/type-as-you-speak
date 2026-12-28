@@ -20,7 +20,7 @@ mkdir -p "$STAGE/$PYDEPS" "$STAGE/usr/bin" "$STAGE/usr/share/doc/type-as-you-spe
 "$PY" -m pip install --no-compile --no-index --no-deps --require-hashes \
   --target "$STAGE/$PYDEPS" --find-links "$WHEELHOUSE" -r "$WHEELHOUSE/requirements.txt"
 shopt -s nullglob
-wheels=("$WHEELHOUSE"/type_as_you_speak-*.whl)
+wheels=("$WHEELHOUSE"/tays-*.whl)
 [ "${#wheels[@]}" -eq 1 ] || { echo 'Expected exactly one application wheel' >&2; exit 1; }
 "$PY" -m pip install --no-compile --no-index --no-deps --target "$STAGE/$PYDEPS" "${wheels[0]}"
 rm -rf "${STAGE:?}/${PYDEPS:?}/bin"

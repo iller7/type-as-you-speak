@@ -262,7 +262,7 @@ class CleanupModelDownload(_SetupProcess):
 # The venv path installs the [granite] extra: [parakeet] (#288) and
 # [cohere] (#690) are the identical package set, so one spec serves all
 # three torch-chain engines.
-_GRANITE_SPEC = f"type-as-you-speak[granite]=={__version__}"
+_GRANITE_SPEC = f"tays[granite]=={__version__}"
 
 # Which wheels the install takes (measured 2026-12-15): the default PyPI
 # torch wheel carries the CUDA chain (≈5.5 GB into the venv — nvidia libs

@@ -12,7 +12,7 @@ The [manifest](manifest.json) records upstream notice sources, immutable commits
 
 - DEB packages use `/usr/share/doc/type-as-you-speak/third-party`.
 - The binary RPM uses `/usr/share/licenses/type-as-you-speak/third-party`.
-- Python installations retain this directory under `type_as_you_speak-*.dist-info/licenses/packaging/third-party-notices` even when the installer removes its temporary checkout. The app wheel carries the notices separately from dependency binaries.
+- Python installations retain this directory under `tays-*.dist-info/licenses/packaging/third-party-notices` even when the installer removes its temporary checkout. The app wheel carries the notices separately from dependency binaries.
 
 ## Reviewing an upgrade
 

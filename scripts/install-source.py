@@ -319,9 +319,10 @@ def install(project, root, python, cuda=False):
                 f"uv {tokens[1]} is too old for a source install — uv "
                 f"{MIN_UV_VERSION} or later is required. Upgrade uv and retry."
             )
-        expected = tomllib.loads((project / "pyproject.toml").read_text())["project"][
-            "version"
+        project_meta = tomllib.loads((project / "pyproject.toml").read_text())[
+            "project"
         ]
+        expected = project_meta["version"]
         environments = root / "environments"
         environments.mkdir(exist_ok=True, mode=0o700)
         candidate = Path(tempfile.mkdtemp(prefix="source-", dir=environments))
@@ -336,7 +337,7 @@ def install(project, root, python, cuda=False):
             "--no-default-groups",
             "--no-editable",
             "--reinstall-package",
-            "type-as-you-speak",
+            project_meta["name"],
             "--extra",
             "gui",
             "--python",

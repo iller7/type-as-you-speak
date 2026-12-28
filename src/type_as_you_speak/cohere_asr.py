@@ -143,7 +143,7 @@ class CohereToolsMissing(engines.ModelSetupError):
 def tools_hint() -> str:
     if native_tools_dir() is not None:
         return "Install uv, then choose Install system tools in Settings."
-    return "Choose Install system tools in Settings or run pip install type-as-you-speak[cohere] in a pip virtual environment."
+    return "Choose Install system tools in Settings or run pip install tays[cohere] in a pip virtual environment."
 
 
 def tools_missing_message() -> str:
