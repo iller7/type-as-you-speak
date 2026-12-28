@@ -393,9 +393,10 @@ def test_cmd_pill_already_running_is_a_clean_noop(tmp_path, monkeypatch, capsys)
 
 @pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
 def test_start_launches_the_pill_when_pill_mode_is_on(isolated_start, monkeypatch):
-    # #647: starting dictation launches the pill as its own detached
-    # process — whether or not the Monitor window is open — and no longer
-    # leaves the orphan-prone window.request hand-off behind.
+    # #647/#834: starting dictation launches the pill as its own detached
+    # process while no Monitor window is open, and no longer leaves the
+    # orphan-prone window.request hand-off behind. An open Monitor suppresses
+    # the auto-launch (its Live tab already shows the same surface).
     _notes, launched = _preflight_env(
         monkeypatch, isolated_start, {"strict_offline": False, "pill_mode": True}
     )
@@ -414,6 +415,26 @@ def test_start_leaves_an_already_open_pill_alone(isolated_start, monkeypatch):
         monkeypatch, isolated_start, {"strict_offline": False, "pill_mode": True}
     )
     holder = cli.lifecycle._acquire_lock("pill.pid", 999)
+    try:
+        assert cli.cmd_start(SimpleNamespace()) == 0
+    finally:
+        cli.lifecycle._release_lock(holder)
+    assert launched == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
+def test_start_does_not_launch_the_pill_when_the_monitor_is_open(
+    isolated_start, monkeypatch
+):
+    # #834: the Monitor's Live tab already renders the same phase/waveform/
+    # transcript card, so an auto-launched pill would only duplicate it (and
+    # on Wayland it re-centres, which reads as a glitch). While a Monitor
+    # window is open the start path skips the pill; the Monitor's Show Pill
+    # button remains the manual path for users who want both surfaces.
+    _notes, launched = _preflight_env(
+        monkeypatch, isolated_start, {"strict_offline": False, "pill_mode": True}
+    )
+    holder = cli.lifecycle._acquire_lock("monitor.pid", 999)
     try:
         assert cli.cmd_start(SimpleNamespace()) == 0
     finally:
