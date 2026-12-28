@@ -467,7 +467,7 @@ class MonitorWindow(QMainWindow):
         else:
             now = time.monotonic()
             if now >= self._next_meter_request:
-                system.request_meter(self._level_file.with_name("monitor.meter"))
+                system.request_meter(state_files.meter_file("monitor"))
                 self._next_meter_request = now + gui_wave.METER_RENEWAL_S
             self._push_wave(*sample)
             interval = gui_wave.WAVE_ACTIVE_MS

@@ -21,7 +21,7 @@ from pathlib import Path
 if os.name == "posix":
     import fcntl
 
-from . import readback, runtime, status, system
+from . import readback, runtime, state_files, status, system
 
 
 def source_environment_lock():
@@ -381,7 +381,9 @@ def cmd_start(_args) -> int:
         for warning in system._config.config_warnings():
             print(f"tays: {warning}")
     system._prepare_env()
-    lock = _acquire_lock("live.pid", os.getpid())
+    # The session lock's filename is the owner's (#798); the lock mechanism
+    # itself stays here.
+    lock = _acquire_lock(state_files.pid_file().name, os.getpid())
     if lock is None:
         # Single-instance: a second engine would listen to the same mic and
         # both would type into the focused window — everything typed twice.
@@ -456,7 +458,7 @@ def cmd_start(_args) -> int:
 
 def _cleanup_session(expected_pid: int | None = None) -> None:
     """Clean stale session state only while no successor owns the guard."""
-    lock = _acquire_lock("live.pid")
+    lock = _acquire_lock(state_files.pid_file().name)
     if lock is None:
         return
     try:

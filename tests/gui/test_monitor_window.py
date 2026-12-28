@@ -57,18 +57,16 @@ def make_monitor(gui_env, tmp_path, destroy_window, monkeypatch):
     from type_as_you_speak import monitor as m
     from type_as_you_speak import state_files
 
+    # The state protocol owns its paths and names (#697, #798): point the
+    # owner at the temp dir, so the pane's files, the writer's files and
+    # the meter markers are all the same ones — every surface resolves
+    # through the owner, nothing is re-derived from an instance attribute.
+    monkeypatch.setattr(state_files, "state_dir", lambda: tmp_path)
+
     made = []
 
     def factory(initial_tab: int = 0):
-        # The transcript protocol owns its path (#697) and Clear writes
-        # through the owner: point the owner at the temp dir, so the pane's
-        # file and the writer's file are the same one.
-        monkeypatch.setattr(
-            state_files, "transcript_file", lambda: tmp_path / "transcript.json"
-        )
         win = m.MonitorWindow(initial_tab)
-        win._level_file = tmp_path / "level.json"
-        win._req_file = tmp_path / "window.request"
         for t in (win._t_wave, win._t_text, win._t_req):
             t.stop()
         win._status.stop()
@@ -1450,23 +1448,19 @@ def test_monitor_expires_transcript(make_monitor):
     assert not mon._transcript_file.exists()
 
 
-def test_next_session_clears_previous_transcript_and_level(
-    make_monitor, monkeypatch, tmp_path
-):
+def test_next_session_clears_previous_transcript_and_level(make_monitor):
     from type_as_you_speak import state_files, system
 
-    monkeypatch.setattr(
-        state_files, "transcript_file", lambda: tmp_path / "transcript.json"
-    )
-    monkeypatch.setattr(system, "_state_dir", lambda: tmp_path)
+    # make_monitor points the owner at its temp dir (#798): the writer,
+    # the reset and the pane all resolve through it.
     state_files.write_transcript("previous session")
-    (tmp_path / "level.json").write_text("{}")
+    state_files.level_file().write_text("{}")
     mon = make_monitor()
     mon._tick_text()
     system._reset_capture_state()
     mon._tick_text()
     assert mon.transcript.toPlainText() == ""
-    assert not (tmp_path / "level.json").exists()
+    assert not state_files.level_file().exists()
     state_files.write_transcript("new session")
     mon._tick_text()
     assert mon.transcript.toPlainText() == "new session"
@@ -1534,6 +1528,8 @@ def test_the_about_tab_feeds_the_help_panel(make_monitor):
 
 
 def test_live_polling_follows_tab_and_window_visibility(make_monitor):
+    from type_as_you_speak import state_files
+
     mon = make_monitor(initial_tab=1)
     mon._t_req.start()
     mon._status._timer.start()
@@ -1542,7 +1538,9 @@ def test_live_polling_follows_tab_and_window_visibility(make_monitor):
     assert not mon._t_wave.isActive() and not mon._t_text.isActive()
     mon._transcript_file.write_text(json.dumps({"text": "synthetic one"}))
     mon._level_file.write_text(json.dumps({"ts": time.time(), "level": 0.5}))
-    marker = mon._level_file.with_name("monitor.meter")
+    # #802: the marker name comes from the owner, not re-derived from the
+    # level file the viewer happens to hold open.
+    marker = state_files.meter_file("monitor")
     assert not marker.exists()
     mon.tabs.setCurrentIndex(0)
     assert marker.exists()

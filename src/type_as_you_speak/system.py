@@ -65,7 +65,7 @@ def request_meter(path: Path) -> None:
 
 
 def _pidfile() -> Path:
-    return _state_dir() / "live.pid"
+    return state_files.pid_file()
 
 
 def _session_log() -> Path:
@@ -445,23 +445,18 @@ def _remove_pid(expected_pid: int | None = None) -> bool:
         _pidfile().unlink()
     except OSError:
         pass
-    try:
-        (_state_dir() / "live.json").unlink()
-    except OSError:
-        pass
-    for name in ("level.json", "level.ini"):
-        try:
-            (_state_dir() / name).unlink()
-        except OSError:
-            pass
+    # The file set belongs to the owner (#798): clear_live_state and
+    # clear_level swallow the same OSErrors these unlinks used to.
+    state_files.clear_live_state()
+    state_files.clear_level()
     # Keep the final transcript for Monitor; the next session clears it and readers expire it.
     return True
 
 
 def _reset_capture_state() -> None:
     """Clear the previous session only after the new owner acquires its lock."""
-    for name in ("transcript.json", "level.json", "level.ini"):
-        (_state_dir() / name).unlink(missing_ok=True)
+    state_files.clear_transcript()
+    state_files.clear_level()
 
 
 # ---- notifications --------------------------------------------------------------

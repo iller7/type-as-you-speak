@@ -455,25 +455,24 @@ def test_is_running_trusts_liveness_off_posix(monkeypatch, tmp_path):
     assert system._is_running() == (True, os.getpid())
 
 
-def test_remove_pid_clears_the_metadata_only_for_the_expected_owner(
-    monkeypatch, tmp_path
-):
-    monkeypatch.setattr(system, "_pidfile", lambda: tmp_path / "live.pid")
-    monkeypatch.setattr(system, "_state_dir", lambda: tmp_path)
-    (tmp_path / "live.pid").write_text("777")
-    (tmp_path / "live.json").write_text("{}")
-    (tmp_path / "level.json").write_text("{}")
-    (tmp_path / "level.ini").write_text("[General]")
-    (tmp_path / "transcript.json").write_text("{}")
+def test_remove_pid_clears_the_metadata_only_for_the_expected_owner():
+    # #798: the metadata set is the owner's — every file resolves through
+    # state_files, placed by the conftest-isolated XDG environment.
+    state = system._state_dir()
+    (state / "live.pid").write_text("777")
+    (state / "live.json").write_text("{}")
+    (state / "level.json").write_text("{}")
+    (state / "level.ini").write_text("[General]")
+    (state / "transcript.json").write_text("{}")
     # wrong owner -> refuse to touch it
     assert system._remove_pid(expected_pid=4242) is False
-    assert (tmp_path / "live.pid").exists()
-    assert (tmp_path / "level.ini").exists()
+    assert (state / "live.pid").exists()
+    assert (state / "level.ini").exists()
     # correct owner -> cleared
     assert system._remove_pid(expected_pid=777) is True
-    assert not (tmp_path / "level.ini").exists()
-    assert not (tmp_path / "live.pid").exists()
-    assert not (tmp_path / "live.json").exists()
+    assert not (state / "level.ini").exists()
+    assert not (state / "live.pid").exists()
+    assert not (state / "live.json").exists()
 
 
 # ---- legacy mute + notifications ---------------------------------------------

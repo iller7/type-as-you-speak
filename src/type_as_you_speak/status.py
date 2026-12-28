@@ -97,7 +97,7 @@ def _read_level() -> dict | None:
     """The most recent input-level sample (``level``, ``ts``), or None if the
     level file is absent, unreadable or malformed."""
     try:
-        d = json.loads((system._state_dir() / "level.json").read_text())
+        d = json.loads(state_files.level_file().read_text())
         if isinstance(d, dict):
             level, ts = d.get("level"), d.get("ts")
             if (
@@ -294,9 +294,8 @@ def cmd_status(_args) -> int:
         status = _status_dict()
         # Only the visible popup needs a local file URL. Older CLIs ignore this request.
         if os.environ.get("TAYS_PLASMA_METER") == "1" and status["running"]:
-            directory = system._state_dir()
-            system.request_meter(directory / "plasma.meter")
-            status["meter_url"] = (directory / "level.ini").absolute().as_uri()
+            system.request_meter(state_files.meter_file("plasma"))
+            status["meter_url"] = state_files.plasma_level_file().absolute().as_uri()
         print(json.dumps(status))
         return 0
     running, pid = system._is_running()
