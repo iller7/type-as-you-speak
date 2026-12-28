@@ -143,10 +143,13 @@ class SettingsWindow(QMainWindow):
         # ---- pages (built once; the hosts compose them) ------------------------
         # key -> widget; populated by the builders below.
         self._fields: dict[str, QWidget] = {}
-        # widgets that only apply to the whisper decode (issue #274 step 5):
-        # the engine switch greys them out while a torch-chain engine is
-        # selected (granite, parakeet).
-        self._whisper_only: list[QWidget] = []
+        # (config key, widget) pairs the engine switch greys according to
+        # config.ENGINE_SCOPE (#752): one applicability registry drives the
+        # grey-out rule, so a control the selected engine cannot honour is
+        # never left enabled as a false affordance. A key absent from the
+        # registry applies to every engine. The whisper-only set is #274
+        # step 5 / #288's greyed controls, codified.
+        self._scope_widgets: list[tuple[str, QWidget]] = []
         # widget -> context-help text (Help panel on hover/focus)
         self._tips: dict[QWidget, str] = {}
         # widget -> explicit heading for the panel (when the form label or
@@ -189,7 +192,7 @@ class SettingsWindow(QMainWindow):
             for key, widget in page.fields.items():
                 self._fields[key] = widget
                 self._register(widget, gui_data.TIPS[key])
-        self._whisper_only.extend(typing_page.whisper_only)
+        self._scope_widgets.extend(typing_page.scope_widgets)
 
         # The settings pages, keyed. The standalone window tabs them (plus
         # About); the combined monitor window lifts the SAME widgets to its

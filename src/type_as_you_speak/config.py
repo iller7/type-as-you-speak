@@ -83,7 +83,7 @@ DEFAULTS = {
     "chunk_s": 0.3,  # audio chunk size (loop pacing)
     "vad_threshold": 0.5,  # mean Silero probability that counts as speech
     "preroll_s": 2.0,  # pre-speech audio retained so a soft sentence onset isn't clipped
-    "transcribe_every_s": 0.9,  # re-transcribe the pending audio this often while talking
+    "transcribe_every_s": 0.9,  # re-transcribe the pending audio this often while talking; per-engine bundles may override when the user has not set it — see ENGINE_DEFAULTS below
     "commit_lag_s": 1.2,  # hold this much recent audio uncommitted (words finalise with context); per-engine floors clamp it — see COMMIT_LAG_FLOORS_S below
     "silence_commit_s": 1.0,  # after this much silence, commit the remaining tail
     "silence_timeout_s": 20.0,  # auto-end the session after this much silence (0 = off)
@@ -288,6 +288,51 @@ def commit_lag_for(configured: float, engine: str) -> float:
     return max(
         configured, COMMIT_LAG_FLOORS_S.get(engine, COMMIT_LAG_FLOORS_S["whisper"])
     )
+
+
+# Per-engine session defaults (#752): the values each engine's cost structure
+# justifies, applied to a session strictly below an explicit user key and the
+# env override. Values are provisional where no measurement exists — #753
+# carries the measurement that finalises them; change a line here only with
+# fresh evidence.
+ENGINE_DEFAULTS: dict[str, dict[str, object]] = {
+    "cohere": {
+        # Cohere decodes conditionally — a fixed chat template carries the
+        # language and the transcript mode (cohere_asr) — over 450M-2B
+        # weights, so its rounds cost more than the adapters' CTC/TDT
+        # decodes and the shared 0.9 s cadence re-pays that cost on every
+        # re-transcription of the pending audio. 1.2 s spaces cohere's
+        # rounds a third further apart (~25% fewer re-transcription rounds)
+        # until #753 measures round cost and gate stability to finalise.
+        "transcribe_every_s": 1.2,
+    },
+}
+
+# Which engines honour which shared control (#752): one applicability
+# registry behind the grey-out rule — a control the selected engine cannot
+# honour disables instead of posing as a false affordance. A key absent here
+# applies to every engine. The whisper-only set is #274 step 5 / #288's
+# greyed controls, codified; #752's audit of the remaining controls found no
+# other enabled-but-not-honoured case (prompt_tail_words is whisper-only in
+# consumption but has no GUI control — config/env only).
+ENGINE_SCOPE: dict[str, frozenset[str]] = {
+    # faster-whisper decode options — CTranslate2 knobs with no equivalent
+    # in the torch-chain engines (their model cards carry no prompt/context
+    # API: the granite/parakeet/cohere asr modules).
+    "no_repeat_ngram_size": frozenset({"whisper"}),
+    "condition_on_previous_text": frozenset({"whisper"}),
+    # CTranslate2's CPU-side bookkeeping (models.py); the torch engines run
+    # their own thread pools.
+    "cpu_threads": frozenset({"whisper"}),
+    # Hotword injection: only the whisper decode takes them — the adapter
+    # engines document no hotword injection (their asr modules).
+    "hotwords": frozenset({"whisper"}),
+    "hotwords_file": frozenset({"whisper"}),
+    # Language hint: whisper takes every code (and picks the model family);
+    # Cohere's API a fixed set; granite/parakeet accept none (verified
+    # against their processors — see _rebuild_lang_combo).
+    "language": frozenset({"whisper", "cohere"}),
+}
 
 
 def _env_bool(raw: str) -> bool:
@@ -511,7 +556,15 @@ def _load_user_config() -> dict:
     return flat
 
 
-def load_config() -> dict:
+def user_set_keys() -> set[str]:
+    """The config keys the user's file sets explicitly (#752). The settings
+    window reads this to tell a user choice from an engine default — Save
+    writes spin values, and a default must never be flattened into a
+    choice."""
+    return set(_load_user_config())
+
+
+def load_config(engine: str | None = None) -> dict:
     cfg = {k: (list(v) if isinstance(v, list) else v) for k, v in DEFAULTS.items()}
     user = _load_user_config()
     for k, v in user.items():
@@ -526,11 +579,22 @@ def load_config() -> dict:
                 pass
     if not isinstance(cfg["strict_offline"], bool):
         cfg["strict_offline"] = True
-    # An unknown engine (typo, or a config written for a not-yet-installed
+    # Resolve the session engine: the caller's candidate (the GUI reads a
+    # view before the switch is saved) or the config/env's engine. An
+    # unknown engine (typo, or a config written for a not-yet-installed
     # engine) falls back to whisper — a session must never brick on it.
-    if str(cfg.get("engine", "")).strip().lower() not in _engines.names():
-        cfg["engine"] = "whisper"
-    cfg["engine"] = str(cfg["engine"]).strip().lower()
+    resolved = cfg.get("engine", "whisper") if engine is None else engine
+    resolved = str(resolved).strip().lower()
+    if resolved not in _engines.names():
+        resolved = "whisper"
+    # Per-engine session defaults (#752): applied after the user file and
+    # the env, so they fill only the keys the user has not set — explicit-
+    # set detection reads the raw user dict, env-set keys stay the env's.
+    env_keys = {key for env, (key, _) in _ENV_MAP.items() if env in os.environ}
+    for key, value in ENGINE_DEFAULTS.get(resolved, {}).items():
+        if key not in user and key not in env_keys:
+            cfg[key] = value
+    cfg["engine"] = resolved
     return cfg
 
 

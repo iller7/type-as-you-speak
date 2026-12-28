@@ -1642,9 +1642,9 @@ def test_system_and_typing_pages_can_be_built_without_a_window(gui_env, monkeypa
         assert typing.fields["type_ms"].minimum() == 1
         assert typing.fields["commit_lag_s"].decimals() == 2
         assert "replace_at_end" in typing.fields  # the Delivery group (#468)
-        assert typing.whisper_only == (
-            typing.fields["no_repeat_ngram_size"],
-            typing.fields["condition_on_previous_text"],
+        assert typing.scope_widgets == (
+            ("no_repeat_ngram_size", typing.fields["no_repeat_ngram_size"]),
+            ("condition_on_previous_text", typing.fields["condition_on_previous_text"]),
         )
     finally:
         system.deleteLater()
@@ -1963,3 +1963,46 @@ def test_a_renamed_widget_fails_the_window_build(gui_env, monkeypatch):
     monkeypatch.setattr(ModelPage, "_model_rows", lambda self, f: None)
     with pytest.raises(AttributeError):
         gui_settings.SettingsWindow(embedded=True)
+
+
+def test_every_greyed_control_declares_its_registry_key(standalone):
+    """#752: the grey-out rule has one source — config.ENGINE_SCOPE. Every
+    scope-registered control declares the config key its scope comes from,
+    and the two sets are equal: a registry key with no control or a control
+    with no registry entry both fail here."""
+    from type_as_you_speak import config
+
+    declared = {key for key, _ in standalone._scope_widgets}
+    assert declared == set(config.ENGINE_SCOPE), (
+        f"unwired scope keys: {sorted(set(config.ENGINE_SCOPE) - declared)}; "
+        f"undeclared controls: {sorted(declared - set(config.ENGINE_SCOPE))}"
+    )
+    for key, widget in standalone._scope_widgets:
+        assert widget is not None, key
+
+
+def test_cadence_spin_follows_the_engine_default(standalone, monkeypatch, tmp_path):
+    """#752: with no explicit user key, the cadence spin shows the selected
+    engine's default — cohere's provisional bundle spaces its costlier
+    rounds further apart. An explicit key is the user's choice and never
+    moves with the engine."""
+    from type_as_you_speak import config
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    path = config.user_config_path()
+    path.parent.mkdir()
+    path.write_text('engine = "whisper"\n')
+    standalone._eng_btns["whisper"].setChecked(True)
+    standalone.reload()
+    spin = standalone._fields["transcribe_every_s"]
+    assert spin.value() == config.DEFAULTS["transcribe_every_s"]
+    standalone._eng_btns["cohere"].setChecked(True)
+    assert spin.value() == 1.2
+    standalone._eng_btns["whisper"].setChecked(True)
+    assert spin.value() == config.DEFAULTS["transcribe_every_s"]
+    # an explicit user key survives the engine switch
+    path.write_text('engine = "whisper"\ntranscribe_every_s = 2.0\n')
+    standalone.reload()
+    assert spin.value() == 2.0
+    standalone._eng_btns["cohere"].setChecked(True)
+    assert spin.value() == 2.0
