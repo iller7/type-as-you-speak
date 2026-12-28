@@ -10,14 +10,14 @@ explicit inputs and outputs, behind the session's characterisation tests:
 preparation (`_prepare_session`); the pure gating/text helpers
 (`_speech_prob`, `_silence_bounds`, `_strip_echo`, `_already_on_screen`);
 the delivery chain (`_commit_delivery`, `_advance_words`); the whisper
-decode ladder (`_engage_cpu_fallback`, `_transcribe_whisper`); and the
-three round engines (`_round_whisper`, `_round_words`, `_round_blob`),
-which share one `_Stream` of mutable state and read their engine
-dependencies from a `_Prepared`. Whole-dictation finalisation, the
-cleanup-model pass and the transcript-history record are extracted too
-(`_finalise_whole_transcript`, `_cleanup_model_pass`,
-`_record_transcript_history`). `run_session` itself keeps the main loop,
-the round dispatch and teardown — the orchestration the phases serve.
+decode ladder (`_engage_cpu_fallback`, `_transcribe_whisper`); the main loop
+(`_stream_loop`); and the three round engines (`_round_whisper`,
+`_round_words`, `_round_blob`), which share one `_Stream` of mutable state
+and read their engine dependencies from a `_Prepared`. Whole-dictation
+finalisation, the cleanup-model pass and the transcript-history record are
+extracted too (`_finalise_whole_transcript`, `_cleanup_model_pass`,
+`_record_transcript_history`). `run_session` itself keeps the orchestration:
+setup, the round dispatch, the phase-publishing wrapper and teardown.
 """
 
 import os
@@ -1170,47 +1170,15 @@ def _round_blob(stream, prepared, commit_lag, now, force_commit=False):
     stream.blob_advance_at = now
 
 
-def run_session(reader, t0, prepared=None):
-    model, vad, provider, type_text = _prepare_session(prepared)
-    engine = _Prepared(model, vad, provider, type_text)
-
-    # ---- streaming state ----------------------------------------------------
-    # The mutable state the loop and the round phases share lives in _Stream
-    # (#700); the preroll ring and the session clock are loop-local.
-    stream = _Stream()
+def _stream_loop(reader, stream, vad, round_fn, session_start, t0):
+    """The main loop (#700): read chunks, gate on VAD, fire rounds on
+    the cadence, stop on silence/max-time/EOF. `round_fn` is the
+    session's phase-publishing wrapper — the teardown's final commit
+    shares it, so it stays with the caller. The preroll ring is
+    loop-local: it only feeds the first-speech seeding (#116)."""
     preroll = audio.Preroll(
         int(runtime.PREROLL_S * runtime.SR)
     )  # pre-speech onset margin (#116)
-    session_start = time.time()
-    stream.blob_advance_at = (
-        session_start  # the retention window starts at the clock's zero
-    )
-
-    # The loop below calls do_round(...) either way; only the engine differs.
-    if provider.transcribe_words is not None:
-        _round = _round_words  # adapter engines with word timestamps (#288)
-    elif provider.has_word_timestamps:
-        _round = _round_whisper  # whisper's faster-whisper path
-    else:
-        _round = _round_blob  # wordless engines
-
-    def do_round(*args, **kwargs):
-        # "Processing" is a published phase (#452): a decode round is
-        # recognising/committing, not listening. State returns to
-        # listening once speech has arrived, else ready — the model is
-        # up by the first round (#649), so never back to "preparing".
-        if not runtime._stop["flag"]:
-            runtime.RUNTIME["state"] = "processing"
-            state_files.write_live_state()
-        try:
-            return _round(stream, engine, *args, **kwargs)
-        finally:
-            if not runtime._stop["flag"]:
-                runtime.RUNTIME["state"] = (
-                    "listening" if stream.last_speech is not None else "ready"
-                )
-                state_files.write_live_state()
-
     while not runtime._stop["flag"]:
         elapsed = time.time() - session_start
         if elapsed > runtime.MAX_SESSION_S:
@@ -1293,14 +1261,56 @@ def run_session(reader, t0, prepared=None):
             if silent_for >= runtime.SILENCE_COMMIT_S:
                 # You paused: commit the whole tail — end-of-sentence
                 # punctuation lands here, with full context.
-                do_round(0.0, now)
+                round_fn(0.0, now)
             elif stream.pending_dur > runtime.MAX_PENDING_S:
                 # Safety: something isn't finalising (e.g. the reading keeps
                 # churning under the commit gate); force the current best
                 # reading to commit so the session still makes progress.
-                do_round(0.3, now, force_commit=True)
+                round_fn(0.3, now, force_commit=True)
             elif silent_for < 1.0 and stream.pending_dur >= runtime.MIN_PENDING_S:
-                do_round(runtime.COMMIT_LAG_S, now)
+                round_fn(runtime.COMMIT_LAG_S, now)
+
+
+def run_session(reader, t0, prepared=None):
+    model, vad, provider, type_text = _prepare_session(prepared)
+    engine = _Prepared(model, vad, provider, type_text)
+
+    # ---- streaming state ----------------------------------------------------
+    # The mutable state the loop and the round phases share lives in _Stream
+    # (#700); the preroll ring is loop-local inside _stream_loop, and the
+    # session clock serves both the loop and the teardown log.
+    stream = _Stream()
+    session_start = time.time()
+    stream.blob_advance_at = (
+        session_start  # the retention window starts at the clock's zero
+    )
+
+    # The loop calls the wrapper either way; only the engine differs.
+    if provider.transcribe_words is not None:
+        _round = _round_words  # adapter engines with word timestamps (#288)
+    elif provider.has_word_timestamps:
+        _round = _round_whisper  # whisper's faster-whisper path
+    else:
+        _round = _round_blob  # wordless engines
+
+    def do_round(*args, **kwargs):
+        # "Processing" is a published phase (#452): a decode round is
+        # recognising/committing, not listening. State returns to
+        # listening once speech has arrived, else ready — the model is
+        # up by the first round (#649), so never back to "preparing".
+        if not runtime._stop["flag"]:
+            runtime.RUNTIME["state"] = "processing"
+            state_files.write_live_state()
+        try:
+            return _round(stream, engine, *args, **kwargs)
+        finally:
+            if not runtime._stop["flag"]:
+                runtime.RUNTIME["state"] = (
+                    "listening" if stream.last_speech is not None else "ready"
+                )
+                state_files.write_live_state()
+
+    _stream_loop(reader, stream, vad, do_round, session_start, t0)
 
     # Freeze the buffer before deciding whether it is safe to finalise. Stop can arrive while a slow decode is still running.
     reader.close()
