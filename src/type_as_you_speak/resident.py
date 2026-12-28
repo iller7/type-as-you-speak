@@ -35,9 +35,11 @@ Design decisions (recorded in #427):
 The session side never blocks on the holder: try_connect() is a zero-wait
 probe, a cold holder means the session loads the model locally exactly as
 today (plus a best-effort detached spawn for the NEXT session), and a holder
-that dies mid-session surfaces as ResidentError — which the session's
-existing transcribe error path turns into the in-process CPU fallback.
-Dictation is never lost to the holder."""
+that dies mid-session surfaces as ResidentError. What happens to the words
+in flight is engine-dependent: whisper's transcribe error path turns it into
+the in-process CPU fallback; the adapter engines have no in-process fallback
+yet — their rounds log the failure, and the session's done signal reports
+non-delivery (#796). A holder can never make dictation vanish silently."""
 
 import base64
 import json
@@ -67,9 +69,10 @@ _HELLO_S = 0.5
 
 
 class ResidentError(RuntimeError):
-    """The holder is unreachable or failed mid-request. The session's
-    existing transcribe error path routes this to the in-process CPU
-    fallback (engage_cpu_fallback) — dictation is never lost to the holder."""
+    """The holder is unreachable or failed mid-request. Whisper's transcribe
+    error path routes this to the in-process CPU fallback
+    (engage_cpu_fallback); the adapter engines log the failure instead, and
+    their sessions end reporting non-delivery (#796) — never silently."""
 
 
 def supported() -> bool:

@@ -23,6 +23,7 @@ def test_notify_done_is_silent_in_dry_run(monkeypatch):
     )
     monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: spawned.append(a))
     typing.notify_done()
+    typing.notify_undelivered()  # #796: the outcome signal is dry-guarded too
     assert spawned == [], "a dry run must spawn nothing, notifications included"
 
 
@@ -44,6 +45,12 @@ def test_notify_done_still_notifies_when_not_dry(monkeypatch):
     monkeypatch.setattr(runtime, "CLIPBOARD_RESTORE_S", 30.0)
     typing.notify_done()
     assert calls[1][6].startswith("The text is on the clipboard")
+
+    # #796: the non-delivery outcome reports itself honestly — no success
+    # claim, fact-only body.
+    typing.notify_undelivered()
+    assert calls[2][5] == "Dictation"
+    assert "without delivering" in calls[2][6]
 
 
 def test_dry_predicate_has_one_owner():
