@@ -2131,3 +2131,41 @@ def test_replacement_wipe_never_stashes_readback(session, monkeypatch):
     monkeypatch.setattr(engine.runtime, "REPLACEMENTS", [("hm", "")])
     assert session.run(decode=lambda *_: iter([segment("hm", end=2.5)])) == 3
     assert readback._pending is None
+
+
+def test_round_policy_constants_have_one_owner():
+    # #800: the three round functions copy-pasted the first-round hold and
+    # unnamed literals (the 512-sample VAD frame grid, the 0.4 s decoder
+    # pad, the 80-sample drop slack, the 1.0 s first-speech window). The
+    # hold is one implementation; the constants are named in their owners
+    # (runtime/text) — the bare literals must not return to session.py.
+    import ast
+    import re
+    from pathlib import Path
+
+    from type_as_you_speak import session as session_mod
+    from type_as_you_speak import text
+
+    src = Path(session_mod.__file__).read_text(encoding="utf-8")
+    holds = re.findall(
+        r"last_speech is not None\s+and\s+now - stream\.last_speech <", src
+    )
+    assert len(holds) == 1, "the first-round hold has exactly one implementation"
+    offenders = []
+    for node in ast.walk(ast.parse(src)):
+        if not isinstance(node, ast.Constant) or isinstance(node.value, bool):
+            continue
+        value = node.value
+        if isinstance(value, int) and value in (512, 80):
+            offenders.append(f"session.py:{node.lineno}: {value}")
+        elif isinstance(value, float) and value == 0.4:
+            offenders.append(f"session.py:{node.lineno}: {value}")
+    assert not offenders, (
+        "round policy constants belong to their owners "
+        f"(runtime.VAD_FRAME / DROP_SLACK_SAMPLES / DECODER_PAD_S): {offenders}"
+    )
+    # The pad-to-frame idiom exists once (text.pad_to_vad_frames).
+    tsrc = Path(text.__file__).read_text(encoding="utf-8")
+    assert tsrc.count("np.concatenate") == 1, (
+        "the pad-to-frame idiom lives in pad_to_vad_frames only"
+    )

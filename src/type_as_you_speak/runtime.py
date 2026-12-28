@@ -302,3 +302,11 @@ WHISPER_HALLUCINATION_TAILS = load_tail_lines(
 # re-decoding a silent tail is exactly how whisper hallucinates a closing
 # word over the pause ("Hi." after "So be it." — observed in the log).
 TAIL_SPEECH_FRACTION = 0.10
+
+# Round-policy constants the session rounds share (#800): one owner each,
+# no copy-pasted literals. Silero's frame grid first — the VAD callers and
+# text.pad_to_vad_frames derive their padding and frame arithmetic from it.
+VAD_FRAME = 512  # Silero scores in 512-sample frames; 16000 % 512 = 128 (#645)
+DECODER_PAD_S = 0.4  # faster-whisper's context padding around a decode region
+FIRST_SPEECH_WINDOW_S = 1.0  # how recent speech must be to hold a short buffer
+DROP_SLACK_SAMPLES = 80  # slack past a dropped region's covered audio

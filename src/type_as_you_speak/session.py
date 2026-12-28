@@ -114,8 +114,13 @@ def _onset_head(
     its unit tests stay hermetic.
     """
     first = int(np.flatnonzero(probs >= 0.5)[0])
-    n = len(arr) // 512
-    rms = np.sqrt(np.mean(np.square(arr[: n * 512].reshape(n, 512)), axis=1))
+    n = len(arr) // runtime.VAD_FRAME
+    rms = np.sqrt(
+        np.mean(
+            np.square(arr[: n * runtime.VAD_FRAME].reshape(n, runtime.VAD_FRAME)),
+            axis=1,
+        )
+    )
     # Noise floor = the quiet baseline of the frames *before* the first
     # VAD-speech frame (the pre-roll silence, not the onset). A low percentile
     # so a few loud non-speech transients do not lift it; an absolute floor so
@@ -126,11 +131,11 @@ def _onset_head(
     j = min(first, n - 1)
     while j > 0 and rms[j] > thr:
         j -= 1
-    start = j * 512
+    start = j * runtime.VAD_FRAME
     cap = int(max_keep_s * sr)
-    capped = first * 512 - start > cap
+    capped = first * runtime.VAD_FRAME - start > cap
     if capped:
-        start = first * 512 - cap
+        start = first * runtime.VAD_FRAME - cap
     start = max(0, start)
     if log is not None:
         _log_onset_head(log, first, n, rms, floor, thr, j, start, capped, sr)
@@ -144,8 +149,8 @@ def _log_onset_head(log, first, n, rms, floor, thr, j, start, capped, sr):
     (blame the model), a flat low lead-in (blame lead-in noise the model
     hallucinates over), or a near-zero lead-in (blame the trim clipping the
     onset)."""
-    fr = max(0, start // 512)
-    lead_in_s = (first * 512 - start) / sr
+    fr = max(0, start // runtime.VAD_FRAME)
+    lead_in_s = (first * runtime.VAD_FRAME - start) / sr
     pre = rms[:first]
     pre_desc = (
         f"pre max={pre.max():.1e} med={float(np.median(pre)):.1e} ({pre.size} frames)"
@@ -155,8 +160,8 @@ def _log_onset_head(log, first, n, rms, floor, thr, j, start, capped, sr):
     lo, hi = fr, min(first + 6, n)
     trace = " ".join(f"{v:.1e}" for v in rms[lo:hi])
     log(
-        f"head-trim: first=frame {first} ({first * 512 / sr:.2f}s) floor={floor:.1e} "
-        f"thr={thr:.1e} onset=frame {j} ({j * 512 / sr:.2f}s) lead_in={lead_in_s:.2f}s "
+        f"head-trim: first=frame {first} ({first * runtime.VAD_FRAME / sr:.2f}s) floor={floor:.1e} "
+        f"thr={thr:.1e} onset=frame {j} ({j * runtime.VAD_FRAME / sr:.2f}s) lead_in={lead_in_s:.2f}s "
         f"capped={capped}"
     )
     log(f"head-trim: {pre_desc}; lead-in rms[{lo}..{hi - 1}]: {trace}")
@@ -166,22 +171,13 @@ def _speech_prob(vad, chunk):
     """Mean VAD probability of a chunk, frame-aligned: Silero scores in 512
     samples and asserts a frame-multiple input, and runtime.SR (16000) is not
     one (16000 % 512 = 128), so a ragged tail is zero-padded (#645)."""
-    arr = chunk
-    rem = len(arr) % 512
-    if rem:
-        arr = np.concatenate([arr, np.zeros(512 - rem, dtype=np.float32)])
-    probs = vad(arr)
+    probs = vad(text.pad_to_vad_frames(chunk))
     return float(np.mean(probs))
 
 
 def _silence_bounds(vad, segment, min_speech_s=0.5):
     """Return the speech range before decoder-context padding, or None for silence and short regions."""
-    rem = len(segment) % 512
-    arr = (
-        segment
-        if not rem
-        else np.concatenate([segment, np.zeros(512 - rem, dtype=np.float32)])
-    )
+    arr = text.pad_to_vad_frames(segment)
     probs = np.asarray(vad(arr))
     speech = np.where(probs >= 0.5)[0]
     if len(speech) == 0:
@@ -189,7 +185,7 @@ def _silence_bounds(vad, segment, min_speech_s=0.5):
     start = _onset_head(
         arr, probs, runtime.SR, log=session_log.log if runtime.DEBUG_HEAD else None
     )
-    end = min(len(segment), int(speech[-1]) * 512 + 768)
+    end = min(len(segment), int(speech[-1]) * runtime.VAD_FRAME + 768)
     if end - start < runtime.SR * min_speech_s:
         return None
     return start, end
@@ -325,8 +321,8 @@ def _prepare_session(prepared=None):
         # in 512-sample frames and asserts a frame-multiple input; SR
         # alone is not one (16000 % 512 = 128), so pad like
         # _speech_prob/_silence_bounds do (#645).
-        rem = runtime.SR % 512
-        warm_samples = runtime.SR if not rem else runtime.SR + (512 - rem)
+        rem = runtime.SR % runtime.VAD_FRAME
+        warm_samples = runtime.SR if not rem else runtime.SR + (runtime.VAD_FRAME - rem)
         for _ in range(3):
             vad(np.zeros(warm_samples, dtype=np.float32))
     except Exception as e:
@@ -641,6 +637,31 @@ def _transcribe_whisper(stream, model, audio_data, prompt, source="main"):
         return _decode(stream.cpu_fallback)
 
 
+def _hold_or_drop(stream, now):
+    """The first-round hold, shared by every round function (#800): when the
+    buffer holds < 0.5 s of speech it may be a word in progress — the first
+    round fires on the first VAD chunk, when the buffer is pre-roll silence
+    plus a ~0.3 s onset (#116), and that onset is almost always under the
+    guard; dropping it is what lost the first word (#124). Keep the buffer
+    while speech is recent; the next chunk re-evaluates. Stale silence keeps
+    the old drop so a dead buffer is not re-scanned forever. A drop discards
+    the pending audio, so every baseline tied to that audio goes with it:
+    both gate baselines (#120 words, #448 blob) and the boundary-re-
+    transcription state — a retained span that outlives its audio would
+    misindex the next round's pure-echo slice (#806). Keeping never decodes
+    silence: callers return before transcribe either way."""
+    if (
+        stream.last_speech is not None
+        and now - stream.last_speech < runtime.FIRST_SPEECH_WINDOW_S
+    ):
+        return
+    stream.pending, stream.pending_dur = [], 0.0
+    stream.prev_reading = []
+    stream.prev_blob_reading = None
+    stream.overlap_span = 0
+    stream.overlap_ext = []
+
+
 def _round_whisper(stream, prepared, commit_lag, now, force_commit=False):
     """Transcribe the pending audio; commit only the part older than
     `commit_lag`. The tail stays pending and is re-transcribed next round
@@ -654,23 +675,14 @@ def _round_whisper(stream, prepared, commit_lag, now, force_commit=False):
     audio = np.concatenate(stream.pending)
     b = _silence_bounds(vad, audio)
     if b is None:
-        # < 0.5s of speech in the buffer. If speech is recent, this is a
-        # word in progress: the first round fires on the first VAD chunk,
-        # when the buffer is pre-roll silence plus a ~0.3s onset (#116),
-        # and that onset is almost always under the 0.5s guard — dropping
-        # it here is what lost the first word (#124). Keep the buffer;
-        # the next chunk re-evaluates. Stale silence keeps the old drop so
-        # a dead buffer is not re-scanned forever. Keeping never decodes
-        # silence: b is None returns before transcribe.
-        if stream.last_speech is not None and now - stream.last_speech < 1.0:
-            return
-        stream.pending, stream.pending_dur, stream.prev_reading = [], 0.0, []
+        # < 0.5s of speech in the buffer — hold or drop (#124/#800).
+        _hold_or_drop(stream, now)
         return
     start, end = b
     if (end - start) / runtime.SR < runtime.MIN_PENDING_S:
         return
     # Apply faster-whisper's 400 ms context after eligibility checks: silence must not satisfy the minimum decode duration, but tight crops can destabilise recognition.
-    pad = int(0.4 * runtime.SR)
+    pad = int(runtime.DECODER_PAD_S * runtime.SR)
     start, end = max(0, start - pad), min(len(audio), end + pad)
     segment = audio[start:end]
     dur = (end - start) / runtime.SR
@@ -839,7 +851,7 @@ def _round_whisper(stream, prepared, commit_lag, now, force_commit=False):
         # just advance the audio; (b) a genuine hallucination over
         # silence — drop the region, or we re-transcribe the same
         # silence every round.
-        drop = start + int(min(dur, covered) * runtime.SR) + 80
+        drop = start + int(min(dur, covered) * runtime.SR) + runtime.DROP_SLACK_SAMPLES
         _advance_words(stream, audio, drop, len(stable_words))
         if stream.committed and all(
             w.word.strip() in stream.committed for w in stable_words
@@ -868,7 +880,7 @@ def _round_whisper(stream, prepared, commit_lag, now, force_commit=False):
             0, int(covered * runtime.SR) - int(_WHISPER_OVERLAP_S * runtime.SR)
         )
     else:
-        drop = start + int(min(dur, covered) * runtime.SR) + 80
+        drop = start + int(min(dur, covered) * runtime.SR) + runtime.DROP_SLACK_SAMPLES
     _advance_words(stream, audio, drop, len(stable_words))
 
 
@@ -888,17 +900,14 @@ def _round_words(stream, prepared, commit_lag, now, force_commit=False):
     audio = np.concatenate(stream.pending)
     b = _silence_bounds(vad, audio)
     if b is None:
-        # Same first-round hold as the whisper path: the buffer may be a
-        # word in progress under the 0.5s guard (#124).
-        if stream.last_speech is not None and now - stream.last_speech < 1.0:
-            return
-        stream.pending, stream.pending_dur, stream.prev_reading = [], 0.0, []
+        # Same first-round hold as the whisper path (#124/#800).
+        _hold_or_drop(stream, now)
         return
     start, end = b
     if (end - start) / runtime.SR < runtime.MIN_PENDING_S:
         return
     # Decoder context padding, same as the other rounds.
-    pad = int(0.4 * runtime.SR)
+    pad = int(runtime.DECODER_PAD_S * runtime.SR)
     start, end = max(0, start - pad), min(len(audio), end + pad)
     segment = audio[start:end]
     dur = (end - start) / runtime.SR
@@ -942,7 +951,7 @@ def _round_words(stream, prepared, commit_lag, now, force_commit=False):
         # The "finalised" words stripped away. With no priming there is
         # no re-echo case: a hallucination over the region — drop the
         # covered audio so it is not re-transcribed every round.
-        drop = start + int(min(dur, covered) * runtime.SR) + 80
+        drop = start + int(min(dur, covered) * runtime.SR) + runtime.DROP_SLACK_SAMPLES
         _advance_words(stream, audio, drop, len(stable_words))
         session_log.log("hallucination-only region dropped (nothing typed)")
         return
@@ -960,7 +969,7 @@ def _round_words(stream, prepared, commit_lag, now, force_commit=False):
             stable_text = stable_text[0].lower() + stable_text[1:]
     if not _commit_delivery(stream, stable_text, type_text):
         return
-    drop = start + int(min(dur, covered) * runtime.SR) + 80
+    drop = start + int(min(dur, covered) * runtime.SR) + runtime.DROP_SLACK_SAMPLES
     _advance_words(stream, audio, drop, len(stable_words))
 
 
@@ -989,16 +998,16 @@ def _round_blob(stream, prepared, commit_lag, now, force_commit=False):
     audio = np.concatenate(stream.pending)
     b = _silence_bounds(vad, audio)
     if b is None:
-        if stream.last_speech is not None and now - stream.last_speech < 1.0:
-            return
-        stream.pending, stream.pending_dur = [], 0.0
+        # Same first-round hold as the whisper path — and the drop clears
+        # the gate + boundary baselines with the audio (#806/#800).
+        _hold_or_drop(stream, now)
         return
     start, end = b
     if (end - start) / runtime.SR < runtime.MIN_PENDING_S:
         return
     # Decoder context padding, same as the whisper path (blob engines
     # tolerate the silence — gate-verified on silence-tail probes).
-    pad = int(0.4 * runtime.SR)
+    pad = int(runtime.DECODER_PAD_S * runtime.SR)
     start, end = max(0, start - pad), min(len(audio), end + pad)
     segment = audio[start:end]
     prompt = None

@@ -455,3 +455,34 @@ def test_stale_silence_buffer_is_dropped(monkeypatch, tmp_path):
     assert s.run(silence) == 3
     assert s.typed == []
     assert s.calls == []
+
+
+def test_stale_silence_drop_clears_the_boundary_state():
+    # #806/#800: a drop discards the pending audio, so every baseline tied
+    # to that audio goes with it — the wordless gate's baseline and the
+    # #448 boundary state. A retained overlap span that outlives its audio
+    # misindexes the next round's pure-echo slice (audio[overlap_span:]
+    # against the fresh buffer): clearing the state on the drop is what
+    # makes that misindexed slice unreachable by construction. The
+    # whisper/words drops already reset prev_reading — one clear policy.
+    from type_as_you_speak import session
+
+    def vad(audio):
+        blocks = np.asarray(audio).reshape(-1, 512)
+        return (np.max(np.abs(blocks), axis=1) > 0).astype(np.float32)
+
+    stream = session._Stream()
+    stream.pending = [np.zeros(16000, dtype=np.float32)]
+    stream.pending_dur = 1.0
+    stream.last_speech = 995.0  # stale: outside the hold window at now=1005.0
+    # State a previous whole commit (#448) and the gate left behind:
+    stream.overlap_span = 8000
+    stream.overlap_ext = ["alpha"]
+    stream.prev_blob_reading = "alpha beta"
+    prepared = session._Prepared(object(), vad, None, None)
+    session._round_blob(stream, prepared, commit_lag=0.5, now=1005.0)
+    assert stream.pending == []
+    assert stream.pending_dur == 0.0
+    assert stream.overlap_span == 0
+    assert stream.overlap_ext == []
+    assert stream.prev_blob_reading is None

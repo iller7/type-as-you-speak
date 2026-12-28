@@ -706,3 +706,12 @@ def test_replacements_empty_table_and_no_match_leave_text_untouched():
 def test_replacements_every_occurrence_is_replaced():
     out = text.apply_replacements("js now and js later", [("js", "JavaScript")])
     assert out == "JavaScript now and JavaScript later"
+
+
+def test_pad_to_vad_frames_pads_to_whole_frames():
+    # #800: the one pad-to-frame idiom — Silero scores in 512-sample frames
+    # and asserts a frame-multiple input; 16000 % 512 = 128, so a ragged
+    # tail is zero-padded (#645).
+    assert text.pad_to_vad_frames(np.zeros(100)).size == 512
+    assert text.pad_to_vad_frames(np.zeros(600)).size == 1024
+    assert text.pad_to_vad_frames(np.zeros(512)).size == 512
