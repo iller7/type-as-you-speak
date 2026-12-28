@@ -276,11 +276,14 @@ DEFAULTS = {
 # lag. Sessions clamp a short configured value to the floor; the settings
 # spin offers none below it (saving Settings then stores the floored
 # value).
-# Cohere shares the whisper word gate (#120's prefix-match over two readings,
-# _gated_words), so it starts at the word-gate precedent rather than granite's
-# blob-gate floor; #690's gate facts check whether its single-pass readings are
-# stable enough to lower.
-COMMIT_LAG_FLOORS_S = {"whisper": 2.5, "granite": 0.5, "parakeet": 2.5, "cohere": 2.5}
+# Cohere's floor is #753's measurement (2026-12-28), not the word-gate
+# precedent it started at: its chat-template readings prefix-match best at
+# 1.5 s (0.87 word-match on the long fixture — the sweep's peak), and
+# holding longer drifts (2.5 s committed a duplicated word, 3.5 s a dropped
+# one), so the hold that stabilises the CTC/TDT engines destabilises
+# cohere's re-decodes. 1.5 s is also the only clean lag on both fixtures
+# (WER 0.000 long, 0.050 pause); lower (0.5–1.2) churns the boundary.
+COMMIT_LAG_FLOORS_S = {"whisper": 2.5, "granite": 0.5, "parakeet": 2.5, "cohere": 1.5}
 
 
 def commit_lag_for(configured: float, engine: str) -> float:
@@ -292,18 +295,18 @@ def commit_lag_for(configured: float, engine: str) -> float:
 
 # Per-engine session defaults (#752): the values each engine's cost structure
 # justifies, applied to a session strictly below an explicit user key and the
-# env override. Values are provisional where no measurement exists — #753
-# carries the measurement that finalises them; change a line here only with
-# fresh evidence.
+# env override. #753 measured and finalised the cohere bundle (2026-12-28);
+# change a line here only with fresh evidence.
 ENGINE_DEFAULTS: dict[str, dict[str, object]] = {
     "cohere": {
         # Cohere decodes conditionally — a fixed chat template carries the
-        # language and the transcript mode (cohere_asr) — over 450M-2B
-        # weights, so its rounds cost more than the adapters' CTC/TDT
-        # decodes and the shared 0.9 s cadence re-pays that cost on every
-        # re-transcription of the pending audio. 1.2 s spaces cohere's
-        # rounds a third further apart (~25% fewer re-transcription rounds)
-        # until #753 measures round cost and gate stability to finalise.
+        # language and the transcript mode (cohere_asr) — and #753's
+        # measurement (2026-12-28) confirmed the 1.2 s spacing on gate
+        # stability, not cost: at the shared 0.9 s cadence its re-decodes
+        # churn measurably (long-fixture WER 0.000 → 0.103, word-match
+        # 0.87 → 0.70), while the rounds themselves are modest (166–338 ms
+        # CPU, 38–78 ms GPU — well under either cadence). The spacing is
+        # what stabilises the chat-template readings.
         "transcribe_every_s": 1.2,
     },
 }
