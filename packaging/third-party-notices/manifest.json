@@ -4,12 +4,12 @@
     {
       "kind": "native",
       "packages": {
-        "ctranslate2": "4.9.1"
+        "ctranslate2": "4.9.4"
       },
       "source": {
         "repository": "https://github.com/OpenNMT/CTranslate2",
-        "commit": "88e735ac42a2a97c7c10daec4e7ce9db49edf562",
-        "tag": "v4.9.1"
+        "commit": "b2dc7a95117021d02025914bc5d98c4692e385e5",
+        "tag": "v4.9.4"
       },
       "files": [
         {
