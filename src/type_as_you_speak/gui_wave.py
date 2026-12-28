@@ -16,9 +16,10 @@ from __future__ import annotations
 import os
 import time
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtGui import QGuiApplication, QColor, QPalette
 from PySide6.QtQuickWidgets import QQuickWidget
+from PySide6.QtWidgets import QApplication
 
 from .monitor_state import WaveHistory
 
@@ -78,6 +79,34 @@ PALETTE_DARK = {
 }
 
 
+# The scheme bridge (#836): the ONE restyle trigger every surface connects
+# to. It forwards the platform's colour-scheme changes and emits when the
+# appearance override changes (#830), so an open surface restyles live even
+# where the platform does not emit for an app-level request (the Wayland
+# case). The payload is the effective scheme — the override wins — because
+# every surface handler re-reads current_palette() anyway.
+class _SchemeBridge(QObject):
+    scheme_changed = Signal(object)
+
+
+_bridge = _SchemeBridge()
+scheme_changed = _bridge.scheme_changed
+
+
+def _effective_scheme() -> Qt.ColorScheme:
+    return Qt.ColorScheme.Dark if scheme_is_dark() else Qt.ColorScheme.Light
+
+
+def _forward_platform_scheme(_scheme) -> None:
+    _bridge.scheme_changed.emit(_effective_scheme())
+
+
+# Wire the platform path once, at import: styleHints() is a process-global
+# object and works before any QApplication exists (verified), so surfaces
+# imported in any order share the one connection.
+QGuiApplication.styleHints().colorSchemeChanged.connect(_forward_platform_scheme)
+
+
 # Appearance (#830): "system" follows the desktop colour scheme, "light" /
 # "dark" force the app's palette regardless of the desktop. Cached per
 # process — the settings save path calls set_appearance() so a change
@@ -104,9 +133,14 @@ def set_appearance(value: str | None) -> None:
     """Set this process's appearance ("system"/"light"/"dark"); None clears
     the cache so the next lookup re-reads config. The settings save path
     calls it so an appearance change applies without waiting for a restart:
-    surfaces read the new palette as they restyle or next open."""
+    when the effective scheme changes, the bridge emits and every connected
+    surface restyles at once."""
     global _appearance_cache
+    before = _effective_scheme()
     _appearance_cache = value.strip().lower() if value else None
+    after = _effective_scheme()
+    if after != before:
+        _bridge.scheme_changed.emit(after)
 
 
 def apply_platform_scheme() -> None:
@@ -142,6 +176,58 @@ def scheme_is_dark() -> bool:
 def current_palette() -> dict[str, str]:
     """The illustration palette for the active colour scheme."""
     return PALETTE_DARK if scheme_is_dark() else PALETTE_LIGHT
+
+
+def app_palette() -> QPalette:
+    """The identity palette for the active scheme (#836): the token table
+    in QPalette clothing, so native widgets — the Monitor's tabs, the
+    settings pages, dialogs — wear the same colours as the custom-painted
+    surfaces that read the table directly. One source, two renderers.
+
+    The mapping: window → face, sunken surfaces (inputs) → panel, text →
+    ink, secondary text → muted, frames → stroke, selection/link → accent.
+    HighlightedText takes the readable on-accent colour per scheme: white
+    on the light accent (~5.4:1) and the dark face on the dark scheme's
+    light accent (~8.9:1) — both above WCAG AA's 4.5:1."""
+    t = current_palette()
+    pal = QPalette()
+    pal.setColor(QPalette.ColorRole.Window, QColor(t["face"]))
+    pal.setColor(QPalette.ColorRole.WindowText, QColor(t["ink"]))
+    pal.setColor(QPalette.ColorRole.Base, QColor(t["panel"]))
+    pal.setColor(QPalette.ColorRole.AlternateBase, QColor(t["panel"]))
+    pal.setColor(QPalette.ColorRole.Text, QColor(t["ink"]))
+    pal.setColor(QPalette.ColorRole.PlaceholderText, QColor(t["muted"]))
+    pal.setColor(QPalette.ColorRole.Button, QColor(t["face"]))
+    pal.setColor(QPalette.ColorRole.ButtonText, QColor(t["ink"]))
+    pal.setColor(QPalette.ColorRole.Highlight, QColor(t["accent"]))
+    pal.setColor(
+        QPalette.ColorRole.HighlightedText,
+        QColor(t["face"]) if scheme_is_dark() else QColor(Qt.GlobalColor.white),
+    )
+    pal.setColor(QPalette.ColorRole.Link, QColor(t["accent"]))
+    pal.setColor(QPalette.ColorRole.ToolTipBase, QColor(t["panel"]))
+    pal.setColor(QPalette.ColorRole.ToolTipText, QColor(t["ink"]))
+    for role in (
+        QPalette.ColorRole.Light,
+        QPalette.ColorRole.Midlight,
+        QPalette.ColorRole.Mid,
+        QPalette.ColorRole.Dark,
+    ):
+        pal.setColor(role, QColor(t["stroke"]))
+    return pal
+
+
+def apply_app_palette() -> None:
+    """Wear the identity palette app-wide (#836). Every entry point calls
+    it after the QApplication exists, and the bridge calls it on every
+    scheme change; it is a no-op before the application object exists."""
+    app = QApplication.instance()
+    if app is not None:
+        app.setPalette(app_palette())
+
+
+# The bridge's palette path: every scheme change re-wears the palette.
+_bridge.scheme_changed.connect(lambda _scheme: apply_app_palette())
 
 
 # Tick cadences: fast while levels flow, slow once the trace is frozen.

@@ -1,0 +1,199 @@
+"""The identity theme's app-wide reach (#836): one token table, two
+renderers. Native widgets read a QPalette derived from the table
+(`gui_wave.app_palette()`); the custom-painted surfaces keep reading the
+table directly. The scheme bridge (`gui_wave.scheme_changed`) is the one
+restyle trigger every surface connects to — it forwards the platform's
+`colorSchemeChanged` and emits on an appearance override (#830), so an
+open window restyles live even where the platform will not emit for an
+app-level request (the Wayland case).
+"""
+
+import pytest
+
+
+def _isolated_app(monkeypatch, tmp_path):
+    """An offscreen QApplication with an empty XDG config dir — the
+    appearance cache reads config.toml, and a developer's real choice
+    must not leak into these tests."""
+    from PySide6.QtWidgets import QApplication
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+    return app
+
+
+def _qcolor(value):
+    from PySide6.QtGui import QColor
+
+    return QColor(value)
+
+
+def test_app_palette_maps_the_tokens_to_roles(monkeypatch, tmp_path):
+    """The palette IS the token table in QPalette clothing, both schemes:
+    Window→face, Base→panel, text→ink, secondary→muted, Highlight→accent,
+    frames→stroke. A role that stops matching the table is drift."""
+    try:
+        from PySide6.QtGui import QPalette
+    except ImportError as e:  # pragma: no cover - gui extra not installed
+        pytest.skip(f"PySide6 not available: {e}")
+    _isolated_app(monkeypatch, tmp_path)
+    from type_as_you_speak import gui_wave
+
+    for scheme in ("light", "dark"):
+        gui_wave.set_appearance(scheme)
+        try:
+            t = gui_wave.current_palette()
+            pal = gui_wave.app_palette()
+            assert pal.color(QPalette.ColorRole.Window) == _qcolor(t["face"])
+            assert pal.color(QPalette.ColorRole.Base) == _qcolor(t["panel"])
+            assert pal.color(QPalette.ColorRole.Text) == _qcolor(t["ink"])
+            assert pal.color(QPalette.ColorRole.WindowText) == _qcolor(t["ink"])
+            assert pal.color(QPalette.ColorRole.ButtonText) == _qcolor(t["ink"])
+            assert pal.color(QPalette.ColorRole.PlaceholderText) == _qcolor(t["muted"])
+            assert pal.color(QPalette.ColorRole.Highlight) == _qcolor(t["accent"])
+            assert pal.color(QPalette.ColorRole.Link) == _qcolor(t["accent"])
+            assert pal.color(QPalette.ColorRole.Mid) == _qcolor(t["stroke"])
+        finally:
+            gui_wave.set_appearance(None)
+
+
+def test_highlighted_text_contrasts_with_the_accent(monkeypatch, tmp_path):
+    """Selection text on the accent must stay readable in both schemes
+    (WCAG AA, 4.5:1) — the palette picks white on the light accent and the
+    dark face on the light dark-accent."""
+
+    def luminance(color):
+        def channel(v):
+            v = v / 255.0
+            return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+
+        r, g, b = color.red(), color.green(), color.blue()
+        return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+
+    def contrast(a, b):
+        la, lb = luminance(a), luminance(b)
+        hi, lo = max(la, lb), min(la, lb)
+        return (hi + 0.05) / (lo + 0.05)
+
+    try:
+        from PySide6.QtGui import QPalette
+    except ImportError as e:  # pragma: no cover - gui extra not installed
+        pytest.skip(f"PySide6 not available: {e}")
+    _isolated_app(monkeypatch, tmp_path)
+    from type_as_you_speak import gui_wave
+
+    for scheme in ("light", "dark"):
+        gui_wave.set_appearance(scheme)
+        try:
+            pal = gui_wave.app_palette()
+            ratio = contrast(
+                pal.color(QPalette.ColorRole.HighlightedText),
+                pal.color(QPalette.ColorRole.Highlight),
+            )
+            assert ratio >= 4.5, f"{scheme}: selection contrast {ratio:.2f} < 4.5"
+        finally:
+            gui_wave.set_appearance(None)
+
+
+def test_apply_app_palette_sets_the_application_palette(monkeypatch, tmp_path):
+    try:
+        from PySide6.QtGui import QPalette
+    except ImportError as e:  # pragma: no cover - gui extra not installed
+        pytest.skip(f"PySide6 not available: {e}")
+    app = _isolated_app(monkeypatch, tmp_path)
+    from type_as_you_speak import gui_wave
+
+    gui_wave.set_appearance("dark")
+    try:
+        gui_wave.apply_app_palette()
+        assert (
+            app.palette().color(QPalette.ColorRole.Window)
+            == gui_wave.app_palette().color(QPalette.ColorRole.Window)
+            == _qcolor(gui_wave.PALETTE_DARK["face"])
+        )
+    finally:
+        gui_wave.set_appearance(None)
+
+
+def test_bridge_emits_when_the_appearance_changes(monkeypatch, tmp_path):
+    """The override path of the bridge: set_appearance() emits with the
+    effective scheme, and stays quiet when nothing changed (the save path
+    calls it on every save)."""
+    try:
+        from PySide6.QtCore import Qt
+    except ImportError as e:  # pragma: no cover - gui extra not installed
+        pytest.skip(f"PySide6 not available: {e}")
+    _isolated_app(monkeypatch, tmp_path)
+    from type_as_you_speak import gui_wave
+
+    seen = []
+
+    def record(scheme):
+        seen.append(scheme)
+
+    gui_wave.scheme_changed.connect(record)
+    gui_wave.set_appearance(None)  # start from a known cache state
+    try:
+        gui_wave.set_appearance("dark")
+        assert seen == [Qt.ColorScheme.Dark]
+        gui_wave.set_appearance("dark")  # unchanged — quiet
+        assert seen == [Qt.ColorScheme.Dark]
+        gui_wave.set_appearance("light")
+        assert seen == [Qt.ColorScheme.Dark, Qt.ColorScheme.Light]
+    finally:
+        gui_wave.scheme_changed.disconnect(record)
+        gui_wave.set_appearance(None)
+
+
+def test_bridge_forwards_the_platform_scheme(monkeypatch, tmp_path):
+    """The platform path: a desktop scheme change forwards through the
+    bridge with the effective scheme (the override wins if one is set)."""
+    try:
+        from PySide6.QtCore import Qt
+    except ImportError as e:  # pragma: no cover - gui extra not installed
+        pytest.skip(f"PySide6 not available: {e}")
+    _isolated_app(monkeypatch, tmp_path)
+    from type_as_you_speak import gui_wave
+
+    seen = []
+
+    def record(scheme):
+        seen.append(scheme)
+
+    gui_wave.scheme_changed.connect(record)
+    gui_wave.set_appearance(None)
+    try:
+        gui_wave._forward_platform_scheme(Qt.ColorScheme.Unknown)
+        assert seen == [Qt.ColorScheme.Light]  # unknown reads as light
+        gui_wave.set_appearance("dark")
+        seen.clear()
+        gui_wave._forward_platform_scheme(Qt.ColorScheme.Light)
+        assert seen == [Qt.ColorScheme.Dark]  # the override wins
+    finally:
+        gui_wave.scheme_changed.disconnect(record)
+        gui_wave.set_appearance(None)
+
+
+def test_an_open_card_restyles_through_the_bridge(monkeypatch, tmp_path):
+    """End to end: the card connects to the bridge, not the platform
+    signal — an appearance override restyles an already-open card even
+    where the platform emits nothing (the Wayland case, #830/#836)."""
+    try:
+        from type_as_you_speak import gui_card, gui_wave
+    except ImportError as e:  # pragma: no cover - gui extra not installed
+        pytest.skip(f"PySide6 not available: {e}")
+    app = _isolated_app(monkeypatch, tmp_path)
+    assert app is not None
+    gui_wave.set_appearance(None)  # the offscreen platform reads as light
+    card = gui_card.DictationCard()
+    card.show()
+    try:
+        assert "a413ec" in card.dot.styleSheet()  # light accent
+        gui_wave.set_appearance("dark")
+        assert "dea6f7" in card.dot.styleSheet()  # dark accent, live
+        assert "cdcdf4" in card.status.styleSheet()  # dark ink, live
+    finally:
+        gui_wave.set_appearance(None)
+        card.deleteLater()
