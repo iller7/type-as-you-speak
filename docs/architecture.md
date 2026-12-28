@@ -89,7 +89,7 @@ sequenceDiagram
 
     KEY->>CLI: tays stop (or toggle)
     CLI->>CLI: verify lock (/proc/locks)
-    CLI->>PROC: signal the owner via fd (SIGTERM; cancel: SIGUSR1)
+    CLI->>PROC: signal the owner via fd (SIGTERM to finalise, SIGUSR1 to cancel)
     Note over CLI,PROC: keybind prints the setup steps.<br/>Start, stop and cancel always go<br/>through the CLI, never the GUI or applet
 ```
 
