@@ -19,7 +19,7 @@ The owner contract has two halves, both structural:
   ``self.lang_combo = ...``) is also set on the window, so reload/save,
   the lifecycle controller and the monitor keep finding the same widgets
   under the window's names. The registries (``_fields``,
-  ``_whisper_only``) are the window's objects, shared not copied.
+  ``_scope_widgets``) are the window's objects, shared not copied.
 * **Delegate** — attribute reads the page does not define (``self._register``,
   ``self._download_clicked``, ...) resolve to the owner's bound methods, so
   signal connections hold the window exactly as they did before the split.
@@ -81,13 +81,13 @@ class _OwnerPage(QWidget):
     """
 
     # Attributes set here are page plumbing, never mirrored to the owner.
-    _MIRROR_EXCLUDE = frozenset({"_owner", "_fields", "_whisper_only"})
+    _MIRROR_EXCLUDE = frozenset({"_owner", "_fields", "_scope_widgets"})
 
     def __init__(self, owner, parent: QWidget | None = None) -> None:
         super().__init__(owner if parent is None else parent)
         self._owner = owner
         self._fields = owner._fields
-        self._whisper_only = owner._whisper_only
+        self._scope_widgets = owner._scope_widgets
 
     def __setattr__(self, name: str, value) -> None:
         super().__setattr__(name, value)
@@ -221,6 +221,10 @@ class ModelPage(_OwnerPage):
             lambda _text: self._model_lang_sync()
         )
         self._fields["language"] = self.lang_combo
+        # Scope declaration (#752): the language row is whisper's matrix
+        # plus Cohere's API set — the registry (config.ENGINE_SCOPE) holds
+        # the exact engines; the lifecycle rebuild swaps the items.
+        self._scope_widgets.append(("language", self.lang_combo))
         f.addRow(self.tr("Language:"), self.lang_combo)
 
         # install row (issue #274 step 5, #288): shown under the
@@ -473,10 +477,11 @@ class ModelPage(_OwnerPage):
         self._fields["cpu_threads"] = threads
         self._register(threads, gui_data.TIPS["cpu_threads"])
         f.addRow(self.tr("CPU threads:"), threads)
-        # cpu_threads stays whisper-only (CTranslate2's knob); the language
-        # row is no longer in this list — it is the active engine's matrix
-        # now (see _apply_engine_state).
-        self._whisper_only.append(self._fields["cpu_threads"])
+        # cpu_threads stays whisper-only (CTranslate2's knob); declared in
+        # the window's scope registry (#752) so the engine switch greys it
+        # from config.ENGINE_SCOPE — the language row is no longer listed
+        # here, it is the active engine's matrix (see _apply_engine_state).
+        self._scope_widgets.append(("cpu_threads", threads))
 
         # strict offline sits at the bottom of the page: it governs the whole
         # session (network guard + the cache requirement), not one row above
@@ -591,12 +596,13 @@ class CorrectionsPage(_OwnerPage):
         f.addRow(self.tr("Hotwords file:"), hw_row)
         # Neither granite nor parakeet feeds hotwords into the decode (no
         # prompt API), so the whole row — editor and file pickers — greys
-        # under them (issue #274 step 5, #288).
-        self._whisper_only.append(self.hw_area)
+        # under them: declared in the window's scope registry (#752, issue
+        # #274 step 5, #288), greyed from config.ENGINE_SCOPE.
+        self._scope_widgets.append(("hotwords", self.hw_area))
         for i in range(hw_row.count()):
             row_widget = hw_row.itemAt(i).widget()
             if row_widget is not None:
-                self._whisper_only.append(row_widget)
+                self._scope_widgets.append(("hotwords_file", row_widget))
 
         self.tails_area = self._listarea(self.tr("One phrase per line…"))
         self._register(self.tails_area, gui_data.TIPS["hallucination_tails"])

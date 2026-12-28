@@ -366,3 +366,99 @@ def test_reset_to_defaults_without_an_existing_config(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     assert config.reset_to_defaults("fresh\n") is None
     assert config.user_config_path().read_text() == "fresh\n"
+
+
+# ---- per-engine session defaults and the applicability registry (#752) -----
+
+
+def test_engine_default_applies_when_the_key_is_not_explicit(tmp_path, monkeypatch):
+    """#752: each engine's provisional default bundle applies to a session
+    when the user has not set the key — strictly below an explicit user key
+    and the env override. Explicit-set detection reads the raw user dict, so
+    the settings window's Save (which writes every spin value) can never
+    flatten an engine default into a user choice."""
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    path = config.user_config_path()
+    path.parent.mkdir()
+    path.write_text('engine = "whisper"\n')
+    assert (
+        config.load_config()["transcribe_every_s"]
+        == config.DEFAULTS["transcribe_every_s"]
+    )
+    # cohere's provisional cadence default (finalised by #753's measurement)
+    path.write_text('engine = "cohere"\n')
+    assert config.load_config()["transcribe_every_s"] == 1.2
+    # an explicit user key wins over the engine default
+    path.write_text('engine = "cohere"\ntranscribe_every_s = 0.5\n')
+    assert config.load_config()["transcribe_every_s"] == 0.5
+    # the env wins over both
+    monkeypatch.setenv("DICTATE_TRANSCRIBE_EVERY_S", "3")
+    assert config.load_config()["transcribe_every_s"] == 3.0
+
+
+def test_load_config_engine_parameter_reads_a_session_view(tmp_path, monkeypatch):
+    """#752: the GUI asks for a candidate engine's view before the switch is
+    saved. The parameter is that session's engine for one read; an unknown
+    engine falls back to whisper's bundle — a read never bricks."""
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    path = config.user_config_path()
+    path.parent.mkdir()
+    path.write_text('engine = "whisper"\n')
+    view = config.load_config("cohere")
+    assert view["engine"] == "cohere"
+    assert view["transcribe_every_s"] == 1.2
+    assert (
+        config.load_config("granite")["transcribe_every_s"]
+        == config.DEFAULTS["transcribe_every_s"]
+    )
+    unknown = config.load_config("nope")
+    assert unknown["engine"] == "whisper"
+    assert unknown["transcribe_every_s"] == config.DEFAULTS["transcribe_every_s"]
+
+
+def test_engine_scope_registry_is_consistent():
+    """#752: one applicability registry drives the grey-out rule — every key
+    a real config key, every engine a shipped one, no empty scopes. The
+    whisper-only set is #274 step 5 / #288's greyed controls, codified; the
+    language row is whisper's every code plus Cohere's API set."""
+    assert config.ENGINE_SCOPE, "the registry must not be empty"
+    engines = set(config._engines.names())
+    for key, scopes in config.ENGINE_SCOPE.items():
+        assert key in config.DEFAULTS, key
+        assert scopes, f"{key}: an empty scope greys the control for every engine"
+        assert scopes <= engines, key
+    for key in (
+        "no_repeat_ngram_size",
+        "condition_on_previous_text",
+        "cpu_threads",
+        "hotwords",
+        "hotwords_file",
+    ):
+        assert config.ENGINE_SCOPE[key] == {"whisper"}, key
+    assert config.ENGINE_SCOPE["language"] == {"whisper", "cohere"}
+
+
+def test_engine_default_bundles_name_shipped_engines_and_real_keys():
+    """#752: a bundle for an engine that does not ship, or a key that is not
+    a config key, would silently never apply."""
+    engines = set(config._engines.names())
+    for engine, bundle in config.ENGINE_DEFAULTS.items():
+        assert engine in engines, engine
+        for key, value in bundle.items():
+            assert key in config.DEFAULTS, key
+            assert isinstance(value, type(config.DEFAULTS[key])), key
+
+
+def test_runtime_cadence_follows_the_engine_bundle():
+    """#752: the session's cadence is the configured engine's view of the
+    knob — runtime reads load_config()'s self-resolved engine, never a
+    separate whisper-tuned value."""
+    from type_as_you_speak import runtime
+
+    assert runtime.TRANSCRIBE_EVERY_S == float(
+        config.load_config()["transcribe_every_s"]
+    )

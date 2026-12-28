@@ -11,7 +11,7 @@ some later tick — owns the download/install state it drives, and reaches
 back into the window only through the small host interface: ``_say``
 (status-line messages, resolved at call time so tests can patch it on
 the window) and the shared registries (``_fields``, ``_lang_values``,
-``_whisper_only``), which stay the window's objects.
+``_scope_widgets``), which stay the window's objects.
 
 The window keeps its historical surface: every name in ``HOST_FACING``
 is installed on ``SettingsWindow`` as a class-level delegate routing to
@@ -31,7 +31,7 @@ from pathlib import Path
 from PySide6.QtCore import QThreadPool, QObject, Signal
 
 from . import devices, gui_data, gui_system, privacy, system
-from .config import COMMIT_LAG_FLOORS_S
+from .config import COMMIT_LAG_FLOORS_S, ENGINE_SCOPE, load_config, user_set_keys
 from .gui_download import OUTCOMES, CleanupModelDownload
 
 
@@ -130,7 +130,7 @@ class SettingsLifecycleController(QObject):
         # under the window's names.
         self._fields = host._fields
         self._lang_values = host._lang_values
-        self._whisper_only = host._whisper_only
+        self._scope_widgets = host._scope_widgets
         # Own state: the in-flight jobs (the window forwards its
         # historical job names _download/_install/_cleanup_download to
         # these via properties), the repair/target bookkeeping, the
@@ -947,22 +947,32 @@ class SettingsLifecycleController(QObject):
 
     def _apply_engine_state(self) -> None:
         """Show/hide and grey according to the selected engine: the model
-        row swaps picker, and whisper-only knobs disable. Idempotent — the
-        radios and reload() both call it."""
+        row swaps picker, and controls the engine cannot honour disable —
+        one applicability registry (config.ENGINE_SCOPE, #752) drives the
+        grey-out rule, so no enabled control is a false affordance.
+        Idempotent — the radios and reload() both call it."""
         engine = self._engine_value()
         whisper = engine == "whisper"
         self.model_slider.setVisible(whisper)
         self.granite_size_label.setVisible(engine == "granite")
         self.parakeet_size_label.setVisible(engine == "parakeet")
         self.cohere_slider.setVisible(engine == "cohere")
-        # The language row is the active engine's matrix: live for whisper
-        # (every code — it also picks the model family) and cohere (the
-        # codes its API accepts); reduced to the single auto-detect row
-        # and disabled for granite/parakeet, whose APIs take no hint.
-        self.lang_combo.setEnabled(engine in ("whisper", "cohere"))
+        # The language row is the active engine's matrix: whisper's codes
+        # (they also pick the model family) or Cohere's API set; the
+        # torch engines accept no hint and show only auto-detect. The
+        # registry decides whether the combo is live at all.
         self._rebuild_lang_combo(engine)
-        for w in self._whisper_only:
-            w.setEnabled(whisper)
+        for key, w in self._scope_widgets:
+            allowed = ENGINE_SCOPE.get(key)
+            w.setEnabled(allowed is None or engine in allowed)
+        # The cadence spin follows the engine's default bundle (#752) while
+        # the user has not set the key: cohere's provisional bundle spaces
+        # its costlier rounds further apart. An explicit user key is the
+        # user's choice and never moves with the engine (user_set_keys
+        # reads the raw file, so an unsaved spin edit does not count).
+        cadence = self._fields.get("transcribe_every_s")
+        if cadence is not None and "transcribe_every_s" not in user_set_keys():
+            cadence.setValue(float(load_config(engine)["transcribe_every_s"]))
         # The commit-lag spin obeys the engine's floor: a session clamps a
         # short lag anyway, so the control must not offer what the engine
         # will not run (#288 walk — the spin showed 0.5 under whisper while

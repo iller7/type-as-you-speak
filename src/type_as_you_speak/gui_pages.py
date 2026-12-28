@@ -118,7 +118,14 @@ class TypingPage(QWidget):
         self.fields.update(
             no_repeat_ngram_size=ngram, condition_on_previous_text=context
         )
-        self.whisper_only = (ngram, context)
+        # Scope declarations for the window's grey-out registry (#752):
+        # these two decode-stability knobs are whisper-only (faster-whisper
+        # decode options), declared here so config.ENGINE_SCOPE stays the
+        # single source of which engine honours which control.
+        self.scope_widgets = (
+            ("no_repeat_ngram_size", ngram),
+            ("condition_on_previous_text", context),
+        )
 
         layout = QVBoxLayout(self)
         layout.addWidget(timing)
