@@ -45,10 +45,13 @@ def split_on_screen_prefix(source: str, candidate: str) -> tuple[str, str]:
     A context-primed decode can re-emit a middle chunk of its priming text
     instead of the audio it was given; strip_echo only catches echoes
     aligned at the prompt tail, so a mid-phrase echo slips through and
-    would type a duplicate of words already on screen (#474). Runs shorter
-    than two words are never treated as echo: a single-word coincidence
-    with earlier text is far more likely genuine speech, and dropping a
-    real word is the worse failure."""
+    would type a duplicate of words already on screen (#474). The blob
+    commit path uses it for the same shape: its wall-time window re-decodes
+    committed audio from the utterance head, and the re-emission is not
+    prompt-tail-aligned either (#726). Runs shorter than two words are
+    never treated as echo: a single-word coincidence with earlier text is
+    far more likely genuine speech, and dropping a real word is the worse
+    failure."""
     cw = [_wordkey(w) for w in source.split()]
     words = candidate.split()
     sw = [_wordkey(w) for w in words]

@@ -1106,16 +1106,26 @@ def _round_blob(stream, prepared, commit_lag, now, force_commit=False):
     if prompt and stable:
         stable = text.norm(_strip_echo(prompt, stable))
     if stream.committed and stable:
+        # #726: the region can still cover committed audio from the
+        # utterance head; strip that re-emission before the guards below —
+        # the prompt-tail strip cannot align it once the commitment
+        # outgrows the prompt window, and _already_on_screen needs the
+        # candidate fully on screen. split_on_screen_prefix is the #474
+        # tool for exactly this shape: the longest leading run already on
+        # screen, two-word minimum (a single-word coincidence is likelier
+        # genuine speech than echo).
+        _, stable = text.split_on_screen_prefix(stream.committed, stable)
         # Continuation fix: the model treats each transcription as the
         # start of a new sentence, so it may prepend a stray period or
         # capitalise mid-sentence. Both are wrong mid-sentence.
-        head = stable[:1]
-        if head in ".!?":
-            stable = text.norm(stable.lstrip(".!?"))
         if stable:
-            last_char = stream.committed.rstrip()[-1]
-            if last_char not in ".!?'\"" and stable[0].isupper():
-                stable = stable[0].lower() + stable[1:]
+            head = stable[:1]
+            if head in ".!?":
+                stable = text.norm(stable.lstrip(".!?"))
+            if stable:
+                last_char = stream.committed.rstrip()[-1]
+                if last_char not in ".!?'\"" and stable[0].isupper():
+                    stable = stable[0].lower() + stable[1:]
     stable = text.clean_hallucinations(stable)
     if force_commit and stable:
         # The guard fires while the utterance is still flowing (a real
