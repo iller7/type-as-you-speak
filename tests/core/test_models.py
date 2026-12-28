@@ -385,15 +385,53 @@ def test_cuda_runtime_present_when_the_pip_wheel_ships_cublas(monkeypatch, tmp_p
 
 def test_cuda_runtime_missing_without_wheel_or_system_library(monkeypatch):
     monkeypatch.setattr(models.site, "getsitepackages", lambda: ["/nonexistent"])
-    monkeypatch.setattr(models.ctypes.util, "find_library", lambda name: None)
+
+    def _fail(name, *args, **kwargs):
+        raise OSError(f"{name}: cannot open shared object file")
+
+    monkeypatch.setattr(models.ctypes, "CDLL", _fail)
     assert models.cuda_runtime_present() is False
 
 
 def test_cuda_runtime_present_via_the_system_loader(monkeypatch):
-    # No pip wheels, but the system loader resolves libcublas (a distro CUDA
-    # package): the backend's first-inference dlopen would succeed.
+    # No pip wheels, but the system loader resolves the exact soname the
+    # backend dlopens (a distro CUDA 12 package): the first-inference
+    # dlopen would succeed.
     monkeypatch.setattr(models.site, "getsitepackages", lambda: ["/nonexistent"])
-    monkeypatch.setattr(
-        models.ctypes.util, "find_library", lambda name: "/usr/lib/libcublas.so.12"
-    )
+    monkeypatch.setattr(models.ctypes, "CDLL", lambda name, *args, **kwargs: None)
     assert models.cuda_runtime_present() is True
+
+
+def test_cuda_runtime_probe_asks_the_loader_for_the_exact_soname(monkeypatch):
+    # The probe must resolve libcublas.so.12 — the soname CTranslate2
+    # dlopens at first inference (#553) — not merely any libcublas (#781).
+    monkeypatch.setattr(models.site, "getsitepackages", lambda: ["/nonexistent"])
+    asked = []
+
+    def _record(name, *args, **kwargs):
+        asked.append(name)
+        raise OSError(name)
+
+    monkeypatch.setattr(models.ctypes, "CDLL", _record)
+    assert models.cuda_runtime_present() is False
+    assert asked == ["libcublas.so.12"]
+
+
+def test_cuda_runtime_absent_when_only_a_newer_cublas_major_resolves(monkeypatch):
+    # A CUDA 13 host (#781): the loader resolves libcublas.so.13 (and the
+    # unversioned .so), but the backend dlopens libcublas.so.12. The old
+    # find_library("cublas") probe answered True here — so the #559 fixer
+    # never offered the runtime, and doctor called it healthy while every
+    # whisper session landed on CPU.
+    monkeypatch.setattr(models.site, "getsitepackages", lambda: ["/nonexistent"])
+
+    def _loader(name, *args, **kwargs):
+        if name == "libcublas.so.12":
+            raise OSError(f"{name}: cannot open shared object file")
+        return None
+
+    monkeypatch.setattr(models.ctypes, "CDLL", _loader)
+    monkeypatch.setattr(
+        models.ctypes.util, "find_library", lambda name: "/usr/lib/libcublas.so.13"
+    )
+    assert models.cuda_runtime_present() is False
