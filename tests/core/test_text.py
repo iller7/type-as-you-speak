@@ -84,6 +84,20 @@ def test_has_repetition_loop_needs_three_back_to_back():
     assert text.has_repetition_loop(["cl", ",", "cl", "cl"]) is False
 
 
+# ---- the comparison word-keys (#678) -----------------------------------------
+
+
+def test_word_keys_applies_the_house_normalisation_as_a_set():
+    # One normalisation for every surface that compares texts: lowercase,
+    # [a-z0-9'] kept, accented letters dropped (not transliterated),
+    # punctuation-only words gone, duplicates collapsed.
+    assert text.word_keys("Hello, HELLO! world's — 42") == frozenset(
+        {"hello", "world's", "42"}
+    )
+    assert text.word_keys("   ") == frozenset()
+    assert text.word_keys("— … ，") == frozenset()
+
+
 # ---- the on-screen echo prefix (#474) ----------------------------------------
 
 

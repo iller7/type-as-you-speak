@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import gui_data, gui_wave, history
+from . import gui_data, gui_history_map, gui_wave, history
 from .config import load_config
 
 
@@ -264,6 +264,15 @@ class HistoryPage(QWidget):
         ev.addWidget(self.empty_label)
         all_row = QHBoxLayout()
         all_row.addStretch(1)
+        # #678: the map's own window, opened from here — a read-only
+        # projection of the same store, never a second one.
+        self.map_button = QToolButton()
+        self.map_button.setText(self.tr("Map…"))
+        self.map_button.setToolTip(
+            self.tr("Show the saved entries as a mind map (read-only)")
+        )
+        self.map_button.clicked.connect(self._open_map)
+        all_row.addWidget(self.map_button)
         self.delete_all_btn = QToolButton()
         self.delete_all_btn.setText(self.tr("Delete all entries"))
         self.delete_all_btn.clicked.connect(self._delete_all)
@@ -275,6 +284,9 @@ class HistoryPage(QWidget):
         layout.addWidget(self.entries_box)
         layout.addStretch(1)
 
+        # The map window (#678), built on first open and kept for the
+        # page's lifetime — one window, never stacked.
+        self.map_window = None
         # Rebuilt on every refresh(): the listed rows, their date and
         # content labels, their buttons, the separator lines between them
         # (#683) and each row's hover help.
@@ -442,6 +454,10 @@ class HistoryPage(QWidget):
                         "Showing the newest {shown} of {total} saved, newest last."
                     )
                 self.count_label.setText(note.format(total=total, shown=len(shown)))
+        # #678: an open map window is the same live view as the list —
+        # the page's refresh keeps it honest too.
+        if self.map_window is not None and self.map_window.isVisible():
+            self.map_window.refresh()
 
     def entry_texts(self) -> list[str]:
         """The texts of the entries currently listed, oldest first."""
@@ -493,3 +509,15 @@ class HistoryPage(QWidget):
             self.count_label.setText(self.tr("Could not delete: {e}").format(e=exc))
             return
         self.refresh()
+
+    def _open_map(self) -> None:
+        """#678: the map's own window, built on first open. Showing it is
+        the event — the window's showEvent reads the store; a click while
+        it is already up refreshes it and raises it."""
+        win = self.map_window
+        if win is None:
+            win = self.map_window = gui_history_map.HistoryMapWindow(self)
+        elif win.isVisible():
+            win.refresh()
+        win.show()
+        win.raise_()

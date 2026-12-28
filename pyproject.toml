@@ -222,6 +222,7 @@ files = [
   "src/type_as_you_speak/typing.py",
   "src/type_as_you_speak/audio.py",
   "src/type_as_you_speak/texthook.py",
+  "src/type_as_you_speak/history_map.py",
 ]
 check_untyped_defs = true
 disallow_untyped_defs = true
