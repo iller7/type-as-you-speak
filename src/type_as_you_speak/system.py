@@ -157,7 +157,7 @@ def _ensure_ydotool_daemon() -> None:
     goes through it. Works without systemd: if it isn't running we start it
     detached. A no-op when the daemon is already up (e.g. the install.sh user
     service), and skipped entirely in dry-run mode (no typing happens then)."""
-    if os.environ.get("DICTATE_DRY_RUN") == "1":
+    if _dry():
         return
     if not shutil.which("ydotool"):
         return  # typing unavailable anyway; nothing to start
