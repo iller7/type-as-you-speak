@@ -1,14 +1,15 @@
 # SPDX-FileCopyrightText: 2026 Faizal Sahebdin
 # SPDX-License-Identifier: AGPL-3.0-only
-"""The topic map of the transcript history (#736, refining #678): the pure
-layout half. The map is built from WHAT the user talks about, not from when:
-recurring content words become topic nodes, sized by how many entries mention
-them, and topics mentioned in the same entries are linked. No Qt here: the
-widget that paints the map lives in gui_history_map.py; these tests pin the
-model underneath it. The model never logs entry content — the history's
-privacy contract."""
+"""The topic map of the transcript history (#736, refining #678, #745): the
+pure model half. The map is built from WHAT the user talks about, not from
+when: recurring content words become ranked topics, sized by how many
+entries mention them. The view paints them as a dense word cloud (#745) —
+no circle, no links — so the model is just the ranked topics plus the
+store's totals. No Qt here: the widget that paints the map lives in
+gui_history_map.py; these tests pin the model underneath it. The model
+never logs entry content — the history's privacy contract."""
 
-import math
+import dataclasses
 
 from type_as_you_speak import history_map
 
@@ -25,14 +26,19 @@ def node_by_label(m: history_map.HistoryMap, label: str):
     return next(n for n in m.nodes if n.label == label)
 
 
-def pair_labels(m: history_map.HistoryMap, e) -> set[str]:
-    return {m.nodes[e.a].label, m.nodes[e.b].label}
+def test_the_topic_node_is_just_a_label_and_a_frequency():
+    # The cloud view owns pixels; the model owns what the map IS — a topic
+    # and how often it came up. No circle coordinates, no links (#745).
+    assert [f.name for f in dataclasses.fields(history_map.TopicNode)] == [
+        "label",
+        "freq",
+    ]
+    assert not hasattr(history_map.HistoryMap, "edges")
 
 
 def test_empty_store_maps_to_an_empty_map():
     m = history_map.build_map([])
     assert m.nodes == ()
-    assert m.edges == ()
     assert m.total == 0
     assert m.considered == 0
 
@@ -112,41 +118,6 @@ def test_the_topic_cap_keeps_the_most_frequent_topics():
     assert topic_words(m) == ["alpha", "word0", "word1"]
 
 
-def test_topics_that_co_occur_are_linked():
-    es = [
-        entry(1000.0, "python keyboard"),
-        entry(1060.0, "python keyboard"),
-    ]
-    m = history_map.build_map(es)
-    assert len(m.nodes) == 2
-    assert len(m.edges) == 1
-    e = m.edges[0]
-    assert pair_labels(m, e) == {"python", "keyboard"}
-    assert e.weight == 2  # co-mentioned in two entries
-
-
-def test_the_co_occurrence_floor_blocks_a_single_shared_entry():
-    es = [
-        entry(1000.0, "python keyboard"),  # python+keyboard once
-        entry(1060.0, "python mouse"),  # python+mouse once
-        entry(1120.0, "keyboard mouse"),  # keyboard+mouse once
-    ]
-    m = history_map.build_map(es)
-    # Every pair co-occurs exactly once — a coincidence, not a relationship.
-    assert m.edges == ()
-
-
-def test_the_co_occurrence_floor_is_met_by_repeated_co_mention():
-    es = [
-        entry(1000.0, "python keyboard"),
-        entry(1060.0, "python keyboard"),
-        entry(1120.0, "python keyboard"),
-    ]
-    m = history_map.build_map(es)
-    assert len(m.edges) == 1
-    assert m.edges[0].weight == 3
-
-
 def test_only_the_newest_entries_are_considered():
     es = [
         entry(1000.0, "elephant zoo"),  # old: outside the window
@@ -169,29 +140,6 @@ def test_the_map_is_deterministic():
     first = history_map.build_map(es)
     second = history_map.build_map(es)
     assert first.nodes == second.nodes  # frozen values compare by content
-    assert first.edges == second.edges
-
-
-def test_nodes_lay_out_on_a_unit_circle():
-    es = [
-        entry(1000.0, "alpha beta gamma"),
-        entry(1060.0, "alpha beta gamma"),
-        entry(1120.0, "alpha beta gamma"),
-    ]
-    m = history_map.build_map(es)
-    assert len(m.nodes) == 3
-    for n in m.nodes:
-        assert abs(math.hypot(n.x, n.y) - 1.0) < 1e-9
-
-
-def test_a_single_topic_sits_at_the_centre():
-    es = [entry(1000.0, "python"), entry(1060.0, "python")]
-    m = history_map.build_map(es)
-    assert len(m.nodes) == 1
-    assert m.nodes[0].label == "python"
-    assert m.nodes[0].x == 0.0
-    assert m.nodes[0].y == 0.0
-    assert m.edges == ()
 
 
 def test_topic_labels_use_the_house_normalisation():
@@ -229,4 +177,3 @@ def test_a_non_positive_topic_cap_yields_no_topics_never_crashes():
     es = [entry(1000.0, "python keyboard"), entry(1060.0, "python keyboard")]
     m = history_map.build_map(es, max_topics=0)
     assert m.nodes == ()
-    assert m.edges == ()
