@@ -652,3 +652,77 @@ def test_signal_hide_closes_without_the_dialog(pill, monkeypatch):
     pill_module._hide_on_signal(pill)
     assert pill._close_confirmed
     assert not pill.isVisible()
+
+
+# ---- placeholder-screen recovery (#828) -----------------------------------------
+
+
+def test_pill_born_on_the_placeholder_recovers_on_a_real_screen(pill):
+    """#828: a pill spawned while the compositor had no outputs landed on
+    Qt's placeholder screen and never mapped — the process lived on
+    holding the single-instance lock, so nothing respawned it. Once a
+    real screen is present, the recovery repositions onto it and shows
+    the pill, once."""
+    from PySide6.QtGui import QGuiApplication
+
+    pill._born_on_placeholder = True  # the birth state: no outputs then
+    pill.hide()  # a window that never mapped is not visible
+    assert not pill.isVisible()
+    pill._recover_if_stuck()
+    assert pill.isVisible()
+    area = QGuiApplication.primaryScreen().availableGeometry()
+    # Repositioned onto the real screen (the default edge is top, offset 80).
+    assert pill.pos() == QPoint(area.left() + 80, area.top())
+    assert not pill._born_on_placeholder  # recovered once, not repeatedly
+
+
+def test_pill_recovery_leaves_a_healthy_pill_alone(pill):
+    """#828: a pill not born stuck is never touched — the screen watch
+    must not reposition or re-show a healthy window; the user's
+    placement is theirs, and occlusion is not invisibility."""
+    assert not pill._born_on_placeholder  # offscreen: a real screen at birth
+    pill.hide()
+    pill._recover_if_stuck()
+    assert not pill.isVisible()  # recovery did nothing
+
+
+def test_pill_recovery_waits_while_no_real_screen_exists(pill, monkeypatch):
+    """#828: the placeholder itself has null geometry — recovery must not
+    act while the only screen is a placeholder (or absent)."""
+    from PySide6.QtCore import QRect
+    from PySide6.QtGui import QGuiApplication
+
+    pill._born_on_placeholder = True
+    pill.hide()
+
+    class _Placeholder:
+        def geometry(self):
+            return QRect()  # null, exactly like QPlatformPlaceholderScreen
+
+        def availableGeometry(self):
+            return QRect()  # the fake stands in for the whole interface
+
+    monkeypatch.setattr(
+        QGuiApplication, "primaryScreen", staticmethod(lambda: _Placeholder())
+    )
+    pill._recover_if_stuck()
+    assert not pill.isVisible()
+
+    monkeypatch.setattr(QGuiApplication, "primaryScreen", staticmethod(lambda: None))
+    pill._recover_if_stuck()
+    assert not pill.isVisible()
+
+
+def test_screen_events_schedule_the_deferred_recovery(pill):
+    """#828: the wiring, end to end — screenAdded/primaryScreenChanged
+    land on the window-owned one-shot timer (the screen list settles in
+    the same burst), and the deferred pass runs the recovery."""
+    from PySide6.QtGui import QGuiApplication
+
+    pill._born_on_placeholder = True
+    pill.hide()
+    app = QGuiApplication.instance()
+    app.screenAdded.emit(None)
+    app.primaryScreenChanged.emit(None)
+    wait_until(pill.isVisible)
+    assert not pill._born_on_placeholder
