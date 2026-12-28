@@ -1,18 +1,24 @@
+<!-- Source of social-preview.png. The palette is the docs site's light theme
+     (docs/assets/site.css :root — mauve accent); regenerate the PNG after any
+     edit with, from the repo root (QtSvg is the existing PySide6 dependency;
+     QGuiApplication must exist before any font access):
+       QT_QPA_PLATFORM=offscreen .venv/bin/python -c "from PySide6.QtGui import QGuiApplication, QImage, QPainter; from PySide6.QtSvg import QSvgRenderer; app = QGuiApplication([]); r = QSvgRenderer('docs/assets/social-preview.svg'); assert r.isValid(); i = QImage(1280, 640, QImage.Format_ARGB32_Premultiplied); i.fill(0); p = QPainter(i); r.render(p); p.end(); i.save('docs/assets/social-preview.png')"
+-->
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
-  <rect width="1280" height="640" fill="#102b2b"/>
-  <circle cx="1170" cy="100" r="280" fill="none" stroke="#315a50" stroke-width="2"/>
-  <circle cx="1170" cy="100" r="350" fill="none" stroke="#24463e" stroke-width="2"/>
-  <rect x="70" y="60" width="62" height="62" rx="18" fill="#83e7bb"/>
+  <rect width="1280" height="640" fill="#e6e7ef"/>
+  <circle cx="1170" cy="100" r="280" fill="none" stroke="#cccdda" stroke-width="2"/>
+  <circle cx="1170" cy="100" r="350" fill="none" stroke="#cccdda" stroke-width="2"/>
+  <rect x="70" y="60" width="62" height="62" rx="18" fill="#a413ec"/>
   <g font-family="sans-serif">
-    <text x="86" y="104" font-size="43" font-weight="700" fill="#102b2b">t.</text>
-    <text x="153" y="103" font-size="30" font-weight="700" fill="#eaf6f1">type-as-you-speak</text>
-    <text x="70" y="230" font-size="25" letter-spacing="3" fill="#83e7bb">REAL-TIME DICTATION</text>
-    <text x="65" y="326" font-size="76" font-weight="700" fill="#f3faf7">Speak freely.</text>
-    <text x="65" y="414" font-size="76" font-weight="700" fill="#f3faf7">Keep control.</text>
-    <text x="72" y="481" font-size="27" fill="#cbdeda">Privacy built in. Strict offline by default.</text>
-    <text x="72" y="574" font-size="22" fill="#a6c6ba">Linux today · macOS &amp; Windows planned · Cloud planned</text>
+    <text x="86" y="104" font-size="43" font-weight="700" fill="#eff0f5">t.</text>
+    <text x="153" y="103" font-size="30" font-weight="700" fill="#504c69">type-as-you-speak</text>
+    <text x="70" y="230" font-size="25" letter-spacing="3" fill="#a413ec">REAL-TIME DICTATION</text>
+    <text x="65" y="326" font-size="76" font-weight="700" fill="#504c69">Speak freely.</text>
+    <text x="65" y="414" font-size="76" font-weight="700" fill="#504c69">Keep control.</text>
+    <text x="72" y="481" font-size="27" fill="#5f5c77">Privacy built in. Strict offline by default.</text>
+    <text x="72" y="574" font-size="22" fill="#5f5c77">Linux today · macOS &amp; Windows planned · Cloud planned</text>
   </g>
-  <g stroke="#83e7bb" stroke-width="18" stroke-linecap="round">
+  <g stroke="#a413ec" stroke-width="18" stroke-linecap="round">
     <path d="M1030 290v70 M1064 250v150 M1098 220v210 M1132 265v120 M1166 295v60"/>
   </g>
 </svg>
