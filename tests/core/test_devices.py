@@ -107,7 +107,9 @@ def test_resolve_input_prefers_env_then_config_then_default(monkeypatch):
     assert devices.resolve_input({"input_device": "cfg.Mic"}) == "env.Mic"
     monkeypatch.delenv("DICTATE_INPUT")
     assert devices.resolve_input({"input_device": " cfg.Mic "}) == "cfg.Mic"
-    assert devices.resolve_input({}) == "default"
+    # #791: cfg is guaranteed full (every caller passes a load_config /
+    # runtime.CFG dict), so the missing-key shape is not a supported
+    # input — the documented default stage handles an empty value.
     assert devices.resolve_input({"input_device": "   "}) == "default"
 
 

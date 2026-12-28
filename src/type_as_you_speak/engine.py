@@ -236,7 +236,7 @@ def _identity_line():
 
 def main():
     session_log.log(_identity_line())
-    if runtime.CFG.get("strict_offline", True):
+    if runtime.CFG.get("strict_offline"):
         try:
             _offline.enforce()
         except RuntimeError as error:
@@ -244,7 +244,7 @@ def main():
             return 2
     runtime.RUNTIME.update(
         state="preparing",
-        strict_offline=bool(runtime.CFG.get("strict_offline", True)),
+        strict_offline=bool(runtime.CFG.get("strict_offline")),
         network_guard=_offline.active(),
     )
     signal.signal(signal.SIGTERM, session._on_signal)
@@ -269,7 +269,7 @@ def main():
     # flock makes a duplicate spawn exit quietly. runtime.ENGINE carries
     # the per-run override and is what THIS session decodes with.
     resident_model = None
-    if runtime.CFG.get("resident_engine", False) and resident.supported():
+    if runtime.CFG.get("resident_engine") and resident.supported():
         resident_model = resident.try_connect(runtime.ENGINE)
         if resident_model is None:
             resident.spawn_holder()

@@ -304,7 +304,7 @@ def test_explicit_download_is_available_while_strict_mode_is_enabled(
     monkeypatch.setattr(
         cli._config,
         "load_config",
-        lambda: {"strict_offline": True, "model_name": "tiny.en"},
+        lambda: {"engine": "whisper", "strict_offline": True, "model_name": "tiny.en"},
     )
     monkeypatch.setattr(
         offline,

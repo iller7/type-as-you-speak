@@ -222,7 +222,7 @@ def cmd_setup(_args) -> int:
     print()
     print(console.section("Model"))
     cfg = system._config.load_config()
-    engine = cfg.get("engine", "whisper")
+    engine = cfg.get("engine")
     if engine == "granite":
         from . import granite_asr
 
@@ -232,7 +232,7 @@ def cmd_setup(_args) -> int:
             ):
                 print(line)
         label = granite_asr.model_label(cfg)
-        cached = granite_asr.cached_granite(cfg.get("granite_model", "470m"))
+        cached = granite_asr.cached_granite(cfg.get("granite_model"))
         if cached is not None:
             print(f"  {console.ok_mark()} Granite model '{label}' is cached")
         else:
@@ -247,7 +247,7 @@ def cmd_setup(_args) -> int:
             ):
                 print(line)
         label = parakeet_asr.model_label(cfg)
-        cached = parakeet_asr.cached_parakeet(cfg.get("parakeet_model", "0.6b-v3"))
+        cached = parakeet_asr.cached_parakeet(cfg.get("parakeet_model"))
         if cached is not None:
             print(f"  {console.ok_mark()} Parakeet model '{label}' is cached")
         else:
@@ -262,7 +262,7 @@ def cmd_setup(_args) -> int:
             ):
                 print(line)
         label = cohere_asr.model_label(cfg)
-        cached = cohere_asr.cached_cohere(cfg.get("cohere_model", "2.0-nano"))
+        cached = cohere_asr.cached_cohere(cfg.get("cohere_model"))
         if cached is not None:
             print(f"  {console.ok_mark()} Cohere model '{label}' is cached")
         else:
@@ -516,7 +516,7 @@ def cmd_download(_args) -> int:
     from . import engines
 
     cfg = system._config.load_config()
-    engine = getattr(_args, "engine", None) or cfg.get("engine", "whisper")
+    engine = getattr(_args, "engine", None) or cfg.get("engine")
     if engine not in engines.names():
         print(
             f"tays: unknown engine {engine!r} "
@@ -530,11 +530,11 @@ def cmd_download(_args) -> int:
         # the freshly loaded config here (the provider closures fall back
         # to their own import-time defaults for in-process callers).
         if engine == "granite":
-            model = cfg.get("granite_model", "470m")
+            model = cfg.get("granite_model")
         elif engine == "parakeet":
-            model = cfg.get("parakeet_model", "0.6b-v3")
+            model = cfg.get("parakeet_model")
         elif engine == "cohere":
-            model = cfg.get("cohere_model", "2.0-nano")
+            model = cfg.get("cohere_model")
         else:
             model = cfg["model_name"]
     from .model_cache import CLI_STATUS
@@ -576,7 +576,7 @@ def _print_models_whisper(cfg) -> int:
 def _print_models_granite(cfg) -> int:
     from . import granite_asr
 
-    cur = str(cfg.get("granite_model", "470m")).strip().lower()
+    cur = str(cfg.get("granite_model")).strip().lower()
     print(f"Engine: granite - current model: {cur}\n")
     print(f"  {'SIZE':8} {'MODEL':<48} notes")
     print("  " + "-" * 76)
@@ -597,7 +597,7 @@ def _print_models_granite(cfg) -> int:
 def _print_models_parakeet(cfg) -> int:
     from . import parakeet_asr
 
-    cur = str(cfg.get("parakeet_model", "0.6b-v3")).strip().lower()
+    cur = str(cfg.get("parakeet_model")).strip().lower()
     print(f"Engine: parakeet - current model: {cur}\n")
     print(f"  {'SIZE':8} {'MODEL':<48} notes")
     print("  " + "-" * 76)
@@ -618,7 +618,7 @@ def _print_models_parakeet(cfg) -> int:
 def _print_models_cohere(cfg) -> int:
     from . import cohere_asr
 
-    cur = str(cfg.get("cohere_model", "2.0-nano")).strip().lower()
+    cur = str(cfg.get("cohere_model")).strip().lower()
     print(f"Engine: cohere - current model: {cur}\n")
     print(f"  {'SIZE':8} {'MODEL':<48} notes")
     print("  " + "-" * 76)
@@ -642,7 +642,7 @@ def cmd_models(_args) -> int:
     from . import engines
 
     cfg = system._config.load_config()
-    engine = getattr(_args, "engine", None) or cfg.get("engine", "whisper")
+    engine = getattr(_args, "engine", None) or cfg.get("engine")
     if engine not in engines.names():
         print(
             f"tays: unknown engine {engine!r} "

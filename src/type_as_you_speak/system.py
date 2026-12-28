@@ -316,7 +316,7 @@ def _ramp_volume(target_pct: int, ramp_ms: int, sink: str = "@DEFAULT_SINK@") ->
 
 def _duck_cfg() -> tuple[int, int]:
     cfg = _config.load_config()
-    return (int(cfg.get("duck_volume_pct", 5)), int(cfg.get("duck_ramp_ms", 400)))
+    return (int(cfg.get("duck_volume_pct")), int(cfg.get("duck_ramp_ms")))
 
 
 def _duck_on(pid: int) -> None:

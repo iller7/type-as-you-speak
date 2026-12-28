@@ -241,14 +241,14 @@ def repo_for(name) -> str:
 
 def repo_id():
     """Config `cohere_model` -> Hugging Face repo id."""
-    return repo_for(runtime.CFG.get("cohere_model", "2.0-nano"))
+    return repo_for(runtime.CFG.get("cohere_model"))
 
 
 def model_label(cfg=None) -> str:
     """Short status label for live.json / `tays status` (a full repo id is an
     implementation detail — it reports the generic label)."""
     cfg = runtime.CFG if cfg is None else cfg
-    name = str(cfg.get("cohere_model", "2.0-nano")).strip().lower()
+    name = str(cfg.get("cohere_model")).strip().lower()
     return f"cohere-transcribe-{name}" if name in COHERE_MODELS else "cohere"
 
 
@@ -411,7 +411,7 @@ def download_cohere(name, *, force: bool = False) -> int:
 def _register() -> None:
     def download(model=None, force=False):
         return download_cohere(
-            str(model or runtime.CFG.get("cohere_model", "2.0-nano")), force=force
+            str(model or runtime.CFG.get("cohere_model")), force=force
         )
 
     engines.register(

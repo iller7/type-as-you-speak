@@ -201,8 +201,8 @@ def _start_blocked_hint(engine: str, model: str | None) -> str:
 
         if granite_asr.missing_deps():
             return granite_asr.tools_missing_message()
-        if cfg.get("strict_offline", True) and not granite_asr.cached_granite(
-            cfg.get("granite_model", "470m")
+        if cfg.get("strict_offline") and not granite_asr.cached_granite(
+            cfg.get("granite_model")
         ):
             return granite_asr.not_cached_message()
         return ""
@@ -211,8 +211,8 @@ def _start_blocked_hint(engine: str, model: str | None) -> str:
 
         if parakeet_asr.missing_deps():
             return parakeet_asr.tools_missing_message()
-        if cfg.get("strict_offline", True) and not parakeet_asr.cached_parakeet(
-            cfg.get("parakeet_model", "0.6b-v3")
+        if cfg.get("strict_offline") and not parakeet_asr.cached_parakeet(
+            cfg.get("parakeet_model")
         ):
             return parakeet_asr.not_cached_message()
         return ""
@@ -221,18 +221,18 @@ def _start_blocked_hint(engine: str, model: str | None) -> str:
 
         if cohere_asr.missing_deps():
             return cohere_asr.tools_missing_message()
-        if cfg.get("strict_offline", True) and not cohere_asr.cached_cohere(
-            cfg.get("cohere_model", "2.0-nano")
+        if cfg.get("strict_offline") and not cohere_asr.cached_cohere(
+            cfg.get("cohere_model")
         ):
             return cohere_asr.not_cached_message()
         return ""
     # whisper (and anything unknown — the engines fail on their own later)
-    if not cfg.get("strict_offline", True):
+    if not cfg.get("strict_offline"):
         return ""
     from . import model_cache, models
 
-    name = model or cfg.get("model_name", "small.en")
-    if cfg.get("device", "auto") == "cpu":
+    name = model or cfg.get("model_name")
+    if cfg.get("device") == "cpu":
         ladder = [name]
     else:
         ladder = models.fallback_ladder(name)
@@ -341,7 +341,7 @@ def _stale_override(_args) -> bool:
     if model and runtime.CFG.get("model_name") != model:
         return True
     engine = getattr(_args, "engine", None)
-    return bool(engine) and str(runtime.CFG.get("engine", "whisper")) != engine
+    return bool(engine) and str(runtime.CFG.get("engine")) != engine
 
 
 def _reexec_with_overrides(_args) -> int:
@@ -407,7 +407,7 @@ def cmd_start(_args) -> int:
         # process carries it in its env (#793), and when no restart was
         # needed the import-time runtime already equals it.
         cfg = system._config.load_config()
-        engine = cfg.get("engine", "whisper")
+        engine = cfg.get("engine")
         hint = _start_blocked_hint(engine, cfg.get("model_name"))
         if hint:
             print(f"tays: {hint}", file=sys.stderr)
@@ -564,7 +564,7 @@ def cmd_toggle(_args) -> int:
     # dictation…" — the reason goes to stdout (the Monitor's status bar
     # shows it) and to a notification (the tray discards toggle's output),
     # and an open window is asked to guide (see _request_window_guidance).
-    engine = getattr(_args, "engine", None) or cfg.get("engine", "whisper")
+    engine = getattr(_args, "engine", None) or cfg.get("engine")
     hint = _start_blocked_hint(engine, getattr(_args, "model", None))
     if hint:
         if not getattr(_args, "json", False):

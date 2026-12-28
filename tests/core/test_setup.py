@@ -41,7 +41,7 @@ def _env(monkeypatch, tmp_path, session, present, daemon_running=True, compatibl
         setup.system,
         "_config",
         SimpleNamespace(
-            load_config=lambda: {"model_name": "small.en"},
+            load_config=lambda: {"engine": "whisper", "model_name": "small.en"},
             user_config_path=lambda: tmp_path / "config.toml",
             DEFAULTS={"model_name": "small.en"},
         ),
@@ -648,7 +648,9 @@ def test_models_lists_the_table_and_marks_current(monkeypatch, capsys):
     monkeypatch.setattr(
         setup.system,
         "_config",
-        SimpleNamespace(load_config=lambda: {"model_name": "small.en"}),
+        SimpleNamespace(
+            load_config=lambda: {"engine": "whisper", "model_name": "small.en"}
+        ),
     )
     rc = setup.cmd_models(SimpleNamespace())
     out = capsys.readouterr().out
@@ -669,7 +671,9 @@ def test_cmd_download_forwards_model_and_force(monkeypatch):
     monkeypatch.setattr(
         setup.system,
         "_config",
-        SimpleNamespace(load_config=lambda: {"model_name": "small.en"}),
+        SimpleNamespace(
+            load_config=lambda: {"engine": "whisper", "model_name": "small.en"}
+        ),
     )
     rc = setup.cmd_download(SimpleNamespace(model="large-v3", force=True))
     assert rc == 0
@@ -688,7 +692,9 @@ def test_cmd_download_defaults_to_the_configured_model(monkeypatch):
     monkeypatch.setattr(
         setup.system,
         "_config",
-        SimpleNamespace(load_config=lambda: {"model_name": "small.en"}),
+        SimpleNamespace(
+            load_config=lambda: {"engine": "whisper", "model_name": "small.en"}
+        ),
     )
     setup.cmd_download(SimpleNamespace(model=None, force=False))
     assert calls == [("small.en", False)]
@@ -803,7 +809,9 @@ def test_models_points_a_whisper_user_at_the_other_engines(monkeypatch, capsys):
     monkeypatch.setattr(
         setup.system,
         "_config",
-        SimpleNamespace(load_config=lambda: {"model_name": "small.en"}),
+        SimpleNamespace(
+            load_config=lambda: {"engine": "whisper", "model_name": "small.en"}
+        ),
     )
     setup.cmd_models(SimpleNamespace())
     out = capsys.readouterr().out

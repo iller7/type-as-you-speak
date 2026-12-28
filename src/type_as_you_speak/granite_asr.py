@@ -135,14 +135,14 @@ def repo_for(name) -> str:
 
 def repo_id():
     """Config `granite_model` -> Hugging Face repo id."""
-    return repo_for(runtime.CFG.get("granite_model", "470m"))
+    return repo_for(runtime.CFG.get("granite_model"))
 
 
 def model_label(cfg=None) -> str:
     """Short status label for live.json / `tays status` (a full repo id is an
     implementation detail — it reports the generic label)."""
     cfg = runtime.CFG if cfg is None else cfg
-    name = str(cfg.get("granite_model", "470m")).strip().lower()
+    name = str(cfg.get("granite_model")).strip().lower()
     return f"granite-speech-{name}" if name in GRANITE_SIZES else "granite-speech"
 
 
@@ -252,7 +252,7 @@ def download_granite(name, *, force: bool = False) -> int:
 def _register() -> None:
     def download(model=None, force=False):
         return download_granite(
-            str(model or runtime.CFG.get("granite_model", "470m")), force=force
+            str(model or runtime.CFG.get("granite_model")), force=force
         )
 
     engines.register(

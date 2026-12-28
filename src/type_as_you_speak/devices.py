@@ -75,7 +75,7 @@ def resolve_input(cfg) -> str:
     env = os.environ.get("DICTATE_INPUT", "").strip()
     if env:
         return env
-    value = str(cfg.get("input_device", "default")).strip()
+    value = str(cfg.get("input_device")).strip()
     return value or "default"
 
 

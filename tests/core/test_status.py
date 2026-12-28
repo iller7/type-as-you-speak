@@ -23,6 +23,7 @@ def _base(monkeypatch, tmp_path, running: bool = True, device: str = "cpu"):
         "_config",
         SimpleNamespace(
             load_config=lambda: {
+                "engine": "whisper",
                 "model_name": "small.en",
                 "device": device,
                 "strict_offline": False,
@@ -180,7 +181,8 @@ def test_status_dict_omits_gpu_without_a_confirmed_gpu_session(monkeypatch, tmp_
 
 
 def test_status_dict_reports_the_configured_engine(monkeypatch, tmp_path):
-    # the fake config below has no engine key -> the whisper default
+    # the fake config is complete, like the real load_config() output the
+    # production paths hand it (#791): the engine key is explicit
     _base(monkeypatch, tmp_path, running=False, device="cpu")
     assert cli._status_dict()["engine"] == "whisper"
 

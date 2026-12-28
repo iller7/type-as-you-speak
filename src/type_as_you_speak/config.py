@@ -611,7 +611,7 @@ def load_config(engine: str | None = None) -> dict:
     # view before the switch is saved) or the config/env's engine. An
     # unknown engine (typo, or a config written for a not-yet-installed
     # engine) falls back to whisper — a session must never brick on it.
-    resolved = cfg.get("engine", "whisper") if engine is None else engine
+    resolved = cfg.get("engine") if engine is None else engine
     resolved = str(resolved).strip().lower()
     if resolved not in _engines.names():
         resolved = "whisper"

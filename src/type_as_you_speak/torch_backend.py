@@ -114,7 +114,7 @@ def build_model(
 ):
     """Try CUDA in auto mode. Only report the selected device after a successful load."""
     torch = packages[0]
-    device = str(runtime.CFG.get("device", "auto")).lower()
+    device = str(runtime.CFG.get("device")).lower()
 
     def load(device_map, dtype):
         try:
