@@ -121,9 +121,8 @@ def adapter_session(
         reader = SimpleNamespace(
             read_chunk=read_chunk,
             close=lambda: None,
-            _src="",
-            _buf=b"",
-            _thread=SimpleNamespace(is_alive=lambda: False),
+            is_realtime=False,
+            describe=lambda: "drain=EOF, buf=0b, thread_alive=False",
         )
         return engine.run_session(
             reader, clock.now, prepared=(model if model is not None else object(), vad)

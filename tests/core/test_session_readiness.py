@@ -226,9 +226,8 @@ def test_preparation_end_announces_ready(monkeypatch):
         return SimpleNamespace(
             read_chunk=lambda **kw: None,
             close=lambda: None,
-            _src="",
-            _buf=b"",
-            _thread=SimpleNamespace(is_alive=lambda: False),
+            is_realtime=False,
+            describe=lambda: "drain=EOF, buf=0b, thread_alive=False",
         )
 
     def silence_vad(arr):
@@ -262,9 +261,8 @@ def test_first_speech_stays_silent(monkeypatch):
         return SimpleNamespace(
             read_chunk=read_chunk,
             close=lambda: None,
-            _src="",
-            _buf=b"",
-            _thread=SimpleNamespace(is_alive=lambda: False),
+            is_realtime=False,
+            describe=lambda: "drain=EOF, buf=0b, thread_alive=False",
         )
 
     model = SimpleNamespace(resident=True)

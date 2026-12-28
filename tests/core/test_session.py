@@ -1,3 +1,4 @@
+import os
 import signal
 from types import SimpleNamespace
 import json
@@ -141,9 +142,11 @@ def session(monkeypatch, tmp_path):
         reader = SimpleNamespace(
             read_chunk=read_chunk,
             close=lambda: None,
-            _src=src,
-            _buf=b"",
-            _thread=SimpleNamespace(is_alive=lambda: False),
+            # The pacing hook lives on the reader (#804): the fake mirrors
+            # its rule — file source plus DICTATE_REALTIME — so the tests
+            # drive it the way they always have.
+            is_realtime=bool(src) and bool(os.environ.get("DICTATE_REALTIME")),
+            describe=lambda: "drain=EOF, buf=0b, thread_alive=False",
         )
 
         def transcribe(audio, **kwargs):

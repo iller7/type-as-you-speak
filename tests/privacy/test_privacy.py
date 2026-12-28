@@ -32,9 +32,8 @@ def test_session_diagnostics_do_not_include_transcripts(monkeypatch, capsys):
     reader = SimpleNamespace(
         read_chunk=lambda **kw: next(chunks),
         close=lambda: None,
-        _src=None,
-        _buf=b"",
-        _thread=SimpleNamespace(is_alive=lambda: False),
+        is_realtime=False,
+        describe=lambda: "drain=EOF, buf=0b, thread_alive=False",
     )
     typed = []
     monkeypatch.setattr(engine.models, "_preload_nvidia", lambda: None)
@@ -103,9 +102,8 @@ def test_decoded_text_logging_is_explicit_and_source_tagged(monkeypatch, capsys)
     reader = SimpleNamespace(
         read_chunk=lambda **kw: next(chunks),
         close=lambda: None,
-        _src=None,
-        _buf=b"",
-        _thread=SimpleNamespace(is_alive=lambda: False),
+        is_realtime=False,
+        describe=lambda: "drain=EOF, buf=0b, thread_alive=False",
     )
     monkeypatch.setattr(engine.models, "_preload_nvidia", lambda: None)
     monkeypatch.setattr(
@@ -468,9 +466,8 @@ def _run_synthetic_session(
     reader = SimpleNamespace(
         read_chunk=lambda **kw: next(chunks),
         close=lambda: None,
-        _src=None,
-        _buf=b"",
-        _thread=SimpleNamespace(is_alive=lambda: False),
+        is_realtime=False,
+        describe=lambda: "drain=EOF, buf=0b, thread_alive=False",
     )
 
     def transcribe(*args, **kwargs):
@@ -739,9 +736,8 @@ def test_voice_command_phrase_never_reaches_the_model_or_the_log(monkeypatch, ca
     reader = SimpleNamespace(
         read_chunk=lambda **kw: next(chunks),
         close=lambda: None,
-        _src=None,
-        _buf=b"",
-        _thread=SimpleNamespace(is_alive=lambda: False),
+        is_realtime=False,
+        describe=lambda: "drain=EOF, buf=0b, thread_alive=False",
     )
     typed = []
     monkeypatch.setattr(engine.models, "_preload_nvidia", lambda: None)

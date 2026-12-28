@@ -541,3 +541,50 @@ def test_explicit_device_wins_over_env_and_config(monkeypatch):
         except OSError:
             pass
         reader.close()
+
+
+def test_no_reader_private_access_outside_audio():
+    # #804: the session loop consumes the reader's interface — describe()
+    # and is_realtime — never its internals, and the realtime env hook
+    # belongs at the reader's edge. A rename inside audio.py must not
+    # degrade the loop's log line or break the loop.
+    import re
+    from pathlib import Path
+
+    import type_as_you_speak
+
+    pkg = Path(type_as_you_speak.__file__).parent
+    offenders = []
+    for path in sorted(pkg.glob("*.py")):
+        if path.name == "audio.py":
+            continue  # the owner's own internals
+        src = path.read_text(encoding="utf-8")
+        for m in re.finditer(r"\breader\._\w+|DICTATE_REALTIME", src):
+            offenders.append(f"{path.name}: {m.group(0)}")
+    assert not offenders, (
+        "reader privates / the realtime hook outside audio.py: " + ", ".join(offenders)
+    )
+
+
+def test_describe_reports_type_only_source_facts():
+    # #804: the source-ended log line's facts leave through the reader's
+    # interface — the loop formats nothing from privates. Type-only: no
+    # amplitude, no audio content.
+    reader = buffered_reader([0.5] * 100)
+    assert reader.describe() == "drain=?, buf=400b, thread_alive=False"
+    reader._drain_exit = "EOF"
+    reader._thread = SimpleNamespace(is_alive=lambda: True)
+    assert reader.describe() == "drain=EOF, buf=400b, thread_alive=True"
+
+
+def test_is_realtime_is_the_file_pacing_hook(monkeypatch):
+    # #804: the DICTATE_REALTIME test hook lives at the reader's edge —
+    # the session loop just asks whether playback is paced like a mic.
+    reader = buffered_reader([])
+    reader._src = ""
+    monkeypatch.setenv("DICTATE_REALTIME", "1")
+    assert reader.is_realtime is False, "a live mic needs no pacing"
+    reader._src = "replay.wav"
+    assert reader.is_realtime is True, "file + flag paces like a mic"
+    monkeypatch.delenv("DICTATE_REALTIME", raising=False)
+    assert reader.is_realtime is False
