@@ -101,7 +101,7 @@ jobs:
       - run: uv sync --locked --extra gui
       - name: Run tests with branch coverage
         if: matrix.python == '3.14'
-        run: uv run --locked pytest --cov=type_as_you_speak --cov-report=term --cov-report=json --cov-report=html
+        run: uv run --locked pytest --cov=type_as_you_speak --cov-report=json --cov-report=html
       - name: Run compatibility tests
         if: matrix.python != '3.14'
         run: uv run --locked pytest

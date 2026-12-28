@@ -168,7 +168,7 @@ addopts = "-ra -m 'not recognition'"
 markers = ["recognition: real pinned-model CPU/GPU inference; explicit model preparation required"]
 
 # Coverage gate. Run it with:
-#   uv run --locked pytest --cov=type_as_you_speak --cov-report=term
+#   uv run --locked pytest --cov=type_as_you_speak --cov-report=json
 # It is NOT baked into `addopts` on purpose, so a focused run (e.g. a single
 # test file) stays fast and isn't held to the whole-project floor.
 #
