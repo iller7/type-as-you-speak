@@ -405,7 +405,7 @@ def cmd_start(_args) -> int:
             _release_lock(lock)
     # Speech readback (#441): fires ONLY after the pid is removed and the
     # duck ramp is done — the readback never fights the duck — and only on
-    # the delivered (exit 0) path: cancelled, overrun and crashed sessions
+    # the delivered (exit 0) path: cancelled and crashed sessions
     # never speak. Fire-and-forget; never raises.
     if rc == 0:
         readback.fire()

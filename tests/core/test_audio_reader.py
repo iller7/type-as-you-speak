@@ -16,7 +16,6 @@ def buffered_reader(samples):
     reader._np = np
     reader._ready = threading.Condition()
     reader._eof = True
-    reader.overrun = False
     reader._closed = False
     reader._buf = bytearray(np.asarray(samples, dtype=np.float32).tobytes())
     reader._thread = SimpleNamespace(is_alive=lambda: False)
@@ -266,19 +265,42 @@ def test_mic_source_uses_the_configured_pulse_device(monkeypatch, env, device):
         ]
 
 
-def test_slow_live_consumer_reports_overrun_without_splicing_audio(monkeypatch):
+def test_slow_live_consumer_backpressures_instead_of_overrunning(monkeypatch):
+    # #635: a consumer that falls behind must not kill the session. The mic
+    # path waits at capacity like the file path: the drainer pauses with the
+    # buffer full (a real stall drops samples upstream at PulseAudio — the
+    # pipe holds them in-process), and every sample is still delivered once
+    # the consumer catches up. The old fatal overrun aborted the session and
+    # discarded the pending audio.
     from type_as_you_speak import runtime
 
-    cap = int(runtime.PREBUF_CAP_S * runtime.SR) * 4
+    monkeypatch.setattr(runtime, "PREBUF_CAP_S", 2 * runtime.CHUNK_S)
+    monkeypatch.setattr(state_files, "write_level", lambda *args: None)
+    cap = max(runtime.CHUNK_BYTES, int(runtime.PREBUF_CAP_S * runtime.SR) * 4)
+    samples = np.arange(cap // 2 + 3, dtype=np.float32)  # 2x cap, plus a tail
     with _pipe_env(monkeypatch) as (reader, fd, _):
-        samples = np.ones(cap // 4 + 1, dtype=np.float32)
-        os.write(fd, samples.tobytes())
-        os.close(fd)
-        reader._thread.join(timeout=5)
-        assert not reader._thread.is_alive()
-        assert len(reader._buf) <= cap
-        with pytest.raises(audio.AudioOverrun):
-            reader.read_chunk()
+
+        def feed():
+            try:
+                os.write(fd, samples.tobytes())
+            finally:
+                os.close(fd)
+
+        producer = threading.Thread(target=feed, daemon=True)
+        producer.start()
+        # The drainer fills the buffer to capacity and pauses there —
+        # alive, not dead, and no overrun to abort the session.
+        with reader._ready:
+            assert reader._ready.wait_for(lambda: len(reader._buf) == cap, timeout=5)
+        assert reader._thread.is_alive()
+        # The consumer catches up: every chunk arrives, nothing is lost.
+        chunks = []
+        while (chunk := reader.read_chunk(timeout_s=5)) is not None:
+            chunks.append(chunk)
+        producer.join(timeout=5)
+        assert not producer.is_alive()
+        np.testing.assert_array_equal(np.concatenate(chunks), samples)
+        assert reader._drain_exit == "EOF"
 
 
 def test_file_waits_at_capacity_and_delivers_every_sample(monkeypatch):

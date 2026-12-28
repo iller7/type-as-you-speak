@@ -334,7 +334,7 @@ def _cleanup_model_pass(committed):
 def _record_transcript_history(committed):
     """Transcript history (#409): the opt-in local record of the session's
     final text — the same finalised transcript the swap delivers. Text only,
-    never audio; a cancelled or overrun session never gets here, so a
+    never audio; a cancelled session never gets here, so a
     discarded dictation is never stored. The write is best-effort: a failed
     store write is logged (type only, never content) and never fails the
     session."""
@@ -1166,17 +1166,12 @@ def run_session(reader, t0, prepared=None):
                 )
                 state_files.write_live_state()
 
-    interrupted = False
     while not runtime._stop["flag"]:
         elapsed = time.time() - session_start
         if elapsed > runtime.MAX_SESSION_S:
             session_log.log("max session time reached")
             break
-        try:
-            chunk = reader.read_chunk(timeout_s=1.0)
-        except audio.AudioOverrun:
-            interrupted = True
-            break
+        chunk = reader.read_chunk(timeout_s=1.0)
         if chunk is None:
             session_log.log(
                 f"audio source ended: drain={getattr(reader, '_drain_exit', '?')}, "
@@ -1259,10 +1254,6 @@ def run_session(reader, t0, prepared=None):
                 do_round(runtime.COMMIT_LAG_S, now)
 
     # Freeze the buffer before deciding whether it is safe to finalise. Stop can arrive while a slow decode is still running.
-    # Snapshot the overrun flag first: the drain thread still runs while
-    # close() joins it, and a flag it sets then — after a clean stop — is
-    # not a capture failure and must not suppress the final commit.
-    overrun_before_close = getattr(reader, "overrun", False)
     reader.close()
 
     def _cancel_discard():
@@ -1271,21 +1262,13 @@ def run_session(reader, t0, prepared=None):
         # and deliver nothing. The parent (``tays cancel``) removes the pid and
         # clears the live/level state under the lock; engine.main's finally
         # clears live.json. Fact-only log (char counts, never content); exit 3
-        # = session ended, nothing delivered. Cancel outranks the overrun
-        # check: the discard is the user's explicit intent, not a capture
-        # failure to announce.
+        # = session ended, nothing delivered. The discard is the user's
+        # explicit intent.
         session_log.log(f"cancel: discarding pending audio ({pending_dur:.1f}s)")
 
     if runtime._stop.get("cancel"):
         _cancel_discard()
         return 3
-    if interrupted or overrun_before_close:
-        session_log.log("capture overrun: dictation stopped before the next commit")
-        system._notify(
-            "Dictation interrupted",
-            "Audio buffer full. Check the last sentence and repeat any missing words.",
-        )
-        return 2
 
     # final commit of anything pending
     do_round(0.0, time.time())

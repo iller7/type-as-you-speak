@@ -9,7 +9,7 @@ The contract under test, settled in the #441 design decision comment:
   transcript;
 - cmd_start fires it AFTER the duck is fully restored — deterministic
   ordering, the readback never fights the duck — and only on the delivered
-  (exit 0) path; cancelled, overrun and crashed sessions never speak;
+  (exit 0) path; cancelled and crashed sessions never speak;
 - the text travels to ``spd-say`` pipe mode on the child's stdin only —
   never argv, never environment, never logs (char counts only);
 - SSIP injection guard: pipe mode interprets a line starting with ``!-!``
@@ -319,8 +319,8 @@ def test_readback_fires_after_the_duck_is_restored(start_env):
     ), order
 
 
-def test_overrun_and_cancelled_sessions_are_never_read_back(start_env):
-    # Exit 2 (overrun) and exit 3 (cancel / nothing delivered) never speak —
+def test_failed_and_cancelled_sessions_are_never_read_back(start_env):
+    # Exit 2 (failed) and exit 3 (cancel / nothing delivered) never speak —
     # the duck is still restored; only the readback is gated.
     start_env.result["rc"] = 2
     lifecycle.cmd_start(start_env.args)

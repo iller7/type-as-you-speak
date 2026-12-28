@@ -21,8 +21,8 @@ def hermetic_config_and_state(monkeypatch, tmp_path):
     XDG_DATA_HOME is isolated for the same reason (#641): the history
     store lives there, and un-isolated session tests wrote synthetic
     entries into the developer's real history. notify-send is guarded at
-    the subprocess layer (#641): overrun tests that run the real session
-    loop used to pop 'Audio buffer full' on the developer's desktop.
+    the subprocess layer (#641): tests that run the real session loop
+    must never pop notifications on the developer's desktop.
     Tests that patch subprocess.run or shutil.which themselves still
     exercise system._notify — their patches run after this fixture."""
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))

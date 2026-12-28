@@ -156,7 +156,8 @@ prompt_tail_words = 12
 # Safety cap only: a forgotten session can't mute your output forever (seconds).
 max_session_s = 600.0
 
-# Keep at most this much audio buffered while the model loads (seconds).
+# Keep at most this much audio buffered (seconds) — during model load and live
+# capture; a full buffer pauses capture until the consumer catches up.
 prebuf_cap_s = 15.0
 
 # ---- decode stability ---------------------------------------------------------
