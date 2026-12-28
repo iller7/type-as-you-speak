@@ -372,6 +372,59 @@ def test_on_screen_echo_advances_without_retyping(monkeypatch, tmp_path):
     assert s.typed == ["alpha beta", " gamma delta"]
 
 
+def test_force_commit_strips_the_reemitted_committed_head(monkeypatch, tmp_path):
+    # #726: the retention window starts at the clock's zero and holds grow
+    # it, so the decoded region can cover the utterance from its head; the
+    # max-pending guard then commits the whole reading. Once the commitment
+    # outgrows the prompt window, the prompt tail cannot align with a
+    # re-emission starting at the committed head, and _already_on_screen
+    # cannot catch prefix-plus-growth — the on-screen-prefix strip (#474
+    # tooling) is what keeps the re-emission from typing twice (the
+    # granite long-clip run re-typed the whole phrase at the force round).
+    # Pacing as test_boundary_word_dropped_by_whole_commit_is_recovered:
+    # the first round needs pending_dur >= MIN_PENDING_S (chunk 3), and the
+    # force guard fires on round 3 (2.0 + 0.3 > 1.4).
+    s = blob_session(
+        monkeypatch,
+        tmp_path,
+        [
+            "alpha beta gamma delta",  # 1: hold (first reading)
+            "alpha beta gamma delta epsilon",  # 2: survived -> gated commit
+            "alpha beta gamma delta epsilon zeta",  # 3: FORCE — whole re-emission
+        ],
+        prompt_tail_words=2,
+        max_pending_s=1.4,
+        overlap_s=0.5,
+        chunk_s=0.3,
+    )
+    assert s.run(speech(6)) == 0
+    # the re-emitted head stays on screen once; only the growth lands
+    assert s.typed == ["alpha beta gamma delta", " epsilon zeta"]
+
+
+def test_gated_commit_strips_the_reemitted_committed_head(monkeypatch, tmp_path):
+    # #726, gated form: the survived prefix carries the same committed
+    # head — the same guards are its only net — and a stable-reading
+    # regime hits the duplication mid-utterance once the commitment
+    # outgrows the prompt window. Every round here is gated (no force).
+    s = blob_session(
+        monkeypatch,
+        tmp_path,
+        [
+            "alpha beta gamma",  # 1: hold
+            "alpha beta gamma delta",  # 2: survived -> "alpha beta gamma" commits
+            "alpha beta gamma delta epsilon",  # 3: survived -> "delta" lands
+            "alpha beta gamma delta epsilon zeta",  # 4: survived -> "epsilon"
+        ],
+        prompt_tail_words=2,
+        chunk_s=0.3,
+    )
+    assert s.run(speech(6)) == 0
+    # the final commit re-emits the whole commitment: the head strips to
+    # nothing new but the growth past it ("zeta") still lands
+    assert s.typed == ["alpha beta gamma", " delta", " epsilon", " zeta"]
+
+
 def test_stale_silence_buffer_is_dropped(monkeypatch, tmp_path):
     # a dead buffer (no speech in it) must be dropped, not re-decoded forever
     s = blob_session(monkeypatch, tmp_path, ["hi there"])
