@@ -543,9 +543,12 @@ def cmd_toggle(_args) -> int:
         print(f"tays: cannot open log: {type(e).__name__}", file=sys.stderr)
         return 1
     if not getattr(_args, "json", False):
+        # #771/#774: the flow is preparing -> ready. The body promises the
+        # go-ahead notification that actually fires at preparation end —
+        # never the dropped first-speech Listening prompt.
         system._notify(
             "Preparing dictation…",
-            "Wait for the Listening notification before speaking.",
+            "You'll get a notification when the model is ready — start speaking then.",
         )
     try:
         child = subprocess.Popen(
@@ -581,7 +584,7 @@ def cmd_toggle(_args) -> int:
         print(json.dumps(status._status_dict()))
         return 0
     print(
-        "Dictation session launched. Wait for the Listening notification before speaking. "
-        "Press the key again to stop."
+        "Dictation session launched. You'll get a notification when ready; "
+        "press the key again to stop."
     )
     return 0

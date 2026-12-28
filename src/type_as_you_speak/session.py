@@ -341,12 +341,18 @@ def _prepare_session(prepared=None):
     # Model up, VAD warm: the session waits for speech, and that is a
     # distinct publishable moment (#649) — the pill can say "ready, speak
     # now" before the user talks, so a slow first load never reads as an
-    # endless "Preparing…". "listening" and the ready notification still
-    # wait for the first VAD-positive chunk (#579).
+    # endless "Preparing…". The listening transition (first VAD-positive
+    # chunk, #579) stays silent.
     runtime.RUNTIME["state"] = "ready"
     state_files.write_live_state()
     type_text = typing.make_type()
     _warn_output_tools()
+    # The go-ahead notification (#774): preparation is complete — model up,
+    # VAD warm, typing ready — this is the moment the session can hear
+    # speech. Gated on the stop flag like the done notification: a session
+    # killed mid-preparation announces nothing.
+    if not runtime._stop["flag"]:
+        typing.notify_ready()
     return model, vad, provider, type_text
 
 
@@ -1217,12 +1223,12 @@ def _stream_loop(reader, stream, vad, round_fn, session_start, t0):
         if prob >= runtime.VAD_THRESHOLD:
             # "Listening" means speech is actually arriving (#579): flip
             # only on the first VAD-positive chunk, so silence or noise
-            # never fires the ready notification before any speech.
+            # never publishes it. The transition is silent (#774): the
+            # go-ahead notification already fired at preparation end, and
+            # the "first speech after …" line below carries the timing.
             if not runtime._stop["flag"] and runtime.RUNTIME["state"] != "listening":
                 runtime.RUNTIME["state"] = "listening"
                 state_files.write_live_state()
-                session_log.log(f"ready in {time.time() - t0:.2f}s — speak now")
-                typing.notify_ready()
             if stream.last_speech is None:
                 # First speech of the session: seed pending with the retained
                 # pre-roll so a soft sentence onset isn't lost (#116), and log

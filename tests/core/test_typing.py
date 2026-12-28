@@ -304,13 +304,15 @@ def test_send_key_events_dry_run_injects_nothing(monkeypatch):
     assert "YDOTOOL_SOCKET" not in os.environ
 
 
-def test_notify_ready_announces_listening(monkeypatch):
+def test_notify_ready_announces_ready(monkeypatch):
+    # #774: the ready announcement fires at preparation end (the go-ahead),
+    # not on first speech — the first-speech Listening prompt is dropped.
     events: list = []
     monkeypatch.setattr(
         "type_as_you_speak.cli._notify", lambda summary, body: events.append(summary)
     )
     typing.notify_ready()
-    assert events == ["Listening…"]
+    assert events == ["Dictation ready"]
 
 
 def test_notify_done_fires_and_swallows_errors(monkeypatch):
