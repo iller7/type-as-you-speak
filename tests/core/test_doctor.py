@@ -412,6 +412,17 @@ def test_doctor_reports_the_cpu_device_ladder(quiet_probes, capsys):
     assert rep["device"]["cuda_runtime"] is None  # the check does not apply
 
 
+def test_doctor_ladder_is_the_session_ladder():
+    # doctor reports the ladder the session actually walks — the single
+    # owner (models.fallback_ladder), not a private copy (#782).
+    auto = {"engine": "whisper", "model_name": "small.en", "device": "auto"}
+    assert cli.doctor._ladder(auto) == cli.doctor.models.fallback_ladder("small.en")
+    cpu = {"engine": "whisper", "model_name": "small.en", "device": "cpu"}
+    assert cli.doctor._ladder(cpu) == ["small.en"]
+    gran = {"engine": "granite", "model_name": "470m", "device": "auto"}
+    assert cli.doctor._ladder(gran) == []
+
+
 def test_doctor_reports_the_cuda_runtime_present(quiet_probes, capsys):
     # A detected card proves nothing about the runtime libraries (#553):
     # the report states whether the first-inference library resolves.

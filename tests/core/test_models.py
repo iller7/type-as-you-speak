@@ -6,6 +6,20 @@ import pytest
 from type_as_you_speak import engine, models
 
 
+def test_fallback_ladder_owns_the_whisper_gpu_order():
+    # The single owner of the whisper GPU fallback order (#782): the
+    # configured model leads, then the fallback order minus the configured
+    # one. doctor and the start preflight read this instead of copying it.
+    assert models.fallback_ladder("small.en") == ["small.en", "medium.en", "base.en"]
+    assert models.fallback_ladder("medium.en") == ["medium.en", "small.en", "base.en"]
+    assert models.fallback_ladder("large-v3") == [
+        "large-v3",
+        "medium.en",
+        "small.en",
+        "base.en",
+    ]
+
+
 @pytest.fixture
 def model_factory(monkeypatch):
     monkeypatch.setattr(

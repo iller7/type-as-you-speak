@@ -1263,6 +1263,36 @@ def test_start_blocked_hint_torch_engines_need_a_cached_model(
     assert hint == ("" if cached else mod.not_cached_message())
 
 
+def test_start_blocked_hint_whisper_ladder_uses_the_session_owner(monkeypatch):
+    # The preflight cache check walks the same ladder the session builds —
+    # the single owner (models.fallback_ladder), not a private copy (#782).
+    # Patching the owner's order must move the preflight's candidates: if
+    # the preflight kept its own tuple, it would not.
+    from type_as_you_speak import model_cache, models
+
+    monkeypatch.setattr(
+        cli.system._config,
+        "load_config",
+        lambda: {
+            "strict_offline": True,
+            "engine": "whisper",
+            "model_name": "large-v3",
+            "device": "auto",
+        },
+    )
+    monkeypatch.setattr(models, "FALLBACK_ORDER", ("sentinel-a", "sentinel-b"))
+    seen = []
+
+    def record(c):
+        seen.append(c)
+        return None
+
+    monkeypatch.setattr(model_cache, "cached_model_path", record)
+    hint = cli.lifecycle._start_blocked_hint("whisper", None)
+    assert seen == ["large-v3", "sentinel-a", "sentinel-b"]
+    assert hint == models.NOT_CACHED_HINT
+
+
 def test_a_refused_start_asks_an_open_window_to_guide(
     isolated_start, monkeypatch, capsys
 ):
