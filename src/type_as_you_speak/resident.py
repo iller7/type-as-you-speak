@@ -93,12 +93,12 @@ def _config_fingerprint(cfg: dict) -> str:
     moving retires the holder exactly like the whisper key did."""
     return json.dumps(
         {
-            "engine": str(cfg.get("engine", "whisper")).strip().lower(),
-            "model_name": str(cfg.get("model_name", "")),
-            "granite_model": str(cfg.get("granite_model", "")),
-            "parakeet_model": str(cfg.get("parakeet_model", "")),
-            "cohere_model": str(cfg.get("cohere_model", "")),
-            "device": str(cfg.get("device", "")),
+            "engine": str(cfg.get("engine")).strip().lower(),
+            "model_name": str(cfg.get("model_name")),
+            "granite_model": str(cfg.get("granite_model")),
+            "parakeet_model": str(cfg.get("parakeet_model")),
+            "cohere_model": str(cfg.get("cohere_model")),
+            "device": str(cfg.get("device")),
         },
         sort_keys=True,
     )
@@ -118,9 +118,9 @@ def serve() -> int:
     if not supported():
         return 0
     cfg = config.load_config()
-    if not cfg.get("resident_engine", False):
+    if not cfg.get("resident_engine"):
         return 0
-    if cfg.get("strict_offline", True):
+    if cfg.get("strict_offline"):
         # The same irreversible guard as engine.main(), applied BEFORE the
         # inference stack is imported. Fail closed: no model load without it.
         try:
@@ -146,7 +146,7 @@ def _serve(cfg: dict) -> int:
 
     try:
         models._preload_nvidia()
-        provider = engines.get(str(cfg.get("engine", "whisper")).strip().lower())
+        provider = engines.get(str(cfg.get("engine")).strip().lower())
         model = provider.build()
     except Exception as error:
         session_log.log(f"resident holder: model load failed ({type(error).__name__})")
@@ -525,7 +525,7 @@ def spawn_holder() -> bool:
     locally exactly as it does with the feature off."""
     try:
         env = system._privacy.python_environment()
-        if runtime.CFG.get("strict_offline", True):
+        if runtime.CFG.get("strict_offline"):
             env["DICTATE_STRICT_OFFLINE"] = "1"
         subprocess.Popen(
             [sys.executable, "-m", "type_as_you_speak.resident"],

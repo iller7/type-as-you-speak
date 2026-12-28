@@ -102,7 +102,7 @@ def _model_report(cfg: dict) -> dict:
     """Engine, model name, cache state and missing optional tools. The cache
     probes make no network call (local snapshots only) and never import the
     heavy inference dependencies."""
-    engine = str(cfg.get("engine", "whisper"))
+    engine = str(cfg.get("engine"))
     key = config.model_key_for(engine)
     model = str(cfg.get(key, config.default_model_for(engine)))
     if engine == "granite":
@@ -134,11 +134,11 @@ def _model_report(cfg: dict) -> dict:
 def _ladder(cfg: dict) -> list[str]:
     """The whisper GPU fallback order the session would walk (models.py);
     the torch-chain engines carry a single model, so they have no ladder."""
-    engine = str(cfg.get("engine", "whisper"))
+    engine = str(cfg.get("engine"))
     if engine != "whisper":
         return []
-    name = str(cfg.get("model_name", "small.en"))
-    if cfg.get("device", "auto") == "cpu":
+    name = str(cfg.get("model_name"))
+    if cfg.get("device") == "cpu":
         return [name]
     return models.fallback_ladder(name)
 
@@ -150,9 +150,9 @@ def _cuda_runtime_state(cfg: dict, gpu: str | None) -> bool | None:
     non-whisper engine, or a forced CPU device."""
     if not gpu:
         return None
-    if str(cfg.get("engine", "whisper")) != "whisper":
+    if str(cfg.get("engine")) != "whisper":
         return None
-    if cfg.get("device", "auto") == "cpu":
+    if cfg.get("device") == "cpu":
         return None
     return models.cuda_runtime_present()
 
@@ -209,8 +209,8 @@ def _report() -> dict:
     # other engines carry their own device handling and the CTranslate2
     # runtime probe does not apply to them.
     effective = (
-        _effective_device(str(cfg.get("device", "auto")), gpu, runtime_state)
-        if str(cfg.get("engine", "whisper")) == "whisper"
+        _effective_device(str(cfg.get("device")), gpu, runtime_state)
+        if str(cfg.get("engine")) == "whisper"
         else ""
     )
     return {
@@ -223,7 +223,7 @@ def _report() -> dict:
             "notify_send": shutil.which("notify-send") is not None,
         },
         "offline": {
-            "strict_offline": bool(cfg.get("strict_offline", True)),
+            "strict_offline": bool(cfg.get("strict_offline")),
             "seccomp": _seccomp_available(),
         },
         "audio": {
@@ -232,7 +232,7 @@ def _report() -> dict:
         },
         "model": _model_report(cfg),
         "device": {
-            "configured": cfg.get("device", "auto"),
+            "configured": cfg.get("device"),
             "gpu": gpu,
             "ladder": _ladder(cfg),
             "cuda_runtime": runtime_state,

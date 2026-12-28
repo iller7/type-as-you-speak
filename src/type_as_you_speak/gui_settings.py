@@ -661,10 +661,10 @@ class SettingsWindow(QMainWindow):
         # into the combo, and the combo's sync handler would otherwise
         # store it under whichever engine is active until the rebuild
         # below swaps the view.
-        self._lang_values["whisper"] = str(cfg.get("language", "en"))
-        self._lang_values["cohere"] = str(cfg.get("cohere_language", "auto"))
-        self._set_device(str(cfg.get("device", "auto")))
-        self._set_engine(str(cfg.get("engine", "whisper")))
+        self._lang_values["whisper"] = str(cfg.get("language"))
+        self._lang_values["cohere"] = str(cfg.get("cohere_language"))
+        self._set_device(str(cfg.get("device")))
+        self._set_engine(str(cfg.get("engine")))
         self._apply_engine_state()
         self._corrections_error = ""
         self.hw_area.setPlainText(

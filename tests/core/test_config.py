@@ -491,3 +491,36 @@ def test_runtime_cadence_follows_the_engine_bundle():
     assert runtime.TRANSCRIBE_EVERY_S == float(
         config.load_config()["transcribe_every_s"]
     )
+
+
+def test_cfg_get_literals_do_not_duplicate_defaults():
+    # #791: cfg.get("<key>", <literal>) fallbacks scattered across the
+    # codebase duplicated values config.DEFAULTS already owns — every
+    # production path hands these functions a full load_config() (or
+    # runtime.CFG) cfg, so the literals were unreachable copies that a
+    # DEFAULTS change would leave stale. The audit (2026-12-28) verified
+    # all of them agreed; they are dropped, relying on the merge.
+    # A retained fallback must be an intentional, documented sentinel
+    # for a legitimately partial dict — add it here with its reason,
+    # pinned to DEFAULTS.
+    import re
+    from pathlib import Path
+
+    import type_as_you_speak
+
+    pkg = Path(type_as_you_speak.__file__).parent
+    pattern = re.compile(r"""\b(cfg|CFG)\.get\(['"][a-z_]+['"],\s*(?!None)""")
+    # Retained sentinels: (file, key) -> reason. Empty today: the audit
+    # found every site's cfg guaranteed full.
+    retained: dict[tuple[str, str], str] = {}
+    offenders = []
+    for path in sorted(pkg.glob("*.py")):
+        for lineno, line in enumerate(
+            path.read_text(encoding="utf-8").splitlines(), start=1
+        ):
+            m = pattern.search(line)
+            if m and (path.name, m.group(0)) not in retained:
+                offenders.append(f"{path.name}:{lineno}: {line.strip()}")
+    assert not offenders, "cfg.get literal fallbacks duplicate DEFAULTS:\n" + "\n".join(
+        offenders
+    )

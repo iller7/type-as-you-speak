@@ -136,7 +136,7 @@ def _session_status(cfg: dict) -> tuple[dict, bool]:
     """Return the session snapshot and whether the live session uses a GPU."""
     running, pid = system._is_running()
     live = None
-    engine = str(cfg.get("engine", "whisper")).lower()
+    engine = str(cfg.get("engine")).lower()
     st = {
         "app": "type-as-you-speak",
         "version": __version__,
@@ -226,7 +226,7 @@ def _resident_status(cfg: dict) -> dict:
         holder_pid = pid
         rss_kb = _proc_rss_kb(pid)
     return {
-        "enabled": bool(cfg.get("resident_engine", False)),
+        "enabled": bool(cfg.get("resident_engine")),
         "holder_pid": holder_pid,
         "rss_kb": rss_kb,
         "idle_s": runtime.HOLDER_IDLE_S,

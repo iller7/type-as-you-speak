@@ -154,14 +154,14 @@ def repo_for(name) -> str:
 
 def repo_id():
     """Config `parakeet_model` -> Hugging Face repo id."""
-    return repo_for(runtime.CFG.get("parakeet_model", "0.6b-v3"))
+    return repo_for(runtime.CFG.get("parakeet_model"))
 
 
 def model_label(cfg=None) -> str:
     """Short status label for live.json / `tays status` (a full repo id is an
     implementation detail — it reports the generic label)."""
     cfg = runtime.CFG if cfg is None else cfg
-    name = str(cfg.get("parakeet_model", "0.6b-v3")).strip().lower()
+    name = str(cfg.get("parakeet_model")).strip().lower()
     return f"parakeet-tdt-{name}" if name in PARAKEET_MODELS else "parakeet"
 
 
@@ -319,7 +319,7 @@ def download_parakeet(name, *, force: bool = False) -> int:
 def _register() -> None:
     def download(model=None, force=False):
         return download_parakeet(
-            str(model or runtime.CFG.get("parakeet_model", "0.6b-v3")), force=force
+            str(model or runtime.CFG.get("parakeet_model")), force=force
         )
 
     engines.register(

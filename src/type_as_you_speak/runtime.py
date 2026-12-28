@@ -133,25 +133,21 @@ def load_voice_commands(inline, path):
 
 
 MODEL_NAME = CFG["model_name"]  # any faster-whisper model
-GRANITE_MODEL = str(
-    CFG.get("granite_model", "470m")
-)  # granite: size name or full repo id
-ENGINE = str(
-    CFG.get("engine", "whisper")
-).lower()  # recognition engine (config `engine`)
+GRANITE_MODEL = str(CFG.get("granite_model"))  # granite: size name or full repo id
+ENGINE = str(CFG.get("engine")).lower()  # recognition engine (config `engine`)
 LANG = CFG["language"]
 # Cohere's own language knob: whisper's `language` is its own, and an
 # unsupported code degrades to detection in cohere_asr, never here.
-COHERE_LANG = str(CFG.get("cohere_language", "auto")).strip().lower()
+COHERE_LANG = str(CFG.get("cohere_language")).strip().lower()
 TYPE_MS = int(CFG["type_ms"])  # ydotool ms per key
 # Clipboard fallback (#429): snapshot the previous clipboard before the
 # fallback overwrites it, and restore it this many seconds after the
 # session ends (config `clipboard_restore_s`; 0 = never restore).
-CLIPBOARD_RESTORE_S = float(CFG.get("clipboard_restore_s", 30.0))
+CLIPBOARD_RESTORE_S = float(CFG.get("clipboard_restore_s"))
 # Replace-at-end (#468): finalise the typed span at session end (config
 # `replace_at_end`; default on). Loaded once at startup like the other
 # knobs — a config change applies to the next session.
-REPLACE_AT_END = bool(CFG.get("replace_at_end", True))
+REPLACE_AT_END = bool(CFG.get("replace_at_end"))
 CHUNK_S = float(CFG["chunk_s"])  # audio chunk size (loop pacing)
 VAD_THRESHOLD = float(CFG["vad_threshold"])  # mean Silero prob that is speech
 PREROLL_S = float(CFG["preroll_s"])  # pre-speech audio retained (onset margin)
@@ -179,7 +175,7 @@ LOG_DECODED_TEXT = bool(
     CFG["log_decoded_text"]
 )  # log decoded text per decode path (diagnostic, #470)
 HOTWORDS = load_hotwords(
-    str(CFG["hotwords"]).strip(), str(CFG.get("hotwords_file", "")).strip()
+    str(CFG["hotwords"]).strip(), str(CFG.get("hotwords_file")).strip()
 )
 HOTWORD_ENTRIES = [e.strip() for e in HOTWORDS.split(",") if e.strip()]
 
@@ -187,25 +183,25 @@ HOTWORD_ENTRIES = [e.strip() for e in HOTWORDS.split(",") if e.strip()]
 # hotwords; a config change applies to the next session. The fillers merge
 # the inline list with the file (correction_entries); the rules parse the
 # drop-after/keep-after DSL. Nothing here logs list content.
-CLEANUP_TEXT = bool(CFG.get("cleanup_text", False))
+CLEANUP_TEXT = bool(CFG.get("cleanup_text"))
 CLEANUP_FILLERS = _load_corrections(
-    CFG.get("cleanup_fillers", []),
-    str(CFG.get("cleanup_fillers_file", "")).strip(),
+    CFG.get("cleanup_fillers"),
+    str(CFG.get("cleanup_fillers_file")).strip(),
     "cleanup-fillers",
 )
 CLEANUP_RULES = load_cleanup_rules(
-    CFG.get("cleanup_rules", []), str(CFG.get("cleanup_rules_file", "")).strip()
+    CFG.get("cleanup_rules"), str(CFG.get("cleanup_rules_file")).strip()
 )
 # Cleanup model (tier 2 — #455): the session-end opt-in pass flag. The model
 # itself loads lazily at session end (cleanup_model.clean_transcript); nothing
 # heavy happens at startup. A config change applies to the next session.
-CLEANUP_MODEL = bool(CFG.get("cleanup_model", False))
+CLEANUP_MODEL = bool(CFG.get("cleanup_model"))
 
 # Replacements (#457): the user's substitution table, loaded once at startup
 # like the hotwords; a config change applies to the next session. An empty
 # table is off — there is no separate toggle. Nothing here logs list content.
 REPLACEMENTS = load_replacements(
-    CFG.get("replacements", []), str(CFG.get("replacements_file", "")).strip()
+    CFG.get("replacements"), str(CFG.get("replacements_file")).strip()
 )
 
 # Voice commands (#430): the always-on whole-utterance command table, loaded
@@ -214,9 +210,9 @@ REPLACEMENTS = load_replacements(
 # decision for #430 is always-on matching); VOICE_COMMAND_TABLE maps normalised
 # phrases to key-event combos (built-ins + user entries). Nothing here logs
 # table content.
-VOICE_COMMANDS = bool(CFG.get("voice_commands", True))
+VOICE_COMMANDS = bool(CFG.get("voice_commands"))
 VOICE_COMMAND_TABLE = load_voice_commands(
-    [], str(CFG.get("voice_commands_file", "")).strip()
+    [], str(CFG.get("voice_commands_file")).strip()
 )
 
 # User text hook (#456): the opt-in path to the user's own rewrite
@@ -224,7 +220,7 @@ VOICE_COMMAND_TABLE = load_voice_commands(
 # applies to the next session. Empty = off. The spawn contract (stdin ->
 # stdout, timeout, fallback to the original text) and the strict-offline
 # refusal live in texthook.py. Nothing here logs the path.
-TEXT_HOOK = str(CFG.get("text_hook", "")).strip()
+TEXT_HOOK = str(CFG.get("text_hook")).strip()
 
 # The hook's per-commit timeout bound (#456 decision Q2): configurable via
 # text_hook_timeout_s, default the implemented 30 s. The bound only ever
@@ -276,15 +272,15 @@ HOLDER_IDLE_S = _holder_idle_bound(CFG.get("holder_idle_s"))
 # applies to the next session. Retention follows the same policy: purge
 # happens on store access (history.append / history.entries), never on a
 # timer. Nothing here logs entry content.
-TRANSCRIPT_HISTORY = bool(CFG.get("transcript_history", True))
-HISTORY_RETENTION = str(CFG.get("history_retention", "off"))
+TRANSCRIPT_HISTORY = bool(CFG.get("transcript_history"))
+HISTORY_RETENTION = str(CFG.get("history_retention"))
 
 # Speech readback (#441): the opt-in spoken confirmation of the last
 # delivered segment. Loaded once at startup like the other knobs — a config
 # change applies to the next session. The session only stashes; cmd_start
 # fires the detached spd-say child after the duck is restored, and only on
 # the delivered (exit 0) path. Nothing here logs the text.
-SPEECH_READBACK = bool(CFG.get("speech_readback", False))
+SPEECH_READBACK = bool(CFG.get("speech_readback"))
 
 SR = 16000  # Whisper requires 16 kHz mono
 CHUNK_SAMPLES = SR * CHUNK_S
@@ -295,7 +291,7 @@ CHUNK_BYTES = int(CHUNK_SAMPLES) * 4
 # stripped before typing (see clean_hallucinations). Edit in your config file.
 WHISPER_HALLUCINATION_TAILS = load_tail_lines(
     list(CFG["hallucination_tails"]),
-    str(CFG.get("hallucination_tails_file", "")).strip(),
+    str(CFG.get("hallucination_tails_file")).strip(),
 )
 
 # A tail is only worth re-decoding if at least this much of it is speech —
