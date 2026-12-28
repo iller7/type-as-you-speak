@@ -449,3 +449,51 @@ def test_cuda_runtime_absent_when_only_a_newer_cublas_major_resolves(monkeypatch
         models.ctypes.util, "find_library", lambda name: "/usr/lib/libcublas.so.13"
     )
     assert models.cuda_runtime_present() is False
+
+
+def test_the_ladder_never_re_matches_formatted_category_text():
+    """#799: the diagnosis branches on ``FailureKind`` members, never on
+    substring-matching the formatted cause text. Re-matching is how a
+    reworded category silently reroutes the diagnosis — the CUDA runtime
+    case degrading to the generic driver hint with nothing failing. The
+    scan keeps the chain structured: no fragment of a category in a
+    comparison position. Match positions only, so docstrings and comments
+    may still quote the text."""
+    import ast
+    from pathlib import Path
+
+    from type_as_you_speak.engines import FailureKind
+
+    tree = ast.parse(Path(models.__file__).read_text(encoding="utf-8"))
+    kinds = [member.value.casefold() for member in FailureKind]
+
+    def literals(node):
+        """The string constants a match operation would compare against."""
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return [node.value]
+        if isinstance(node, (ast.Tuple, ast.List)):
+            return [text for element in node.elts for text in literals(element)]
+        return []
+
+    offenders = []
+    for node in ast.walk(tree):
+        matched = []
+        if isinstance(node, ast.Compare):
+            for op, comparator in zip(node.ops, node.comparators, strict=True):
+                if isinstance(op, (ast.In, ast.NotIn)):
+                    matched += literals(node.left) + literals(comparator)
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in ("endswith", "startswith")
+            and node.args
+        ):
+            matched += literals(node.args[0])
+        for text in matched:
+            folded = text.casefold()
+            if any(fragment in folded or folded in fragment for fragment in kinds):
+                offenders.append(f"models.py:{node.lineno}: {text!r}")
+    assert not offenders, (
+        "the failure diagnosis branches on FailureKind, not on formatted "
+        f"text — remove the substring match: {offenders}"
+    )
