@@ -559,6 +559,10 @@ class SettingsWindow(QMainWindow):
             # The combo's display text is prose; the stored value is the
             # item's data ("off" | "7d" | "30d").
             return widget.currentData()
+        if key == "appearance":
+            # The combo's display text is prose; the stored value is the
+            # item's data ("system" | "light" | "dark") (#830).
+            return widget.currentData()
         if key == "input_device":
             # The picker's text IS the stored source name (#431) — items
             # are device names, so no data/text mapping is needed.
@@ -603,6 +607,12 @@ class SettingsWindow(QMainWindow):
             index = widget.findData(str(value).strip())
             # An unknown saved value shows "keep everything" — the same
             # safe direction the purge itself takes.
+            widget.setCurrentIndex(index if index >= 0 else 0)
+            return
+        if key == "appearance":
+            index = widget.findData(str(value).strip().lower())
+            # An unknown saved value shows "Follow the system" (index 0),
+            # the same safe default the palette resolution takes (#830).
             widget.setCurrentIndex(index if index >= 0 else 0)
             return
         if key == "input_device":
@@ -802,6 +812,7 @@ class SettingsWindow(QMainWindow):
         )
         self._apply_tray_visible()
         self._apply_dictation_key()
+        self._apply_appearance()
 
     def _launch_tray(self) -> None:
         """Start the tray icon in the background. A no-op if one is already
@@ -868,6 +879,17 @@ class SettingsWindow(QMainWindow):
         if notice:
             message += " — " + notice
         self._say(message, 4000)
+
+    def _apply_appearance(self) -> None:
+        """#830: apply the saved appearance right away — update this process's
+        palette cache and ask the platform to match it. Surfaces restyle as
+        they next read the palette or open; a platform without app-level
+        scheme support ignores the request, and the choice still applies on
+        open. Never blocks the save: the config write is the source of truth."""
+        from . import gui_wave
+
+        gui_wave.set_appearance(str(self._fields["appearance"].currentData()))
+        gui_wave.apply_platform_scheme()
 
     # ---- dictation key (issue #241) -------------------------------------------
     def _monitor_settings(self) -> QSettings:

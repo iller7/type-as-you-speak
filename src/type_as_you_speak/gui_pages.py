@@ -70,6 +70,14 @@ class SystemPage(QWidget):
             self.tr("Show the floating dictation pill")
         )
         form.addRow(self.fields["pill_mode"])
+        # Appearance (#830): the app's own light/dark choice, independent of
+        # the desktop. The combo's text is prose; the stored value is the
+        # item's data ("system" | "light" | "dark"), like history_retention.
+        self.fields["appearance"] = QComboBox()
+        self.fields["appearance"].addItem(self.tr("Follow the system"), "system")
+        self.fields["appearance"].addItem(self.tr("Light"), "light")
+        self.fields["appearance"].addItem(self.tr("Dark"), "dark")
+        form.addRow(self.tr("Appearance:"), self.fields["appearance"])
         # The shortcut lives in monitor.conf, separate from the engine configuration.
         self.dictation_edit = QKeySequenceEdit()
         self.dictation_edit.setMaximumSequenceLength(1)

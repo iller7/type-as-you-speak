@@ -573,6 +573,14 @@ TIPS = {
         "Linux only; every engine is supported; when the holder is "
         "cold the session loads the model itself exactly as before."
     ),
+    "appearance": (
+        "Choose the app's colours independently of your desktop. "
+        "Follow the system matches your desktop's light or dark setting "
+        "and tracks it live; Light and Dark fix the look whatever your "
+        "desktop is set to. It colours every surface that shares the app's "
+        "palette - the dictation card, the pill, the Monitor's tabs and "
+        "History. Saving applies your choice."
+    ),
     "pill_mode": (
         "Show the floating dictation pill in its own window: "
         "session phase, the shared waveform and the full "

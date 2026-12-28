@@ -78,10 +78,64 @@ PALETTE_DARK = {
 }
 
 
+# Appearance (#830): "system" follows the desktop colour scheme, "light" /
+# "dark" force the app's palette regardless of the desktop. Cached per
+# process — the settings save path calls set_appearance() so a change
+# applies at once without re-reading config on every palette lookup.
+_appearance_cache: str | None = None
+_APPEARANCES = ("system", "light", "dark")
+
+
+def _appearance() -> str:
+    """The active appearance choice, read from config once per process."""
+    global _appearance_cache
+    if _appearance_cache is None:
+        try:
+            from . import config
+
+            raw = str(config.load_config().get("appearance", "system")).lower()
+        except Exception:
+            raw = "system"
+        _appearance_cache = raw.strip() if raw.strip() in _APPEARANCES else "system"
+    return _appearance_cache
+
+
+def set_appearance(value: str | None) -> None:
+    """Set this process's appearance ("system"/"light"/"dark"); None clears
+    the cache so the next lookup re-reads config. The settings save path
+    calls it so an appearance change applies without waiting for a restart:
+    surfaces read the new palette as they restyle or next open."""
+    global _appearance_cache
+    _appearance_cache = value.strip().lower() if value else None
+
+
+def apply_platform_scheme() -> None:
+    """Best effort: ask the platform to match the appearance override so
+    native dialogs/title bars follow and any surface still listening to the
+    platform signal restyles. A platform without app-level scheme support
+    ignores this; the app's own surfaces read scheme_is_dark() and are
+    correct regardless."""
+    hints = QGuiApplication.styleHints()
+    appearance = _appearance()
+    if appearance == "dark":
+        hints.setColorScheme(Qt.ColorScheme.Dark)
+    elif appearance == "light":
+        hints.setColorScheme(Qt.ColorScheme.Light)
+    else:
+        hints.unsetColorScheme()
+
+
 def scheme_is_dark() -> bool:
-    """True when the system colour scheme is explicitly dark. An unknown
-    scheme reads as light — the docs' light theme — the same way the site
-    starts from its light palette before a dark preference arrives."""
+    """True when the active palette is dark. The appearance override (#830)
+    wins: "dark"/"light" force it. "system" follows the desktop colour
+    scheme, where an unknown scheme reads as light — the docs' light theme —
+    the same way the site starts from its light palette before a dark
+    preference arrives."""
+    appearance = _appearance()
+    if appearance == "dark":
+        return True
+    if appearance == "light":
+        return False
     return QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark
 
 
