@@ -197,9 +197,32 @@ def test_a_single_topic_sits_at_the_centre():
 def test_topic_labels_use_the_house_normalisation():
     # The same word-keys the echo strip compares (text._wordkey behind
     # text.word_keys): "Café" and "café" are one topic, casing is ignored.
-    es = [entry(1000.0, "Café stop"), entry(1060.0, "café STOP")]
+    es = [entry(1000.0, "Café garden"), entry(1060.0, "café GARDEN")]
     m = history_map.build_map(es)
-    assert set(topic_words(m)) == {"caf", "stop"}
+    assert set(topic_words(m)) == {"caf", "garden"}
+
+
+def test_contractions_are_not_topics():
+    # "I'm" is speech glue, not an interest: the apostrophe rule drops it
+    # even when it recurs, while a real topic beside it survives.
+    es = [
+        entry(1000.0, "I'm working on the keyboard"),
+        entry(1060.0, "I'm testing the keyboard"),
+    ]
+    m = history_map.build_map(es)
+    labels = set(topic_words(m))
+    assert "i'm" not in labels
+    assert "keyboard" in labels
+
+
+def test_common_glue_words_are_not_topics():
+    # Frequent function words and casual verbs never become topics.
+    es = [
+        entry(1000.0, "work today"),
+        entry(1060.0, "work now"),
+    ]
+    m = history_map.build_map(es)
+    assert m.nodes == ()
 
 
 def test_a_non_positive_topic_cap_yields_no_topics_never_crashes():
