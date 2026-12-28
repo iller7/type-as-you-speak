@@ -208,7 +208,14 @@ def _has_model_files(directory: Path) -> bool:
 
 
 def cached_model_path(name: str) -> Path | None:
-    """Resolve the same local revision as inference without making a request."""
+    """Resolve the same local revision as inference without making a request.
+
+    Fails safe by design (#807): a refused name, a hub error or any
+    unexpected blow-up reports "not cached" — never an exception on the
+    GUI's poll or the doctor's report. Every surface that asks agrees on
+    the same answer, and the download path does not swallow, so a real
+    corruption self-heals on the next download; the contract test in
+    test_model_cache.py owns the decision."""
     privacy.configure_environment()
     try:
         directory = Path(name)
