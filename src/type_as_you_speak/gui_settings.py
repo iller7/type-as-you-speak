@@ -699,6 +699,20 @@ class SettingsWindow(QMainWindow):
                     files.append((name, target, self._corrections_body(target, lines)))
                 inline[name] = [] if p else lines
 
+            # The commands row has no editor, but the save contract covers it
+            # like the five list files (#719): saving with the path the field
+            # shows creates the file, so a session never reads a configured-
+            # but-absent one. The file is the source of truth for its own
+            # content, so only a missing one is created — inside the same
+            # transaction, where a failed save rolls it back like any other
+            # file. An existing file is left untouched (reading it back would
+            # risk newline translation, and it needs no rewrite).
+            commands_path = self._fields["voice_commands_file"].text().strip()
+            if commands_path:
+                commands_target = Path(commands_path).expanduser()
+                if not commands_target.exists():
+                    files.append(("voice-commands", commands_target, ""))
+
             if path.is_file():
                 doc = tomlkit.parse(path.read_text(encoding="utf-8"))
             else:

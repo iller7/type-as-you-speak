@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 
@@ -289,6 +291,44 @@ def test_voice_commands_toggle_and_file_roundtrip(settings):
     settings.reload()
     assert settings._fields["voice_commands"].isChecked() is True
     assert settings._fields["voice_commands_file"].text().endswith("voice-commands.txt")
+
+
+def test_save_creates_the_voice_commands_file(settings):
+    """Saving with the path the field shows creates the file (#719): the
+    commands row has no editor, but the save contract covers it like the
+    five list files — _default_file_for promises "saving with it creates
+    the file". An existing file is the source of truth for its content,
+    so a later save must not touch it."""
+    field = settings._fields["voice_commands_file"]
+    target = Path(field.text().strip()).expanduser()
+    assert target.name == "voice-commands.txt"
+    assert not target.exists()
+
+    settings.save()
+    assert target.is_file(), "the commands file was not created on save"
+    assert target.read_text(encoding="utf-8") == ""
+    cfg = _cfg()
+    assert str(cfg["voice_commands_file"]).strip() == str(target)
+
+    # The file holds the user's commands; saving settings must never
+    # truncate or rewrite it. CRLF on purpose: a text round-trip would
+    # translate the line endings, so byte-exactness is the real contract.
+    target.write_bytes(b"save document => ctrl+s\r\n")
+    settings.save()
+    assert target.read_bytes() == b"save document => ctrl+s\r\n"
+
+
+def test_save_with_empty_commands_path_creates_no_file(settings):
+    """An empty path means "no file" (#719): nothing is created, and the
+    config keeps the empty value."""
+    from type_as_you_speak.config import user_config_path
+
+    settings._fields["voice_commands_file"].setText("")
+    settings.save()
+    cfg = _cfg()
+    assert cfg["voice_commands_file"] == ""
+    natural = user_config_path().parent / "voice-commands.txt"
+    assert not natural.exists(), "an empty path must not create the file"
 
 
 def test_save_writes_the_selected_engine(settings):
