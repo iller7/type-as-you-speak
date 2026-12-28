@@ -119,7 +119,7 @@ def check_distributions(directory: Path) -> None:
     }
     with tarfile.open(sources[0]) as source:
         names = {name.split("/", 1)[1] for name in source.getnames() if "/" in name}
-        prefix = f"type_as_you_speak-{project['version']}"
+        prefix = f"tays-{project['version']}"
         try:
             metadata = BytesParser().parsebytes(
                 source.extractfile(f"{prefix}/PKG-INFO").read()
@@ -146,11 +146,38 @@ def check_distributions(directory: Path) -> None:
         raise ValueError(f"Source archive is missing: {', '.join(sorted(missing))}")
 
 
+def _native_package_name(root: Path) -> str:
+    """The OS package name, read from the packaging sources that define it.
+
+    It deliberately does not track the Python distribution name (#327):
+    renaming the deb/rpm packages would orphan every installed package on
+    upgrade, so the release inventory carries the native name while the
+    wheel and sdist carry the distribution name. Both packaging sources
+    must agree."""
+
+    def field(path: Path, name: str) -> str:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.startswith(f"{name}:"):
+                return line.split(":", 1)[1].strip()
+        raise ValueError(f"{path} declares no {name}:")
+
+    names = {
+        field(root / "packaging/deb/control", "Package"),
+        field(root / "packaging/fedora/type-as-you-speak.spec", "Name"),
+    }
+    if len(names) != 1:
+        raise ValueError(f"Native package names disagree: {sorted(names)}")
+    return names.pop()
+
+
 def check_release_assets(directory: Path) -> None:
     root = Path(__file__).resolve().parents[1]
     project = tomllib.loads((root / "pyproject.toml").read_text())["project"]
-    name, version = project["name"], project["version"]
+    version = project["version"]
     # Release inventory policy: update alongside .github/workflows/packages.yml.
+    # The deb/rpm assets carry the native package name, not the
+    # distribution name (#327 renamed the distribution only).
+    name = _native_package_name(root)
     debian = ("debian12", "debian13", "ubuntu24.04", "ubuntu26.04")
     fedora = (45,)
     debs = [f"{name}_{version}_{distro}_amd64.deb" for distro in debian]
@@ -167,8 +194,8 @@ def check_release_assets(directory: Path) -> None:
     expected = {
         *debs,
         *rpms,
-        f"type_as_you_speak-{version}-py3-none-any.whl",
-        f"type_as_you_speak-{version}.tar.gz",
+        f"tays-{version}-py3-none-any.whl",
+        f"tays-{version}.tar.gz",
         # The one-step installer is attached to every release (issue #270).
         "install.sh",
         *(f"{distro}-dependencies.cdx.json" for distro in debian),

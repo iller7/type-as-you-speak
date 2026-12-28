@@ -45,10 +45,10 @@ def _make_checkout(root: Path) -> Path:
     (root / ".venv" / "bin").mkdir(parents=True)
     (root / "src" / "type_as_you_speak").mkdir(parents=True)
     (root / "pyproject.toml").write_text(
-        '[project]\nname = "type-as-you-speak"\nversion = "0.0.0"\n', encoding="utf-8"
+        f'[project]\nname = "{wiring.DIST_NAME}"\nversion = "0.0.0"\n', encoding="utf-8"
     )
     python = root / ".venv" / "bin" / "python"
-    python.write_text("#!/bin/sh\necho 'type-as-you-speak 0.0.0-test'\n")
+    python.write_text("#!/bin/sh\necho 'tays Dictation 0.0.0-test'\n")
     python.chmod(0o755)
     tays = root / ".venv" / "bin" / "tays"
     tays.write_text("#!/bin/sh\nexit 0\n")
@@ -127,7 +127,7 @@ def test_use_checkout_refuses_a_different_project(home, tmp_path):
     other = tmp_path / "something-else"
     (other / ".venv" / "bin").mkdir(parents=True)
     (other / "pyproject.toml").write_text('[project]\nname = "not-tays"\n')
-    with pytest.raises(wiring.WiringError, match="type-as-you-speak"):
+    with pytest.raises(wiring.WiringError, match="tays"):
         wiring.use_checkout(other)
 
 
@@ -135,14 +135,14 @@ def test_use_checkout_refuses_a_corrupt_pyproject(home, tmp_path):
     broken = tmp_path / "broken"
     broken.mkdir()
     (broken / "pyproject.toml").write_text("[project\nname = ", encoding="utf-8")
-    with pytest.raises(wiring.WiringError, match="type-as-you-speak"):
+    with pytest.raises(wiring.WiringError, match="tays"):
         wiring.use_checkout(broken)
 
 
 def test_use_checkout_refuses_a_checkout_without_a_venv(home, tmp_path):
     bare = tmp_path / "bare"
     bare.mkdir()
-    (bare / "pyproject.toml").write_text('[project]\nname = "type-as-you-speak"\n')
+    (bare / "pyproject.toml").write_text(f'[project]\nname = "{wiring.DIST_NAME}"\n')
     with pytest.raises(wiring.WiringError, match="uv sync"):
         wiring.use_checkout(bare)
 
@@ -151,7 +151,7 @@ def test_use_checkout_refuses_a_venv_without_a_python(home, tmp_path):
     incomplete = tmp_path / "incomplete"
     (incomplete / ".venv" / "bin").mkdir(parents=True)
     (incomplete / "pyproject.toml").write_text(
-        '[project]\nname = "type-as-you-speak"\n'
+        f'[project]\nname = "{wiring.DIST_NAME}"\n'
     )
     with pytest.raises(wiring.WiringError, match="uv sync"):
         wiring.use_checkout(incomplete)

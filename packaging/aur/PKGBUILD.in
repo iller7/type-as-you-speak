@@ -37,7 +37,7 @@ depends=(
 makedepends=(python-build python-installer python-setuptools python-wheel)
 
 # Render with the checked source archive and its SHA-256 before running makepkg.
-_source="type_as_you_speak-$pkgver"
+_source="tays-$pkgver"
 source=("$url/releases/download/v$pkgver/$_source.tar.gz")
 sha256sums=('@SOURCE_SHA256@')
 

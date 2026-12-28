@@ -2980,6 +2980,107 @@ wheels = [
 ]
 
 [[package]]
+name = "tays"
+version = "0.13.0"
+source = { editable = "." }
+dependencies = [
+    { name = "ctranslate2" },
+    { name = "dbus-next" },
+    { name = "faster-whisper" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "onnxruntime" },
+    { name = "tokenizers" },
+]
+
+[package.optional-dependencies]
+cohere = [
+    { name = "torch" },
+    { name = "torchaudio" },
+    { name = "transformers", extra = ["torch"] },
+]
+cuda = [
+    { name = "nvidia-cublas-cu12", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
+    { name = "nvidia-cuda-nvrtc-cu12", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
+    { name = "nvidia-cuda-runtime-cu12", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
+    { name = "nvidia-cudnn-cu12", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
+]
+granite = [
+    { name = "torch" },
+    { name = "torchaudio" },
+    { name = "transformers", extra = ["torch"] },
+]
+gui = [
+    { name = "pyside6-essentials" },
+    { name = "tomlkit" },
+]
+parakeet = [
+    { name = "torch" },
+    { name = "torchaudio" },
+    { name = "transformers", extra = ["torch"] },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "build" },
+    { name = "hypothesis" },
+    { name = "mypy" },
+    { name = "pip-audit" },
+    { name = "pre-commit" },
+    { name = "pytest" },
+    { name = "pytest-cov" },
+    { name = "pyyaml" },
+    { name = "ruff" },
+    { name = "setuptools" },
+    { name = "twine" },
+    { name = "wheel" },
+    { name = "zizmor" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "ctranslate2", specifier = ">=4.0,<5" },
+    { name = "dbus-next", specifier = ">=0.2.3,<0.3" },
+    { name = "faster-whisper", specifier = ">=1.2.1,<2" },
+    { name = "numpy", specifier = ">=2.3,<3" },
+    { name = "nvidia-cublas-cu12", marker = "platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'cuda'", specifier = ">=12,<13" },
+    { name = "nvidia-cuda-nvrtc-cu12", marker = "platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'cuda'", specifier = ">=12,<13" },
+    { name = "nvidia-cuda-runtime-cu12", marker = "platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'cuda'", specifier = ">=12,<13" },
+    { name = "nvidia-cudnn-cu12", marker = "platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'cuda'", specifier = ">=9,<10" },
+    { name = "onnxruntime", specifier = ">=1.26,<2" },
+    { name = "pyside6-essentials", marker = "extra == 'gui'", specifier = ">=6.12,<7" },
+    { name = "tokenizers", specifier = ">=0.13,<1" },
+    { name = "tomlkit", marker = "extra == 'gui'", specifier = ">=0.15.3,<1" },
+    { name = "torch", marker = "extra == 'cohere'", specifier = ">=2.15,<3" },
+    { name = "torch", marker = "extra == 'granite'", specifier = ">=2.15,<3" },
+    { name = "torch", marker = "extra == 'parakeet'", specifier = ">=2.15,<3" },
+    { name = "torchaudio", marker = "extra == 'cohere'", specifier = ">=2.11.1,<3" },
+    { name = "torchaudio", marker = "extra == 'granite'", specifier = ">=2.11.1,<3" },
+    { name = "torchaudio", marker = "extra == 'parakeet'", specifier = ">=2.11.1,<3" },
+    { name = "transformers", extras = ["torch"], marker = "extra == 'cohere'", specifier = ">=5.27,<6" },
+    { name = "transformers", extras = ["torch"], marker = "extra == 'granite'", specifier = ">=5.27,<6" },
+    { name = "transformers", extras = ["torch"], marker = "extra == 'parakeet'", specifier = ">=5.27,<6" },
+]
+provides-extras = ["gui", "granite", "parakeet", "cohere", "cuda"]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "build", specifier = ">=1.6.1" },
+    { name = "hypothesis", specifier = ">=6.177.3" },
+    { name = "mypy", specifier = ">=2.5" },
+    { name = "pip-audit", specifier = ">=2.10.1" },
+    { name = "pre-commit", specifier = ">=4.7.0" },
+    { name = "pytest", specifier = ">=9.2.0" },
+    { name = "pytest-cov", specifier = ">=7.1.0" },
+    { name = "pyyaml", specifier = ">=6.0.4" },
+    { name = "ruff", specifier = ">=0.17.6" },
+    { name = "setuptools", specifier = "==84.2.1" },
+    { name = "twine", specifier = ">=7.0.0" },
+    { name = "wheel", specifier = ">=0.45.1" },
+    { name = "zizmor", specifier = ">=1.33.1" },
+]
+
+[[package]]
 name = "tokenizers"
 version = "0.23.3"
 source = { registry = "https://pypi.org/simple" }
@@ -3252,107 +3353,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/92/3c/58f808a359700f39a967dffede33efeac809262c03303fa3eec6afff8f49/twine-7.0.0.tar.gz", hash = "sha256:85cdb29c518efef867360ae4acd4b0dfd61c8654a22fca08e6f8539f05022177", size = 215032, upload-time = "2026-07-27T15:59:00.825Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/96/08/ddcdc06225eaad6de0e48e1002b06d919dbde20582d0662c7af51308e5d6/twine-7.0.0-py3-none-any.whl", hash = "sha256:b854164df26db268af05f49aa5c0344b10e27a494343ff05b1e0bad3b135f5a7", size = 43204, upload-time = "2026-07-27T15:58:59.26Z" },
-]
-
-[[package]]
-name = "type-as-you-speak"
-version = "0.13.0"
-source = { editable = "." }
-dependencies = [
-    { name = "ctranslate2" },
-    { name = "dbus-next" },
-    { name = "faster-whisper" },
-    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "onnxruntime" },
-    { name = "tokenizers" },
-]
-
-[package.optional-dependencies]
-cohere = [
-    { name = "torch" },
-    { name = "torchaudio" },
-    { name = "transformers", extra = ["torch"] },
-]
-cuda = [
-    { name = "nvidia-cublas-cu12", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
-    { name = "nvidia-cuda-nvrtc-cu12", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
-    { name = "nvidia-cuda-runtime-cu12", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
-    { name = "nvidia-cudnn-cu12", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
-]
-granite = [
-    { name = "torch" },
-    { name = "torchaudio" },
-    { name = "transformers", extra = ["torch"] },
-]
-gui = [
-    { name = "pyside6-essentials" },
-    { name = "tomlkit" },
-]
-parakeet = [
-    { name = "torch" },
-    { name = "torchaudio" },
-    { name = "transformers", extra = ["torch"] },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "build" },
-    { name = "hypothesis" },
-    { name = "mypy" },
-    { name = "pip-audit" },
-    { name = "pre-commit" },
-    { name = "pytest" },
-    { name = "pytest-cov" },
-    { name = "pyyaml" },
-    { name = "ruff" },
-    { name = "setuptools" },
-    { name = "twine" },
-    { name = "wheel" },
-    { name = "zizmor" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "ctranslate2", specifier = ">=4.0,<5" },
-    { name = "dbus-next", specifier = ">=0.2.3,<0.3" },
-    { name = "faster-whisper", specifier = ">=1.2.1,<2" },
-    { name = "numpy", specifier = ">=2.3,<3" },
-    { name = "nvidia-cublas-cu12", marker = "platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'cuda'", specifier = ">=12,<13" },
-    { name = "nvidia-cuda-nvrtc-cu12", marker = "platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'cuda'", specifier = ">=12,<13" },
-    { name = "nvidia-cuda-runtime-cu12", marker = "platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'cuda'", specifier = ">=12,<13" },
-    { name = "nvidia-cudnn-cu12", marker = "platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'cuda'", specifier = ">=9,<10" },
-    { name = "onnxruntime", specifier = ">=1.26,<2" },
-    { name = "pyside6-essentials", marker = "extra == 'gui'", specifier = ">=6.12,<7" },
-    { name = "tokenizers", specifier = ">=0.13,<1" },
-    { name = "tomlkit", marker = "extra == 'gui'", specifier = ">=0.15.3,<1" },
-    { name = "torch", marker = "extra == 'cohere'", specifier = ">=2.15,<3" },
-    { name = "torch", marker = "extra == 'granite'", specifier = ">=2.15,<3" },
-    { name = "torch", marker = "extra == 'parakeet'", specifier = ">=2.15,<3" },
-    { name = "torchaudio", marker = "extra == 'cohere'", specifier = ">=2.11.1,<3" },
-    { name = "torchaudio", marker = "extra == 'granite'", specifier = ">=2.11.1,<3" },
-    { name = "torchaudio", marker = "extra == 'parakeet'", specifier = ">=2.11.1,<3" },
-    { name = "transformers", extras = ["torch"], marker = "extra == 'cohere'", specifier = ">=5.27,<6" },
-    { name = "transformers", extras = ["torch"], marker = "extra == 'granite'", specifier = ">=5.27,<6" },
-    { name = "transformers", extras = ["torch"], marker = "extra == 'parakeet'", specifier = ">=5.27,<6" },
-]
-provides-extras = ["gui", "granite", "parakeet", "cohere", "cuda"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "build", specifier = ">=1.6.1" },
-    { name = "hypothesis", specifier = ">=6.177.3" },
-    { name = "mypy", specifier = ">=2.5" },
-    { name = "pip-audit", specifier = ">=2.10.1" },
-    { name = "pre-commit", specifier = ">=4.7.0" },
-    { name = "pytest", specifier = ">=9.2.0" },
-    { name = "pytest-cov", specifier = ">=7.1.0" },
-    { name = "pyyaml", specifier = ">=6.0.4" },
-    { name = "ruff", specifier = ">=0.17.6" },
-    { name = "setuptools", specifier = "==84.2.1" },
-    { name = "twine", specifier = ">=7.0.0" },
-    { name = "wheel", specifier = ">=0.45.1" },
-    { name = "zizmor", specifier = ">=1.33.1" },
 ]
 
 [[package]]

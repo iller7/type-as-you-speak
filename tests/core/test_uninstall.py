@@ -33,7 +33,7 @@ def home(monkeypatch, tmp_path):
     # never discloses the real repository the tests run from.
     checkout = tmp_path / "checkout"
     checkout.mkdir()
-    (checkout / "pyproject.toml").write_text('[project]\nname = "type-as-you-speak"\n')
+    (checkout / "pyproject.toml").write_text('[project]\nname = "tays"\n')
     monkeypatch.setattr(
         uninstall.wiring, "installation_path", lambda *args: str(checkout)
     )
@@ -167,7 +167,7 @@ def test_detects_pipx_and_leaves_the_link_to_it(home):
     steps, guidance = uninstall.build_plan(state, keep_history=None)
     # The app does not remove pipx's link — pipx owns it.
     assert not any(step.target == str(link) for step in steps)
-    assert any("pipx uninstall type-as-you-speak" in item.commands for item in guidance)
+    assert any("pipx uninstall tays" in item.commands for item in guidance)
 
 
 def test_detects_a_distro_package_install(home, monkeypatch):

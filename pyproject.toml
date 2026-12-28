@@ -3,7 +3,7 @@ requires = ["setuptools>=84.2.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "type-as-you-speak"
+name = "tays"
 version = "0.13.0"
 description = "AI voice dictation - privacy-first local dictation for Linux desktops."
 readme = "README.md"

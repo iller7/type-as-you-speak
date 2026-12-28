@@ -7,16 +7,29 @@ import re
 import subprocess
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 
 from packaging.requirements import Requirement
 
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def first_party_name() -> str:
+    """The app's own distribution, normalised -- derived from pyproject so a
+    rename cannot silently add the app itself to the third-party inventory,
+    which pip-audit then cannot resolve (the app is not on any index)."""
+    with (ROOT / "pyproject.toml").open("rb") as handle:
+        name = tomllib.load(handle)["project"]["name"]
+    return re.sub(r"[-_.]+", "-", name).lower()
+
 
 def requirements(directory: Path, system_packages=()) -> list[str]:
     packages = {}
+    own = first_party_name()
     for dist in importlib.metadata.distributions(path=[str(directory)]):
         name = re.sub(r"[-_.]+", "-", dist.metadata["Name"]).lower()
-        if name == "type-as-you-speak":
+        if name == own:
             continue
         if name in packages:
             raise ValueError(f"Duplicate distribution: {name}")

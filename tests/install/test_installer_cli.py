@@ -89,7 +89,7 @@ elif [ "$3" = type_as_you_speak.autostart ]; then
 elif [ "$3" = type_as_you_speak.addons ]; then
   exec "$REAL_PYTHON" "$@"
 elif [ "$1" = -I ]; then
-  echo 'type-as-you-speak synthetic'
+  echo 'tays synthetic'
 else
   mkdir -p "$TAYS_HOME/venv/bin"
   printf '%s\\n' "$@" > "$TAYS_HOME/profile-arguments"
@@ -182,7 +182,7 @@ elif [ "$3" = type_as_you_speak.autostart ]; then
 elif [ "$3" = type_as_you_speak.addons ]; then
   exec "$REAL_PYTHON" "$@"
 elif [ "$1" = -I ]; then
-  echo 'type-as-you-speak synthetic'
+  echo 'tays synthetic'
 else
   mkdir -p "$TAYS_HOME/venv/bin"
   ln -s "$0" "$TAYS_HOME/venv/bin/python"
@@ -816,9 +816,9 @@ def _wired_snapshot_layout(tmp_path):
     (installation / "venv").symlink_to(env_dir)
     checkout = tmp_path / "checkout"
     (checkout / ".venv" / "bin").mkdir(parents=True)
-    (checkout / "pyproject.toml").write_text('[project]\nname = "type-as-you-speak"\n')
+    (checkout / "pyproject.toml").write_text('[project]\nname = "tays"\n')
     python = checkout / ".venv" / "bin" / "python"
-    python.write_text("#!/bin/sh\necho 'type-as-you-speak 0.0.0-test'\n")
+    python.write_text("#!/bin/sh\necho 'tays Dictation 0.0.0-test'\n")
     python.chmod(0o755)
     tays = checkout / ".venv" / "bin" / "tays"
     tays.write_text("#!/bin/sh\nexit 0\n")

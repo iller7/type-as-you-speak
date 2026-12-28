@@ -10,7 +10,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
-ARCHIVE = f"type_as_you_speak-{VERSION}.tar.gz"
+ARCHIVE = f"tays-{VERSION}.tar.gz"
 
 
 def render(directory, entries):
@@ -38,7 +38,7 @@ def test_recipe_rejects_unverified_sources(tmp_path, case):
     digest = hashlib.sha256(b"source").hexdigest()
     entry = f"{digest}  {ARCHIVE}"
     entries = {
-        "stale": [f"{digest}  type_as_you_speak-0.6.0.tar.gz"],
+        "stale": [f"{digest}  tays-0.6.0.tar.gz"],
         "mismatch": [f"{'0' * 64}  {ARCHIVE}"],
         "duplicate": [entry, entry],
         "mixed": [entry, f"{'0' * 64} *{ARCHIVE}"],

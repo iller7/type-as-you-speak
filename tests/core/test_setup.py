@@ -515,11 +515,11 @@ def test_setup_wires_a_dev_checkout(monkeypatch, tmp_path, capsys):
     (checkout / ".venv" / "bin").mkdir(parents=True)
     (checkout / "src" / "type_as_you_speak").mkdir(parents=True)
     (checkout / "pyproject.toml").write_text(
-        '[project]\nname = "type-as-you-speak"\nversion = "0.0.0"\n',
+        '[project]\nname = "tays"\nversion = "0.0.0"\n',
         encoding="utf-8",
     )
     python = checkout / ".venv" / "bin" / "python"
-    python.write_text("#!/bin/sh\necho 'type-as-you-speak 0.0.0-test'\n")
+    python.write_text("#!/bin/sh\necho 'tays Dictation 0.0.0-test'\n")
     python.chmod(0o755)
     tays = checkout / ".venv" / "bin" / "tays"
     tays.write_text("#!/bin/sh\nexit 0\n")

@@ -71,7 +71,7 @@ def test_source_archive_preserves_all_supplemental_notices(distributions):
     with tarfile.open(next(distributions.glob("*.tar.gz"))) as source:
         for path in (ROOT / "packaging/third-party-notices").rglob("*"):
             if path.is_file():
-                member = f"type_as_you_speak-{VERSION}/{path.relative_to(ROOT)}"
+                member = f"tays-{VERSION}/{path.relative_to(ROOT)}"
                 assert source.extractfile(member).read() == path.read_bytes()
 
 
@@ -97,7 +97,7 @@ def test_source_notices_and_checker_cannot_be_omitted_or_changed(
         ]
     with tarfile.open(archive, "w:gz") as source:
         for member, content in members:
-            if member.name == f"type_as_you_speak-{VERSION}/{target}":
+            if member.name == f"tays-{VERSION}/{target}":
                 if not changed:
                     continue
                 content = b"Changed supplemental notice or checker\n"
@@ -137,7 +137,7 @@ def test_source_header_or_project_mismatch_is_rejected(distributions, target, fi
         ]
     with tarfile.open(archive, "w:gz") as source:
         for member, content in members:
-            if member.name == f"type_as_you_speak-{VERSION}/{target}":
+            if member.name == f"tays-{VERSION}/{target}":
                 if field == "identity":
                     content = content.replace(VERSION.encode(), b"0.0.1", 1)
                 else:

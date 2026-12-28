@@ -317,7 +317,7 @@ def cmd_monitor(_args) -> int:
                 file=sys.stderr,
             )
             print(
-                "Install it with:  pip install 'type-as-you-speak[gui]'",
+                "Install it with:  pip install 'tays[gui]'",
                 file=sys.stderr,
             )
             return 1
@@ -389,7 +389,7 @@ def cmd_tray(_args) -> int:
                 file=sys.stderr,
             )
             print(
-                "Install it with:  pip install 'type-as-you-speak[gui]'",
+                "Install it with:  pip install 'tays[gui]'",
                 file=sys.stderr,
             )
             return 1
@@ -448,7 +448,7 @@ def cmd_pill(_args) -> int:
                 file=sys.stderr,
             )
             print(
-                "Install it with:  pip install 'type-as-you-speak[gui]'",
+                "Install it with:  pip install 'tays[gui]'",
                 file=sys.stderr,
             )
             return 1

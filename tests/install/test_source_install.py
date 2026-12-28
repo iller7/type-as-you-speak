@@ -59,7 +59,9 @@ def source(tmp_path, monkeypatch):
     project = tmp_path / "checkout"
     package = project / "src/type_as_you_speak"
     package.mkdir(parents=True)
-    (project / "pyproject.toml").write_text('[project]\nversion = "1.0.0"\n')
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "tays"\nversion = "1.0.0"\n'
+    )
     (project / "uv.lock").write_text("synthetic lock\n")
     (package / "__init__.py").write_text('VERSION = "1.0.0"\n')
     (package / "__main__.py").write_text(
@@ -111,7 +113,9 @@ def test_installed_code_is_independent_and_upgrade_keeps_previous(source):
     first = tools.install(project, root, sys.executable)
     assert version(root / "venv") == "tays Dictation 1.0.0"
     (project / "src/type_as_you_speak/__init__.py").write_text('VERSION = "1.0.1"\n')
-    (project / "pyproject.toml").write_text('[project]\nversion = "1.0.1"\n')
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "tays"\nversion = "1.0.1"\n'
+    )
     assert version(root / "venv") == "tays Dictation 1.0.0"
     second = tools.install(project, root, sys.executable)
     assert version(root / "venv") == "tays Dictation 1.0.1"
@@ -264,7 +268,7 @@ def test_real_locked_app_installs_outside_checkout(tmp_path):
     )
     licence = Path("packaging/third-party-notices/silero-vad/LICENSE.txt")
     site = Path(imported).parent.parent
-    installed = next(site.glob(f"type_as_you_speak-*.dist-info/licenses/{licence}"))
+    installed = next(site.glob(f"tays-*.dist-info/licenses/{licence}"))
     assert installed.read_bytes() == (ROOT / licence).read_bytes()
     broken = tmp_path / "changed-checkout"
     broken.mkdir()

@@ -35,7 +35,7 @@ def main():
     if args.output.exists():
         parser.error("Output already exists; remove it explicitly before regenerating")
     wheels = sorted(args.wheelhouse.glob("*.whl"))
-    app = [p for p in wheels if p.name.startswith("type_as_you_speak-")]
+    app = [p for p in wheels if p.name.startswith("tays-")]
     if len(app) != 1 or len(wheels) < 2:
         parser.error("Expected one application wheel and its Linux x86-64 dependencies")
     sources = [wheel_source(p) for p in wheels if p != app[0]]
@@ -54,7 +54,7 @@ def main():
     application = manifest["modules"][-1]
     application["sources"] = [{"type": "dir", "path": "source"}]
     application["build-commands"][0] = (
-        "pip3 install --no-index --no-deps --prefix=/app type_as_you_speak-*.whl"
+        "pip3 install --no-index --no-deps --prefix=/app tays-*.whl"
     )
     target = args.output / "source"
     target.mkdir(parents=True)

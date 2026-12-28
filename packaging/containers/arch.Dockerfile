@@ -19,11 +19,11 @@ RUN --network=none pacman -U --noconfirm tays-ci-inference-*.pkg.tar.zst
 COPY --chown=builder:builder . ./source/
 USER builder
 RUN --network=none mkdir package && cd source && python -m build --sdist --no-isolation --outdir ../package && \
-    cd ../package && sha256sum type_as_you_speak-*.tar.gz > SHA256SUMS && \
+    cd ../package && sha256sum tays-*.tar.gz > SHA256SUMS && \
     python ../source/scripts/render-aur.py . > PKGBUILD && \
     makepkg --printsrcinfo > .SRCINFO && \
     version=$(sed -n 's/^[[:space:]]*pkgver = //p' .SRCINFO) && \
-    grep -F "source = https://github.com/iller7/type-as-you-speak/releases/download/v$version/type_as_you_speak-$version.tar.gz" .SRCINFO && \
+    grep -F "source = https://github.com/iller7/type-as-you-speak/releases/download/v$version/tays-$version.tar.gz" .SRCINFO && \
     grep -F "sha256sums = $(cut -d' ' -f1 SHA256SUMS)" .SRCINFO && \
     makepkg --cleanbuild --noconfirm
 USER root

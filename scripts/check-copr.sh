@@ -7,7 +7,7 @@ trap 'rm -rf "$work"' EXIT
 recipe=packaging/containers/copr.Dockerfile
 version=$(uv version --short)
 uv build --sdist --out-dir "$work/source"
-tar -tzf "$work/source/type_as_you_speak-$version.tar.gz" > "$work/contents"
+tar -tzf "$work/source/tays-$version.tar.gz" > "$work/contents"
 if grep -E '/wheelhouse/|\.(whl|onnx|so|safetensors)(\.|$)' "$work/contents"; then
   echo "Unexpected bundled runtime in the source archive" >&2
   exit 1
