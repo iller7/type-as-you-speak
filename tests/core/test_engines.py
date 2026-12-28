@@ -178,3 +178,48 @@ def test_whisper_warmup_consumes_the_segment_generator():
 
     engines.get("whisper").warmup(SimpleNamespace(transcribe=transcribe))
     assert decoded == [(runtime.SR * 2, runtime.LANG)]
+
+
+def test_failure_categories_are_one_vocabulary_with_one_string_form():
+    """#799: the classification is a single point — ``classify_error``
+    returns the vocabulary member and ``error_detail`` is its string form.
+    A consumer branching on the member cannot be broken by a reworded
+    category, and this battery pins every member to its documented string:
+    the wording is user-facing and must not drift by accident."""
+    from type_as_you_speak.engines import FailureKind, classify_error, error_detail
+
+    assert {member.value for member in FailureKind} == {
+        "not cached",
+        "permission denied",
+        "missing dependency",
+        "missing file",
+        "insufficient memory",
+        "GPU runtime library missing or unloadable",
+        "device unavailable",
+        "backend failure",
+    }
+    cases = [
+        (PermissionError("no"), FailureKind.PERMISSION),
+        (ImportError("no module"), FailureKind.DEPENDENCY),
+        (FileNotFoundError("no file"), FailureKind.FILE),
+        (MemoryError(), FailureKind.MEMORY),
+        (RuntimeError("CUDA out of memory"), FailureKind.MEMORY),
+        # The realistic #553 first-inference message: the precise pattern
+        # wins over the generic device tokens it also carries.
+        (
+            RuntimeError("Library libcublas.so.12 is not found or cannot be loaded"),
+            FailureKind.RUNTIME_LIBRARY,
+        ),
+        (RuntimeError("CUDA driver version is insufficient"), FailureKind.DEVICE),
+        (RuntimeError("boom"), FailureKind.BACKEND),
+    ]
+    for error, kind in cases:
+        assert classify_error(error) is kind
+        # The string form IS the member's value — one wording, one owner.
+        assert error_detail(error) == kind.value
+    # Every member is reachable through the classifier except the one the
+    # setup ladder assigns itself (models.py owns the hint constant whose
+    # identity marks a cache miss).
+    assert {classify_error(error) for error, _ in cases} == set(FailureKind) - {
+        FailureKind.NOT_CACHED
+    }

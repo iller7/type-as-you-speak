@@ -34,6 +34,7 @@ the `engine` key against it without an import cycle.
 """
 
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 import re
 import traceback
@@ -49,26 +50,53 @@ def diagnostic_model(name: str) -> str:
     return name if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", name) else "custom"
 
 
-def error_detail(error: BaseException) -> str:
-    """Classify locally. Never copy a backend message or path into the log."""
+class FailureKind(Enum):
+    """The failure categories the setup ladder distinguishes (#799): one
+    vocabulary, owned next to the classifier. A consumer branches on the
+    member, never on the formatted string — re-matching the text is how a
+    reworded category silently changes the diagnosis. ``NOT_CACHED`` is
+    the one member the classifier never returns: the setup ladder assigns
+    it itself (models.py owns the hint constant whose identity marks a
+    cache miss)."""
+
+    NOT_CACHED = "not cached"
+    PERMISSION = "permission denied"
+    DEPENDENCY = "missing dependency"
+    FILE = "missing file"
+    MEMORY = "insufficient memory"
+    RUNTIME_LIBRARY = "GPU runtime library missing or unloadable"
+    DEVICE = "device unavailable"
+    BACKEND = "backend failure"
+
+
+def classify_error(error: BaseException) -> FailureKind:
+    """The single classification point (#799): the isinstance checks and
+    the backend-token matching happen here and nowhere else."""
     if isinstance(error, PermissionError):
-        return "permission denied"
+        return FailureKind.PERMISSION
     if isinstance(error, ImportError):
-        return "missing dependency"
+        return FailureKind.DEPENDENCY
     if isinstance(error, FileNotFoundError):
-        return "missing file"
+        return FailureKind.FILE
     message = error.args[0] if error.args and type(error.args[0]) is str else ""
     hint = message[:512].casefold()
     if isinstance(error, MemoryError) or "out of memory" in hint:
-        return "insufficient memory"
+        return FailureKind.MEMORY
     # CTranslate2's first-inference library-load message (#553): the precise
     # pattern wins over the generic device tokens — a libcudnn load failure
     # carries both "cudnn" and the pattern.
     if "is not found or cannot be loaded" in hint:
-        return "GPU runtime library missing or unloadable"
+        return FailureKind.RUNTIME_LIBRARY
     if any(token in hint for token in ("cuda", "cudnn", "rocm")):
-        return "device unavailable"
-    return "backend failure"
+        return FailureKind.DEVICE
+    return FailureKind.BACKEND
+
+
+def error_detail(error: BaseException) -> str:
+    """Classify locally. Never copy a backend message or path into the log.
+    The string form of the classification (#799) — the wording lives in
+    ``FailureKind``, so every surface reads the same category."""
+    return classify_error(error).value
 
 
 def crash_fingerprint(error: BaseException) -> str:

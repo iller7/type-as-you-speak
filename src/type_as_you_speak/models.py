@@ -4,12 +4,19 @@
 device ladder, the NVIDIA preload, and the in-session CPU fallback helper."""
 
 import ctypes
+from dataclasses import dataclass
 import os
 import site
 
 from . import privacy as _privacy
 from . import cuda, runtime, session_log, system
-from .engines import ModelSetupError, diagnostic_model, error_detail
+from .engines import (
+    FailureKind,
+    ModelSetupError,
+    classify_error,
+    diagnostic_model,
+    error_detail,
+)
 
 # The one cache-miss hint, shared by the load path below and the start
 # preflight in lifecycle (#288 first-load walk).
@@ -98,6 +105,26 @@ def _load_model(name, **options):
         raise ModelSetupError(NOT_CACHED_HINT) from error
 
 
+@dataclass(frozen=True)
+class _CandidateFailure:
+    """One ladder candidate's failure as structured data (#799): the
+    diagnosis branches on ``kind``, never on the formatted text — a
+    reworded category cannot silently reroute it. ``line`` formats for the
+    terminal error only, at the end."""
+
+    kind: FailureKind
+    model: str
+    type_name: str
+
+    def line(self) -> str:
+        detail = (
+            self.kind.value
+            if self.kind is FailureKind.NOT_CACHED
+            else f"{self.type_name}: {self.kind.value}"
+        )
+        return f"{self.model}: {detail}"
+
+
 def build_model():
     """Pick a model + device from config.
 
@@ -169,20 +196,25 @@ def build_model():
                 and bool(e.args)
                 and e.args[0] == NOT_CACHED_HINT
             )
-            if cache_miss:
-                detail = "not cached"
-            else:
-                detail = f"{type(e).__name__}: {error_detail(e)}"
-            causes.append(f"{diagnostic_model(cand)}: {detail}")
+            causes.append(
+                _CandidateFailure(
+                    # Structured (#799): the diagnosis below branches on the
+                    # kind, never on the formatted text.
+                    kind=FailureKind.NOT_CACHED if cache_miss else classify_error(e),
+                    model=diagnostic_model(cand),
+                    type_name="" if cache_miss else type(e).__name__,
+                )
+            )
             session_log.log(
                 f"{gpu_label} {diagnostic_model(cand)} unavailable ({type(e).__name__})"
             )
             system._log_line(f"{gpu_label} model failure: {error_detail(e)}")
 
     # No GPU model loaded.
-    specifics = "; ".join(causes)
+    specifics = "; ".join(cause.line() for cause in causes)
+    kinds = [cause.kind for cause in causes]
     if device == "cuda":
-        if any("runtime library" in c for c in causes):
+        if FailureKind.RUNTIME_LIBRARY in kinds:
             # The driver is fine; the runtime libraries are what failed
             # (#553) — name the real cause instead of pointing at the driver.
             raise ModelSetupError(
@@ -195,7 +227,7 @@ def build_model():
         # The driver hint applies to device/backend causes only (#765): when
         # every candidate was merely uncached, the download hint is the
         # actionable one.
-        if all(c.endswith(": not cached") for c in causes):
+        if all(kind is FailureKind.NOT_CACHED for kind in kinds):
             hint = NOT_CACHED_HINT
         else:
             hint = (
