@@ -52,7 +52,7 @@ A feature merge updates the release-please PR; merging that release PR is a sepa
 
 ## Licensing and community
 
-The public core is AGPL-3.0-only; see [licensing scope](docs/licensing.md). Contributions do not automatically grant alternative commercial-licensing rights. Do not claim a CLA exists or include outside contributions in a proprietary edition without the required copyright-holder permissions; the rights review remains in [#10](https://github.com/iller7/type-as-you-speak/issues/10).
+The public core is AGPL-3.0-only; see [licensing scope](docs/licensing.md). External first-party code is merged only under the [Individual Contributor License Agreement](CLA.md) — currently a draft pending the professional legal review tracked in [#10](https://github.com/iller7/type-as-you-speak/issues/10) — which lets the maintainer offer commercial terms beyond AGPL on code he controls without revoking a contribution's public terms. A sign-off, a commit signature or contributor credit alone grants no such rights; until the CLA review lands, external first-party contributions are not accepted.
 
 Dependency upgrades that change the locked CTranslate2, Qt for Python, PyAV or faster-whisper distributions require reviewing the affected upstream notice record and refreshing the [supplemental notices manifest](https://github.com/iller7/type-as-you-speak/tree/master/packaging/third-party-notices); an upgrade cannot silently inherit the previous version's review.
 
