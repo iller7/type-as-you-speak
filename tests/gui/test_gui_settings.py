@@ -1794,6 +1794,46 @@ def test_replacement_controls_stay_live_under_the_torch_engines(standalone):
     standalone._eng_btns["whisper"].setChecked(True)
 
 
+def test_corrections_examples_are_concrete_and_true(standalone):
+    """#826 (user request 2026-12-28): the Cleanup rules and Replacements
+    areas spoke in abstract grammar only — "<phrase>", "from => to" — so a
+    first-time user had to mentally run the pass. They now carry worked
+    before→after examples: concrete phrases in the placeholder, a full
+    example in the help tip. This test pins copy and behaviour together —
+    every example the surfaces show must be true of the real pass."""
+    from type_as_you_speak import gui_data, text
+
+    standalone.reload()
+    # The placeholders name real phrases, not <phrase> tokens.
+    rules_ph = standalone.rules_area.placeholderText()
+    repl_ph = standalone.replacements_area.placeholderText()
+    assert "<phrase>" not in rules_ph
+    assert "drop-after: the bold" in rules_ph
+    assert "keep-after: I mean" in rules_ph
+    assert "teh => the" in repl_ph
+    # The tips carry the worked examples ...
+    tips = gui_data.TIPS["cleanup_rules"]
+    assert "let's go the bold part" in tips
+    assert "the red one, I mean the blue" in tips
+    repl_tips = gui_data.TIPS["replacements"]
+    assert "I saw teh cat" in repl_tips
+    # ... and the real functions reproduce them exactly, so the copy can
+    # never drift from the behaviour.
+    assert (
+        text.cleanup_dictation(
+            "let's go the bold part", [], [("drop-after", "the bold")]
+        )
+        == "let's go"
+    )
+    assert (
+        text.cleanup_dictation(
+            "the red one, I mean the blue", [], [("keep-after", "I mean")]
+        )
+        == "the blue"
+    )
+    assert text.apply_replacements("I saw teh cat", [("teh", "the")]) == "I saw the cat"
+
+
 # ---- voice-command controls (#430) ------------------------------------------------
 
 
