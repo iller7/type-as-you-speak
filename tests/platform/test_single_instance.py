@@ -1377,20 +1377,97 @@ def test_cmd_start_reports_already_running_as_json(isolated_start, monkeypatch, 
         cli._release_lock(holder)
 
 
-def test_cmd_start_honours_the_model_override(isolated_start, monkeypatch):
-    # The per-run model override must reach the engine through the env before
-    # it is imported — the engine reads DICTATE_MODEL at import time.
-    monkeypatch.setenv("DICTATE_MODEL", "previous")
+class _ExecAttempted(Exception):
+    """Raised by the os.execve stand-in: the re-exec was attempted, and the
+    real execve would never return."""
+
+
+def _capture_execve(monkeypatch):
+    captured: dict = {}
+
+    def fake_execve(path, argv, env):
+        captured["path"], captured["argv"], captured["env"] = path, argv, env
+        raise _ExecAttempted()
+
+    monkeypatch.setattr(os, "execve", fake_execve)
+    return captured
+
+
+def test_cmd_start_model_override_reaches_the_session(isolated_start, monkeypatch):
+    # #793: the per-run override must reach the config the session RUNS —
+    # not just os.environ. This process's runtime loaded at import, so
+    # cmd_start re-execs a fresh process carrying the override in its env;
+    # the child reads DICTATE_MODEL into runtime at import (test_config pins
+    # the env->config half; test_fresh_process below pins the derived
+    # globals half). The parent must not run the session on stale config.
+    from type_as_you_speak import engine, runtime
+
+    monkeypatch.setitem(runtime.CFG, "model_name", "medium.en")
+    captured = _capture_execve(monkeypatch)
+    started = []
+    monkeypatch.setattr(engine, "main", lambda: started.append(True) or 0)
+
+    with pytest.raises(_ExecAttempted):
+        cli.cmd_start(SimpleNamespace(model="small.en"))
+    assert captured["env"]["DICTATE_MODEL"] == "small.en"
+    assert captured["argv"][1:3] == ["-m", "type_as_you_speak"]
+    assert not started, "the parent must not run the session on stale config"
+    assert not (isolated_start / "live.pid").exists(), "the parent must not lock"
+
+
+def test_cmd_start_engine_override_reaches_the_session(isolated_start, monkeypatch):
+    # Same re-exec rule for the engine override (DICTATE_ENGINE -> engine,
+    # config._ENV_MAP): the session must run the engine the user asked for,
+    # not the one the import-time config happened to name (#793).
+    from type_as_you_speak import runtime
+
+    monkeypatch.setitem(runtime.CFG, "engine", "whisper")
+    captured = _capture_execve(monkeypatch)
+
+    with pytest.raises(_ExecAttempted):
+        cli.cmd_start(SimpleNamespace(engine="granite"))
+    assert captured["env"]["DICTATE_ENGINE"] == "granite"
+
+
+def test_cmd_start_no_reexec_when_runtime_already_reads_the_override(
+    isolated_start, monkeypatch
+):
+    # The equality check: when this process's runtime already reads the
+    # override, a restart would be pure ceremony — the session runs it as
+    # is (#793). And the parent must not mutate os.environ: the override
+    # travels in the exec env, and a leaked DICTATE_* would mislead later
+    # children (the pill) about the session's config.
+    from type_as_you_speak import engine, runtime
+
+    monkeypatch.setitem(runtime.CFG, "model_name", "small.en")
+    monkeypatch.delenv("DICTATE_MODEL", raising=False)
+    monkeypatch.setattr(os, "execve", lambda *a: pytest.fail("no re-exec needed"))
+    started = []
+    monkeypatch.setattr(engine, "main", lambda: started.append(True) or 0)
+
     assert cli.cmd_start(SimpleNamespace(model="small.en")) == 0
-    assert os.environ["DICTATE_MODEL"] == "small.en"
+    assert started, "the session runs in this process"
+    assert "DICTATE_MODEL" not in os.environ
 
 
-def test_cmd_start_honours_the_engine_override(isolated_start, monkeypatch):
-    # Same import-time rule for the engine override (DICTATE_ENGINE ->
-    # engine, config._ENV_MAP).
-    monkeypatch.setenv("DICTATE_ENGINE", "whisper")
-    assert cli.cmd_start(SimpleNamespace(engine="granite")) == 0
-    assert os.environ["DICTATE_ENGINE"] == "granite"
+def test_fresh_process_reads_the_override_into_the_runtime_globals():
+    # The child side of #793's chain, end to end: a fresh process — what
+    # cmd_start re-execs into — reads DICTATE_MODEL into the derived runtime
+    # globals the engine's main() actually runs on, not just into
+    # load_config()'s return value.
+    script = (
+        "from type_as_you_speak import runtime;"
+        "print(runtime.MODEL_NAME, runtime.CFG['model_name'])"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "DICTATE_MODEL": "tiny.en"},
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.split() == ["tiny.en", "tiny.en"]
 
 
 def test_cmd_start_surfaces_config_warnings(isolated_start, capsys):
