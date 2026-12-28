@@ -128,6 +128,38 @@ def test_doctor_json_is_a_machine_readable_report(quiet_probes, capsys):
     assert rep["warnings"] == []
 
 
+def test_doctor_report_carries_the_install_identity(quiet_probes, capsys):
+    # #18-B: doctor is the CLI's diagnostic surface — the report carries the
+    # install location next to the version (the same disclosure every other
+    # surface gives, #469), so install drift needs no shell forensics.
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["install"]["install_path"]
+    assert rep["install"]["wired_checkout"] is None
+    assert rep["install"]["wiring_mismatch"] is False
+
+
+def test_doctor_render_names_the_install_location(quiet_probes, capsys):
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "install" in out
+
+
+def test_doctor_warns_when_a_wiring_disagrees_with_the_install(
+    quiet_probes, capsys, tmp_path
+):
+    state = tmp_path / "state" / "type-as-you-speak"
+    state.mkdir(parents=True)
+    (state / "wiring.json").write_text(
+        json.dumps({"mode": "unmanaged", "checkout": "/somewhere/else"}),
+        encoding="utf-8",
+    )
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "/somewhere/else" in out
+    assert "warning" in out.lower()
+
+
 def test_doctor_human_output_has_every_section(quiet_probes, capsys):
     assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
     out = capsys.readouterr().out

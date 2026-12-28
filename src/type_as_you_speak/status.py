@@ -270,8 +270,10 @@ def _status_dict() -> dict:
 
 def _print_install_disclosure(disclosure: dict) -> None:
     """The human-readable twin of the status JSON's disclosure keys (issue
-    #469): where this install lives, and a warning when a source-first
-    # wiring points at a different checkout — the drift made visible."""
+    #469): which build this is (#18-B), where this install lives, and a
+    warning when a source-first wiring points at a different checkout —
+    the drift made visible."""
+    print(f"  version: {__version__}")
     print(f"  installed at: {disclosure['install_path']}")
     wired = disclosure["wired_checkout"]
     if wired:

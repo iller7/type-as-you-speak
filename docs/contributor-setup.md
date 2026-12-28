@@ -33,6 +33,8 @@ uv run --locked tays --version
 
 Use `uv run --locked` so commands run against this checkout rather than a separately installed `tays`. Keep `uv.lock` committed. A deliberate dependency refresh uses `uv lock --upgrade`, followed by appropriate tests, dependency audits and package checks; do not hand-edit the lockfile.
 
+An explicit `uv sync` that does not include the engine extras removes a previously installed engine chain from the venv — uv's precise sync prunes packages outside the lock and the requested extras. If dictation later reports missing engine tools after such a sync, re-add the chain with `uv sync --locked --extra gui --extra granite` (or `--extra parakeet` / `--extra cohere`), or use the GUI's **Install system tools** button.
+
 ## Run the app on Linux
 
 Follow the [system requirements](install-source.md#requirements) for ffmpeg, `pactl`, compatible ydotool/client-daemon input access, clipboard tools, notifications and libseccomp. `tays setup` diagnoses tools and creates sample configuration; with your consent it can install the missing system packages (input stack, GPU runtime, docs toolchain), but it does not grant device permissions.

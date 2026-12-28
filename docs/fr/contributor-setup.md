@@ -67,6 +67,8 @@ Un miroir local optionnel des vérifications de `make lint` est disponible par c
 
 Les hooks réutilisent délibérément l'environnement de développement synchronisé plutôt que des environnements pre-commit isolés, pour que leurs versions ne dérivent pas de `uv.lock` ni des épingles de la CI ; le compromis est le prérequis habituel de `make setup` plus les outils système, partagé avec `make check`.
 
+Une `uv sync` explicite qui n'inclut pas les extras du moteur retire la chaîne de moteur installée précédemment du venv — la synchronisation précise d'uv élimine les paquets hors du lock et des extras demandés. Si la dictation signale ensuite des outils de moteur manquants après une telle synchronisation, réinstallez la chaîne avec `uv sync --locked --extra gui --extra granite` (ou `--extra parakeet` / `--extra cohere`), ou utilisez le bouton **Install system tools** de l'interface.
+
 Utilisez [Tests et plateformes](testing.md) pour ce qui est testé, et [Preuves de tests](test-evidence.md) pour les commandes de reconnaissance avec modèle épinglé, la sonde réseau natif Linux et les lignes de base. Les vérifications de paquets en conteneur couvrent plus que `make check`, mais aucune des deux ne certifie le micro, le focus, les permissions ni le comportement GPU. Les détails d'empaquetage natif vivent dans le [guide d'empaquetage](https://github.com/iller7/type-as-you-speak/blob/master/packaging/README.md).
 
 ## Exécuter la suite de tests

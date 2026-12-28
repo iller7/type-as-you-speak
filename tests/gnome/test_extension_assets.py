@@ -116,6 +116,21 @@ def test_not_installed_state_has_its_own_menu_wording():
     assert "Install tays Dictation" in js
 
 
+def test_menu_discloses_the_resolved_version():
+    """#18-B: the extension surface discloses the build it resolved from
+    the status JSON — the applet's version corner (#416) parity — so a
+    checkout-vs-installed drift is visible on this surface too."""
+    js = _extension_js()
+    assert "this._versionItem" in js
+    assert re.search(r"this\._version = st\.version", js), (
+        "the version must come from the status poll"
+    )
+    assert re.search(
+        r"this\._versionItem\.visible = this\._version\.length > 0",
+        js,
+    ), "the entry shows only once a version has been reported"
+
+
 def test_cancel_item_sits_beside_stop_and_drives_the_cli():
     """Cancel (#458) is Stop's discard twin: the menu must expose it beside
     Stop with wording that tells the two apart, only while a session runs,

@@ -47,6 +47,7 @@ except ImportError:  # pragma: no cover — legacy direct-run fallback; a bare
     import offline as _offline
 
 from . import (
+    __version__,
     devices,
     runtime,
     session_log,
@@ -59,6 +60,7 @@ from . import (
     engines,
     system,
     resident,
+    wiring,
 )
 from .runtime import (
     CFG,
@@ -217,7 +219,23 @@ def _session_input_device() -> str:
     return device
 
 
+def _identity_line():
+    """The session's install identity (#18-B, decision recorded on #18): the
+    version and where this process's code lives, as the session log's first
+    line. Every surface already discloses its install (#469); this attributes
+    the session itself, so a checkout-vs-installed mismatch — the recorded
+    tray-vs-applet shape, where one install honoured a feature the other
+    lacked — is diagnosable from live.log alone. Facts only: the path, never
+    content."""
+    report = wiring.report()
+    line = f"session: tays Dictation {__version__} · install {report['install_path']}"
+    if report["wiring_mismatch"]:
+        line += f" · WARNING: source-first wiring points at {report['wired_checkout']}"
+    return line
+
+
 def main():
+    session_log.log(_identity_line())
     if runtime.CFG.get("strict_offline", True):
         try:
             _offline.enforce()

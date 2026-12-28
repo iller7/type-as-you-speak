@@ -11,8 +11,9 @@ GPU fallback ladder, the recorded keybind and the config warnings
 
 Privacy is the contract, not an afterthought: the report never carries
 speech, hotwords, credentials or private paths beyond the user's own
-config file — the one path it names is the product's own launcher, when a
-dictation-key binding is dead and the user has to recognise it. Probes
+config file — the paths it names are the product's own launcher, when a
+dictation-key binding is dead and the user has to recognise it, and the
+install location (#18-B), which every surface discloses. Probes
 report names, kinds and booleans; config warnings name keys and
 positions, never values. Every probe degrades to "not available"
 instead of raising, so doctor runs on a machine that is anything but
@@ -39,6 +40,7 @@ from . import (
     models,
     setup,
     status,
+    wiring,
 )
 
 # Per-engine model config key and default: the engines keep their model
@@ -272,6 +274,7 @@ def _report() -> dict:
             "dead_launcher": _dead_binding_launcher(instructed, applied),
         },
         "launcher": autostart.launcher_state(),
+        "install": wiring.report(),
         "warnings": config.config_warnings(),
     }
 
@@ -314,6 +317,17 @@ def _render(rep: dict) -> str:
             False,
             "tays is not on PATH",
             "add ~/.local/bin to your shell profile, then open a new terminal",
+        )
+    # #18-B: where this install lives — the disclosure every surface carries
+    # (#469), so install drift is visible without shell forensics.
+    install = rep["install"]
+    lines.append(console.kv("install", install["install_path"]))
+    if install["wiring_mismatch"]:
+        lines += console.check_lines(
+            False,
+            "warning: source-first wiring points at "
+            f"{install['wired_checkout']} but this runs from {install['install_path']}",
+            "`tays use-snapshot` reverts the wiring to the managed install",
         )
     lines += [
         "",
