@@ -8,7 +8,7 @@ import os
 import site
 
 from . import privacy as _privacy
-from . import runtime, session_log, system
+from . import cuda, runtime, session_log, system
 from .engines import ModelSetupError, diagnostic_model, error_detail
 
 # The one cache-miss hint, shared by the load path below and the start
@@ -36,11 +36,7 @@ def _preload_nvidia():
         sp = site.getsitepackages()[0]
     except Exception:
         return
-    for sub, name in (
-        ("nvidia/cublas/lib", "libcublas.so.12"),
-        ("nvidia/cuda_runtime/lib", "libcudart.so.12"),
-        ("nvidia/cuda_nvrtc/lib", "libnvrtc.so.12"),
-    ):
+    for sub, name in cuda.PRELOAD_LIBS:
         p = os.path.join(sp, sub, name)
         if os.path.exists(p):
             try:
@@ -58,17 +54,18 @@ def cuda_runtime_present() -> bool:
     the backend dlopens it: a generic libcublas lookup matches any major,
     so a CUDA 13 host's libcublas.so.13 would read as a runtime the first
     decode cannot load — and the #559 fixer, which gates its offer on this
-    probe, would never fire there (#781)."""
+    probe, would never fire there (#781). The soname and directory come
+    from cuda.py — the one owner of the CUDA fact set (#785)."""
     try:
         sp = site.getsitepackages()[0]
     except Exception:
         sp = None
     if sp is not None and os.path.exists(
-        os.path.join(sp, "nvidia", "cublas", "lib", "libcublas.so.12")
+        os.path.join(sp, cuda.CUBLAS_LIBDIR, cuda.CUBLAS_SONAME)
     ):
         return True
     try:
-        ctypes.CDLL("libcublas.so.12")
+        ctypes.CDLL(cuda.CUBLAS_SONAME)
     except Exception:
         return False
     return True

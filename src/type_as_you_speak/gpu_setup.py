@@ -49,17 +49,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import console, models, wiring
-
-# The locked `cuda` extra's packages (pyproject.toml, Linux x86_64 gated):
-# CTranslate2's current Linux wheels require CUDA 12 and cuDNN 9, and these
-# four wheels are transitively closed — installing them is the extra.
-CUDA_EXTRA_PACKAGES = (
-    "nvidia-cublas-cu12",
-    "nvidia-cudnn-cu12",
-    "nvidia-cuda-runtime-cu12",
-    "nvidia-cuda-nvrtc-cu12",
-)
+from . import console, cuda, models, wiring
 
 # The download is large (the cublas wheel alone is ~0.6 GB per uv.lock), so
 # the install step gets a generous timeout — longer than the input fixer's.
@@ -209,7 +199,7 @@ def _lock_versions() -> dict[str, str]:
         versions: dict[str, str] = {}
         for package in data.get("package", []):
             name = package.get("name")
-            if name in CUDA_EXTRA_PACKAGES:
+            if name in cuda.CUDA_PACKAGES:
                 version = package.get("version")
                 if version:
                     versions[name] = version
@@ -297,7 +287,7 @@ def _install_argv(state: State) -> list[str]:
     own python and the four locked packages, pinned from uv.lock. Only
     called when a lock was found — the no-lock route is guidance-only."""
     argv = ["uv", "pip", "install", "--python", str(state.venv_python)]
-    for name in CUDA_EXTRA_PACKAGES:
+    for name in cuda.CUDA_PACKAGES:
         version = state.lock_versions.get(name)
         argv.append(f"{name}=={version}" if version else name)
     return argv
@@ -315,8 +305,8 @@ def plan(state: State) -> list[Step]:
                     what="the locked CUDA runtime targets Linux x86-64 (the "
                     "cuda extra's platform gate) — this machine is a "
                     "different architecture; install your distribution's "
-                    "CUDA packages that provide libcublas.so.12 (see the GPU "
-                    "runtime troubleshooting entry)",
+                    f"CUDA packages that provide {cuda.CUBLAS_SONAME} (see the "
+                    "GPU runtime troubleshooting entry)",
                 )
             )
         elif state.venv_python is None:
@@ -330,7 +320,7 @@ def plan(state: State) -> list[Step]:
             steps.append(
                 Step(
                     what=f"{where}; use your distribution's CUDA packages "
-                    "that provide libcublas.so.12, or reinstall with the "
+                    f"that provide {cuda.CUBLAS_SONAME}, or reinstall with the "
                     "locked source installer (see the GPU runtime "
                     "troubleshooting entry)",
                 )
@@ -356,8 +346,8 @@ def plan(state: State) -> list[Step]:
                     "source installer (`./install.sh --cuda` from a source "
                     "checkout, or `uv sync --locked --extra gui --extra cuda` "
                     "in a development checkout), or use your distribution's "
-                    "CUDA packages that provide libcublas.so.12 (see the GPU "
-                    "runtime troubleshooting entry)"
+                    f"CUDA packages that provide {cuda.CUBLAS_SONAME} (see the "
+                    "GPU runtime troubleshooting entry)"
                 )
             )
         else:
@@ -436,22 +426,11 @@ def _run_step(step: Step) -> bool:
     return True
 
 
-# The load proof's library directories (#561), in the order
-# models._preload_nvidia loads them (cublas, cudart, nvrtc first; cudnn
-# last). Sonames track the package versions, so the directories are
-# enumerated — never a hardcoded version list.
-_LOAD_PROOF_DIRS = (
-    "nvidia/cublas/lib",
-    "nvidia/cuda_runtime/lib",
-    "nvidia/cuda_nvrtc/lib",
-    "nvidia/cudnn/lib",
-)
-
-
 def _installed_runtime_libs() -> list[Path]:
     """The CUDA libraries the installed wheels placed in this environment's
-    site-packages — the set the load proof covers. The setup process and
-    the install target are the same environment by construction
+    site-packages — the set the load proof covers (#561; the directories
+    come from cuda.py, the one owner of the CUDA fact set, #785). The setup
+    process and the install target are the same environment by construction
     (``_venv_python()`` is only non-None when this process runs inside that
     venv), so the proof runs in-process. Soname symlinks deduplicate by
     realpath, so each physical library loads once."""
@@ -461,7 +440,7 @@ def _installed_runtime_libs() -> list[Path]:
         return []
     seen: set[Path] = set()
     libs: list[Path] = []
-    for sub in _LOAD_PROOF_DIRS:
+    for sub in cuda.LOAD_PROOF_DIRS:
         libdir = Path(sp) / sub
         if not libdir.is_dir():
             continue
