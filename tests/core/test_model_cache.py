@@ -310,3 +310,27 @@ def test_download_progress_reports_cache_growth(tmp_path, monkeypatch, capsys):
         r"^Downloaded [0-9.]+ (?:KB|MB|GB) — [0-9]{1,3}:[0-9]{2} elapsed$"
     )
     assert all(pattern.match(ln) for ln in heartbeats)
+
+
+def test_model_repository_is_the_one_name_to_repo_resolver():
+    # #805: the cache owner is the one name→repo resolver — faster-whisper's
+    # own mapping first, a full owner/repo passes through (the known flag
+    # says whether it is one of faster-whisper's own, which is what makes
+    # the download anonymous), and an unknown bare name is refused. The
+    # GUI displays this answer or "unknown" — it never guesses.
+    from faster_whisper.utils import _MODELS
+
+    mc = cache_module()
+    repo, known = mc.model_repository("large-v3-turbo")
+    assert (
+        repo
+        == _MODELS["large-v3-turbo"]
+        == "mobiuslabsgmbh/faster-whisper-large-v3-turbo"
+    )
+    assert known is True
+    repo, known = mc.model_repository("Systran/faster-whisper-base")
+    assert (repo, known) == ("Systran/faster-whisper-base", True)
+    repo, known = mc.model_repository("myuser/mycustom-model")
+    assert (repo, known) == ("myuser/mycustom-model", False)
+    with pytest.raises(ValueError):
+        mc.model_repository("somecustom")
