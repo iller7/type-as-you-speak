@@ -296,8 +296,7 @@ TIPS = {
         "Built-in language detection, native punctuation. "
         "Runs on the same torch/transformers/torchaudio "
         "chain - the [parakeet] extra the Install system tools "
-        "button installs for you. Model weights: CC-BY-4.0 "
-        "(attribution required)."
+        "button installs for you."
     ),
     "engine_cohere": (
         "Cohere Transcribe - the quiet-room pick: a dedicated "
@@ -307,7 +306,7 @@ TIPS = {
         "languages. Built-in language detection. Runs on the "
         "same torch/transformers/torchaudio chain - the "
         "[cohere] extra the Install system tools button "
-        "installs for you. Model weights: Apache 2.0."
+        "installs for you."
     ),
     "install_tools": (
         "Granite Speech, Parakeet and Cohere Transcribe run "

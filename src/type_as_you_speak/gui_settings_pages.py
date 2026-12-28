@@ -32,7 +32,7 @@ objects, not duplicates.
 import os
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QPalette
+from PySide6.QtGui import QGuiApplication, QIcon, QPalette
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -52,7 +52,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import gui_data, gui_system
+from . import gui_data, gui_system, gui_vendors
 from .config import load_config
 from .gui_pages import spin_box
 
@@ -127,6 +127,9 @@ class ModelPage(_OwnerPage):
         # never be chosen into existence.
         self._eng_btns: dict[str, QRadioButton] = {}
         self._eng_group = QButtonGroup(self)
+        # (radio, engine) per row: the vendor logo rides the radio's icon
+        # (#750), regenerated when the colour scheme changes.
+        self._eng_logos: list[tuple[QRadioButton, str]] = []
         # One row per engine: the names differ enough in length that a
         # single horizontal row left ragged gaps between the radios, and
         # each engine's trade-off was hidden in its hover tip. Every row
@@ -171,6 +174,7 @@ class ModelPage(_OwnerPage):
             self._register(rb, gui_data.TIPS[tip_key])
             self._eng_group.addButton(rb)
             self._eng_btns[name] = rb
+            self._eng_logos.append((rb, name))
             line = QHBoxLayout()
             line.addWidget(rb)
             line.addWidget(_muted_label(blurb))
@@ -179,6 +183,10 @@ class ModelPage(_OwnerPage):
         # (The engine selection from the config applies after construction,
         # once the window's lifecycle controller exists — #701; reload()
         # re-applies it from the config regardless.)
+        self._set_vendor_logos()
+        QGuiApplication.styleHints().colorSchemeChanged.connect(
+            lambda _scheme: self._set_vendor_logos()
+        )
         eng_label = QLabel(self.tr("Engine:"))
         self._register(eng_label, gui_data.TIPS["engine"], title=self.tr("Engine"))
         f.addRow(eng_label, eng_col)
@@ -491,6 +499,18 @@ class ModelPage(_OwnerPage):
         # after every builder) applies the initial state.
         for rb in self._eng_btns.values():
             rb.toggled.connect(lambda _checked: self._apply_engine_state())
+
+    def _set_vendor_logos(self) -> None:
+        """Each engine radio's vendor logo beside its name (#750): the mark
+        rides the radio's icon at its own aspect — the wide IBM wordmark is
+        width-capped so the row stays even — re-rendered whenever the colour
+        scheme changes."""
+        for rb, engine in self._eng_logos:
+            pixmap = gui_vendors.logo_pixmap(engine, gui_vendors.LOGO_HEIGHT)
+            if pixmap is None:
+                continue  # a missing mark leaves the radio icon-less
+            rb.setIcon(QIcon(pixmap))
+            rb.setIconSize(pixmap.size())
 
 
 class CorrectionsPage(_OwnerPage):
