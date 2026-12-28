@@ -80,7 +80,7 @@ Une exécution complète de la suite laisse plusieurs gigaoctets de scratch sous
 
 `make test` et le job hébergé Python 3.14 appliquent le plancher de couverture de branches dans `pyproject.toml`. Gardez le plancher en dessous ou au niveau des résultats reproductibles entre les environnements de développement supportés et augmentez-le quand la couverture s'améliore. Python 3.11 à 3.13 exécutent les mêmes tests sans mesurer la couverture et installent une roue construite directement à partir du dépôt. Python 3.14 installe une roue construite à partir de l’archive source.
 
-Le job Python 3.14 génère le tableau de couverture directement depuis son propre rapport JSON. GitHub conserve les rapports JSON et HTML de Python 3.14 pendant sept jours. Pour inspecter le même résumé localement, exécutez `uv run --locked pytest --cov=type_as_you_speak --cov-report=json` puis `uv run --locked python scripts/coverage-summary.py coverage.json`.
+Le job Python 3.14 génère le résumé de couverture — le chiffre global et le verdict du plancher — directement depuis son propre rapport JSON ; le détail par module se trouve dans l'artefact HTML (#775). GitHub conserve les rapports JSON et HTML de Python 3.14 pendant sept jours. Pour inspecter le même résumé localement, exécutez `uv run --locked pytest --cov=type_as_you_speak --cov-report=json` puis `uv run --locked python scripts/coverage-summary.py coverage.json`.
 
 Utilisez `make check` pour les vérifications locales complètes de code/workflow. Aucun compte LLM cloud local n'est requis.
 

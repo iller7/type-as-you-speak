@@ -1,8 +1,13 @@
 """Render coverage report(s) as GitHub-native markdown.
 
+Summary only (#775): the overall figure and the no-regress floor verdict.
+The per-module breakdown belongs to the HTML artifact (htmlcov/, fetched on
+demand) — printing a row per module on every run grew the log and buried
+the one number anyone actually reads.
+
 Single-report mode (the default): reads coverage.py's JSON report
 (``coverage.json``) and the no-regress floor (``fail_under`` in
-pyproject.toml), then writes a per-module table plus the overall result to
+pyproject.toml), then writes the overall result to
 ``$GITHUB_STEP_SUMMARY`` — the "Job summary" tab of the check run, rendered
 by GitHub itself. With that variable unset the same markdown is printed to
 stdout, so the report works locally:
@@ -11,9 +16,8 @@ stdout, so the report works locally:
     uv run --locked python scripts/coverage-summary.py
 
 Multi-report mode: each positional argument is ``LABEL=PATH`` (or a bare
-path) to a coverage.py JSON report. One consolidated per-module table is
-rendered with one coverage column per cell (a TOTAL row carries each
-cell's overall figure), plus the floor verdict against the report named by
+path) to a coverage.py JSON report. One compact row carries each cell's
+overall figure, plus the floor verdict against the report named by
 ``--canonical`` — so several cells (e.g. every Python version of a matrix)
 produce a single summary:
 
@@ -42,21 +46,6 @@ def floor_from_pyproject(path: Path) -> int | float | None:
         return None
 
 
-def module_table(coverage: dict) -> list[str]:
-    """The per-module rows for one report, ending with the TOTAL row."""
-    lines = ["| Module | Coverage | Missed |", "| --- | ---: | ---: |"]
-    for path in sorted(coverage["files"]):
-        summary = coverage["files"][path]["summary"]
-        lines.append(
-            f"| `{path}` | {summary['percent_covered_display']}% "
-            f"| {summary.get('missing_lines', 0)} |"
-        )
-    total = coverage["totals"]
-    measured = total["percent_covered_display"]
-    lines.append(f"| **TOTAL** | **{measured}%** | {total['missing_lines']} |")
-    return lines
-
-
 def render(coverage: dict, floor: int | float | None) -> str:
     total = coverage["totals"]
     measured = total["percent_covered_display"]
@@ -69,46 +58,7 @@ def render(coverage: dict, floor: int | float | None) -> str:
             f"Floor: **{float(floor):g}%** — measured **{measured}%** — "
             f"**{'PASS' if passed else 'BELOW FLOOR'}**"
         )
-    lines += [""] + module_table(coverage)
     return "\n".join(lines) + "\n"
-
-
-def module_table_multi(reports: list[tuple[str, dict | None]]) -> list[str]:
-    """Per-module rows with one coverage column per reported cell.
-
-    The rows are the union of the cells' modules, so a module present in
-    one Python version but not another renders as ``—`` in the missing
-    column; the TOTAL row carries each cell's overall coverage.
-    """
-    labels = [label for label, _ in reports]
-    lines = [
-        "| Module | " + " | ".join(labels) + " |",
-        "| --- | " + " | ".join("---:" for _ in labels) + " |",
-    ]
-    modules = sorted(
-        {
-            path
-            for _, report in reports
-            if report is not None
-            for path in report["files"]
-        }
-    )
-    for path in modules:
-        cells = []
-        for _, report in reports:
-            entry = report["files"].get(path) if report is not None else None
-            cells.append(
-                "—"
-                if entry is None
-                else f"{entry['summary']['percent_covered_display']}%"
-            )
-        lines.append(f"| `{path}` | " + " | ".join(cells) + " |")
-    totals = [
-        "—" if report is None else f"**{report['totals']['percent_covered_display']}%**"
-        for _, report in reports
-    ]
-    lines.append("| **TOTAL** | " + " | ".join(totals) + " |")
-    return lines
 
 
 def render_multi(
@@ -116,12 +66,12 @@ def render_multi(
     floor: int | float | None,
     canonical: str | None = None,
 ) -> str:
-    """One consolidated summary for several reported cells.
+    """One compact summary for several reported cells.
 
     ``reports`` is an ordered ``(label, report)`` list; a ``None`` report
-    renders as an unavailable column. The per-module table has one coverage
-    column per cell (with a TOTAL row for each cell's overall figure), and
-    the floor verdict is judged against the report named by ``canonical``.
+    renders as an unavailable cell. One row carries each cell's overall
+    figure, and the floor verdict is judged against the report named by
+    ``canonical``.
     """
     lines = ["## Coverage", ""]
     if floor is None:
@@ -144,7 +94,16 @@ def render_multi(
             )
     lines.append("")
     if any(report is not None for _, report in reports):
-        lines += module_table_multi(reports)
+        cells = " · ".join(
+            f"{label} "
+            + (
+                "—"
+                if report is None
+                else f"**{report['totals']['percent_covered_display']}%**"
+            )
+            for label, report in reports
+        )
+        lines.append(f"Cells: {cells}")
     else:
         lines.append("No coverage reports were available.")
     return "\n".join(lines) + "\n"
