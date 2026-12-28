@@ -50,6 +50,10 @@ Linux is the current target. Fedora 45 has a native-RPM Python 3.15 profile; ord
 
 Use Python 3.14 for development, install the pinned tools, then run `make setup`, `make check` and `make build`. Read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) before making changes. Keep the backlog current and deliver completed work through a PR.
 
+## Support
+
+tays is free, open source and runs entirely on your machine. If it saves you time at the keyboard, you can support the work on [GitHub Sponsors](https://github.com/sponsors/iller7) or buy the maintainer a coffee on [Ko-fi](https://ko-fi.com/dictation).
+
 ## Licence
 
 The public first-party source uses [AGPL-3.0-only](LICENSE), with [separate commercial licensing enquiries](COMMERCIAL.md) for code the maintainer controls. Dependencies, model weights and bundled tools retain their own terms; see the [licensing guide](docs/licensing.md).
