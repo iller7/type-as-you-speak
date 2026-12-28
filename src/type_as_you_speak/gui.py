@@ -40,41 +40,10 @@ All of those names are re-exported here so ``import type_as_you_speak.gui``
 and ``gui.<name>`` keep working (tests, tooling, back-compat).
 """
 
-import json
-import os
-import re
-import subprocess
-import sys
-import threading
-from pathlib import Path
-
-from PySide6.QtCore import QEvent, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QIcon, Qt
-from PySide6.QtWidgets import (
-    QApplication,
-    QButtonGroup,
-    QCheckBox,
-    QComboBox,
-    QDoubleSpinBox,
-    QFileDialog,
-    QFormLayout,
-    QGroupBox,
-    QHBoxLayout,
-    QLabel,
-    QLineEdit,
-    QMainWindow,
-    QMessageBox,
-    QPushButton,
-    QPlainTextEdit,
-    QRadioButton,
-    QSpinBox,
-    QSlider,
-    QTabWidget,
-    QVBoxLayout,
-    QWidget,
-)
-
-import tomlkit
+# The one re-exported third-party name with an in-repo consumer (#807):
+# the gui tests patch this class through the facade (tests/gui/conftest.py
+# and friends); the class object is the one gui_settings' calls use.
+from PySide6.QtWidgets import QMessageBox
 
 from . import __version__
 from . import privacy
@@ -105,7 +74,9 @@ from .gui_settings import SettingsWindow, main
 
 # Public surface re-exported for back-compat (tests, tooling, `gui.<name>`).
 # Declared so `from type_as_you_speak.gui import *` and the F401 check both
-# treat these as intentional re-exports, not unused imports.
+# treat these as intentional re-exports, not unused imports. A name stays
+# only while an in-repo consumer names it (#807: the dead stdlib/Qt block
+# was trimmed; the hub guard is tests/gui/test_gui_facade.py).
 __all__ = [
     # owner modules
     "gui_data",
@@ -137,40 +108,8 @@ __all__ = [
     # gui_settings
     "SettingsWindow",
     "main",
-    # re-exported third-party / stdlib (back-compat surface)
-    "QEvent",
-    "QTimer",
-    "QUrl",
-    "QDesktopServices",
-    "QIcon",
-    "Qt",
-    "QApplication",
-    "QButtonGroup",
-    "QCheckBox",
-    "QComboBox",
-    "QDoubleSpinBox",
-    "QFileDialog",
-    "QFormLayout",
-    "QGroupBox",
-    "QHBoxLayout",
-    "QLabel",
-    "QLineEdit",
-    "QMainWindow",
+    # The one re-exported third-party name with an in-repo consumer (#807):
+    # the gui tests patch it through the facade. No stdlib/Qt re-export
+    # without a named consumer comes back — the hub guard pins it.
     "QMessageBox",
-    "QPushButton",
-    "QPlainTextEdit",
-    "QRadioButton",
-    "QSpinBox",
-    "QSlider",
-    "QTabWidget",
-    "QVBoxLayout",
-    "QWidget",
-    "tomlkit",
-    "json",
-    "os",
-    "re",
-    "subprocess",
-    "sys",
-    "threading",
-    "Path",
 ]
