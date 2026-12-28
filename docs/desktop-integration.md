@@ -100,7 +100,7 @@ It is a passive surface exactly like the applet: it reads the state the engine a
 It is on by default (`tray_visible = true`):
 
 - **Packages and the source installer** install the standard autostart entry, so the icon is there from first install.
-- **`tays setup`** writes the per-user autostart entry for pip/pipx installs.
+- **`tays setup`** writes the per-user autostart entry for pip/pipx installs. When a distro package's system entry already exists (the system autostart dir, or a menu entry under `XDG_DATA_DIRS`), setup skips the per-user copy instead of shadowing it, and says what it skipped and why (#585).
 - **The settings window** has the switch (Settings → **Desktop** → "Show the system tray icon (and at login)"). It is a UI surface, not an engine setting: **Save** applies it right away — starting or stopping the icon — and writes/removes the per-user autostart entry (unchecking hides it with `Hidden=true`, which also shadows the system-wide entry a package may have installed).
 
 On KDE you may prefer the [applet](#panel-applet-kde-plasma) alone — an in-panel icon you can place anywhere — and turn the tray icon off in the settings window to avoid a double icon. On GNOME Shell the [panel extension](#panel-extension-gnome-shell) is the in-panel equivalent. On a desktop with no tray host at all, `tays tray` says so and exits instead of running invisibly — use `tays monitor` or bind `tays toggle`.

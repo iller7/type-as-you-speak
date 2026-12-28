@@ -540,6 +540,30 @@ def test_setup_wires_a_dev_checkout(monkeypatch, tmp_path, capsys):
     assert "stable launcher" in out
 
 
+def test_setup_defers_to_a_packages_system_entries(monkeypatch, tmp_path, capsys):
+    """#585: when a distro package's system entries exist, setup leaves them
+    alone — no per-user copies shadowing the package, and the run says what
+    it skipped and why."""
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    system_dir = tmp_path / "etc-autostart"
+    system_dir.mkdir()
+    (system_dir / "type-as-you-speak-tray.desktop").write_text("[Desktop Entry]\n")
+    monkeypatch.setattr(setup.autostart, "_system_autostart_dir", lambda: system_dir)
+    data_dir = tmp_path / "xdg-data"
+    (data_dir / "applications").mkdir(parents=True)
+    (data_dir / "applications" / "type-as-you-speak.desktop").write_text(
+        "[Desktop Entry]\n"
+    )
+    monkeypatch.setenv("XDG_DATA_DIRS", str(data_dir))
+    setup.cmd_setup(SimpleNamespace(download_model=False))
+    out = capsys.readouterr().out
+    assert "skipped" in out
+    assert "system entry" in out
+    assert not (tmp_path / "autostart" / "type-as-you-speak-tray.desktop").exists()
+    assert not (tmp_path / "applications" / "type-as-you-speak.desktop").exists()
+    assert not setup.autostart.app_icon_path().exists()
+
+
 def test_setup_hides_the_tray_autostart_when_disabled(monkeypatch, tmp_path, capsys):
     """tray_visible = false must be respected: the entry is hidden
     (Hidden=true), which also shadows any system-wide one a package shipped."""

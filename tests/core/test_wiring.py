@@ -35,6 +35,15 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_DATA_HOME", str(root / ".local/share"))
     monkeypatch.setenv("XDG_STATE_HOME", str(root / ".local/state"))
     monkeypatch.delenv("TAYS_HOME", raising=False)
+    # #585: system-side desktop state must never decide a wiring test — an
+    # empty system autostart dir and XDG_DATA_DIRS, whatever the machine
+    # running the suite carries (a package may or may not be installed).
+    system_dir = root / "etc-autostart"
+    system_dir.mkdir()
+    monkeypatch.setattr(autostart, "_system_autostart_dir", lambda: system_dir)
+    data_dir = tmp_path / "xdg-data"
+    data_dir.mkdir()
+    monkeypatch.setenv("XDG_DATA_DIRS", str(data_dir))
     return root
 
 

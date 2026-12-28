@@ -369,9 +369,15 @@ def use_checkout(path: str) -> None:
     out.write_text(json.dumps(wiring_state, indent=2) + "\n", encoding="utf-8")
 
     print(f"source-first wiring: {root} is now authoritative")
-    print(f"  tray entry  -> {tray_entry}" + (" (hidden)" if tray_hidden else ""))
-    print(f"  menu entry  -> {menu_entry}")
-    if icon_installed is None:
+    if tray_entry is None:
+        print("  tray entry  -> skipped: the package's system entry owns login")
+    else:
+        print(f"  tray entry  -> {tray_entry}" + (" (hidden)" if tray_hidden else ""))
+    if menu_entry is None:
+        print("  menu entry  -> skipped: the package's system entry exists")
+    else:
+        print(f"  menu entry  -> {menu_entry}")
+    if menu_entry is not None and icon_installed is None:
         print("  note: the app icon could not be installed")
     print("  revert with: tays use-snapshot")
 

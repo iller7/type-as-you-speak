@@ -3,9 +3,13 @@ different environment than the invoking interpreter, writers must say so
 instead of silently wiring entries for the other install.
 
 Also: desktop-entry safety branches (#583) — the newline guard, icon
-best-effort, and the icon-cache refresh that must never raise."""
+best-effort, and the icon-cache refresh that must never raise.
+
+And the #585 deference: a distro package's system entries own the desktop
+presence; the per-user writers skip instead of shadowing them."""
 
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -143,3 +147,75 @@ def test_refresh_icon_cache_swallows_timeouts(monkeypatch):
 def test_refresh_icon_cache_does_nothing_without_an_updater(monkeypatch):
     monkeypatch.setattr(autostart.shutil, "which", lambda name: None)
     autostart._refresh_icon_cache(Path("/tmp/theme"))  # no subprocess at all
+
+
+# ---- #585: deference to a distro package's system entries -------------------
+
+
+def _system_dirs(monkeypatch, tmp_path):
+    """Hermetic system-side desktop state: an empty system autostart dir and
+    an empty XDG_DATA_DIRS, so no test ever depends on the machine it runs
+    on (a package may or may not be installed there)."""
+    autostart_dir = tmp_path / "etc" / "xdg" / "autostart"
+    autostart_dir.mkdir(parents=True)
+    monkeypatch.setattr(autostart, "_system_autostart_dir", lambda: autostart_dir)
+    data_dir = tmp_path / "xdg-data"
+    data_dir.mkdir()
+    monkeypatch.setenv("XDG_DATA_DIRS", str(data_dir))
+    return autostart_dir, data_dir
+
+
+def test_enable_defers_to_a_system_entry(monkeypatch, tmp_path):
+    _home(monkeypatch, tmp_path)
+    autostart_dir, _ = _system_dirs(monkeypatch, tmp_path)
+    (autostart_dir / f"{autostart.APP_ID}.desktop").write_text("[Desktop Entry]\n")
+    assert autostart.enable(sys.executable) is None
+    assert not autostart.entry_path().exists()
+
+
+def test_enable_writes_when_no_system_entry_exists(monkeypatch, tmp_path):
+    _home(monkeypatch, tmp_path)
+    _system_dirs(monkeypatch, tmp_path)
+    entry = autostart.enable(sys.executable)
+    assert entry is not None and entry.is_file()
+
+
+def test_disable_still_writes_the_opt_out_over_a_system_entry(monkeypatch, tmp_path):
+    """The user-side ``Hidden=true`` entry is the freedesktop opt-out over a
+    package's system entry: #585 skips the entries setup would create, not
+    the user's explicit off switch."""
+    _home(monkeypatch, tmp_path)
+    autostart_dir, _ = _system_dirs(monkeypatch, tmp_path)
+    (autostart_dir / f"{autostart.APP_ID}.desktop").write_text("[Desktop Entry]\n")
+    entry = autostart.disable(sys.executable)
+    assert entry == autostart.entry_path()
+    assert "Hidden=true" in entry.read_text(encoding="utf-8")
+
+
+def test_app_entry_defers_to_a_system_menu_entry(monkeypatch, tmp_path):
+    _home(monkeypatch, tmp_path)
+    _, data_dir = _system_dirs(monkeypatch, tmp_path)
+    applications = data_dir / "applications"
+    applications.mkdir()
+    (applications / f"{autostart.APP_ENTRY_ID}.desktop").write_text("[Desktop Entry]\n")
+    assert autostart.install_app_entry() == (None, None)
+    assert not autostart.app_entry_path().exists()
+    assert not autostart.app_icon_path().exists()
+
+
+def test_app_entry_writes_when_no_system_entry_exists(monkeypatch, tmp_path):
+    _home(monkeypatch, tmp_path)
+    _system_dirs(monkeypatch, tmp_path)
+    entry, icon = autostart.install_app_entry()
+    assert entry is not None and entry.is_file()
+
+
+def test_write_login_entries_defers_both_surfaces(monkeypatch, tmp_path):
+    _home(monkeypatch, tmp_path)
+    autostart_dir, data_dir = _system_dirs(monkeypatch, tmp_path)
+    (autostart_dir / f"{autostart.APP_ID}.desktop").write_text("[Desktop Entry]\n")
+    applications = data_dir / "applications"
+    applications.mkdir()
+    (applications / f"{autostart.APP_ENTRY_ID}.desktop").write_text("[Desktop Entry]\n")
+    tray, menu, icon, hidden = autostart.write_login_entries()
+    assert (tray, menu, icon) == (None, None, None)
