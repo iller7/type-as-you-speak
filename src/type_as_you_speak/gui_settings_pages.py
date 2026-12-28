@@ -52,7 +52,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import gui_data, gui_system, gui_vendors
+from . import gpus, gui_data, gui_system, gui_vendors
 from .config import load_config
 from .gui_pages import spin_box
 
@@ -404,11 +404,18 @@ class ModelPage(_OwnerPage):
         self._dev_btns: dict[str, QRadioButton] = {}
         self._dev_group = QButtonGroup(self)
         dev_cfg = str(load_config().get("device", "auto"))
-        nv = gui_system._nvidia_gpu()
-        amd = gui_system._amd_gpu()
+        # Card detection has one owner (#784, gpus.py): a failed probe is
+        # never absence — the radio stays unusable (nothing confirmed) but
+        # its tip says detection failed and why, not "unavailable".
+        nv_probe = gpus.probe_nvidia()
+        amd_probe = gpus.probe_amd()
+        nv = nv_probe.name if nv_probe.found else None
+        amd = amd_probe.name if amd_probe.found else None
         count = gui_system._gpu_count()
-        cuda_ok = bool(nv) and (count is None or count > 0)
-        rocm_ok = bool(amd) and (count is None or count > 0) and not nv
+        cuda_ok = nv_probe.found and (count is None or count > 0)
+        rocm_ok = (
+            amd_probe.found and (count is None or count > 0) and not nv_probe.found
+        )
         if count == 0:
             cuda_tip = self.tr(
                 "No usable GPU with the installed CTranslate2 "
@@ -432,6 +439,16 @@ class ModelPage(_OwnerPage):
             cuda_tip = cuda_tip + self.tr(" Detected: {g}.").format(g=nv)
         if amd:
             rocm_tip = rocm_tip + self.tr(" Detected: {g}.").format(g=amd)
+        # A probe that failed: the tip names the failure instead of
+        # claiming the machine lacks the GPU.
+        failed_probe = {
+            "cuda": nv_probe.reason
+            if nv_probe.state is gpus.ProbeState.UNKNOWN
+            else None,
+            "rocm": amd_probe.reason
+            if amd_probe.state is gpus.ProbeState.UNKNOWN
+            else None,
+        }
         options: list[tuple[str, str, str, bool]] = [
             ("auto", self.tr("Auto"), gui_data.TIPS["device"], True),
             ("cuda", self.tr("GPU - CUDA (NVIDIA)"), cuda_tip, cuda_ok),
@@ -442,9 +459,20 @@ class ModelPage(_OwnerPage):
         for key, label, tip, ok in options:
             rb = QRadioButton(label)
             rb.setEnabled(ok)
-            self._register(
-                rb, tip if ok else tip + " " + self.tr("Unavailable on this machine.")
-            )
+            if ok:
+                note = tip
+            elif failed_probe.get(key):
+                note = (
+                    tip
+                    + " "
+                    + self.tr(
+                        "GPU detection failed ({why}) — presence could not be "
+                        "confirmed."
+                    ).format(why=failed_probe[key])
+                )
+            else:
+                note = tip + " " + self.tr("Unavailable on this machine.")
+            self._register(rb, note)
             self._dev_group.addButton(rb)
             self._dev_btns[key] = rb
             dev_row.addWidget(rb)

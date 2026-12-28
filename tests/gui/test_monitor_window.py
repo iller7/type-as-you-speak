@@ -37,12 +37,14 @@ def gui_env(idle_status, monkeypatch, tmp_path):
 
     from PySide6.QtWidgets import QApplication
 
-    from type_as_you_speak import gui
+    from type_as_you_speak import gpus, gui
 
     app = QApplication.instance() or QApplication([])
     # Avoid real GPU probing and real subprocess status calls at construction.
-    monkeypatch.setattr(gui.gui_system, "_nvidia_gpu", lambda: None)
-    monkeypatch.setattr(gui.gui_system, "_amd_gpu", lambda: None)
+    monkeypatch.setattr(
+        gpus, "probe_nvidia", lambda: gpus.GpuProbe(gpus.ProbeState.NONE)
+    )
+    monkeypatch.setattr(gpus, "probe_amd", lambda: gpus.GpuProbe(gpus.ProbeState.NONE))
     monkeypatch.setattr(gui.gui_system, "_gpu_count", lambda: 0)
     monkeypatch.setattr(gui.gui_system, "_model_available", lambda name: False)
     yield app

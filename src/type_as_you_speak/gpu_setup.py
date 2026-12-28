@@ -40,7 +40,6 @@ from __future__ import annotations
 
 import ctypes
 import platform
-import re
 import shlex
 import shutil
 import site
@@ -49,7 +48,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import console, cuda, models, wiring
+from . import console, cuda, gpus, models, wiring
 
 # The download is large (the cublas wheel alone is ~0.6 GB per uv.lock), so
 # the install step gets a generous timeout — longer than the input fixer's.
@@ -58,10 +57,12 @@ INSTALL_TIMEOUT = 1800
 
 @dataclass
 class State:
-    """What the detection found — read-only facts, no decisions."""
+    """What the detection found — read-only facts, no decisions. The card
+    fields carry the owner's three-state results (#784): a failed probe
+    stays distinguishable from a card the probes never saw."""
 
-    nvidia: str | None  # short name of an NVIDIA card, None when absent
-    amd: str | None  # short name of an AMD card (rocm-smi, then lspci)
+    nvidia: gpus.GpuProbe  # the NVIDIA probe's result (name when found)
+    amd: gpus.GpuProbe  # the AMD probe's result (name when found)
     amd_usable: bool  # the installed CTranslate2 build can use the AMD card
     runtime_present: bool  # models.cuda_runtime_present() — libcublas.so.12 resolves
     venv_python: Path | None  # the app environment's own python; None when
@@ -83,68 +84,12 @@ class Step:
     commands: list[str] = field(default_factory=list)
 
 
-def _nvidia_gpu() -> str | None:
-    """An NVIDIA card, if one is present — install.sh's probe, mirrored:
-    ``nvidia-smi -L`` first (with the card name from the query), then the
-    driver's proc filesystem. Every probe degrades instead of raising."""
-    if shutil.which("nvidia-smi"):
-        try:
-            listed = subprocess.run(
-                ["nvidia-smi", "-L"], capture_output=True, timeout=8
-            )
-            if listed.returncode == 0:
-                named = subprocess.run(
-                    ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
-                    capture_output=True,
-                    text=True,
-                    timeout=8,
-                )
-                lines = named.stdout.splitlines()
-                if lines and lines[0].strip():
-                    return lines[0].strip()
-                return "NVIDIA GPU"
-        except (OSError, subprocess.TimeoutExpired):
-            pass
-    if Path("/proc/driver/nvidia").is_dir():
-        return "NVIDIA GPU (driver present)"
-    return None
-
-
-def _amd_gpu() -> str | None:
-    """A short name for an AMD GPU, if one is present — gui_system._amd_gpu
-    mirrored, not imported (that module pulls PySide6 at module level, which
-    is unsafe in a CLI/headless context). lspci first, rocm-smi fallback in
-    the shape rocm-smi 7.x prints; the field-choice rationale lives in
-    gui_system's docstring."""
-    try:
-        out = subprocess.run(
-            ["lspci"], capture_output=True, text=True, timeout=5
-        ).stdout
-        for line in out.splitlines():
-            if re.search(r"VGA|3D controller|Display controller", line) and re.search(
-                r"AMD|ATI", line
-            ):
-                name = line.split(":", 2)[-1].strip()
-                brackets = re.findall(r"\[([^\]]+)\]", name)
-                return brackets[-1] if brackets else name
-    except Exception:
-        pass
-    try:
-        out = subprocess.run(
-            ["rocm-smi", "--showproductname"], capture_output=True, text=True, timeout=8
-        ).stdout
-        m = re.search(r"GPU\[\d+\]\s*:\s*Card Series:\s*(.+)", out)
-        if m:
-            return m.group(1).strip()
-    except Exception:
-        pass
-    return None
-
-
 def _gpu_count() -> int | None:
     """GPUs the INSTALLED CTranslate2 build can actually use (via the HIP
     layer this covers ROCm too) — gui_system._gpu_count mirrored. 0 = no
-    usable GPU with this build; None = ctranslate2 not importable."""
+    usable GPU with this build; None = ctranslate2 not importable. This is
+    a build-capability question, not the hardware detection (#784): the
+    card probes have one owner, gpus.py."""
     try:
         import ctranslate2
 
@@ -209,14 +154,18 @@ def _lock_versions() -> dict[str, str]:
 
 
 def detect() -> State:
-    """Probe the GPU runtime path. Read-only: every probe degrades instead
-    of raising. The CTranslate2 probe runs only when an AMD card is present
-    and no NVIDIA card takes precedence (importing it otherwise would be
-    waste on the common routes)."""
-    nvidia = _nvidia_gpu()
-    amd = _amd_gpu()
+    """Probe the GPU runtime path. Read-only: the card probes are the
+    owner's (#784, gpus.py) — a failed probe stays UNKNOWN, never absence.
+    The cache is cleared at entry so the fixer's after-the-fix re-detect
+    re-probes instead of reusing pre-fix evidence. The CTranslate2 probe
+    runs only when an AMD card is found and no NVIDIA card takes
+    precedence (importing it otherwise would be waste on the common
+    routes)."""
+    gpus.clear_cache()
+    nvidia = gpus.probe_nvidia()
+    amd = gpus.probe_amd()
     amd_usable = False
-    if amd and not nvidia:
+    if amd.found and not nvidia.found:
         # gui_settings_pages' rocm_ok rule, mirrored: the build must report
         # the GPU (None = cannot probe, treated as usable there too), and a
         # CUDA build active on an NVIDIA card does not cover AMD.
@@ -241,7 +190,7 @@ def amd_guidance_needed(state: State) -> bool:
     not the dictation GPU (``device = auto`` prefers CUDA), so it gets no
     remedy of its own — the GUI disables its ROCm option on exactly such
     machines (gui_settings_pages' rocm_ok rule)."""
-    return bool(state.amd) and not state.amd_usable and not state.nvidia
+    return state.amd.found and not state.amd_usable and not state.nvidia.found
 
 
 def gaps(state: State) -> list[str]:
@@ -249,7 +198,7 @@ def gaps(state: State) -> list[str]:
     these). An AMD card the installed build already uses — or one sitting
     beside the dictation GPU's NVIDIA card — is never a gap."""
     out: list[str] = []
-    if state.nvidia and not state.runtime_present:
+    if state.nvidia.found and not state.runtime_present:
         out.append("NVIDIA card detected but the CUDA runtime libraries are missing")
     if amd_guidance_needed(state):
         out.append("AMD card detected without a usable ROCm build")
@@ -297,7 +246,7 @@ def plan(state: State) -> list[Step]:
     """The path from this state to a working GPU runtime, in order.
     Guidance steps (argv None) are printed but never run."""
     steps: list[Step] = []
-    if state.nvidia and not state.runtime_present:
+    if state.nvidia.found and not state.runtime_present:
         command = " ".join(shlex.quote(a) for a in _install_argv(state))
         if not state.x86_64:
             steps.append(
@@ -366,6 +315,24 @@ def plan(state: State) -> list[Step]:
                 "stack belongs to your distribution. Exact manual steps "
                 "(never run here):",
                 commands=rocm_guidance(),
+            )
+        )
+    # #784: a probe that failed is never absence — the plan says so and
+    # names the failure, instead of dropping the route in silence.
+    if state.nvidia.state is gpus.ProbeState.UNKNOWN:
+        steps.append(
+            Step(
+                what=f"NVIDIA GPU detection failed ({state.nvidia.reason}) — "
+                "the CUDA route could not be evaluated; the card may still "
+                "be present (fix the probe and re-run `tays setup`)",
+            )
+        )
+    if state.amd.state is gpus.ProbeState.UNKNOWN:
+        steps.append(
+            Step(
+                what=f"AMD GPU detection failed ({state.amd.reason}) — the "
+                "ROCm route could not be evaluated; the card may still be "
+                "present (fix the probe and re-run `tays setup`)",
             )
         )
     return steps
@@ -543,7 +510,7 @@ def ensure_gpu(*, assume_yes: bool = False) -> int:
     print()
     print(console.section("GPU runtime after the fix:"))
     load_failed = False
-    if final.nvidia and final.runtime_present:
+    if final.nvidia.found and final.runtime_present:
         if runnable:
             # An install ran: the verdict must prove the runtime loads,
             # not merely that its files exist (#561) — a wheel that fails
@@ -577,7 +544,7 @@ def ensure_gpu(*, assume_yes: bool = False) -> int:
         else:
             # Nothing was installed on this route: the file verdict.
             print(f"  {console.ok_mark()} NVIDIA card — CUDA runtime libraries resolve")
-    elif final.nvidia:
+    elif final.nvidia.found:
         print(
             f"  {console.miss_mark()} NVIDIA card — CUDA runtime still missing "
             "(declined, guidance-only route, or a failed step); GPU decode "
@@ -590,12 +557,29 @@ def ensure_gpu(*, assume_yes: bool = False) -> int:
             f"  {console.info_mark()} AMD card — ROCm is manual; the steps "
             "above are the remedy (nothing was installed)"
         )
-    elif final.amd and final.amd_usable:
+    elif final.amd.found and final.amd_usable:
         print(
             f"  {console.ok_mark()} AMD card — the installed build reports GPU access"
         )
-    if not final.nvidia and not final.amd:
+    # #784: "no GPU detected" is a claim only the probes can earn — both
+    # must have run and seen nothing. A failed probe says so instead.
+    if (
+        final.nvidia.state is gpus.ProbeState.NONE
+        and final.amd.state is gpus.ProbeState.NONE
+    ):
         print(f"  {console.ok_mark()} no GPU detected — CPU fallback (device = auto)")
+    else:
+        unknowns = [
+            probe.reason
+            for probe in (final.nvidia, final.amd)
+            if probe.state is gpus.ProbeState.UNKNOWN
+        ]
+        if unknowns:
+            print(
+                f"  {console.info_mark()} GPU detection incomplete "
+                f"({'; '.join(unknowns)}) — presence could not be confirmed; "
+                "the CPU fallback keeps working"
+            )
     if load_failed:
         # The files are there but the runtime does not load: an honest
         # failure, never a success exit (#561).

@@ -36,51 +36,32 @@ def _base(monkeypatch, tmp_path, running: bool = True, device: str = "cpu"):
 # ---- GPU / CPU name lookups (descriptive status line) -----------------------
 
 
-def test_gpu_name_reads_nvidia_smi(monkeypatch):
+def test_gpu_name_delegates_to_the_detection_owner(monkeypatch):
+    # #784: status decorates the line with the owner's name — the parsing,
+    # the vendor order and the failure states are the owner's contract
+    # (test_gpus.py), not a second implementation here.
+    from type_as_you_speak import gpus
+
     monkeypatch.setattr(
-        cli.status.subprocess,
-        "run",
-        lambda cmd, **kw: SimpleNamespace(stdout="NVIDIA GeForce RTX 5090\n"),
+        gpus,
+        "probe_nvidia",
+        lambda: gpus.GpuProbe(gpus.ProbeState.FOUND, name="NVIDIA GeForce RTX 5090"),
     )
     assert cli._gpu_name() == "NVIDIA GeForce RTX 5090"
 
-
-def test_gpu_name_falls_back_to_amd_lspci(monkeypatch):
-    def _run(cmd, **kw):
-        if cmd[0] == "nvidia-smi":
-            raise OSError("no nvidia")
-        return SimpleNamespace(
-            stdout=(
-                "01:00.0 VGA compatible controller: "
-                "Advanced Micro Devices, Inc. [AMD/ATI] Radeon RX 7900 XTX\n"
-                "02:00.0 Ethernet controller: Intel Corporation\n"
-            )
-        )
-
-    monkeypatch.setattr(cli.status.subprocess, "run", _run)
-    assert cli._gpu_name() == (
-        "Advanced Micro Devices, Inc. [AMD/ATI] Radeon RX 7900 XTX"
+    # An NVIDIA probe that failed is no name — but neither is it absence:
+    # the descriptive line simply has nothing confirmed to show.
+    monkeypatch.setattr(
+        gpus,
+        "probe_nvidia",
+        lambda: gpus.GpuProbe(gpus.ProbeState.UNKNOWN, reason="nvidia-smi exited 1"),
     )
-
-
-def test_gpu_name_ignores_non_amd_controllers(monkeypatch):
-    def _run(cmd, **kw):
-        if cmd[0] == "nvidia-smi":
-            raise OSError("no nvidia")
-        return SimpleNamespace(
-            stdout="01:00.0 VGA compatible controller: Intel Corporation UHD Graphics\n"
-        )
-
-    monkeypatch.setattr(cli.status.subprocess, "run", _run)
-    assert cli._gpu_name() is None
-
-
-def test_gpu_name_none_when_no_gpu_tool(monkeypatch):
-    def _run(cmd, **kw):
-        raise OSError("no gpu tools")
-
-    monkeypatch.setattr(cli.status.subprocess, "run", _run)
-    assert cli._gpu_name() is None
+    monkeypatch.setattr(
+        gpus,
+        "probe_amd",
+        lambda: gpus.GpuProbe(gpus.ProbeState.FOUND, name="Radeon RX 7900 XTX"),
+    )
+    assert cli._gpu_name() == "Radeon RX 7900 XTX"
 
 
 class _FakeFile:

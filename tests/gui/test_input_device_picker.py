@@ -22,11 +22,13 @@ def picker_env(idle_status, monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.delenv("DICTATE_STRICT_OFFLINE", raising=False)
     from PySide6.QtWidgets import QApplication
-    from type_as_you_speak import gui
+    from type_as_you_speak import gpus, gui
 
     app = QApplication.instance() or QApplication([])
-    monkeypatch.setattr(gui.gui_system, "_nvidia_gpu", lambda: None)
-    monkeypatch.setattr(gui.gui_system, "_amd_gpu", lambda: None)
+    monkeypatch.setattr(
+        gpus, "probe_nvidia", lambda: gpus.GpuProbe(gpus.ProbeState.NONE)
+    )
+    monkeypatch.setattr(gpus, "probe_amd", lambda: gpus.GpuProbe(gpus.ProbeState.NONE))
     monkeypatch.setattr(gui.gui_system, "_gpu_count", lambda: 0)
     monkeypatch.setattr(gui.gui_system, "_model_available", lambda name: False)
     monkeypatch.setattr(gui.gui_system, "_granite_available", lambda name: False)

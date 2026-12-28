@@ -19,12 +19,14 @@ def pane_env(idle_status, monkeypatch, tmp_path):
 
     from PySide6.QtWidgets import QApplication
 
-    from type_as_you_speak import gui, state_files
+    from type_as_you_speak import gpus, gui, state_files
 
     app = QApplication.instance() or QApplication([])
     # No real GPU probing at construction (the gui_env patches).
-    monkeypatch.setattr(gui.gui_system, "_nvidia_gpu", lambda: None)
-    monkeypatch.setattr(gui.gui_system, "_amd_gpu", lambda: None)
+    monkeypatch.setattr(
+        gpus, "probe_nvidia", lambda: gpus.GpuProbe(gpus.ProbeState.NONE)
+    )
+    monkeypatch.setattr(gpus, "probe_amd", lambda: gpus.GpuProbe(gpus.ProbeState.NONE))
     monkeypatch.setattr(gui.gui_system, "_gpu_count", lambda: 0)
     monkeypatch.setattr(gui.gui_system, "_model_available", lambda name: False)
 

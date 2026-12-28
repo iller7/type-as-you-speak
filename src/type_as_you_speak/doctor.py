@@ -33,6 +33,7 @@ from . import (
     console,
     devices,
     gpu_setup,
+    gpus,
     input_setup,
     input_tools,
     keybind,
@@ -158,7 +159,10 @@ def _cuda_runtime_state(cfg: dict, gpu: str | None) -> bool | None:
 
 
 def _effective_device(
-    configured: str, gpu: str | None, runtime_state: bool | None
+    configured: str,
+    gpu: str | None,
+    runtime_state: bool | None,
+    detection_failed: str | None = None,
 ) -> str:
     """What a session actually loads and why (#648): the decision a user
     watching a slow first load needs — CPU-only machine, GPU present but
@@ -166,10 +170,21 @@ def _effective_device(
     A mid-session GPU failure ("busy") is not visible here: doctor is a
     point-in-time report, and that fallback logs its reason when it
     engages. Fixed strings only — the report never carries backend
-    messages."""
+    messages. ``detection_failed`` (#784) names the probes that failed:
+    a failed probe is never reported as "no GPU detected"."""
     if configured == "cpu":
         return 'cpu — forced by configuration (device = "cpu")'
     if not gpu:
+        if detection_failed:
+            if configured == "auto":
+                return (
+                    "cpu — GPU detection failed "
+                    f"({detection_failed}); presence could not be confirmed"
+                )
+            return (
+                f'gpu requested (device = "{configured}") but GPU detection '
+                f"failed ({detection_failed}) — presence could not be confirmed"
+            )
         if configured == "auto":
             return "cpu — no GPU detected"
         return (
@@ -205,11 +220,26 @@ def _report() -> dict:
     # doctor and setup never disagree about the card or the guidance.
     gpu_state = gpu_setup.detect()
     runtime_state = _cuda_runtime_state(cfg, gpu)
+    # #784: a probe that failed is named, never read as "no GPU" — the
+    # decision line says detection failed and why.
+    detection_failed = (
+        "; ".join(
+            probe.reason
+            for probe in (gpu_state.nvidia, gpu_state.amd)
+            if probe.state is gpus.ProbeState.UNKNOWN
+        )
+        or None
+    )
     # The device decision in one line (#648) — whisper ladder scope: the
     # other engines carry their own device handling and the CTranslate2
     # runtime probe does not apply to them.
     effective = (
-        _effective_device(str(cfg.get("device")), gpu, runtime_state)
+        _effective_device(
+            str(cfg.get("device")),
+            gpu,
+            runtime_state,
+            detection_failed=detection_failed,
+        )
         if str(cfg.get("engine")) == "whisper"
         else ""
     )
@@ -237,12 +267,16 @@ def _report() -> dict:
             "ladder": _ladder(cfg),
             "cuda_runtime": runtime_state,
             "effective": effective,
-            "amd_gpu": gpu_state.amd,
+            "amd_gpu": gpu_state.amd.name if gpu_state.amd.found else None,
             # Only the machine's dictation GPU gets an AMD verdict: an
             # AMD card beside the NVIDIA one is not the dictation GPU and
             # stays silent here (gpu_setup.amd_guidance_needed's rule).
+            # A failed probe never earns the verdict (#784): the decision
+            # line above says detection failed instead.
             "amd_usable": bool(
-                gpu_state.amd and gpu_state.amd_usable and not gpu_state.nvidia
+                gpu_state.amd.found
+                and gpu_state.amd_usable
+                and not gpu_state.nvidia.found
             ),
             "rocm_guidance": gpu_setup.rocm_guidance()
             if gpu_setup.amd_guidance_needed(gpu_state)

@@ -297,7 +297,6 @@ def test_opt_out_failure_escapes_the_gpu_ladder(monkeypatch, device):
     # guard's error escapes as TelemetryOptOutError — not masked by the
     # device-failure error, and not logged as a per-model unavailability.
     monkeypatch.setattr(engine.runtime, "CFG", {**engine.runtime.CFG, "device": device})
-    monkeypatch.setattr(engine.runtime, "_detect_gpu_name", lambda: "test GPU")
     _stub_broken_opt_out(monkeypatch)
     with pytest.raises(
         privacy.TelemetryOptOutError, match="telemetry opt-out unavailable"
@@ -362,7 +361,6 @@ def test_runtime_starts_with_invalid_corrections_without_logging_content(
 def test_gpu_load_failure_does_not_log_exception_payload(monkeypatch, capsys, tmp_path):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     monkeypatch.setattr(engine.runtime, "CFG", {**engine.runtime.CFG, "device": "cuda"})
-    monkeypatch.setattr(engine.runtime, "_detect_gpu_name", lambda: None)
 
     def fail(*args, **kwargs):
         raise RuntimeError("private access-token and customer phrase")

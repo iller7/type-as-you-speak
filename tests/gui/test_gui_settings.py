@@ -31,11 +31,13 @@ def gui_env(idle_status, monkeypatch, tmp_path):
 
     from PySide6.QtWidgets import QApplication
 
-    from type_as_you_speak import gui
+    from type_as_you_speak import gpus, gui
 
     app = QApplication.instance() or QApplication([])
-    monkeypatch.setattr(gui.gui_system, "_nvidia_gpu", lambda: None)
-    monkeypatch.setattr(gui.gui_system, "_amd_gpu", lambda: None)
+    monkeypatch.setattr(
+        gpus, "probe_nvidia", lambda: gpus.GpuProbe(gpus.ProbeState.NONE)
+    )
+    monkeypatch.setattr(gpus, "probe_amd", lambda: gpus.GpuProbe(gpus.ProbeState.NONE))
     monkeypatch.setattr(gui.gui_system, "_gpu_count", lambda: 0)
     monkeypatch.setattr(gui.gui_system, "_model_available", lambda name: False)
     monkeypatch.setattr(gui.gui_system, "_granite_available", lambda name: False)
@@ -1347,12 +1349,19 @@ def test_help_keeps_last_tip_when_focus_has_no_description(embedded):
 def test_gpu_options_require_a_usable_backend(
     gui_env, monkeypatch, destroy_window, nvidia, amd, count, enabled
 ):
-    from type_as_you_speak import gui_settings as gs
+    from type_as_you_speak import gpus, gui_settings as gs
+
+    def probe(name):
+        return (
+            gpus.GpuProbe(gpus.ProbeState.FOUND, name=name)
+            if name
+            else gpus.GpuProbe(gpus.ProbeState.NONE)
+        )
 
     monkeypatch.setattr(
-        gs.gui_system, "_nvidia_gpu", lambda: "Card A" if nvidia else None
+        gpus, "probe_nvidia", lambda: probe("Card A" if nvidia else None)
     )
-    monkeypatch.setattr(gs.gui_system, "_amd_gpu", lambda: "Card B" if amd else None)
+    monkeypatch.setattr(gpus, "probe_amd", lambda: probe("Card B" if amd else None))
     monkeypatch.setattr(gs.gui_system, "_gpu_count", lambda: count)
     win = gs.SettingsWindow(embedded=True)
     try:
@@ -1366,6 +1375,29 @@ def test_gpu_options_require_a_usable_backend(
             assert name not in button.text()
             win._set_device(key)
             assert win._device_value() == (key if key == enabled else "auto")
+    finally:
+        destroy_window(win)
+
+
+def test_a_failed_gpu_probe_is_not_called_absence(gui_env, monkeypatch, destroy_window):
+    # #784: a probe that failed must not read as "no card" — the radio
+    # stays unusable (nothing confirmed) but the tip says detection
+    # failed and why, never "Unavailable on this machine".
+    from type_as_you_speak import gpus, gui_settings as gs
+
+    monkeypatch.setattr(
+        gpus,
+        "probe_nvidia",
+        lambda: gpus.GpuProbe(gpus.ProbeState.UNKNOWN, reason="nvidia-smi exited 1"),
+    )
+    monkeypatch.setattr(gpus, "probe_amd", lambda: gpus.GpuProbe(gpus.ProbeState.NONE))
+    win = gs.SettingsWindow(embedded=True)
+    try:
+        button = win._dev_btns["cuda"]
+        assert not button.isEnabled()
+        tip = win._tips[button]
+        assert "Unavailable" not in tip
+        assert "nvidia-smi exited 1" in tip
     finally:
         destroy_window(win)
 

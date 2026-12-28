@@ -36,28 +36,6 @@ RUNTIME: dict = {}
 _stop = {"flag": False, "cancel": False}
 
 
-def _detect_gpu_name() -> str | None:
-    """Human-readable GPU name, if a driver exposes one (for logging)."""
-    import subprocess
-
-    try:
-        out = (
-            subprocess.run(
-                ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
-                capture_output=True,
-                text=True,
-                timeout=5,
-            )
-            .stdout.strip()
-            .splitlines()
-        )
-        if out and out[0].strip():
-            return out[0].strip()
-    except Exception:
-        pass
-    return None
-
-
 def _load_corrections(inline, path, label):
     text = ""
     if path:

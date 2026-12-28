@@ -11,12 +11,11 @@ Liveness and the shared config alias are read through the base layer
 import json
 import math
 import os
-import re
 import subprocess
 import time
 
 from . import __version__
-from . import config, runtime, state_files, system, wiring
+from . import config, gpus, runtime, state_files, system, wiring
 from .engines import diagnostic_model
 
 # A level sample older than this is treated as absent (null) — the engine
@@ -25,35 +24,11 @@ LEVEL_STALE_S = 0.7
 
 
 def _gpu_name() -> str | None:
-    """Human-readable GPU name, if a driver exposes one (NVIDIA first, then
-    AMD via lspci) — for the descriptive status line."""
-    try:
-        out = (
-            subprocess.run(
-                ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
-                capture_output=True,
-                text=True,
-                timeout=5,
-            )
-            .stdout.strip()
-            .splitlines()
-        )
-        if out and out[0].strip():
-            return out[0].strip()
-    except Exception:
-        pass
-    try:
-        out = subprocess.run(
-            ["lspci"], capture_output=True, text=True, timeout=5
-        ).stdout
-        for line in out.splitlines():
-            if re.search(r"VGA|3D controller|Display controller", line) and re.search(
-                r"AMD|ATI", line
-            ):
-                return line.split(":", 2)[-1].strip()
-    except Exception:
-        pass
-    return None
+    """Human-readable GPU name for the descriptive status line — the
+    detection owner's (#784): NVIDIA first, then AMD, cached, with failed
+    probes never read as absence. The parsing and the failure contract
+    live in gpus.py; this is the status surface's delegation."""
+    return gpus.gpu_name()
 
 
 def _cpu_name() -> str | None:

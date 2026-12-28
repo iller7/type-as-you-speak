@@ -1,12 +1,11 @@
 # SPDX-FileCopyrightText: 2026 Faizal Sahebdin
 # SPDX-License-Identifier: AGPL-3.0-only
 """GUI system probing: the project icon, the Hugging Face cache layout,
-model-availability checks, and GPU detection (NVIDIA / AMD / the installed
-CTranslate2 build's device count). The settings window (gui_settings) reads
+model-availability checks, and the installed CTranslate2 build's device
+count. Card detection itself belongs to gpus.py (#784) — the settings
+window reads that owner directly. The settings window (gui_settings) reads
 these through this module so tests can patch ``gui.gui_system.<name>``."""
 
-import re
-import subprocess
 from pathlib import Path
 
 from PySide6.QtGui import QIcon
@@ -53,54 +52,6 @@ def _cohere_available(name: str) -> bool:
     from . import cohere_asr
 
     return cohere_asr.cached_cohere(name) is not None
-
-
-def _nvidia_gpu() -> str | None:
-    try:
-        out = (
-            subprocess.run(
-                ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
-                capture_output=True,
-                text=True,
-                timeout=5,
-            )
-            .stdout.strip()
-            .splitlines()
-        )
-        return out[0].strip() if out and out[0].strip() else None
-    except Exception:
-        return None
-
-
-def _amd_gpu() -> str | None:
-    """A short name for an AMD GPU, if one is present (lspci, then
-    rocm-smi). lspci first: its bracket label is the GPU's own product name
-    for discrete cards and APUs alike, while rocm-smi's "Card Series" on an
-    APU is the host CPU's name — so rocm-smi is the fallback for machines
-    without a usable lspci, parsed in the shape rocm-smi 7.x prints."""
-    try:
-        out = subprocess.run(
-            ["lspci"], capture_output=True, text=True, timeout=5
-        ).stdout
-        for line in out.splitlines():
-            if re.search(r"VGA|3D controller|Display controller", line) and re.search(
-                r"AMD|ATI", line
-            ):
-                name = line.split(":", 2)[-1].strip()
-                brackets = re.findall(r"\[([^\]]+)\]", name)
-                return brackets[-1] if brackets else name
-    except Exception:
-        pass
-    try:
-        out = subprocess.run(
-            ["rocm-smi", "--showproductname"], capture_output=True, text=True, timeout=8
-        ).stdout
-        m = re.search(r"GPU\[\d+\]\s*:\s*Card Series:\s*(.+)", out)
-        if m:
-            return m.group(1).strip()
-    except Exception:
-        pass
-    return None
 
 
 def _gpu_count() -> int | None:

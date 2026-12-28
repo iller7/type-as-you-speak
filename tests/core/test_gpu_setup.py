@@ -14,7 +14,19 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
-from type_as_you_speak import gpu_setup
+from type_as_you_speak import gpus, gpu_setup
+
+
+def _probe(value):
+    """What a test's card argument stands for: None = the probe ran and
+    saw nothing (NONE); a name = a confirmed card (FOUND); a GpuProbe
+    passes through — UNKNOWN and friends stay explicit in the tests that
+    need them (#784)."""
+    if isinstance(value, gpus.GpuProbe):
+        return value
+    if value is None:
+        return gpus.GpuProbe(gpus.ProbeState.NONE)
+    return gpus.GpuProbe(gpus.ProbeState.FOUND, name=value)
 
 
 def _state(**overrides):
@@ -32,6 +44,8 @@ def _state(**overrides):
         lock_versions={"nvidia-cublas-cu12": "1.2.3"},
     )
     base.update(overrides)
+    base["nvidia"] = _probe(base["nvidia"])
+    base["amd"] = _probe(base["amd"])
     return gpu_setup.State(**base)
 
 
@@ -100,8 +114,8 @@ def _stub_probes(
 ):
     """Patch every probe detect() runs, so the routing rules are tested
     against known answers and nothing reads the real machine."""
-    monkeypatch.setattr(gpu_setup, "_nvidia_gpu", lambda: nvidia)
-    monkeypatch.setattr(gpu_setup, "_amd_gpu", lambda: amd)
+    monkeypatch.setattr(gpus, "probe_nvidia", lambda: _probe(nvidia))
+    monkeypatch.setattr(gpus, "probe_amd", lambda: _probe(amd))
     monkeypatch.setattr(gpu_setup, "_gpu_count", lambda: gpu_count)
     monkeypatch.setattr(gpu_setup, "_venv_python", lambda: venv)
     monkeypatch.setattr(gpu_setup, "_lock_versions", lambda: lock or {})
@@ -116,157 +130,75 @@ def _stub_probes(
         monkeypatch.setattr(gpu_setup.sys, "prefix", prefix)
 
 
-# ---- detection: the card probes, degraded and honest -----------------------
+# ---- three-state detection (#784): a failed probe is never absence -----------
 
 
-def test_nvidia_probe_reads_smi_then_proc(monkeypatch):
-    # install.sh's probe, mirrored: nvidia-smi -L gates, the query names.
-    monkeypatch.setattr(gpu_setup.shutil, "which", lambda name: "/usr/bin/nvidia-smi")
-    results = {
-        ("nvidia-smi", "-L"): subprocess.CompletedProcess([], 0, b"", b""),
-        (
-            "nvidia-smi",
-            "--query-gpu=name",
-            "--format=csv,noheader",
-        ): subprocess.CompletedProcess([], 0, "NVIDIA GeForce RTX 5090\n", ""),
-    }
+def test_detect_carries_the_probe_states(monkeypatch):
+    # The fixer's State carries the owner's three-state results, not
+    # collapsed names: a failed probe must stay distinguishable from a
+    # card the probes never saw.
     monkeypatch.setattr(
-        gpu_setup.subprocess, "run", lambda argv, **kw: results[tuple(argv)]
+        gpus,
+        "probe_nvidia",
+        lambda: gpus.GpuProbe(gpus.ProbeState.UNKNOWN, reason="nvidia-smi exited 1"),
     )
-    assert gpu_setup._nvidia_gpu() == "NVIDIA GeForce RTX 5090"
-
-
-def test_nvidia_probe_degrades_to_the_driver_proc_dir(monkeypatch):
-    # No working smi (absent, or it fails): the driver's proc dir still
-    # proves a card — install.sh's fallback, mirrored.
+    monkeypatch.setattr(gpus, "probe_amd", lambda: gpus.GpuProbe(gpus.ProbeState.NONE))
+    # Everything else detect() reads stays stubbed, like every other test here.
+    monkeypatch.setattr(gpu_setup.models, "cuda_runtime_present", lambda: True)
+    monkeypatch.setattr(gpu_setup, "_venv_python", lambda: None)
+    monkeypatch.setattr(gpu_setup, "_lock_versions", lambda: {})
     monkeypatch.setattr(gpu_setup.shutil, "which", lambda name: None)
-    monkeypatch.setattr(
-        gpu_setup, "Path", lambda p: SimpleNamespace(is_dir=lambda: True)
+    monkeypatch.setattr(gpu_setup.platform, "machine", lambda: "x86_64")
+    state = gpu_setup.detect()
+    assert state.nvidia.state is gpus.ProbeState.UNKNOWN
+    assert state.nvidia.reason == "nvidia-smi exited 1"
+    assert state.nvidia.name is None
+    assert state.amd.state is gpus.ProbeState.NONE
+
+
+def test_plan_surfaces_a_failed_nvidia_probe(monkeypatch):
+    # The NVIDIA gate used to drop silently on a failed probe: the plan
+    # must say detection failed and why, never plan as if no card exists.
+    state = _state(
+        nvidia=gpus.GpuProbe(gpus.ProbeState.UNKNOWN, reason="nvidia-smi exited 1"),
+        runtime_present=False,
     )
-    assert gpu_setup._nvidia_gpu() == "NVIDIA GPU (driver present)"
+    steps = gpu_setup.plan(state)
+    assert len(steps) == 1
+    assert steps[0].argv is None  # guidance only — never run
+    assert "nvidia-smi exited 1" in steps[0].what
+    assert "could not be evaluated" in steps[0].what
 
 
-def test_nvidia_probe_finds_nothing_without_a_card(monkeypatch):
-    monkeypatch.setattr(gpu_setup.shutil, "which", lambda name: None)
-    monkeypatch.setattr(
-        gpu_setup, "Path", lambda p: SimpleNamespace(is_dir=lambda: False)
+def test_plan_surfaces_a_failed_amd_probe(monkeypatch):
+    state = _state(amd=gpus.GpuProbe(gpus.ProbeState.UNKNOWN, reason="lspci exited 1"))
+    steps = gpu_setup.plan(state)
+    assert len(steps) == 1
+    assert steps[0].argv is None
+    assert "lspci exited 1" in steps[0].what
+    assert "could not be evaluated" in steps[0].what
+
+
+def test_plan_is_silent_when_both_probes_worked(monkeypatch):
+    # No failure, no noise: the guidance steps appear only for failed probes.
+    state = _state(nvidia="NVIDIA GeForce RTX 5090", runtime_present=False)
+    steps = gpu_setup.plan(state)
+    assert all("could not be evaluated" not in s.what for s in steps)
+
+
+def test_the_final_report_does_not_call_a_failed_probe_no_gpu(monkeypatch, capsys):
+    # The AMD-guidance route ran; the re-detect's probes then failed. The
+    # report must name the failure, never claim "no GPU detected".
+    _record_run(monkeypatch)
+    _fake_detect(
+        monkeypatch,
+        _state(amd="Radeon RX 7900 XTX", amd_usable=False),
+        _state(amd=gpus.GpuProbe(gpus.ProbeState.UNKNOWN, reason="lspci exited 1")),
     )
-    assert gpu_setup._nvidia_gpu() is None
-
-
-def test_nvidia_probe_degrades_when_smi_fails(monkeypatch):
-    # smi present but failing: the driver's proc dir still proves a card.
-    monkeypatch.setattr(gpu_setup.shutil, "which", lambda name: "/usr/bin/nvidia-smi")
-    monkeypatch.setattr(
-        gpu_setup.subprocess,
-        "run",
-        lambda argv, **kw: subprocess.CompletedProcess(argv, 1, b"", b""),
-    )
-    monkeypatch.setattr(
-        gpu_setup, "Path", lambda p: SimpleNamespace(is_dir=lambda: True)
-    )
-    assert gpu_setup._nvidia_gpu() == "NVIDIA GPU (driver present)"
-
-
-def test_nvidia_probe_survives_a_raising_smi(monkeypatch):
-    monkeypatch.setattr(gpu_setup.shutil, "which", lambda name: "/usr/bin/nvidia-smi")
-
-    def boom(argv, **kwargs):
-        raise OSError("smi is broken")
-
-    monkeypatch.setattr(gpu_setup.subprocess, "run", boom)
-    monkeypatch.setattr(
-        gpu_setup, "Path", lambda p: SimpleNamespace(is_dir=lambda: False)
-    )
-    assert gpu_setup._nvidia_gpu() is None
-
-
-def test_nvidia_probe_names_the_card_or_says_gpu(monkeypatch):
-    # -L lists the card; the query names it — an empty name still means a
-    # card is there.
-    monkeypatch.setattr(gpu_setup.shutil, "which", lambda name: "/usr/bin/nvidia-smi")
-    results = {
-        ("nvidia-smi", "-L"): subprocess.CompletedProcess([], 0, b"", b""),
-        (
-            "nvidia-smi",
-            "--query-gpu=name",
-            "--format=csv,noheader",
-        ): subprocess.CompletedProcess([], 0, "\n", ""),
-    }
-    monkeypatch.setattr(
-        gpu_setup.subprocess, "run", lambda argv, **kw: results[tuple(argv)]
-    )
-    assert gpu_setup._nvidia_gpu() == "NVIDIA GPU"
-
-
-def test_amd_probe_prefers_the_lspci_bracket_name(monkeypatch):
-    # gui_system._amd_gpu mirrored. The APU field choice: rocm-smi's
-    # "Card Series" on an APU is the host CPU's name, so the lspci bracket
-    # label wins whenever lspci reports the card — even though the fixed
-    # regex parses the Card Series line just fine. Both outputs use the
-    # real shapes from this machine's stack (fixture values).
-    def fake_run(argv, **kwargs):
-        if argv[0] == "rocm-smi":
-            return subprocess.CompletedProcess(
-                argv,
-                0,
-                "GPU[0]\t\t: Card Series:\t\tAMD Ryzen 7 9700X 8-Core Processor\n",
-                "",
-            )
-        return subprocess.CompletedProcess(
-            argv,
-            0,
-            "01:00.0 VGA compatible controller: NVIDIA Corporation GB202 "
-            "[GeForce RTX 5090] (rev a1)\n"
-            "0e:00.0 VGA compatible controller: Advanced Micro Devices, "
-            "Inc. [AMD/ATI] Granite Ridge [Radeon 610M] (rev c5)\n"
-            "0e:00.1 Audio device: Advanced Micro Devices, Inc. [AMD/ATI] "
-            "Granite Ridge HDMI/DP (rev c5)\n",
-            "",
-        )
-
-    monkeypatch.setattr(gpu_setup.subprocess, "run", fake_run)
-    # The AMD audio device is not a GPU; the bracket heuristic picks the
-    # product name, not the vendor.
-    assert gpu_setup._amd_gpu() == "Radeon 610M"
-
-
-def test_amd_probe_reads_rocm_smi_when_lspci_is_absent(monkeypatch):
-    # The fallback for a machine without lspci, in the tab-separated shape
-    # rocm-smi 7.x prints (synthetic fixture in the verified format).
-    def fake_run(argv, **kwargs):
-        if argv[0] == "rocm-smi":
-            return subprocess.CompletedProcess(
-                argv, 0, "GPU[0]\t\t: Card Series:\t\tAMD Radeon RX 7900 XTX\n", ""
-            )
-        raise FileNotFoundError(2, "No such file or directory")
-
-    monkeypatch.setattr(gpu_setup.subprocess, "run", fake_run)
-    assert gpu_setup._amd_gpu() == "AMD Radeon RX 7900 XTX"
-
-
-def test_amd_probe_finds_nothing_without_a_card(monkeypatch):
-    def missing(argv, **kwargs):
-        raise FileNotFoundError(2, "No such file or directory")
-
-    monkeypatch.setattr(gpu_setup.subprocess, "run", missing)
-    assert gpu_setup._amd_gpu() is None
-
-
-def test_amd_probe_lspci_without_an_amd_gpu(monkeypatch):
-    def fake_run(argv, **kwargs):
-        if argv[0] == "rocm-smi":
-            raise FileNotFoundError(2, "No such file or directory")
-        return subprocess.CompletedProcess(
-            argv,
-            0,
-            "01:00.0 VGA compatible controller: NVIDIA Corporation GB202 "
-            "[GeForce RTX 5090] (rev a1)\n",
-            "",
-        )
-
-    monkeypatch.setattr(gpu_setup.subprocess, "run", fake_run)
-    assert gpu_setup._amd_gpu() is None
+    assert gpu_setup.ensure_gpu(assume_yes=True) == 0
+    out = capsys.readouterr().out
+    assert "no GPU detected" not in out
+    assert "lspci exited 1" in out
 
 
 def test_gpu_count_reads_the_installed_build(monkeypatch):
