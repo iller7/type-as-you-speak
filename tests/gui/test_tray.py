@@ -224,15 +224,45 @@ def test_cancel_menu_item_drives_the_cancel_command(tray, monkeypatch):
     assert runs == [("cancel",)]
 
 
-def test_history_menu_item_shows_only_when_history_is_on(tray, monkeypatch):
+def test_history_menu_item_shows_only_when_history_is_on(tray):
+    # The menu reflects the saved config: write the file the way the
+    # settings window does and the next refresh follows. (#807 caches
+    # the flag by the file's mtime — driving a real file keeps the test
+    # honest about what invalidates the cache.)
     from type_as_you_speak import config
 
-    monkeypatch.setattr(config, "load_config", lambda: {"transcript_history": False})
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("transcript_history = false\n")
     tray._refresh_history_visibility()
     assert not tray.act_history.isVisible()
-    monkeypatch.setattr(config, "load_config", lambda: {"transcript_history": True})
+    path.write_text("transcript_history = true\n")
     tray._refresh_history_visibility()
     assert tray.act_history.isVisible()
+
+
+def test_history_visibility_parses_the_config_only_when_it_moves(tray, monkeypatch):
+    # #807: the tray polls at 1 Hz and the history flag changes only
+    # when the settings window saves — the full config parse runs only
+    # when config.toml's mtime moves, not once per poll for a boolean.
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    calls: list = []
+    real = config.load_config
+    monkeypatch.setattr(
+        config,
+        "load_config",
+        lambda *a, **k: (calls.append(1), real(*a, **k))[1],
+    )
+    for _ in range(3):
+        tray._refresh_history_visibility()
+    assert len(calls) == 0, "the cached flag must not re-parse the config"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("transcript_history = false\n")
+    tray._refresh_history_visibility()
+    assert len(calls) == 1, "a moved config must invalidate the cache"
+    assert not tray.act_history.isVisible()
 
 
 def test_history_and_about_menu_items_open_the_named_tab(tray, monkeypatch):

@@ -120,6 +120,12 @@ class TrayIcon(QObject):
         self._icon_idle, self._icon_active = _tray_icons()
         self._running: bool | None = None  # None = not polled yet
         self._last_trigger: float | None = None  # monotonic — double-click dedup
+        # The history-visibility cache (#807): the flag changes only when
+        # the settings window saves, so the 1 Hz poll re-parses the config
+        # only when config.toml's mtime moves. None mtime = no file; the
+        # None flag = not computed yet (a cached False must survive).
+        self._history_mtime: int | None = None
+        self._history_enabled: bool | None = None
 
         # ---- the tray icon itself ------------------------------------------
         self.tray_icon = QSystemTrayIcon(self._icon_idle or QIcon(), self)
@@ -173,12 +179,26 @@ class TrayIcon(QObject):
     def _refresh_history_visibility(self) -> None:
         # History only while the feature is on: the menu reflects the
         # saved config, refreshed on each status poll like the icon.
-        try:
-            from .config import load_config
+        # The flag changes only when the settings window saves, so the
+        # full config parse runs only when config.toml's mtime moves
+        # (#807) — a 1 Hz poll must not re-parse the config for a
+        # boolean. An appearing/vanishing file (None mtime) invalidates
+        # like any other move.
+        from .config import load_config, user_config_path
 
-            enabled = bool(load_config().get("transcript_history", True))
-        except Exception:
-            enabled = True
+        try:
+            mtime: int | None = user_config_path().stat().st_mtime_ns
+        except OSError:
+            mtime = None
+        if mtime == self._history_mtime and self._history_enabled is not None:
+            enabled = self._history_enabled
+        else:
+            try:
+                enabled = bool(load_config().get("transcript_history", True))
+            except Exception:
+                enabled = True
+            self._history_mtime = mtime
+            self._history_enabled = enabled
         self.act_history.setVisible(enabled)
 
     # ---- one-shot commands (the applet's exact command set) ----------------
