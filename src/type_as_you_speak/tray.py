@@ -47,6 +47,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from . import privacy
 from .gui_status import StatusReader
+from .gui_wave import PHASE_SHORT
 
 # The icons/ folder is the package's copy of the applet's mic pair, so a
 # wheel install (and every deb/rpm that installs one) can find it.
@@ -84,11 +85,10 @@ def _status_text(st: dict) -> str:
             on = f"{cpu} (CPU)" if cpu else "CPU"
         else:
             on = dev.upper()
-        phase = {
-            "ready": "Ready",
-            "listening": "Listening",
-            "processing": "Processing",
-        }.get(st.get("state"), "Preparing")
+        # The owner's compact family (#797) — the same words the applet
+        # mirrors; the complete map makes the fallback unreachable for any
+        # vocabulary state (the drift guard keeps it that way).
+        phase = PHASE_SHORT.get(st.get("state"), "Preparing")
         text = f"● {phase} - {model} on {on}"
     else:
         cpu = st.get("cpu")

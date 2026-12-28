@@ -147,6 +147,17 @@ def test_tray_icon_pair_ships_and_renders(offscreen):
             "● Ready - small.en on Ryzen 9 (CPU)",
         ),
         (
+            # #797: the phase the mirrors used to collapse into "Preparing".
+            {
+                "running": True,
+                "state": "processing",
+                "model": "small.en",
+                "device": "cuda",
+                "gpu": "NVIDIA GeForce RTX 5090",
+            },
+            "● Processing - small.en on NVIDIA GeForce RTX 5090 (CUDA)",
+        ),
+        (
             {"running": False, "model": "small.en", "device": "auto"},
             "● Stopped - small.en (device: auto)",
         ),

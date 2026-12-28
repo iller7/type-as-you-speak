@@ -332,10 +332,10 @@ export default class TaysExtension extends Extension {
             const was = this._running;
             this._statusOk = true;
             this._running = !!st.running;
-            this._phase = this._running
-                ? (st.state === 'listening' ? 'listening'
-                    : st.state === 'ready' ? 'ready' : 'preparing')
-                : 'stopped';
+            // Pass the status contract's state through (#797): the display
+            // below handles every vocabulary phase explicitly — collapsing
+            // here is how "processing" used to render as "Preparing".
+            this._phase = this._running ? (st.state || 'preparing') : 'stopped';
             this._detail = this._describe(st);
             this._version = st.version || '';
             if (was !== this._running) {
@@ -587,6 +587,8 @@ export default class TaysExtension extends Extension {
                 return fmt(_('● Listening — %1'), this._detail);
             if (this._phase === 'ready')
                 return fmt(_('● Ready — %1'), this._detail);
+            if (this._phase === 'processing')
+                return fmt(_('● Processing — %1'), this._detail);
             return fmt(_('● Preparing — %1'), this._detail);
         }
         return this._statusOk
@@ -602,6 +604,8 @@ export default class TaysExtension extends Extension {
                 return fmt(_('Listening — %1'), this._detail);
             if (this._phase === 'ready')
                 return fmt(_('Ready — %1'), this._detail);
+            if (this._phase === 'processing')
+                return fmt(_('Processing — %1'), this._detail);
             return fmt(_('Preparing — %1'), this._detail);
         }
         return this._statusOk

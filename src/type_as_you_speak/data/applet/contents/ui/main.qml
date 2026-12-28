@@ -73,6 +73,8 @@ PlasmoidItem {
                 return i18n("● Listening — %1", root.detail);
             if (root.phase === "ready")
                 return i18n("● Ready — %1", root.detail);
+            if (root.phase === "processing")
+                return i18n("● Processing — %1", root.detail);
             return i18n("● Preparing — %1", root.detail);
         }
         return (root.statusOk
@@ -237,10 +239,10 @@ PlasmoidItem {
             root.running = !!st["running"];
             root.meterUrl = root.expanded && root.running ? String(st["meter_url"] || "") : "";
             if (!root.running) root.samples = [];
-            root.phase = root.running
-                ? (st["state"] === "listening" ? "listening"
-                    : st["state"] === "ready" ? "ready" : "preparing")
-                : "stopped";
+            // Pass the status contract's state through (#797): the display
+            // below handles every vocabulary phase explicitly — collapsing
+            // here is how "processing" used to render as "Preparing".
+            root.phase = root.running ? (st["state"] || "preparing") : "stopped";
             root.detail = root.describe(st);
             if (was !== root.running) {
                 console.log("type-as-you-speak applet: " +
@@ -315,6 +317,8 @@ PlasmoidItem {
                 return i18n("Listening — %1", root.detail);
             if (root.phase === "ready")
                 return i18n("Ready — %1", root.detail);
+            if (root.phase === "processing")
+                return i18n("Processing — %1", root.detail);
             return i18n("Preparing — %1", root.detail);
         }
         return root.statusOk
