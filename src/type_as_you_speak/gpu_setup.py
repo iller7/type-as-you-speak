@@ -73,7 +73,7 @@ class State:
     nvidia: str | None  # short name of an NVIDIA card, None when absent
     amd: str | None  # short name of an AMD card (rocm-smi, then lspci)
     amd_usable: bool  # the installed CTranslate2 build can use the AMD card
-    runtime_present: bool  # models.cuda_runtime_present() — libcublas resolves
+    runtime_present: bool  # models.cuda_runtime_present() — libcublas.so.12 resolves
     venv_python: Path | None  # the app environment's own python; None when
     # this process runs from a distro package prefix or an unknown env
     native_package: bool  # running from a distro package prefix (/usr)

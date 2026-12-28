@@ -4,7 +4,6 @@
 device ladder, the NVIDIA preload, and the in-session CPU fallback helper."""
 
 import ctypes
-import ctypes.util
 import os
 import site
 
@@ -42,7 +41,12 @@ def cuda_runtime_present() -> bool:
     """Whether libcublas.so.12 — the library CTranslate2 dlopens at the
     first inference, not at model load (#553) — resolves in this
     environment: from the locked NVIDIA pip wheels or the system loader.
-    File presence only; the load test is _preload_nvidia's at build time."""
+    The wheel branch is file presence; the load test is _preload_nvidia's
+    at build time. The system branch resolves that exact soname, the way
+    the backend dlopens it: a generic libcublas lookup matches any major,
+    so a CUDA 13 host's libcublas.so.13 would read as a runtime the first
+    decode cannot load — and the #559 fixer, which gates its offer on this
+    probe, would never fire there (#781)."""
     try:
         sp = site.getsitepackages()[0]
     except Exception:
@@ -52,9 +56,10 @@ def cuda_runtime_present() -> bool:
     ):
         return True
     try:
-        return bool(ctypes.util.find_library("cublas"))
+        ctypes.CDLL("libcublas.so.12")
     except Exception:
         return False
+    return True
 
 
 def _validate_gpu_decode(m):
