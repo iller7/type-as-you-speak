@@ -1,14 +1,14 @@
 # SPDX-FileCopyrightText: 2026 Faizal Sahebdin
 # SPDX-License-Identifier: AGPL-3.0-only
-"""The history mind map's window (#678): the read-only view that paints
-:mod:`history_map`'s projection — a QWidget canvas in the painting
-language of :mod:`gui_card` (scheme tokens, live restyle), in its own
-window opened from the History tab.
+"""The history topic map's window (#736, refining #678): the read-only view
+that paints :mod:`history_map`'s projection — a QWidget canvas in the
+painting language of :mod:`gui_card` (scheme tokens, live restyle), in its
+own window opened from the History tab.
 
 The map is a projection, never a second store: it reads through
-:func:`history.entries` like the list does (saved retention,
-purge-on-access), holds no state of its own, and logs nothing — the
-history's privacy contract covers this surface too."""
+:func:`history.entries` like the list does (saved retention, purge-on-access),
+holds no state of its own, and logs nothing — the history's privacy contract
+covers this surface too."""
 
 import math
 
@@ -24,20 +24,23 @@ from PySide6.QtWidgets import (
 from . import gui_wave, history, history_map
 from .config import load_config
 
-# Paint metrics, in pixels: the spiral's positions scale to the window,
-# the node discs and labels keep their size, so the map stays readable
-# at any scale.
-_NODE_RADIUS_PX = 5.0
-_LABEL_FONT_PX = 8
-_LABEL_OFFSET_PX = 8.0
-_LABEL_MAX_PX = 120
+# Paint metrics, in pixels: the circle's positions scale to the window, the
+# node discs and label fonts grow with how often a topic comes up, so the
+# map stays readable at any scale.
+_MIN_NODE_RADIUS_PX = 5.0
+_MAX_NODE_RADIUS_PX = 24.0
+_MIN_LABEL_FONT_PX = 9
+_MAX_LABEL_FONT_PX = 22
+_LABEL_OFFSET_PX = 6.0
+_LABEL_MAX_PX = 160
 _MARGIN_PX = 48.0
 
 
 class HistoryMapView(QWidget):
-    """The read-only canvas: the nodes on the spiral, the temporal chain
-    and the semantic links. No interaction beyond resizing — the History
-    tab remains the surface that acts on entries."""
+    """The read-only canvas: topic nodes on the circle, sized by how often
+    they come up, with the co-occurrence links between them. No interaction
+    beyond resizing — the History tab remains the surface that acts on
+    entries."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -72,55 +75,60 @@ class HistoryMapView(QWidget):
         scale = max(avail / (2.0 * extent), 0.1)
         cx, cy = w / 2.0, h / 2.0
         positions = [(cx + n.x * scale, cy + n.y * scale) for n in m.nodes]
-        # The temporal chain first (under everything), then the semantic
-        # chords: dashed accent, distinct from the chain's solid hairline.
-        painter.setPen(QPen(QColor(self._tokens["stroke"]), 1.0))
+        # The co-occurrence chords first (under the nodes): dashed accent,
+        # thickened by how many entries mention both topics together.
         for e in m.edges:
-            if e.kind == "temporal":
-                painter.drawLine(QPointF(*positions[e.a]), QPointF(*positions[e.b]))
-        painter.setPen(QPen(QColor(self._tokens["accent"]), 1.4, Qt.PenStyle.DashLine))
-        for e in m.edges:
-            if e.kind == "semantic":
-                painter.drawLine(QPointF(*positions[e.a]), QPointF(*positions[e.b]))
-        # The nodes and their labels: the newest entry wears the accent,
-        # the rest the tint; each label rides outward along its radius,
-        # elided to a fixed width so the rim stays legible.
-        font = QFont()
-        font.setPixelSize(_LABEL_FONT_PX)
-        painter.setFont(font)
-        metrics = painter.fontMetrics()
+            width = 0.8 + 0.35 * min(e.weight, 5)
+            painter.setPen(
+                QPen(QColor(self._tokens["accent"]), width, Qt.PenStyle.DashLine)
+            )
+            painter.drawLine(QPointF(*positions[e.a]), QPointF(*positions[e.b]))
+        # The node discs and labels. The disc radius and the label font both
+        # grow with the topic's frequency; the most frequent topic wears the
+        # accent, the rest the tint.
+        freqs = [n.freq for n in m.nodes]
+        lo, hi = min(freqs), max(freqs)
+        span = hi - lo
         for i, n in enumerate(m.nodes):
             sx, sy = positions[i]
-            newest = i == m.shown - 1
+            t = (n.freq - lo) / span if span > 0 else 0.5
+            r = _MIN_NODE_RADIUS_PX + t * (_MAX_NODE_RADIUS_PX - _MIN_NODE_RADIUS_PX)
             painter.setBrush(
-                QColor(self._tokens["accent"] if newest else self._tokens["tint"])
+                QColor(self._tokens["accent"] if i == 0 else self._tokens["tint"])
             )
-            # The ring rides the muted token: the stroke hairline that
-            # draws the edges disappears against the surface at this size,
-            # and a node the eye cannot find is not a map.
+            # The ring rides the muted token: the stroke hairline that draws
+            # the edges disappears against the surface at this size, and a
+            # node the eye cannot find is not a map.
             painter.setPen(QPen(QColor(self._tokens["muted"]), 1.2))
-            painter.drawEllipse(QPointF(sx, sy), _NODE_RADIUS_PX, _NODE_RADIUS_PX)
-            r = math.hypot(n.x, n.y)
-            ux, uy = (n.x / r, n.y / r) if r > 1e-9 else (1.0, 0.0)
-            lx = sx + ux * (_NODE_RADIUS_PX + _LABEL_OFFSET_PX)
-            ly = sy + uy * (_NODE_RADIUS_PX + _LABEL_OFFSET_PX)
+            painter.drawEllipse(QPointF(sx, sy), r, r)
+            font_px = _MIN_LABEL_FONT_PX + t * (_MAX_LABEL_FONT_PX - _MIN_LABEL_FONT_PX)
+            font = QFont()
+            font.setPixelSize(int(round(font_px)))
+            painter.setFont(font)
+            metrics = painter.fontMetrics()
             text = metrics.elidedText(
-                n.text, Qt.TextElideMode.ElideRight, _LABEL_MAX_PX
+                n.label, Qt.TextElideMode.ElideRight, _LABEL_MAX_PX
             )
+            # The label rides outward along the node's radius, elided to a
+            # fixed width so the rim stays legible.
+            rr = math.hypot(n.x, n.y)
+            ux, uy = (n.x / rr, n.y / rr) if rr > 1e-9 else (1.0, 0.0)
+            lx = sx + ux * (r + _LABEL_OFFSET_PX)
+            ly = sy + uy * (r + _LABEL_OFFSET_PX) + font_px * 0.35
             painter.setPen(QColor(self._tokens["ink"]))
             if ux >= 0:
-                painter.drawText(QPointF(lx, ly + 3), text)
+                painter.drawText(QPointF(lx, ly), text)
             else:
                 painter.drawText(
-                    QPointF(lx - metrics.horizontalAdvance(text), ly + 3), text
+                    QPointF(lx - metrics.horizontalAdvance(text), ly), text
                 )
 
 
 class HistoryMapWindow(QMainWindow):
     """The map in its own window (#678), opened from the History tab: a
-    caption that says what is shown, and the canvas. The window reads
-    the store on every show — "showing is the event", the same contract
-    as the History page itself — and never writes to it."""
+    caption that says what is shown, and the canvas. The window reads the
+    store on every show — "showing is the event", the same contract as the
+    History page itself — and never writes to it."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -156,18 +164,27 @@ class HistoryMapWindow(QMainWindow):
                     "history is on and you dictate."
                 )
             )
-        elif m.shown < m.total:
+        elif not m.nodes:
             self.caption_label.setText(
                 self.tr(
-                    "Showing the newest {shown} of {total} saved — oldest "
-                    "at the centre, newest at the rim."
-                ).format(shown=m.shown, total=m.total)
+                    "No recurring topics yet — talk about something across "
+                    "a couple of entries and it appears here."
+                )
+            )
+        elif m.considered < m.total:
+            self.caption_label.setText(
+                self.tr(
+                    "{count} topics from the newest {considered} of {total} "
+                    "saved entries — the more you talk about a topic, the "
+                    "larger it appears."
+                ).format(count=len(m.nodes), considered=m.considered, total=m.total)
             )
         else:
             self.caption_label.setText(
                 self.tr(
-                    "{total} saved — oldest at the centre, newest at the rim."
-                ).format(total=m.total)
+                    "{count} topics from your {considered} saved entries — "
+                    "the more you talk about a topic, the larger it appears."
+                ).format(count=len(m.nodes), considered=m.considered)
             )
 
     def _scheme_changed(self, _scheme) -> None:
