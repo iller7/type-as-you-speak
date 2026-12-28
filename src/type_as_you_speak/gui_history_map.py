@@ -1,9 +1,11 @@
 # SPDX-FileCopyrightText: 2026 Faizal Sahebdin
 # SPDX-License-Identifier: AGPL-3.0-only
-"""The history topic map's window (#736, refining #678): the read-only view
-that paints :mod:`history_map`'s projection — a QWidget canvas in the
-painting language of :mod:`gui_card` (scheme tokens, live restyle), in its
-own window opened from the History tab.
+"""The history topic map's window (#736, refining #678, #745): the read-only
+view that paints :mod:`history_map`'s projection — a dense word cloud, the
+shape the maintainer asked for: topics packed edge-to-edge, sized by how
+often they come up, in a mixed palette, no circle and no links. A QWidget
+canvas in the painting language of :mod:`gui_card` (scheme tokens, live
+restyle), in its own window opened from the History tab.
 
 The map is a projection, never a second store: it reads through
 :func:`history.entries` like the list does (saved retention, purge-on-access),
@@ -11,9 +13,10 @@ holds no state of its own, and logs nothing — the history's privacy contract
 covers this surface too."""
 
 import math
+from dataclasses import dataclass
 
 from PySide6.QtCore import QPointF, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPen, QGuiApplication
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QGuiApplication
 from PySide6.QtWidgets import (
     QLabel,
     QMainWindow,
@@ -24,27 +27,156 @@ from PySide6.QtWidgets import (
 from . import gui_wave, history, history_map
 from .config import load_config
 
-# Paint metrics, in pixels: the circle's positions scale to the window, the
-# node discs and label fonts grow with how often a topic comes up, so the
-# map stays readable at any scale.
-_MIN_NODE_RADIUS_PX = 5.0
-_MAX_NODE_RADIUS_PX = 24.0
-_MIN_LABEL_FONT_PX = 9
-_MAX_LABEL_FONT_PX = 22
-_LABEL_OFFSET_PX = 6.0
-_LABEL_MAX_PX = 160
-_MARGIN_PX = 48.0
+# Paint metrics, in pixels: the cloud packs into the window, a word's size
+# grows with how often its topic comes up, and the packing stays dense —
+# words sit edge-to-edge like the reference word cloud, with a hair of air
+# between them so no two glyphs touch. The font bounds scale with the
+# window so a big window gets a big cloud, the reference's look.
+_MIN_FONT_FRACTION = 0.025  # of the window height
+_MAX_FONT_FRACTION = 0.10
+_MIN_FONT_PX = 9.0
+_MAX_FONT_PX = 72.0
+_PACK_PADDING_PX = 3.0
+_MARGIN_PX = 10.0
+# A topic word wider than this fraction of the window is elided, so one
+# monster word cannot stretch past the canvas; the fraction scales with the
+# window so big windows keep big words whole.
+_LABEL_MAX_FRACTION = 0.6
+# Each word walks an outward spiral from the centre until it clears every
+# placed word — collision-based packing, so words sit edge-to-edge and the
+# cloud grows as one dense mass like the reference word cloud (the reference
+# reaches the edges only because it carries ~90 words; ours caps at 40).
+# Angle step in radians, radius growth in pixels per radian, sample cap so a
+# hopeless spot fails fast instead of spinning.
+_SPIRAL_STEP_RAD = 0.25
+_SPIRAL_GROWTH_PX_PER_RAD = 2.0
+_MAX_SPIRAL_SAMPLES = 1200
+
+# The cloud's palette, per scheme: saturated hues that hold contrast on the
+# docs' light and dark faces. The chrome stays on the scheme tokens; the
+# cloud is data, and a word cloud is meant to wear many colours (the
+# maintainer's reference). Rank order cycles the palette, so the most
+# frequent topic always opens on the first hue.
+_CLOUD_COLOURS_LIGHT = (
+    "#7c3aed",  # violet
+    "#2563eb",  # blue
+    "#0d9488",  # teal
+    "#16a34a",  # green
+    "#ea580c",  # orange
+    "#dc2626",  # red
+    "#c026d3",  # fuchsia
+)
+_CLOUD_COLOURS_DARK = (
+    "#c4b5fd",
+    "#93c5fd",
+    "#5eead4",
+    "#86efac",
+    "#fdba74",
+    "#fca5a5",
+    "#f0abfc",
+)
+
+
+@dataclass(frozen=True)
+class PlacedWord:
+    """One packed word: the rect it occupies (top-left plus size), the font
+    size it wears, the colour it is drawn in, and the ascent its baseline
+    hangs from."""
+
+    label: str
+    x: float
+    y: float
+    width: float
+    height: float
+    font_px: int
+    colour: str
+    ascent: float
+
+
+def _clears(
+    x: float,
+    y: float,
+    tw: float,
+    th: float,
+    placed: list[tuple[float, float, float, float]],
+) -> bool:
+    """True when a word at ``(x, y)`` of size ``tw`` x ``th`` stays clear of
+    every placed word's rect, with the packing's hair of air."""
+    pad = _PACK_PADDING_PX
+    return not any(
+        x - pad < ox1 and x + tw + pad > ox0 and y - pad < oy1 and y + th + pad > oy0
+        for (ox0, oy0, ox1, oy1) in placed
+    )
+
+
+def _find_spot(
+    cx: float,
+    cy: float,
+    tw: float,
+    th: float,
+    placed: list[tuple[float, float, float, float]],
+    w: float,
+    h: float,
+) -> tuple[float, float] | None:
+    """The first spot on an outward spiral from the centre that keeps a word
+    of size ``tw`` x ``th`` inside the margins and clear of every placed
+    word — the classic packed-cloud placement, deterministic by construction.
+    ``None`` when the spiral ran out without a clear spot (a blocked ray or
+    a too-small window); the caller falls back to the grid scan."""
+    rw, rh = tw + 2 * _PACK_PADDING_PX, th + 2 * _PACK_PADDING_PX
+    theta = 0.0
+    for _ in range(_MAX_SPIRAL_SAMPLES):
+        r = _SPIRAL_GROWTH_PX_PER_RAD * theta
+        x = cx - rw / 2 + r * math.cos(theta)
+        y = cy - rh / 2 + r * math.sin(theta)
+        if (
+            x < _MARGIN_PX
+            or y < _MARGIN_PX
+            or x + rw > w - _MARGIN_PX
+            or y + rh > h - _MARGIN_PX
+        ):
+            theta += _SPIRAL_STEP_RAD
+            continue
+        if _clears(x + _PACK_PADDING_PX, y + _PACK_PADDING_PX, tw, th, placed):
+            return x + _PACK_PADDING_PX, y + _PACK_PADDING_PX
+        theta += _SPIRAL_STEP_RAD
+    return None
+
+
+_GRID_STEP_PX = 24.0
+
+
+def _scan_grid(
+    tw: float,
+    th: float,
+    placed: list[tuple[float, float, float, float]],
+    w: float,
+    h: float,
+) -> tuple[float, float] | None:
+    """Row-major scan of the whole canvas for the first clear spot — the
+    fallback when the centre spiral ran out, so a word never drops while
+    empty canvas remains and the cloud reaches the edges like the reference.
+    Deterministic: same map and size, same scan."""
+    y = _MARGIN_PX
+    while y + th + _PACK_PADDING_PX <= h - _MARGIN_PX:
+        x = _MARGIN_PX
+        while x + tw + _PACK_PADDING_PX <= w - _MARGIN_PX:
+            if _clears(x, y, tw, th, placed):
+                return x, y
+            x += _GRID_STEP_PX
+        y += _GRID_STEP_PX
+    return None
 
 
 class HistoryMapView(QWidget):
-    """The read-only canvas: topic nodes on the circle, sized by how often
-    they come up, with the co-occurrence links between them. No interaction
+    """The read-only canvas: a dense word cloud of the topics, packed
+    largest-first and sized by how often they come up. No interaction
     beyond resizing — the History tab remains the surface that acts on
     entries."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._map = history_map.HistoryMap((), (), 0, 0)
+        self._map = history_map.HistoryMap((), 0, 0)
         self._tokens = gui_wave.current_palette()
         self.setMinimumSize(240, 180)
         # Follow the system colour scheme live, like the card (#671).
@@ -62,66 +194,68 @@ class HistoryMapView(QWidget):
         self._tokens = gui_wave.current_palette()
         self.update()
 
+    def cloud_layout(self, w: float, h: float) -> list[PlacedWord]:
+        """Pack the topics into a ``w`` x ``h`` window: largest first, each
+        word at the first spot on an outward spiral that clears every placed
+        word. Deterministic — the same map and size always pack the same —
+        and a word that cannot fit is dropped rather than overlapped, so a
+        window too small for its cloud degrades instead of colliding."""
+        m = self._map
+        if not m.nodes or w <= 0 or h <= 0:
+            return []
+        freqs = [n.freq for n in m.nodes]
+        lo, hi = min(freqs), max(freqs)
+        span = hi - lo
+        min_px = max(_MIN_FONT_PX, _MIN_FONT_FRACTION * h)
+        max_px = min(_MAX_FONT_PX, max(_MIN_FONT_PX + 1.0, _MAX_FONT_FRACTION * h))
+        colours = (
+            _CLOUD_COLOURS_DARK if gui_wave.scheme_is_dark() else _CLOUD_COLOURS_LIGHT
+        )
+        placed: list[tuple[float, float, float, float]] = []
+        result: list[PlacedWord] = []
+        for i, n in enumerate(m.nodes):
+            t = (n.freq - lo) / span if span > 0 else 0.5
+            font_px = int(round(min_px + t * (max_px - min_px)))
+            font = QFont()
+            font.setPixelSize(font_px)
+            fm = QFontMetrics(font)
+            text = fm.elidedText(
+                n.label, Qt.TextElideMode.ElideRight, max(120.0, 0.6 * w)
+            )
+            tw = fm.horizontalAdvance(text)
+            th = fm.ascent() + fm.descent()
+            spot = _find_spot(w / 2.0, h / 2.0, tw, th, placed, w, h)
+            if spot is None:
+                # The centre spiral ran out (blocked ray): scan the whole
+                # canvas so no word drops while empty space remains.
+                spot = _scan_grid(tw, th, placed, w, h)
+            if spot is None:
+                continue
+            placed.append((spot[0], spot[1], spot[0] + tw, spot[1] + th))
+            result.append(
+                PlacedWord(
+                    label=text,  # the elided form: what the rect was measured for
+                    x=spot[0],
+                    y=spot[1],
+                    width=tw,
+                    height=th,
+                    font_px=font_px,
+                    colour=colours[i % len(colours)],
+                    ascent=fm.ascent(),
+                )
+            )
+        return result
+
     def paintEvent(self, event) -> None:  # noqa: N802
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.fillRect(self.rect(), QColor(self._tokens["face"]))
-        m = self._map
-        if not m.nodes:
-            return  # the window's caption carries the empty state
-        w, h = float(self.width()), float(self.height())
-        extent = max(math.hypot(n.x, n.y) for n in m.nodes) or 1.0
-        avail = min(w, h) - 2.0 * _MARGIN_PX
-        scale = max(avail / (2.0 * extent), 0.1)
-        cx, cy = w / 2.0, h / 2.0
-        positions = [(cx + n.x * scale, cy + n.y * scale) for n in m.nodes]
-        # The co-occurrence chords first (under the nodes): dashed accent,
-        # thickened by how many entries mention both topics together.
-        for e in m.edges:
-            width = 0.8 + 0.35 * min(e.weight, 5)
-            painter.setPen(
-                QPen(QColor(self._tokens["accent"]), width, Qt.PenStyle.DashLine)
-            )
-            painter.drawLine(QPointF(*positions[e.a]), QPointF(*positions[e.b]))
-        # The node discs and labels. The disc radius and the label font both
-        # grow with the topic's frequency; the most frequent topic wears the
-        # accent, the rest the tint.
-        freqs = [n.freq for n in m.nodes]
-        lo, hi = min(freqs), max(freqs)
-        span = hi - lo
-        for i, n in enumerate(m.nodes):
-            sx, sy = positions[i]
-            t = (n.freq - lo) / span if span > 0 else 0.5
-            r = _MIN_NODE_RADIUS_PX + t * (_MAX_NODE_RADIUS_PX - _MIN_NODE_RADIUS_PX)
-            painter.setBrush(
-                QColor(self._tokens["accent"] if i == 0 else self._tokens["tint"])
-            )
-            # The ring rides the muted token: the stroke hairline that draws
-            # the edges disappears against the surface at this size, and a
-            # node the eye cannot find is not a map.
-            painter.setPen(QPen(QColor(self._tokens["muted"]), 1.2))
-            painter.drawEllipse(QPointF(sx, sy), r, r)
-            font_px = _MIN_LABEL_FONT_PX + t * (_MAX_LABEL_FONT_PX - _MIN_LABEL_FONT_PX)
+        for p in self.cloud_layout(float(self.width()), float(self.height())):
             font = QFont()
-            font.setPixelSize(int(round(font_px)))
+            font.setPixelSize(p.font_px)
             painter.setFont(font)
-            metrics = painter.fontMetrics()
-            text = metrics.elidedText(
-                n.label, Qt.TextElideMode.ElideRight, _LABEL_MAX_PX
-            )
-            # The label rides outward along the node's radius, elided to a
-            # fixed width so the rim stays legible.
-            rr = math.hypot(n.x, n.y)
-            ux, uy = (n.x / rr, n.y / rr) if rr > 1e-9 else (1.0, 0.0)
-            lx = sx + ux * (r + _LABEL_OFFSET_PX)
-            ly = sy + uy * (r + _LABEL_OFFSET_PX) + font_px * 0.35
-            painter.setPen(QColor(self._tokens["ink"]))
-            if ux >= 0:
-                painter.drawText(QPointF(lx, ly), text)
-            else:
-                painter.drawText(
-                    QPointF(lx - metrics.horizontalAdvance(text), ly), text
-                )
+            painter.setPen(QColor(p.colour))
+            painter.drawText(QPointF(p.x, p.y + p.ascent), p.label)
 
 
 class HistoryMapWindow(QMainWindow):

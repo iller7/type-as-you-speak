@@ -106,10 +106,125 @@ def test_page_refresh_updates_an_open_map_window(history_env):
     assert page.map_window.view.current_map().total == 2
 
 
+def test_cloud_layout_packs_every_topic_without_overlap(history_env):
+    # #745: the view packs the topics into a dense word cloud — every topic
+    # gets a spot inside the window, no two words overlap, and the topic
+    # mentioned most often wears the biggest font.
+    from type_as_you_speak import history
+
+    words = [
+        "python",
+        "keyboard",
+        "garden",
+        "coffee",
+        "train",
+        "winter",
+        "summer",
+        "violin",
+        "books",
+        "guitar",
+    ]
+    for i, w in enumerate(words):
+        # One-off fillers never become topics; only the words recur.
+        history.append(f"{w} {w}x{i}", now=1000.0 + i)
+        history.append(f"{w} {w}y{i}", now=2000.0 + i)
+    history.append("python pz", now=2500.0)
+    history.append("python pw", now=2600.0)
+    page = history_env.page("history")
+    page.refresh()
+    page.map_button.click()
+    view = page.map_window.view
+    m = view.current_map()
+    assert len(m.nodes) == len(words)
+    placed = view.cloud_layout(800, 600)
+    assert [p.label for p in placed] == [n.label for n in m.nodes]
+    for i, a in enumerate(placed):
+        assert 0 <= a.x and a.x + a.width <= 800
+        assert 0 <= a.y and a.y + a.height <= 600
+        for b in placed[i + 1 :]:
+            assert (
+                a.x + a.width <= b.x
+                or b.x + b.width <= a.x
+                or a.y + a.height <= b.y
+                or b.y + b.height <= a.y
+            ), f"{a.label} overlaps {b.label}"
+    by_label = {p.label: p for p in placed}
+    assert by_label["python"].font_px > by_label["garden"].font_px
+
+
+def test_cloud_layout_of_an_empty_map_is_empty(history_env):
+    page = history_env.page("history")
+    page.map_button.click()
+    assert page.map_window.view.cloud_layout(800, 600) == []
+
+
+def test_cloud_layout_drops_words_that_cannot_fit(history_env):
+    # A window too small for its cloud degrades to fewer words, never a
+    # collision (#745): the spiral runs out, the grid finds nothing, and
+    # every word is dropped rather than overlapped.
+    from type_as_you_speak import history
+
+    history.append("the python keyboard", now=1000.0)
+    history.append("the python keyboard again", now=2000.0)
+    page = history_env.page("history")
+    page.refresh()
+    page.map_button.click()
+    view = page.map_window.view
+    assert view.cloud_layout(30, 30) == []
+
+
+def test_grid_scan_finds_a_spot_and_gives_up_when_full():
+    from type_as_you_speak.gui_history_map import _scan_grid
+
+    assert _scan_grid(50, 20, [], 200, 100) == (10.0, 10.0)
+    # Fully covered: nothing to find.
+    assert _scan_grid(50, 20, [(0, 0, 200, 100)], 200, 100) is None
+    # A full first row still leaves the row below it free.
+    assert _scan_grid(50, 20, [(0, 0, 200, 25)], 200, 100) == (10.0, 34.0)
+
+
+def test_cloud_layout_wears_the_dark_palette(history_env, monkeypatch):
+    from type_as_you_speak import history
+    from type_as_you_speak import gui_wave
+    from type_as_you_speak.gui_history_map import _CLOUD_COLOURS_DARK
+
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
+    history.append("the python keyboard", now=1000.0)
+    history.append("the python keyboard again", now=2000.0)
+    page = history_env.page("history")
+    page.refresh()
+    page.map_button.click()
+    placed = page.map_window.view.cloud_layout(800, 600)
+    assert placed
+    assert all(p.colour in _CLOUD_COLOURS_DARK for p in placed)
+
+
+def test_scheme_change_restyles_both_surfaces(history_env):
+    page = history_env.page("history")
+    page.map_button.click()
+    win = page.map_window
+    win.view._scheme_changed(None)
+    win._scheme_changed(None)
+    assert win.caption_label.styleSheet()  # the caption rides the palette
+
+
+def test_caption_says_when_the_window_truncates(history_env, monkeypatch):
+    from type_as_you_speak import history
+
+    many = [
+        {"ts": 1000.0 + i * 10.0, "text": "the python keyboard"} for i in range(250)
+    ]
+    monkeypatch.setattr(history, "entries", lambda retention="off": many)
+    page = history_env.page("history")
+    page.map_button.click()
+    text = page.map_window.caption_label.text()
+    assert "newest 200 of 250" in text
+
+
 def test_map_window_paints_offscreen(history_env):
     from type_as_you_speak import history
 
-    # Recurring topics so the paint path actually draws nodes and a chord.
+    # Recurring topics so the paint path actually draws the cloud.
     history.append("the python keyboard", now=1000.0)
     history.append("the python keyboard again", now=2000.0)
     page = history_env.page("history")
