@@ -260,6 +260,33 @@ def test_hovering_a_form_label_streams_the_field_help(embedded):
         assert tips[-1] == (heading, gui_data.TIPS[key]), text
 
 
+def test_hovering_an_engine_blurb_streams_that_engine_help(embedded):
+    """#824 (user report 2026-12-28): the muted blurb riding an engine radio
+    ("accuracy · 25 languages") is the row's biggest text target, but it was
+    not registered for the hover stream — hovering it left the Help panel on
+    the previous field's words. The blurb is part of its engine's field: it
+    must stream that engine's help, under the engine's own name."""
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication, QLabel
+
+    from type_as_you_speak import gui_data
+
+    tips: list[tuple[str, str]] = []
+    embedded.help_tip.connect(lambda title, tip: tips.append((title, tip)))
+
+    for blurb, heading, key in (
+        ("default · no extra deps · CPU-friendly", "Whisper", "engine_whisper"),
+        ("quiet on silence · 14 languages", "Cohere Transcribe", "engine_cohere"),
+        ("accuracy · 7 languages", "Granite Speech", "engine_granite"),
+        ("accuracy · 25 languages", "Parakeet", "engine_parakeet"),
+    ):
+        label = next(
+            lbl for lbl in embedded.findChildren(QLabel) if lbl.text() == blurb
+        )
+        QApplication.sendEvent(label, QEvent(QEvent.Type.Enter))
+        assert tips[-1] == (heading, gui_data.TIPS[key]), blurb
+
+
 # ---- dictation key recorder (issue #241) -----------------------------------------
 
 
