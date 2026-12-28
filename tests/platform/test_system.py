@@ -14,9 +14,16 @@ import pytest
 from type_as_you_speak import system
 
 
-def _pactl(volume_pct, muted=False, fail=False):
-    """A subprocess.run stand-in answering the pactl sub-commands system uses."""
+def _pactl(volume_pct, muted=False, fail=False, deny_writes=False):
+    """A subprocess.run stand-in answering the pactl sub-commands system uses.
+
+    The sink state is modelled: a successful set-sink-volume/set-sink-mute
+    changes what the later get-sink-volume/get-sink-mute report. With
+    deny_writes the writes exit 0 but change nothing — the shape pipewire's
+    protocol-pulse denial inside a Flatpak sandbox takes (#25, 2026-12-13:
+    reads succeed, writes are denied server-side, pactl still exits 0)."""
     calls: list = []
+    state = {"volume": volume_pct, "muted": muted}
 
     def _run(cmd, **kw):
         calls.append(cmd)
@@ -26,9 +33,14 @@ def _pactl(volume_pct, muted=False, fail=False):
         if sub == "get-default-sink":
             return SimpleNamespace(stdout="speakers")
         if sub == "get-sink-volume":
-            return SimpleNamespace(stdout=f"Volume: {volume_pct}%")
+            return SimpleNamespace(stdout=f"Volume: {state['volume']}%")
         if sub == "get-sink-mute":
-            return SimpleNamespace(stdout="yes" if muted else "off")
+            return SimpleNamespace(stdout="yes" if state["muted"] else "off")
+        if not deny_writes:
+            if sub == "set-sink-volume":
+                state["volume"] = int(cmd[-1].rstrip("%"))
+            elif sub == "set-sink-mute":
+                state["muted"] = cmd[-1] == "1"
         return SimpleNamespace(stdout="")
 
     return _run, calls
@@ -42,6 +54,7 @@ def _duck_env(
     duck_cfg=(5, 400),
     dry=False,
     fail_pactl=False,
+    deny_writes=False,
 ):
     """Point the ducking state at a temp dir, stub the config + logging, and
     install a pactl stand-in. Returns the list of subprocess calls made."""
@@ -62,7 +75,7 @@ def _duck_env(
     )
     monkeypatch.setattr(system, "_log_line", lambda *a: None)
     monkeypatch.setattr(system.time, "sleep", lambda *a: None)
-    _run, calls = _pactl(volume_pct, muted, fail_pactl)
+    _run, calls = _pactl(volume_pct, muted, fail_pactl, deny_writes)
     monkeypatch.setattr(system.subprocess, "run", _run)
     return calls
 
@@ -158,6 +171,39 @@ def test_duck_on_lowers_the_volume_and_saves_it(monkeypatch, tmp_path):
         "sink": "speakers",
     }
     assert any(c[1] == "set-sink-volume" for c in calls)
+
+
+def test_duck_on_warns_when_the_denied_write_never_lands(monkeypatch, tmp_path):
+    # pipewire can deny a sink write server-side while pactl still exits 0 —
+    # the Flatpak-sandbox case recorded on #25 (2026-12-13). A read-back is the
+    # only honest check, so the session must warn instead of claiming success.
+    logs = []
+    _duck_env(monkeypatch, tmp_path, volume_pct=80, deny_writes=True)
+    monkeypatch.setattr(system, "_log_line", logs.append)
+    system._duck_on(os.getpid())
+    assert not any(line.startswith("ducked output") for line in logs)
+    assert any("did not take effect" in line for line in logs)
+
+
+def test_duck_on_logs_success_when_the_ramp_lands(monkeypatch, tmp_path):
+    logs = []
+    _duck_env(monkeypatch, tmp_path, volume_pct=80)
+    monkeypatch.setattr(system, "_log_line", logs.append)
+    system._duck_on(os.getpid())
+    assert any(line.startswith("ducked output to 5%") for line in logs)
+
+
+def test_duck_on_warns_when_the_ramp_cannot_finish(monkeypatch, tmp_path):
+    # A ramp that fails on an exit status is a ducking failure too: it must be
+    # visible, not silent. The saved volume stays in place for a retry.
+    logs = []
+    _duck_env(monkeypatch, tmp_path)
+    monkeypatch.setattr(system, "_log_line", logs.append)
+    monkeypatch.setattr(system, "_ramp_volume", lambda *a, **kw: False)
+    system._duck_on(os.getpid())
+    assert json.loads((tmp_path / "duck.json").read_text())["volume_pct"] == 80
+    assert not any(line.startswith("ducked output") for line in logs)
+    assert any("did not take effect" in line for line in logs)
 
 
 def test_duck_on_is_a_noop_in_dry_run(monkeypatch, tmp_path):

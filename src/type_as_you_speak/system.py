@@ -345,8 +345,13 @@ def _duck_on(pid: int) -> None:
         return  # no sink, or already quieter than the duck level
     if not _write_duck_state({"volume_pct": cur, "pid": pid, "sink": sink}):
         return
-    if _ramp_volume(target, ramp, sink):
+    if _ramp_volume(target, ramp, sink) and _sink_volume_pct(sink) == target:
         _log_line(f"ducked output to {target}% (was {cur}%)")
+    else:
+        # A sink write can be denied server-side even when pactl exits 0 (the
+        # Flatpak-sandbox case on #25), and a ramp can fail on an exit status.
+        # Read the sink back so a duck that never landed is visible, not silent.
+        _log_line("warning: output ducking did not take effect")
 
 
 def _restore_duck(st: dict) -> bool:
