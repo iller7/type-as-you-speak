@@ -16,7 +16,7 @@ The model documents no prompt/context API (the decoder prompt is a fixed
 chat template carrying only the language and the transcript mode), so the
 session's committed-tail prompt is ignored here — the same stance as granite
 and parakeet, and no hotword injection. Cohere HAS word timestamps: the
-session's word-level commit gate (#120) runs over them (do_round_words).
+session's word-level commit gate (#120) runs over them (_round_words).
 
 Language is the model's own choice by default (config `cohere_language` =
 "auto", the model card's auto-detect path: the chat template's <|unklang|>

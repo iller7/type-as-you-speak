@@ -3,25 +3,28 @@
 """The live dictation session: the streaming loop that retranscribes recent
 audio and commits stable words while retaining sentence context.
 
-`run_session` keeps its nested closures and shared streaming state intact —
-only its *home* changes. Every tunable and helper it uses is read through the
-owning module (runtime / text / models / audio / typing / texthook) so tests
-can patch the owner.
-
-The safe phases of the lifecycle (#700) are module-level functions with
+Every tunable and helper the session uses is read through the owning module
+(runtime / text / models / audio / typing / texthook) so tests can patch the
+owner. The lifecycle's phases (#700) are module-level functions with
 explicit inputs and outputs, behind the session's characterisation tests:
-preparation (`_prepare_session`), whole-dictation finalisation
-(`_finalise_whole_transcript`), the cleanup-model pass (`_cleanup_model_pass`)
-and the transcript-history record (`_record_transcript_history`). The
-streaming, round and main-loop phases stay inline until #635 (the consumer
-falling behind the drain buffer) is fixed — extracting them first would
-collide with that fix.
+preparation (`_prepare_session`); the pure gating/text helpers
+(`_speech_prob`, `_silence_bounds`, `_strip_echo`, `_already_on_screen`);
+the delivery chain (`_commit_delivery`, `_advance_words`); the whisper
+decode ladder (`_engage_cpu_fallback`, `_transcribe_whisper`); the main loop
+(`_stream_loop`); and the three round engines (`_round_whisper`,
+`_round_words`, `_round_blob`), which share one `_Stream` of mutable state
+and read their engine dependencies from a `_Prepared`. Whole-dictation
+finalisation, the cleanup-model pass and the transcript-history record are
+extracted too (`_finalise_whole_transcript`, `_cleanup_model_pass`,
+`_record_transcript_history`). `run_session` itself keeps the orchestration:
+setup, the round dispatch, the phase-publishing wrapper and teardown.
 """
 
 import os
 import shutil
 import signal
 import time
+from typing import NamedTuple
 
 import numpy as np
 
@@ -159,6 +162,39 @@ def _log_onset_head(log, first, n, rms, floor, thr, j, start, capped, sr):
     log(f"head-trim: {pre_desc}; lead-in rms[{lo}..{hi - 1}]: {trace}")
 
 
+def _speech_prob(vad, chunk):
+    """Mean VAD probability of a chunk, frame-aligned: Silero scores in 512
+    samples and asserts a frame-multiple input, and runtime.SR (16000) is not
+    one (16000 % 512 = 128), so a ragged tail is zero-padded (#645)."""
+    arr = chunk
+    rem = len(arr) % 512
+    if rem:
+        arr = np.concatenate([arr, np.zeros(512 - rem, dtype=np.float32)])
+    probs = vad(arr)
+    return float(np.mean(probs))
+
+
+def _silence_bounds(vad, segment, min_speech_s=0.5):
+    """Return the speech range before decoder-context padding, or None for silence and short regions."""
+    rem = len(segment) % 512
+    arr = (
+        segment
+        if not rem
+        else np.concatenate([segment, np.zeros(512 - rem, dtype=np.float32)])
+    )
+    probs = np.asarray(vad(arr))
+    speech = np.where(probs >= 0.5)[0]
+    if len(speech) == 0:
+        return None
+    start = _onset_head(
+        arr, probs, runtime.SR, log=session_log.log if runtime.DEBUG_HEAD else None
+    )
+    end = min(len(segment), int(speech[-1]) * 512 + 768)
+    if end - start < runtime.SR * min_speech_s:
+        return None
+    return start, end
+
+
 def _gated_words(all_words, limit, prev_reading_words, commit_lag, force_commit):
     """Confirm only the ordered prefix of two readings of the same pending audio.
 
@@ -191,6 +227,37 @@ def _word_parts(stable_words):
         else:
             parts.append(p)
     return parts
+
+
+def _strip_echo(prompt_text, echo_text):
+    """Drop leading words of `text` that merely repeat the prompt tail.
+    Whisper primed with context either re-emits the prompt or skips over
+    it — either way the repeated words are already typed, so strip them
+    (largest overlap wins; a full re-echo strips to empty)."""
+    words = echo_text.split()
+    pw = [text._wordkey(x) for x in prompt_text.split()]
+    fw = [text._wordkey(x) for x in words]
+    if not pw or not fw:
+        return echo_text
+    for k in range(min(len(pw), len(fw)), 0, -1):
+        if fw[:k] == pw[-k:]:
+            return " ".join(words[k:])
+    return echo_text
+
+
+def _already_on_screen(committed, candidate):
+    """True if `candidate`'s words appear as one contiguous run in the
+    committed text — typing it would echo text the user already has
+    (e.g. a later reading regressed to a span an earlier round already
+    committed, and _strip_echo can't catch it because the echo isn't at
+    the prompt tail)."""
+    if not committed or not candidate:
+        return False
+    cw = [text._wordkey(w) for w in committed.split()]
+    sw = [text._wordkey(w) for w in candidate.split()]
+    if len(sw) > len(cw):
+        return False
+    return any(cw[i : i + len(sw)] == sw for i in range(len(cw) - len(sw) + 1))
 
 
 def _warn_output_tools() -> None:
@@ -257,7 +324,7 @@ def _prepare_session(prepared=None):
         # chunk is part of the onset-clip mechanism (#116). Silero scores
         # in 512-sample frames and asserts a frame-multiple input; SR
         # alone is not one (16000 % 512 = 128), so pad like
-        # speech_prob/silence_bounds do (#645).
+        # _speech_prob/_silence_bounds do (#645).
         rem = runtime.SR % 512
         warm_samples = runtime.SR if not rem else runtime.SR + (512 - rem)
         for _ in range(3):
@@ -346,826 +413,772 @@ def _record_transcript_history(committed):
         session_log.log(f"history: store write failed ({type(exc).__name__})")
 
 
-def run_session(reader, t0, prepared=None):
-    model, vad, provider, type_text = _prepare_session(prepared)
+class _Stream:
+    """The mutable streaming state one session shares between its loop and
+    its round phases (#700): each phase names the state it consumes and
+    produces instead of closing over run_session's locals.
 
-    # ---- streaming state ----------------------------------------------------
-    # pending: audio heard but not yet committed; re-transcribed each round.
-    # committed: everything typed so far; seeds the next transcription as
-    # context so Whisper continues your sentence instead of restarting it.
-    pending = []
-    pending_dur = 0.0
-    preroll = audio.Preroll(
-        int(runtime.PREROLL_S * runtime.SR)
-    )  # pre-speech onset margin (#116)
-    committed = ""
-    # The exact strings the keystroke path injected (collapsed like
-    # typing.collapse_ws) — the dictated span replace-at-end (#468) verifies
-    # against the field. Refused/clipboard chunks never enter it.
-    typed_span = ""
-    last_speech = None
-    last_round_at = 0.0
-    session_start = time.time()
-    typed_any = False
-    copied_any = False
-    _cpu_fallback = [None]
-    prev_reading = []  # previous words for the audio still pending
-    prev_blob_reading = [
-        None
-    ]  # last round's blob reading — the wordless gate's baseline
-    blob_advance_at = [session_start]  # last pending-trim time (blob retention window)
-    # Boundary re-transcription (#448): after a whole commit the region tail
-    # (overlap_span samples) stays at the head of pending so the next round
-    # re-hears the boundary in full. overlap_ext is that round's gate baseline
-    # for the extension past the committed tail (empty = no baseline yet).
-    overlap_span = [0]
-    overlap_ext = [[]]
+    pending is audio heard but not yet committed, re-transcribed each round;
+    committed is everything typed so far and seeds the next transcription as
+    context, so Whisper continues your sentence instead of restarting it.
+    typed_span holds the exact strings the keystroke path injected (collapsed
+    like typing.collapse_ws) — the dictated span replace-at-end (#468)
+    verifies against the field; refused/clipboard chunks never enter it.
+    """
 
-    def engage_cpu_fallback(reason):
-        """Build the CPU fallback model once; every round after this uses it.
-        Triggers: a GPU transcribe exception (OOM), or the GPU decode produced
-        a repetition loop (it degenerates under VRAM/compute contention — e.g.
-        Ollama serving on the same GPU). small.en int8: good quality, and the
-        CPU isn't the scarce resource here."""
-        if _cpu_fallback[0] is None:
-            _cpu_fallback[0] = models._load_model(
-                "small.en", device="cpu", compute_type="int8"
-            )
-            runtime.RUNTIME.update(model="small.en", device="cpu")
-            state_files.write_live_state()
-            session_log.log(f"{reason} — cpu small.en for the rest of this session")
+    def __init__(self):
+        self.pending = []
+        self.pending_dur = 0.0
+        self.committed = ""
+        self.typed_span = ""
+        self.typed_any = False
+        self.copied_any = False
+        # Gating baselines: prev_reading is the previous round's words for
+        # the audio still pending (#120); prev_blob_reading is the wordless
+        # gate's baseline; blob_advance_at is the last pending-trim time (the
+        # retention window's floor).
+        self.prev_reading = []
+        self.prev_blob_reading = None
+        self.blob_advance_at = 0.0
+        # Boundary re-transcription (#448): after a whole commit the region
+        # tail (overlap_span samples) stays at the head of pending so the
+        # next round re-hears the boundary in full; overlap_ext is that
+        # round's gate baseline for the extension past the committed tail
+        # (empty = no baseline yet).
+        self.overlap_span = 0
+        self.overlap_ext = []
+        self.last_round_at = 0.0
+        self.last_speech = None
+        # The CPU fallback model, built once by whisper's fallback ladder.
+        self.cpu_fallback = None
 
-    def transcribe(audio_data, prompt, source="main"):
-        """GPU model first; if it OOMs mid-session (or was engaged as the
-        fallback after unstable decodes), use the CPU model instead. Word
-        timestamps let us commit at word granularity (only words older than
-        the commit lag are finalised). no_repeat_ngram_size +
-        condition_on_previous_text keep the decode from looping/re-emitting
-        under GPU contention (config `no_repeat_ngram_size`,
-        `condition_on_previous_text`). `source` tags the decode in the live
-        log ("main" vs "tail-recovery") so each decoded text can be
-        attributed to the path that produced it (#470 attribution, opt-in
-        via config `log_decoded_text`)."""
-        kwargs = dict(
-            language=runtime.LANG,
-            vad_filter=False,
-            word_timestamps=True,
-            no_repeat_ngram_size=runtime.NO_REPEAT_NGRAM_SIZE,
-            condition_on_previous_text=runtime.CONDITION_ON_PREVIOUS_TEXT,
-        )
-        if runtime.HOTWORDS:
-            kwargs["hotwords"] = runtime.HOTWORDS
-        if prompt:
-            kwargs["initial_prompt"] = prompt
 
-        def _decode(m):
-            segments, info = m.transcribe(audio_data, **kwargs)
-            # Inference runs when the segment generator is consumed.
-            segs = list(segments)
-            if runtime.LOG_DECODED_TEXT:
-                # The actual decoded text, raw — before echo-strip and
-                # hallucination cleaning — so the log shows exactly what
-                # the model produced, per path. Opt-in only (#470): the
-                # privacy promise is that normal diagnostics carry char
-                # counts, never dictated text.
-                decoded = " ".join(s.text.strip() for s in segs)
-                session_log.log(
-                    f"[decode:{source}] {decoded!r} "
-                    f"(dur={len(audio_data) / runtime.SR:.2f}s, "
-                    f"prompt={'yes' if prompt else 'no'})"
-                )
-            return segs, info
-
-        if _cpu_fallback[0] is not None:
-            return _decode(_cpu_fallback[0])
-        try:
-            return _decode(model)
-        except Exception as e:
-            # Log the exception class only — never its message, which could
-            # carry user data (strict-offline policy).
-            engage_cpu_fallback(f"GPU transcribe failed ({type(e).__name__})")
-            return _decode(_cpu_fallback[0])
-
-    def speech_prob(chunk):
-        arr = chunk
-        rem = len(arr) % 512
-        if rem:
-            arr = np.concatenate([arr, np.zeros(512 - rem, dtype=np.float32)])
-        probs = vad(arr)
-        return float(np.mean(probs))
-
-    def strip_echo(prompt_text, echo_text):
-        """Drop leading words of `text` that merely repeat the prompt tail.
-        Whisper primed with context either re-emits the prompt or skips over
-        it — either way the repeated words are already typed, so strip them
-        (largest overlap wins; a full re-echo strips to empty)."""
-        words = echo_text.split()
-        pw = [text._wordkey(x) for x in prompt_text.split()]
-        fw = [text._wordkey(x) for x in words]
-        if not pw or not fw:
-            return echo_text
-        for k in range(min(len(pw), len(fw)), 0, -1):
-            if fw[:k] == pw[-k:]:
-                return " ".join(words[k:])
-        return echo_text
-
-    def silence_bounds(segment, min_speech_s=0.5):
-        """Return the speech range before decoder-context padding, or None for silence and short regions."""
-        rem = len(segment) % 512
-        arr = (
-            segment
-            if not rem
-            else np.concatenate([segment, np.zeros(512 - rem, dtype=np.float32)])
-        )
-        probs = np.asarray(vad(arr))
-        speech = np.where(probs >= 0.5)[0]
-        if len(speech) == 0:
-            return None
-        start = _onset_head(
-            arr, probs, runtime.SR, log=session_log.log if runtime.DEBUG_HEAD else None
-        )
-        end = min(len(segment), int(speech[-1]) * 512 + 768)
-        if end - start < runtime.SR * min_speech_s:
-            return None
-        return start, end
-
-    def already_on_screen(candidate):
-        """True if `candidate`'s words appear as one contiguous run in the
-        committed text — typing it would echo text the user already has
-        (e.g. a later reading regressed to a span an earlier round already
-        committed, and strip_echo can't catch it because the echo isn't at
-        the prompt tail)."""
-        if not committed or not candidate:
-            return False
-        cw = [text._wordkey(w) for w in committed.split()]
-        sw = [text._wordkey(w) for w in candidate.split()]
-        if len(sw) > len(cw):
-            return False
-        return any(cw[i : i + len(sw)] == sw for i in range(len(cw) - len(sw) + 1))
-
-    def commit(new_text):
-        """Type brand-new words after everything committed so far."""
-        nonlocal committed, typed_span, typed_any, copied_any
-        if runtime._stop.get("cancel"):
-            # Cancel (#458) landed while a round was still decoding and this
-            # commit is reached after the signal: inject nothing — the segment
-            # is discarded with the rest of the pending audio. True (not False)
-            # so the discard is not read as a failure that keeps and retries.
-            return True
-        new_text = text.norm(new_text)
-        if not new_text:
-            return False
-        if runtime.CLEANUP_TEXT:
-            cleaned = text.cleanup_dictation(
-                new_text, runtime.CLEANUP_FILLERS, runtime.CLEANUP_RULES
-            )
-            if not cleaned:
-                # Cleanup dropped the whole segment (a filler-only chunk, a
-                # pure retraction). Nothing to type — but return True: False
-                # means "typing failed, keep the audio and retry", and the
-                # same chunk would be re-read forever. The audio advances.
-                session_log.log("cleanup dropped a segment (nothing typed)")
-                return True
-            new_text = cleaned
-        if runtime.REPLACEMENTS:
-            # Replacements (#457): the user's substitution table acts on the
-            # segment after cleanup and before the typing path, so each word
-            # is substituted exactly once. Combined order: guards -> cleanup
-            # -> replacements -> voice commands -> hook -> commit.
-            replaced = text.apply_replacements(new_text, runtime.REPLACEMENTS)
-            if not replaced.strip():
-                # The table removed the whole segment (removals only). Same
-                # contract as a cleanup wipe: nothing to deliver, but the
-                # audio advances — False would mean "failed, keep and retry".
-                session_log.log("replacements dropped a segment (nothing typed)")
-                return True
-            new_text = replaced
-        if runtime.VOICE_COMMANDS:
-            # Voice commands (#430): a segment that is EXACTLY a command
-            # phrase — whole-utterance matching, after cleanup and
-            # replacements — is delivered as key events through the
-            # injection backend, never typed as text. An embedded phrase
-            # never fires. The command never reaches the model as text
-            # (committed stays untouched, so it never enters the decode
-            # prompt either) and nothing leaves the process.
-            combos = commands.match_command(new_text, runtime.VOICE_COMMAND_TABLE)
-            if combos is not None:
-                if typing.send_key_events(combos):
-                    events = sum(2 * len(combo) for combo in combos)
-                    session_log.log(f"voice command (+{events} key events)")
-                    # Delivered: the segment is consumed, the audio
-                    # advances — but nothing was typed, so the committed
-                    # text and the typed span stay as they were.
-                    return True
-                # Injection failed: the same contract as a failed type —
-                # keep the audio and retry. Never fall through to typing
-                # the phrase as text.
-                return False
-        if runtime.TEXT_HOOK:
-            # User text hook (#456): the FINAL dictation text — after guards,
-            # cleanup, replacements and voice-command matching (a command-
-            # matched utterance commits no text and never reaches the hook) —
-            # goes through the user's own executable before injection. Any
-            # hook failure injects the ORIGINAL text, so this slot can never
-            # cost the user their dictation.
-            new_text = texthook.rewrite(new_text)
-        lead = " " if committed else ""
-        result = type_text(lead + new_text)
-        if result == "copied":
-            mode = "copied"
-            copied_any = True
-        elif result:  # "typed" — a truthy result from a patched make_type stub
-            mode = "typed"
-            typed_any = True
-            # Record the dictated span exactly as the keystroke path saw it
-            # (#468): same collapse _type applies before injection.
-            typed_span += typing.collapse_ws(lead + new_text)
-        else:
-            return False
-        committed = text.norm(committed + lead + new_text)
-        # Capture panel: publish the full committed text to the applet
-        # (amplitude-only level.json is the sibling). Amplitude/text is
-        # never logged — the log is diagnostics-only (char counts).
-        state_files.write_transcript(committed)
-        session_log.log(f"{mode} (+{len(new_text)} chars)")
-        # Speech readback (#441): stash the LAST delivered segment — the
-        # session only stores; cmd_start fires it after the duck is fully
-        # restored. Gated on the config key inside set_pending; the
-        # voice-command, wipe and cancel paths never reach here, so they
-        # never stash.
-        readback.set_pending(new_text)
+def _commit_delivery(stream, new_text, type_text):
+    """Type brand-new words after everything committed so far."""
+    if runtime._stop.get("cancel"):
+        # Cancel (#458) landed while a round was still decoding and this
+        # commit is reached after the signal: inject nothing — the segment
+        # is discarded with the rest of the pending audio. True (not False)
+        # so the discard is not read as a failure that keeps and retries.
         return True
-
-    def advance_words(samples, drop, consumed):
-        """Advance audio and its confirmation baseline together, only after accepting or discarding a region."""
-        nonlocal pending, pending_dur, prev_reading
-        keep = samples[drop:]
-        if keep.size >= 1600:
-            pending, pending_dur = [keep], keep.size / runtime.SR
-            prev_reading = prev_reading[consumed:]
-        else:
-            pending, pending_dur, prev_reading = [], 0.0, []
-
-    def do_round_whisper(commit_lag, now, force_commit=False):
-        """Transcribe the pending audio; commit only the part older than
-        `commit_lag`. The tail stays pending and is re-transcribed next round
-        with more context, so words finalise with the sentence, not with our
-        cut — that is what keeps punctuation and word choice accurate.
-        `force_commit` (max-pending guard, final round) takes the current
-        best reading whole — progress over purity."""
-        nonlocal pending, pending_dur, last_round_at, committed, typed_any, prev_reading
-        if not pending:
-            return
-        audio = np.concatenate(pending)
-        b = silence_bounds(audio)
-        if b is None:
-            # < 0.5s of speech in the buffer. If speech is recent, this is a
-            # word in progress: the first round fires on the first VAD chunk,
-            # when the buffer is pre-roll silence plus a ~0.3s onset (#116),
-            # and that onset is almost always under the 0.5s guard — dropping
-            # it here is what lost the first word (#124). Keep the buffer;
-            # the next chunk re-evaluates. Stale silence keeps the old drop so
-            # a dead buffer is not re-scanned forever. Keeping never decodes
-            # silence: b is None returns before transcribe.
-            if last_speech is not None and now - last_speech < 1.0:
-                return
-            pending, pending_dur, prev_reading = [], 0.0, []
-            return
-        start, end = b
-        if (end - start) / runtime.SR < runtime.MIN_PENDING_S:
-            return
-        # Apply faster-whisper's 400 ms context after eligibility checks: silence must not satisfy the minimum decode duration, but tight crops can destabilise recognition.
-        pad = int(0.4 * runtime.SR)
-        start, end = max(0, start - pad), min(len(audio), end + pad)
-        segment = audio[start:end]
-        dur = (end - start) / runtime.SR
-        # Decode prompt: prime whisper with what is already committed so it
-        # continues the sentence instead of re-emitting it.
-        prompt = None
-        if committed:
-            tail = committed.split()[-runtime.PROMPT_TAIL_WORDS :]
-            if tail:
-                prompt = " ".join(tail)
-        # Echo-strip anchor: the committed text — the decode was primed with it,
-        # so the model may re-emit a committed word at the head; don't repeat it.
-        commit_prompt = None
-        if committed:
-            tail = committed.split()[-runtime.PROMPT_TAIL_WORDS :]
-            if tail:
-                commit_prompt = " ".join(tail)
-        session_log.log(
-            f"round: lag={commit_lag:.1f}s region={start / runtime.SR:.2f}-{end / runtime.SR:.2f}s "
-            f"dur={dur:.2f}s prompt={bool(prompt)}"
+    new_text = text.norm(new_text)
+    if not new_text:
+        return False
+    if runtime.CLEANUP_TEXT:
+        cleaned = text.cleanup_dictation(
+            new_text, runtime.CLEANUP_FILLERS, runtime.CLEANUP_RULES
         )
-        try:
-            segs, _ = transcribe(segment, prompt)
-            segs = list(segs)
-        except Exception as e:
-            session_log.log(f"transcribe error: {type(e).__name__}")
-            last_round_at = now
-            return
-        # Hotword prompt leak: whisper can re-emit the hotword prompt itself
-        # as "transcription" (observed: 'for the Linux, glue, productised,
-        # per-disk, for all the' over 0.06 s of silence). A segment naming
-        # 3+ distinct hotwords is a leak — drop just that segment; the real
-        # words around it survive. Only engines that inject the hotwords into
-        # the decode can exhibit this (prompt re-emission is an injection
-        # failure mode): an engine without a prompt API transcribes them
-        # faithfully, so there a hotword-rich reading is genuine dictation.
-        if provider.injects_hotwords:
-            leaked = [s for s in segs if text.hotword_leak(s.text)]
-            if leaked:
-                for s in leaked:
-                    session_log.log(
-                        f"hotword leak dropped: {len(s.text.strip())} chars"
-                    )
-                segs = [s for s in segs if not text.hotword_leak(s.text)]
-        last_round_at = now
-        for s in segs:
+        if not cleaned:
+            # Cleanup dropped the whole segment (a filler-only chunk, a
+            # pure retraction). Nothing to type — but return True: False
+            # means "typing failed, keep the audio and retry", and the
+            # same chunk would be re-read forever. The audio advances.
+            session_log.log("cleanup dropped a segment (nothing typed)")
+            return True
+        new_text = cleaned
+    if runtime.REPLACEMENTS:
+        # Replacements (#457): the user's substitution table acts on the
+        # segment after cleanup and before the typing path, so each word
+        # is substituted exactly once. Combined order: guards -> cleanup
+        # -> replacements -> voice commands -> hook -> commit.
+        replaced = text.apply_replacements(new_text, runtime.REPLACEMENTS)
+        if not replaced.strip():
+            # The table removed the whole segment (removals only). Same
+            # contract as a cleanup wipe: nothing to deliver, but the
+            # audio advances — False would mean "failed, keep and retry".
+            session_log.log("replacements dropped a segment (nothing typed)")
+            return True
+        new_text = replaced
+    if runtime.VOICE_COMMANDS:
+        # Voice commands (#430): a segment that is EXACTLY a command
+        # phrase — whole-utterance matching, after cleanup and
+        # replacements — is delivered as key events through the
+        # injection backend, never typed as text. An embedded phrase
+        # never fires. The command never reaches the model as text
+        # (committed stays untouched, so it never enters the decode
+        # prompt either) and nothing leaves the process.
+        combos = commands.match_command(new_text, runtime.VOICE_COMMAND_TABLE)
+        if combos is not None:
+            if typing.send_key_events(combos):
+                events = sum(2 * len(combo) for combo in combos)
+                session_log.log(f"voice command (+{events} key events)")
+                # Delivered: the segment is consumed, the audio
+                # advances — but nothing was typed, so the committed
+                # text and the typed span stay as they were.
+                return True
+            # Injection failed: the same contract as a failed type —
+            # keep the audio and retry. Never fall through to typing
+            # the phrase as text.
+            return False
+    if runtime.TEXT_HOOK:
+        # User text hook (#456): the FINAL dictation text — after guards,
+        # cleanup, replacements and voice-command matching (a command-
+        # matched utterance commits no text and never reaches the hook) —
+        # goes through the user's own executable before injection. Any
+        # hook failure injects the ORIGINAL text, so this slot can never
+        # cost the user their dictation.
+        new_text = texthook.rewrite(new_text)
+    lead = " " if stream.committed else ""
+    result = type_text(lead + new_text)
+    if result == "copied":
+        mode = "copied"
+        stream.copied_any = True
+    elif result:  # "typed" — a truthy result from a patched make_type stub
+        mode = "typed"
+        stream.typed_any = True
+        # Record the dictated span exactly as the keystroke path saw it
+        # (#468): same collapse _type applies before injection.
+        stream.typed_span += typing.collapse_ws(lead + new_text)
+    else:
+        return False
+    stream.committed = text.norm(stream.committed + lead + new_text)
+    # Capture panel: publish the full committed text to the applet
+    # (amplitude-only level.json is the sibling). Amplitude/text is
+    # never logged — the log is diagnostics-only (char counts).
+    state_files.write_transcript(stream.committed)
+    session_log.log(f"{mode} (+{len(new_text)} chars)")
+    # Speech readback (#441): stash the LAST delivered segment — the
+    # session only stores; cmd_start fires it after the duck is fully
+    # restored. Gated on the config key inside set_pending; the
+    # voice-command, wipe and cancel paths never reach here, so they
+    # never stash.
+    readback.set_pending(new_text)
+    return True
+
+
+def _advance_words(stream, samples, drop, consumed):
+    """Advance audio and its confirmation baseline together, only after accepting or discarding a region."""
+    keep = samples[drop:]
+    if keep.size >= 1600:
+        stream.pending, stream.pending_dur = [keep], keep.size / runtime.SR
+        stream.prev_reading = stream.prev_reading[consumed:]
+    else:
+        stream.pending, stream.pending_dur, stream.prev_reading = [], 0.0, []
+
+
+class _Prepared(NamedTuple):
+    """What _prepare_session brings up and every round reads (#700): the
+    engine model, the VAD, the engine's provider and the typing path. A
+    NamedTuple so each round phase unpacks its inputs explicitly instead
+    of closing over run_session's locals."""
+
+    model: object
+    vad: object
+    provider: engines.EngineProvider
+    type_text: object
+
+
+def _engage_cpu_fallback(stream, reason):
+    """Build the CPU fallback model once; every round after this uses it.
+    Triggers: a GPU transcribe exception (OOM), or the GPU decode produced
+    a repetition loop (it degenerates under VRAM/compute contention — e.g.
+    Ollama serving on the same GPU). small.en int8: good quality, and the
+    CPU isn't the scarce resource here."""
+    if stream.cpu_fallback is None:
+        stream.cpu_fallback = models._load_model(
+            "small.en", device="cpu", compute_type="int8"
+        )
+        runtime.RUNTIME.update(model="small.en", device="cpu")
+        state_files.write_live_state()
+        session_log.log(f"{reason} — cpu small.en for the rest of this session")
+
+
+def _transcribe_whisper(stream, model, audio_data, prompt, source="main"):
+    """GPU model first; if it OOMs mid-session (or was engaged as the
+    fallback after unstable decodes), use the CPU model instead. Word
+    timestamps let us commit at word granularity (only words older than
+    the commit lag are finalised). no_repeat_ngram_size +
+    condition_on_previous_text keep the decode from looping/re-emitting
+    under GPU contention (config `no_repeat_ngram_size`,
+    `condition_on_previous_text`). `source` tags the decode in the live
+    log ("main" vs "tail-recovery") so each decoded text can be
+    attributed to the path that produced it (#470 attribution, opt-in
+    via config `log_decoded_text`)."""
+    kwargs = dict(
+        language=runtime.LANG,
+        vad_filter=False,
+        word_timestamps=True,
+        no_repeat_ngram_size=runtime.NO_REPEAT_NGRAM_SIZE,
+        condition_on_previous_text=runtime.CONDITION_ON_PREVIOUS_TEXT,
+    )
+    if runtime.HOTWORDS:
+        kwargs["hotwords"] = runtime.HOTWORDS
+    if prompt:
+        kwargs["initial_prompt"] = prompt
+
+    def _decode(m):
+        segments, info = m.transcribe(audio_data, **kwargs)
+        # Inference runs when the segment generator is consumed.
+        segs = list(segments)
+        if runtime.LOG_DECODED_TEXT:
+            # The actual decoded text, raw — before echo-strip and
+            # hallucination cleaning — so the log shows exactly what
+            # the model produced, per path. Opt-in only (#470): the
+            # privacy promise is that normal diagnostics carry char
+            # counts, never dictated text.
+            decoded = " ".join(s.text.strip() for s in segs)
             session_log.log(
-                f"segment [{s.start:5.2f} -> {s.end:5.2f}]: {len(s.text.strip())} chars"
+                f"[decode:{source}] {decoded!r} "
+                f"(dur={len(audio_data) / runtime.SR:.2f}s, "
+                f"prompt={'yes' if prompt else 'no'})"
             )
-        words = [w for s in segs for w in (s.words or [])]
-        if not words:
-            prev_reading = []
-            session_log.log("no word timestamps — skipping round")
+        return segs, info
+
+    if stream.cpu_fallback is not None:
+        return _decode(stream.cpu_fallback)
+    try:
+        return _decode(model)
+    except Exception as e:
+        # Log the exception class only — never its message, which could
+        # carry user data (strict-offline policy).
+        _engage_cpu_fallback(stream, f"GPU transcribe failed ({type(e).__name__})")
+        return _decode(stream.cpu_fallback)
+
+
+def _round_whisper(stream, prepared, commit_lag, now, force_commit=False):
+    """Transcribe the pending audio; commit only the part older than
+    `commit_lag`. The tail stays pending and is re-transcribed next round
+    with more context, so words finalise with the sentence, not with our
+    cut — that is what keeps punctuation and word choice accurate.
+    `force_commit` (max-pending guard, final round) takes the current
+    best reading whole — progress over purity."""
+    model, vad, provider, type_text = prepared
+    if not stream.pending:
+        return
+    audio = np.concatenate(stream.pending)
+    b = _silence_bounds(vad, audio)
+    if b is None:
+        # < 0.5s of speech in the buffer. If speech is recent, this is a
+        # word in progress: the first round fires on the first VAD chunk,
+        # when the buffer is pre-roll silence plus a ~0.3s onset (#116),
+        # and that onset is almost always under the 0.5s guard — dropping
+        # it here is what lost the first word (#124). Keep the buffer;
+        # the next chunk re-evaluates. Stale silence keeps the old drop so
+        # a dead buffer is not re-scanned forever. Keeping never decodes
+        # silence: b is None returns before transcribe.
+        if stream.last_speech is not None and now - stream.last_speech < 1.0:
             return
-        # Word-level stability: a word is finalised once it ended more than
-        # `commit_lag` ago — exactly the Mac behaviour (words land a beat
-        # after you say them, and the pending tail re-transcribes next round
-        # with more context). This also works for one long unbroken phrase,
-        # where segment-end filtering could never finalise anything.
-        limit = dur - commit_lag
-        # Commit gate (#120) + word join: shared with the adapter engines'
-        # word round (see _gated_words/_word_parts).
-        all_words = text.guard_trailing(words, segment, vad)
-        if not all_words:
-            prev_reading = []
-            return  # hallucination-only round — re-try next
-        stable_words = _gated_words(
-            all_words, limit, prev_reading, commit_lag, force_commit
+        stream.pending, stream.pending_dur, stream.prev_reading = [], 0.0, []
+        return
+    start, end = b
+    if (end - start) / runtime.SR < runtime.MIN_PENDING_S:
+        return
+    # Apply faster-whisper's 400 ms context after eligibility checks: silence must not satisfy the minimum decode duration, but tight crops can destabilise recognition.
+    pad = int(0.4 * runtime.SR)
+    start, end = max(0, start - pad), min(len(audio), end + pad)
+    segment = audio[start:end]
+    dur = (end - start) / runtime.SR
+    # Decode prompt: prime whisper with what is already committed so it
+    # continues the sentence instead of re-emitting it.
+    prompt = None
+    if stream.committed:
+        tail = stream.committed.split()[-runtime.PROMPT_TAIL_WORDS :]
+        if tail:
+            prompt = " ".join(tail)
+    # Echo-strip anchor: the committed text — the decode was primed with it,
+    # so the model may re-emit a committed word at the head; don't repeat it.
+    commit_prompt = None
+    if stream.committed:
+        tail = stream.committed.split()[-runtime.PROMPT_TAIL_WORDS :]
+        if tail:
+            commit_prompt = " ".join(tail)
+    session_log.log(
+        f"round: lag={commit_lag:.1f}s region={start / runtime.SR:.2f}-{end / runtime.SR:.2f}s "
+        f"dur={dur:.2f}s prompt={bool(prompt)}"
+    )
+    try:
+        segs, _ = _transcribe_whisper(stream, model, segment, prompt)
+        segs = list(segs)
+    except Exception as e:
+        session_log.log(f"transcribe error: {type(e).__name__}")
+        stream.last_round_at = now
+        return
+    # Hotword prompt leak: whisper can re-emit the hotword prompt itself
+    # as "transcription" (observed: 'for the Linux, glue, productised,
+    # per-disk, for all the' over 0.06 s of silence). A segment naming
+    # 3+ distinct hotwords is a leak — drop just that segment; the real
+    # words around it survive. Only engines that inject the hotwords into
+    # the decode can exhibit this (prompt re-emission is an injection
+    # failure mode): an engine without a prompt API transcribes them
+    # faithfully, so there a hotword-rich reading is genuine dictation.
+    if provider.injects_hotwords:
+        leaked = [s for s in segs if text.hotword_leak(s.text)]
+        if leaked:
+            for s in leaked:
+                session_log.log(f"hotword leak dropped: {len(s.text.strip())} chars")
+            segs = [s for s in segs if not text.hotword_leak(s.text)]
+    stream.last_round_at = now
+    for s in segs:
+        session_log.log(
+            f"segment [{s.start:5.2f} -> {s.end:5.2f}]: {len(s.text.strip())} chars"
         )
-        prev_reading = [w.word for w in all_words]
-        parts = _word_parts(stable_words)
-        # Degenerate-decode tripwire: the GPU is looping the same word (this
-        # happens under VRAM/compute contention). The loop itself is stripped
-        # by clean_hallucinations below; this switches the *session* to the CPU
-        # model so the next rounds decode cleanly.
-        if text.has_repetition_loop(parts):
-            engage_cpu_fallback("GPU decode produced a repetition loop")
-        stable_text = text.norm(" ".join(parts))
-        covered = stable_words[-1].end if stable_words else 0.0
-        if commit_prompt:
-            stable_text = text.norm(strip_echo(commit_prompt, stable_text))
-            if stable_words and not stable_text and len(stable_words) < len(all_words):
-                # Only the prompt was confirmed. Its timestamps cannot locate the next word.
-                # Keep this reading and its audio together until more words settle or the pending limit forces a flush.
-                return
-        # --- tail recovery (final commits only) ------------------------------
-        # GPU decodes can silently stop before the audio does (observed with
-        # medium.en under VRAM pressure — words vanish, or the whole segment
-        # comes back empty). Re-transcribe the untranscribed tail primed with
-        # what we already have — but ONLY if the VAD shows speech in it:
-        # re-decoding a silent tail is exactly how whisper hallucinates a
-        # closing word over your pause ("Hi." after "So be it." — observed
-        # in the log). A silent tail is VAD-certified, so it is consumed.
-        if commit_lag == 0.0 and dur - covered > 0.7:
-            tail = segment[max(0, int(covered * runtime.SR)) :]
-            # Log the measured speech fraction either way: it is the
-            # near-silence evidence for the stray-word investigation (#118)
-            # — a fraction just over the 0.10 gate means we re-decoded a
-            # mostly-silent tail.
-            fraction = text.speech_fraction(vad, tail)
-            if fraction >= runtime.TAIL_SPEECH_FRACTION:
-                base = text.norm(committed + " " + stable_text)
-                tail_prompt = " ".join(base.split()[-runtime.PROMPT_TAIL_WORDS :])
-                session_log.log(
-                    f"tail recovery: {dur - covered:.2f}s untranscribed "
-                    f"(speech {fraction:.2f})"
+    words = [w for s in segs for w in (s.words or [])]
+    if not words:
+        stream.prev_reading = []
+        session_log.log("no word timestamps — skipping round")
+        return
+    # Word-level stability: a word is finalised once it ended more than
+    # `commit_lag` ago — exactly the Mac behaviour (words land a beat
+    # after you say them, and the pending tail re-transcribes next round
+    # with more context). This also works for one long unbroken phrase,
+    # where segment-end filtering could never finalise anything.
+    limit = dur - commit_lag
+    # Commit gate (#120) + word join: shared with the adapter engines'
+    # word round (see _gated_words/_word_parts).
+    all_words = text.guard_trailing(words, segment, vad)
+    if not all_words:
+        stream.prev_reading = []
+        return  # hallucination-only round — re-try next
+    stable_words = _gated_words(
+        all_words, limit, stream.prev_reading, commit_lag, force_commit
+    )
+    stream.prev_reading = [w.word for w in all_words]
+    parts = _word_parts(stable_words)
+    # Degenerate-decode tripwire: the GPU is looping the same word (this
+    # happens under VRAM/compute contention). The loop itself is stripped
+    # by clean_hallucinations below; this switches the *session* to the CPU
+    # model so the next rounds decode cleanly.
+    if text.has_repetition_loop(parts):
+        _engage_cpu_fallback(stream, "GPU decode produced a repetition loop")
+    stable_text = text.norm(" ".join(parts))
+    covered = stable_words[-1].end if stable_words else 0.0
+    if commit_prompt:
+        stable_text = text.norm(_strip_echo(commit_prompt, stable_text))
+        if stable_words and not stable_text and len(stable_words) < len(all_words):
+            # Only the prompt was confirmed. Its timestamps cannot locate the next word.
+            # Keep this reading and its audio together until more words settle or the pending limit forces a flush.
+            return
+    # --- tail recovery (final commits only) ------------------------------
+    # GPU decodes can silently stop before the audio does (observed with
+    # medium.en under VRAM pressure — words vanish, or the whole segment
+    # comes back empty). Re-transcribe the untranscribed tail primed with
+    # what we already have — but ONLY if the VAD shows speech in it:
+    # re-decoding a silent tail is exactly how whisper hallucinates a
+    # closing word over your pause ("Hi." after "So be it." — observed
+    # in the log). A silent tail is VAD-certified, so it is consumed.
+    if commit_lag == 0.0 and dur - covered > 0.7:
+        tail = segment[max(0, int(covered * runtime.SR)) :]
+        # Log the measured speech fraction either way: it is the
+        # near-silence evidence for the stray-word investigation (#118)
+        # — a fraction just over the 0.10 gate means we re-decoded a
+        # mostly-silent tail.
+        fraction = text.speech_fraction(vad, tail)
+        if fraction >= runtime.TAIL_SPEECH_FRACTION:
+            base = text.norm(stream.committed + " " + stable_text)
+            tail_prompt = " ".join(base.split()[-runtime.PROMPT_TAIL_WORDS :])
+            session_log.log(
+                f"tail recovery: {dur - covered:.2f}s untranscribed "
+                f"(speech {fraction:.2f})"
+            )
+            try:
+                segs2 = list(
+                    _transcribe_whisper(
+                        stream, model, tail, tail_prompt, source="tail-recovery"
+                    )[0]
                 )
-                try:
-                    segs2 = list(
-                        transcribe(tail, tail_prompt, source="tail-recovery")[0]
+            except Exception as e:
+                segs2 = []
+                session_log.log(f"tail transcribe error: {type(e).__name__}")
+            tw = text.guard_trailing(
+                [w for s in segs2 for w in (s.words or [])], tail, vad
+            )
+            t2 = text.norm(
+                _strip_echo(tail_prompt, " ".join(w.word.strip() for w in tw))
+            )
+            if t2:
+                # A primed decode can re-emit a middle chunk of the
+                # priming text over the near-silent tail; _strip_echo
+                # only catches echoes aligned at the prompt tail, so a
+                # mid-phrase re-echo would type a duplicate of words
+                # already on screen (#474). Drop the leading run that is
+                # already there — a pure echo consumes the tail like the
+                # silent branch does.
+                echo, t2 = text.split_on_screen_prefix(base, t2)
+                if echo:
+                    session_log.log(
+                        f"tail re-echo dropped ({len(echo)} chars already on screen)"
                     )
-                except Exception as e:
-                    segs2 = []
-                    session_log.log(f"tail transcribe error: {type(e).__name__}")
-                tw = text.guard_trailing(
-                    [w for s in segs2 for w in (s.words or [])], tail, vad
-                )
-                t2 = text.norm(
-                    strip_echo(tail_prompt, " ".join(w.word.strip() for w in tw))
-                )
-                if t2:
-                    # A primed decode can re-emit a middle chunk of the
-                    # priming text over the near-silent tail; strip_echo
-                    # only catches echoes aligned at the prompt tail, so a
-                    # mid-phrase re-echo would type a duplicate of words
-                    # already on screen (#474). Drop the leading run that is
-                    # already there — a pure echo consumes the tail like the
-                    # silent branch does.
-                    echo, t2 = text.split_on_screen_prefix(base, t2)
-                    if echo:
-                        session_log.log(
-                            f"tail re-echo dropped "
-                            f"({len(echo)} chars already on screen)"
-                        )
-                        covered = dur
-                if t2:
-                    stable_text = text.norm((stable_text + " " + t2).strip())
                     covered = dur
-                    session_log.log(f"tail recovered: {len(t2)} chars")
-                    if runtime.LOG_DECODED_TEXT:
-                        # The recovered text itself, opt-in (#470) — the
-                        # tail-recovery path is one of the two places a
-                        # stray word can enter, so its reading is tagged.
-                        session_log.log(f"tail recovered text: {t2!r}")
-            else:
-                skipped = dur - covered
+            if t2:
+                stable_text = text.norm((stable_text + " " + t2).strip())
                 covered = dur
-                session_log.log(
-                    f"tail silent ({skipped:.2f}s, VAD {fraction:.2f}) — not re-decoded"
-                )
-
-        # Echo-strip: the decode was primed with the committed tail, so the
-        # model may re-emit a committed word at the head — don't repeat it.
-        if commit_prompt and stable_text:
-            stable_text = text.norm(strip_echo(commit_prompt, stable_text))
-
-        # Strip Whisper end-of-speech hallucinations before typing (a stock
-        # closing line and/or a trailing "X X" repeat). If the region turned
-        # out to be hallucination-only (whisper filling silence), drop the
-        # covered audio so we don't re-transcribe the same silence and
-        # re-hallucinate on every round.
-        stable_text = text.clean_hallucinations(stable_text)
-        if not stable_text and stable_words:
-            # The "finalised" words stripped away. Two very different
-            # reasons: (a) a full re-echo of words already committed (the
-            # decode was primed with them) — they are already on screen, so
-            # just advance the audio; (b) a genuine hallucination over
-            # silence — drop the region, or we re-transcribe the same
-            # silence every round.
-            drop = start + int(min(dur, covered) * runtime.SR) + 80
-            advance_words(audio, drop, len(stable_words))
-            if committed and all(w.word.strip() in committed for w in stable_words):
-                session_log.log("committed re-echo dropped (audio advanced)")
-            else:
-                session_log.log("hallucination-only region dropped (nothing typed)")
-            return
-        if committed and stable_text:
-            # Continuation fixes: whisper treats every transcription as the
-            # start of a new sentence, so it capitalises the first word and
-            # sometimes prepends a stray period. Both are wrong mid-sentence.
-            head = stable_text[:1]
-            if head in ".!?":
-                stable_text = text.norm(stable_text.lstrip(".!?"))
-                if not stable_text:
-                    return
-            last_char = committed.rstrip()[-1]
-            if last_char not in ".!?'\"" and head.isupper():
-                stable_text = stable_text[0].lower() + stable_text[1:]
-        if not commit(stable_text):
-            return
-        if len(stable_words) < len(all_words):
-            # The next word can start before Whisper’s estimated boundary. Keep a short acoustic lead-in only while words remain uncommitted.
-            drop = start + max(
-                0, int(covered * runtime.SR) - int(_WHISPER_OVERLAP_S * runtime.SR)
-            )
+                session_log.log(f"tail recovered: {len(t2)} chars")
+                if runtime.LOG_DECODED_TEXT:
+                    # The recovered text itself, opt-in (#470) — the
+                    # tail-recovery path is one of the two places a
+                    # stray word can enter, so its reading is tagged.
+                    session_log.log(f"tail recovered text: {t2!r}")
         else:
-            drop = start + int(min(dur, covered) * runtime.SR) + 80
-        advance_words(audio, drop, len(stable_words))
+            skipped = dur - covered
+            covered = dur
+            session_log.log(
+                f"tail silent ({skipped:.2f}s, VAD {fraction:.2f}) — not re-decoded"
+            )
 
-    def do_round_words(commit_lag, now, force_commit=False):
-        """Word-timestamp round for adapter engines (#288): the provider's
-        adapter yields word-timestamped words; the #120 gate, word timing,
-        continuation fixes and retention are the whisper path's, shared
-        through _gated_words/_word_parts. The differences are each engine's
-        capability: no decode priming (the engines with adapters document no
-        prompt API — the committed tail is not sent), no hotword-leak guard
-        (only engines that inject hotwords can re-emit them), and no whisper
-        CPU-fallback ladder (a mid-session failure logs and retries next
-        round, as in the blob path)."""
-        nonlocal pending, pending_dur, last_round_at, committed, typed_any, prev_reading
-        if not pending:
-            return
-        audio = np.concatenate(pending)
-        b = silence_bounds(audio)
-        if b is None:
-            # Same first-round hold as the whisper path: the buffer may be a
-            # word in progress under the 0.5s guard (#124).
-            if last_speech is not None and now - last_speech < 1.0:
-                return
-            pending, pending_dur, prev_reading = [], 0.0, []
-            return
-        start, end = b
-        if (end - start) / runtime.SR < runtime.MIN_PENDING_S:
-            return
-        # Decoder context padding, same as the other rounds.
-        pad = int(0.4 * runtime.SR)
-        start, end = max(0, start - pad), min(len(audio), end + pad)
-        segment = audio[start:end]
-        dur = (end - start) / runtime.SR
-        session_log.log(
-            f"round[{runtime.ENGINE}]: lag={commit_lag:.1f}s region={start / runtime.SR:.2f}-{end / runtime.SR:.2f}s "
-            f"dur={dur:.2f}s"
-        )
-        try:
-            words = provider.transcribe_words(model, segment, None)
-        except Exception as e:
-            session_log.log(f"transcribe error: {type(e).__name__}")
-            last_round_at = now
-            return
-        last_round_at = now
-        if not words:
-            prev_reading = []
-            session_log.log("no word timestamps — skipping round")
-            return
-        session_log.log(f"reading: {len(words)} words")
-        # The #120 gate, shared with the whisper path.
-        limit = dur - commit_lag
-        all_words = text.guard_trailing(words, segment, vad)
-        if not all_words:
-            prev_reading = []
-            return  # hallucination-only round — re-try next
-        stable_words = _gated_words(
-            all_words, limit, prev_reading, commit_lag, force_commit
-        )
-        prev_reading = [w.word for w in all_words]
-        stable_text = text.norm(" ".join(_word_parts(stable_words)))
-        covered = stable_words[-1].end if stable_words else 0.0
-        # Strip end-of-speech hallucinations before typing (the same stock
-        # closing-line cleaner the whisper path uses).
-        stable_text = text.clean_hallucinations(stable_text)
-        if not stable_text and stable_words:
-            # The "finalised" words stripped away. With no priming there is
-            # no re-echo case: a hallucination over the region — drop the
-            # covered audio so it is not re-transcribed every round.
-            drop = start + int(min(dur, covered) * runtime.SR) + 80
-            advance_words(audio, drop, len(stable_words))
-            session_log.log("hallucination-only region dropped (nothing typed)")
-            return
-        if committed and stable_text:
-            # Continuation fixes, the whisper path's stance: the model
-            # capitalises the first word and may prepend a stray period —
-            # both are wrong mid-sentence.
-            head = stable_text[:1]
-            if head in ".!?":
-                stable_text = text.norm(stable_text.lstrip(".!?"))
-                if not stable_text:
-                    return
-            last_char = committed.rstrip()[-1]
-            if last_char not in ".!?'\"" and head.isupper():
-                stable_text = stable_text[0].lower() + stable_text[1:]
-        if not commit(stable_text):
-            return
+    # Echo-strip: the decode was primed with the committed tail, so the
+    # model may re-emit a committed word at the head — don't repeat it.
+    if commit_prompt and stable_text:
+        stable_text = text.norm(_strip_echo(commit_prompt, stable_text))
+
+    # Strip Whisper end-of-speech hallucinations before typing (a stock
+    # closing line and/or a trailing "X X" repeat). If the region turned
+    # out to be hallucination-only (whisper filling silence), drop the
+    # covered audio so we don't re-transcribe the same silence and
+    # re-hallucinate on every round.
+    stable_text = text.clean_hallucinations(stable_text)
+    if not stable_text and stable_words:
+        # The "finalised" words stripped away. Two very different
+        # reasons: (a) a full re-echo of words already committed (the
+        # decode was primed with them) — they are already on screen, so
+        # just advance the audio; (b) a genuine hallucination over
+        # silence — drop the region, or we re-transcribe the same
+        # silence every round.
         drop = start + int(min(dur, covered) * runtime.SR) + 80
-        advance_words(audio, drop, len(stable_words))
-
-    def do_round_blob(commit_lag, now, force_commit=False):
-        """Wordless commit round — the #120 gate generalised to engines that
-        return one text blob per call (no word timestamps). A reading commits
-        once it has SURVIVED A RE-DECODE: the previous round's reading is a
-        (normalised) prefix of this one. The fresh growth rides along — words
-        land per round (~transcribe_every_s) instead of per word.
-        commit_lag==0 (pause/final) or force_commit takes the current best
-        reading whole — progress over purity, as in whisper.
-
-        Audio bookkeeping (no timestamps to cover by): a whole-reading
-        commit drops everything up to the region's end but its overlap_s
-        tail, which the next round re-hears for boundary recovery (#448) —
-        the rest is the only audio whose text is not on screen. A gated
-        commit keeps the recent tail on a wall-time window — the
-        uncommitted growth was spoken since the last advance, so the
-        window (at least since then) covers it, plus re-transcribe
-        context. Holds drop nothing, and the max-pending guard
-        force-commits, as in whisper.
-        """
-        nonlocal pending, pending_dur, last_round_at, committed, typed_any
-        if not pending:
-            return
-        audio = np.concatenate(pending)
-        b = silence_bounds(audio)
-        if b is None:
-            if last_speech is not None and now - last_speech < 1.0:
+        _advance_words(stream, audio, drop, len(stable_words))
+        if stream.committed and all(
+            w.word.strip() in stream.committed for w in stable_words
+        ):
+            session_log.log("committed re-echo dropped (audio advanced)")
+        else:
+            session_log.log("hallucination-only region dropped (nothing typed)")
+        return
+    if stream.committed and stable_text:
+        # Continuation fixes: whisper treats every transcription as the
+        # start of a new sentence, so it capitalises the first word and
+        # sometimes prepends a stray period. Both are wrong mid-sentence.
+        head = stable_text[:1]
+        if head in ".!?":
+            stable_text = text.norm(stable_text.lstrip(".!?"))
+            if not stable_text:
                 return
-            pending, pending_dur = [], 0.0
-            return
-        start, end = b
-        if (end - start) / runtime.SR < runtime.MIN_PENDING_S:
-            return
-        # Decoder context padding, same as the whisper path (blob engines
-        # tolerate the silence — gate-verified on silence-tail probes).
-        pad = int(0.4 * runtime.SR)
-        start, end = max(0, start - pad), min(len(audio), end + pad)
-        segment = audio[start:end]
-        prompt = None
-        if committed:
-            tail = committed.split()[-runtime.PROMPT_TAIL_WORDS :]
-            if tail:
-                prompt = " ".join(tail)
-        session_log.log(
-            f"round[{runtime.ENGINE}]: lag={commit_lag:.1f}s "
-            f"region={start / runtime.SR:.2f}-{end / runtime.SR:.2f}s prompt={bool(prompt)}"
+        last_char = stream.committed.rstrip()[-1]
+        if last_char not in ".!?'\"" and head.isupper():
+            stable_text = stable_text[0].lower() + stable_text[1:]
+    if not _commit_delivery(stream, stable_text, type_text):
+        return
+    if len(stable_words) < len(all_words):
+        # The next word can start before Whisper’s estimated boundary. Keep a short acoustic lead-in only while words remain uncommitted.
+        drop = start + max(
+            0, int(covered * runtime.SR) - int(_WHISPER_OVERLAP_S * runtime.SR)
         )
-        try:
-            raw = provider.transcribe(model, segment, prompt)
-        except Exception as e:
-            # No CPU fallback model to engage (that is whisper's ladder); a
-            # mid-session failure just logs and retries next round — the
-            # commit gate + clean_hallucinations are the net.
-            session_log.log(f"transcribe error: {type(e).__name__}")
-            last_round_at = now
+    else:
+        drop = start + int(min(dur, covered) * runtime.SR) + 80
+    _advance_words(stream, audio, drop, len(stable_words))
+
+
+def _round_words(stream, prepared, commit_lag, now, force_commit=False):
+    """Word-timestamp round for adapter engines (#288): the provider's
+    adapter yields word-timestamped words; the #120 gate, word timing,
+    continuation fixes and retention are the whisper path's, shared
+    through _gated_words/_word_parts. The differences are each engine's
+    capability: no decode priming (the engines with adapters document no
+    prompt API — the committed tail is not sent), no hotword-leak guard
+    (only engines that inject hotwords can re-emit them), and no whisper
+    CPU-fallback ladder (a mid-session failure logs and retries next
+    round, as in the blob path)."""
+    model, vad, provider, type_text = prepared
+    if not stream.pending:
+        return
+    audio = np.concatenate(stream.pending)
+    b = _silence_bounds(vad, audio)
+    if b is None:
+        # Same first-round hold as the whisper path: the buffer may be a
+        # word in progress under the 0.5s guard (#124).
+        if stream.last_speech is not None and now - stream.last_speech < 1.0:
             return
-        last_round_at = now
-        # Leak guard for engines that inject hotwords only — an engine without
-        # a prompt API names your hotwords as genuine dictation (see
-        # do_round_whisper); dropping such a reading would be data loss.
-        if provider.injects_hotwords and text.hotword_leak(raw):
-            session_log.log(f"hotword leak dropped: {len(raw.strip())} chars")
-            return
-        reading = text.norm(raw)
-        session_log.log(f"reading: {len(reading)} chars")
-        if not reading:
-            # Empty answer over a speech-certified region: hold and re-try
-            # next round with more audio. Deliberately does NOT become the
-            # gate baseline: with an empty baseline every later reading would
-            # "survive" an empty re-decode and commit as empty.
-            return
-        prev = prev_blob_reading[0]
-        if commit_lag == 0.0 or force_commit:
-            stable = reading  # settle on the current best reading
-        elif overlap_span[0]:
-            # Boundary re-transcription (#448): the last whole commit kept the
-            # region tail (overlap_span samples), so this reading covers
-            # already-committed audio plus fresh speech. Align it against the
-            # committed tail (strip_echo) and gate the extension exactly like
-            # the mid-utterance gate: it commits once it survives a re-decode.
-            # A drifted re-hearing of the committed span churns and is held —
-            # never typed (the walk's triple sentence, 2026-12-15, stays
-            # fixed; retention is bounded by overlap_s, unlike the wall-time
-            # window that caused it).
-            body = reading
-            if prompt:
-                body = text.norm(strip_echo(prompt, body))
-            if committed and body:
-                # Continuation fix, same as the stable chain below.
-                head = body[:1]
-                if head in ".!?":
-                    body = text.norm(body.lstrip(".!?"))
-                if body:
-                    last_char = committed.rstrip()[-1]
-                    if last_char not in ".!?'\"" and body[0].isupper():
-                        body = body[0].lower() + body[1:]
-            body = text.clean_hallucinations(body)
-            if body and already_on_screen(body):
-                body = ""
-            prev_blob_reading[0] = reading
-            if not body:
-                # Pure echo: the retained span added nothing — consume it
-                # (advance, don't loop on the same audio).
-                keep = audio[overlap_span[0] :]
-                if keep.size >= 1600:
-                    pending, pending_dur = [keep], keep.size / runtime.SR
-                else:
-                    pending, pending_dur = [], 0.0
-                overlap_span[0] = 0
-                overlap_ext[0] = []
-                blob_advance_at[0] = now
+        stream.pending, stream.pending_dur, stream.prev_reading = [], 0.0, []
+        return
+    start, end = b
+    if (end - start) / runtime.SR < runtime.MIN_PENDING_S:
+        return
+    # Decoder context padding, same as the other rounds.
+    pad = int(0.4 * runtime.SR)
+    start, end = max(0, start - pad), min(len(audio), end + pad)
+    segment = audio[start:end]
+    dur = (end - start) / runtime.SR
+    session_log.log(
+        f"round[{runtime.ENGINE}]: lag={commit_lag:.1f}s region={start / runtime.SR:.2f}-{end / runtime.SR:.2f}s "
+        f"dur={dur:.2f}s"
+    )
+    try:
+        words = provider.transcribe_words(model, segment, None)
+    except Exception as e:
+        session_log.log(f"transcribe error: {type(e).__name__}")
+        stream.last_round_at = now
+        return
+    stream.last_round_at = now
+    if not words:
+        stream.prev_reading = []
+        session_log.log("no word timestamps — skipping round")
+        return
+    session_log.log(f"reading: {len(words)} words")
+    # The #120 gate, shared with the whisper path.
+    limit = dur - commit_lag
+    all_words = text.guard_trailing(words, segment, vad)
+    if not all_words:
+        stream.prev_reading = []
+        return  # hallucination-only round — re-try next
+    stable_words = _gated_words(
+        all_words, limit, stream.prev_reading, commit_lag, force_commit
+    )
+    stream.prev_reading = [w.word for w in all_words]
+    stable_text = text.norm(" ".join(_word_parts(stable_words)))
+    covered = stable_words[-1].end if stable_words else 0.0
+    # Strip end-of-speech hallucinations before typing (the same stock
+    # closing-line cleaner the whisper path uses).
+    stable_text = text.clean_hallucinations(stable_text)
+    if not stable_text and stable_words:
+        # The "finalised" words stripped away. With no priming there is
+        # no re-echo case: a hallucination over the region — drop the
+        # covered audio so it is not re-transcribed every round.
+        drop = start + int(min(dur, covered) * runtime.SR) + 80
+        _advance_words(stream, audio, drop, len(stable_words))
+        session_log.log("hallucination-only region dropped (nothing typed)")
+        return
+    if stream.committed and stable_text:
+        # Continuation fixes, the whisper path's stance: the model
+        # capitalises the first word and may prepend a stray period —
+        # both are wrong mid-sentence.
+        head = stable_text[:1]
+        if head in ".!?":
+            stable_text = text.norm(stable_text.lstrip(".!?"))
+            if not stable_text:
                 return
-            base = " ".join(overlap_ext[0]) if overlap_ext[0] else ""
-            if not base or not body.startswith(base):
-                # First extension or churn: hold — the extension must
-                # survive a re-decode before it commits.
-                overlap_ext[0] = body.split()
-                return
-            stable = base  # only the extension that survived a re-decode;
-            # growth past it waits for its own re-decode, same rule as the
-            # mid-utterance gate
-            if not commit(stable):
-                return  # typing failed — keep the audio and the state, retry
-            overlap_span[0] = 0
-            overlap_ext[0] = []
-            # Wall-time window advance, as a gated commit: the survived
-            # extension is committed; the held growth is not and its audio
-            # position is unknown.
-            keep_s = max(runtime.COMMIT_LAG_S, now - (blob_advance_at[0] or now))
-            keep_from = max(start, len(audio) - int(keep_s * runtime.SR))
-            keep = (
-                audio[keep_from:]
-                if keep_from < len(audio)
-                else np.zeros(0, dtype=np.float32)
-            )
-            if keep.size >= 1600:
-                pending, pending_dur = [keep], keep.size / runtime.SR
-            else:
-                pending, pending_dur = [], 0.0
-            blob_advance_at[0] = now
+        last_char = stream.committed.rstrip()[-1]
+        if last_char not in ".!?'\"" and head.isupper():
+            stable_text = stable_text[0].lower() + stable_text[1:]
+    if not _commit_delivery(stream, stable_text, type_text):
+        return
+    drop = start + int(min(dur, covered) * runtime.SR) + 80
+    _advance_words(stream, audio, drop, len(stable_words))
+
+
+def _round_blob(stream, prepared, commit_lag, now, force_commit=False):
+    """Wordless commit round — the #120 gate generalised to engines that
+    return one text blob per call (no word timestamps). A reading commits
+    once it has SURVIVED A RE-DECODE: the previous round's reading is a
+    (normalised) prefix of this one. The fresh growth rides along — words
+    land per round (~transcribe_every_s) instead of per word.
+    commit_lag==0 (pause/final) or force_commit takes the current best
+    reading whole — progress over purity, as in whisper.
+
+    Audio bookkeeping (no timestamps to cover by): a whole-reading
+    commit drops everything up to the region's end but its overlap_s
+    tail, which the next round re-hears for boundary recovery (#448) —
+    the rest is the only audio whose text is not on screen. A gated
+    commit keeps the recent tail on a wall-time window — the
+    uncommitted growth was spoken since the last advance, so the
+    window (at least since then) covers it, plus re-transcribe
+    context. Holds drop nothing, and the max-pending guard
+    force-commits, as in whisper.
+    """
+    model, vad, provider, type_text = prepared
+    if not stream.pending:
+        return
+    audio = np.concatenate(stream.pending)
+    b = _silence_bounds(vad, audio)
+    if b is None:
+        if stream.last_speech is not None and now - stream.last_speech < 1.0:
             return
-        elif prev is None or not reading.startswith(prev):
-            # First reading, or the reading churned (boundary words revised
-            # between rounds): nothing has survived a re-decode yet — hold.
-            prev_blob_reading[0] = reading
-            return
-        else:
-            stable = reading[: len(prev)]  # the part that survived the re-decode
-        prev_blob_reading[0] = reading
-        # Settle the text — the whisper path's chain, word-free:
-        stable = text.norm(stable)
-        if prompt and stable:
-            stable = text.norm(strip_echo(prompt, stable))
-        if committed and stable:
-            # Continuation fix: the model treats each transcription as the
-            # start of a new sentence, so it may prepend a stray period or
-            # capitalise mid-sentence. Both are wrong mid-sentence.
-            head = stable[:1]
+        stream.pending, stream.pending_dur = [], 0.0
+        return
+    start, end = b
+    if (end - start) / runtime.SR < runtime.MIN_PENDING_S:
+        return
+    # Decoder context padding, same as the whisper path (blob engines
+    # tolerate the silence — gate-verified on silence-tail probes).
+    pad = int(0.4 * runtime.SR)
+    start, end = max(0, start - pad), min(len(audio), end + pad)
+    segment = audio[start:end]
+    prompt = None
+    if stream.committed:
+        tail = stream.committed.split()[-runtime.PROMPT_TAIL_WORDS :]
+        if tail:
+            prompt = " ".join(tail)
+    session_log.log(
+        f"round[{runtime.ENGINE}]: lag={commit_lag:.1f}s "
+        f"region={start / runtime.SR:.2f}-{end / runtime.SR:.2f}s prompt={bool(prompt)}"
+    )
+    try:
+        raw = provider.transcribe(model, segment, prompt)
+    except Exception as e:
+        # No CPU fallback model to engage (that is whisper's ladder); a
+        # mid-session failure just logs and retries next round — the
+        # commit gate + clean_hallucinations are the net.
+        session_log.log(f"transcribe error: {type(e).__name__}")
+        stream.last_round_at = now
+        return
+    stream.last_round_at = now
+    # Leak guard for engines that inject hotwords only — an engine without
+    # a prompt API names your hotwords as genuine dictation (see
+    # _round_whisper); dropping such a reading would be data loss.
+    if provider.injects_hotwords and text.hotword_leak(raw):
+        session_log.log(f"hotword leak dropped: {len(raw.strip())} chars")
+        return
+    reading = text.norm(raw)
+    session_log.log(f"reading: {len(reading)} chars")
+    if not reading:
+        # Empty answer over a speech-certified region: hold and re-try
+        # next round with more audio. Deliberately does NOT become the
+        # gate baseline: with an empty baseline every later reading would
+        # "survive" an empty re-decode and commit as empty.
+        return
+    prev = stream.prev_blob_reading
+    if commit_lag == 0.0 or force_commit:
+        stable = reading  # settle on the current best reading
+    elif stream.overlap_span:
+        # Boundary re-transcription (#448): the last whole commit kept the
+        # region tail (overlap_span samples), so this reading covers
+        # already-committed audio plus fresh speech. Align it against the
+        # committed tail (_strip_echo) and gate the extension exactly like
+        # the mid-utterance gate: it commits once it survives a re-decode.
+        # A drifted re-hearing of the committed span churns and is held —
+        # never typed (the walk's triple sentence, 2026-12-15, stays
+        # fixed; retention is bounded by overlap_s, unlike the wall-time
+        # window that caused it).
+        body = reading
+        if prompt:
+            body = text.norm(_strip_echo(prompt, body))
+        if stream.committed and body:
+            # Continuation fix, same as the stable chain below.
+            head = body[:1]
             if head in ".!?":
-                stable = text.norm(stable.lstrip(".!?"))
-            if stable:
-                last_char = committed.rstrip()[-1]
-                if last_char not in ".!?'\"" and stable[0].isupper():
-                    stable = stable[0].lower() + stable[1:]
-        stable = text.clean_hallucinations(stable)
-        if force_commit and stable:
-            # The guard fires while the utterance is still flowing (a real
-            # pause takes the commit_lag==0 path, where a sentence-ender is
-            # genuine), so one at the reading's end is the model punctuating
-            # truncated audio — typing it would split the sentence at an
-            # arbitrary timing boundary (the walk's "were. Lined"). Drop it;
-            # the continuation fix lowercases the chunk that follows. Cost:
-            # a sentence finished exactly inside the force window loses its
-            # final period — cosmetic, rarer than the artifact.
-            while stable and stable[-1] in ".!?":
-                stable = stable[:-1]
-        if stable and already_on_screen(stable):
-            stable = ""  # pure echo of on-screen text — advance, don't retype
-        if stable and not commit(stable):
-            return  # typing failed — keep the audio, retry
-        # Advance the buffer. A whole-reading commit (pause/final or the
-        # max-pending guard) put the whole region on screen: keep only the
-        # audio spoken after the region — plus its tail (overlap_s), which
-        # the next round re-hears for boundary recovery (#448): a word
-        # truncated at the region edge is re-decoded in full there, gated by
-        # survival like every other reading. A wall-time window would keep
-        # the committed span without that gate — the next round
-        # re-transcribes it, and a re-transcription that drifted (a
-        # hallucinated tail makes the reading LONGER than the committed
-        # text) slips past both echo guards and gets typed whole: the walk's
-        # triple sentence, 2026-12-15. The retained tail is bounded
-        # (overlap_s) and survival-gated, which is the bounded form of the
-        # same idea. A gated commit covers only the survived prefix; the
-        # fresh growth is uncommitted and its audio position is unknown, so
-        # the wall-time window (recent tail + re-transcribe context) stands
-        # there. Advances whether or not new words were typed, so a pure
-        # echo can't loop on the same audio.
-        if commit_lag == 0.0 or force_commit:
-            region_end = min(len(audio), end)
-            overlap_samples = int(runtime.OVERLAP_S * runtime.SR)
-            keep_from = (
-                max(start, region_end - overlap_samples)
-                if overlap_samples
-                else region_end
-            )
-            overlap_span[0] = region_end - keep_from
-            overlap_ext[0] = []  # the boundary moved: any baseline is stale
-        else:
-            keep_s = max(runtime.COMMIT_LAG_S, now - (blob_advance_at[0] or now))
-            keep_from = max(start, len(audio) - int(keep_s * runtime.SR))
+                body = text.norm(body.lstrip(".!?"))
+            if body:
+                last_char = stream.committed.rstrip()[-1]
+                if last_char not in ".!?'\"" and body[0].isupper():
+                    body = body[0].lower() + body[1:]
+        body = text.clean_hallucinations(body)
+        if body and _already_on_screen(stream.committed, body):
+            body = ""
+        stream.prev_blob_reading = reading
+        if not body:
+            # Pure echo: the retained span added nothing — consume it
+            # (advance, don't loop on the same audio).
+            keep = audio[stream.overlap_span :]
+            if keep.size >= 1600:
+                stream.pending, stream.pending_dur = [keep], keep.size / runtime.SR
+            else:
+                stream.pending, stream.pending_dur = [], 0.0
+            stream.overlap_span = 0
+            stream.overlap_ext = []
+            stream.blob_advance_at = now
+            return
+        base = " ".join(stream.overlap_ext) if stream.overlap_ext else ""
+        if not base or not body.startswith(base):
+            # First extension or churn: hold — the extension must
+            # survive a re-decode before it commits.
+            stream.overlap_ext = body.split()
+            return
+        stable = base  # only the extension that survived a re-decode;
+        # growth past it waits for its own re-decode, same rule as the
+        # mid-utterance gate
+        if not _commit_delivery(stream, stable, type_text):
+            return  # typing failed — keep the audio and the state, retry
+        stream.overlap_span = 0
+        stream.overlap_ext = []
+        # Wall-time window advance, as a gated commit: the survived
+        # extension is committed; the held growth is not and its audio
+        # position is unknown.
+        keep_s = max(runtime.COMMIT_LAG_S, now - (stream.blob_advance_at or now))
+        keep_from = max(start, len(audio) - int(keep_s * runtime.SR))
         keep = (
             audio[keep_from:]
             if keep_from < len(audio)
             else np.zeros(0, dtype=np.float32)
         )
         if keep.size >= 1600:
-            pending, pending_dur = [keep], keep.size / runtime.SR
+            stream.pending, stream.pending_dur = [keep], keep.size / runtime.SR
         else:
-            pending, pending_dur = [], 0.0
-        blob_advance_at[0] = now
-
-    # The loop below calls do_round(...) either way; only the engine differs.
-    if provider.transcribe_words is not None:
-        _round = do_round_words  # adapter engines with word timestamps (#288)
-    elif provider.has_word_timestamps:
-        _round = do_round_whisper  # whisper's faster-whisper path
+            stream.pending, stream.pending_dur = [], 0.0
+        stream.blob_advance_at = now
+        return
+    elif prev is None or not reading.startswith(prev):
+        # First reading, or the reading churned (boundary words revised
+        # between rounds): nothing has survived a re-decode yet — hold.
+        stream.prev_blob_reading = reading
+        return
     else:
-        _round = do_round_blob  # wordless engines
+        stable = reading[: len(prev)]  # the part that survived the re-decode
+    stream.prev_blob_reading = reading
+    # Settle the text — the whisper path's chain, word-free:
+    stable = text.norm(stable)
+    if prompt and stable:
+        stable = text.norm(_strip_echo(prompt, stable))
+    if stream.committed and stable:
+        # Continuation fix: the model treats each transcription as the
+        # start of a new sentence, so it may prepend a stray period or
+        # capitalise mid-sentence. Both are wrong mid-sentence.
+        head = stable[:1]
+        if head in ".!?":
+            stable = text.norm(stable.lstrip(".!?"))
+        if stable:
+            last_char = stream.committed.rstrip()[-1]
+            if last_char not in ".!?'\"" and stable[0].isupper():
+                stable = stable[0].lower() + stable[1:]
+    stable = text.clean_hallucinations(stable)
+    if force_commit and stable:
+        # The guard fires while the utterance is still flowing (a real
+        # pause takes the commit_lag==0 path, where a sentence-ender is
+        # genuine), so one at the reading's end is the model punctuating
+        # truncated audio — typing it would split the sentence at an
+        # arbitrary timing boundary (the walk's "were. Lined"). Drop it;
+        # the continuation fix lowercases the chunk that follows. Cost:
+        # a sentence finished exactly inside the force window loses its
+        # final period — cosmetic, rarer than the artifact.
+        while stable and stable[-1] in ".!?":
+            stable = stable[:-1]
+    if stable and _already_on_screen(stream.committed, stable):
+        stable = ""  # pure echo of on-screen text — advance, don't retype
+    if stable and not _commit_delivery(stream, stable, type_text):
+        return  # typing failed — keep the audio, retry
+    # Advance the buffer. A whole-reading commit (pause/final or the
+    # max-pending guard) put the whole region on screen: keep only the
+    # audio spoken after the region — plus its tail (overlap_s), which
+    # the next round re-hears for boundary recovery (#448): a word
+    # truncated at the region edge is re-decoded in full there, gated by
+    # survival like every other reading. A wall-time window would keep
+    # the committed span without that gate — the next round
+    # re-transcribes it, and a re-transcription that drifted (a
+    # hallucinated tail makes the reading LONGER than the committed
+    # text) slips past both echo guards and gets typed whole: the walk's
+    # triple sentence, 2026-12-15. The retained tail is bounded
+    # (overlap_s) and survival-gated, which is the bounded form of the
+    # same idea. A gated commit covers only the survived prefix; the
+    # fresh growth is uncommitted and its audio position is unknown, so
+    # the wall-time window (recent tail + re-transcribe context) stands
+    # there. Advances whether or not new words were typed, so a pure
+    # echo can't loop on the same audio.
+    if commit_lag == 0.0 or force_commit:
+        region_end = min(len(audio), end)
+        overlap_samples = int(runtime.OVERLAP_S * runtime.SR)
+        keep_from = (
+            max(start, region_end - overlap_samples) if overlap_samples else region_end
+        )
+        stream.overlap_span = region_end - keep_from
+        stream.overlap_ext = []  # the boundary moved: any baseline is stale
+    else:
+        keep_s = max(runtime.COMMIT_LAG_S, now - (stream.blob_advance_at or now))
+        keep_from = max(start, len(audio) - int(keep_s * runtime.SR))
+    keep = (
+        audio[keep_from:] if keep_from < len(audio) else np.zeros(0, dtype=np.float32)
+    )
+    if keep.size >= 1600:
+        stream.pending, stream.pending_dur = [keep], keep.size / runtime.SR
+    else:
+        stream.pending, stream.pending_dur = [], 0.0
+    stream.blob_advance_at = now
 
-    def do_round(*args, **kwargs):
-        # "Processing" is a published phase (#452): a decode round is
-        # recognising/committing, not listening. State returns to
-        # listening once speech has arrived, else ready — the model is
-        # up by the first round (#649), so never back to "preparing".
-        if not runtime._stop["flag"]:
-            runtime.RUNTIME["state"] = "processing"
-            state_files.write_live_state()
-        try:
-            return _round(*args, **kwargs)
-        finally:
-            if not runtime._stop["flag"]:
-                runtime.RUNTIME["state"] = (
-                    "listening" if last_speech is not None else "ready"
-                )
-                state_files.write_live_state()
 
+def _stream_loop(reader, stream, vad, round_fn, session_start, t0):
+    """The main loop (#700): read chunks, gate on VAD, fire rounds on
+    the cadence, stop on silence/max-time/EOF. `round_fn` is the
+    session's phase-publishing wrapper — the teardown's final commit
+    shares it, so it stays with the caller. The preroll ring is
+    loop-local: it only feeds the first-speech seeding (#116)."""
+    preroll = audio.Preroll(
+        int(runtime.PREROLL_S * runtime.SR)
+    )  # pre-speech onset margin (#116)
     while not runtime._stop["flag"]:
         elapsed = time.time() - session_start
         if elapsed > runtime.MAX_SESSION_S:
@@ -1190,7 +1203,7 @@ def run_session(reader, t0, prepared=None):
         if reader._src and os.environ.get("DICTATE_REALTIME"):
             time.sleep(runtime.CHUNK_S)
 
-        prob = speech_prob(chunk)
+        prob = _speech_prob(vad, chunk)
         if prob >= runtime.VAD_THRESHOLD:
             # "Listening" means speech is actually arriving (#579): flip
             # only on the first VAD-positive chunk, so silence or noise
@@ -1200,7 +1213,7 @@ def run_session(reader, t0, prepared=None):
                 state_files.write_live_state()
                 session_log.log(f"ready in {time.time() - t0:.2f}s — speak now")
                 typing.notify_ready()
-            if last_speech is None:
+            if stream.last_speech is None:
                 # First speech of the session: seed pending with the retained
                 # pre-roll so a soft sentence onset isn't lost (#116), and log
                 # the window so any residual clip is measurable.
@@ -1210,16 +1223,18 @@ def run_session(reader, t0, prepared=None):
                     f"(pre-roll kept {len(kept)} chunks / {kept_dur:.2f}s "
                     f"of a {runtime.PREROLL_S:.1f}s ring, chunk VAD {prob:.2f})"
                 )
-                pending.extend(kept)
-                pending_dur = kept_dur
-            last_speech = now
+                stream.pending.extend(kept)
+                stream.pending_dur = kept_dur
+            stream.last_speech = now
 
         # Auto-stop on sustained silence (silence_timeout_s, 0 = off). Measured
         # from the last speech chunk, or from session start if there was none —
         # a pressed-and-forgotten session ends too. Breaking here takes the
         # same teardown as a key-press stop: final commit below, then the
         # parent restores the ducked volume and clears state.
-        since_speech = last_speech if last_speech is not None else session_start
+        since_speech = (
+            stream.last_speech if stream.last_speech is not None else session_start
+        )
         if (
             runtime.SILENCE_TIMEOUT_S > 0
             and now - since_speech >= runtime.SILENCE_TIMEOUT_S
@@ -1227,31 +1242,75 @@ def run_session(reader, t0, prepared=None):
             session_log.log(f"auto-stop: {now - since_speech:.0f}s of silence")
             break
 
-        if last_speech is None:
+        if stream.last_speech is None:
             # No word yet — retain the last preroll_s (not the whole pre-roll)
             # so a soft sentence onset isn't dropped before the first
             # VAD-positive chunk (#116).
             preroll.feed(chunk)
             continue
 
-        pending.append(chunk)
-        pending_dur += runtime.CHUNK_S
+        stream.pending.append(chunk)
+        stream.pending_dur += runtime.CHUNK_S
 
-        silent_for = now - last_speech
+        silent_for = now - stream.last_speech
         # One transcription round per TRANSCRIBE_EVERY_S wall time (GPU is
         # busy; this also avoids hammering when a round couldn't commit).
-        if (now - last_round_at) >= runtime.TRANSCRIBE_EVERY_S and pending_dur >= 0.2:
+        if (
+            now - stream.last_round_at
+        ) >= runtime.TRANSCRIBE_EVERY_S and stream.pending_dur >= 0.2:
             if silent_for >= runtime.SILENCE_COMMIT_S:
                 # You paused: commit the whole tail — end-of-sentence
                 # punctuation lands here, with full context.
-                do_round(0.0, now)
-            elif pending_dur > runtime.MAX_PENDING_S:
+                round_fn(0.0, now)
+            elif stream.pending_dur > runtime.MAX_PENDING_S:
                 # Safety: something isn't finalising (e.g. the reading keeps
                 # churning under the commit gate); force the current best
                 # reading to commit so the session still makes progress.
-                do_round(0.3, now, force_commit=True)
-            elif silent_for < 1.0 and pending_dur >= runtime.MIN_PENDING_S:
-                do_round(runtime.COMMIT_LAG_S, now)
+                round_fn(0.3, now, force_commit=True)
+            elif silent_for < 1.0 and stream.pending_dur >= runtime.MIN_PENDING_S:
+                round_fn(runtime.COMMIT_LAG_S, now)
+
+
+def run_session(reader, t0, prepared=None):
+    model, vad, provider, type_text = _prepare_session(prepared)
+    engine = _Prepared(model, vad, provider, type_text)
+
+    # ---- streaming state ----------------------------------------------------
+    # The mutable state the loop and the round phases share lives in _Stream
+    # (#700); the preroll ring is loop-local inside _stream_loop, and the
+    # session clock serves both the loop and the teardown log.
+    stream = _Stream()
+    session_start = time.time()
+    stream.blob_advance_at = (
+        session_start  # the retention window starts at the clock's zero
+    )
+
+    # The loop calls the wrapper either way; only the engine differs.
+    if provider.transcribe_words is not None:
+        _round = _round_words  # adapter engines with word timestamps (#288)
+    elif provider.has_word_timestamps:
+        _round = _round_whisper  # whisper's faster-whisper path
+    else:
+        _round = _round_blob  # wordless engines
+
+    def do_round(*args, **kwargs):
+        # "Processing" is a published phase (#452): a decode round is
+        # recognising/committing, not listening. State returns to
+        # listening once speech has arrived, else ready — the model is
+        # up by the first round (#649), so never back to "preparing".
+        if not runtime._stop["flag"]:
+            runtime.RUNTIME["state"] = "processing"
+            state_files.write_live_state()
+        try:
+            return _round(stream, engine, *args, **kwargs)
+        finally:
+            if not runtime._stop["flag"]:
+                runtime.RUNTIME["state"] = (
+                    "listening" if stream.last_speech is not None else "ready"
+                )
+                state_files.write_live_state()
+
+    _stream_loop(reader, stream, vad, do_round, session_start, t0)
 
     # Freeze the buffer before deciding whether it is safe to finalise. Stop can arrive while a slow decode is still running.
     reader.close()
@@ -1264,7 +1323,7 @@ def run_session(reader, t0, prepared=None):
         # clears live.json. Fact-only log (char counts, never content); exit 3
         # = session ended, nothing delivered. The discard is the user's
         # explicit intent.
-        session_log.log(f"cancel: discarding pending audio ({pending_dur:.1f}s)")
+        session_log.log(f"cancel: discarding pending audio ({stream.pending_dur:.1f}s)")
 
     if runtime._stop.get("cancel"):
         _cancel_discard()
@@ -1278,22 +1337,24 @@ def run_session(reader, t0, prepared=None):
     if runtime._stop.get("cancel"):
         _cancel_discard()
         return 3
-    committed = _finalise_whole_transcript(committed)
-    committed = _cleanup_model_pass(committed)
-    _record_transcript_history(committed)
+    stream.committed = _finalise_whole_transcript(stream.committed)
+    stream.committed = _cleanup_model_pass(stream.committed)
+    _record_transcript_history(stream.committed)
     # Replace-at-end (#468): swap the finalised span before the done signal —
     # the swap is part of delivery, and a failed swap must notify (D4).
-    _replace_at_end(typed_span, committed, typed_any, copied_any)
+    _replace_at_end(
+        stream.typed_span, stream.committed, stream.typed_any, stream.copied_any
+    )
     if not runtime._stop["flag"]:
         typing.notify_done()
-    if copied_any:
+    if stream.copied_any:
         # #429: hand the snapshot to the detached restore helper — it fires
         # after this process exits, so the session never lingers on its
         # lock. The notify_done() above reads the fallback state first.
         typing.schedule_clipboard_restore()
     session_log.log(
         f"done in {time.time() - session_start:.1f}s "
-        f"typed_any={typed_any} copied_any={copied_any}"
+        f"typed_any={stream.typed_any} copied_any={stream.copied_any}"
     )
     # 3 = session ended, nothing delivered (neither typed nor copied).
-    return 0 if (typed_any or copied_any) else 3
+    return 0 if (stream.typed_any or stream.copied_any) else 3

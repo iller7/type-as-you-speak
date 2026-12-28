@@ -16,7 +16,7 @@ The model card documents no prompt/context API ("transcribes without
 requiring additional prompting"), so the session's committed-tail prompt is
 ignored here — the same stance as granite, and no hotword injection.
 Unlike granite, parakeet HAS word timestamps: the session's word-level
-commit gate (#120) runs over the joined words (do_round_words).
+commit gate (#120) runs over the joined words (_round_words).
 
 Gate facts (#274, 2026-12-14): identical fixture WER to granite (one shared
 substitution), one bait near-miss ("Concorde" for "Concord"), 2.34 GiB VRAM
