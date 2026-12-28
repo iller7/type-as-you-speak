@@ -31,7 +31,7 @@ import signal
 import subprocess  # noqa: F401  (re-exported for engine.subprocess)
 import sys
 import threading  # noqa: F401  (re-exported for engine.threading)
-import time
+import time  # noqa: F401  (re-exported for engine.time — the test clock patches it)
 
 try:
     from . import config as _cfgmod
