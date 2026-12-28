@@ -316,17 +316,17 @@ class HistoryPage(QWidget):
 
     def _date_word(self, ts: float) -> str:
         """#702: the date column's word for an entry's stamp — Today or
-        Yesterday for the current and previous day, the ISO date
-        otherwise (#683's stamp format, date part). Calendar-day
+        Yesterday for the current and previous day, with the clock time
+        beside the day word, the ISO date otherwise. Calendar-day
         arithmetic, so the words hold across the day boundary whatever
         the clock does."""
-        day = datetime.fromtimestamp(ts).date()
+        dt = datetime.fromtimestamp(ts)
         today = date.today()
-        if day == today:
-            return self.tr("Today")
-        if day == today - timedelta(days=1):
-            return self.tr("Yesterday")
-        return day.isoformat()
+        if dt.date() == today:
+            return self.tr("Today") + " " + dt.strftime("%H:%M")
+        if dt.date() == today - timedelta(days=1):
+            return self.tr("Yesterday") + " " + dt.strftime("%H:%M")
+        return dt.date().isoformat()
 
     def refresh(self) -> None:
         """Rebuild the list from the store. Purge-on-access applies the
@@ -367,8 +367,8 @@ class HistoryPage(QWidget):
         fm = self.fontMetrics()
         date_width = (
             max(
-                fm.horizontalAdvance(self.tr("Today")),
-                fm.horizontalAdvance(self.tr("Yesterday")),
+                fm.horizontalAdvance(self.tr("Yesterday") + " 00:00"),
+                fm.horizontalAdvance(self.tr("Today") + " 00:00"),
                 fm.horizontalAdvance("0000-00-00"),
             )
             + 8

@@ -365,8 +365,8 @@ def test_history_rows_have_three_columns(history_env):
 
 def test_history_date_column_shows_relative_days(history_env):
     """#702: the date column reads Today / Yesterday for the current and
-    previous day and the ISO date otherwise — and the content column
-    carries the entry's text alone, the stamp no longer prefixed."""
+    previous day — with the clock time beside the day word — and the ISO
+    date otherwise; the content column carries the entry's text alone."""
     import datetime as _dt
 
     from type_as_you_speak import history
@@ -381,10 +381,10 @@ def test_history_date_column_shows_relative_days(history_env):
     history.append("today's", now=noon(today))
     page = history_env.page("history")
     page.refresh()
-    # Newest first (#734): the words follow the rows.
+    # Newest first (#734): the words follow the rows, day word plus time.
     assert [d.text() for d in page.date_labels] == [
-        "Today",
-        "Yesterday",
+        "Today 12:00",
+        "Yesterday 12:00",
         (today - _dt.timedelta(days=4)).isoformat(),
     ]
     # The content column is the text alone — no stamp prefixed any more.

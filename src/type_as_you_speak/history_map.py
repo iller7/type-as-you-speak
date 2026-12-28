@@ -50,20 +50,53 @@ MIN_CO_OCCURRENCE = 2
 #: is a mild guard — it still keeps two-letter topics like "ai".
 MIN_TOPIC_LEN = 2
 
-#: English function words. A word cloud of every language's "the/and/of" is
-#: not a map of interests. This is the house default; dictation in other
-#: languages degrades gracefully (their function words are not filtered),
-#: which the docs say plainly.
+#: English words that are speech glue, not interests: function words,
+#: pronouns, auxiliaries, the commonest verbs and adverbs, and the casual
+#: time/manner words a dictation leans on. A map of every language's
+#: "the/and/of/I'm" is not a map of interests, so these are filtered out;
+#: contractions are dropped separately by the apostrophe rule below. This
+#: is the house default — dictation in other languages degrades gracefully
+#: (their glue words are not filtered), which the docs say plainly. The list
+#: is deliberately broad: a word frequent enough to sit in the top tier of
+#: English is rarely the distinguishing subject, and the salient topic is
+#: what survives.
 _STOPWORDS = frozenset(
-    """a about above after again against all am an and any are as at be
-    because been before being below between both but by can did do does
-    doing down during each few for from further had has have having he her
-    here hers herself him himself his how i if in into is it its itself
-    just me more most my myself no nor not now of off on once only or other
-    our ours ourselves out over own same she should so some such than that
-    the their theirs them themselves then there these they this those
-    through to too under until up very was we were what when where which
-    while who whom why will with you your yours yourself yourselves""".split()
+    """a about above across after again against age ago all almost alone
+    along already also although always am among an and another any anybody
+    anyhow anyone anything anyway anywhere are area areas around as ask
+    asked asking asks at away back bad be became because become becomes
+    becoming been before began begin behind being believe below best better
+    between big bit both bring brought but by call called came can cannot
+    care case cases certain chance change children clear close come coming
+    common consider continue control could course create cut dark day days
+    deal did die different do does doesn't doing done down drop during
+    each early eat end enough even ever every example eye eyes face fact
+    fall family far feel felt few field five for form found four from full
+    further gave get girl give gone got great green ground group grow had
+    half hand hands hard has have having he head hear heard held help her
+    here high him himself his hold home hope house how however human idea
+    important in include indeed interest into is issue it its itself join
+    just keep kept kind knew know known large last late later least leave
+    left less let letter life light like line list little live long look
+    looked looking love low made make man many may me mean means men might
+    mind miss moment month more morning most mother move much music must my
+    name near need never new next night no nor north not nothing now number
+    of off often old on once one only open or order other others our out
+    over own part parts people per perhaps person place point possible
+    present problem public put question quite raise ran rather read real
+    really reason receive record remember render report rest result return
+    right run said same saw say says second see seem seemed seem seen send
+    sent set seven several she ship short should show side simple since six
+    size so some something son soon sort sound speak special stand start
+    state stay still stop story strong such sudden sure take talk tell ten
+    than that the their them then there these they thing things think third
+    this those though thought three through throw thus time times to today
+    together told tomorrow too took top toward turn twelve twenty two under
+    until up upon us use used useful using usual value very want watch
+    water way we wear week well went were what when where whether which
+    while white who whole whom whose why wide will win wind with within
+    without woman women words work world would write year years yes yet you
+    young your yours yourself yourselves""".split()
 )
 
 
@@ -128,7 +161,9 @@ def build_map(
         keys = frozenset(
             w
             for w in word_keys(e["text"])
-            if w not in _STOPWORDS and len(w) >= MIN_TOPIC_LEN
+            if w not in _STOPWORDS
+            and len(w) >= MIN_TOPIC_LEN
+            and "'" not in w  # contractions ("i'm", "don't") are speech, not topics
         )
         entry_sets.append(keys)
         for w in keys:
