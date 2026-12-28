@@ -58,6 +58,14 @@
       <image>https://iller7.github.io/type-as-you-speak/assets/settings-window.png</image>
       <caption>Settings window showing model, language, device and strict offline controls</caption>
     </screenshot>
+    <screenshot>
+      <image>https://iller7.github.io/type-as-you-speak/assets/monitor-live.png</image>
+      <caption>Monitor window: the live transcript with the words as they commit, and the voice level</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://iller7.github.io/type-as-you-speak/assets/pill.png</image>
+      <caption>The floating pill: committed words and one-key start/stop, out of the way but a click away</caption>
+    </screenshot>
   </screenshots>
   <releases>
     <release version="0.13.0" date="2026-12-28" type="stable"> <!-- x-release-please-version-date -->

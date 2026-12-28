@@ -230,6 +230,30 @@ def test_metainfo_has_a_default_screenshot_backed_by_a_repo_asset():
     assert defaults[0].findtext("caption"), "default screenshot needs a caption"
 
 
+def test_every_metainfo_screenshot_backed_by_a_repo_asset():
+    """Issue #433: software centres prefer 2-3 screenshots, and every entry
+    (not only the default) must point at an asset that actually ships in the
+    repo, so none of them can go stale."""
+    tree = ET.parse(ROOT / "data/type-as-you-speak.metainfo.xml")
+    shots = tree.getroot().findall("screenshots/screenshot")
+    assert len(shots) >= 2, "issue #433 prefers 2-3 screenshots"
+    for shot in shots:
+        image = shot.findtext("image")
+        assert image and image.startswith("https://"), image
+        assert (ROOT / "docs/assets" / Path(image).name).is_file(), (
+            f"screenshot image {image} has no file under docs/assets"
+        )
+        assert shot.findtext("caption"), "every screenshot needs a caption"
+
+
+def test_readme_shows_a_demo_of_the_monitor_window():
+    """Issue #433: the README must carry a short demo (GIF) of the monitor
+    window — toggle, speak, text appearing — not only the static settings
+    screenshot."""
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "](docs/assets/dictation-demo.gif)" in readme
+
+
 def test_readme_shows_the_settings_window():
     """Issue #433: the README carries no image at all; it must show the
     settings window from the same repo asset the metainfo uses."""
