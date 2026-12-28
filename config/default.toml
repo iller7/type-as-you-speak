@@ -253,8 +253,9 @@ cleanup_rules_file = ""
 # A small LOCAL model rewrites the committed transcript once the session ends
 # (grammar, punctuation, capitalisation — never content), before the final
 # replace-at-end swap. Live typing is untouched. English-only for now. Any
-# rejection or failure keeps the finalised transcript. TEMPORARILY DISABLED:
-# the pass never runs and this key is ignored — see cleanup_model.FEATURE_ENABLED
+# rejection or failure keeps the finalised transcript. DESCOPED (2026-12-28):
+# the pass never runs, this key is ignored and the Settings row hides —
+# the AT-SPI delivery finding is confirmed; see cleanup_model.FEATURE_ENABLED
 # in the source.
 cleanup_model = false
 

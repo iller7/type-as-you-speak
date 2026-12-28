@@ -3,9 +3,9 @@
 """The opt-in cleanup-model pass (#455): a local model rewrite of the
 committed transcript at session end.
 
-Status (2026-12-22): temporarily disabled — ``FEATURE_ENABLED`` is False,
-the pass never runs and the ``cleanup_model`` config key is ignored. The
-code is kept for a future redesign; see the flag's comment below.
+Status (2026-12-28): descoped — ``FEATURE_ENABLED`` is False, the pass
+never runs and the ``cleanup_model`` config key is ignored; the Settings
+row hides while the flag is off. See the flag's comment below.
 
 Scope and posture (decision record on #455, 2026-12-22):
 
@@ -51,13 +51,22 @@ import time
 from . import text
 
 # ---- feature switch -----------------------------------------------------------
-# Temporarily disabled (2026-12-22 decision): delivering the rewritten
-# transcript rides replace-at-end (#468), which needs the target app to
-# expose its text through AT-SPI — not the case on a default desktop
-# without assistive technology — and the capture-panel fallback is not
-# actionable in the moment. The pass, its config key and the download stay
-# in the codebase for a future redesign; setting this flag back to True
-# re-enables the pass (still subject to the ``cleanup_model`` config key).
+# Descoped (maintainer decision 2026-12-28, record on #490) on top of
+# the 2026-12-22 disable (#491): delivering the rewritten transcript
+# rides replace-at-end (#468), which needs the target app to expose its
+# text through AT-SPI. The 2026-12-28 real-speech validation confirmed
+# both halves: the model side works (fillers stripped, content held,
+# clean text a no-op) and the delivery side fails on a default desktop
+# — ``no-field``, the focused element found but its text not exposed;
+# the accessibility bus is up, the apps stay silent (Electron/Chromium
+# expose field text only with an assistive technology present), and the
+# 2026-12-22 sessions (chat field, empty note document) ended
+# ``no-focused``. No delivery redesign landed (#479 descoped the design
+# decision). While the flag is off the Settings row hides entirely and the
+# ``cleanup_model`` config key is ignored (one fixed log line says so).
+# Revival needs a new explicit decision that resolves delivery
+# end-to-end — then this flag back to True, the pinned state test in
+# tests/core/test_session.py, and the en/fr docs.
 FEATURE_ENABLED = False
 
 # ---- the model ---------------------------------------------------------------
