@@ -122,6 +122,11 @@ def build_model():
     gpu_label = device if device in ("cuda", "rocm") else "cuda"
     ladder = [name] + [n for n in ("medium.en", "small.en", "base.en") if n != name]
     last_error = None
+    # The terminal error must name every candidate's cause (#765): keeping
+    # only the last one drops the actionable middle — the libcublas case
+    # failed a mid-ladder validation decode, but the last candidate was a
+    # cache miss, and the terminal error said "backend failure".
+    causes = []
     for cand in ladder:
         try:
             m = _load_model(
@@ -143,37 +148,57 @@ def build_model():
             raise
         except Exception as e:
             last_error = e
+            # Type name + the classified category — safe identifiers, never
+            # the backend's raw text (error_detail's contract, #378).
+            cache_miss = (
+                isinstance(e, ModelSetupError)
+                and bool(e.args)
+                and e.args[0] == NOT_CACHED_HINT
+            )
+            if cache_miss:
+                detail = "not cached"
+            else:
+                detail = f"{type(e).__name__}: {error_detail(e)}"
+            causes.append(f"{diagnostic_model(cand)}: {detail}")
             session_log.log(
                 f"{gpu_label} {diagnostic_model(cand)} unavailable ({type(e).__name__})"
             )
             system._log_line(f"{gpu_label} model failure: {error_detail(e)}")
 
     # No GPU model loaded.
+    specifics = "; ".join(causes)
     if device == "cuda":
-        cause = error_detail(last_error) if last_error is not None else ""
-        if "runtime library" in cause:
+        if any("runtime library" in c for c in causes):
             # The driver is fine; the runtime libraries are what failed
             # (#553) — name the real cause instead of pointing at the driver.
             raise ModelSetupError(
                 "device=cuda was requested but the CUDA runtime library is "
-                "missing or could not load, so no GPU decode can run. "
+                f"missing or could not load, so no GPU decode can run ({specifics}). "
                 "`tays doctor` reports the check; the runtime libraries ship "
                 "with the installer's CUDA profile (dev checkout: "
                 "`uv sync --locked --extra cuda`)."
             )
+        # The driver hint applies to device/backend causes only (#765): when
+        # every candidate was merely uncached, the download hint is the
+        # actionable one.
+        if all(c.endswith(": not cached") for c in causes):
+            hint = NOT_CACHED_HINT
+        else:
+            hint = (
+                "Check the NVIDIA driver, and that faster-whisper is built "
+                "with CUDA support (on a fresh install: "
+                "`pip install -U faster-whisper`)."
+            )
         raise ModelSetupError(
-            "device=cuda was requested but no CUDA model could load"
-            + (f" ({cause})" if cause else "")
-            + ". Check the NVIDIA driver, and that faster-whisper is built "
-            "with CUDA support (on a fresh install: "
-            "`pip install -U faster-whisper`)."
+            f"device=cuda was requested but no CUDA model could load ({specifics}). {hint}"
         )
     if device == "rocm":
         raise ModelSetupError(
-            "device=rocm was requested but no GPU model could load. AMD ROCm "
-            "support needs CTranslate2's ROCm wheel — the standard pip wheel "
-            "is CUDA/CPU only. See https://github.com/OpenNMT/CTranslate2/releases "
-            "for the ROCm build (then reinstall faster-whisper against it)."
+            "device=rocm was requested but no GPU model could load"
+            f" ({specifics}). AMD ROCm support needs CTranslate2's ROCm "
+            "wheel — the standard pip wheel is CUDA/CPU only. See "
+            "https://github.com/OpenNMT/CTranslate2/releases for the ROCm "
+            "build (then reinstall faster-whisper against it)."
         )
     m = _load_model(name, device="cpu", compute_type="int8")
     # The decision line names why (#648): a silent CPU fallback reads as a

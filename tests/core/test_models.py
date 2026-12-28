@@ -21,8 +21,15 @@ def model_factory(monkeypatch):
     def install(fail=lambda name, device: False, decode_fail=lambda name: False):
         def factory(name, **kwargs):
             calls.append((name, kwargs))
-            if fail(name, kwargs["device"]):
-                raise RuntimeError("unavailable")
+            outcome = fail(name, kwargs["device"])
+            if outcome is not False and outcome is not None:
+                # #765's tests drive specific exception kinds (a cache miss);
+                # a truthy non-exception keeps the old RuntimeError contract.
+                raise (
+                    outcome
+                    if isinstance(outcome, BaseException)
+                    else RuntimeError("unavailable")
+                )
 
             def transcribe(audio, **kw):
                 # faster-whisper's contract (#553): transcribe() returns a
@@ -192,6 +199,88 @@ def test_forced_gpu_failure_does_not_silently_choose_cpu(model_factory, device):
         engine.build_model()
     assert all(options["device"] == "cuda" for _, options in model_factory.calls)
     assert engine.runtime.RUNTIME == {}
+
+
+# ---- the terminal ladder error's per-candidate causes (#765) -------------------
+
+
+def test_forced_cuda_failure_enumerates_every_candidates_cause(model_factory):
+    # The terminal ladder error used to keep only the last candidate's
+    # category — a mid-ladder validation-decode failure (the #553 runtime
+    # library case) was dropped and the driver hint pointed at the wrong
+    # thing. Every candidate's cause must surface: the type name and the
+    # classified category, never the backend's raw text.
+    engine.runtime.CFG["device"] = "cuda"
+    model_factory.install(decode_fail=lambda name: True)
+    with pytest.raises(RuntimeError) as raised:
+        engine.build_model()
+    message = str(raised.value)
+    for cand in ("large-v3", "medium.en", "small.en", "base.en"):
+        assert (
+            f"{cand}: RuntimeError: GPU runtime library missing or unloadable"
+            in message
+        )
+    assert "runtime library" in message
+    assert "libcublas.so.12" not in message  # backend text never rides the error
+
+
+def test_a_forced_cuda_mixed_cause_ladder_enumerates_both_kinds(model_factory):
+    # Cache misses and load/validation failures mix in one ladder; the
+    # terminal error names each candidate's kind.
+    from huggingface_hub.errors import LocalEntryNotFoundError
+
+    engine.runtime.CFG["device"] = "cuda"
+    model_factory.install(
+        fail=lambda name, device: (
+            LocalEntryNotFoundError("no local copy")
+            if name in ("large-v3", "base.en")
+            else False
+        ),
+        decode_fail=lambda name: name in ("medium.en", "small.en"),
+    )
+    with pytest.raises(RuntimeError) as raised:
+        engine.build_model()
+    message = str(raised.value)
+    assert "large-v3: not cached" in message
+    assert (
+        "medium.en: RuntimeError: GPU runtime library missing or unloadable" in message
+    )
+    assert (
+        "small.en: RuntimeError: GPU runtime library missing or unloadable" in message
+    )
+    assert "base.en: not cached" in message
+
+
+def test_an_all_cache_miss_cuda_failure_points_at_the_download(model_factory):
+    # The "check the NVIDIA driver" hint stays only where it applies — with
+    # every candidate merely uncached, the actionable hint is the download.
+    from huggingface_hub.errors import LocalEntryNotFoundError
+
+    engine.runtime.CFG["device"] = "cuda"
+    model_factory.install(
+        fail=lambda name, device: LocalEntryNotFoundError("no local copy")
+    )
+    with pytest.raises(RuntimeError) as raised:
+        engine.build_model()
+    message = str(raised.value)
+    assert all(
+        f"{cand}: not cached" in message
+        for cand in ("large-v3", "medium.en", "small.en", "base.en")
+    )
+    assert "tays download" in message
+    assert "NVIDIA driver" not in message
+
+
+def test_a_backend_failure_cuda_ladder_keeps_the_driver_hint(model_factory):
+    # Device/backend causes keep the driver hint — the enumeration precedes
+    # it, so the hint is no longer the whole story.
+    engine.runtime.CFG["device"] = "cuda"
+    model_factory.install(fail=lambda name, device: True)
+    with pytest.raises(RuntimeError) as raised:
+        engine.build_model()
+    message = str(raised.value)
+    assert "large-v3: RuntimeError: backend failure" in message
+    assert "NVIDIA driver" in message
 
 
 def test_cpu_load_failure_propagates_without_a_misleading_runtime(model_factory):
