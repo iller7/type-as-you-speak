@@ -177,7 +177,13 @@ class ModelPage(_OwnerPage):
             self._eng_logos.append((rb, name))
             line = QHBoxLayout()
             line.addWidget(rb)
-            line.addWidget(_muted_label(blurb))
+            # The blurb is part of its engine's field, not a separate
+            # surface (#824): registered with the same tip and the engine's
+            # name as the heading, so hovering the row's biggest text target
+            # never leaves the Help panel on the previous field.
+            blurb_lbl = _muted_label(blurb)
+            self._register(blurb_lbl, gui_data.TIPS[tip_key], title=text)
+            line.addWidget(blurb_lbl)
             line.addStretch(1)
             eng_col.addLayout(line)
         # (The engine selection from the config applies after construction,
