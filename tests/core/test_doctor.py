@@ -423,6 +423,15 @@ def test_doctor_ladder_is_the_session_ladder():
     assert cli.doctor._ladder(gran) == []
 
 
+def test_doctor_model_default_comes_from_config(monkeypatch):
+    # doctor reads the engine's default model from config's single source
+    # (#783), not a private copy: with no model key set, the report's model
+    # is config.default_model_for(engine).
+    monkeypatch.setattr(cli.doctor.model_cache, "cached_model_path", lambda m: None)
+    rep = cli.doctor._model_report({"engine": "whisper"})
+    assert rep["model"] == config.default_model_for("whisper")
+
+
 def test_doctor_reports_the_cuda_runtime_present(quiet_probes, capsys):
     # A detected card proves nothing about the runtime libraries (#553):
     # the report states whether the first-inference library resolves.

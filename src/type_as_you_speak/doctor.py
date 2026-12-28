@@ -43,22 +43,6 @@ from . import (
     wiring,
 )
 
-# Per-engine model config key and default: the engines keep their model
-# names in separate keys (granite_model/parakeet_model/cohere_model), so
-# one table keeps the report, the cache check and the ladder in step.
-_MODEL_KEYS = {
-    "whisper": "model_name",
-    "granite": "granite_model",
-    "parakeet": "parakeet_model",
-    "cohere": "cohere_model",
-}
-_DEFAULT_MODELS = {
-    "whisper": "small.en",
-    "granite": "470m",
-    "parakeet": "0.6b-v3",
-    "cohere": "2.0-nano",
-}
-
 
 def _seccomp_available() -> bool:
     """libseccomp present (the strict-offline guard's kernel interface)."""
@@ -119,8 +103,8 @@ def _model_report(cfg: dict) -> dict:
     probes make no network call (local snapshots only) and never import the
     heavy inference dependencies."""
     engine = str(cfg.get("engine", "whisper"))
-    key = _MODEL_KEYS.get(engine, "model_name")
-    model = str(cfg.get(key, _DEFAULT_MODELS.get(engine, "small.en")))
+    key = config.model_key_for(engine)
+    model = str(cfg.get(key, config.default_model_for(engine)))
     if engine == "granite":
         from . import granite_asr
 

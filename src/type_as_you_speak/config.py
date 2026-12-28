@@ -283,11 +283,39 @@ DEFAULTS = {
 COMMIT_LAG_FLOORS_S = {"whisper": 2.5, "granite": 0.5, "parakeet": 2.5, "cohere": 1.5}
 
 
+def commit_lag_floor_for(engine: str) -> float:
+    """The minimum commit lag for `engine` — an unknown engine takes
+    whisper's floor. The session (commit_lag_for) and the settings spin
+    share this one owner (#783), so the control's minimum and the session's
+    clamp cannot diverge."""
+    return COMMIT_LAG_FLOORS_S.get(engine, COMMIT_LAG_FLOORS_S["whisper"])
+
+
 def commit_lag_for(configured: float, engine: str) -> float:
     """Apply the engine minimum, using Whisper for unknown engines."""
-    return max(
-        configured, COMMIT_LAG_FLOORS_S.get(engine, COMMIT_LAG_FLOORS_S["whisper"])
-    )
+    return max(configured, commit_lag_floor_for(engine))
+
+
+# Per-engine model config key: whisper keeps its model in the generic
+# model_name; the torch-chain engines use <engine>_model. One owner so the
+# report, the cache check and the ladder read the same key — and the same
+# default from DEFAULTS — as the rest of the package (#783).
+ENGINE_MODEL_KEYS = {
+    "whisper": "model_name",
+    "granite": "granite_model",
+    "parakeet": "parakeet_model",
+    "cohere": "cohere_model",
+}
+
+
+def model_key_for(engine: str) -> str:
+    """The config key holding `engine`'s model name."""
+    return ENGINE_MODEL_KEYS.get(engine, "model_name")
+
+
+def default_model_for(engine: str) -> str:
+    """DEFAULTS' model for `engine` — the single source of truth (#783)."""
+    return str(DEFAULTS[model_key_for(engine)])
 
 
 # Per-engine session defaults (#752): the values each engine's cost structure

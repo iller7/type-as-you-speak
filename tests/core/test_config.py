@@ -181,6 +181,32 @@ def test_commit_lag_floors_per_engine():
     )
 
 
+def test_commit_lag_floor_and_model_keys_are_config_owned():
+    from type_as_you_speak import config, runtime
+
+    # The commit-lag floor has one owner the session (commit_lag_for) and
+    # the settings spin share (#783): an unknown engine takes whisper's
+    # floor from the table, never a stray literal the two could diverge on.
+    assert runtime.commit_lag_floor_for("whisper") == 2.5
+    assert runtime.commit_lag_floor_for("granite") == 0.5
+    assert (
+        runtime.commit_lag_floor_for("unregistered")
+        == runtime.COMMIT_LAG_FLOORS_S["whisper"]
+    )
+    # The engine -> model-key mapping and the default model come from
+    # config — doctor's report reads them instead of a private copy (#783).
+    assert config.model_key_for("whisper") == "model_name"
+    assert config.model_key_for("granite") == "granite_model"
+    assert config.model_key_for("parakeet") == "parakeet_model"
+    assert config.model_key_for("cohere") == "cohere_model"
+    assert config.model_key_for("unregistered") == "model_name"
+    for engine in ("whisper", "granite", "parakeet", "cohere"):
+        assert (
+            config.default_model_for(engine)
+            == config.DEFAULTS[config.model_key_for(engine)]
+        )
+
+
 # ---- text cleanup (tier 1, #454) ------------------------------------------------
 
 
