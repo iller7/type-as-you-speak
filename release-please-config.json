@@ -6,6 +6,7 @@
       "draft": true,
       "force-tag-creation": true,
       "extra-files": [
+        {"path": "src/type_as_you_speak/__init__.py", "type": "generic"},
         {"path": "packaging/fedora/type-as-you-speak.spec", "type": "generic"},
         {"path": "packaging/aur/PKGBUILD.in", "type": "generic"},
         {"path": "data/type-as-you-speak.metainfo.xml", "type": "generic"},

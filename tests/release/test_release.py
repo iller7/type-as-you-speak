@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import re
+import subprocess
 import tomllib
 import shutil
 import xml.etree.ElementTree as ET
@@ -37,6 +38,48 @@ def test_release_please_extra_files_exist():
         assert (ROOT / entry["path"]).is_file(), (
             f"release-please extra-files path does not exist: {entry['path']}"
         )
+
+
+def test_every_marker_carrier_is_declared_in_release_please_config():
+    """Every tracked file carrying an ``x-release-please-*`` version marker
+    must be declared in the release-please config's extra-files.
+
+    The python strategy derives ``__init__.py`` paths from the pyproject
+    project name (name and its ``-``→``_`` form, repo root and ``src/``),
+    so the bump of ``src/type_as_you_speak/__init__.py`` only worked while
+    the project name was ``type-as-you-speak``. The ``tays`` rename broke
+    that name-to-module mapping and the 0.14.0 release PR silently stopped
+    bumping the carrier (#760). A bump must never rely on that side
+    effect: an undeclared marker looks like a carrier but is not bumped
+    deterministically, so every marker file has to be declared."""
+    config = json.loads((ROOT / "release-please-config.json").read_text())
+    declared = {entry["path"] for entry in config["packages"]["."]["extra-files"]}
+    marker = re.compile(rb"x-release-please-")
+    tracked = subprocess.run(
+        ["git", "ls-files", "-z"],
+        cwd=ROOT,
+        capture_output=True,
+        check=True,
+    ).stdout.split(b"\0")
+    self_path = Path(__file__).resolve().relative_to(ROOT).as_posix()
+    missing = []
+    for raw in tracked:
+        if not raw:
+            continue
+        relative = raw.decode()
+        if relative == self_path:
+            continue  # this test mentions the markers; it is not a carrier
+        try:
+            if not marker.search((ROOT / relative).read_bytes()):
+                continue
+        except OSError:
+            continue
+        if relative not in declared:
+            missing.append(relative)
+    assert not missing, (
+        "version-marker files are not declared in release-please extra-files "
+        "(the release PR will not bump them deterministically): " + ", ".join(missing)
+    )
 
 
 def test_repository_versions_agree():
