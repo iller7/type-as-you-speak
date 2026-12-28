@@ -216,9 +216,10 @@ class HistoryPage(QWidget):
     is a live view of the local store, so its buttons act immediately.
     Entries are text only — never audio, never which app received them."""
 
-    #: Newest entries listed; the store itself is uncapped. The list is a
-    #: review surface, not the storage — a huge history stays inspectable.
-    MAX_ROWS = 100
+    #: Entries per page (#742): a very large store stays navigable a page
+    #: at a time; the store itself is uncapped and the search box searches
+    #: all of it, pages aside.
+    PAGE_SIZE = 50
 
     #: (heading, help text) per hovered row (#683): the entry's full text
     #: and its stamp. The host wires this into its help stream, so the row
@@ -257,6 +258,26 @@ class HistoryPage(QWidget):
         self.filter_edit.setPlaceholderText(self.tr("Filter entries…"))
         self.filter_edit.textChanged.connect(self.refresh)
         ev.addWidget(self.filter_edit)
+        # #742: the paging controls — ‹ / › step through the pages of the
+        # (newest-first) list; the search box above searches the whole
+        # store, pages aside.
+        self.page_row = QHBoxLayout()
+        self.page_row.addStretch(1)
+        self.prev_page_btn = QToolButton()
+        self.prev_page_btn.setText("‹")
+        self.prev_page_btn.setAccessibleName(self.tr("Previous page"))
+        self.prev_page_btn.setToolTip(self.tr("Previous page"))
+        self.prev_page_btn.clicked.connect(self._prev_page)
+        self.page_row.addWidget(self.prev_page_btn)
+        self.page_label = QLabel("")
+        self.page_row.addWidget(self.page_label)
+        self.next_page_btn = QToolButton()
+        self.next_page_btn.setText("›")
+        self.next_page_btn.setAccessibleName(self.tr("Next page"))
+        self.next_page_btn.setToolTip(self.tr("Next page"))
+        self.next_page_btn.clicked.connect(self._next_page)
+        self.page_row.addWidget(self.next_page_btn)
+        ev.addLayout(self.page_row)
         self._list_area = QVBoxLayout()
         ev.addLayout(self._list_area)
         self.empty_label = QLabel("")
@@ -290,6 +311,8 @@ class HistoryPage(QWidget):
         # Rebuilt on every refresh(): the listed rows, their date and
         # content labels, their buttons, the separator lines between them
         # (#683) and each row's hover help.
+        self._page = 0  # the page currently shown (#742)
+        self._last_query: str | None = None  # a new search restarts paging
         self._listed: list[str] = []
         self.date_labels: list[QLabel] = []
         self.row_labels: list[_EntryLabel] = []
@@ -360,7 +383,30 @@ class HistoryPage(QWidget):
             numbered = [
                 pair for pair in numbered if query in pair[1]["text"].casefold()
             ]
-        shown = numbered[: self.MAX_ROWS]
+        # #742: page the (newest-first, filtered) view a page at a time;
+        # a new search restarts at the first page, and a delete clamps the
+        # page back into range.
+        matches = len(numbered)
+        pages = (matches + self.PAGE_SIZE - 1) // self.PAGE_SIZE
+        if query != self._last_query:
+            self._page = 0
+            self._last_query = query
+        self._page = max(0, min(self._page, pages - 1))
+        start = self._page * self.PAGE_SIZE
+        shown = numbered[start : start + self.PAGE_SIZE]
+        # The controls appear only once there is more than one page — a
+        # single-page list does not need a ‹ 1 of 1 ›.
+        multi = pages > 1
+        self.prev_page_btn.setVisible(multi)
+        self.prev_page_btn.setEnabled(self._page > 0)
+        self.next_page_btn.setVisible(multi)
+        self.next_page_btn.setEnabled(self._page < pages - 1)
+        self.page_label.setText(
+            self.tr("Page {page} of {pages}").format(page=self._page + 1, pages=pages)
+            if multi
+            else ""
+        )
+        self.page_label.setVisible(multi)
         # #702: the date column's width — the wider of the two day words
         # and an ISO date, measured once per rebuild so the columns line
         # up without a font-metric call per row.
@@ -444,19 +490,27 @@ class HistoryPage(QWidget):
             self.count_label.setText("")
         else:
             self.empty_label.setVisible(False)
+            # #742: the count names the page too once there is more than
+            # one, so the list never silently hides entries.
+            page_note = (
+                self.tr(" Page {page} of {pages}.").format(
+                    page=self._page + 1, pages=pages
+                )
+                if pages > 1
+                else ""
+            )
             if query:
                 self.count_label.setText(
                     self.tr("{shown} of {total} saved match the filter.").format(
-                        shown=len(shown), total=total
+                        shown=matches, total=total
                     )
+                    + page_note
                 )
             else:
-                note = self.tr("{total} saved, newest first.")
-                if total > len(shown):
-                    note = self.tr(
-                        "Showing the newest {shown} of {total} saved, newest first."
-                    )
-                self.count_label.setText(note.format(total=total, shown=len(shown)))
+                self.count_label.setText(
+                    self.tr("{total} saved, newest first.").format(total=total)
+                    + page_note
+                )
         # #678: an open map window is the same live view as the list —
         # the page's refresh keeps it honest too.
         if self.map_window is not None and self.map_window.isVisible():
@@ -497,6 +551,14 @@ class HistoryPage(QWidget):
         clipboard = QGuiApplication.clipboard()
         if clipboard is not None:
             clipboard.setText(text)
+
+    def _prev_page(self) -> None:
+        self._page -= 1
+        self.refresh()
+
+    def _next_page(self) -> None:
+        self._page += 1
+        self.refresh()
 
     def _delete_at(self, index: int) -> None:
         try:

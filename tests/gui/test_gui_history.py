@@ -135,6 +135,95 @@ def test_history_empty_store_says_so(history_env):
     page.refresh()
     assert page.entry_texts() == []
     assert page.empty_label.text()
+    # #742: no page controls on an empty list.
+    assert page.page_label.text() == ""
+    assert page.prev_page_btn.isHidden() is True
+
+
+# ---- pagination (#742) -----------------------------------------------------------
+
+
+def _add_entries(count):
+    """count synthetic entries with increasing timestamps (#742 fixtures)."""
+    from type_as_you_speak import history
+
+    for i in range(count):
+        history.append(f"entry {i:03d}", now=1000.0 + i)
+
+
+def test_history_pages_large_stores(history_env):
+    _add_entries(60)
+    page = history_env.page("history")
+    page.refresh()
+    # Page 1 holds the newest PAGE_SIZE entries; the controls appear
+    # because there is more than one page.
+    assert len(page.entry_texts()) == page.PAGE_SIZE
+    assert page.entry_texts()[0] == "entry 059"
+    assert page.page_label.text() == "Page 1 of 2"
+    assert page.prev_page_btn.isHidden() is False
+    assert page.prev_page_btn.isEnabled() is False
+    assert page.next_page_btn.isEnabled() is True
+    page.next_page_btn.click()
+    # Page 2 holds the rest — newest first within the page too.
+    assert len(page.entry_texts()) == 10
+    assert page.entry_texts()[0] == "entry 009"
+    assert page.page_label.text() == "Page 2 of 2"
+    assert page.prev_page_btn.isEnabled() is True
+    assert page.next_page_btn.isEnabled() is False
+    page.prev_page_btn.click()
+    assert len(page.entry_texts()) == page.PAGE_SIZE
+    assert page.page_label.text() == "Page 1 of 2"
+
+
+def test_history_controls_stay_hidden_on_a_single_page(history_env):
+    _add_entries(10)
+    page = history_env.page("history")
+    page.refresh()
+    # One page: no ‹ 1 of 1 › — the controls stay out of the way.
+    assert page.page_label.text() == ""
+    assert page.prev_page_btn.isHidden() is True
+    assert page.next_page_btn.isHidden() is True
+
+
+def test_history_search_restarts_paging(history_env):
+    _add_entries(60)
+    page = history_env.page("history")
+    page.refresh()
+    page.next_page_btn.click()
+    assert page.page_label.text() == "Page 2 of 2"
+    # A new search scans the whole store (#742) and restarts at page 1.
+    page.filter_edit.setText("entry 00")
+    assert page.entry_texts() == [
+        "entry 009",
+        "entry 008",
+        "entry 007",
+        "entry 006",
+        "entry 005",
+        "entry 004",
+        "entry 003",
+        "entry 002",
+        "entry 001",
+        "entry 000",
+    ]
+    assert page.page_label.text() == ""  # one page: controls hidden
+    # Clearing the filter restarts paging too — page 1, not the old page 2.
+    page.filter_edit.setText("")
+    assert len(page.entry_texts()) == page.PAGE_SIZE
+    assert page.page_label.text() == "Page 1 of 2"
+
+
+def test_history_delete_clamps_the_page_back(history_env):
+    _add_entries(60)
+    page = history_env.page("history")
+    page.refresh()
+    page.next_page_btn.click()
+    assert len(page.entry_texts()) == 10
+    # Deleting the whole page empties it: the store shrinks to one page
+    # and the view clamps back to it rather than showing nothing.
+    for _ in range(10):
+        page.delete_buttons[0].click()
+    assert len(page.entry_texts()) == 50
+    assert page.page_label.text() == ""
 
 
 # ---- purge-on-access retention ---------------------------------------------------
