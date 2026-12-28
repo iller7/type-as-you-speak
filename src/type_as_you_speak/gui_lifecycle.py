@@ -31,7 +31,7 @@ from pathlib import Path
 from PySide6.QtCore import QThreadPool, QObject, Signal
 
 from . import devices, gui_data, gui_system, privacy, system
-from .config import COMMIT_LAG_FLOORS_S, ENGINE_SCOPE, load_config, user_set_keys
+from .config import ENGINE_SCOPE, commit_lag_floor_for, load_config, user_set_keys
 from .gui_download import OUTCOMES, CleanupModelDownload
 
 
@@ -983,7 +983,7 @@ class SettingsLifecycleController(QObject):
         # the session ran 2.5). Granite tolerates the shorter lag.
         lag = self._fields.get("commit_lag_s")
         if lag is not None:
-            floor = COMMIT_LAG_FLOORS_S.get(engine, 2.5)
+            floor = commit_lag_floor_for(engine)
             lag.setMinimum(floor)
             if lag.value() < floor:
                 lag.setValue(floor)

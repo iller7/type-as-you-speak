@@ -159,6 +159,7 @@ TRANSCRIBE_EVERY_S = float(CFG["transcribe_every_s"])  # re-transcribe cadence
 # Per-engine commit-lag floors live in config (the settings window needs the
 # same numbers to constrain its spin); runtime applies them here.
 COMMIT_LAG_FLOORS_S = _cfgmod.COMMIT_LAG_FLOORS_S
+commit_lag_floor_for = _cfgmod.commit_lag_floor_for
 commit_lag_for = _cfgmod.commit_lag_for
 COMMIT_LAG_S = commit_lag_for(
     float(CFG["commit_lag_s"]), ENGINE
