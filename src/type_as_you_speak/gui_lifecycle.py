@@ -721,13 +721,13 @@ class SettingsLifecycleController(QObject):
 
     def _refresh_cleanup_status(self) -> None:
         """The name/state line: the model's name plus what the cache
-        holds - the engine label's pattern - and the checkbox's
-        availability. FEATURE_ENABLED (#491) gates the row: while the
-        feature is off the checkbox stays greyed out and the line
-        carries the temporary-disable note; with it on, the enable
-        toggle only becomes active once the model is downloaded and
-        verified (the envelope is the download's own proof). While a
-        download runs the line carries the in-flight message; the
+        holds - the engine label's pattern - and the row's visibility.
+        FEATURE_ENABLED gates the row (#490 descope decision,
+        2026-12-28): while the feature is off the whole row hides - a
+        descoped feature carries no Settings surface; with it on, the
+        enable toggle only becomes active once the model is downloaded
+        and verified (the envelope is the download's own proof). While
+        a download runs the line carries the in-flight message; the
         output area carries the rolling tail. When the cache root
         cannot be resolved the line degrades honestly to an unavailable
         state (#530) — a core window must not hard-depend on one
@@ -760,6 +760,12 @@ class SettingsLifecycleController(QObject):
             self._update_cleanup_btn()
             return
         enabled = cleanup_model.FEATURE_ENABLED
+        # #490 descope decision (2026-12-28): while the pass is off the
+        # whole row hides; the revisit path (the flag back on) restores
+        # the row exactly as before.
+        self.cleanup_model_cb.setVisible(enabled)
+        self.cleanup_dl_btn.setVisible(enabled)
+        self.cleanup_model_status.setVisible(enabled)
         self.cleanup_model_cb.setEnabled(cached and enabled)
         state = (
             self.tr("cached locally ✓")
@@ -767,8 +773,6 @@ class SettingsLifecycleController(QObject):
             else self.tr("not downloaded (press Download)")
         )
         line = base + " - " + state
-        if not enabled:
-            line += self.tr(" - session-end pass temporarily disabled")
         self.cleanup_model_status.setText(line)
         self._update_cleanup_btn()
 

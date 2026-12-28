@@ -4,10 +4,11 @@ contract as `tays download --cleanup` (cleanup_model.download_command,
 the shared exit codes); the toggle is a plain config key the download
 never flips.
 
-The pass is temporarily disabled (cleanup_model.FEATURE_ENABLED is
-False, #491): the row surfaces the download, but the toggle stays
-greyed out. The tests pin the shipped gated state and the revisit
-path (the flag flipped back on) with a monkeypatched flag."""
+The pass is descoped (cleanup_model.FEATURE_ENABLED is False; the
+2026-12-28 decision recorded on #490 — the same day's real-speech
+validation confirmed the AT-SPI delivery finding): the whole row
+hides from Settings. The tests pin the shipped hidden state and the
+revisit path (the flag flipped back on) with a monkeypatched flag."""
 
 import pytest
 
@@ -124,48 +125,40 @@ def test_cleanup_toggle_has_a_help_tip(settings):
 # ---- the status line and button: the cache decides ------------------------
 
 
-def test_cleanup_status_reflects_the_download_state(settings, tmp_path):
+def test_descoped_row_is_hidden_from_the_settings_surface(settings, tmp_path):
+    # #490 descope decision (2026-12-28): while the feature is off the
+    # whole row hides - checkbox, download button and status line - so
+    # Settings carry no surface for a descoped feature.
+    settings.reload()
+    assert settings.cleanup_model_cb.isHidden()
+    assert settings.cleanup_dl_btn.isHidden()
+    assert settings.cleanup_model_status.isHidden()
+
+    # a cached model does not surface the row on its own
     from type_as_you_speak import cleanup_model
 
     directory = tmp_path / "cleanup-model"
-
-    # nothing on disk yet: the status names the model and carries the
-    # temporary-disable note; the checkbox stays greyed out
-    settings.reload()
-    assert "not downloaded" in settings.cleanup_model_status.text()
-    assert cleanup_model.MODEL_LABEL in settings.cleanup_model_status.text()
-    assert "temporarily disabled" in settings.cleanup_model_status.text()
-    assert settings.cleanup_dl_btn.text() == settings.tr("Download")
-    assert not settings._fields["cleanup_model"].isEnabled()
-    assert settings.cleanup_output.isHidden()
-
-    # a converted model with its envelope is ready: the download button
-    # offers the re-verify, but the checkbox stays greyed while the
-    # feature is disabled - the cache never enables it on its own
     directory.mkdir(parents=True)
     (directory / cleanup_model.ENVELOPE_FILE).write_text("{}", encoding="utf-8")
     settings.reload()
-    assert "cached" in settings.cleanup_model_status.text()
-    assert "temporarily disabled" in settings.cleanup_model_status.text()
-    assert settings.cleanup_dl_btn.text() == settings.tr("Download / verify")
-    checkbox = settings._fields["cleanup_model"]
-    assert not checkbox.isEnabled()
-    assert not checkbox.isChecked()
+    assert settings.cleanup_model_cb.isHidden()
+    assert not settings._fields["cleanup_model"].isEnabled()
 
 
 def test_cached_model_activates_the_toggle_when_the_feature_is_enabled(
     settings, tmp_path, monkeypatch
 ):
     # The revisit path (#491): with FEATURE_ENABLED flipped back on, the
-    # row's original contract holds - the checkbox is only active once
-    # the model is downloaded and verified, and never checked by the
-    # cache state itself.
+    # row returns and its original contract holds - the checkbox is only
+    # active once the model is downloaded and verified, and never checked
+    # by the cache state itself.
     from type_as_you_speak import cleanup_model
 
     monkeypatch.setattr(cleanup_model, "FEATURE_ENABLED", True)
     directory = tmp_path / "cleanup-model"
 
     settings.reload()
+    assert not settings.cleanup_model_cb.isHidden()
     assert not settings._fields["cleanup_model"].isEnabled()
     assert "temporarily disabled" not in settings.cleanup_model_status.text()
 
@@ -230,13 +223,13 @@ def test_download_does_not_flip_the_enable_toggle(settings, monkeypatch):
     assert "temporarily disabled" in settings.statusBar().currentMessage()
 
 
-def test_successful_download_stays_gated_while_the_feature_is_disabled(
+def test_successful_download_stays_hidden_while_the_feature_is_disabled(
     settings, monkeypatch, tmp_path
 ):
     from type_as_you_speak import gui_download
 
     # A successful download leaves the model on disk (the child's proof);
-    # while the feature is disabled the checkbox stays greyed - enabling
+    # while the feature is descoped the whole row stays hidden - enabling
     # is the user's tick, never the download's, and never the cache's.
     directory = tmp_path / "cleanup-model"
     monkeypatch.setattr(
@@ -253,7 +246,7 @@ def test_successful_download_stays_gated_while_the_feature_is_disabled(
     run_cleanup_download(settings)
     assert not checkbox.isEnabled()
     assert not checkbox.isChecked()
-    assert "cached" in settings.cleanup_model_status.text()
+    assert settings.cleanup_model_cb.isHidden()
     assert settings.cleanup_output.isHidden()
 
 
@@ -280,6 +273,7 @@ def test_successful_download_activates_the_toggle_when_the_feature_is_enabled(
     checkbox = settings._fields["cleanup_model"]
     assert not checkbox.isEnabled()
     run_cleanup_download(settings)
+    assert not settings.cleanup_model_cb.isHidden()
     assert checkbox.isEnabled()
     assert not checkbox.isChecked()
     assert "cached" in settings.cleanup_model_status.text()

@@ -539,12 +539,11 @@ class CorrectionsPage(_OwnerPage):
         # line, fixed three-line output area) so both downloads read and
         # behave alike. Not an engine: its own download child
         # (cleanup_model.download_command) with the shared exit-code
-        # contract. The pass is temporarily disabled (#491): FEATURE_ENABLED
-        # gates the checkbox - the row surfaces the download while the pass
-        # is off, and the toggle only becomes active once the model is
-        # downloaded and verified and the feature is enabled. The download
-        # never checks it, and the pass fails safe while the model is
-        # missing.
+        # contract. The pass is descoped (#490, 2026-12-28): while
+        # FEATURE_ENABLED is off the lifecycle refresh hides the whole
+        # row; with the flag back on the toggle only becomes active once
+        # the model is downloaded and verified. The download never checks
+        # it, and the pass fails safe while the model is missing.
         self.cleanup_model_cb = QCheckBox(
             self.tr("Rewrite the transcript once more at session end (cleanup model)")
         )
