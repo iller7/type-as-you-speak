@@ -82,6 +82,14 @@ def type_exact(text: str) -> bool:
     )
 
 
+def key_event_count(combos: list[tuple[int, ...]]) -> int:
+    """The ydotool event count for combos — each combo element presses and
+    releases, so two events per element. The arithmetic lives with the
+    injection backend (#807: the session loop's voice-command log and the
+    dry-run log both ask here, never re-derive it)."""
+    return sum(2 * len(combo) for combo in combos)
+
+
 def send_key_events(combos: list[tuple[int, ...]]) -> bool:
     """Send key-event combos through the ydotool backend — the delivery
     path for voice commands (#430): each combo is (modifiers..., key);
@@ -94,7 +102,7 @@ def send_key_events(combos: list[tuple[int, ...]]) -> bool:
     if not combos:
         return False
     if system._dry():
-        events = sum(2 * len(combo) for combo in combos)
+        events = key_event_count(combos)
         session_log.log(f"dry-run key events: {len(combos)} combo(s), {events} events")
         return True
     runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"

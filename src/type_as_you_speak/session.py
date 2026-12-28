@@ -502,7 +502,7 @@ def _commit_delivery(stream, new_text, type_text):
         combos = commands.match_command(new_text, runtime.VOICE_COMMAND_TABLE)
         if combos is not None:
             if typing.send_key_events(combos):
-                events = sum(2 * len(combo) for combo in combos)
+                events = typing.key_event_count(combos)
                 session_log.log(f"voice command (+{events} key events)")
                 # Delivered: the segment is consumed, the audio
                 # advances — but nothing was typed, so the committed
