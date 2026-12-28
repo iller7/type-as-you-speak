@@ -576,6 +576,20 @@ def reset_to_defaults(sample_text: str) -> Path | None:
     return backup
 
 
+def _flatten(data: dict) -> dict:
+    """Top-level keys with one level of [group] nesting flattened away —
+    ``[model] name = …`` style grouping reads as bare keys. The load path
+    and the warning path share this so both see exactly the same keys
+    (#807: one owner of the flattening)."""
+    flat = {}
+    for k, v in data.items():
+        if isinstance(v, dict):
+            flat.update(v)
+        else:
+            flat[k] = v
+    return flat
+
+
 def _load_user_config() -> dict:
     p = user_config_path()
     if not p.is_file():
@@ -587,13 +601,7 @@ def _load_user_config() -> dict:
             data = tomllib.load(f)
     except Exception:
         return {}
-    flat = {}
-    for k, v in data.items():
-        if isinstance(v, dict):  # allow [model] name = … style grouping
-            flat.update(v)
-        else:
-            flat[k] = v
-    return flat
+    return _flatten(data)
 
 
 def user_set_keys() -> set[str]:
@@ -641,13 +649,15 @@ def load_config(engine: str | None = None) -> dict:
 def _type_expectation(value: object, default: object) -> str | None:
     """None when the value fits the DEFAULTS type, else the expected shape.
 
-    Numeric slots are checked by kind, not exact type (a TOML integer in a
-    float slot works everywhere the code reads it); booleans never count as
-    numbers, even though Python says bool is an int."""
+    Numeric slots are checked against what the expectation text promises:
+    an int slot takes a whole number — a float there is a type error, and
+    the env path rejects it the same way (its int conversion fails); a
+    float slot also accepts an int. Booleans never count as numbers, even
+    though Python says bool is an int."""
     if isinstance(default, bool):
         ok, expect = isinstance(value, bool), "true or false"
     elif isinstance(default, int):
-        ok = isinstance(value, (int, float)) and not isinstance(value, bool)
+        ok = isinstance(value, int) and not isinstance(value, bool)
         expect = "a whole number"
     elif isinstance(default, float):
         ok = isinstance(value, (int, float)) and not isinstance(value, bool)
@@ -683,12 +693,7 @@ def config_warnings() -> list[str]:
             # and never echo the file's content; the path is the user's own.
             warnings.append(f"could not parse {p}: {error}")
         else:
-            flat = {}
-            for k, v in data.items():
-                if isinstance(v, dict):  # the same flattening _load_user_config uses
-                    flat.update(v)
-                else:
-                    flat[k] = v
+            flat = _flatten(data)
             for key in sorted(flat):
                 if key not in DEFAULTS:
                     warnings.append(f"unknown setting '{key}' in {p} - ignored")
@@ -747,8 +752,10 @@ def config_warnings() -> list[str]:
     # (maintainer decision 2026-12-28, recorded on #427). The warning names
     # the key, never a value, and load_config()'s behaviour is untouched:
     # the key simply has no effect where it cannot work.
-    resident_cfg = load_config()
-    if resident_cfg.get("resident_engine"):
+    # One load_config() call serves both checks below (#807: it used to
+    # run twice more, parsing the config a third time per surface).
+    cfg = load_config()
+    if cfg.get("resident_engine"):
         if os.name != "posix" or not hasattr(socket, "AF_UNIX"):
             warnings.append(
                 "resident_engine is Linux-only (flock + AF_UNIX + the process "
@@ -759,7 +766,7 @@ def config_warnings() -> list[str]:
     # "enabled but will not run" signal. The warning names the key and the
     # tool — load_config()'s value stands either way (env wins over the
     # file, exactly like the engine above).
-    if load_config().get("speech_readback") and not shutil.which("spd-say"):
+    if cfg.get("speech_readback") and not shutil.which("spd-say"):
         warnings.append(
             "speech_readback is enabled but spd-say (speech-dispatcher) "
             "was not found - readback will not sound"

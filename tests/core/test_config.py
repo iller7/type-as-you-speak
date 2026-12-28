@@ -543,3 +543,74 @@ def test_monitor_conf_path_has_one_owner():
         if p.name != "config.py" and pattern in p.read_text(encoding="utf-8")
     ]
     assert not offenders, f"monitor.conf path built outside config.py: {offenders}"
+
+
+def test_sample_config_and_defaults_agree_on_values():
+    """#807: the key-set agreement (#588) pinned one value; the other 55
+    could drift between DEFAULTS and the shipped sample with green CI.
+    The sample is the reference users copy, so every value is part of the
+    contract (the data/ twin is byte-identical — test_setup.py)."""
+    sample = tomllib.loads(
+        (Path(__file__).resolve().parents[2] / "config" / "default.toml").read_text(
+            encoding="utf-8"
+        )
+    )
+    for key in sorted(config.DEFAULTS):
+        assert sample[key] == config.DEFAULTS[key], (
+            f"{key}: sample has {sample[key]!r}, DEFAULTS has {config.DEFAULTS[key]!r}"
+        )
+
+
+def test_a_float_in_an_int_slot_warns_as_the_text_says(tmp_path, monkeypatch):
+    # #807: the int slot accepted floats while the expectation text says
+    # "a whole number" — and the env path already rejects them (the int
+    # conversion of "2.5" fails). The file path now matches the text.
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    path = config.user_config_path()
+    path.parent.mkdir()
+    path.write_text("type_ms = 2.5\n")
+    warnings = config.config_warnings()
+    assert any("type_ms" in w and "whole number" in w for w in warnings), warnings
+    # The value still loads (additive signal only) and an int is fine.
+    assert config.load_config()["type_ms"] == 2.5
+    path.write_text("type_ms = 10\n")
+    assert config.config_warnings() == []
+
+
+def test_a_grouped_unknown_key_is_reported_like_a_flat_one(tmp_path, monkeypatch):
+    # #807: the warning path flattens [group] nesting exactly like the
+    # load path — a grouped unknown key gets the same "ignored" warning.
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    path = config.user_config_path()
+    path.parent.mkdir()
+    path.write_text('[model]\nname = "base.en"\nnonexistent = 1\n')
+    warnings = config.config_warnings()
+    assert any("nonexistent" in w for w in warnings), warnings
+
+
+def test_config_warnings_loads_the_config_once(monkeypatch):
+    # #807: config_warnings called load_config() twice more (resident +
+    # readback) — one call serves both checks. tays status --json parses
+    # the config per load + the warning path's raw read + this one call.
+    calls: list = []
+    real = config.load_config
+
+    def counting(*args, **kwargs):
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(config, "load_config", counting)
+    config.config_warnings()
+    assert len(calls) == 1
+
+
+def test_the_flatten_has_one_owner():
+    # #807: the [group] flattening was duplicated — the load path and the
+    # warning path each carried the loop (the comment admitted it). One
+    # owner; a second inline copy must not reappear.
+    src = Path(config.__file__).read_text(encoding="utf-8")
+    assert src.count("flat.update(v)") == 1
