@@ -1,18 +1,26 @@
 # SPDX-FileCopyrightText: 2026 Faizal Sahebdin
 # SPDX-License-Identifier: AGPL-3.0-only
-"""The read-only mind-map projection of the transcript history (#678).
+"""The topic map of the transcript history (#736, refining #678).
 
-A map of the opt-in history store (:mod:`history`): entries become nodes
-on a spiral — the oldest at the centre, the newest at the rim — chained
-in time and linked where the words overlap. Pure layout: no Qt,
-no I/O, no network, nothing logged. The view that paints it
-(:mod:`gui_history_map`) owns pixels; this module owns what the map IS,
-so the shape is testable without a display.
+A map of the opt-in history store (:mod:`history`), built from WHAT the user
+talks about rather than WHEN: recurring content words become topic nodes —
+the more entries mention a topic, the larger its frequency — and topics
+mentioned in the same entries are linked. Pure layout: no Qt, no I/O, no
+network, nothing logged. The view that paints it (:mod:`gui_history_map`)
+owns pixels; this module owns what the map IS, so the shape is testable
+without a display.
 
 Determinism is a contract: the same entries always produce the same nodes
-and edges, in the same order. Ordering follows the timestamps, never the
-file's append order — the store is the user's plain-text file, the same
-rule the History list keeps (#683).
+and edges, in the same order. Topics rank by frequency then alphabetically,
+and ordering follows the timestamps, never the file's append order — the
+store is the user's plain-text file, the same rule the History list keeps
+(#683).
+
+This is a lexical map, not a semantic one: no model, no network, no
+understanding of meaning. A "topic" is a recurring content word (the house
+``word_keys`` normalisation, stop-words filtered out). That is the honest
+ceiling under the strict-offline contract — the map shows what the user
+keeps talking about, not what it means.
 """
 
 import math
@@ -20,119 +28,146 @@ from dataclasses import dataclass
 
 from .text import word_keys
 
-#: The node cap, mirroring the History list's MAX_ROWS: the map is a
-#: review surface, not the storage — a map of the history shows the newest
-#: entries, and the caption says when older ones are left out.
-MAX_NODES = 100
+#: The newest entries considered for topic frequency. The map is a review
+#: surface, not the storage: counting over an unbounded store would be
+#: wasteful, and the recent entries are what the user is talking about now.
+MAX_ENTRIES = 200
 
-#: How far back two entries may be and still be compared for a semantic
-#: link. The comparison stays O(n·window) and deterministic, and the
-#: chords stay between genuinely related nearby dictations.
-LINK_WINDOW = 10
+#: The topic nodes shown. A map of everything the user ever said is not a
+#: map; the caption tells the view what is shown.
+MAX_TOPICS = 40
 
-#: A link needs at least this many shared words: one shared word is a
-#: coincidence, not a relationship — the same reasoning as the two-word
-#: minimum in ``text.split_on_screen_prefix`` (#474).
-MIN_SHARED_WORDS = 2
+#: How many entries a word must appear in to be a topic. One mention is not
+#: an interest pattern yet — the same "two is a pattern" reasoning as the
+#: house word minimums.
+MIN_DOC_FREQ = 2
 
-#: ...and the shared share of the two word sets (Jaccard) must reach this.
-MIN_JACCARD = 0.5
+#: Two topics are linked when they are mentioned in the same entry at least
+#: this many times. One shared entry is a coincidence, not a relationship.
+MIN_CO_OCCURRENCE = 2
 
-# The spiral's growth step in layout units (the view scales to pixels) and
-# the angle step between successive nodes. A slow step keeps consecutive
-# dictations close on the spiral, so the temporal chain reads as a path
-# winding outward rather than as chords thrown across the whole disc; the
-# radius still grows with the square root of the index, so same-angle
-# neighbours a revolution apart stay far enough apart not to touch.
-_SPIRAL_STEP = 1.0
-_ANGLE_STEP = 0.55
+#: The shortest topic word. Stop-words carry most of the filtering, so this
+#: is a mild guard — it still keeps two-letter topics like "ai".
+MIN_TOPIC_LEN = 2
+
+#: English function words. A word cloud of every language's "the/and/of" is
+#: not a map of interests. This is the house default; dictation in other
+#: languages degrades gracefully (their function words are not filtered),
+#: which the docs say plainly.
+_STOPWORDS = frozenset(
+    """a about above after again against all am an and any are as at be
+    because been before being below between both but by can did do does
+    doing down during each few for from further had has have having he her
+    here hers herself him himself his how i if in into is it its itself
+    just me more most my myself no nor not now of off on once only or other
+    our ours ourselves out over own same she should so some such than that
+    the their theirs them themselves then there these they this those
+    through to too under until up very was we were what when where which
+    while who whom why will with you your yours yourself yourselves""".split()
+)
 
 
 @dataclass(frozen=True)
-class MapNode:
-    """One mapped entry. ``index`` runs over the shown nodes (0 = oldest
-    shown); ``text`` is the entry whole — truncation is the paint's job."""
+class TopicNode:
+    """One topic. ``label`` is the topic word (house-normalised); ``freq``
+    is how many considered entries mention it — the size the view scales
+    from. ``(x, y)`` is the layout position on the unit circle."""
 
-    index: int
+    label: str
     x: float
     y: float
-    ts: float
-    text: str
+    freq: int
 
 
 @dataclass(frozen=True)
-class MapEdge:
-    """One link. ``a`` is earlier than ``b`` in shown order; ``kind`` is
-    ``"temporal"`` (consecutive dictations, the chain) or ``"semantic"``
-    (overlapping words within the window)."""
+class TopicEdge:
+    """One link. ``a`` and ``b`` are node indices (``a`` before ``b`` in
+    rank order); ``weight`` is how many entries mention both topics."""
 
     a: int
     b: int
-    kind: str
+    weight: int
 
 
 @dataclass(frozen=True)
 class HistoryMap:
-    """The whole projection: nodes and edges, plus the store's totals so
-    the view can say what it shows (``total`` vs ``shown``)."""
+    """The whole projection: topic nodes and co-occurrence edges, plus the
+    store's totals so the view can say what it shows (``total`` entries in
+    the store, ``considered`` of them fed to the map)."""
 
-    nodes: tuple[MapNode, ...]
-    edges: tuple[MapEdge, ...]
+    nodes: tuple[TopicNode, ...]
+    edges: tuple[TopicEdge, ...]
     total: int
-    shown: int
-
-
-def _position(index: int) -> tuple[float, float]:
-    """One spiral point: the radius grows with the square root of the
-    index, the angle steps by the constant angle step. Index 0 is the
-    centre."""
-    radius = _SPIRAL_STEP * math.sqrt(index)
-    theta = index * _ANGLE_STEP
-    return radius * math.cos(theta), radius * math.sin(theta)
+    considered: int
 
 
 def build_map(
     entries: list[dict],
     *,
-    max_nodes: int = MAX_NODES,
-    window: int = LINK_WINDOW,
-    min_shared: int = MIN_SHARED_WORDS,
-    min_jaccard: float = MIN_JACCARD,
+    max_entries: int = MAX_ENTRIES,
+    max_topics: int = MAX_TOPICS,
+    min_doc_freq: int = MIN_DOC_FREQ,
+    min_co_occurrence: int = MIN_CO_OCCURRENCE,
 ) -> HistoryMap:
     """The map of ``entries`` — the store's ``{ts, text}`` dicts in any
-    order. Timestamps decide the ordering, the newest ``max_nodes`` are
-    mapped, consecutive entries are chained and word-overlapping pairs
-    within ``window`` are linked. Empty input is an empty map, never an
-    error; a nonsensical cap still maps one entry (the safe direction)."""
+    order. Timestamps decide the ordering, the newest ``max_entries`` are
+    considered, recurring content words become topic nodes ranked by
+    frequency, and topics co-mentioned in at least ``min_co_occurrence``
+    entries are linked. Empty input is an empty map, never an error; a
+    nonsensical cap still returns a map (the safe direction)."""
     total = len(entries)
     ordered = sorted(entries, key=lambda e: e["ts"])
-    shown_entries = ordered[max(0, total - max(1, max_nodes)) :]
-    shown = len(shown_entries)
-    nodes = tuple(
-        MapNode(
-            index=i,
-            x=_position(i)[0],
-            y=_position(i)[1],
-            ts=e["ts"],
-            text=e["text"],
+    considered_entries = ordered[max(0, total - max(1, max_entries)) :]
+    considered = len(considered_entries)
+
+    # Document frequency: how many considered entries contain each house
+    # word-key, with stop-words and too-short tokens dropped.
+    doc_freq: dict[str, int] = {}
+    entry_sets: list[frozenset[str]] = []
+    for e in considered_entries:
+        keys = frozenset(
+            w
+            for w in word_keys(e["text"])
+            if w not in _STOPWORDS and len(w) >= MIN_TOPIC_LEN
         )
-        for i, e in enumerate(shown_entries)
+        entry_sets.append(keys)
+        for w in keys:
+            doc_freq[w] = doc_freq.get(w, 0) + 1
+
+    # Rank: frequency first, then alphabetically — a total, deterministic
+    # order. The most frequent topic is node 0.
+    candidates = [w for w, f in doc_freq.items() if f >= min_doc_freq]
+    candidates.sort(key=lambda w: (-doc_freq[w], w))
+    topics = candidates[:max_topics] if max_topics > 0 else []
+
+    # Layout: evenly spaced on the unit circle in rank order; a lone topic
+    # sits at the centre. The view scales the circle to the window.
+    n = len(topics)
+    nodes = tuple(
+        TopicNode(
+            label=w,
+            x=0.0 if n == 1 else math.cos(2 * math.pi * i / n),
+            y=0.0 if n == 1 else math.sin(2 * math.pi * i / n),
+            freq=doc_freq[w],
+        )
+        for i, w in enumerate(topics)
     )
-    token_sets = [word_keys(e["text"]) for e in shown_entries]
-    edges: list[MapEdge] = []
-    for i in range(1, shown):
-        # The temporal chain: consecutive dictations are always linked.
-        edges.append(MapEdge(i - 1, i, "temporal"))
-        # Semantic links: word overlap with the earlier entries in the
-        # window. i-1 is excluded — the temporal edge already links that
-        # pair, and one pair carries one kind of relationship at a time.
-        ti = token_sets[i]
-        for j in range(max(0, i - window), i - 1):
-            tj = token_sets[j]
-            shared = len(ti & tj)
-            if shared < min_shared:
-                continue
-            union = len(ti | tj)
-            if union and shared / union >= min_jaccard:
-                edges.append(MapEdge(j, i, "semantic"))
-    return HistoryMap(nodes=nodes, edges=tuple(edges), total=total, shown=shown)
+
+    # Co-occurrence: for each considered entry, count every pair of shown
+    # topics it mentions. Sorted indices keep each pair ordered (a < b).
+    topic_index = {w: i for i, w in enumerate(topics)}
+    co: dict[tuple[int, int], int] = {}
+    for keys in entry_sets:
+        present = sorted(topic_index[w] for w in keys if w in topic_index)
+        for ai in range(len(present)):
+            for bi in range(ai + 1, len(present)):
+                pair = (present[ai], present[bi])
+                co[pair] = co.get(pair, 0) + 1
+
+    edges = tuple(
+        sorted(
+            (TopicEdge(a, b, w) for (a, b), w in co.items() if w >= min_co_occurrence),
+            key=lambda e: (e.a, e.b),
+        )
+    )
+    return HistoryMap(nodes=nodes, edges=edges, total=total, considered=considered)

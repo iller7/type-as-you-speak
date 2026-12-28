@@ -269,7 +269,7 @@ class HistoryPage(QWidget):
         self.map_button = QToolButton()
         self.map_button.setText(self.tr("Map…"))
         self.map_button.setToolTip(
-            self.tr("Show the saved entries as a mind map (read-only)")
+            self.tr("Show the topics you talk about most, as a map (read-only)")
         )
         self.map_button.clicked.connect(self._open_map)
         all_row.addWidget(self.map_button)

@@ -1,5 +1,5 @@
-"""The history mind map (#678): the History tab's Map button and the
-read-only window it opens — a projection of the store, never a second
+"""The history topic map (#736, refining #678): the History tab's Map button
+and the read-only window it opens — a projection of the store, never a second
 store. Synthetic entries only, data directory isolated (the history_env
 fixture, shared with tests/gui/test_gui_history.py)."""
 
@@ -25,39 +25,50 @@ def test_map_button_opens_the_window_once(history_env):
     assert page.map_window is win
 
 
-def test_map_window_projects_the_store(history_env):
+def test_map_window_projects_topics(history_env):
     from type_as_you_speak import history
 
-    history.append("first dictation", now=1000.0)
-    history.append("something else entirely", now=2000.0)
-    history.append("the first dictation again", now=3000.0)
+    history.append("the python keyboard", now=1000.0)
+    history.append("a python idea", now=2000.0)
+    history.append("the keyboard layout", now=3000.0)
     page = history_env.page("history")
     page.refresh()
     page.map_button.click()
     m = page.map_window.view.current_map()
+    # python and keyboard recur across entries; the one-offs do not become
+    # topics, and the stop words never do.
+    assert {n.label for n in m.nodes} == {"python", "keyboard"}
     assert m.total == 3
-    assert m.shown == 3
-    # The chain links every consecutive pair; the similar first and last
-    # entries (not consecutive — the chain already owns those pairs) carry
-    # the word-overlap link too.
-    assert sorted(e.kind for e in m.edges) == ["semantic", "temporal", "temporal"]
 
 
-def test_map_window_caption_says_what_it_shows(history_env):
+def test_map_window_caption_describes_the_topics(history_env):
     from type_as_you_speak import history
 
-    for i in range(150):
-        history.append(
-            f"session {i} about thing{i} and detail{i}z", now=1000.0 + i * 60.0
-        )
+    for i in range(3):
+        history.append(f"the python keyboard {i}", now=1000.0 + i * 60.0)
     page = history_env.page("history")
     page.refresh()
     page.map_button.click()
     win = page.map_window
-    assert win.view.current_map().total == 150
-    # The cap is visible, not silent: the caption names both numbers.
-    assert "100" in win.caption_label.text()
-    assert "150" in win.caption_label.text()
+    assert len(win.view.current_map().nodes) == 2  # python, keyboard
+    text = win.caption_label.text()
+    assert "2 topics" in text
+    assert "3 saved" in text
+
+
+def test_map_window_no_recurring_topics_state(history_env):
+    from type_as_you_speak import history
+
+    history.append("alpha beta", now=1000.0)
+    history.append("gamma delta", now=2000.0)
+    page = history_env.page("history")
+    page.refresh()
+    page.map_button.click()
+    win = page.map_window
+    m = win.view.current_map()
+    assert m.total == 2
+    assert m.nodes == ()  # no word recurs across entries
+    assert "No recurring topics" in win.caption_label.text()
 
 
 def test_map_window_empty_state(history_env):
@@ -98,7 +109,9 @@ def test_page_refresh_updates_an_open_map_window(history_env):
 def test_map_window_paints_offscreen(history_env):
     from type_as_you_speak import history
 
-    history.append("paint me", now=1000.0)
+    # Recurring topics so the paint path actually draws nodes and a chord.
+    history.append("the python keyboard", now=1000.0)
+    history.append("the python keyboard again", now=2000.0)
     page = history_env.page("history")
     page.refresh()
     page.map_button.click()
