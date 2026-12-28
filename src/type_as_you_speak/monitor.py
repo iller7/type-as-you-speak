@@ -310,12 +310,13 @@ class MonitorWindow(QMainWindow):
         self._t_req.start()
 
     def _icon(self):
-        try:
-            from . import gui_system
+        # The old blanket swallow around gui_system._icon() was dead
+        # defence — the icon lookup cannot realistically raise (a path
+        # check plus a QIcon), and the except would hide a real
+        # regression as a missing window icon (#807).
+        from . import gui_system
 
-            return gui_system._icon()
-        except Exception:
-            return None
+        return gui_system._icon()
 
     @staticmethod
     def _scrollable(page: QWidget) -> QWidget:
