@@ -40,11 +40,28 @@ def test_eof_keeps_a_short_tail_after_a_full_chunk():
     assert reader.read_chunk(timeout_s=0) is None
 
 
-def test_truncated_float_frame_fails_instead_of_silently_dropping_audio():
+def test_torn_final_frame_drops_the_tail_instead_of_raising():
+    # #795: a source can end mid-float32-frame. read_chunk's contract is
+    # "None on timeout or EOF" — raising instead let the exception escape
+    # the streaming loop (which has no handler for it), crashing the
+    # session past its final commit. A sub-sample tail (1-3 bytes) can
+    # never become audio: drop it and report EOF.
     reader = buffered_reader([])
     reader._buf.extend(b"\x00\x01")
-    with pytest.raises(ValueError, match="float32"):
-        reader.read_chunk(timeout_s=0)
+    assert reader.read_chunk(timeout_s=0) is None
+    assert not reader._buf, "the unframable tail must not linger"
+
+
+def test_complete_frames_still_deliver_before_a_torn_tail():
+    # Full frames plus a torn tail: the frames arrive, the tail is
+    # dropped, then the reader reports EOF — the session finalises on
+    # the audio it has instead of losing the whole ending (#795).
+    samples = np.arange(2, dtype=np.float32)
+    reader = buffered_reader(samples)
+    reader._buf.extend(b"\x00\x01")
+    first = reader.read_chunk(timeout_s=0)
+    np.testing.assert_array_equal(first, samples)
+    assert reader.read_chunk(timeout_s=0) is None
 
 
 def test_empty_recording_ends_without_audio():

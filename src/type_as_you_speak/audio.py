@@ -242,8 +242,18 @@ class AudioReader:
             if self._closed or not available or not self._buf:
                 return None
             count = min(len(self._buf), runtime.CHUNK_BYTES)
-            if count % 4:
-                raise ValueError("Incomplete float32 audio frame at end of source")
+            torn = count % 4
+            if torn:
+                # The source ended mid-frame (#795): deliver the complete
+                # float32 frames and drop the unframable tail — 1-3 bytes,
+                # under one sample, so nothing audible is lost. Raising
+                # instead let the exception escape the streaming loop
+                # (no handler for it) and crash the session past its
+                # final commit; None below is the EOF contract.
+                del self._buf[count - torn :]
+                count -= torn
+            if not count:
+                return None
             # Give the caller an immutable snapshot without a second chunk-sized copy.
             with memoryview(self._buf) as buf:
                 data = bytes(buf[:count])
