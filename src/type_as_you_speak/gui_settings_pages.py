@@ -32,7 +32,7 @@ objects, not duplicates.
 import os
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QGuiApplication, QIcon, QPalette
+from PySide6.QtGui import QIcon, QPalette
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -52,7 +52,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import gpus, gui_data, gui_system, gui_vendors
+from . import gpus, gui_data, gui_system, gui_vendors, gui_wave
 from .config import load_config
 from .gui_pages import spin_box
 
@@ -190,9 +190,7 @@ class ModelPage(_OwnerPage):
         # once the window's lifecycle controller exists — #701; reload()
         # re-applies it from the config regardless.)
         self._set_vendor_logos()
-        QGuiApplication.styleHints().colorSchemeChanged.connect(
-            lambda _scheme: self._set_vendor_logos()
-        )
+        gui_wave.scheme_changed.connect(lambda _scheme: self._set_vendor_logos())
         eng_label = QLabel(self.tr("Engine:"))
         self._register(eng_label, gui_data.TIPS["engine"], title=self.tr("Engine"))
         f.addRow(eng_label, eng_col)

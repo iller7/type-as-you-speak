@@ -16,7 +16,7 @@ import math
 from dataclasses import dataclass
 
 from PySide6.QtCore import QPointF, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QGuiApplication
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter
 from PySide6.QtWidgets import (
     QLabel,
     QMainWindow,
@@ -180,7 +180,7 @@ class HistoryMapView(QWidget):
         self._tokens = gui_wave.current_palette()
         self.setMinimumSize(240, 180)
         # Follow the system colour scheme live, like the card (#671).
-        QGuiApplication.styleHints().colorSchemeChanged.connect(self._scheme_changed)
+        gui_wave.scheme_changed.connect(self._scheme_changed)
 
     def current_map(self) -> history_map.HistoryMap:
         """The projection currently painted (empty until the first set)."""
@@ -276,7 +276,7 @@ class HistoryMapWindow(QMainWindow):
         lay.addWidget(self.view, 1)
         self.setCentralWidget(central)
         self.resize(880, 640)
-        QGuiApplication.styleHints().colorSchemeChanged.connect(self._scheme_changed)
+        gui_wave.scheme_changed.connect(self._scheme_changed)
         self._apply_tokens()
 
     def showEvent(self, event) -> None:

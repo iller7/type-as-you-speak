@@ -5,7 +5,7 @@
 import html
 
 from PySide6.QtCore import QUrl, Signal
-from PySide6.QtGui import QGuiApplication, Qt, QTextDocument
+from PySide6.QtGui import Qt, QTextDocument
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHeaderView,
@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import __version__, cli, gui_vendors, wiring
+from . import __version__, cli, gui_vendors, gui_wave, wiring
 
 
 class AboutView(QWidget):
@@ -257,9 +257,7 @@ class HelpPanel(QWidget):
         # vendor logo takes the palette's ink, so a scheme switch repaints
         # the current tip instead of leaving the old scheme's mark on show.
         self._last: tuple[str, str] = ("", "")
-        QGuiApplication.styleHints().colorSchemeChanged.connect(
-            lambda _scheme: self._reshow_last()
-        )
+        gui_wave.scheme_changed.connect(lambda _scheme: self._reshow_last())
         self.show_hint()
 
     def show_hint(self) -> None:

@@ -26,7 +26,6 @@ from PySide6.QtGui import (
     QIcon,
     QPainter,
     QPainterPath,
-    QGuiApplication,
     QPen,
     QPixmap,
 )
@@ -244,8 +243,10 @@ class DictationCard(QWidget):
         lay.addWidget(self.box, 1)
         lay.addWidget(self._actions_row)
 
-        # Follow the system colour scheme live, like the docs theme.
-        QGuiApplication.styleHints().colorSchemeChanged.connect(self._scheme_changed)
+        # Follow the colour scheme live through the bridge (#836): the
+        # platform's changes and the appearance override (#830) both
+        # restyle the card, wherever the platform emits or not.
+        gui_wave.scheme_changed.connect(self._scheme_changed)
         self._apply_tokens()
 
     # ---- chrome -----------------------------------------------------------

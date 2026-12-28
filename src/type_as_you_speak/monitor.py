@@ -465,9 +465,7 @@ class MonitorWindow(QMainWindow):
         # drift.
         self._status.relocate_session_controls(actions)
         self._update_pill_button()
-        QGuiApplication.styleHints().colorSchemeChanged.connect(
-            self._apply_scheme_chrome
-        )
+        gui_wave.scheme_changed.connect(self._apply_scheme_chrome)
         self._apply_scheme_chrome()
 
     def _show_phase(self, st: dict | None) -> None:
@@ -842,6 +840,7 @@ class MonitorWindow(QMainWindow):
 
 def main(initial_tab: int = 0) -> int:
     app = QApplication.instance() or QApplication(sys_argv())
+    gui_wave.apply_app_palette()
     win = MonitorWindow(initial_tab)
     win.show()
     return app.exec()

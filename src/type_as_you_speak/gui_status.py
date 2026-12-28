@@ -15,7 +15,7 @@ from time import monotonic
 
 from PySide6.QtCore import QObject, QThreadPool, QTimer, Signal, Slot
 
-from PySide6.QtGui import QGuiApplication, QIcon, Qt
+from PySide6.QtGui import QIcon, Qt
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import gui_card, status
+from . import gui_card, gui_wave, status
 from .config import load_config
 
 
@@ -196,9 +196,7 @@ class StatusPanel(QWidget):
         # with its text as one unit, fixing the inline glyphs' baseline
         # offset — and the state's colour rides with them. A scheme flip
         # redraws them like the card's chrome does.
-        QGuiApplication.styleHints().colorSchemeChanged.connect(
-            self._apply_button_chrome
-        )
+        gui_wave.scheme_changed.connect(self._apply_button_chrome)
         self._apply_button_chrome()
         lay.addWidget(self.status_label, 1)
         if session_controls:

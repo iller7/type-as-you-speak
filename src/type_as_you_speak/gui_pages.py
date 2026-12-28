@@ -338,9 +338,7 @@ class HistoryPage(QWidget):
         # The icon controls and the rules between rows are scheme-styled
         # like every other surface; a scheme flip while the page is up
         # restyles them live.
-        QGuiApplication.styleHints().colorSchemeChanged.connect(
-            lambda _scheme: self._style_rows()
-        )
+        gui_wave.scheme_changed.connect(lambda _scheme: self._style_rows())
 
     def showEvent(self, event) -> None:
         # The tab is a live view of the store: re-read when it becomes

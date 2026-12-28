@@ -45,7 +45,7 @@ from PySide6.QtCore import QObject, QTimer
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from . import privacy
+from . import gui_wave, privacy
 from .gui_status import StatusReader
 from .gui_wave import PHASE_SHORT
 
@@ -281,6 +281,7 @@ _HEADLESS_PLATFORMS = frozenset({"offscreen", "minimal"})
 
 def main() -> int:
     app = QApplication.instance() or QApplication(sys.argv)
+    gui_wave.apply_app_palette()
     platform = app.platformName()
     if platform in _HEADLESS_PLATFORMS:
         print(

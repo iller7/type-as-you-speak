@@ -244,7 +244,7 @@ class PillWindow(QMainWindow):
         gui_card.place_session_controls_end(
             self.card.actions, self.cancel_btn, self.stop_btn
         )
-        QGuiApplication.styleHints().colorSchemeChanged.connect(self._apply_row_chrome)
+        gui_wave.scheme_changed.connect(self._apply_row_chrome)
         self._apply_row_chrome()
 
         # The shared waveform (#651, restyled #671): the same scope the
@@ -561,6 +561,7 @@ def _hide_on_signal(win: PillWindow) -> None:
 
 def main() -> int:
     app = QApplication.instance() or QApplication(sys.argv)
+    gui_wave.apply_app_palette()
     win = PillWindow()
     win.show()
     # #686: the Monitor's Hide Pill button signals this process — close
