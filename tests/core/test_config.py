@@ -158,20 +158,22 @@ def test_commit_lag_floors_per_engine():
     # #288 install-tools walk (2026-12-15): a lag below the floor committed
     # words before readings settled — duplicates and dropped words. The
     # floors keep whisper/parakeet word timing stable; granite's blob gate
-    # survives a re-decode and tolerates the shorter lag. Cohere shares the
-    # whisper word gate (#690), so it starts at the word-gate precedent.
+    # survives a re-decode and tolerates the shorter lag. Cohere's floor is
+    # #753's measured sweet spot: its chat-template readings prefix-match
+    # best at 1.5 s, and holding longer drifts (duplicates/drops), so the
+    # whisper word-gate precedent does not transfer.
     assert runtime.COMMIT_LAG_FLOORS_S == {
         "whisper": 2.5,
         "granite": 0.5,
         "parakeet": 2.5,
-        "cohere": 2.5,
+        "cohere": 1.5,
     }
     assert runtime.commit_lag_for(0.5, "whisper") == 2.5
     assert runtime.commit_lag_for(0.1, "parakeet") == 2.5
     assert runtime.commit_lag_for(0.5, "granite") == 0.5
     assert runtime.commit_lag_for(0.1, "granite") == 0.5
     assert runtime.commit_lag_for(3.0, "granite") == 3.0  # above the floor: kept
-    assert runtime.commit_lag_for(0.5, "cohere") == 2.5
+    assert runtime.commit_lag_for(0.5, "cohere") == 1.5
     assert runtime.commit_lag_for(0.5, "unregistered") == 2.5  # unknown: whisper stance
     # the import-time value goes through the same policy
     assert runtime.COMMIT_LAG_S == runtime.commit_lag_for(
@@ -387,7 +389,8 @@ def test_engine_default_applies_when_the_key_is_not_explicit(tmp_path, monkeypat
         config.load_config()["transcribe_every_s"]
         == config.DEFAULTS["transcribe_every_s"]
     )
-    # cohere's provisional cadence default (finalised by #753's measurement)
+    # cohere's cadence default — #753 measured it: the 1.2 s spacing
+    # reduces re-decode churn (0.9 s measurably degrades cohere's readings)
     path.write_text('engine = "cohere"\n')
     assert config.load_config()["transcribe_every_s"] == 1.2
     # an explicit user key wins over the engine default

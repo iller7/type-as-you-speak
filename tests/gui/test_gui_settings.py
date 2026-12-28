@@ -1420,12 +1420,13 @@ def test_the_commit_lag_spin_obey_the_engine_floor(standalone):
     standalone._apply_engine_state()
     assert lag.minimum() == 2.5
     assert lag.value() == 2.5
-    # Cohere shares the whisper word gate (#690): the same floor.
+    # Cohere's floor is #753's measured sweet spot — its readings drift
+    # the longer the hold, below whisper's word-gate precedent.
     standalone._set_engine("cohere")
     standalone._apply_engine_state()
-    assert lag.minimum() == 2.5
+    assert lag.minimum() == 1.5
     lag.setValue(0.5)
-    assert lag.value() == 2.5
+    assert lag.value() == 1.5
 
 
 def test_download_phase_passes_heartbeats():
