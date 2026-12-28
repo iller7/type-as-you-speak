@@ -43,6 +43,9 @@ def test_about_tab_lists_version_license_and_links(window):
     assert "AGPL-3.0-only" in joined
     assert "github.com/iller7/type-as-you-speak" in joined
     assert "github.com/iller7/type-as-you-speak/issues" in joined
+    # The donate link points at the maintainer's GitHub Sponsors profile,
+    # the primary donation channel (issue #831). The profile went live
+    # 2026-12-28, so github.com/sponsors/iller7 is no longer a dead end.
     assert "github.com/sponsors/iller7" in joined
 
 

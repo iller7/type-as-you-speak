@@ -139,6 +139,10 @@ class AboutView(QWidget):
                 "https://github.com/iller7/type-as-you-speak/issues",
             )
         )
+        # The donate link points at the maintainer's GitHub Sponsors
+        # profile — the primary donation channel (issue #831). It went
+        # live 2026-12-28; Ko-fi remains an optional secondary channel
+        # (README, FUNDING.yml).
         v.addWidget(
             _link(self.tr("Sponsor (donate)"), "https://github.com/sponsors/iller7")
         )
