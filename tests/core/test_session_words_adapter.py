@@ -78,6 +78,8 @@ def adapter_session(
     typed, calls = [], []
     monkeypatch.setattr(engine.typing, "notify_ready", lambda: None, raising=False)
     monkeypatch.setattr(engine.typing, "notify_done", lambda: None)
+    # #796: the outcome signal must not reach the desktop either.
+    monkeypatch.setattr(engine.typing, "notify_undelivered", lambda: None)
     monkeypatch.setattr(
         engine.typing, "make_type", lambda: lambda t: typed.append(t) or True
     )

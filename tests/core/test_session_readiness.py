@@ -209,6 +209,8 @@ def _run_session_harness(monkeypatch):
         engine.session, "time", SimpleNamespace(time=lambda: 1e6, sleep=lambda _s: None)
     )
     monkeypatch.setattr(engine.typing, "notify_done", lambda: None)
+    # #796: the outcome signal must not reach the desktop either.
+    monkeypatch.setattr(engine.typing, "notify_undelivered", lambda: None)
     monkeypatch.setattr(engine.typing, "make_type", lambda: lambda text: True)
     return engine, np
 

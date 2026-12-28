@@ -74,6 +74,8 @@ def _fake_session(chunks, timeout_s, monkeypatch, tmp_path):
         monkeypatch.setattr(engine.runtime, name, value)
     monkeypatch.setattr(engine.typing, "notify_done", lambda: None)
     monkeypatch.setattr(engine.typing, "notify_ready", lambda: None)
+    # #796: the outcome signal must not reach the desktop either.
+    monkeypatch.setattr(engine.typing, "notify_undelivered", lambda: None)
     monkeypatch.setattr(
         engine.typing,
         "make_type",

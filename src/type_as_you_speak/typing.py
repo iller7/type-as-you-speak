@@ -339,3 +339,16 @@ def notify_done() -> None:
     from .cli import _notify
 
     _notify("Dictation", body)
+
+
+def notify_undelivered() -> None:
+    """Session-end outcome when the session heard speech but delivered
+    nothing — the completion signal must never fire for it (#796): the
+    resident holder can die on an engine without an in-process fallback,
+    injection can fail, a reading can be dropped. Say what happened
+    instead of claiming success; the reason is in the session log (type
+    names and counts only). Through the shared helper: a dry run never
+    spawns anything (#794)."""
+    from .cli import _notify
+
+    _notify("Dictation", "Dictation ended without delivering any text.")

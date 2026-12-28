@@ -86,6 +86,7 @@ def session(monkeypatch, tmp_path):
     # suite by default — dedicated tests opt in.
     monkeypatch.setattr(engine.runtime, "REPLACE_AT_END", False)
     notified, typed, decoded, ready, phases, round_states = [], [], [], [], [], []
+    undelivered = []
     monkeypatch.setattr(
         engine.typing,
         "notify_ready",
@@ -93,6 +94,14 @@ def session(monkeypatch, tmp_path):
         raising=False,
     )
     monkeypatch.setattr(engine.typing, "notify_done", lambda: notified.append(True))
+    # #796: the outcome signal for a session that heard speech but delivered
+    # nothing. raising=False keeps the fixture usable before the signal exists.
+    monkeypatch.setattr(
+        engine.typing,
+        "notify_undelivered",
+        lambda: undelivered.append(True),
+        raising=False,
+    )
     monkeypatch.setattr(
         engine.typing,
         "make_type",
@@ -154,6 +163,7 @@ def session(monkeypatch, tmp_path):
         clock=clock,
         typed=typed,
         notified=notified,
+        undelivered=undelivered,
         decoded=decoded,
         ready=ready,
         phases=phases,
@@ -486,6 +496,43 @@ def test_failed_input_does_not_report_a_successful_session(session, monkeypatch)
     monkeypatch.setattr(engine.typing, "make_type", lambda: lambda _: False)
     assert session.run() == 3
     assert session.typed == []
+    # #796: speech was heard and nothing reached the field — the outcome
+    # signal fires; the success signal never does.
+    assert session.notified == []
+    assert session.undelivered == [True]
+
+
+def test_holder_death_reports_non_delivery_not_completion(session, monkeypatch):
+    # #796: the resident holder dies mid-session on an engine without an
+    # in-process fallback (whisper's ladder is the only one today). The
+    # session ends having heard speech and delivered nothing: it must
+    # report the outcome, never claim "Dictation finished.".
+    def _gone(*args, **kwargs):
+        raise RuntimeError("holder gone")  # type only is ever logged
+
+    monkeypatch.setattr(engine.models, "_load_model", _gone)
+    assert session.run(decode=_gone) == 3
+    assert session.typed == []
+    assert session.notified == []
+    assert session.undelivered == [True]
+
+
+def test_silent_session_ends_without_either_signal(session):
+    # #796: nothing was said and nothing delivered — there is no outcome
+    # to report; the session ends quietly (the log and the exit code carry
+    # the fact).
+    assert session.run(chunks=[np.zeros(16000, dtype=np.float32)]) == 3
+    assert session.notified == []
+    assert session.undelivered == []
+
+
+def test_delivered_session_still_announces_completion(session):
+    # The delivered path is untouched by #796: words typed → the done
+    # signal fires, and the outcome signal stays quiet.
+    assert session.run() == 0
+    assert session.typed == ["Hello world."]
+    assert session.notified == [True]
+    assert session.undelivered == []
 
 
 def test_hallucination_only_decode_is_not_typed(session):

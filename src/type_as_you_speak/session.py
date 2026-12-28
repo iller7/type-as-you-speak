@@ -1372,7 +1372,16 @@ def run_session(reader, t0, prepared=None):
         stream.typed_span, stream.committed, stream.typed_any, stream.copied_any
     )
     if not runtime._stop["flag"]:
-        typing.notify_done()
+        if stream.typed_any or stream.copied_any:
+            typing.notify_done()
+        elif stream.last_speech is not None:
+            # #796: speech was heard but nothing reached the field (the
+            # holder died on an engine without an in-process fallback, an
+            # injection failed, a reading was dropped). Never claim
+            # success — report the outcome; the reason is in the log.
+            # A session that heard nothing ends quietly: no outcome to
+            # report.
+            typing.notify_undelivered()
     if stream.copied_any:
         # #429: hand the snapshot to the detached restore helper — it fires
         # after this process exits, so the session never lingers on its

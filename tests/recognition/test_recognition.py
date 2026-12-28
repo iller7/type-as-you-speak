@@ -121,6 +121,8 @@ def _build_recognizer(
     monkeypatch.setattr(engine.models, "_load_model", no_fallback)
     monkeypatch.setattr(engine.typing, "notify_done", lambda: None)
     monkeypatch.setattr(engine.typing, "notify_ready", lambda: None)
+    # #796: the outcome signal must not reach the desktop either.
+    monkeypatch.setattr(engine.typing, "notify_undelivered", lambda: None)
     settings = dict(
         SR=16000,
         CHUNK_S=0.3,
