@@ -111,6 +111,8 @@ On by default. When `transcript_history` is on, the final text of every complete
 
 `history_retention` sets how long entries are kept before they are deleted automatically: `"off"` (keep everything — the default), `"7d"` or `"30d"`. Purging happens the next time the history is read or written — opening the History tab, saving a new entry — never on a timer and never from a background process. An unknown value keeps everything, the same safe direction as the rest of the config. The settings window exposes both in **History**; the entry list there deletes single entries or everything. Per-run overrides: `DICTATE_TRANSCRIPT_HISTORY`, `DICTATE_HISTORY_RETENTION`.
 
+**Map…** (beside **Delete all entries**) opens the saved entries as a read-only mind map in its own window: nodes on a spiral — oldest at the centre, newest at the rim — a line between consecutive dictations and a dashed line between texts that share words. It maps the newest 100 entries (the caption says when older ones are left out), reads the same file through the same reader — retention and purge-on-access apply — and never writes to it: the map is a projection, not a second store, and nothing about the entries is logged. At high density the labels overlap; the entry list stays the surface for reading individual entries.
+
 ## Speech readback
 
 Off by default. When `speech_readback` is on, the **last segment delivered** to your app is read back aloud after dictation ends — a spoken confirmation of what was just captured, not the whole transcript. A session you cancelled, one that overran, or one that delivered nothing never speaks, and a voice command (delivered as key events, no text) never speaks either.

@@ -9,44 +9,9 @@ store.
 
 import time
 
-import pytest
-
-
-@pytest.fixture
-def history_env(idle_status, monkeypatch, tmp_path, destroy_window):
-    """An offscreen QApplication plus the patches a real SettingsWindow
-    needs at construction (no GPU probes, no modal dialogs, no tray
-    process — the same contract as tests/gui/test_gui_save.py), with the
-    data directory isolated so the History page never touches the real
-    ~/.local/share."""
-    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
-    monkeypatch.delenv("DICTATE_STRICT_OFFLINE", raising=False)
-    monkeypatch.delenv("DICTATE_TRANSCRIPT_HISTORY", raising=False)
-    monkeypatch.delenv("DICTATE_HISTORY_RETENTION", raising=False)
-
-    from PySide6.QtWidgets import QApplication
-
-    from type_as_you_speak import gui
-
-    QApplication.instance() or QApplication([])
-    monkeypatch.setattr(gui.gui_system, "_nvidia_gpu", lambda: None)
-    monkeypatch.setattr(gui.gui_system, "_amd_gpu", lambda: None)
-    monkeypatch.setattr(gui.gui_system, "_gpu_count", lambda: 0)
-    monkeypatch.setattr(gui.gui_system, "_model_available", lambda name: False)
-    monkeypatch.setattr(gui.gui_system, "_granite_available", lambda name: False)
-    monkeypatch.setattr(gui.gui_system, "_parakeet_available", lambda name: False)
-    monkeypatch.setattr(gui.QMessageBox, "critical", lambda *args: None)
-    monkeypatch.setattr(gui.QMessageBox, "warning", lambda *args: None)
-    monkeypatch.setattr(gui.QMessageBox, "information", lambda *args: None)
-    monkeypatch.setattr(gui.SettingsWindow, "_launch_tray", lambda self: None)
-
-    window = gui.SettingsWindow()
-    window._timer.stop()
-    yield window
-    destroy_window(window)
+# The history_env fixture (offscreen QApplication + isolated data dir)
+# lives in tests/gui/conftest.py — shared with the history map tests
+# (#678), one isolation contract for both surfaces.
 
 
 # ---- the page: toggle, retention, location ----------------------------------

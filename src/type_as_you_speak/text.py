@@ -38,6 +38,15 @@ def _wordkey(x: str) -> str:
     return re.sub(r"[^a-z0-9']", "", x.lower())
 
 
+def word_keys(s: str) -> frozenset[str]:
+    """The comparison word-keys of a text, as a set (#678): the house
+    normalisation (``_wordkey``) applied to every whitespace-separated
+    word, punctuation-only words dropped. Surfaces that compare texts
+    share one normalisation — echo stripping compares word runs
+    (``split_on_screen_prefix``), the history map compares word sets."""
+    return frozenset(k for k in (_wordkey(w) for w in s.split()) if k)
+
+
 def split_on_screen_prefix(source: str, candidate: str) -> tuple[str, str]:
     """Split `candidate` into (echo, remainder) at its longest leading run of
     words that already appears as one contiguous run in `source`.
