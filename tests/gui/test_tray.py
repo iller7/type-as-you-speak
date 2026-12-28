@@ -355,14 +355,30 @@ def test_cmd_tray_refuses_cleanly_without_the_gui_extra(monkeypatch, tmp_path, c
 
 def test_main_exits_when_no_tray_host_exists(offscreen, monkeypatch, capsys):
     """A desktop with no StatusNotifier host has no tray — say so and exit
-    cleanly instead of running a process with no visible surface."""
+    cleanly instead of running a process with no visible surface. The
+    platform is patched to a real one: a headless platform now refuses
+    earlier (#732), so the no-host path needs a non-headless platform to
+    be reachable."""
+    from PySide6.QtGui import QGuiApplication
     from PySide6.QtWidgets import QSystemTrayIcon
 
     from type_as_you_speak import tray as tray_mod
 
+    monkeypatch.setattr(QGuiApplication, "platformName", lambda self: "wayland")
     monkeypatch.setattr(QSystemTrayIcon, "isVisible", lambda self: False)
     assert tray_mod.main() == 1
     assert "no system tray" in capsys.readouterr().err
+
+
+def test_main_refuses_a_headless_platform(offscreen, capsys):
+    """#732: QSystemTrayIcon.isVisible() reports True on the offscreen
+    platform, so the no-host check cannot catch a headless launch — the
+    tray used to run invisible forever (and every settings-save test run
+    leaked one such process). Refuse loudly instead."""
+    from type_as_you_speak import tray as tray_mod
+
+    assert tray_mod.main() == 1
+    assert "headless" in capsys.readouterr().err
 
 
 # ---- the autostart entry (enable / disable / Hidden) ----------------------------

@@ -250,8 +250,26 @@ class TrayIcon(QObject):
             self.act_cancel.setVisible(running)
 
 
+# Qt platforms that can never show a desktop surface (#732): on these,
+# QSystemTrayIcon.isVisible() reports True anyway, so the availability
+# check in main() cannot catch a headless launch — the tray would run
+# forever with no visible surface and no message (and every test run that
+# spawned a detached tray leaked one such process). Refuse before the icon
+# is built instead.
+_HEADLESS_PLATFORMS = frozenset({"offscreen", "minimal"})
+
+
 def main() -> int:
     app = QApplication.instance() or QApplication(sys.argv)
+    platform = app.platformName()
+    if platform in _HEADLESS_PLATFORMS:
+        print(
+            f"type-as-you-speak: the tray icon needs a desktop session - "
+            f"the Qt platform '{platform}' is headless, so no icon can "
+            "appear. Start the tray from a desktop session instead.",
+            file=sys.stderr,
+        )
+        return 1
     icon = TrayIcon()
     icon.tray_icon.show()
     if not icon.tray_available():
