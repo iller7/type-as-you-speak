@@ -38,8 +38,12 @@ def settings(idle_status, application, monkeypatch, tmp_path, destroy_window):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.delenv("DICTATE_STRICT_OFFLINE", raising=False)
     monkeypatch.delenv("DICTATE_CLEANUP_MODEL", raising=False)
-    for name in ("_nvidia_gpu", "_amd_gpu"):
-        monkeypatch.setattr(gui.gui_system, name, lambda: None)
+    from type_as_you_speak import gpus
+
+    monkeypatch.setattr(
+        gpus, "probe_nvidia", lambda: gpus.GpuProbe(gpus.ProbeState.NONE)
+    )
+    monkeypatch.setattr(gpus, "probe_amd", lambda: gpus.GpuProbe(gpus.ProbeState.NONE))
     monkeypatch.setattr(gui.gui_system, "_gpu_count", lambda: 0)
     monkeypatch.setattr(gui.gui_system, "_model_available", lambda name: False)
     monkeypatch.setattr(gui.gui_system, "_granite_available", lambda name: False)
@@ -380,8 +384,12 @@ def test_window_constructs_when_the_cache_chain_is_unavailable(
     # Block the download chain's library the way the copr buildroot ships
     # without it: the import itself must fail, not just the cache constant.
     monkeypatch.setitem(sys.modules, "huggingface_hub", None)
-    for name in ("_nvidia_gpu", "_amd_gpu"):
-        monkeypatch.setattr(gui.gui_system, name, lambda: None)
+    from type_as_you_speak import gpus
+
+    monkeypatch.setattr(
+        gpus, "probe_nvidia", lambda: gpus.GpuProbe(gpus.ProbeState.NONE)
+    )
+    monkeypatch.setattr(gpus, "probe_amd", lambda: gpus.GpuProbe(gpus.ProbeState.NONE))
     monkeypatch.setattr(gui.gui_system, "_gpu_count", lambda: 0)
     monkeypatch.setattr(gui.gui_system, "_model_available", lambda name: False)
     monkeypatch.setattr(gui.gui_system, "_granite_available", lambda name: False)

@@ -66,8 +66,6 @@ from .gui_system import (
     _icon,
     _hf_hub_dir,
     _model_available,
-    _nvidia_gpu,
-    _amd_gpu,
     _gpu_count,
 )
 from .gui_settings import SettingsWindow, main
@@ -102,8 +100,6 @@ __all__ = [
     "_icon",
     "_hf_hub_dir",
     "_model_available",
-    "_nvidia_gpu",
-    "_amd_gpu",
     "_gpu_count",
     # gui_settings
     "SettingsWindow",

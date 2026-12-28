@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from type_as_you_speak import engine, models
+from type_as_you_speak import engine, gpus, models
 
 
 def test_fallback_ladder_owns_the_whisper_gpu_order():
@@ -28,7 +28,6 @@ def model_factory(monkeypatch):
         {"device": "auto", "model_name": "large-v3", "cpu_threads": 2},
     )
     monkeypatch.setattr(engine.runtime, "RUNTIME", {})
-    monkeypatch.setattr(engine.runtime, "_detect_gpu_name", lambda: "Test GPU")
     calls = []
     consumed = []
 
@@ -75,10 +74,12 @@ def model_factory(monkeypatch):
 def test_forced_cpu_never_probes_or_loads_a_gpu(model_factory, monkeypatch):
     engine.runtime.CFG["device"] = "cpu"
     model_factory.install()
+    # #784: the GPU probes have one owner — a CPU session must not reach it.
     monkeypatch.setattr(
-        engine.runtime,
-        "_detect_gpu_name",
-        lambda: pytest.fail("CPU mode must not probe GPU"),
+        gpus, "probe_nvidia", lambda: pytest.fail("CPU mode must not probe GPU")
+    )
+    monkeypatch.setattr(
+        gpus, "probe_amd", lambda: pytest.fail("CPU mode must not probe GPU")
     )
     model = engine.build_model()
     assert model.device == "cpu"
@@ -102,7 +103,13 @@ def test_load_is_cache_only_even_when_strict_offline_off(model_factory):
 
 
 def test_primary_gpu_model_is_used_when_available(model_factory, monkeypatch, capsys):
-    monkeypatch.setattr(engine.runtime, "_detect_gpu_name", lambda: "private-sentinel")
+    # #784: the owner's probes are the guard — if a code path ever probes
+    # and logs the name, the sentinel leaks and this fails.
+    monkeypatch.setattr(
+        gpus,
+        "probe_nvidia",
+        lambda: gpus.GpuProbe(gpus.ProbeState.FOUND, name="private-sentinel"),
+    )
     model_factory.install()
     assert engine.build_model().name == "large-v3"
     assert "private-sentinel" not in capsys.readouterr().err

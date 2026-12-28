@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from type_as_you_speak import addons, docs_setup, gpu_setup, setup
+from type_as_you_speak import addons, docs_setup, gpus, gpu_setup, setup
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -78,7 +78,10 @@ def _satisfied_tools():
 
 def _no_gpu_state(**overrides):
     """A gpu_setup.State with no cards (or lightly carded) — the default
-    for setup tests, so the GPU probes never read the real machine."""
+    for setup tests, so the GPU probes never read the real machine. Card
+    arguments follow test_gpu_setup's _probe convention: None = probed and
+    saw nothing, a name = a confirmed card, a GpuProbe passes through
+    (#784)."""
     base = dict(
         nvidia=None,
         amd=None,
@@ -91,6 +94,16 @@ def _no_gpu_state(**overrides):
         lock_versions={},
     )
     base.update(overrides)
+
+    def probe(value):
+        if isinstance(value, gpus.GpuProbe):
+            return value
+        if value is None:
+            return gpus.GpuProbe(gpus.ProbeState.NONE)
+        return gpus.GpuProbe(gpus.ProbeState.FOUND, name=value)
+
+    base["nvidia"] = probe(base["nvidia"])
+    base["amd"] = probe(base["amd"])
     return gpu_setup.State(**base)
 
 

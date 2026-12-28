@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from type_as_you_speak import cli, config, model_cache
+from type_as_you_speak import cli, config, gpus, model_cache
 
 
 def _write_config(text: str) -> None:
@@ -30,7 +30,9 @@ def _write_monitor_conf(text: str) -> None:
 
 def _gpu_state(**overrides):
     """A gpu_setup.State with no AMD card by default — the quiet_probes
-    baseline; the AMD tests (#559) override it."""
+    baseline; the AMD tests (#559) override it. Card arguments follow
+    test_gpu_setup's _probe convention: None = probed and saw nothing,
+    a name = a confirmed card, a GpuProbe passes through (#784)."""
     base = dict(
         nvidia=None,
         amd=None,
@@ -43,6 +45,16 @@ def _gpu_state(**overrides):
         lock_versions={},
     )
     base.update(overrides)
+
+    def probe(value):
+        if isinstance(value, gpus.GpuProbe):
+            return value
+        if value is None:
+            return gpus.GpuProbe(gpus.ProbeState.NONE)
+        return gpus.GpuProbe(gpus.ProbeState.FOUND, name=value)
+
+    base["nvidia"] = probe(base["nvidia"])
+    base["amd"] = probe(base["amd"])
     return cli.doctor.gpu_setup.State(**base)
 
 
@@ -486,6 +498,34 @@ def test_doctor_effective_device_without_a_gpu(quiet_probes, monkeypatch, capsys
     rep = json.loads(capsys.readouterr().out)
     assert rep["device"]["effective"].startswith("gpu requested")
     assert "fails instead of silently falling back" in rep["device"]["effective"]
+
+
+def test_doctor_effective_device_names_a_failed_gpu_probe(
+    quiet_probes, monkeypatch, capsys
+):
+    # #784: a failed probe is not absence — the decision line must say
+    # detection failed and why, never "no GPU detected".
+    monkeypatch.setattr(cli.doctor.status, "_gpu_name", lambda: None)
+    monkeypatch.setattr(
+        cli.doctor.gpu_setup,
+        "detect",
+        lambda: _gpu_state(
+            nvidia=gpus.GpuProbe(gpus.ProbeState.UNKNOWN, reason="nvidia-smi exited 1")
+        ),
+    )
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    eff = rep["device"]["effective"]
+    assert "no GPU detected" not in eff
+    assert "nvidia-smi exited 1" in eff
+    # A forced device is named too — the report never claims absence it
+    # cannot see.
+    _write_config('device = "cuda"\n')
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    eff = rep["device"]["effective"]
+    assert "no GPU" not in eff
+    assert "nvidia-smi exited 1" in eff
 
 
 def test_doctor_effective_device_runtime_missing(quiet_probes, monkeypatch, capsys):
