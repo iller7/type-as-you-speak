@@ -543,9 +543,14 @@ def cmd_toggle(_args) -> int:
         print(f"tays: cannot open log: {type(e).__name__}", file=sys.stderr)
         return 1
     if not getattr(_args, "json", False):
+        # #771: the Listening notification fires on first speech (#579's
+        # gate), so it can never arrive before the user speaks — the body
+        # says when to start instead of promising a pre-speech ready signal.
         system._notify(
             "Preparing dictation…",
-            "Wait for the Listening notification before speaking.",
+            "Start speaking once the model is ready — speaking immediately "
+            "clips your first words. The Listening notification confirms "
+            "your speech is being captured.",
         )
     try:
         child = subprocess.Popen(
@@ -581,7 +586,8 @@ def cmd_toggle(_args) -> int:
         print(json.dumps(status._status_dict()))
         return 0
     print(
-        "Dictation session launched. Wait for the Listening notification before speaking. "
+        "Dictation session launched. Start speaking once the model is ready — "
+        "the Listening notification confirms your speech is being captured. "
         "Press the key again to stop."
     )
     return 0

@@ -84,6 +84,46 @@ def test_detached_launch_does_not_announce_listening(monkeypatch, tmp_path, caps
     assert "Listening… speak now" not in capsys.readouterr().out
 
 
+def test_toggle_wording_matches_the_gated_listening_notification(
+    monkeypatch, tmp_path, capsys
+):
+    # #771: the Listening notification fires on the first VAD-positive chunk
+    # (#579's gate), so it can never arrive before the user speaks. The old
+    # body ("Wait for the Listening notification before speaking") is an
+    # unfillable instruction — a user who follows it literally waits for a
+    # signal that cannot come and stops a working session. The wording must
+    # say when to start speaking (once the model is ready) and cast the
+    # Listening notification as the capture confirmation, on both surfaces.
+    notified = {}
+    monkeypatch.setattr(cli.system, "_prepare_env", lambda: None)
+    monkeypatch.setattr(cli.system, "_is_running", lambda: (False, None))
+    monkeypatch.setattr(cli.system, "_logfile", lambda: tmp_path / "session.log")
+    monkeypatch.setattr(cli.system, "_log_line", lambda _: None)
+    monkeypatch.setattr(cli.time, "sleep", lambda _: None)
+
+    def notify(summary, body):
+        notified["summary"] = summary
+        notified["body"] = body
+
+    monkeypatch.setattr(cli.system, "_notify", notify)
+    monkeypatch.setattr(
+        cli.subprocess,
+        "Popen",
+        lambda *a, **kw: SimpleNamespace(poll=lambda: None, pid=123),
+    )
+    monkeypatch.setattr(cli.lifecycle, "_allow_start", lambda strict: True)
+    monkeypatch.setattr(cli.lifecycle, "_start_blocked_hint", lambda engine, model: "")
+    assert cli.cmd_toggle(SimpleNamespace(json=False)) == 0
+
+    body = notified["body"].lower()
+    out = capsys.readouterr().out.lower()
+    assert "wait for the listening" not in body
+    assert "wait for the listening" not in out
+    assert "once the model is ready" in body
+    assert "once the model is ready" in out
+    assert "confirms" in body
+
+
 def test_json_launch_remains_json_only(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(cli.system, "_prepare_env", lambda: None)
     monkeypatch.setattr(cli.system, "_is_running", lambda: (False, None))
