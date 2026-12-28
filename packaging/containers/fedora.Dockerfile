@@ -61,7 +61,7 @@ COPY --from=build /work/scripts/check-third-party-notices.py /tmp/check-third-pa
 RUN dnf install -y /packages/*/*.rpm && \
     test -f /etc/xdg/autostart/type-as-you-speak-tray.desktop && \
     rpm -V type-as-you-speak && \
-    test "$(tays --version)" = "type-as-you-speak $(rpm --query --queryformat '%{VERSION}' type-as-you-speak)" && \
+    test "$(tays --version)" = "tays Dictation $(rpm --query --queryformat '%{VERSION}' type-as-you-speak)" && \
     tays --help && \
     /usr/bin/python3 -c 'import sys; from pathlib import Path; sys.path.insert(0,"/opt/type-as-you-speak/pydeps"); import numpy, onnxruntime, faster_whisper; from PySide6.QtWidgets import QApplication; app=QApplication([]); Path("/native-onnx-version").write_text(onnxruntime.__version__)' && \
     PYTHONPATH=/opt/type-as-you-speak/pydeps /usr/bin/python3 /tmp/check-input-helper.py && \

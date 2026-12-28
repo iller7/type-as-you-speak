@@ -136,7 +136,11 @@ def exercise(kind: str, previous: Path, candidate: Path, home: Path) -> None:
         reported = subprocess.check_output(
             ["tays", "--version"], env=env, text=True, timeout=15
         ).strip()
-        if reported != f"tays Dictation {version}":
+        # Compare the version token, not the whole line: the product's
+        # display name changes across releases (#749), and an upgrade check
+        # spans that boundary — the previous package reports the old name
+        # for the same version.
+        if reported.split()[-1] != version:
             raise ValueError("Installed CLI version differs from the package database")
         subprocess.run(
             ["tays", "--help"],
