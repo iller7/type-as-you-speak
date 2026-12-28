@@ -57,7 +57,7 @@ def _keybind_record() -> tuple[str, str, str]:
     settings window's INI file, or ('', '', '') when there is none or it
     cannot be read. Read with the stdlib INI parser — the window writes
     QSettings IniFormat, and doctor must not need the GUI extra to run."""
-    p = config.user_config_path().parent / "monitor.conf"
+    p = config.monitor_conf_path()
     try:
         cp = configparser.ConfigParser(interpolation=None)
         cp.read(p, encoding="utf-8")

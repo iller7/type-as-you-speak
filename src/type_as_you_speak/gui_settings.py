@@ -74,6 +74,7 @@ from .gui_help import AboutView, HelpPanel as HelpPanel
 from .config import (
     correction_entries,
     load_config,
+    monitor_conf_path,
     read_corrections,
     user_config_path,
 )
@@ -868,12 +869,11 @@ class SettingsWindow(QMainWindow):
 
     # ---- dictation key (issue #241) -------------------------------------------
     def _monitor_settings(self) -> QSettings:
-        """Per-user UI state in monitor.conf next to config.toml - the engine's
-        config stays free of desktop-binding chrome, the same reasoning as the
-        Monitor's help-panel state. An explicit path (not the org/app form) so
-        the file resolves from the *current* XDG_CONFIG_HOME on every access."""
-        path = user_config_path().parent / "monitor.conf"
-        return QSettings(str(path), QSettings.Format.IniFormat)
+        """Per-user UI state in monitor.conf next to config.toml (#807:
+        the path has one owner in config) - the engine's config stays free
+        of desktop-binding chrome, the same reasoning as the Monitor's
+        help-panel state."""
+        return QSettings(str(monitor_conf_path()), QSettings.Format.IniFormat)
 
     def _load_dictation_key(self) -> None:
         """Show the persisted combo in the recorder. Revert is reload, so this

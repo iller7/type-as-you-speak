@@ -58,7 +58,7 @@ from PySide6.QtWidgets import (
 import tomlkit
 
 from . import gui_card, gui_system, gui_wave, settings_store, state_files, system
-from .config import user_config_path
+from .config import monitor_conf_path, user_config_path
 from .gui_status import StatusReader
 from .gui_wave import PHASE_LABELS
 from .monitor_state import WaveHistory, read_level
@@ -405,8 +405,7 @@ class PillWindow(QMainWindow):
 
     # ---- drag / snap / persist -------------------------------------------
     def _settings(self) -> QSettings:
-        path = user_config_path().parent / "monitor.conf"
-        return QSettings(str(path), QSettings.Format.IniFormat)
+        return QSettings(str(monitor_conf_path()), QSettings.Format.IniFormat)
 
     def _restore_position(self) -> None:
         s = self._settings()

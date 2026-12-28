@@ -546,6 +546,18 @@ def user_config_path() -> Path:
     return xdg_base("XDG_CONFIG_HOME", ".config") / "type-as-you-speak" / "config.toml"
 
 
+def monitor_conf_path() -> Path:
+    """The per-user UI-state INI (``monitor.conf``) next to config.toml —
+    the settings window, the Monitor, the pill, keybind and doctor all read
+    and write this one file, so the path has one owner (#807). Deliberately
+    not the engine's config.toml: desktop-binding chrome stays out of the
+    engine config. An explicit path (not ``QSettings(org, app)``) so the
+    file is resolved from the *current* XDG_CONFIG_HOME on every access:
+    the org/app form caches its storage process-wide and would ignore a
+    changed environment."""
+    return user_config_path().parent / "monitor.conf"
+
+
 def reset_to_defaults(sample_text: str) -> Path | None:
     """Overwrite the user config with the shipped sample, backing up the
     current file first. Returns the backup path, or None when there was

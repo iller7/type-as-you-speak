@@ -504,6 +504,7 @@ def test_cfg_get_literals_do_not_duplicate_defaults():
     # for a legitimately partial dict — add it here with its reason,
     # pinned to DEFAULTS.
     import re
+
     from pathlib import Path
 
     import type_as_you_speak
@@ -524,3 +525,21 @@ def test_cfg_get_literals_do_not_duplicate_defaults():
     assert not offenders, "cfg.get literal fallbacks duplicate DEFAULTS:\n" + "\n".join(
         offenders
     )
+
+
+def test_monitor_conf_path_has_one_owner():
+    # #807: five modules read and wrote monitor.conf, each constructing
+    # the path independently — one file, five owners. config.monitor_conf_path()
+    # is the one construction site; the pattern must not return.
+    from pathlib import Path
+
+    import type_as_you_speak
+
+    pkg = Path(type_as_you_speak.__file__).parent
+    pattern = 'user_config_path().parent / "monitor.conf"'
+    offenders = [
+        p.name
+        for p in sorted(pkg.glob("*.py"))
+        if p.name != "config.py" and pattern in p.read_text(encoding="utf-8")
+    ]
+    assert not offenders, f"monitor.conf path built outside config.py: {offenders}"
