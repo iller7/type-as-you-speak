@@ -90,7 +90,7 @@ sequenceDiagram
 
     KEY->>CLI: tays stop (ou toggle)
     CLI->>CLI: vérifie le verrou (/proc/locks)
-    CLI->>PROC: envoie le signal via un descripteur (SIGTERM ; cancel : SIGUSR1)
+    CLI->>PROC: envoie le signal via un descripteur (SIGTERM pour finaliser, SIGUSR1 pour cancel)
     Note over CLI,PROC: keybind affiche la marche à suivre.<br/>Le démarrage, l'arrêt et l'annulation<br/>passent toujours par la CLI, jamais la GUI ni l'applet
 ```
 
