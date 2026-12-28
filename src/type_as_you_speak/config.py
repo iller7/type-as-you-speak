@@ -244,13 +244,14 @@ DEFAULTS = {
     "text_hook_timeout_s": 30.0,
     # ---- transcript history (opt-in local record, #409) -----------------------
     # When on, the final text of every dictation session is appended to a
-    # plain JSONL file the user owns: $XDG_DATA_HOME/type-as-you-speak/
-    # history.jsonl (owner-only permissions). Text only — never audio,
-    # never which application received it. Review and delete from the
-    # settings History tab; retention auto-purges older entries on the
-    # next store access ("off" | "7d" | "30d" — purge-on-access, no
-    # timer). On by default (local-only, owner-only file); the Settings
-    # toggle turns it off.
+    # SQLite database the user owns: $XDG_DATA_HOME/type-as-you-speak/
+    # history.db (owner-only permissions). Text only — never audio, never
+    # which application received it; a pre-migration plain JSONL file is
+    # imported once on first access. Review and delete from the settings
+    # History tab; retention auto-purges older entries on the next store
+    # access ("off" | "7d" | "30d" — purge-on-access, no timer). On by
+    # default (local-only, owner-only file); the Settings toggle turns
+    # it off.
     "transcript_history": True,
     "history_retention": "off",
     # ---- speech readback (opt-in spoken confirmation, #441) --------------------

@@ -64,7 +64,7 @@ class State:
     icons: list[Path]  # the placed hicolor icons that exist
     man_page: Path | None
     completions: list[Path]
-    history_file: Path | None  # history.jsonl, when present
+    history_file: Path | None  # the store (history.db), when present
     history_in_tree: bool  # it lives inside the tree removal would delete
     plasmoid: Path | None  # the KDE panel applet, when present
     extension: Path | None  # the GNOME Shell extension, when present
@@ -110,7 +110,7 @@ def _pipx_venv() -> Path | None:
 def _history_copy_path() -> Path:
     """Where the offered copy of the session history lands: a sibling of
     the app's data directory, outside every install tree."""
-    return _xdg_data_home() / f"{PROJECT_NAME}-history.jsonl"
+    return _xdg_data_home() / f"{PROJECT_NAME}-history.db"
 
 
 def _inside(path: Path, root: Path) -> bool:

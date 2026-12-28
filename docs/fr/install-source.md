@@ -165,7 +165,7 @@ rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/zsh/site-functions/_tays"
 rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/type-as-you-speak/wiring.json"
 ```
 
-L'historique des sessions est le seul fichier personnel dans l'arbre par défaut : `history.jsonl` vit sous `$XDG_DATA_HOME/type-as-you-speak/`, qui est la racine de l'arbre d'installation quand `TAYS_HOME` n'est pas défini. `tays uninstall` propose de le copier avant la suppression ; la procédure manuelle supprime l'arbre sans demander — copiez-le vous-même si vous voulez le garder.
+L'historique des sessions est le seul fichier personnel dans l'arbre par défaut : l'entreposage `history.db` vit sous `$XDG_DATA_HOME/type-as-you-speak/`, qui est la racine de l'arbre d'installation quand `TAYS_HOME` n'est pas défini. `tays uninstall` propose de le copier avant la suppression (sous `type-as-you-speak-history.db` à côté du répertoire de données) ; la procédure manuelle supprime l'arbre sans demander — copiez-le vous-même si vous voulez le garder.
 
 Les modules complémentaires optionnels vivent dans leurs propres lieux et ne sont jamais supprimés par `tays uninstall` ni par les commandes ci-dessus : l'applet de panneau KDE (`${XDG_DATA_HOME:-~/.local/share}/plasma/plasmoids/org.iller7.tays` — retirez d'abord le widget du panel) et l'extension GNOME Shell (`~/.local/share/gnome-shell/extensions/tays@iller7-github` — désactivez-la d'abord dans Extensions GNOME). `tays uninstall` affiche les commandes exactes de suppression pour les deux. Leurs étapes d'installation sont dans l'[intégration bureau](desktop-integration.md). La voie pipx/pip n'exige pas d'arbre d'installation : `pipx uninstall type-as-you-speak`, ou supprimez votre venv, puis retirez les mêmes entrées bureau.
 

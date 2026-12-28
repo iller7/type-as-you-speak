@@ -240,7 +240,7 @@ def test_approved_removal_applies_the_plan_and_keeps_the_history(
     home, monkeypatch, capsys
 ):
     tree = _install_tree(home)
-    history = tree / "history.jsonl"
+    history = tree / "history.db"
     history.write_text('{"session": 1}\n')
     link = _path_link(home)
     footprint = _desktop_footprint(home)
@@ -259,20 +259,20 @@ def test_approved_removal_applies_the_plan_and_keeps_the_history(
         home / ".local" / "state" / "type-as-you-speak" / "wiring.json"
     ).exists()
     # The session history was offered and copied, never silently lost.
-    copied = home / ".local" / "share" / "type-as-you-speak-history.jsonl"
+    copied = home / ".local" / "share" / "type-as-you-speak-history.db"
     assert copied.is_file()
     assert copied.read_text() == '{"session": 1}\n'
 
 
 def test_declining_the_history_copy_lets_it_go_with_the_tree(home, monkeypatch, capsys):
     tree = _install_tree(home)
-    (tree / "history.jsonl").write_text('{"session": 1}\n')
+    (tree / "history.db").write_text('{"session": 1}\n')
     _answers(monkeypatch, "n", "y")  # decline the copy, approve the removal
     result = uninstall.uninstall()
     out = capsys.readouterr().out
     assert result == 0
     assert not tree.exists()
-    copied = home / ".local" / "share" / "type-as-you-speak-history.jsonl"
+    copied = home / ".local" / "share" / "type-as-you-speak-history.db"
     assert not copied.exists()
     # The loss was stated, not silent.
     assert "goes with the tree" in out
@@ -280,8 +280,8 @@ def test_declining_the_history_copy_lets_it_go_with_the_tree(home, monkeypatch, 
 
 def test_an_existing_history_copy_needs_no_offer(home, monkeypatch, capsys):
     tree = _install_tree(home)
-    (tree / "history.jsonl").write_text('{"session": 1}\n')
-    copy = home / ".local" / "share" / "type-as-you-speak-history.jsonl"
+    (tree / "history.db").write_text('{"session": 1}\n')
+    copy = home / ".local" / "share" / "type-as-you-speak-history.db"
     copy.write_text('{"session": 0}\n')
     # Only one prompt: the removal consent. The copy needs no offer.
     _answers(monkeypatch, "y")
@@ -355,11 +355,11 @@ def test_addon_and_package_steps_are_printed_but_never_run(home, monkeypatch, ca
 
 def test_history_outside_the_tree_is_kept_without_an_offer(home, monkeypatch, capsys):
     # A custom TAYS_HOME moves the install tree away from the default data
-    # directory, so history.jsonl sits outside it: kept, and no copy offer.
+    # directory, so history.db sits outside it: kept, and no copy offer.
     tree = home / "my-tays-tree"
     tree.mkdir()
     monkeypatch.setenv("TAYS_HOME", str(tree))
-    history = home / ".local" / "share" / "type-as-you-speak" / "history.jsonl"
+    history = home / ".local" / "share" / "type-as-you-speak" / "history.db"
     history.parent.mkdir(parents=True)
     history.write_text("{}\n")
     _answers(monkeypatch, "y")  # the removal consent is the only prompt
@@ -375,7 +375,7 @@ def test_noninteractive_run_discloses_the_history_offer_it_skips(
     home, monkeypatch, capsys
 ):
     tree = _install_tree(home)
-    (tree / "history.jsonl").write_text("{}\n")
+    (tree / "history.db").write_text("{}\n")
     monkeypatch.setattr(uninstall.sys, "stdin", SimpleNamespace(isatty=lambda: False))
     result = uninstall.uninstall()
     out = capsys.readouterr().out
@@ -430,7 +430,7 @@ def test_the_package_manager_command_follows_the_machine(home, monkeypatch):
 
 def test_eof_on_a_prompt_declines_rather_than_crashing(home, monkeypatch, capsys):
     tree = _install_tree(home)
-    (tree / "history.jsonl").write_text("{}\n")
+    (tree / "history.db").write_text("{}\n")
 
     def _eof(prompt=""):
         raise EOFError
@@ -443,7 +443,7 @@ def test_eof_on_a_prompt_declines_rather_than_crashing(home, monkeypatch, capsys
     assert result == 1
     assert "Left unchanged" in out
     assert tree.is_dir()
-    assert not (home / ".local" / "share" / "type-as-you-speak-history.jsonl").exists()
+    assert not (home / ".local" / "share" / "type-as-you-speak-history.db").exists()
 
 
 def test_colour_mode_prints_the_same_plan(home, monkeypatch, capsys):

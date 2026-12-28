@@ -1947,7 +1947,7 @@ def test_cancel_during_the_final_round_discards_too(session, tmp_path, monkeypat
 
 
 def _history_file(tmp_path):
-    return tmp_path / "data" / "type-as-you-speak" / "history.jsonl"
+    return tmp_path / "data" / "type-as-you-speak" / "history.db"
 
 
 def test_history_off_by_default_records_nothing(session, monkeypatch, tmp_path):
@@ -1962,8 +1962,9 @@ def test_history_on_records_the_final_committed_text(session, monkeypatch, tmp_p
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.setattr(engine.runtime, "TRANSCRIPT_HISTORY", True)
     assert session.run() == 0
-    path = _history_file(tmp_path)
-    entries = [json.loads(line) for line in path.read_text().splitlines()]
+    from type_as_you_speak import history
+
+    entries = history.entries()
     # The store's whole contract: the session's final text, timestamped.
     assert [e["text"] for e in entries] == ["Hello world."]
     assert set(entries[0]) == {"ts", "text"}

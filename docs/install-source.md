@@ -160,7 +160,7 @@ rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/zsh/site-functions/_tays"
 rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/type-as-you-speak/wiring.json"
 ```
 
-The session history is the one user file inside the default tree: `history.jsonl` lives under `$XDG_DATA_HOME/type-as-you-speak/`, which is the install-tree root when `TAYS_HOME` is unset. `tays uninstall` offers to copy it out before removal; the manual procedure removes the tree without asking — copy it out yourself if you want to keep it.
+The session history is the one user file inside the default tree: the `history.db` store lives under `$XDG_DATA_HOME/type-as-you-speak/`, which is the install-tree root when `TAYS_HOME` is unset. `tays uninstall` offers to copy it out before removal (as `type-as-you-speak-history.db` beside the data directory); the manual procedure removes the tree without asking — copy it out yourself if you want to keep it.
 
 Optional add-ons live in their own places and are never removed by `tays uninstall` or by the commands above: the KDE panel applet (`${XDG_DATA_HOME:-~/.local/share}/plasma/plasmoids/org.iller7.tays` — remove the widget from the panel first) and the GNOME Shell extension (`~/.local/share/gnome-shell/extensions/tays@iller7-github` — disable it in GNOME Extensions first). `tays uninstall` prints the exact removal commands for both. Their install steps are in [desktop integration](desktop-integration.md). The pipx/pip alternative needs no install tree: `pipx uninstall type-as-you-speak`, or delete your venv, then remove the same desktop entries.
 
