@@ -18,6 +18,18 @@ NOT_CACHED_HINT = (
     "`tays download` before strict offline dictation."
 )
 
+# The whisper GPU fallback order: when the configured model does not fit,
+# the session tries these next, biggest first. build_model walks this;
+# doctor's report and the start preflight read it from here so all three
+# surfaces agree by construction (#782 — one owner, no copies).
+FALLBACK_ORDER = ("medium.en", "small.en", "base.en")
+
+
+def fallback_ladder(name: str) -> list[str]:
+    """The models the session tries when `name` does not fit: the
+    configured model first, then FALLBACK_ORDER minus the configured one."""
+    return [name] + [n for n in FALLBACK_ORDER if n != name]
+
 
 def _preload_nvidia():
     try:
@@ -125,7 +137,7 @@ def build_model():
     # (A CTranslate2 ROCm build presents its AMD GPU as a "cuda" device via
     # HIP, so all GPU paths use the same device string.)
     gpu_label = device if device in ("cuda", "rocm") else "cuda"
-    ladder = [name] + [n for n in ("medium.en", "small.en", "base.en") if n != name]
+    ladder = fallback_ladder(name)
     last_error = None
     # The terminal error must name every candidate's cause (#765): keeping
     # only the last one drops the actionable middle — the libcublas case

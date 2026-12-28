@@ -229,16 +229,14 @@ def _start_blocked_hint(engine: str, model: str | None) -> str:
     # whisper (and anything unknown — the engines fail on their own later)
     if not cfg.get("strict_offline", True):
         return ""
-    from . import model_cache
+    from . import model_cache, models
 
     name = model or cfg.get("model_name", "small.en")
     if cfg.get("device", "auto") == "cpu":
         ladder = [name]
     else:
-        ladder = [name] + [n for n in ("medium.en", "small.en", "base.en") if n != name]
+        ladder = models.fallback_ladder(name)
     if not any(model_cache.cached_model_path(c) for c in ladder):
-        from . import models
-
         return models.NOT_CACHED_HINT
     return ""
 

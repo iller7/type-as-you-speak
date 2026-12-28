@@ -156,7 +156,7 @@ def _ladder(cfg: dict) -> list[str]:
     name = str(cfg.get("model_name", "small.en"))
     if cfg.get("device", "auto") == "cpu":
         return [name]
-    return [name] + [n for n in ("medium.en", "small.en", "base.en") if n != name]
+    return models.fallback_ladder(name)
 
 
 def _cuda_runtime_state(cfg: dict, gpu: str | None) -> bool | None:
