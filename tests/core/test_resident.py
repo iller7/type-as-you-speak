@@ -1164,9 +1164,8 @@ def _mini_session_harness(monkeypatch):
         return SimpleNamespace(
             read_chunk=lambda **kw: None,
             close=lambda: None,
-            _src="",
-            _buf=b"",
-            _thread=SimpleNamespace(is_alive=lambda: False),
+            is_realtime=False,
+            describe=lambda: "drain=EOF, buf=0b, thread_alive=False",
         )
 
     return engine, fake_vad, vad_calls, exhausted_reader

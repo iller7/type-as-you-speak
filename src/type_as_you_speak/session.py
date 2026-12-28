@@ -1221,10 +1221,9 @@ def _stream_loop(reader, stream, vad, round_fn, session_start, t0):
             break
         chunk = reader.read_chunk(timeout_s=1.0)
         if chunk is None:
-            session_log.log(
-                f"audio source ended: drain={getattr(reader, '_drain_exit', '?')}, "
-                f"buf={len(reader._buf)}b, thread_alive={reader._thread.is_alive()}"
-            )
+            # The facts leave through the reader's interface (#804): a
+            # rename inside audio.py cannot degrade this line.
+            session_log.log(f"audio source ended: {reader.describe()}")
             break
         if chunk.size == 0:
             continue
@@ -1233,9 +1232,9 @@ def _stream_loop(reader, stream, vad, round_fn, session_start, t0):
         # so it tracks speech live rather than once per 300 ms chunk. Amplitude
         # only — never audio content.
         now = time.time()
-        # Test mode: DICTATE_WAV + DICTATE_REALTIME=1 paces file playback
-        # like a live mic, so the round/commit logic behaves realistically.
-        if reader._src and os.environ.get("DICTATE_REALTIME"):
+        # File playback paced like a live mic (the reader's own test-mode
+        # hook, #804), so the round/commit logic behaves realistically.
+        if reader.is_realtime:
             time.sleep(runtime.CHUNK_S)
 
         prob = _speech_prob(vad, chunk)

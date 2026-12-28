@@ -230,6 +230,26 @@ class AudioReader:
         except (OSError, ValueError):
             pass
 
+    @property
+    def is_realtime(self) -> bool:
+        """True when file playback is paced like a live mic: a DICTATE_WAV
+        source plus DICTATE_REALTIME=1 (the manual replay test mode). The
+        session loop paces on this — the env hook belongs at the reader's
+        edge, not in the loop (#804)."""
+        return bool(self._src) and bool(os.environ.get("DICTATE_REALTIME"))
+
+    def describe(self) -> str:
+        """Type-only diagnostic facts for the source-ended log line
+        (#804): how the drainer exited, how many bytes sit buffered and
+        whether the drainer thread is still alive. No amplitude, no audio
+        content — the facts leave through here, so a rename inside
+        audio.py cannot degrade the loop's log line."""
+        return (
+            f"drain={getattr(self, '_drain_exit', '?')}, "
+            f"buf={len(self._buf)}b, "
+            f"thread_alive={self._thread.is_alive()}"
+        )
+
     def read_chunk(self, timeout_s: float = 1.0) -> "np.ndarray | None":
         """Return the next float32 chunk, None on timeout or EOF."""
         with self._ready:
