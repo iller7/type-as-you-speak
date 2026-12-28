@@ -12,7 +12,10 @@ dictation launches it whether or not the Monitor window is open, so it
 outlives the Monitor and survives between dictations. It reads only the
 local state files the engine already publishes (``live.json`` /
 ``level.json`` / ``transcript.json`` via the shared status reader) —
-strict-offline safe.
+strict-offline safe. Since #828 a pill born on Qt's placeholder screen
+(the compositor had no outputs — a lock or a hotplug) recovers itself
+when a real screen arrives, instead of living on invisible while it
+holds the single-instance lock.
 
 Wayland stacking stays the compositor's decision (#267): the pill never
 claims to stay above other windows on Wayland. It snaps to a screen edge
@@ -44,7 +47,7 @@ from PySide6.QtCore import (
     Signal,
     Slot,
 )
-from PySide6.QtGui import QGuiApplication, QIcon
+from PySide6.QtGui import QGuiApplication, QIcon, QScreen
 from PySide6.QtWidgets import (
     QApplication,
     QMainWindow,
@@ -291,6 +294,29 @@ class PillWindow(QMainWindow):
 
         self._restore_position()
 
+        # #828: a pill shown while the compositor has no outputs (screen
+        # lock, DRM hotplug) lands on Qt's placeholder screen — null
+        # geometry — and never maps, yet the process lives on holding the
+        # single-instance lock, so the Monitor's pill_up() check no-ops
+        # and the pill never reappears. Remember the birth state and watch
+        # the screens: a real one arriving repositions and re-shows the
+        # stuck pill. A pill not born stuck is never touched, and nothing
+        # here ever ends the process.
+        self._born_on_placeholder = not _screen_is_real(QGuiApplication.primaryScreen())
+        # The one-shot is window-owned: it dies with the window instead of
+        # firing into a deleted object. Zero interval = the next
+        # event-loop turn, by which the screen list has settled (the
+        # placeholder leaves in the same burst as the real screen arrives).
+        self._recover_timer = QTimer(self)
+        self._recover_timer.setSingleShot(True)
+        self._recover_timer.timeout.connect(self._recover_if_stuck)
+        app = QGuiApplication.instance()
+        if app is not None:
+            # Instance-level connects: PySide6 class-level access returns
+            # a bare Signal without .connect.
+            app.screenAdded.connect(self._schedule_recovery)
+            app.primaryScreenChanged.connect(self._schedule_recovery)
+
     # ---- status / text ---------------------------------------------------
     @Slot(object)
     def _show_status(self, st: dict | None) -> None:
@@ -448,6 +474,30 @@ class PillWindow(QMainWindow):
         s.setValue("pill/offset", offset)
         s.sync()
 
+    # ---- placeholder-screen recovery (#828) --------------------------------
+    def _schedule_recovery(self, *_args) -> None:
+        """#828: a screen event only schedules the deferred pass — the
+        screen list settles in the same burst (the placeholder leaves as
+        the real screen arrives), and acting mid-emission would see half
+        of it. The window-owned one-shot timer carries the delay."""
+        self._recover_timer.start()
+
+    def _recover_if_stuck(self) -> None:
+        """#828: the recovery itself — a pill born on the placeholder
+        screen repositions onto the real screen and shows itself, once.
+        A pill not born stuck is left exactly as it is: occlusion is not
+        invisibility, and the user's placement is theirs. Nothing here
+        ever ends the process — a kill-watchdog would take out healthy
+        occluded pills, while re-showing is the safe operation."""
+        if not self._born_on_placeholder:
+            return
+        if not _screen_is_real(QGuiApplication.primaryScreen()):
+            return  # still no real output: nowhere to show
+        self._restore_position()
+        self.show()
+        self.raise_()
+        self._born_on_placeholder = False
+
     def _show_quit_menu(self, pos: QPoint) -> None:
         """#647: right-click Quit — the pill outlives dictations and the
         Monitor now, so it needs its own way out. #660/#682: Quit takes the
@@ -489,6 +539,14 @@ class PillWindow(QMainWindow):
 
 def _on_wayland() -> bool:
     return QGuiApplication.platformName() == "wayland"
+
+
+def _screen_is_real(screen: QScreen | None) -> bool:
+    """#828: Qt's placeholder screen — created when the compositor has no
+    outputs — has null geometry (qtbase's QPlatformPlaceholderScreen),
+    and isPlaceholder() is not public API; a real screen always reports
+    a valid geometry, so geometry is the reliable test."""
+    return screen is not None and screen.geometry().isValid()
 
 
 def _hide_on_signal(win: PillWindow) -> None:
