@@ -316,6 +316,12 @@ def test_notify_ready_announces_ready(monkeypatch):
 
 
 def test_notify_done_fires_and_swallows_errors(monkeypatch):
+    # notify_done goes through the shared helper (#794), whose which guard
+    # needs notify-send to be present — patched here so the test is
+    # hermetic; the dry-run silence contract lives in test_dry_run.py.
+    monkeypatch.setattr(
+        "type_as_you_speak.system.shutil.which", lambda name: f"/usr/bin/{name}"
+    )
     calls: list = []
     monkeypatch.setattr(
         typing.subprocess,

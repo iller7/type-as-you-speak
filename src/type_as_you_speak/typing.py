@@ -13,7 +13,7 @@ import sys
 from collections.abc import Callable
 from typing import IO, cast
 
-from . import runtime, session_log
+from . import runtime, session_log, system
 
 
 def collapse_ws(text: str) -> str:
@@ -53,7 +53,7 @@ def type_exact(text: str) -> bool:
     after the replace path deleted the span. Empty text is one Backspace
     (KEY_BACKSPACE press+release): the gesture that deletes the AT-SPI
     selection the replace path just landed. Returns True on injection."""
-    if os.environ.get("DICTATE_DRY_RUN") == "1":
+    if system._dry():
         session_log.log(f"dry-run exact type: {len(text)} chars")
         return True
     runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
@@ -93,7 +93,7 @@ def send_key_events(combos: list[tuple[int, ...]]) -> bool:
     command's content."""
     if not combos:
         return False
-    if os.environ.get("DICTATE_DRY_RUN") == "1":
+    if system._dry():
         events = sum(2 * len(combo) for combo in combos)
         session_log.log(f"dry-run key events: {len(combos)} combo(s), {events} events")
         return True
@@ -171,7 +171,7 @@ def make_type() -> Callable[[str], str | bool]:
     # DICTATE_DRY_RUN=1: run the whole pipeline (VAD, transcribe, commit,
     # hallucination filter) but log character counts instead of injecting
     # keystrokes — handy for testing without a display/mic or touching windows.
-    dry = os.environ.get("DICTATE_DRY_RUN") == "1"
+    dry = system._dry()
     if not dry:
         runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
         os.environ.setdefault("YDOTOOL_SOCKET", f"{runtime_dir}/.ydotool_socket")
@@ -328,26 +328,14 @@ def notify_done() -> None:
     """Session-end notification. When this session delivered via the
     clipboard fallback (#429), the body must say so — the text is on the
     clipboard, not in the focused window — and mention that the previous
-    clipboard comes back afterwards."""
+    clipboard comes back afterwards. Through the shared helper like
+    notify_ready: a dry run never spawns anything, notifications included
+    (#794 — the hand-rolled copy lost that guard)."""
     body = "Dictation finished."
     if _clip_last:
         body = "The text is on the clipboard — paste it where you need it."
         if runtime.CLIPBOARD_RESTORE_S > 0:
             body += " Your previous clipboard is restored afterwards."
-    try:
-        subprocess.run(
-            [
-                "notify-send",
-                "-a",
-                "tays Dictation",
-                "-i",
-                "audio-microphone",
-                "Dictation",
-                body,
-            ],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=5,
-        )
-    except Exception:
-        pass
+    from .cli import _notify
+
+    _notify("Dictation", body)
