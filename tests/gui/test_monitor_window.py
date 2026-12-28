@@ -287,12 +287,50 @@ def test_poll_request_targets_the_flattened_settings_tabs(make_monitor, name, in
     assert mon.tabs.currentIndex() == index
 
 
-def test_poll_request_defaults_unknown_tabs_to_monitor(make_monitor):
-    mon = make_monitor()
-    mon._req_file.write_text("nonsense")
+def test_poll_request_refuses_unknown_tabs_loudly(make_monitor, monkeypatch):
+    # #801: an unknown tab name must not silently route to the first tab —
+    # the old .get(tab, 0) fell back there, so a typo'd or stale request
+    # "worked" while showing the wrong page. The refusal is loud (a log
+    # line) and the strip stays where it is; the request is still consumed
+    # (it was a real write, and re-refusing it every poll would spam).
+    logged: list = []
+    from type_as_you_speak import system
 
+    monkeypatch.setattr(system, "_log_line", logged.append)
+    mon = make_monitor(initial_tab=2)
+
+    mon._req_file.write_text("nonsense")
     mon._poll_request()
-    assert mon.tabs.currentIndex() == 0
+    assert mon.tabs.currentIndex() == 2, "an unknown tab must not move the strip"
+    assert not mon._req_file.exists(), "the request must be consumed once refused"
+    assert any("nonsense" in line for line in logged), "the refusal must be logged"
+
+
+def test_tab_index_covers_the_cli_boundary_vocabulary():
+    # #801: TAB_INDEX is the one name→index map, and the CLI's argparse
+    # --tab choices validate the same vocabulary at the boundary — every
+    # name the map knows is accepted by the parser, and an unknown one is
+    # rejected there (which is what makes the map's lookup total for CLI
+    # input). Pinned behaviourally: no argparse privates, no PySide6.
+    from type_as_you_speak import cli
+    from type_as_you_speak import monitor as m
+
+    parser = cli.build_parser()
+    for name in m.TAB_INDEX:
+        assert parser.parse_args(["monitor", "--tab", name]).tab == name
+    with pytest.raises(SystemExit):
+        parser.parse_args(["monitor", "--tab", "nonsense"])
+
+
+def test_tab_index_matches_the_built_tab_strip(make_monitor):
+    # #801: the map's indices must span exactly the strip MonitorWindow
+    # builds — a tab added without a map entry (or a map entry past the
+    # strip) fails here rather than misrouting a request in production.
+    from type_as_you_speak import monitor as m
+
+    mon = make_monitor()
+    assert max(m.TAB_INDEX.values()) + 1 == mon.tabs.count()
+    assert all(0 <= i < mon.tabs.count() for i in m.TAB_INDEX.values())
 
 
 def test_poll_request_ignores_an_empty_file_but_consumes_it(make_monitor):

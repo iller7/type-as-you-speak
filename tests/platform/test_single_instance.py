@@ -13,6 +13,43 @@ import pytest
 from type_as_you_speak import cli
 import type_as_you_speak
 
+# The fake monitor modules below stand in for monitor.TAB_INDEX — the one
+# tab name→index map (#801; it lives in monitor.py, which needs the gui
+# extra, so it is not imported here). The guard test below pins the
+# stand-in to the real map by parsing the source.
+_TAB_INDEX_STANDIN = {
+    "monitor": 0,
+    "history": 1,
+    "settings": 2,
+    "model": 2,
+    "system": 3,
+    "corrections": 4,
+    "typing_stability": 5,
+    "advanced": 5,
+    "about": 6,
+}
+
+
+def test_fake_tab_index_stands_in_for_the_real_owner():
+    # Parse monitor.py's source (find_spec does not execute the module, so
+    # no PySide6 import happens here) and pin the stand-in above to it —
+    # the fakes may not drift from the map they stand in for.
+    import ast
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.find_spec("type_as_you_speak.monitor")
+    assert spec is not None and spec.origin
+    tree = ast.parse(Path(spec.origin).read_text(encoding="utf-8"))
+    real = None
+    for node in tree.body:  # module level only
+        if isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "TAB_INDEX" for t in node.targets
+        ):
+            real = ast.literal_eval(node.value)
+    assert real is not None, "monitor.py must own TAB_INDEX"
+    assert real == _TAB_INDEX_STANDIN
+
 
 @pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
 def test_second_acquire_is_denied_while_held(tmp_path, monkeypatch):
@@ -179,7 +216,7 @@ def test_cmd_gui_alias_opens_the_monitor_on_the_settings_tab_and_holds_its_lock(
         observed["second_acquire"] = cli._acquire_lock("monitor.pid", 4242)
         return 0
 
-    fake = SimpleNamespace(main=fake_main)
+    fake = SimpleNamespace(main=fake_main, TAB_INDEX=_TAB_INDEX_STANDIN)
     monkeypatch.setitem(sys.modules, "type_as_you_speak.monitor", fake)
     monkeypatch.setattr(type_as_you_speak, "monitor", fake, raising=False)
 
@@ -202,7 +239,7 @@ def _install_fake_monitor(monkeypatch, calls: list) -> None:
         calls.append(("monitor.main", initial_tab, _kw))
         return 0
 
-    fake = SimpleNamespace(main=fake_main)
+    fake = SimpleNamespace(main=fake_main, TAB_INDEX=_TAB_INDEX_STANDIN)
     monkeypatch.setitem(sys.modules, "type_as_you_speak.monitor", fake)
     monkeypatch.setattr(type_as_you_speak, "monitor", fake, raising=False)
 
@@ -272,7 +309,7 @@ def test_cmd_monitor_holds_the_lock_for_monitor_mains_lifetime(tmp_path, monkeyp
         observed["second_acquire"] = cli._acquire_lock("monitor.pid", 4242)
         return 0
 
-    fake = SimpleNamespace(main=fake_main)
+    fake = SimpleNamespace(main=fake_main, TAB_INDEX=_TAB_INDEX_STANDIN)
     monkeypatch.setitem(sys.modules, "type_as_you_speak.monitor", fake)
     monkeypatch.setattr(type_as_you_speak, "monitor", fake, raising=False)
 

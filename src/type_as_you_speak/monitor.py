@@ -73,14 +73,35 @@ from .config import user_config_path
 from .monitor_state import WaveHistory, read_level
 from .transcript_pane import TranscriptPane
 
+# The one tab name→index map (#801): every consumer reads it — the
+# window's own request handler in _poll_request and the CLI's
+# second-launch path in cmd_monitor — so the order cannot drift the way
+# the three copy-pasted maps did (a typo'd or stale name silently opened
+# the Monitor tab). Mirrors the addTab order in MonitorWindow.__init__
+# (pinned by test_tab_index_matches_the_built_tab_strip); the CLI's
+# argparse --tab choices validate the same vocabulary at the boundary.
+# The alias names keep working: "settings" opens the first settings page
+# (Model & device), "advanced" the renamed Typing/Stability page.
+TAB_INDEX = {
+    "monitor": 0,
+    "history": 1,
+    "settings": 2,
+    "model": 2,
+    "system": 3,
+    "corrections": 4,
+    "typing_stability": 5,
+    "advanced": 5,
+    "about": 6,
+}
+
 # "Model && device" — the tab added third (see the addTab order in
 # MonitorWindow.__init__); the first-run guidance switches to it.
-_MODEL_TAB_INDEX = 2
+_MODEL_TAB_INDEX = TAB_INDEX["model"]
 
 # "History" — the tab added second, next to Live (see the addTab order in
 # MonitorWindow.__init__); opening it refreshes the entry list from the
 # store, so a session that ended since the last visit is reflected.
-_HISTORY_TAB_INDEX = 1
+_HISTORY_TAB_INDEX = TAB_INDEX["history"]
 
 # One flash on a blocked Start's fix button: two dips, one event.
 _FLASH_DURATION_MS = 1200
@@ -716,22 +737,17 @@ class MonitorWindow(QMainWindow):
                         # rule — the button that fixes the blocker
                         # flashes — and raise, as every request does.
                         self._first_run_guidance()
+                    elif tab in TAB_INDEX:
+                        self.tabs.setCurrentIndex(TAB_INDEX[tab])
                     else:
-                        # Old names keep working: "settings" opens the
-                        # first settings page (Model & device),
-                        # "advanced" the renamed Typing/Stability page.
-                        index = {
-                            "monitor": 0,
-                            "settings": 2,
-                            "model": 2,
-                            "system": 3,
-                            "corrections": 4,
-                            "typing_stability": 5,
-                            "advanced": 5,
-                            "history": 1,
-                            "about": 6,
-                        }.get(tab, 0)
-                        self.tabs.setCurrentIndex(index)
+                        # Refuse loudly (#801): the old .get(tab, 0)
+                        # misrouted an unknown name to the Monitor tab,
+                        # so a typo'd request "worked" on the wrong
+                        # page. Log the refusal and leave the strip
+                        # where it is; the request is still consumed.
+                        system._log_line(
+                            f"window.request: unknown tab {tab!r} - ignored"
+                        )
                     self.raise_()
                     self.activateWindow()
                 try:

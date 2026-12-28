@@ -321,20 +321,10 @@ def cmd_monitor(_args) -> int:
                 file=sys.stderr,
             )
             return 1
-        # Same tab map as the window.request handler in monitor.py.
-        return monitor.main(
-            {
-                "monitor": 0,
-                "settings": 2,
-                "model": 2,
-                "system": 3,
-                "corrections": 4,
-                "typing_stability": 5,
-                "advanced": 5,
-                "history": 1,
-                "about": 6,
-            }.get(tab, 0)
-        )
+        # The tab name→index map has one owner (#801): monitor.TAB_INDEX.
+        # argparse's --tab choices validate the vocabulary at the
+        # boundary, so this lookup is total for CLI input.
+        return monitor.main(monitor.TAB_INDEX[tab])
     finally:
         lifecycle._release_lock(lock)
 
