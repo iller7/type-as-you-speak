@@ -7,7 +7,7 @@ an optional extra (the multi-GB torch/transformers chain).
   build_granite_model()  — device ladder + strict-offline cache check
   transcribe_granite()   — one text blob per call (NO word timestamps — the
                            session's wordless commit gate settles readings
-                           across rounds; see session.do_round_blob)
+                           across rounds; see session._round_blob)
   warmup_granite()       — one throwaway zero decode before capture opens
 
 The model card documents no prompt/context API, so the session's committed-
@@ -165,7 +165,7 @@ def transcribe_granite(model, audio, prompt=None):
 
     Non-autoregressive greedy CTC decode (gate-verified). The `prompt`
     (committed tail) is ignored — the model card documents no prompt/context
-    API. No word timestamps: the wordless commit gate in session.do_round_blob
+    API. No word timestamps: the wordless commit gate in session._round_blob
     settles the reading across rounds instead of per word.
     """
     inputs = model.processor(

@@ -22,7 +22,7 @@ its engine PR (#690), and Qwen3-ASR has room when it is re-verified
                        word-timestamped list per call (.word/.start/.end —
                        the shape the word gate consumes). Whisper has no
                        such field: it decodes through faster-whisper's own
-                       segment API inside do_round_whisper.
+                       segment API inside _round_whisper.
   label()              user-facing engine name
   download(model, force)
                        fetch weights so strict-offline dictation works

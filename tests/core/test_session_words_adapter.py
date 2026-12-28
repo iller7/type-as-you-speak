@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Faizal Sahebdin
 # SPDX-License-Identifier: AGPL-3.0-only
-"""The adapter word round (do_round_words, #288): engine adapters with word
+"""The adapter word round (_round_words, #288): engine adapters with word
 timestamps (parakeet) commit through the whisper path's #120 gate and word
 timing, with the engine-capability differences — no decode priming (no
 prompt API), no hotword-leak guard (only injection can re-emit), no whisper
