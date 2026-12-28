@@ -346,12 +346,19 @@ def cmd_setup(_args) -> int:
         try:
             if system._config.load_config().get("tray_visible", True):
                 p = autostart.enable(sys.executable)
-                print(f"  {console.ok_mark()} tray icon autostart -> {p}")
-                print(
-                    console.note(
-                        "(turn it off in the settings window, Settings > Desktop)"
+                if p is None:
+                    print(
+                        f"  {console.ok_mark()} tray icon autostart: skipped —"
+                        f" the package's system entry"
+                        f" {autostart.system_tray_entry()} owns login"
                     )
-                )
+                else:
+                    print(f"  {console.ok_mark()} tray icon autostart -> {p}")
+                    print(
+                        console.note(
+                            "(turn it off in the settings window, Settings > Desktop)"
+                        )
+                    )
             else:
                 autostart.disable()
                 print(
@@ -367,14 +374,21 @@ def cmd_setup(_args) -> int:
         # still need a way to start the application.
         try:
             entry, icon = autostart.install_app_entry()
-            print(f"  {console.ok_mark()} desktop menu entry -> {entry}")
-            if icon is None:
+            if entry is None:
                 print(
-                    console.note(
-                        "(the app icon could not be installed; the menu"
-                        " shows a generic icon)"
-                    )
+                    f"  {console.ok_mark()} desktop menu entry: skipped —"
+                    f" the package's system entry"
+                    f" {autostart.system_app_entry()} exists"
                 )
+            else:
+                print(f"  {console.ok_mark()} desktop menu entry -> {entry}")
+                if icon is None:
+                    print(
+                        console.note(
+                            "(the app icon could not be installed; the menu"
+                            " shows a generic icon)"
+                        )
+                    )
         except OSError as e:
             print(
                 f"  {console.warn_mark()} could not write the desktop menu entry: {e}"

@@ -18,9 +18,17 @@ def main():
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="tays-autostart-") as directory:
         previous = os.environ.get("XDG_CONFIG_HOME")
+        system_owned = False
         try:
             os.environ["XDG_CONFIG_HOME"] = directory
             entry = autostart.enable(args.python)
+            system_owned = entry is None
+            if system_owned:
+                # #585: a distro package's system entry owns login — verify
+                # that entry instead of the per-user copy setup skips.
+                entry = autostart.system_tray_entry()
+                if entry is None:
+                    raise ValueError("enable() skipped but no system entry exists")
             desktop = configparser.ConfigParser(interpolation=None)
             desktop.read(entry, encoding="utf-8")
             command = shlex.split(desktop["Desktop Entry"]["Exec"])
@@ -46,7 +54,9 @@ def main():
             if result.stdout.strip() != f"tays Dictation {__version__}":
                 raise ValueError("Installed login launcher reports the wrong version")
             autostart.disable(args.python)
-            desktop.read(entry, encoding="utf-8")
+            # The opt-out is the user-side entry even when the system entry
+            # owns login: Hidden=true there shadows the system entry.
+            desktop.read(autostart.entry_path(), encoding="utf-8")
             if not desktop.getboolean("Desktop Entry", "Hidden"):
                 raise ValueError("Tray opt-out did not disable login launch")
         finally:
@@ -54,7 +64,11 @@ def main():
                 os.environ.pop("XDG_CONFIG_HOME", None)
             else:
                 os.environ["XDG_CONFIG_HOME"] = previous
-    print("Installed autostart launcher and opt-out verified")
+    print(
+        "System autostart entry and opt-out verified"
+        if system_owned
+        else "Installed autostart launcher and opt-out verified"
+    )
 
 
 if __name__ == "__main__":

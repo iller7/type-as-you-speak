@@ -105,7 +105,7 @@ C'est une surface passive exactement comme l'applet : elle lit l'état que le mo
 Elle est activée par défaut (`tray_visible = true`) :
 
 - **Paquets et installateur de sources** installent l'entrée d'auto-démarrage standard, donc l'icône est présente dès la première installation.
-- **`tays setup`** écrit l'entrée d'auto-démarrage par utilisateur pour les installations pip/pipx.
+- **`tays setup`** écrit l'entrée d'auto-démarrage par utilisateur pour les installations pip/pipx. Si une entrée système d'un paquet de distribution existe déjà (le répertoire d'auto-démarrage système, ou une entrée de menu sous `XDG_DATA_DIRS`), setup saute la copie par utilisateur au lieu de la masquer, et indique ce qu'il a sauté et pourquoi (#585).
 - **La fenêtre de paramètres** a l'interrupteur (Settings → **Desktop** → "Show the system tray icon (and at login)"). C'est une surface d'interface, pas un réglage du moteur : **Save** l'applique aussitôt — démarre ou arrête l'icône — et écrit/supprime l'entrée d'auto-démarrage par utilisateur (décocher la masque avec `Hidden=true`, ce qui masque aussi l'entrée système qu'un paquet a pu installer).
 
 Sous KDE, vous préférez peut-être l'[applet](#panel-applet-kde-plasma) seule — une icône dans le panneau plaçable n'importe où — et désactivez l'icône de la barre système dans la fenêtre de paramètres pour éviter une double icône. Sous GNOME Shell, l'[extension de panneau](#panel-extension-gnome-shell) est l'équivalent dans le panneau. Sur un bureau sans hôte de barre système du tout, `tays tray` le dit et se termine au lieu de tourner invisiblement — utilisez `tays monitor` ou liez `tays toggle`.

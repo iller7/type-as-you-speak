@@ -3,13 +3,17 @@
 """Own the per-user desktop presence: the tray login (autostart) entry, the
 application menu entry, and the icon the menu entry resolves through the theme.
 
-A user entry shadows the native package's system entry. Every writer resolves
-the entry's command through the stable ``~/.local/bin/tays`` link when one
-exists and is executable (issue #469), so a setup run or a login-toggle click
-never rewires the wiring the product owns; otherwise preserve the native
-import path and source CUDA environment by selecting the launcher next to the
-interpreter rather than invoking the interpreter directly. Hidden=true
-disables either tray entry.
+The per-user writers defer to a distro package's system entries (#585): when
+the package's autostart or menu entry exists, the matching per-user copy is
+skipped instead of shadowing it, so nothing duplicates the package's desktop
+presence. The user-side ``Hidden=true`` entry is the exception — it is the
+freedesktop opt-out a user exercises over a system entry on their own
+explicit toggle. Every writer resolves the entry's command through the
+stable ``~/.local/bin/tays`` link when one exists and is executable (issue
+#469), so a setup run or a login-toggle click never rewires the wiring the
+product owns; otherwise preserve the native import path and source CUDA
+environment by selecting the launcher next to the interpreter rather than
+invoking the interpreter directly. Hidden=true disables either tray entry.
 """
 
 import os
@@ -139,6 +143,35 @@ def _publish(path: Path, data: bytes) -> None:
         staged.replace(path)
 
 
+# ---- detection: does a distro package already own the entry? (#585) --------
+
+
+def _system_autostart_dir() -> Path:
+    """The freedesktop system autostart directory — fixed by the spec, where
+    the distro packages install their tray entry (issue #207)."""
+    return Path("/etc/xdg/autostart")
+
+
+def system_tray_entry() -> Path | None:
+    """The distro package's system tray entry, when one exists."""
+    candidate = _system_autostart_dir() / f"{APP_ID}.desktop"
+    return candidate if candidate.is_file() else None
+
+
+def _data_dirs() -> list[Path]:
+    raw = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+    return [Path(part) for part in raw.split(":") if part]
+
+
+def system_app_entry() -> Path | None:
+    """The distro package's application menu entry, across XDG_DATA_DIRS."""
+    for data_dir in _data_dirs():
+        candidate = data_dir / "applications" / f"{APP_ENTRY_ID}.desktop"
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def _write(command: list[str], hidden: bool) -> Path:
     path = entry_path()
     lines = [
@@ -157,14 +190,20 @@ def _write(command: list[str], hidden: bool) -> Path:
     return path
 
 
-def enable(executable: str | None = None) -> Path:
-    """Write (or re-enable) the autostart entry. Returns the entry path."""
+def enable(executable: str | None = None) -> Path | None:
+    """Write (or re-enable) the autostart entry. Returns the entry path, or
+    None when the distro package's system entry exists (#585): the per-user
+    copy would shadow it, so the package keeps owning the entry."""
+    if system_tray_entry() is not None:
+        return None
     return _write(_command(executable or sys.executable), hidden=False)
 
 
 def disable(executable: str | None = None) -> Path:
     """Turn the entry off with ``Hidden=true`` (see the module docstring).
-    Returns the entry path (created with the hidden flag if absent)."""
+    Returns the entry path (created with the hidden flag if absent). The
+    user-side entry is the freedesktop opt-out over a package's system
+    entry, so it is written even when one exists (#585)."""
     return _write(_command(executable or sys.executable), hidden=True)
 
 
@@ -197,13 +236,19 @@ def app_icon_path() -> Path:
     )
 
 
-def install_app_entry(executable: str | None = None) -> tuple[Path, Path | None]:
+def install_app_entry(executable: str | None = None) -> tuple[Path | None, Path | None]:
     """Write the desktop menu entry and install its icon (issue #269).
 
     Independent of the tray autostart entry: users who turn the tray off
     still need a way to start the application. The icon is best effort — a
     missing icon file or an unwritable theme directory must not fail setup,
-    so its path comes back as None when it could not be installed."""
+    so its path comes back as None when it could not be installed.
+
+    Returns ``(None, None)`` when the distro package's system menu entry
+    exists (#585): the per-user copy would shadow it, so the package keeps
+    owning the menu presence."""
+    if system_app_entry() is not None:
+        return None, None
     return _write_app_entry(_command(executable or sys.executable, ("monitor",)))
 
 
@@ -256,13 +301,14 @@ def _refresh_icon_cache(theme_dir: Path) -> None:
         pass
 
 
-def write_login_entries() -> tuple[Path, Path, Path | None, bool]:
+def write_login_entries() -> tuple[Path | None, Path | None, Path | None, bool]:
     """Write the tray autostart entry and the app-menu entry against the
     stable ``~/.local/bin/tays`` launcher (issue #469): source installs use
     the stable launcher across upgrades and legacy rollback, and a
     source-first wiring takes effect through what that link resolves to —
     never through a per-entry Exec edit. Returns
-    ``(tray_entry, menu_entry, icon_path_or_None, tray_hidden)``.
+    ``(tray_entry, menu_entry, icon_path_or_None, tray_hidden)``; a surface
+    whose system entry a distro package owns comes back as None (#585).
 
     The config import stays lazy: this module is stdlib-only at import time
     (the installer and the wiring both run it without the package's other
@@ -271,14 +317,28 @@ def write_login_entries() -> tuple[Path, Path, Path | None, bool]:
 
     launcher = str(Path.home() / ".local/bin/tays")
     hidden = not load_config().get("tray_visible", True)
-    tray = _write([launcher, "tray", "--detach"], hidden)
-    menu, icon = _write_app_entry([launcher, "monitor"])
+    tray = (
+        None
+        if system_tray_entry() is not None
+        else _write([launcher, "tray", "--detach"], hidden)
+    )
+    menu, icon = (
+        (None, None)
+        if system_app_entry() is not None
+        else _write_app_entry([launcher, "monitor"])
+    )
     return tray, menu, icon, hidden
 
 
 if __name__ == "__main__":
     tray, menu, icon, hidden = write_login_entries()
-    print(f"Tray icon {'disabled' if hidden else 'autostart'} -> {tray}")
-    print(f"desktop menu entry -> {menu}")
-    if icon is None:
+    if tray is None:
+        print("Tray autostart -> skipped: the package's system entry owns login")
+    else:
+        print(f"Tray icon {'disabled' if hidden else 'autostart'} -> {tray}")
+    if menu is None:
+        print("Desktop menu entry -> skipped: the package's system entry exists")
+    else:
+        print(f"desktop menu entry -> {menu}")
+    if menu is not None and icon is None:
         print("Could not install the app icon. The menu may show a generic icon.")
