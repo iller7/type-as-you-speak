@@ -202,7 +202,7 @@ def _build_recognizer(
             describe=lambda: "drain=EOF, buf=0b, thread_alive=False",
         )
         start = time.perf_counter()
-        status = engine.run_session(reader, engine.session.time.time())
+        status = engine.run_session(reader)
         elapsed = time.perf_counter() - start
         if engine_name == "whisper":
             support().verified_backend(recognition_model, device)
