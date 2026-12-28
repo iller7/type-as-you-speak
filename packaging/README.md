@@ -96,6 +96,8 @@ flatpak-builder --user --force-clean _build/flatpak dist/flatpak/io.github.iller
 
 The generator verifies downloaded dependency hashes against PyPI and produces explicit source URLs/hashes. It packages the current local application wheel; build commands use `--no-index --no-deps` and cannot fetch missing dependencies. The ungenerated template is not a standalone build input.
 
+The `--share=network` grant is deliberate (#584): the first-run flow downloads model weights inside the sandbox — the manifest's `HF_HUB_DISABLE_TELEMETRY=1` confirms in-sandbox HF hub usage — so without the grant a Flatpak user's first run could not fetch models at all. The network is for model acquisition; strict offline mode stays enforced by the process guard, not by the sandbox: a strict-offline session is denied network-dependent dictation features regardless of the grant.
+
 Before shipping: supply and verify `ffmpeg`/`pactl` runtime tools, validate the generated manifest and AppStream identity with Flathub tooling, test the host socket integration on KDE/GNOME, and assess a RemoteDesktop-portal input backend. Native CLI access to `/dev/uinput` does not establish that a sandbox can use it. Flatpak is deliberately excluded from tagged publishing until these checks pass; removing that gate requires desktop evidence.
 
 ## Release evidence
