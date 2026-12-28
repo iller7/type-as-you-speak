@@ -21,7 +21,7 @@ from pathlib import Path
 if os.name == "posix":
     import fcntl
 
-from . import readback, status, system
+from . import readback, runtime, status, system
 
 
 def source_environment_lock():
@@ -315,7 +315,61 @@ def _allow_start(strict_offline: bool) -> bool:
     return True
 
 
+def _override_env(_args) -> dict[str, str]:
+    """The per-run overrides as env for a fresh process — config._ENV_MAP
+    maps DICTATE_MODEL/DICTATE_ENGINE back onto the config keys at load."""
+    env: dict[str, str] = {}
+    model = getattr(_args, "model", None)
+    engine = getattr(_args, "engine", None)
+    if model:
+        env["DICTATE_MODEL"] = model
+    if engine:
+        env["DICTATE_ENGINE"] = engine
+    return env
+
+
+def _stale_override(_args) -> bool:
+    """True when a per-run override is not yet what this process's session
+    runtime reads. runtime.CFG and the globals derived from it load once at
+    import (runtime.py), and the CLI imports runtime before cmd_start runs —
+    so setting DICTATE_* in os.environ here would silently not apply: the
+    session would run the import-time config while the preflight's fresh
+    load validated the override (#793). Equal means this process already
+    reads the override and needs no restart; a fresh process always answers
+    False, its runtime having loaded with the override in its env."""
+    model = getattr(_args, "model", None)
+    if model and runtime.CFG.get("model_name") != model:
+        return True
+    engine = getattr(_args, "engine", None)
+    return bool(engine) and str(runtime.CFG.get("engine", "whisper")) != engine
+
+
+def _reexec_with_overrides(_args) -> int:
+    """Replace this process with a fresh `tays start` carrying the overrides
+    in its env — the mechanism cmd_toggle's detached child already uses
+    (#793). The child's runtime loads config at import with DICTATE_MODEL/
+    DICTATE_ENGINE present, so the session runs exactly what the preflight
+    validates. Same pid, same terminal, same stdio; the exec'd process takes
+    the lock, ducks and runs the session itself. Only reached when the exec
+    failed."""
+    env = {**os.environ, **_override_env(_args)}
+    argv = [sys.executable, "-m", "type_as_you_speak", *sys.argv[1:]]
+    try:
+        os.execve(sys.executable, argv, env)
+    except OSError as error:
+        print(
+            f"tays: cannot restart with the per-run overrides: {error}",
+            file=sys.stderr,
+        )
+        return 1
+    return 1  # unreachable — execve does not return
+
+
 def cmd_start(_args) -> int:
+    if _stale_override(_args):
+        # The override this process's import-time runtime cannot see:
+        # restart so the session runs what the user asked for (#793).
+        return _reexec_with_overrides(_args)
     strict_offline = system._config.load_config()["strict_offline"]
     if not _allow_start(strict_offline):
         return 2
@@ -344,19 +398,12 @@ def cmd_start(_args) -> int:
     restore_audio = False
     try:
         system._reset_capture_state()
-        if getattr(_args, "model", None):
-            # Per-run model override. Must be set BEFORE the engine is imported —
-            # the engine reads its config (and DICTATE_MODEL) at import time.
-            os.environ["DICTATE_MODEL"] = _args.model
-        if getattr(_args, "engine", None):
-            # Per-run engine override — the same import-time rule applies
-            # (DICTATE_ENGINE -> engine, see config._ENV_MAP).
-            os.environ["DICTATE_ENGINE"] = _args.engine
         # Refuse a start the engine cannot run (#288 first-load walk) BEFORE
         # the duck and the START line: a refused start must not touch the
         # volume, and the reason belongs in the log/terminal, not a dead
-        # child's silence. The overrides above are in the env, so this read
-        # sees them.
+        # child's silence. The override is visible to this read: the re-exec'd
+        # process carries it in its env (#793), and when no restart was
+        # needed the import-time runtime already equals it.
         cfg = system._config.load_config()
         engine = cfg.get("engine", "whisper")
         hint = _start_blocked_hint(engine, cfg.get("model_name"))
