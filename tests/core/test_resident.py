@@ -3,9 +3,10 @@ the ASR model loaded between dictation sessions, served over local Unix IPC.
 
 The contract under test, settled in the #427 design decision (2026-12-23):
 
-- off by default (``resident_engine = false``); Linux/POSIX-only and
-  whisper-only in v1 — ignored combinations get a ``config_warnings()``
-  entry naming the key, never a value;
+- off by default (``resident_engine = false``); Linux/POSIX-only — an
+  unsupported platform gets a ``config_warnings()`` entry naming the key,
+  never a value; every registered engine is a valid holder engine
+  (maintainer decision 2026-12-28, recorded on #427);
 - the holder owns its own lock/pid pair (``resident.pid`` + ``resident.lock``
   through the existing ``_acquire_lock`` machinery): a double spawn loses the
   flock and exits quietly — exactly one holder per user;
@@ -162,17 +163,15 @@ def test_unsupported_platform_ignores_with_a_warning(monkeypatch):
     assert config.load_config()["resident_engine"] is True
 
 
-def test_non_whisper_engine_ignores_with_a_warning(monkeypatch):
-    # v1 covers the whisper engine; granite/parakeet keep the cold-load path.
-    monkeypatch.setenv("DICTATE_RESIDENT_ENGINE", "1")
-    monkeypatch.setenv("DICTATE_ENGINE", "granite")
-    joined = " | ".join(config.config_warnings())
-    assert "resident_engine" in joined
-    assert "granite" in joined
-    # With whisper the combination is valid: no resident warning.
-    monkeypatch.setenv("DICTATE_ENGINE", "whisper")
-    joined = " | ".join(config.config_warnings())
-    assert "resident_engine" not in joined
+def test_every_registered_engine_is_a_valid_holder_engine(monkeypatch):
+    # Maintainer decision (2026-12-28, recorded on #427): the holder serves
+    # every registered engine — the v1 whisper-only warning is gone. Each
+    # engine is a valid combination; no resident warning names any of them.
+    for name in ("whisper", "granite", "parakeet", "cohere"):
+        monkeypatch.setenv("DICTATE_RESIDENT_ENGINE", "1")
+        monkeypatch.setenv("DICTATE_ENGINE", name)
+        joined = " | ".join(config.config_warnings())
+        assert "resident_engine" not in joined
 
 
 def test_supported_gate_matches_the_platform():
@@ -204,7 +203,7 @@ def _patch_engines(monkeypatch, provider=None):
     calls = []
 
     def fake_get(name):
-        assert name == "whisper", "the holder serves whisper only (v1 scope)"
+        calls.append(name)
         if provider is not None:
             return provider
         return SimpleNamespace(
@@ -223,10 +222,24 @@ def test_serve_exits_quietly_when_the_feature_is_off(monkeypatch):
     assert resident.serve() == 0
 
 
-def test_serve_exits_quietly_for_a_non_whisper_engine(monkeypatch):
+def test_serve_loads_a_non_whisper_engine(monkeypatch):
+    # Maintainer decision (2026-12-28, recorded on #427): every registered
+    # engine is a valid holder engine — granite loads and warms like whisper.
     _write_user_config('resident_engine = true\nengine = "granite"\n')
-    _patch_engines(monkeypatch)
+    loaded = []
+    provider = SimpleNamespace(
+        name="granite",
+        build=lambda: loaded.append("build") or SimpleNamespace(),
+        warmup=lambda model: loaded.append("warmup"),
+        transcribe_words=None,
+        has_word_timestamps=False,
+        transcribe=lambda model, audio, prompt=None: "",
+    )
+    calls = _patch_engines(monkeypatch, provider=provider)
+    monkeypatch.setattr(runtime, "HOLDER_IDLE_S", 0.05)
     assert resident.serve() == 0
+    assert loaded[:2] == ["build", "warmup"]
+    assert calls == ["granite"]
 
 
 def test_serve_exits_quietly_when_another_holder_owns_the_lock(
@@ -400,12 +413,14 @@ def _fake_segments():
     ]
 
 
-def _serve_thread(model, fingerprint, idle_s, stop=None):
+def _serve_thread(model, fingerprint, idle_s, stop=None, provider=None):
     srv = resident._bind_socket()
     result = {}
 
     def run():
-        result["rc"] = resident._serve_loop(srv, model, fingerprint, idle_s, stop)
+        result["rc"] = resident._serve_loop(
+            srv, model, fingerprint, idle_s, stop, provider=provider
+        )
 
     thread = threading.Thread(target=run, daemon=True)
     thread.start()
@@ -447,6 +462,75 @@ def test_the_loop_serves_a_real_proxy_roundtrip():
         assert (segs[0].words[1].start, segs[0].words[1].end) == (0.4, 0.8)
         assert not segs[1].words  # words=None stays falsy: the gate skips it
         assert info is None
+    finally:
+        if proxy is not None:
+            proxy.close()
+        thread.join(timeout=5)
+    assert result.get("rc") == 0
+
+
+def test_the_loop_serves_a_word_engine_roundtrip():
+    # Maintainer decision (2026-12-28, recorded on #427): adapter engines
+    # with word timestamps ride the holder too — the wire carries the word
+    # list, and the proxy hands back the attribute shape the word round
+    # consumes.
+    def transcribe_words(model, audio, prompt=None):
+        assert prompt is None  # the word round never sends a prompt
+        return [
+            SimpleNamespace(word="Hello", start=0.0, end=0.4),
+            SimpleNamespace(word="world.", start=0.4, end=0.8),
+        ]
+
+    provider = SimpleNamespace(
+        name="test-adapter",
+        transcribe_words=transcribe_words,
+        has_word_timestamps=True,
+    )
+    srv, thread, result = _serve_thread(
+        SimpleNamespace(), _fp(), 2.0, provider=provider
+    )
+    proxy = None
+    try:
+        assert _wait_for_socket(resident.socket_path())
+        proxy = resident.try_connect()
+        audio = np.array([0.1, -0.2, 0.3], dtype=np.float32)
+        words = proxy.transcribe_words(audio)
+        assert [(w.word, w.start, w.end) for w in words] == [
+            ("Hello", 0.0, 0.4),
+            ("world.", 0.4, 0.8),
+        ]
+    finally:
+        if proxy is not None:
+            proxy.close()
+        thread.join(timeout=5)
+    assert result.get("rc") == 0
+
+
+def test_the_loop_serves_a_blob_engine_roundtrip():
+    # The wordless engine: the wire carries the text blob and the prompt the
+    # blob round passes, verbatim.
+    seen = {}
+
+    def transcribe(model, audio, prompt=None):
+        seen["prompt"] = prompt
+        return "Hello world."
+
+    provider = SimpleNamespace(
+        name="test-blob",
+        transcribe_words=None,
+        has_word_timestamps=False,
+        transcribe=transcribe,
+    )
+    srv, thread, result = _serve_thread(
+        SimpleNamespace(), _fp(), 2.0, provider=provider
+    )
+    proxy = None
+    try:
+        assert _wait_for_socket(resident.socket_path())
+        proxy = resident.try_connect()
+        audio = np.array([0.1, -0.2, 0.3], dtype=np.float32)
+        assert proxy.transcribe_blob(audio, "the committed tail") == "Hello world."
+        assert seen["prompt"] == "the committed tail"
     finally:
         if proxy is not None:
             proxy.close()
@@ -518,6 +602,11 @@ def test_an_inflight_decode_always_completes():
         assert _wait_for_socket(resident.socket_path())
         client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         client.connect(str(resident.socket_path()))
+        # The holder announces its engine on the fresh connection (#427):
+        # the raw client reads the hello before its first request.
+        hello = b""
+        while b"\n" not in hello:
+            hello += client.recv(4096)
         request = {
             "op": "transcribe",
             "audio_b64": base64.b64encode(np.zeros(160, np.float32).tobytes()).decode(),
@@ -705,6 +794,50 @@ def test_try_connect_is_zero_wait_and_never_raises():
     stale.close()
 
 
+def test_try_connect_refuses_a_holder_of_another_engine():
+    # The #769 guarantee, engine-agnostic (maintainer decision 2026-12-28,
+    # recorded on #427): the holder announces the engine it loaded on the
+    # fresh connection, and a session whose engine differs refuses it — a
+    # per-run --engine override must never meet a holder whose model
+    # interface is another engine's (observed shape: cohere session + warm
+    # whisper holder). The matching session connects.
+    srv, thread, result = _serve_thread(SimpleNamespace(), _fp(), 2.0)
+    try:
+        assert _wait_for_socket(resident.socket_path())
+        assert resident.try_connect("cohere") is None  # the holder is whisper
+        proxy = resident.try_connect("whisper")
+        assert proxy is not None
+        proxy.close()
+    finally:
+        thread.join(timeout=5)
+    assert result.get("rc") == 0
+
+
+def test_try_connect_refuses_a_holder_that_does_not_announce():
+    # A holder that does not announce its engine (an older build, a protocol
+    # mismatch) is refused: warmth is a bonus, and an unverifiable holder is
+    # treated as cold — the session loads locally. Never raises, never hangs.
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    srv.bind(str(resident.socket_path()))
+    srv.listen(1)
+
+    def run():
+        try:
+            conn, _ = srv.accept()
+        except OSError:
+            return
+        try:
+            conn.sendall(b"not json\n")
+        finally:
+            conn.close()
+
+    threading.Thread(target=run, daemon=True).start()
+    try:
+        assert resident.try_connect("whisper") is None
+    finally:
+        srv.close()
+
+
 @pytest.mark.parametrize(
     "behaviour",
     ["error-reply", "close-without-reply", "malformed-reply"],
@@ -714,6 +847,9 @@ def test_every_holder_failure_raises_resident_error(behaviour):
     # proxy turns every failure into ResidentError, which the session's
     # existing transcribe error path routes to the in-process CPU fallback.
     def handler(conn):
+        # The real holder announces its engine on the fresh connection
+        # (#427); the probe reads the hello before the first request.
+        conn.sendall((json.dumps({"hello": {"engine": "whisper"}}) + "\n").encode())
         if behaviour == "close-without-reply":
             return  # the peer just closes: no reply at all
         if behaviour == "error-reply":
@@ -847,7 +983,12 @@ def test_engine_main_reuses_a_warm_holder(monkeypatch, main_harness):
     stub_proxy = SimpleNamespace(
         resident=True, transcribe=None, close=lambda: closed.append(True)
     )
-    monkeypatch.setattr(resident, "try_connect", lambda: stub_proxy)
+    offered = []
+    monkeypatch.setattr(
+        resident,
+        "try_connect",
+        lambda engine: offered.append(engine) or stub_proxy,
+    )
     monkeypatch.setattr(
         resident,
         "spawn_holder",
@@ -872,6 +1013,7 @@ def test_engine_main_reuses_a_warm_holder(monkeypatch, main_harness):
     model, vad = main_harness["prepared"]
     assert model is stub_proxy
     assert vad is fake_vad
+    assert offered == [runtime.ENGINE]  # the probe gets this session's engine
     assert closed == [True]  # the connection drop starts the idle countdown
 
 
@@ -880,7 +1022,7 @@ def test_engine_main_spawns_best_effort_when_cold(monkeypatch, main_harness):
     # session loads the model locally exactly as today — the first session
     # after the holder starts still pays the cold load.
     monkeypatch.setitem(runtime.CFG, "resident_engine", True)
-    monkeypatch.setattr(resident, "try_connect", lambda: None)
+    monkeypatch.setattr(resident, "try_connect", lambda engine: None)
     spawned = []
     monkeypatch.setattr(resident, "spawn_holder", lambda: spawned.append(True))
     built = object()
@@ -898,33 +1040,62 @@ def test_engine_main_spawns_best_effort_when_cold(monkeypatch, main_harness):
     assert model is built
 
 
-def test_engine_main_ignores_a_warm_holder_for_a_non_whisper_engine(
-    monkeypatch, main_harness
-):
-    # v1 scope: the holder serves whisper only (serve()'s own check). A
-    # non-whisper session must neither connect to nor spawn for a warm
-    # whisper holder: the proxy exposes transcribe() only, so the engine's
-    # round loop meets an AttributeError on every round and the session
-    # types nothing (observed: cohere session + warm holder, issue #769).
-    # The session loads locally exactly as with the feature off.
+def test_engine_main_connects_a_matching_non_whisper_session(monkeypatch, main_harness):
+    # Maintainer decision (2026-12-28, recorded on #427): every engine may
+    # ride a warm holder — a cohere session with the feature on connects
+    # exactly like whisper does, and the probe gets the engine THIS session
+    # decodes with (per-run --engine overrides included).
     monkeypatch.setattr(runtime, "ENGINE", "cohere")
     monkeypatch.setitem(runtime.CFG, "resident_engine", True)
+    proxy = SimpleNamespace(close=lambda: None)
+    offered = []
     monkeypatch.setattr(
         resident,
         "try_connect",
-        lambda: pytest.fail("a non-whisper session must not connect to the holder"),
+        lambda engine: offered.append(engine) or proxy,
     )
     monkeypatch.setattr(
-        resident,
-        "spawn_holder",
-        lambda: pytest.fail("the holder serves whisper only - no spawn"),
+        resident, "spawn_holder", lambda: pytest.fail("warm holder: no spawn")
     )
+    monkeypatch.setattr(engines, "get", lambda name: _provider(object()))
+    monkeypatch.setattr(models, "get_vad", lambda: lambda arr: None)
+    from type_as_you_speak import engine
+
+    assert engine.main() == 0
+    assert offered == ["cohere"]
+    model, _vad = main_harness["prepared"]
+    assert model is proxy
+
+
+def test_engine_main_falls_back_when_the_probe_refuses(monkeypatch, main_harness):
+    # The #769 guarantee, engine-agnostic (maintainer decision 2026-12-28,
+    # recorded on #427): the gate is the connection-time handshake — the
+    # holder announces its engine and the probe refuses a mismatch (a
+    # per-run --engine override must never meet a holder whose model
+    # interface is another engine's; observed shape: cohere session + warm
+    # whisper holder, issue #769). A refused probe falls through to the
+    # local load plus a best-effort spawn — the flock makes a duplicate
+    # spawn exit quietly inside the holder.
+    monkeypatch.setattr(runtime, "ENGINE", "cohere")
+    monkeypatch.setitem(runtime.CFG, "resident_engine", True)
+    offered = []
+    monkeypatch.setattr(
+        resident,
+        "try_connect",
+        lambda engine: (
+            offered.append(engine) or None
+        ),  # refused: the holder is another engine
+    )
+    spawned = []
+    monkeypatch.setattr(resident, "spawn_holder", lambda: spawned.append(True))
     built = object()
     monkeypatch.setattr(engines, "get", lambda name: _provider(built))
     monkeypatch.setattr(models, "get_vad", lambda: lambda arr: None)
     from type_as_you_speak import engine
 
     assert engine.main() == 0
+    assert offered == ["cohere"]
+    assert spawned == [True]
     model, _vad = main_harness["prepared"]
     assert model is built
 

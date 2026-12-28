@@ -103,7 +103,7 @@ def blob_session(
         ),
     )
 
-    def run(chunks):
+    def run(chunks, model=None):
         it = iter(chunks)
 
         def read_chunk(**kwargs):
@@ -117,7 +117,9 @@ def blob_session(
             _buf=b"",
             _thread=SimpleNamespace(is_alive=lambda: False),
         )
-        return engine.run_session(reader, clock.now, prepared=(object(), vad))
+        return engine.run_session(
+            reader, clock.now, prepared=(model if model is not None else object(), vad)
+        )
 
     return SimpleNamespace(run=run, typed=typed, calls=calls, vad=vad)
 
@@ -130,6 +132,27 @@ def test_whole_reading_flushes_at_session_end(monkeypatch, tmp_path):
     s = blob_session(monkeypatch, tmp_path, ["hello world"])
     assert s.run(speech(1)) == 0
     assert s.typed == ["hello world"]
+
+
+def test_a_resident_blob_model_bypasses_the_provider(monkeypatch, tmp_path):
+    # Maintainer decision (2026-12-28, recorded on #427): with a resident
+    # model the blob round consumes the holder's text over the resident
+    # seam — the provider's transcribe is never called.
+    s = blob_session(monkeypatch, tmp_path, ["hello world"])
+    provider = engine.engines._PROVIDERS["test-blob"]
+
+    def fail_provider(model, audio, prompt=None):
+        raise AssertionError(
+            "the provider transcribe must not run for a resident model"
+        )
+
+    monkeypatch.setattr(provider, "transcribe", fail_provider)
+    resident_model = SimpleNamespace(
+        resident=True, transcribe_blob=lambda audio, prompt=None: "hello world"
+    )
+    assert s.run(speech(1), model=resident_model) == 0
+    assert s.typed == ["hello world"]
+    assert s.calls == []  # the provider transcribe was never called
 
 
 def test_reading_commits_only_after_it_survives_a_redecode(monkeypatch, tmp_path):

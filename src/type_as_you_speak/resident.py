@@ -58,6 +58,13 @@ from . import config, lifecycle, offline, runtime, session_log, system
 # enough to notice an EOF or a stop flag, cheap enough to be invisible.
 _POLL_S = 0.5
 
+# The bounded read the warmth probe gives the holder's hello (#427): the
+# holder announces its engine right after accept (the socket only exists
+# once the load and warmup are done), so the hello arrives in microseconds —
+# this bound only ever fires against a hung holder, and the probe's promise
+# is that a session never waits on one.
+_HELLO_S = 0.5
+
 
 class ResidentError(RuntimeError):
     """The holder is unreachable or failed mid-request. The session's
@@ -77,11 +84,17 @@ def socket_path() -> Path:
 
 def _config_fingerprint(cfg: dict) -> str:
     """The config the loaded model was chosen for (#427): engine, model and
-    device. A change on a new connection unloads the holder."""
+    device. A change on a new connection unloads the holder. Every engine
+    keeps its own model key (model_name, granite_model, parakeet_model,
+    cohere_model), so all of them are part of the fingerprint — any of them
+    moving retires the holder exactly like the whisper key did."""
     return json.dumps(
         {
             "engine": str(cfg.get("engine", "whisper")).strip().lower(),
             "model_name": str(cfg.get("model_name", "")),
+            "granite_model": str(cfg.get("granite_model", "")),
+            "parakeet_model": str(cfg.get("parakeet_model", "")),
+            "cohere_model": str(cfg.get("cohere_model", "")),
             "device": str(cfg.get("device", "")),
         },
         sort_keys=True,
@@ -94,17 +107,16 @@ def _config_fingerprint(cfg: dict) -> str:
 def serve() -> int:
     """The holder entry point (python -m type_as_you_speak.resident).
 
-    Quiet exits (0) are the normal course: the feature off, a non-whisper
-    engine (v1 scope), or another holder already owns the flock. Exit 2 is
-    the fail-closed guard refusal or a model-load failure, mirroring
+    Quiet exits (0) are the normal course: the feature off, or another
+    holder already owns the flock. Every registered engine is a valid
+    holder engine (maintainer decision 2026-12-28, recorded on #427). Exit
+    2 is the fail-closed guard refusal or a model-load failure, mirroring
     engine.main()'s codes."""
     if not supported():
         return 0
     cfg = config.load_config()
     if not cfg.get("resident_engine", False):
         return 0
-    if str(cfg.get("engine", "whisper")).strip().lower() != "whisper":
-        return 0  # v1 covers whisper only; config_warnings() tells the user
     if cfg.get("strict_offline", True):
         # The same irreversible guard as engine.main(), applied BEFORE the
         # inference stack is imported. Fail closed: no model load without it.
@@ -149,7 +161,9 @@ def _serve(cfg: dict) -> int:
             system._log_line(f"resident holder warmup: {engines.error_detail(e)}")
     fingerprint = _config_fingerprint(cfg)
     srv = _bind_socket()
-    return _serve_loop(srv, model, fingerprint, runtime.HOLDER_IDLE_S)
+    return _serve_loop(
+        srv, model, fingerprint, runtime.HOLDER_IDLE_S, provider=provider
+    )
 
 
 def _bind_socket() -> socket.socket:
@@ -167,11 +181,14 @@ def _bind_socket() -> socket.socket:
     return srv
 
 
-def _serve_loop(srv, model, fingerprint, idle_s, stop=None) -> int:
+def _serve_loop(srv, model, fingerprint, idle_s, stop=None, provider=None) -> int:
     """Serve connections until the idle bound passes with no open connection
     (or the config moved on). The socket file goes with the holder."""
     path = socket_path()
     open_conns = []
+    # The engine the hello announces (#427): the provider's own name, with
+    # the whisper default for a provider-less serve thread.
+    hello_engine = getattr(provider, "name", None) or "whisper"
     last_seen = time.monotonic()
     try:
         while True:
@@ -206,15 +223,17 @@ def _serve_loop(srv, model, fingerprint, idle_s, stop=None) -> int:
                     conn.close()
                     break
                 conn.settimeout(None)
+                _send_hello(conn, hello_engine)
                 open_conns.append(conn)
                 last_seen = time.monotonic()
             for conn in readable:
                 if conn is srv:
                     continue
-                # v1 serves connections synchronously, one at a time (a
-                # dictation app's sessions are one-at-a-time; the rest queue
-                # in the listener's backlog). The drop starts the countdown.
-                _serve_connection(conn, model)
+                # The holder serves connections synchronously, one at a time
+                # (a dictation app's sessions are one-at-a-time; the rest
+                # queue in the listener's backlog). The drop starts the
+                # countdown.
+                _serve_connection(conn, model, provider)
                 open_conns.remove(conn)
                 conn.close()
                 last_seen = time.monotonic()
@@ -235,10 +254,10 @@ def _serve_loop(srv, model, fingerprint, idle_s, stop=None) -> int:
     return 0
 
 
-def _serve_connection(conn, model) -> None:
+def _serve_connection(conn, model, provider=None) -> None:
     """Read JSON-line requests until the peer closes (EOF) or the connection
     breaks; the caller then drops it and the idle countdown starts. Synchronous
-    by design: one connection at a time (v1), the listener's backlog holding
+    by design: one connection at a time, the listener's backlog holding
     the rest."""
     buf = b""
     try:
@@ -249,23 +268,33 @@ def _serve_connection(conn, model) -> None:
             buf += chunk
             while b"\n" in buf:
                 line, buf = buf.split(b"\n", 1)
-                if not _serve_request(conn, model, line):
+                if not _serve_request(conn, model, line, provider):
                     return  # the connection broke mid-request
     except OSError:
         return
 
 
-def _serve_request(conn, model, line: bytes) -> bool:
+def _serve_request(conn, model, line: bytes, provider=None) -> bool:
     """One request, one reply. Any failure replies with the error TYPE only
     (the house contract); the proxy turns it into ResidentError and the
-    session falls back to its in-process CPU model."""
+    session falls back to its in-process CPU model. The op names the engine
+    shape the session's round is in (#427): transcribe (whisper's segment
+    API), words (the #288 adapter engines' word list) or blob (wordless
+    engines' text)."""
     try:
         request = json.loads(line)
-        if request.get("op") != "transcribe":
+        op = request.get("op")
+        if op not in ("transcribe", "words", "blob"):
             raise ValueError("unsupported op")
         audio = np.frombuffer(base64.b64decode(request["audio_b64"]), dtype=np.float32)
-        segments, _info = model.transcribe(audio, **(request.get("kwargs") or {}))
-        reply = {"segments": _serialize_segments(segments)}
+        if op == "transcribe":
+            segments, _info = model.transcribe(audio, **(request.get("kwargs") or {}))
+            reply = {"segments": _serialize_segments(segments)}
+        elif op == "words":
+            words = provider.transcribe_words(model, audio, None)
+            reply = {"words": _serialize_words(words)}
+        else:  # blob
+            reply = {"text": provider.transcribe(model, audio, request.get("prompt"))}
     except Exception as error:
         # Type-only: never the message, never the audio, never the kwargs.
         session_log.log(f"resident holder: request failed ({type(error).__name__})")
@@ -298,32 +327,83 @@ def _serialize_segments(segments) -> list:
     return out
 
 
+def _serialize_words(words) -> list:
+    """Exactly the fields the word gate consumes: word word/start/end — the
+    faster-whisper Word shape the #288 adapters carry too (#427)."""
+    return [{"word": w.word, "start": w.start, "end": w.end} for w in words]
+
+
+def _audio_b64(audio) -> str:
+    """The wire encoding (#427): float32 audio as base64."""
+    return base64.b64encode(
+        np.ascontiguousarray(audio, dtype=np.float32).tobytes()
+    ).decode()
+
+
+def _send_hello(conn, engine_name: str) -> None:
+    """Announce the loaded engine on a fresh connection (#427): the session's
+    warmth probe refuses a holder whose engine differs from the session's
+    (#769's guarantee, engine-agnostic). Best-effort: a broken connection
+    surfaces on the first request, which reports the error type."""
+    try:
+        conn.sendall((json.dumps({"hello": {"engine": engine_name}}) + "\n").encode())
+    except OSError:
+        pass
+
+
 # ---- the session side ----------------------------------------------------------
 
 
 class Proxy:
     """The session-side handle on a warm holder (#427). Presents the model
-    interface the session consumes — transcribe(audio, **kwargs) ->
-    (segments, info) — over the persistent connection. ``resident = True`` is
-    the warmup-skip marker: the holder already ran the throwaway decode at
-    load time, so run_session must not re-warm it. Every failure raises
-    ResidentError."""
+    interfaces the session's rounds consume over the persistent connection —
+    transcribe(audio, **kwargs) -> (segments, info) for whisper,
+    transcribe_words(audio) -> word list for the #288 adapters and
+    transcribe_blob(audio, prompt) -> text for wordless engines (all #427).
+    ``resident = True`` is the warmup-skip marker: the holder already ran
+    the throwaway decode at load time, so run_session must not re-warm it.
+    Every failure raises ResidentError."""
 
     resident = True
 
-    def __init__(self, sock):
+    def __init__(self, sock, buf=b""):
         self._sock = sock
-        self._buf = b""
+        self._buf = buf
 
     def transcribe(self, audio, **kwargs):
-        try:
-            request = {
-                "op": "transcribe",
-                "audio_b64": base64.b64encode(
-                    np.ascontiguousarray(audio, dtype=np.float32).tobytes()
-                ).decode(),
-                "kwargs": kwargs,
+        """The whisper shape: (segments, info) over the wire."""
+        return self._decode_reply(
+            self._roundtrip(
+                {
+                    "op": "transcribe",
+                    "audio_b64": _audio_b64(audio),
+                    "kwargs": kwargs,
+                }
+            )
+        )
+
+    def transcribe_words(self, audio):
+        """The #288 adapter shape: the word list, each word the
+        faster-whisper Word shape (word/start/end) the gate consumes."""
+        reply = self._roundtrip({"op": "words", "audio_b64": _audio_b64(audio)})
+        return [
+            SimpleNamespace(word=w["word"], start=w["start"], end=w["end"])
+            for w in reply["words"]
+        ]
+
+    def transcribe_blob(self, audio, prompt=None):
+        """The wordless-engine shape (granite): one text blob; the prompt is
+        the committed tail the blob round passes."""
+        return self._roundtrip(
+            {
+                "op": "blob",
+                "audio_b64": _audio_b64(audio),
+                "prompt": prompt,
             }
+        )["text"]
+
+    def _roundtrip(self, request: dict) -> dict:
+        try:
             self._sock.sendall((json.dumps(request) + "\n").encode())
             line = self._read_line()
         except OSError as error:
@@ -336,7 +416,7 @@ class Proxy:
                 raise ValueError("malformed reply")
             if reply.get("error"):
                 raise ResidentError(f"holder failed the request ({reply['error']})")
-            return self._decode_reply(reply)
+            return reply
         except ResidentError:
             raise
         except Exception as error:
@@ -388,11 +468,15 @@ class Proxy:
                 pass
 
 
-def try_connect():
+def try_connect(engine=None):
     """The zero-wait warmth probe (#427): None when cold — no socket file, a
     dead holder's leftover, or a holder not accepting — never raises, never
-    hangs. A session must never wait for the holder: warmth is a bonus, the
-    local load is the guarantee."""
+    hangs. ``engine`` is the session's engine: the holder announces its own
+    on the fresh connection, and a mismatch is a refusal — the #769
+    guarantee, engine-agnostic (a per-run --engine override must never meet
+    a holder whose model interface is another engine's). A session must
+    never wait for the holder: warmth is a bonus, the local load is the
+    guarantee."""
     path = socket_path()
     if not path.exists():
         return None
@@ -403,11 +487,30 @@ def try_connect():
         # backlog) immediate instead of blocking the session.
         sock.settimeout(0)
         sock.connect(str(path))
-    except OSError:
-        sock.close()
+        # The hello arrives right after accept (the socket only exists once
+        # the load and warmup are done); the bound only ever fires against
+        # a hung holder.
+        sock.settimeout(_HELLO_S)
+        buf = b""
+        while b"\n" not in buf:
+            chunk = sock.recv(4096)
+            if not chunk:
+                raise ValueError("holder closed the connection")
+            buf += chunk
+        line, rest = buf.split(b"\n", 1)
+        payload = json.loads(line)
+        hello = payload.get("hello") if isinstance(payload, dict) else None
+        announced = hello.get("engine") if isinstance(hello, dict) else None
+        if engine is not None and announced != engine:
+            raise ValueError("engine mismatch")
+        sock.settimeout(None)  # blocking request/response from here on
+        return Proxy(sock, rest)
+    except (OSError, ValueError):
+        try:
+            sock.close()
+        except OSError:
+            pass
         return None
-    sock.settimeout(None)  # blocking request/response from here on
-    return Proxy(sock)
 
 
 def spawn_holder() -> bool:

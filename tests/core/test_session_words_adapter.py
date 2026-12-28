@@ -109,7 +109,7 @@ def adapter_session(
         ),
     )
 
-    def run(chunks):
+    def run(chunks, model=None):
         it = iter(chunks)
 
         def read_chunk(**kwargs):
@@ -123,7 +123,9 @@ def adapter_session(
             _buf=b"",
             _thread=SimpleNamespace(is_alive=lambda: False),
         )
-        return engine.run_session(reader, clock.now, prepared=(object(), vad))
+        return engine.run_session(
+            reader, clock.now, prepared=(model if model is not None else object(), vad)
+        )
 
     return SimpleNamespace(run=run, typed=typed, calls=calls)
 
@@ -159,6 +161,39 @@ def test_words_commit_once_they_survive_a_redecode(monkeypatch, tmp_path):
     assert s.run(speech(2)) == 0
     assert s.typed == ["let's ship it now"]
     assert transcript(tmp_path)["text"] == "let's ship it now"
+
+
+def test_a_resident_word_model_bypasses_the_provider_adapter(monkeypatch, tmp_path):
+    # Maintainer decision (2026-12-28, recorded on #427): with a resident
+    # model the word round consumes the holder's words over the resident
+    # seam — the provider adapter is never called.
+    sentence = [
+        ("let's", 0.0, 0.25),
+        ("ship", 0.25, 0.5),
+        ("it", 0.5, 0.75),
+        ("now", 0.75, 1.0),
+    ]
+    s = adapter_session(monkeypatch, tmp_path, [sentence, sentence, []])
+    provider = engine.engines._PROVIDERS["test-adapter"]
+
+    def fail_adapter(model, audio, prompt=None):
+        raise AssertionError("the provider adapter must not run for a resident model")
+
+    monkeypatch.setattr(provider, "transcribe_words", fail_adapter)
+    readings = [sentence, sentence, []]
+    state = {"i": 0}
+
+    def resident_transcribe(audio, prompt=None):
+        words = readings[min(state["i"], len(readings) - 1)]
+        state["i"] += 1
+        return [SimpleNamespace(word=w, start=s, end=e) for (w, s, e) in words]
+
+    resident_model = SimpleNamespace(
+        resident=True, transcribe_words=resident_transcribe
+    )
+    assert s.run(speech(2), model=resident_model) == 0
+    assert s.typed == ["let's ship it now"]
+    assert s.calls == []  # the provider adapter was never called
 
 
 def test_a_flipped_word_never_commits(monkeypatch, tmp_path):

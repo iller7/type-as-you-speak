@@ -242,18 +242,17 @@ def main():
     # cold holder means today's local load, exactly as before, plus a
     # best-effort detached spawn for the NEXT session: the probe never
     # blocks and never fails the session (the design's first rule).
-    # The holder serves whisper only in v1 (serve()'s own scope check): the
-    # probe AND the spawn are gated on this session's engine, so a
-    # non-whisper session never meets a warm whisper holder — its proxy
-    # lacks the engine's model interface and every round would fail
-    # (#769). runtime.ENGINE carries per-run --engine overrides.
+    # Every engine may ride a warm holder (maintainer decision 2026-12-28,
+    # recorded on #427): the holder announces the engine it loaded on the
+    # fresh connection, and the probe refuses a mismatch (#769's guarantee,
+    # engine-agnostic — a per-run --engine override must never meet a
+    # holder whose model interface is another engine's). A refused or cold
+    # holder falls through to the local load plus a best-effort spawn; the
+    # flock makes a duplicate spawn exit quietly. runtime.ENGINE carries
+    # the per-run override and is what THIS session decodes with.
     resident_model = None
-    if (
-        runtime.CFG.get("resident_engine", False)
-        and runtime.ENGINE == "whisper"
-        and resident.supported()
-    ):
-        resident_model = resident.try_connect()
+    if runtime.CFG.get("resident_engine", False) and resident.supported():
+        resident_model = resident.try_connect(runtime.ENGINE)
         if resident_model is None:
             resident.spawn_holder()
     # Both paths prepare here (strict-offline and not): the model must load —

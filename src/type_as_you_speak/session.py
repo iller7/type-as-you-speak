@@ -907,7 +907,12 @@ def _round_words(stream, prepared, commit_lag, now, force_commit=False):
         f"dur={dur:.2f}s"
     )
     try:
-        words = provider.transcribe_words(model, segment, None)
+        if getattr(model, "resident", False):
+            # A resident model answers over the holder seam (#427): the
+            # provider adapter never runs.
+            words = model.transcribe_words(segment)
+        else:
+            words = provider.transcribe_words(model, segment, None)
     except Exception as e:
         session_log.log(f"transcribe error: {type(e).__name__}")
         stream.last_round_at = now
@@ -1006,7 +1011,12 @@ def _round_blob(stream, prepared, commit_lag, now, force_commit=False):
         f"region={start / runtime.SR:.2f}-{end / runtime.SR:.2f}s prompt={bool(prompt)}"
     )
     try:
-        raw = provider.transcribe(model, segment, prompt)
+        if getattr(model, "resident", False):
+            # A resident model answers over the holder seam (#427): the
+            # provider transcribe never runs.
+            raw = model.transcribe_blob(segment, prompt)
+        else:
+            raw = provider.transcribe(model, segment, prompt)
     except Exception as e:
         # No CPU fallback model to engage (that is whisper's ladder); a
         # mid-session failure just logs and retries next round — the
