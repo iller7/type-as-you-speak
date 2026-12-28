@@ -142,13 +142,8 @@ def get(name: str) -> EngineProvider:
             # (__package__), not the registry module itself — __name__ is
             # "type_as_you_speak.engines", which is not a package, and
             # ".granite_asr" against it resolves to a module that does not
-            # exist. The bare-name branch covers the standalone
-            # `import engines` fallback config.py carries (sibling on
-            # sys.path, same directory).
-            if __package__:
-                importlib.import_module(f".{module}", __package__)
-            else:
-                importlib.import_module(module)
+            # exist.
+            importlib.import_module(f".{module}", __package__)
     try:
         return _PROVIDERS[name]
     except KeyError:

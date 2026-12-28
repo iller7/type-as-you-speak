@@ -33,10 +33,7 @@ import tempfile
 import time
 from pathlib import Path
 
-try:
-    from .xdg import xdg_base
-except ImportError:  # also allow running the file directly
-    from xdg import xdg_base
+from .xdg import xdg_base
 
 
 def state_dir() -> Path:

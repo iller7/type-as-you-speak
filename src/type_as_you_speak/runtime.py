@@ -15,14 +15,9 @@ this module neither writes the state files nor logs.
 import math
 from pathlib import Path
 
-try:
-    from . import config as _cfgmod
-    from . import commands as _cmdmod
-    from . import session_log
-except ImportError:  # also allow running the file directly
-    import config as _cfgmod
-    import commands as _cmdmod
-    import session_log
+from . import config as _cfgmod
+from . import commands as _cmdmod
+from . import session_log
 
 # All tunables live in config.py (defaults in config/default.toml), overridable
 # by the user config file or DICTATE_* env vars. Loaded once at import so the

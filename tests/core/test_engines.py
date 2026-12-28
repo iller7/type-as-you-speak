@@ -60,38 +60,6 @@ def test_names_lists_registered_engines_before_the_lazy_ones(monkeypatch):
     assert engines.names() == ("whisper", "lazy-b", "lazy-a")
 
 
-def test_get_resolves_a_lazy_engine_by_bare_name_when_standalone(monkeypatch):
-    """The registry also works loaded as a bare sibling module — the
-    standalone `import engines` fallback config.py carries: with no
-    __package__, the lazy import resolves the bare module name instead of
-    the package-relative form."""
-    import importlib
-    import importlib.util
-    from pathlib import Path
-    from types import SimpleNamespace
-
-    spec = importlib.util.spec_from_file_location(
-        "engines_standalone", Path(engines.__file__)
-    )
-    standalone = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(standalone)
-    assert not standalone.__package__  # the bare-module context this pins
-
-    calls = []
-
-    def fake_import(name, package=None):
-        calls.append((name, package))
-        standalone._PROVIDERS["parakeet"] = standalone.EngineProvider(
-            name="parakeet", has_word_timestamps=True, build=lambda: object()
-        )
-        return SimpleNamespace(__name__=name)
-
-    monkeypatch.setattr(importlib, "import_module", fake_import)
-    provider = standalone.get("parakeet")
-    assert calls == [("parakeet_asr", None)]
-    assert provider is standalone._PROVIDERS["parakeet"]
-
-
 def test_unknown_engine_error_says_none_when_the_registry_is_empty(monkeypatch):
     """The unknown-engine error lists what is registered — or states that
     there are none when the registry holds nothing at all."""

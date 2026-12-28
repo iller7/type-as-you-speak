@@ -19,12 +19,8 @@ import stat
 from collections.abc import Callable
 from pathlib import Path
 
-try:
-    from . import engines as _engines
-    from .xdg import xdg_base
-except ImportError:  # also allow running the file directly
-    import engines as _engines  # type: ignore[no-redef]
-    from xdg import xdg_base  # type: ignore[no-redef]
+from . import engines as _engines
+from .xdg import xdg_base
 
 # Built-in defaults (identical to the original hard-coded values).
 DEFAULTS = {
