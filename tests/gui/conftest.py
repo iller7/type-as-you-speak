@@ -17,6 +17,31 @@ def wait_until(predicate, timeout=5.0):
         time.sleep(0.005)
 
 
+@pytest.fixture(autouse=True)
+def _no_unguarded_modals(monkeypatch):
+    """An unstubbed modal fails the test immediately instead of hanging it
+    (#889): every QMessageBox path opens a nested event loop that nobody
+    can close in the offscreen suite — save()'s catch-all turned a
+    one-second failure into an unbounded, reportless timeout. Tests that
+    deliberately drive a dialog stub the method before the dialog fires;
+    their stub replaces this guard (autouse fixtures instantiate first)."""
+    from PySide6.QtWidgets import QMessageBox
+
+    for _name in ("critical", "warning", "information", "question"):
+
+        def blocked(*args, _name=_name, **kwargs):
+            title = args[1] if len(args) > 1 else kwargs.get("title", "")
+            text = args[2] if len(args) > 2 else kwargs.get("text", "")
+            raise AssertionError(
+                f"unstubbed QMessageBox.{_name} in a headless GUI test "
+                f"(#889): an unguarded modal blocks the offscreen suite "
+                f"forever — stub the dialog or avoid the path.\n"
+                f"title: {title!r}\ntext: {text!r}"
+            )
+
+        monkeypatch.setattr(QMessageBox, _name, blocked)
+
+
 @pytest.fixture
 def idle_status(monkeypatch, tmp_path):
     """Keep window tests deterministic and prevent real hardware probes."""
