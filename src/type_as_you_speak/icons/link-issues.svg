@@ -1,0 +1,2 @@
+<!-- Issue-tracker badge: an original mark for this project (issue #910) — a circle with a centre dot, the shape issue trackers use for an open issue. Template: __INK__ is replaced with the scheme's ink colour at render time (gui_vendors). -->
+<svg role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><title>Issue tracker</title><circle cx="12" cy="12" r="9" fill="none" stroke="__INK__" stroke-width="2.5"/><circle cx="12" cy="12" r="3.2" fill="__INK__"/></svg>

@@ -414,14 +414,20 @@ def test_one_canonical_icon_set():
     """Icon standardisation: one canonical folder — the package's icons/
     holds the coral app icon, the grey/red status pair (the Qt tray reads
     them directly, install.sh --applet copies the status pair into the
-    hicolor theme, and every route's menu entry uses the bare name) and the
-    engines' vendor marks (#750: the logo beside each engine name and in the
-    Help panel's vendor block). data/icons keeps only the pre-rendered
-    packaging PNGs; the applet bundles no icons of its own."""
+    hicolor theme, and every route's menu entry uses the bare name), the
+    engines' vendor marks (#750: the logo beside each engine name and in
+    the Help panel's vendor block) and the About page's link badges
+    (#910: one small mark per project and donation link). data/icons
+    keeps only the pre-rendered packaging PNGs; the applet bundles no
+    icons of its own."""
     icons = sorted(
         path.name for path in (ROOT / "src/type_as_you_speak/icons").glob("*.svg")
     )
     assert icons == [
+        "link-github.svg",
+        "link-issues.svg",
+        "link-kofi.svg",
+        "link-sponsor.svg",
         "type-as-you-speak-active.svg",
         "type-as-you-speak-idle.svg",
         "type-as-you-speak.svg",

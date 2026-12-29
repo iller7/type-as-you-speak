@@ -154,3 +154,92 @@ def test_a_packaged_about_carries_the_version_only(about_env, monkeypatch):
     about = gui_help.AboutView()
     texts = [label.text() for label in about.findChildren(QLabel)]
     assert not any("build " in text for text in texts)
+
+
+def test_the_about_links_carry_their_marks(about_env):
+    """#910: every project and donation link carries its mark beside the
+    words — the badge rides inside the anchor, so it is as clickable as
+    the text — and the donation pair shares one row (FUNDING.yml:
+    Sponsors primary, Ko-fi secondary)."""
+    from PySide6.QtWidgets import QLabel
+
+    from type_as_you_speak import gui_help
+
+    about = gui_help.AboutView()
+    links = [label for label in about.findChildren(QLabel) if "<a href" in label.text()]
+    joined = " ".join(label.text() for label in links)
+    for url in (
+        'href="https://github.com/iller7/type-as-you-speak"',
+        'href="https://github.com/iller7/type-as-you-speak/issues"',
+        'href="https://github.com/sponsors/iller7"',
+        'href="https://ko-fi.com/dictation"',
+    ):
+        assert url in joined, url
+    # One badge per mark: four marks across the rows (the removal anchor
+    # keeps its words-only shape).
+    assert joined.count("<img") == 4
+    # The donation pair shares one row.
+    donate = [
+        label for label in links if 'href="https://ko-fi.com/dictation"' in label.text()
+    ]
+    assert len(donate) == 1
+    assert 'href="https://github.com/sponsors/iller7"' in donate[0].text()
+    # The existing link path: the labels open their anchors externally.
+    assert all(label.openExternalLinks() for label in links)
+
+
+def test_the_link_badges_paint(about_env):
+    """#910: the badges are not dead markup — each row's raster paints the
+    scheme's ink where its <img> sits."""
+    from PySide6.QtGui import QColor
+    from PySide6.QtWidgets import QLabel
+
+    from type_as_you_speak import gui_help, gui_wave
+
+    about = gui_help.AboutView()
+    expected = QColor(gui_wave.current_palette()["ink"]).getRgb()[:3]
+    rows = [label for label in about.findChildren(QLabel) if "<img" in label.text()]
+    assert len(rows) == 3  # repo, issues, donation pair
+    for label in rows:
+        img = label.grab().toImage()
+        painted = sum(
+            1
+            for y in range(img.height())
+            for x in range(img.width())
+            if all(
+                abs(a - b) <= 12
+                for a, b in zip(img.pixelColor(x, y).getRgb()[:3], expected)
+            )
+        )
+        assert painted >= 30, (
+            f"the badge did not paint in the About page ({painted} px)"
+        )
+
+
+def test_the_links_re_render_on_a_scheme_change(about_env, monkeypatch):
+    """#910 acceptance: the badges read at both light and dark themes —
+    a theme change re-renders the rows (the vendor marks' pattern, #750).
+    The render itself is scheme-driven (gui_vendors); this pins the
+    page's wiring to the bridge."""
+    from type_as_you_speak import gui_help, gui_wave
+
+    about = gui_help.AboutView()
+    calls = []
+    monkeypatch.setattr(about, "_render_links", lambda: calls.append(1))
+    gui_wave.scheme_changed.emit(None)
+    assert calls == [1]
+
+
+def test_a_missing_badge_leaves_the_words_alone(about_env, monkeypatch, tmp_path):
+    """A broken install (badge file gone) degrades to the words — the
+    tray's icon pattern — it never drops the link (#910)."""
+    from PySide6.QtWidgets import QLabel
+
+    from type_as_you_speak import gui_help, gui_vendors
+
+    monkeypatch.setattr(gui_vendors, "ICONS_DIR", tmp_path)
+    about = gui_help.AboutView()
+    links = [label for label in about.findChildren(QLabel) if "<a href" in label.text()]
+    joined = " ".join(label.text() for label in links)
+    assert 'href="https://ko-fi.com/dictation"' in joined
+    assert "<img" not in joined
