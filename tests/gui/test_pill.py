@@ -27,6 +27,12 @@ def pill(idle_status, monkeypatch, tmp_path, destroy_window):
 
     win = pill_module.PillWindow()
     win.show()
+    # #888: the idle_status double emits on the event loop (the production
+    # contract — the real refresh lands via a queued connection), so let
+    # that emit land once here: the pill is in its post-construction state
+    # by the time a test sees it, as the synchronous double used to
+    # deliver during construction.
+    wait_until(lambda: win.stop_btn.isEnabled())
     yield win
     # #682: every close routes through the confirmation — teardown closes
     # directly, without the dialog.
