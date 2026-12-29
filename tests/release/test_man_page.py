@@ -109,6 +109,29 @@ def test_man_page_status_documents_the_exit_code_contract():
     )
 
 
+def test_man_page_names_the_real_package():
+    """#875: the man page's GUI-extra install line named a package that
+    does not exist (`type-as-you-speak[gui]`) — the distribution is `tays`
+    (pyproject.toml; renamed in #756), and every other surface says
+    `tays[gui]`. A stranger following the page installed a wrong or
+    unowned package."""
+    text = MAN_PAGE.read_text(encoding="utf-8")
+    assert "pip install 'tays[gui]'" in text
+    assert "type-as-you-speak[gui]" not in text
+
+
+def test_man_page_cleanup_flag_states_the_disabled_pass():
+    """#875: the --cleanup entry promised "enable it with cleanup_model in
+    the configuration", but the session ignores the key while the pass is
+    disabled (#490 descope — session.py logs it). The entry must state the
+    disabled state, not the promise."""
+    text = MAN_PAGE.read_text(encoding="utf-8")
+    assert "enable it with" not in text, (
+        "no entry may promise a key the session ignores (#875)"
+    )
+    assert "currently disabled" in text
+
+
 def test_man_page_has_a_valid_header():
     text = MAN_PAGE.read_text(encoding="utf-8")
     first = text.splitlines()[0]

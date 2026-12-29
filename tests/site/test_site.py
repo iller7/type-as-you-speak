@@ -69,6 +69,50 @@ def test_generated_reference_covers_every_dictate_override(tmp_path):
             assert diagnostic not in _ENV_MAP, diagnostic
 
 
+def test_troubleshooting_commit_lag_floors_match_the_code():
+    """#875: the troubleshooting pages named the wrong Cohere floor (2.5 s
+    where COMMIT_LAG_FLOORS_S says 1.5 s) — the #753 floor work updated
+    configuration.md and architecture.md but missed troubleshooting.md in
+    both languages. The pin reads the values from the code, so a floor
+    change without the docs fails here."""
+    from type_as_you_speak.config import COMMIT_LAG_FLOORS_S
+
+    en = (ROOT / "docs" / "troubleshooting.md").read_text(encoding="utf-8")
+    fr = (ROOT / "docs" / "fr" / "troubleshooting.md").read_text(encoding="utf-8")
+    cohere = COMMIT_LAG_FLOORS_S["cohere"]
+    assert f"Cohere {cohere} s" in en
+    assert f"Cohere {str(cohere).replace('.', ',')} s" in fr
+    whisper = COMMIT_LAG_FLOORS_S["whisper"]
+    assert f"Whisper and Parakeet hold a {whisper} s minimum" in en
+    assert (
+        f"Whisper et Parakeet maintiennent un minimum de "
+        f"{str(whisper).replace('.', ',')} s" in fr
+    )
+
+
+def test_cleanup_section_points_nowhere_hidden():
+    """#875: the cleanup section directed users to the Download button on
+    the Settings window's Corrections tab — the very row the section says
+    is hidden while the pass is disabled (#490 descope). The pointer is
+    gone in both languages; the fetch path that remains is the command."""
+    for guide in ("docs/configuration.md", "docs/fr/configuration.md"):
+        text = (ROOT / guide).read_text(encoding="utf-8")
+        assert "the cleanup model's **Download**" not in text, guide
+        assert "bouton **Download** du modèle de nettoyage" not in text, guide
+
+
+def test_pill_placement_caveat_lives_in_both_languages():
+    """#875: the French pill paragraph dropped the X11/Wayland placement
+    caveat the English carries (#847) — on Wayland the compositor places
+    the window and no placement is stored. Both languages must carry it."""
+    en = (ROOT / "docs" / "desktop-integration.md").read_text(encoding="utf-8")
+    fr = (ROOT / "docs" / "fr" / "desktop-integration.md").read_text(encoding="utf-8")
+    en_line = next(line for line in en.splitlines() if "snaps the pill" in line)
+    fr_line = next(line for line in fr.splitlines() if "s'accroche au bord" in line)
+    for line in (en_line, fr_line):
+        assert "X11" in line and "Wayland" in line
+
+
 def test_local_docs_build_needs_no_release_credentials(tmp_path):
     result = run_script("prepare-docs.py", "--output-dir", tmp_path)
     assert result.returncode == 0, result.stderr

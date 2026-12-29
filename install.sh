@@ -519,7 +519,7 @@ echo
 say "Done. Try it now:"
 echo
 echo "    tays download     # download the selected model before strict offline dictation"
-echo "    tays start        # run a live session (mutes output; Ctrl-C to stop)"
+echo "    tays start        # run a live session (ducks output; Ctrl-C to stop)"
 echo "    tays status       # is it running, on which model?"
 echo "    tays setup        # re-check requirements and the daemon socket"
 echo

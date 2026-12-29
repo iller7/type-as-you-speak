@@ -885,3 +885,29 @@ def test_download_snapshot_fetches_with_the_shared_settings(monkeypatch, tmp_pat
     assert calls["force_download"] is True
     assert calls["token"] is False
     assert _sys.modules["huggingface_hub"] is huggingface_hub
+
+
+# ---- the CLI surface ----------------------------------------------------------
+
+
+def test_cleanup_download_help_states_the_disabled_pass():
+    """#875: the --cleanup download help promised "enable it with
+    cleanup_model in the config", but the session ignores the key while the
+    pass is disabled (#490 descope — session.py logs it on every such
+    session). The help must state the disabled state, not the promise."""
+    import argparse
+
+    from type_as_you_speak import cli
+
+    parser = cli.build_parser()
+    download = next(
+        action.choices["download"]
+        for action in parser._actions
+        if isinstance(action, argparse._SubParsersAction)
+        and "download" in action.choices
+    )
+    cleanup_action = next(
+        a for a in download._actions if "--cleanup" in a.option_strings
+    )
+    assert "enable it with" not in cleanup_action.help
+    assert "currently disabled" in cleanup_action.help
