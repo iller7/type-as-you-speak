@@ -1595,6 +1595,9 @@ def test_the_about_tab_feeds_the_help_panel(make_monitor):
     table.cellEntered.emit(2, 0)
     assert win._help._heading.text() == f"tays {name}"
     assert win._help._body.toPlainText() == cli.format_command_help(command)
+    # Commands carry no mark (#937): the panel stays plain words — the
+    # badge leads link tips only.
+    assert "<img" not in win._help._body.toHtml()
 
 
 def test_live_polling_follows_tab_and_window_visibility(make_monitor):

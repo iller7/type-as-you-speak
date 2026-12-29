@@ -99,11 +99,13 @@ def test_the_host_without_a_box_emits_the_reference(about_env):
     about = gui_help.AboutView(detail_box=False)
     assert about._command_detail is None
     seen = []
-    about.reference.connect(lambda title, tip: seen.append((title, tip)))
+    # Arity-agnostic recorder: #937 adds the mark field to the stream, and
+    # commands carry none of it — the assertion compares the whole tuple.
+    about.reference.connect(lambda *args: seen.append(args))
     table = _table(about)
     name, _summary, command = next(iter(cli.iter_subcommands()))
     table.cellEntered.emit(0, 0)
-    assert seen == [(f"tays {name}", cli.format_command_help(command))]
+    assert seen == [(f"tays {name}", cli.format_command_help(command), "")]
 
 
 def test_about_page_explains_uninstall_is_terminal_only(about_env):
@@ -242,43 +244,97 @@ def test_the_badges_centre_with_their_words(about_env):
 
 
 def test_hovering_a_link_populates_the_help_surface(about_env):
-    """#930/#934: the cursor reveals help everywhere in this window (#285
-    walk), so hovering a link must explain it — the command table's own
-    contract, and that covers every anchor on the page, the removal link
-    included. linkHovered is the anchors' hover signal; the words reach the
-    monitor's panel through `reference` and the standalone window's
-    in-page box."""
+    """#930/#934/#937: the cursor reveals help everywhere in this window
+    (#285 walk), so hovering a link must explain it — the command table's
+    own contract, and that covers every anchor on the page, the removal
+    link included. linkHovered is the anchors' hover signal; the words
+    reach the monitor's panel through `reference` and the standalone
+    window's in-page box. Since #937 the stream also carries the link's
+    mark, so the panel can lead with it exactly as an engine tip leads
+    with its vendor logo."""
     from PySide6.QtWidgets import QLabel
 
     from type_as_you_speak import gui_help
 
     about = gui_help.AboutView()
     seen = []
-    about.reference.connect(lambda title, tip: seen.append((title, tip)))
+    # Arity-agnostic recorder: the assertion below compares the whole
+    # emitted tuple, so today's two-argument emit fails it cleanly and
+    # #937's three-argument one passes — never a signature TypeError.
+    about.reference.connect(lambda *args: seen.append(args))
     labels = [
         label for label in about.findChildren(QLabel) if "<a href" in label.text()
     ]
-    urls = [
-        "https://github.com/iller7/type-as-you-speak",
-        "https://github.com/iller7/type-as-you-speak/issues",
-        "https://github.com/sponsors/iller7",
-        "https://ko-fi.com/dictation",
+    # #937: the stream carries each link's mark so the panel can lead with
+    # it, exactly as an engine tip carries the vendor logo; the removal
+    # anchor has no badge and carries none.
+    marks = {
+        "https://github.com/iller7/type-as-you-speak": "github",
+        "https://github.com/iller7/type-as-you-speak/issues": "issues",
+        "https://github.com/sponsors/iller7": "sponsor",
+        "https://ko-fi.com/dictation": "kofi",
         (
             "https://github.com/iller7/type-as-you-speak/blob/master/docs/"
             "install-source.md#remove-the-installation"
-        ),
-    ]
-    assert len(about._link_hover) == len(urls)
-    for url in urls:
-        title, tip = about._link_hover[url]
+        ): "",
+    }
+    assert len(about._link_hover) == len(marks)
+    for url, mark in marks.items():
+        title, tip = about._link_hover[url][:2]
         owner = next(label for label in labels if f'href="{url}"' in label.text())
         owner.linkHovered.emit(url)
-        assert seen[-1] == (title, tip)
+        assert seen[-1] == (title, tip, mark)
         assert about._command_detail.text() == tip
         assert title and tip
     # Leaving the anchors keeps the last words — the field-hover contract.
     labels[0].linkHovered.emit("")
-    assert seen[-1] == (title, tip)
+    assert seen[-1][:2] == (title, tip)
+
+
+def test_a_link_tip_leads_with_its_mark_in_the_help_panel(about_env):
+    """#937: one surface, one treatment — the panel's link tips lead with
+    the link's badge exactly as engine tips lead with the vendor logo,
+    through the same supersampled rich-text path. The whole flow is the
+    product's own: AboutView's hover -> `reference` -> panel.show_tip."""
+    from PySide6.QtWidgets import QLabel
+
+    from type_as_you_speak import gui_help, gui_wave
+
+    panel = gui_help.HelpPanel()
+    about = gui_help.AboutView(detail_box=False)
+    about.reference.connect(panel.show_tip)
+    url = "https://ko-fi.com/dictation"
+    label = next(
+        lb for lb in about.findChildren(QLabel) if f'href="{url}"' in lb.text()
+    )
+    label.linkHovered.emit(url)
+    html = panel._body.toHtml()
+    assert 'src="link-kofi"' in html
+    # The tip's own words still follow the badge.
+    assert "one-off tips" in html
+    # A scheme change re-shows the last tip with its mark (#750 pattern).
+    gui_wave.scheme_changed.emit(None)
+    assert 'src="link-kofi"' in panel._body.toHtml()
+
+
+def test_a_missing_link_mark_degrades_to_words(about_env, monkeypatch, tmp_path):
+    """#937 acceptance: a missing badge degrades to the words alone — the
+    vendor block's own contract (#750) — it never bricks the tip."""
+    from PySide6.QtWidgets import QLabel
+
+    from type_as_you_speak import gui_help, gui_vendors
+
+    monkeypatch.setattr(gui_vendors, "ICONS_DIR", tmp_path)
+    panel = gui_help.HelpPanel()
+    about = gui_help.AboutView(detail_box=False)
+    about.reference.connect(panel.show_tip)
+    url = "https://ko-fi.com/dictation"
+    label = next(
+        lb for lb in about.findChildren(QLabel) if f'href="{url}"' in lb.text()
+    )
+    label.linkHovered.emit(url)
+    assert "<img" not in panel._body.toHtml()
+    assert "one-off tips" in panel._body.toPlainText()
 
 
 def test_the_link_explanations_are_distinct_and_ground_the_facts(about_env):
@@ -287,7 +343,9 @@ def test_the_link_explanations_are_distinct_and_ground_the_facts(about_env):
     from type_as_you_speak import gui_help
 
     about = gui_help.AboutView()
-    tips = [tip for _title, tip in about._link_hover.values()]
+    # The entry shape is part of the hover contract (#937): the words, the
+    # explanation and the mark the stream carries to the panel.
+    tips = [tip for _title, tip, _mark in about._link_hover.values()]
     assert len(tips) == len(set(tips)) == 5
     repo = about._link_hover["https://github.com/iller7/type-as-you-speak"][1]
     assert "AGPL" in repo
