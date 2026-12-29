@@ -409,9 +409,14 @@ def _render(rep: dict) -> str:
     comes from the shared console module (#551): a terminal gets section
     headers, colour and hints on their own line; every other stream keeps
     the historical plain markers."""
+    # #911: the header's version token carries the build identity when there
+    # is one to carry — the same string the session header and `tays status`
+    # read (one owner: wiring.report), never a fabricated hash.
+    build = (rep.get("install") or {}).get("build")
+    version_token = f"{rep['version']} · {build}" if build else rep["version"]
     lines = [
         console.section(
-            f"tays Dictation ({rep['version']}) - doctor (read-only readiness report)"
+            f"tays Dictation ({version_token}) - doctor (read-only readiness report)"
         ),
         "",
         console.section("Desktop"),

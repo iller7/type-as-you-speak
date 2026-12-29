@@ -404,6 +404,38 @@ def test_status_human_output_names_the_version(monkeypatch, tmp_path, capsys):
     assert __version__ in out
 
 
+def test_status_carries_the_build_identity(monkeypatch, tmp_path, capsys):
+    """#911: the build identity rides both contracts — `tays status --json`
+    exposes the same fields the human line renders: the short commit a
+    source checkout runs, between the version and the install location."""
+    from type_as_you_speak import wiring
+
+    _base(monkeypatch, tmp_path, running=False)
+    monkeypatch.setattr(wiring, "build_id", lambda: "9ce14c9")
+    st = cli._status_dict()
+    assert st["build"] == "9ce14c9"
+    cli.cmd_status(SimpleNamespace(json=False))
+    out = capsys.readouterr().out
+    assert "  build: 9ce14c9" in out
+    assert out.index("build: 9ce14c9") < out.index("installed at")
+
+
+def test_status_without_a_build_identity_never_fabricates_one(
+    monkeypatch, tmp_path, capsys
+):
+    # A packaged install: the JSON field is null and the human line omits
+    # the build entirely — the version stays the identity (#911).
+    from type_as_you_speak import wiring
+
+    _base(monkeypatch, tmp_path, running=False)
+    monkeypatch.setattr(wiring, "build_id", lambda: None)
+    st = cli._status_dict()
+    assert st["build"] is None
+    cli.cmd_status(SimpleNamespace(json=False))
+    out = capsys.readouterr().out
+    assert "  build:" not in out
+
+
 def test_status_human_output_warns_on_wiring_drift(monkeypatch, tmp_path, capsys):
     _base(monkeypatch, tmp_path, running=True)
     state = tmp_path / "state" / "type-as-you-speak"

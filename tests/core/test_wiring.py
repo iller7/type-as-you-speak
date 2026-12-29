@@ -626,6 +626,25 @@ def test_report_matches_when_running_from_the_wired_checkout(home, repo, monkeyp
     assert rep["wiring_mismatch"] is False
 
 
+def test_report_carries_the_build_identity(tmp_path, monkeypatch):
+    """#911: the disclosure every surface reads carries the build identity —
+    one owner (build_id), one string: the short commit a checkout runs."""
+    root = _fake_checkout(tmp_path)
+    (root / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+    (root / ".git" / "refs" / "heads" / "main").write_text(
+        "9ce14c9abcdef0123456789abcdef01234567\n"
+    )
+    monkeypatch.setattr(wiring, "current_checkout", lambda *a: root)
+    assert wiring.report()["build"] == "9ce14c9"
+
+
+def test_report_carries_no_build_for_a_packaged_install(monkeypatch):
+    # Never fabricated: no git metadata, no hash — the version is the
+    # identity and the line stays as today.
+    monkeypatch.setattr(wiring, "current_checkout", lambda *a: None)
+    assert wiring.report()["build"] is None
+
+
 def test_installation_path_from_a_checkout_source_tree():
     # This process runs from a checkout: the package file sits under
     # src/type_as_you_speak, and the pyproject.toml above it names the
