@@ -6,7 +6,7 @@ import time
 from datetime import date, datetime, timedelta
 
 from PySide6.QtCore import QEvent, QTimer, Qt, Signal
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -84,17 +84,23 @@ class SystemPage(QWidget):
         self.fields["appearance"].addItem(self.tr("Follow the system"), "system")
         # #851: the identity pair holds rows 2-3 (Light, Dark); every other
         # theme in the table follows, alphabetical by its prose name. The
-        # table's own declaration order is not a display contract.
-        for _slug in ("light", "dark"):
-            self.fields["appearance"].addItem(
-                self.tr(gui_wave.THEME_NAMES[_slug]), _slug
+        # table's own declaration order is not a display contract. #938:
+        # each theme row carries its colour chip beside the prose — the
+        # System entry follows the desktop and has no palette of its own,
+        # so it stays text-only; a missing chip degrades to no icon (the
+        # tray's pattern), the row never drops.
+        ordered = ("light", "dark") + tuple(
+            sorted(
+                (s for s in gui_wave.THEMES if s not in ("light", "dark")),
+                key=gui_wave.THEME_NAMES.__getitem__,
             )
-        for _slug in sorted(
-            (s for s in gui_wave.THEMES if s not in ("light", "dark")),
-            key=gui_wave.THEME_NAMES.__getitem__,
-        ):
+        )
+        for _slug in ordered:
+            _chip = gui_wave.theme_swatch(_slug)
             self.fields["appearance"].addItem(
-                self.tr(gui_wave.THEME_NAMES[_slug]), _slug
+                QIcon(_chip) if _chip is not None else QIcon(),
+                self.tr(gui_wave.THEME_NAMES[_slug]),
+                _slug,
             )
         form.addRow(self.tr("Appearance:"), self.fields["appearance"])
         # The shortcut lives in monitor.conf, separate from the engine configuration.

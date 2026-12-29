@@ -982,6 +982,16 @@ def test_picking_a_theme_applies_without_saving(standalone):
         gui_wave.set_appearance(None)
 
 
+def test_theme_entries_carry_their_swatch(standalone):
+    """#938: every theme entry shows its colour chip beside the prose, the
+    way the model rows show their vendor marks; the System entry follows
+    the desktop and has no palette of its own, so it stays text-only."""
+    combo = standalone._fields["appearance"]
+    assert combo.itemIcon(0).isNull()
+    for index in range(1, combo.count()):
+        assert not combo.itemIcon(index).isNull(), combo.itemText(index)
+
+
 def test_language_sync_under_cohere_does_not_speak_whisper(standalone):
     """The model-family twin note is whisper's story: under cohere a
     language change must not claim the slider's notch is English-only."""
