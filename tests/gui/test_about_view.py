@@ -127,3 +127,30 @@ def test_the_about_page_discloses_the_install_path(about_env, tmp_path):
     about = gui_help.AboutView()
     texts = [label.text() for label in about.findChildren(QLabel)]
     assert any("/home/x/code/tays" in text for text in texts)
+
+
+def test_the_about_disclosure_names_the_build(about_env, monkeypatch):
+    """Issue #840: a window must say which build it runs — the short commit
+    next to the install path — so a pre-fix window is distinguishable from a
+    broken fix in a screenshot alone."""
+    from PySide6.QtWidgets import QLabel
+
+    from type_as_you_speak import gui_help, wiring
+
+    monkeypatch.setattr(wiring, "build_id", lambda: "9ce14c9")
+    about = gui_help.AboutView()
+    texts = [label.text() for label in about.findChildren(QLabel)]
+    assert any("build 9ce14c9" in text for text in texts)
+
+
+def test_a_packaged_about_carries_the_version_only(about_env, monkeypatch):
+    """The same line stays truthful when there is no git metadata: no build
+    suffix, the header's version is the identity."""
+    from PySide6.QtWidgets import QLabel
+
+    from type_as_you_speak import gui_help, wiring
+
+    monkeypatch.setattr(wiring, "build_id", lambda: None)
+    about = gui_help.AboutView()
+    texts = [label.text() for label in about.findChildren(QLabel)]
+    assert not any("build " in text for text in texts)

@@ -713,3 +713,69 @@ def test_cli_refuses_with_a_clear_message(home, tmp_path, capsys):
     err = capsys.readouterr().err
     assert "tays:" in err
     assert wiring.read_wiring() is None
+
+
+# ---- build identity: build_id() (issue #840) ------------------------------------
+
+
+def test_build_id_is_none_without_a_checkout(monkeypatch):
+    """A packaged install carries no git metadata: the disclosure then falls
+    back to the version the header already shows."""
+    monkeypatch.setattr(wiring, "current_checkout", lambda: None)
+    assert wiring.build_id() is None
+
+
+def _fake_checkout(tmp_path):
+    root = tmp_path / "checkout"
+    (root / ".git" / "refs" / "heads").mkdir(parents=True)
+    return root
+
+
+def test_build_id_reads_a_loose_branch_ref(tmp_path, monkeypatch):
+    root = _fake_checkout(tmp_path)
+    (root / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+    (root / ".git" / "refs" / "heads" / "main").write_text(
+        "9ce14c9abcdef0123456789abcdef01234567\n"
+    )
+    monkeypatch.setattr(wiring, "current_checkout", lambda: root)
+    assert wiring.build_id() == "9ce14c9"
+
+
+def test_build_id_reads_a_detached_head(tmp_path, monkeypatch):
+    root = _fake_checkout(tmp_path)
+    (root / ".git" / "HEAD").write_text("07b414a9e0f1d2c3b4a596877869504132233445\n")
+    monkeypatch.setattr(wiring, "current_checkout", lambda: root)
+    assert wiring.build_id() == "07b414a"
+
+
+def test_build_id_reads_packed_refs(tmp_path, monkeypatch):
+    root = _fake_checkout(tmp_path)
+    (root / ".git" / "HEAD").write_text("ref: refs/heads/master\n")
+    (root / ".git" / "packed-refs").write_text(
+        "# pack-refs with: peeled fully-peeled sorted \n"
+        "abc1234567890def1234567890abcdef1234567 refs/heads/master\n"
+    )
+    monkeypatch.setattr(wiring, "current_checkout", lambda: root)
+    assert wiring.build_id() == "abc1234"
+
+
+def test_build_id_is_none_when_git_metadata_is_missing(tmp_path, monkeypatch):
+    root = _fake_checkout(tmp_path)
+    import shutil as _sh
+
+    _sh.rmtree(root / ".git")
+    monkeypatch.setattr(wiring, "current_checkout", lambda: root)
+    assert wiring.build_id() is None
+
+
+def test_build_id_matches_the_real_checkout():
+    """Running from this repository, the disclosure names the running HEAD."""
+    import subprocess
+
+    full = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    assert wiring.build_id() == full[:7]

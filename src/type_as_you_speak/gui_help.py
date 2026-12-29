@@ -58,6 +58,12 @@ class AboutView(QWidget):
                 location += self.tr(" (source-first: {checkout})").format(
                     checkout=disclosure["wired_checkout"]
                 )
+        # Issue #840: name the build so a pre-fix window is distinguishable
+        # from a broken fix in a screenshot alone; packaged installs keep the
+        # header's version as their identity.
+        build = wiring.build_id()
+        if build:
+            location += self.tr(" — build {build}").format(build=build)
         loc = QLabel(location)
         loc.setWordWrap(True)
         v.addWidget(loc)
