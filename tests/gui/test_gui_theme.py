@@ -176,6 +176,157 @@ def test_bridge_forwards_the_platform_scheme(monkeypatch, tmp_path):
         gui_wave.set_appearance(None)
 
 
+# ---- curated themes (#830) ---------------------------------------------------
+
+
+def test_every_theme_carries_the_nine_token_keys():
+    """A theme is just another token table: the same nine keys the identity
+    palettes carry, so every surface that reads the table reads a theme."""
+    try:
+        from type_as_you_speak import gui_wave
+    except ImportError as e:  # pragma: no cover - gui extra not installed
+        pytest.skip(f"PySide6 not available: {e}")
+
+    for slug, tokens in gui_wave.THEMES.items():
+        assert set(tokens) == set(gui_wave.PALETTE_LIGHT), (
+            f"theme {slug!r} drifts from the nine-token contract"
+        )
+        assert gui_wave.THEME_NAMES.get(slug), f"theme {slug!r} has no prose name"
+
+
+def test_every_theme_meets_the_contrast_contract():
+    """The curation contract: body text (ink, muted) >= 4.5:1 against the
+    face, control colours (accent, danger, amber) >= 3:1, and the panel /
+    stroke steps visibly separate from the face (>= 1.2:1)."""
+
+    def luminance(color):
+        def channel(v):
+            v = v / 255.0
+            return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+
+        r, g, b = color.red(), color.green(), color.blue()
+        return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+
+    def contrast(a, b):
+        la, lb = luminance(_qcolor(a)), luminance(_qcolor(b))
+        hi, lo = max(la, lb), min(la, lb)
+        return (hi + 0.05) / (lo + 0.05)
+
+    try:
+        from type_as_you_speak import gui_wave
+    except ImportError as e:  # pragma: no cover - gui extra not installed
+        pytest.skip(f"PySide6 not available: {e}")
+
+    # The identity pair is pinned to the docs CSS and its subtlety is the
+    # design; the contract governs the curated themes.
+    for slug, t in {
+        k: v for k, v in gui_wave.THEMES.items() if k not in ("light", "dark")
+    }.items():
+        assert contrast(t["ink"], t["face"]) >= 4.5, f"{slug}: ink"
+        assert contrast(t["muted"], t["face"]) >= 4.5, f"{slug}: muted"
+        for role in ("accent", "danger", "amber"):
+            assert contrast(t[role], t["face"]) >= 3.0, f"{slug}: {role}"
+        for role in ("panel", "stroke"):
+            assert contrast(t[role], t["face"]) >= 1.2, f"{slug}: {role} separation"
+
+
+def test_the_appearance_combo_offers_every_theme(monkeypatch, tmp_path):
+    """The combo's data values are the config's appearance vocabulary:
+    "system" plus every theme slug, in table order, with prose names."""
+    _isolated_app(monkeypatch, tmp_path)
+    from type_as_you_speak import gui_pages, gui_wave
+
+    page = gui_pages.SystemPage()
+    combo = page.fields["appearance"]
+    assert combo.itemData(0) == "system"
+    slugs = [combo.itemData(i) for i in range(1, combo.count())]
+    assert slugs == list(gui_wave.THEMES)
+    for i in range(combo.count()):
+        assert combo.itemText(i).strip(), f"row {i} has no prose"
+
+
+def test_a_theme_drives_the_palette_and_reads_its_own_scheme(monkeypatch, tmp_path):
+    """Picking a theme colours every surface (current_palette) and the
+    scheme reading follows the theme's own face — a dark theme reads dark
+    whatever the desktop is, a light-palette slug reads light."""
+    _isolated_app(monkeypatch, tmp_path)
+    from type_as_you_speak import gui_wave
+
+    gui_wave.set_appearance(None)
+    try:
+        gui_wave.set_appearance("dracula")
+        assert gui_wave.current_palette() == gui_wave.THEMES["dracula"]
+        assert gui_wave.scheme_is_dark() is True
+        gui_wave.set_appearance("light")
+        assert gui_wave.current_palette() == gui_wave.PALETTE_LIGHT
+        assert gui_wave.scheme_is_dark() is False
+    finally:
+        gui_wave.set_appearance(None)
+
+
+def test_an_unknown_appearance_falls_back_to_the_system(monkeypatch, tmp_path):
+    """The same safe direction as #830's combo: an unrecognised saved value
+    reads as "system" rather than stranding the surfaces."""
+    _isolated_app(monkeypatch, tmp_path)
+    from type_as_you_speak import gui_wave
+
+    gui_wave.set_appearance(None)
+    try:
+        gui_wave.set_appearance("not-a-theme")
+        assert gui_wave._appearance() == "system"
+        assert gui_wave.current_palette() == gui_wave.PALETTE_LIGHT
+    finally:
+        gui_wave.set_appearance(None)
+
+
+def test_a_theme_to_theme_switch_still_restyles(monkeypatch, tmp_path):
+    """The curated set is all dark, so comparing the effective scheme alone
+    would make every dark-theme switch a no-op — the maintainer's report
+    that none of the curated list made a single difference. The bridge must
+    emit whenever the resolved token table changes, not only when the
+    platform scheme flips."""
+    try:
+        from type_as_you_speak import gui_wave
+    except ImportError as e:  # pragma: no cover - gui extra not installed
+        pytest.skip(f"PySide6 not available: {e}")
+
+    _isolated_app(monkeypatch, tmp_path)
+    fires = []
+    gui_wave.scheme_changed.connect(lambda _scheme: fires.append(_scheme))
+    gui_wave.set_appearance(None)
+    try:
+        gui_wave.set_appearance("dracula")
+        fires.clear()  # count the switch, not the walk into the theme
+        gui_wave.set_appearance("monokai")
+        assert len(fires) == 1, "a dark-theme switch must re-style"
+        assert gui_wave.current_palette() == gui_wave.THEMES["monokai"]
+    finally:
+        gui_wave.set_appearance(None)
+
+
+def test_a_muted_label_follows_the_palette_across_a_flip(monkeypatch, tmp_path):
+    """The hint-grey label copies the PlaceholderText role into WindowText;
+    the copy must follow the palette, not snapshot it at build — a snapshot
+    leaves the old scheme's ink on the new scheme's face (the illegible
+    text of the #830 report)."""
+    try:
+        from PySide6.QtGui import QPalette
+        from type_as_you_speak import gui_settings_pages, gui_wave
+    except ImportError as e:  # pragma: no cover - gui extra not installed
+        pytest.skip(f"PySide6 not available: {e}")
+
+    _isolated_app(monkeypatch, tmp_path)
+    gui_wave.set_appearance(None)
+    try:
+        gui_wave.set_appearance("dracula")
+        label = gui_settings_pages._muted_label("hint")
+        gui_wave.set_appearance("monokai")
+        got = label.palette().color(QPalette.ColorRole.WindowText)
+        assert got == _qcolor(gui_wave.THEMES["monokai"]["muted"])
+    finally:
+        gui_wave.set_appearance(None)
+
+
 def test_an_open_card_restyles_through_the_bridge(monkeypatch, tmp_path):
     """End to end: the card connects to the bridge, not the platform
     signal — an appearance override restyles an already-open card even

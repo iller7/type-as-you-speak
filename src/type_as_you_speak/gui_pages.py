@@ -75,8 +75,11 @@ class SystemPage(QWidget):
         # item's data ("system" | "light" | "dark"), like history_retention.
         self.fields["appearance"] = QComboBox()
         self.fields["appearance"].addItem(self.tr("Follow the system"), "system")
-        self.fields["appearance"].addItem(self.tr("Light"), "light")
-        self.fields["appearance"].addItem(self.tr("Dark"), "dark")
+        # One row per theme in the table (#830): prose name, stored slug.
+        for _slug in gui_wave.THEMES:
+            self.fields["appearance"].addItem(
+                self.tr(gui_wave.THEME_NAMES[_slug]), _slug
+            )
         form.addRow(self.tr("Appearance:"), self.fields["appearance"])
         # The shortcut lives in monitor.conf, separate from the engine configuration.
         self.dictation_edit = QKeySequenceEdit()

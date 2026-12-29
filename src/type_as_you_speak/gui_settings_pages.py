@@ -34,6 +34,7 @@ import os
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon, QPalette
 from PySide6.QtWidgets import (
+    QApplication,
     QButtonGroup,
     QCheckBox,
     QComboBox,
@@ -57,19 +58,39 @@ from .config import load_config
 from .gui_pages import spin_box
 
 
+class _MutedLabel(QLabel):
+    """A secondary line in the style's hint grey: the WindowText role is
+    re-copied from the palette's PlaceholderText role on every scheme
+    change, so the label follows the palette instead of snapshotting it at
+    build — a snapshot leaves the old scheme's ink on the new scheme's face
+    (the illegible text of the #830 report). The copy reads the app palette
+    (the one source of the roles, gui_wave) rather than the inherited
+    value: a hidden or parentless label, and the emission order against
+    other restylers, would otherwise hand it a stale inheritance."""
+
+    def __init__(self, text: str, parent: QWidget | None = None) -> None:
+        super().__init__(text, parent)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self._follow_hint_grey()
+        gui_wave.scheme_changed.connect(lambda _scheme: self._follow_hint_grey())
+
+    def _follow_hint_grey(self) -> None:
+        app = QApplication.instance()
+        source = app.palette() if app is not None else self.palette()
+        pal = self.palette()
+        pal.setColor(
+            QPalette.ColorRole.WindowText,
+            source.color(QPalette.ColorRole.PlaceholderText),
+        )
+        self.setPalette(pal)
+
+
 def _muted_label(text: str) -> QLabel:
     """A secondary line in the style's hint grey: readable in both
     schemes without a stylesheet to re-apply on a scheme change (the
     PlaceholderText palette role follows the style), and not merely
     disabled — it is chrome that stays valid, not a control you lost."""
-    lbl = QLabel(text)
-    lbl.setTextFormat(Qt.TextFormat.PlainText)
-    pal = lbl.palette()
-    pal.setColor(
-        QPalette.ColorRole.WindowText, pal.color(QPalette.ColorRole.PlaceholderText)
-    )
-    lbl.setPalette(pal)
-    return lbl
+    return _MutedLabel(text)
 
 
 class _OwnerPage(QWidget):

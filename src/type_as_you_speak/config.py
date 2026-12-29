@@ -138,11 +138,11 @@ DEFAULTS = {
     # dictations. Default off — the pill is a new surface, not a
     # replacement for the window.
     "pill_mode": False,
-    # Appearance (#830): the app's light/dark choice, independent of the
-    # desktop. "system" (default) follows the desktop colour scheme;
-    # "light"/"dark" force the app's palette on every surface that reads the
-    # shared table (the card, the pill, the Monitor tabs, History). The
-    # settings window applies it immediately.
+    # Appearance (#830): the app's palette choice, independent of the
+    # desktop. "system" (default) follows the desktop colour scheme; any
+    # other value names a theme in gui_wave.THEMES (light, dark, dracula,
+    # monokai, ...) and forces that palette on every surface that reads the
+    # shared table. The settings window applies it immediately.
     "appearance": "system",
     # Whisper "end-of-speech" hallucinations: when it hits trailing silence it emits a
     # stock closing line (or re-emits your last phrase). These trailing phrases are
