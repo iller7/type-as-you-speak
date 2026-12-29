@@ -366,3 +366,52 @@ def test_main_with_a_truncated_payload_never_touches_the_clipboard(monkeypatch):
 
     monkeypatch.setattr(_cliprestore.subprocess, "run", explode)
     assert _cliprestore.main(["30.0"], io.BytesIO(_payload()[:-2])) == 0
+
+
+# ---- copy-on-end (#920): the opt-in end-of-session copy ----------------------
+
+
+def test_copy_for_end_places_the_final_text_on_the_clipboard(wayland):
+    assert typing.copy_for_end(DICTATED) is True
+    # One write, the desktop's own clipboard tool — and no snapshot read:
+    # the user asked for the text to stay, so no #429 restore rides this.
+    assert _tools(wayland) == ["wl-copy"]
+    assert wayland[0][1].get("input") == DICTATED.encode()
+
+
+def test_copy_for_end_never_puts_the_text_in_arguments(wayland):
+    typing.copy_for_end(DICTATED)
+    args, kwargs = wayland[0]
+    assert DICTATED not in " ".join(args)  # stdin only — the argv contract
+    assert kwargs.get("input") == DICTATED.encode()
+
+
+def test_copy_for_end_empty_text_is_a_no_op(wayland):
+    assert typing.copy_for_end("   ") is False
+    assert wayland == []
+
+
+def test_copy_for_end_dry_run_never_touches_the_clipboard(wayland, monkeypatch):
+    monkeypatch.setenv("DICTATE_DRY_RUN", "1")
+    assert typing.copy_for_end(DICTATED) is False
+    assert wayland == []
+
+
+def test_copy_for_end_failure_logs_the_type_only(wayland, monkeypatch):
+    def explode(args, **kwargs):
+        raise OSError("no clipboard tool")
+
+    monkeypatch.setattr(typing.subprocess, "run", explode)
+    lines = []
+    monkeypatch.setattr(session_log, "log", lines.append)
+    assert typing.copy_for_end(DICTATED) is False
+    assert any("copy-on-end" in m for m in lines)
+    assert not any(DICTATED in m for m in lines)  # counts/categories only
+
+
+def test_copy_for_end_success_logs_counts_only(wayland, monkeypatch):
+    lines = []
+    monkeypatch.setattr(session_log, "log", lines.append)
+    typing.copy_for_end(DICTATED)
+    assert any("copy-on-end" in m for m in lines)
+    assert not any(DICTATED in m for m in lines)  # the text never rides a log

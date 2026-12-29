@@ -76,6 +76,11 @@ DEFAULTS = {
     # tells the user where the final text is). Off = words stay exactly as
     # typed live.
     "replace_at_end": True,
+    # Copy-on-end (#920): at session end, copy the final transcript to the
+    # clipboard — the text stays (no #429 restore rides this path). Off by
+    # default: nothing is copied automatically. With it off, a session that
+    # could not place its text shows the pill with the transcript instead.
+    "copy_on_end": False,
     # streaming (Mac-like) behaviour
     "chunk_s": 0.3,  # audio chunk size (loop pacing)
     "vad_threshold": 0.5,  # mean Silero probability that counts as speech
@@ -412,6 +417,7 @@ _ENV_MAP: dict[str, tuple[str, Callable[[str], object]]] = {
     "DICTATE_CLIPBOARD_RESTORE_S": ("clipboard_restore_s", float),
     "DICTATE_PILL_MODE": ("pill_mode", _env_bool),
     "DICTATE_REPLACE_AT_END": ("replace_at_end", _env_bool),
+    "DICTATE_COPY_ON_END": ("copy_on_end", _env_bool),
     "DICTATE_CPU_THREADS": ("cpu_threads", int),
     "DICTATE_RESIDENT_ENGINE": ("resident_engine", _env_bool),
     "DICTATE_HOLDER_IDLE_S": ("holder_idle_s", float),

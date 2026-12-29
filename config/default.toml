@@ -109,6 +109,12 @@ clipboard_restore_s = 30.0
 # capture panel. Off = the words stay exactly as typed.
 replace_at_end = true
 
+# Copy-on-end: when dictation ends, copy the final transcript to the
+# clipboard — the text stays there (no clipboard restore rides this path).
+# Off by default: nothing is copied automatically. With it off, a session
+# that could not place its text shows the pill with the transcript instead.
+copy_on_end = false
+
 # ---- streaming (Mac-like) behaviour -------------------------------------------
 # Audio chunk size (loop pacing). Leave at 0.3.
 chunk_s = 0.3

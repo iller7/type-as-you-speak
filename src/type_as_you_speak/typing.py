@@ -267,6 +267,32 @@ def make_type() -> Callable[[str], str | bool]:
     return type_text
 
 
+def copy_for_end(text: str) -> bool:
+    """The opt-in end-of-session copy (#920): place the finalised transcript
+    on the clipboard, where the user asked for it. The text rides stdin —
+    never argv, the environment or a file, the contract the fallback copy
+    keeps. No #429 snapshot/restore rides this path: the promise is that the
+    text STAYS on the clipboard. Best-effort by contract — a missing tool or
+    a failed copy is logged (exception type only) and never fails the
+    session. Dry run never touches the clipboard; empty text is a no-op."""
+    if system._dry() or not text.strip():
+        return False
+    try:
+        subprocess.run(
+            _clipboard_args(),
+            input=text.encode(),
+            timeout=10,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=True,
+        )
+    except Exception as e:
+        session_log.log(f"copy-on-end failed: {type(e).__name__}")
+        return False
+    session_log.log(f"copy-on-end: final transcript copied ({len(text)} chars)")
+    return True
+
+
 def notify_ready() -> None:
     """The go-ahead announcement (#774): fires at preparation end, when the
     session is genuinely ready to hear speech. The first-speech Listening
