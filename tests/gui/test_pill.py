@@ -607,6 +607,36 @@ def test_pill_up_probes_without_taking_ownership(monkeypatch, tmp_path):
     assert lifecycle.pill_up() is False
 
 
+def test_show_pill_bypasses_the_monitor_guard_but_the_auto_path_keeps_it(
+    monkeypatch, tmp_path
+):
+    """#917: the two paths share the detached launch but not the guards —
+    the dictation start's auto launch stays suppressed while the Monitor
+    is up (#834: its Live tab already renders the surface), while the
+    manual path opens the pill anyway: the Show Pill button lives inside
+    the Monitor, so the guard would make it a permanent no-op. Pinned at
+    the boundary: a held monitor.lock and a patched Popen."""
+    import sys
+
+    from type_as_you_speak import lifecycle
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    spawned: list = []
+    monkeypatch.setattr(
+        lifecycle.subprocess, "Popen", lambda argv, **kw: spawned.append(argv)
+    )
+    holder = lifecycle._acquire_lock("monitor.pid", None)  # the open Monitor
+    assert holder is not None
+    lifecycle._ensure_pill()
+    assert spawned == []  # #834 unchanged: no doubled surface
+    lifecycle.show_pill()
+    assert len(spawned) == 1
+    assert spawned[0] == [sys.executable, "-m", "type_as_you_speak", "pill"]
+    lifecycle._release_lock(holder)
+    lifecycle._ensure_pill()
+    assert len(spawned) == 2  # Monitor closed: the auto path opens it
+
+
 def test_stop_pill_signals_the_lock_holder(monkeypatch, tmp_path):
     """#686: Hide Pill signals the lock holder — the pidfd +
     flock-inode guard, never a bare PID."""

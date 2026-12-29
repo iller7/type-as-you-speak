@@ -512,13 +512,39 @@ def test_pill_button_drives_both_paths(make_monitor, monkeypatch):
 
     mon = make_monitor()
     calls: list = []
-    monkeypatch.setattr(lifecycle, "_ensure_pill", lambda: calls.append("show"))
+    monkeypatch.setattr(lifecycle, "show_pill", lambda: calls.append("show"))
     monkeypatch.setattr(lifecycle, "stop_pill", lambda: calls.append("hide"))
     monkeypatch.setattr(lifecycle, "pill_up", lambda: False)
     mon.pill_btn.click()
     monkeypatch.setattr(lifecycle, "pill_up", lambda: True)
     mon.pill_btn.click()
     assert calls == ["show", "hide"]
+
+
+def test_the_show_pill_button_opens_the_pill_while_the_monitor_is_up(
+    make_monitor, monkeypatch, tmp_path
+):
+    """#917: the manual path must bypass the #834 auto-launch guard — the
+    button lives inside the Monitor, so a guard on monitor_up() made the
+    click a permanent no-op while the Monitor was open (the maintainer's
+    test walk). The seam is pinned at the boundary, never by patching the
+    function under test: a held monitor.lock stands in for the open
+    window and a patched Popen for the detached launch."""
+    import sys
+
+    from type_as_you_speak import lifecycle
+
+    holder = lifecycle._acquire_lock("monitor.pid", None)  # the open Monitor
+    assert holder is not None
+    spawned: list = []
+    monkeypatch.setattr(
+        lifecycle.subprocess, "Popen", lambda argv, **kw: spawned.append(argv)
+    )
+    mon = make_monitor()  # the pill is down: no pill.lock holder in tmp
+    mon.pill_btn.click()
+    assert len(spawned) == 1
+    assert spawned[0] == [sys.executable, "-m", "type_as_you_speak", "pill"]
+    lifecycle._release_lock(holder)
 
 
 def test_every_row_control_carries_an_icon(make_monitor):
