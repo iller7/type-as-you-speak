@@ -2322,3 +2322,61 @@ def test_unexpected_save_exception_fails_fast_instead_of_hanging(
     assert "QMessageBox.critical" in message
     assert "Save failed" in message  # the dialog's title
     assert "Could not prepare settings." in message  # the dialog's text
+
+
+def test_save_on_an_unparseable_config_names_the_file_and_offers_an_exit(
+    standalone, monkeypatch
+):
+    """#896: an unparseable config.toml dead-ended in the generic
+    "Could not prepare settings." dialog — it never said which file failed
+    to parse, nor what the exits were (repair the file by hand, or reset
+    to defaults with the backup noted), while the window looked healthy on
+    the defaults the load path had silently recovered. The dedicated
+    dialog names the file, states the parse failure, offers the exits —
+    and the fail-safe holds: the unparseable file is never written over."""
+    from PySide6.QtWidgets import QMessageBox
+
+    from type_as_you_speak import config, gui_settings
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    broken = "engine = \nbad [ =\n"
+    path.write_text(broken, encoding="utf-8")
+
+    shown = []
+    static_critical = []
+
+    class RecordingBox(QMessageBox):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            shown.append(self)
+
+        def exec(self):
+            # No button clicked: the exits are verified through the button
+            # texts; running one would change the file the fail-safe must
+            # keep untouched.
+            return QMessageBox.StandardButton.Cancel
+
+    monkeypatch.setattr(gui_settings, "QMessageBox", RecordingBox)
+    # The generic path's static call would block the offscreen suite
+    # (#889's trap) — record it instead, so the red run proves the
+    # dead-end fired without hanging.
+    monkeypatch.setattr(
+        QMessageBox, "critical", lambda *args: static_critical.append(args)
+    )
+
+    standalone.save()
+
+    # The fail-safe: nothing written, the unparseable file untouched.
+    assert path.read_text(encoding="utf-8") == broken
+    # The dedicated dialog fired, not the generic dead-end.
+    assert not static_critical, "the generic dialog must not fire for a parse failure"
+    assert len(shown) == 1
+    box = shown[0]
+    text = box.text() + "\n" + box.informativeText()
+    assert str(path) in text  # names the file
+    assert "could not be parsed" in text  # says what happened
+    # Offers the exits: open/repair the file, reset to defaults, cancel.
+    labels = [b.text() for b in box.buttons()]
+    assert any("Open the file" in t for t in labels)
+    assert any("Reset to defaults" in t for t in labels)
