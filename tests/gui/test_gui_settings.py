@@ -870,6 +870,27 @@ def test_reload_reads_both_language_keys(standalone):
     assert standalone.lang_combo.currentText() == gui_data._lang_display("fr")
 
 
+def test_seeded_corrections_files_fill_the_boxes_on_reload(standalone):
+    """#868 round 2 acceptance: setup seeds every corrections file next to
+    the config from its worked sample, and the boxes read the file at the
+    offered default path — so a fresh install shows real entries and the
+    format is learned by seeing it, not by guessing from a placeholder."""
+    from type_as_you_speak import config, setup
+
+    home = config.user_config_path().parent
+    home.mkdir(parents=True, exist_ok=True)
+    for key in setup._CORRECTION_SAMPLES:
+        (home / setup._CORRECTION_DEFAULT_NAMES[key]).write_text(
+            setup.bundled_correction_sample(key), encoding="utf-8"
+        )
+    standalone.reload()
+    rules = standalone.rules_area.toPlainText()
+    repl = standalone.replacements_area.toPlainText()
+    assert "drop-after: oops" in rules
+    assert "keep-after: I mean" in rules
+    assert "teh => the" in repl
+
+
 # ---- appearance picker (#830) ------------------------------------------------
 
 

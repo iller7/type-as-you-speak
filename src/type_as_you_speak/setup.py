@@ -293,45 +293,56 @@ def cmd_setup(_args) -> int:
     else:
         print(f"  {console.ok_mark()} config present -> {ucfg}")
 
-    # Drop a starter hotwords file next to the config if the user has none
-    hotwords_path = ucfg.parent / "hotwords.txt"
-    if not hotwords_path.is_file():
-        text = _bundled_sample("hotwords.example.txt")
-        if text is None:
-            print(
-                "  " + console.warn_mark() + " could not find the starter hotwords file"
-            )
-        else:
-            try:
-                hotwords_path.write_text(text)
-                print(f"  {console.ok_mark()} starter hotwords -> {hotwords_path}")
-                print(console.note("(enable it with `hotwords_file` in your config)"))
-            except OSError as e:
-                print(f"  {console.warn_mark()} could not write starter hotwords: {e}")
-    elif hotwords_path.is_file():
-        print(f"  {console.ok_mark()} hotwords file present -> {hotwords_path}")
-
-    # #868: a corrections file the config names must exist after setup —
-    # seed any absent one from its bundled worked sample, so the load-time
-    # "file unreadable" warning never fires for a configured path. The
-    # default config names no corrections file, so a default install seeds
-    # nothing here.
+    # Seed every corrections surface with its worked sample (#868, round 2:
+    # the maintainer asked six times for samples visible at first run — a
+    # default install used to seed nothing, because the default config names
+    # no corrections file). Each surface's target is the path the config
+    # names or — when it names none — the file's natural home next to the
+    # config, which is also the path the Settings boxes offer. An absent
+    # file is created from the bundled sample; a 0-byte leftover is refilled
+    # (an empty file carries no user content, so seeding it destroys
+    # nothing); a file with content is never rewritten.
+    written = 0
     for key, sample_name in _CORRECTION_SAMPLES.items():
+        label = key.removesuffix("_file").replace("_", " ")
         configured = str(cfg.get(key, "") or "").strip()
-        if not configured:
-            continue
-        target = Path(configured).expanduser()
-        if target.is_file():
-            continue
+        targets = (
+            [Path(configured).expanduser()]
+            if configured
+            else [ucfg.parent / _CORRECTION_DEFAULT_NAMES[key]]
+        )
         text = _bundled_sample(sample_name)
         if text is None:
+            print("  " + console.warn_mark() + f" could not find the {label} sample")
             continue
-        try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(text, encoding="utf-8")
-            print(f"  {console.ok_mark()} wrote {key} sample -> {target}")
-        except OSError as e:
-            print(f"  {console.warn_mark()} could not write {key} sample: {e}")
+        for target in targets:
+            exists = target.is_file()
+            empty = exists and target.stat().st_size == 0
+            if exists and not empty:
+                continue
+            try:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(text, encoding="utf-8")
+                written += 1
+                if empty:
+                    print(
+                        f"  {console.ok_mark()} refilled empty {label} file"
+                        f" with its sample -> {target}"
+                    )
+                else:
+                    print(f"  {console.ok_mark()} wrote {label} sample -> {target}")
+            except OSError as e:
+                print(f"  {console.warn_mark()} could not write {label} sample: {e}")
+    if written == 0:
+        print(f"  {console.ok_mark()} corrections files in place -> {ucfg.parent}")
+    else:
+        print(console.note("(worked samples — edit them, then point the matching"))
+        print(
+            console.note(
+                " setting at one to enable it: `hotwords_file`,"
+                " `cleanup_rules_file`, `replacements_file`, …)"
+            )
+        )
 
     # The tray icon is the always-present surface on every desktop (issue
     # #207): make sure the login autostart entry matches the setting
@@ -532,6 +543,20 @@ _CORRECTION_SAMPLES = {
     "cleanup_rules_file": "cleanup-rules.example.txt",
     "replacements_file": "replacements.example.txt",
     "voice_commands_file": "voice-commands.example.txt",
+}
+
+# The natural home for each corrections file when the config names none
+# (#868 round 2): next to the settings file, the same path the GUI offers
+# in the file row (gui_settings._CORRECTIONS ``default_file``). Setup seeds
+# these on first install so the Settings boxes show worked entries from the
+# first run; the GUI test suite pins the same names on its side.
+_CORRECTION_DEFAULT_NAMES = {
+    "hotwords_file": "hotwords.txt",
+    "hallucination_tails_file": "hallucination-tails.txt",
+    "cleanup_fillers_file": "cleanup-fillers.txt",
+    "cleanup_rules_file": "cleanup-rules.txt",
+    "replacements_file": "replacements.txt",
+    "voice_commands_file": "voice-commands.txt",
 }
 
 

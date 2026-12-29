@@ -46,6 +46,15 @@ def test_setup_sample_table_matches_the_registry():
     assert set(setup._CORRECTION_SAMPLES) == {spec.key for spec in _registry()}
 
 
+def test_setup_default_names_match_the_registry():
+    """#868 round 2: setup seeds each file's natural home next to the
+    config — the same path the GUI offers in the file row. A rename on
+    either side must fail here, not split the two surfaces."""
+    assert setup._CORRECTION_DEFAULT_NAMES == {
+        spec.key: spec.default_file for spec in _registry()
+    }
+
+
 def test_debug_label_map_matches_the_registry():
     """#861's config-vs-log cross-reference covers exactly the registry."""
     assert set(debug._LOADER_LABELS) == {spec.key for spec in _registry()}
