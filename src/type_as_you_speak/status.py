@@ -226,8 +226,11 @@ def _status_dict() -> dict:
     st, uses_gpu = _session_status(cfg)
     # Additive key (#436): configuration problems the session would absorb
     # silently. Older consumers ignore unknown fields; the applet may show
-    # them next to the state line.
-    st["warnings"] = system._config.config_warnings()
+    # them next to the state line. #897: the corrections malformed counts
+    # join the same list — counts only, never line content.
+    st["warnings"] = (
+        system._config.config_warnings() + system._config.corrections_warnings()
+    )
     # Additive key (#427): the optional resident engine's memory cost.
     st["resident"] = _resident_status(cfg)
     if uses_gpu:
@@ -266,7 +269,9 @@ def _status_human() -> tuple[list[str], int]:
     prints them, `tays debug` embeds them in full. One implementation,
     two surfaces — the dataset must never fork the report."""
     running, pid = system._is_running()
-    warnings = system._config.config_warnings()
+    # #897: the corrections malformed counts join the same list (counts
+    # only, never line content), so both status modes carry them.
+    warnings = system._config.config_warnings() + system._config.corrections_warnings()
     disclosure = wiring.report()
     resident = _resident_status(system._config.load_config())
     lines: list[str] = []

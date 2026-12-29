@@ -289,6 +289,52 @@ def test_doctor_surfaces_config_warnings(quiet_probes, capsys):
     assert "type_ms" in capsys.readouterr().out
 
 
+def test_doctor_reports_corrections_malformed_counts(quiet_probes, tmp_path, capsys):
+    """#897: a malformed corrections line was invisible outside live.log —
+    the session counts it, but doctor checked no corrections file at all,
+    so a stranger got no product-surface signal. Doctor now reports the
+    per-file malformed count (the loaders' contract: counts only, never
+    line content); a healthy file reports nothing."""
+    rules = tmp_path / "rules.txt"
+    rules.write_text("dropafter: the bold\n", encoding="utf-8")
+    repl = tmp_path / "replacements.txt"
+    repl.write_text("a => b\n", encoding="utf-8")
+    voice = tmp_path / "voice.txt"
+    voice.write_text("no separator here\n", encoding="utf-8")
+    _write_config(
+        f'cleanup_rules_file = "{rules}"\n'
+        f'replacements_file = "{repl}"\n'
+        f'voice_commands_file = "{voice}"\n'
+    )
+    rep = json.loads(
+        (cli.cmd_doctor(SimpleNamespace(json=True)), capsys.readouterr().out)[1]
+    )
+    joined = "\n".join(rep["warnings"])
+    assert f"cleanup rules file {rules}: 1 malformed line(s) skipped" in joined
+    assert f"voice commands file {voice}: 1 malformed line(s) skipped" in joined
+    # The healthy replacements file reports nothing beyond the healthy state.
+    assert "replacements" not in joined
+    # Counts only, never line content (#872's contract on the doctor surface).
+    assert "the bold" not in joined
+    assert "no separator here" not in joined
+
+
+def test_doctor_reports_an_unreadable_corrections_file_by_type(
+    quiet_probes, tmp_path, capsys
+):
+    """#897's ruling: an unreadable configured file — the runtime's read
+    warning on the product surface — reports the exception type only, no
+    content and no fallback story."""
+    target = tmp_path / "adir"
+    target.mkdir()
+    _write_config(f'cleanup_rules_file = "{target}"\n')
+    rep = json.loads(
+        (cli.cmd_doctor(SimpleNamespace(json=True)), capsys.readouterr().out)[1]
+    )
+    joined = "\n".join(rep["warnings"])
+    assert f"cleanup rules file {target} unreadable (OSError)" in joined
+
+
 def test_doctor_reports_the_recorded_keybind(
     quiet_probes, monkeypatch, tmp_path, capsys
 ):

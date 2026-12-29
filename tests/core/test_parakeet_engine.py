@@ -848,6 +848,7 @@ def test_status_model_label_is_engine_aware(monkeypatch, tmp_path):
                 "strict_offline": True,
             },
             config_warnings=lambda: [],
+            corrections_warnings=lambda: [],
         ),
     )
     st = cli._status_dict()
