@@ -420,15 +420,149 @@ def test_seeding_works_from_an_installed_layout(monkeypatch, tmp_path, capsys):
     ).read_text(encoding="utf-8")
 
 
+_SAMPLE_FILES = (
+    "default.toml",
+    "hotwords.example.txt",
+    "cleanup-rules.example.txt",
+    "cleanup-fillers.example.txt",
+    "replacements.example.txt",
+    "voice-commands.example.txt",
+    "hallucination-tails.example.txt",
+)
+
+
 def test_bundled_samples_match_the_checkout_copies():
     # #580: the shipped package data and the repo's config/ copies are
     # one source of truth — drift fails here, not in a user's first run.
+    # #868: every corrections surface has a sample in both places.
     from importlib.resources import files
 
-    for name in ("default.toml", "hotwords.example.txt"):
+    for name in _SAMPLE_FILES:
         assert (files("type_as_you_speak") / "data" / name).read_text(
             encoding="utf-8"
         ) == (ROOT / "config" / name).read_text(encoding="utf-8")
+
+
+def test_bundled_correction_samples_parse_cleanly():
+    """#868/#827: every worked line of every bundled sample parses through
+    the real parser — zero malformed, exactly the expected entries. A
+    sample that drifts from the parser's behaviour fails here, not in a
+    user's first dictation."""
+    from type_as_you_speak import commands, config
+
+    def sample(name):
+        return (ROOT / "config" / name).read_text(encoding="utf-8")
+
+    # Whole-line family — the entry is the line, '#' cuts anywhere.
+    assert config.correction_entries([], sample("hotwords.example.txt")) == [
+        "Linux",
+        "dictation",
+        "keystroke",
+        "clipboard",
+        "daemon",
+        "glue",
+    ]
+    assert config.correction_entries([], sample("cleanup-fillers.example.txt")) == [
+        "uh",
+        "um",
+        "you know",
+    ]
+    assert config.correction_entries([], sample("hallucination-tails.example.txt")) == [
+        "Thanks for watching.",
+        "Subscribe to my channel.",
+    ]
+
+    # Directive family.
+    rules, bad = config.cleanup_rule_entries([], sample("cleanup-rules.example.txt"))
+    assert bad == 0
+    assert rules == [
+        ("drop-after", "oops"),
+        ("keep-after", "I mean"),
+        ("keep-after", "no wait"),
+    ]
+
+    # Arrow family — replacements and voice commands share the shape.
+    pairs, bad = config.replacement_entries([], sample("replacements.example.txt"))
+    assert bad == 0
+    assert pairs == [("Dr Watson", "Doctor Watson"), ("teh", "the")]
+    entries, bad = commands.parse_entries([], sample("voice-commands.example.txt"))
+    assert bad == 0
+    assert entries == [
+        ("insert newline", "shift+enter"),
+        ("select line", "shift+end"),
+        ("go to top", "ctrl+home"),
+    ]
+
+
+def test_setup_seeds_a_configured_but_missing_corrections_file(
+    monkeypatch, tmp_path, capsys
+):
+    """#868 criterion 2: a corrections file the config names exists after
+    the documented setup path — seeded from its bundled worked sample, so
+    the load-time "file unreadable" warning never fires for it."""
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    target = tmp_path / "replacements.txt"
+    monkeypatch.setattr(
+        setup.system._config,
+        "load_config",
+        lambda: {
+            "engine": "whisper",
+            "model_name": "small.en",
+            "replacements_file": str(target),
+        },
+    )
+    setup.cmd_setup(SimpleNamespace(download_model=False))
+    assert target.is_file(), "the configured corrections file was not seeded"
+    assert target.read_text(encoding="utf-8") == setup.bundled_correction_sample(
+        "replacements_file"
+    )
+    assert "teh => the" in target.read_text(encoding="utf-8")
+
+
+def test_setup_leaves_an_existing_corrections_file_untouched(
+    monkeypatch, tmp_path, capsys
+):
+    """#868: seeding fills absent files only — a configured file the user
+    already owns is never rewritten."""
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    target = tmp_path / "replacements.txt"
+    target.write_text("myword => my replacement\n", encoding="utf-8")
+    monkeypatch.setattr(
+        setup.system._config,
+        "load_config",
+        lambda: {
+            "engine": "whisper",
+            "model_name": "small.en",
+            "replacements_file": str(target),
+        },
+    )
+    setup.cmd_setup(SimpleNamespace(download_model=False))
+    assert target.read_text(encoding="utf-8") == "myword => my replacement\n"
+
+
+def test_correction_seeding_works_from_an_installed_layout(
+    monkeypatch, tmp_path, capsys
+):
+    """#580/#868: no source checkout behind __file__ (a wheel/pipx install)
+    — the package data still seeds a configured-but-missing corrections
+    file, with the usual lines."""
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    monkeypatch.setattr(setup, "_checkout_sample", lambda name: None)
+    target = tmp_path / "voice-commands.txt"
+    monkeypatch.setattr(
+        setup.system._config,
+        "load_config",
+        lambda: {
+            "engine": "whisper",
+            "model_name": "small.en",
+            "voice_commands_file": str(target),
+        },
+    )
+    setup.cmd_setup(SimpleNamespace(download_model=False))
+    assert target.is_file()
+    assert target.read_text(encoding="utf-8") == (
+        ROOT / "config" / "voice-commands.example.txt"
+    ).read_text(encoding="utf-8")
 
 
 def test_setup_writes_the_tray_autostart_entry_by_default(

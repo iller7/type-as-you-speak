@@ -1,0 +1,16 @@
+# Cleanup rules — one per line, applied in order at the end of dictation.
+#
+#   drop-after: <phrase>   cut <phrase> AND everything after it, to the end
+#                          of the sentence segment ("... send the report
+#                          oops that was the draft" -> "... send the report")
+#   keep-after: <phrase>   keep only what follows <phrase> ("... the small
+#                          box, I mean the bigger box" -> "... the bigger box")
+#
+# The directive is case-insensitive; the phrase matches on word boundaries.
+# A keep-after at the very start of a segment is left untouched (there is
+# nothing before it to drop). Lines starting with # are comments; blank
+# lines are skipped. A malformed line is counted and skipped, never logged.
+
+drop-after: oops
+keep-after: I mean
+keep-after: no wait

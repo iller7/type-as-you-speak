@@ -311,6 +311,28 @@ def cmd_setup(_args) -> int:
     elif hotwords_path.is_file():
         print(f"  {console.ok_mark()} hotwords file present -> {hotwords_path}")
 
+    # #868: a corrections file the config names must exist after setup —
+    # seed any absent one from its bundled worked sample, so the load-time
+    # "file unreadable" warning never fires for a configured path. The
+    # default config names no corrections file, so a default install seeds
+    # nothing here.
+    for key, sample_name in _CORRECTION_SAMPLES.items():
+        configured = str(cfg.get(key, "") or "").strip()
+        if not configured:
+            continue
+        target = Path(configured).expanduser()
+        if target.is_file():
+            continue
+        text = _bundled_sample(sample_name)
+        if text is None:
+            continue
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+            print(f"  {console.ok_mark()} wrote {key} sample -> {target}")
+        except OSError as e:
+            print(f"  {console.warn_mark()} could not write {key} sample: {e}")
+
     # The tray icon is the always-present surface on every desktop (issue
     # #207): make sure the login autostart entry matches the setting
     # (default: on), so the icon is there from first install. Disabling
@@ -498,6 +520,31 @@ def bundled_sample_text() -> str:
     button, `tays setup` and a first GUI save must write the same file
     shape (#807)."""
     return _bundled_sample("default.toml") or sample_config_text()
+
+
+# The corrections surfaces with a bundled worked sample (#868): the config
+# key that names the file and the sample it seeds from. The setup seeding
+# loop and the GUI's creation pre-population both read through this one
+# table, so the two cannot drift apart (#807: one owner).
+_CORRECTION_SAMPLES = {
+    "hotwords_file": "hotwords.example.txt",
+    "hallucination_tails_file": "hallucination-tails.example.txt",
+    "cleanup_fillers_file": "cleanup-fillers.example.txt",
+    "cleanup_rules_file": "cleanup-rules.example.txt",
+    "replacements_file": "replacements.example.txt",
+    "voice_commands_file": "voice-commands.example.txt",
+}
+
+
+def bundled_correction_sample(key: str) -> str:
+    """The bundled worked sample for a corrections surface (#868): the
+    format header plus worked starter lines, written wherever the product
+    creates the file so a created file never starts empty and teaches the
+    format. Same package-data/checkout resolution as the hotwords seeding
+    (#580); empty when the surface is unknown or the bundle is not
+    installed."""
+    name = _CORRECTION_SAMPLES.get(key)
+    return (_bundled_sample(name) if name else None) or ""
 
 
 # Back-compat: the cli re-export hub still publishes the private name, and
