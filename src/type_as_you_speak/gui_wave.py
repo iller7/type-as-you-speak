@@ -17,7 +17,7 @@ import os
 import time
 
 from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtGui import QGuiApplication, QColor, QPalette
+from PySide6.QtGui import QGuiApplication, QColor, QPainter, QPalette, QPixmap
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import QApplication
 
@@ -93,7 +93,9 @@ PALETTE_DARK = {
 # panel/stroke mixes are raised until the separation contract holds (the
 # luminance floor compresses the fixed steps on a light face), and a control
 # colour that misses 3:1 keeps its hue mixed toward black. The dark set's
-# bright control colours pass natively.
+# bright control colours pass natively. The Solarized pair (#938) adapts the
+# official Solarized colour table (MIT licence, copyright (c) 2011 Ethan
+# Schoonover, https://ethanschoonover.com/solarized; see NOTICE).
 THEMES = {
     "light": PALETTE_LIGHT,
     "dark": PALETTE_DARK,
@@ -173,6 +175,33 @@ THEMES = {
         "danger": "#ff3333",
         "amber": "#c17813",
     },
+    "solarized-dark": {  # Solarized Dark — the official base03 face with
+        # base0 body text; on this face no mix toward ink clears 4.5:1 below
+        # ink itself, so muted equals ink (#938)
+        "face": "#002b36",
+        "panel": "#143b44",
+        "stroke": "#34555c",
+        "ink": "#839496",
+        "muted": "#839496",
+        "accent": "#268bd2",
+        "tint": "#083e55",
+        "danger": "#dc322f",
+        "amber": "#b58900",
+    },
+    "solarized-light": {  # Solarized Light — the official base3 face; the
+        # ink is base01 rather than the light-mode body base00 because
+        # base00 measures 4.13:1 on base3 and the contract requires
+        # >= 4.5:1; the yellow darkened to clear 3:1 (#938)
+        "face": "#fdf6e3",
+        "panel": "#e4e2d2",
+        "stroke": "#bbc0b7",
+        "ink": "#586e75",
+        "muted": "#60757a",
+        "accent": "#268bd2",
+        "tint": "#d2e1e0",
+        "danger": "#dc322f",
+        "amber": "#ac8200",
+    },
 }
 
 # The combo's prose names — proper nouns except the identity pair.
@@ -185,7 +214,34 @@ THEME_NAMES = {
     "snazzy": "Snazzy",
     "ayu-mirage": "Ayu Mirage",
     "ayu-light": "Ayu Light",
+    "solarized-dark": "Solarized Dark",
+    "solarized-light": "Solarized Light",
 }
+
+# The dropdown's colour chip (#938): one band each for the theme's ink,
+# face and accent — three squares wide, square bands so the combo's icon
+# slot scales the chip uniformly. An entry reads as its colours before its
+# prose name is read, the way the model rows read as their vendors' marks.
+# Flat fills only: no resampling, no grain at any size.
+SWATCH_BANDS = 3
+SWATCH_HEIGHT = 16
+
+
+def theme_swatch(slug: str, height: int = SWATCH_HEIGHT) -> QPixmap | None:
+    """The appearance combo's chip for one theme: ink, face and accent
+    bands. None for an unknown slug — the table's degrades-to-nothing
+    pattern, so a row never drops over its chip."""
+    tokens = THEMES.get(slug)
+    if tokens is None:
+        return None
+    pixmap = QPixmap(SWATCH_BANDS * height, height)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    for band, key in enumerate(("ink", "face", "accent")):
+        painter.fillRect(band * height, 0, height, height, QColor(tokens[key]))
+    painter.end()
+    return pixmap
+
 
 # The history map's data-visualisation hues (#736, joined to the token
 # table by #836): saturated hues that hold contrast on the docs' light and
