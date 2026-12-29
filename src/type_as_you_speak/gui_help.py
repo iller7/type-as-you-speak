@@ -74,8 +74,9 @@ class AboutView(QWidget):
                 )
         # Issue #840: name the build so a pre-fix window is distinguishable
         # from a broken fix in a screenshot alone; packaged installs keep the
-        # header's version as their identity.
-        build = wiring.build_id()
+        # header's version as their identity. #911: the same disclosure
+        # field every other surface reads — one owner, one string.
+        build = disclosure["build"]
         if build:
             location += self.tr(" — build {build}").format(build=build)
         loc = QLabel(location)

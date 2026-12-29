@@ -120,9 +120,11 @@ def installation_path(package_file: str | None = None) -> str:
 
 def report() -> dict:
     """The disclosure every surface carries: where this install lives, which
-    checkout a source-first wiring points at, and whether the two disagree.
-    Additive to the status contract (the #436 pattern): older consumers
-    ignore unknown fields."""
+    checkout a source-first wiring points at, whether the two disagree, and
+    the build identity of the running code (#911): the short commit for a
+    source checkout, None for a packaged install (never a fabricated hash —
+    the version is then the identity). Additive to the status contract (the
+    #436 pattern): older consumers ignore unknown fields."""
     state = read_wiring()
     install = installation_path()
     wired = state["checkout"] if state else None
@@ -130,6 +132,7 @@ def report() -> dict:
         "install_path": install,
         "wired_checkout": wired,
         "wiring_mismatch": bool(wired) and wired != install,
+        "build": build_id(),
     }
 
 

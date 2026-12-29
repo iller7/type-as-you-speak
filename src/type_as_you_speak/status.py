@@ -166,6 +166,11 @@ def _session_status(cfg: dict) -> tuple[dict, bool]:
     st["install_path"] = disclosure["install_path"]
     st["wired_checkout"] = disclosure["wired_checkout"]
     st["wiring_mismatch"] = disclosure["wiring_mismatch"]
+    # #911: the build identity of the running code — the short commit a
+    # source checkout runs, null for a packaged install (never fabricated;
+    # the version is then the identity). The human line renders the same
+    # field, so scripts and people read one contract.
+    st["build"] = disclosure["build"]
     return st, bool(live and st["device"] in ("cuda", "rocm"))
 
 
@@ -247,11 +252,15 @@ def _install_disclosure_lines(disclosure: dict) -> list[str]:
     """The human-readable twin of the status JSON's disclosure keys (issue
     #469): which build this is (#18-B), where this install lives, and a
     warning when a source-first wiring points at a different checkout —
-    the drift made visible."""
+    the drift made visible. The build identity (#911) rides between them:
+    the short commit a source checkout runs, omitted entirely for a
+    packaged install — never a fabricated hash."""
     lines = [
         f"  version: {__version__}",
-        f"  installed at: {disclosure['install_path']}",
     ]
+    if disclosure.get("build"):
+        lines.append(f"  build: {disclosure['build']}")
+    lines.append(f"  installed at: {disclosure['install_path']}")
     wired = disclosure["wired_checkout"]
     if wired:
         if disclosure["wiring_mismatch"]:

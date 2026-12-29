@@ -179,10 +179,25 @@ def test_identity_line_names_the_version_and_the_install(monkeypatch):
 
     monkeypatch.setattr(wiring, "installation_path", lambda *a, **k: "/fake/install")
     monkeypatch.setattr(wiring, "read_wiring", lambda: None)
+    monkeypatch.setattr(wiring, "build_id", lambda: None)
     line = engine._identity_line()
     assert line.startswith("session: tays Dictation ")
     assert "install /fake/install" in line
     assert "WARNING" not in line
+
+
+def test_identity_line_names_the_build_of_a_checkout(monkeypatch):
+    # #911: a session from a git checkout attributes itself to the commit
+    # it runs — two checkouts of the same tag are told apart in live.log.
+    from type_as_you_speak import wiring
+
+    monkeypatch.setattr(wiring, "installation_path", lambda *a, **k: "/fake/install")
+    monkeypatch.setattr(wiring, "read_wiring", lambda: None)
+    monkeypatch.setattr(wiring, "build_id", lambda: "9ce14c9")
+    line = engine._identity_line()
+    assert "build 9ce14c9" in line
+    # The build segment sits between the version and the install path.
+    assert line.index("build 9ce14c9") < line.index("install /fake/install")
 
 
 def test_identity_line_flags_a_wiring_mismatch(monkeypatch):
@@ -194,6 +209,7 @@ def test_identity_line_flags_a_wiring_mismatch(monkeypatch):
         "read_wiring",
         lambda: {"mode": "unmanaged", "checkout": "/other/checkout"},
     )
+    monkeypatch.setattr(wiring, "build_id", lambda: None)
     line = engine._identity_line()
     assert "/other/checkout" in line
     assert "WARNING" in line
@@ -208,8 +224,12 @@ def test_identity_line_stays_quiet_when_the_wiring_matches(monkeypatch):
         "read_wiring",
         lambda: {"mode": "unmanaged", "checkout": "/fake/install"},
     )
+    monkeypatch.setattr(wiring, "build_id", lambda: None)
     line = engine._identity_line()
     assert "WARNING" not in line
+    # No build identity: the line carries no build segment at all —
+    # never fabricated (#911).
+    assert "build" not in line
 
 
 def test_main_logs_the_identity_before_anything_else(monkeypatch, capsys):
@@ -219,6 +239,7 @@ def test_main_logs_the_identity_before_anything_else(monkeypatch, capsys):
 
     monkeypatch.setattr(wiring, "installation_path", lambda *a, **k: "/fake/install")
     monkeypatch.setattr(wiring, "read_wiring", lambda: None)
+    monkeypatch.setattr(wiring, "build_id", lambda: None)
     monkeypatch.setattr(engine.runtime, "CFG", {"strict_offline": True})
 
     def refuse():

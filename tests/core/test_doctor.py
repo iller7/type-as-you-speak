@@ -171,6 +171,34 @@ def test_doctor_render_names_the_install_location(quiet_probes, capsys):
     assert "install" in out
 
 
+def test_doctor_header_names_the_build_of_a_checkout(quiet_probes, monkeypatch, capsys):
+    """#911: the doctor header carries the same build identity the session
+    header and `tays status` read — one owner (wiring.report), one string —
+    and the JSON's install section exposes the field to scripts."""
+    from type_as_you_speak import __version__, wiring
+
+    monkeypatch.setattr(wiring, "build_id", lambda: "9ce14c9")
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["install"]["build"] == "9ce14c9"
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert f"tays Dictation ({__version__} · 9ce14c9)" in out
+
+
+def test_doctor_header_stays_the_version_when_no_build_can_be_resolved(
+    quiet_probes, monkeypatch, capsys
+):
+    # A packaged install: no git metadata, no hash — never fabricated, the
+    # header stays as today (#911).
+    from type_as_you_speak import __version__, wiring
+
+    monkeypatch.setattr(wiring, "build_id", lambda: None)
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert f"tays Dictation ({__version__}) - doctor" in out
+
+
 def test_doctor_warns_when_a_wiring_disagrees_with_the_install(
     quiet_probes, capsys, tmp_path
 ):
