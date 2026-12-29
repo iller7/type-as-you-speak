@@ -828,7 +828,21 @@ def _round_whisper(stream, prepared, commit_lag, now, force_commit=False):
     # by clean_hallucinations below; this switches the *session* to the CPU
     # model so the next rounds decode cleanly.
     if text.has_repetition_loop(parts):
-        _engage_cpu_fallback(stream, "GPU decode produced a repetition loop")
+        try:
+            _engage_cpu_fallback(stream, "GPU decode produced a repetition loop")
+        except Exception as e:
+            # #870: the CPU fallback is a best-effort upgrade, not a
+            # precondition. Under strict offline small.en is cached only if
+            # the user downloaded it, so the load can miss — and this call
+            # site used to let that propagate, crashing the session
+            # mid-dictation and discarding the pending audio. A refusal
+            # must not kill the session: this round's loop is stripped by
+            # clean_hallucinations below, so delivery is safe, and later
+            # rounds simply stay on the session model. The type name is a
+            # safe identifier — never the raw message (#378).
+            session_log.log(
+                f"cpu fallback refused: {type(e).__name__} — staying on the session model"
+            )
     stable_text = text.norm(" ".join(parts))
     covered = stable_words[-1].end if stable_words else 0.0
     if commit_prompt:

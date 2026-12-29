@@ -328,6 +328,63 @@ def test_cpu_load_failure_propagates_without_a_misleading_runtime(model_factory)
     assert engine.runtime.RUNTIME == {}
 
 
+# ---- the auto CPU rung walks the ladder (#870) ----------------------------------
+
+
+def test_auto_cpu_rung_walks_the_ladder_when_the_configured_model_is_uncached(
+    model_factory,
+):
+    # #870: the auto CPU rung reaches the same single-owner ladder the GPU
+    # walk and preflight consult (#782): preflight allows a start when any
+    # rung is cached, so a machine with a dead GPU gets working degraded
+    # dictation on whichever rung is cached. The configured model is rung
+    # 1, so the all-cached case is unchanged.
+    from huggingface_hub.errors import LocalEntryNotFoundError
+
+    model_factory.install(
+        fail=lambda name, device: (
+            LocalEntryNotFoundError("no local copy")
+            if device == "cuda" or name == "large-v3"
+            else False
+        )
+    )
+    result = engine.build_model()
+    assert (result.name, result.device) == ("medium.en", "cpu")
+    assert engine.runtime.RUNTIME == {"model": "medium.en", "device": "cpu"}
+
+
+def test_auto_cpu_terminal_error_enumerates_every_rungs_cause(model_factory):
+    # #870: when no rung loads on CPU either, the terminal error names
+    # every rung's cause (the #765 pattern) — the classified category,
+    # never the backend's raw text — and nothing is selected.
+    model_factory.install(fail=lambda name, device: RuntimeError("private-sentinel"))
+    with pytest.raises(RuntimeError) as raised:
+        engine.build_model()
+    message = str(raised.value)
+    for cand in ("large-v3", "medium.en", "small.en", "base.en"):
+        assert f"{cand}: RuntimeError: backend failure" in message
+    assert "private-sentinel" not in message
+    assert engine.runtime.RUNTIME == {}
+
+
+def test_auto_cpu_all_rungs_uncached_names_the_download_hint(model_factory):
+    # #870: with every rung merely uncached on CPU, the actionable hint is
+    # the download — the same rule the GPU ladder's terminal error follows.
+    from huggingface_hub.errors import LocalEntryNotFoundError
+
+    model_factory.install(
+        fail=lambda name, device: LocalEntryNotFoundError("no local copy")
+    )
+    with pytest.raises(RuntimeError) as raised:
+        engine.build_model()
+    message = str(raised.value)
+    assert all(
+        f"{cand}: not cached" in message
+        for cand in ("large-v3", "medium.en", "small.en", "base.en")
+    )
+    assert "tays download" in message
+
+
 @pytest.mark.parametrize("strict", [True, False])
 def test_every_gpu_ladder_and_cpu_load_is_cache_only(model_factory, strict):
     # Inference loads are cache-only under either strict_offline value:
