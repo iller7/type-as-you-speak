@@ -94,6 +94,21 @@ def test_man_page_enumerates_every_engine():
     assert not missing, f"engines missing from the man page: {missing}"
 
 
+def test_man_page_status_documents_the_exit_code_contract():
+    """#877: the human-mode exit code for `status` was undocumented on
+    every surface, and scripts polling it under set -e read the normal
+    stopped state as failure. The page states the decided contract: both
+    modes exit 0 in both states — the state is the report, not a failure."""
+    text = MAN_PAGE.read_text(encoding="utf-8")
+    assert "Exit 0 whether the session runs or is stopped" in text, (
+        "the status entry must state the exit-code contract (#877)"
+    )
+    assert "never the exit code" in text, (
+        "the --json entry must state that consumers read the state, "
+        "not the exit code (#877)"
+    )
+
+
 def test_man_page_has_a_valid_header():
     text = MAN_PAGE.read_text(encoding="utf-8")
     first = text.splitlines()[0]

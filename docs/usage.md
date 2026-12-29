@@ -17,7 +17,7 @@ tays start        # run a live session in the foreground (ducks output; Ctrl-C s
 tays stop         # stop the running session (commits pending text, restores volume)
 tays cancel       # cancel the running session — discards pending audio and held text, types nothing
 tays toggle       # one-key: stop if running, else start — bind THIS to your Dictation key
-tays status       # show session state and the active model and device, without log contents
+tays status       # show session state and the active model and device, without log contents; exits 0 whether the session runs or is stopped — the state is the report, not a failure
 tays logs         # read the bounded session log — private by construction; --follow keeps streaming new lines, --lines N picks the tail size
 tays setup        # check requirements and the daemon socket, write a sample config
 tays download     # fetch a model for offline dictation (your configured engine's model; --cleanup fetches the optional session-end cleanup model)

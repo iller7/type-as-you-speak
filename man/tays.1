@@ -94,10 +94,14 @@ Print machine-readable JSON status on stdout.
 .TP
 \fBstatus\fR [\-\-json]
 Show session state and the active model and device without printing the log.
+Exit 0 whether the session runs or is stopped — a stopped session is the
+report, not a failure, and \fBstop\fR and \fBcancel\fR report the same
+state the same way.
 .RS
 .TP
 \-\-json
-Print machine-readable JSON status on stdout.
+Print machine-readable JSON status on stdout. Exit 0 regardless of
+state: consumers read the \fIrunning\fR field, never the exit code.
 .RE
 .TP
 \fBlogs\fR [\-\-follow] [\-\-lines N]
