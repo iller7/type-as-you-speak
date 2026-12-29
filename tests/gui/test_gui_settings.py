@@ -2301,3 +2301,24 @@ def test_construction_is_silent_and_the_idle_status_lands(
         assert "Stopped" in win._status.status_label.text()
     finally:
         destroy_window(win)
+
+
+def test_unexpected_save_exception_fails_fast_instead_of_hanging(
+    standalone, monkeypatch
+):
+    """#889: an unexpected exception in the save path used to open a modal
+    nobody can close in the offscreen suite — the one-second failure became
+    an unbounded, reportless hang (45 minutes before a /proc wchan read
+    located it). The conftest guard fails the test with the dialog's text
+    instead."""
+    from type_as_you_speak import gui_settings
+
+    # The concrete instance that found the trap (#874): a zero-argument
+    # load_config double where the save side passes the engine.
+    monkeypatch.setattr(gui_settings, "load_config", lambda: {})
+    with pytest.raises(AssertionError) as excinfo:
+        standalone.save()
+    message = str(excinfo.value)
+    assert "QMessageBox.critical" in message
+    assert "Save failed" in message  # the dialog's title
+    assert "Could not prepare settings." in message  # the dialog's text
