@@ -580,7 +580,8 @@ TIPS = {
         "palettes, and the entries after them are curated themes - each "
         "fixes the look whatever your desktop is set to. It colours every "
         "surface that shares the app's palette - the dictation card, the "
-        "pill, the Monitor's tabs and History. Saving applies your choice."
+        "pill, the Monitor's tabs and History. Picking an entry applies it "
+        "right away; Saving persists it and Revert restores the saved one."
     ),
     "pill_mode": (
         "Show the floating dictation pill in its own window: "

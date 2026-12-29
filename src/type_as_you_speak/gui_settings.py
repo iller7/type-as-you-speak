@@ -193,6 +193,12 @@ class SettingsWindow(QMainWindow):
             for key, widget in page.fields.items():
                 self._fields[key] = widget
                 self._register(widget, gui_data.TIPS[key])
+        # #830: picking an appearance is a preview, not a commitment — the
+        # choice applies the moment it is selected (Save persists it,
+        # Revert restores the saved one), so the list never feels dead.
+        self._fields["appearance"].currentIndexChanged.connect(
+            lambda _index: self._apply_appearance()
+        )
         self._scope_widgets.extend(typing_page.scope_widgets)
 
         # The settings pages, keyed. The standalone window tabs them (plus
@@ -881,11 +887,13 @@ class SettingsWindow(QMainWindow):
         self._say(message, 4000)
 
     def _apply_appearance(self) -> None:
-        """#830: apply the saved appearance right away — update this process's
-        palette cache and ask the platform to match it. Surfaces restyle as
-        they next read the palette or open; a platform without app-level
-        scheme support ignores the request, and the choice still applies on
-        open. Never blocks the save: the config write is the source of truth."""
+        """#830: apply the picked appearance right away — update this
+        process's palette cache and ask the platform to match it. Wired to
+        the combo's selection (a preview: Save persists it, Revert
+        restores) and to the save path. Surfaces restyle as they next read
+        the palette or open; a platform without app-level scheme support
+        ignores the request, and the choice still applies on open. Never
+        blocks the save: the config write is the source of truth."""
         from . import gui_wave
 
         gui_wave.set_appearance(str(self._fields["appearance"].currentData()))

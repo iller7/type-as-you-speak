@@ -896,6 +896,25 @@ def test_appearance_combo_round_trips(standalone):
     gui_wave.set_appearance(None)  # leave no cache behind for other tests
 
 
+def test_picking_a_theme_applies_without_saving(standalone):
+    """The maintainer picked themes from the list and saw no difference:
+    the choice only landed on Save. Selecting is a preview — it applies
+    right away — while Save persists and Revert restores, so the list
+    never feels dead."""
+    from type_as_you_speak import gui_wave
+
+    combo = standalone._fields["appearance"]
+    gui_wave.set_appearance(None)
+    try:
+        combo.setCurrentIndex(combo.findData("dracula"))
+        assert gui_wave._appearance() == "dracula"
+        combo.setCurrentIndex(combo.findData("light"))
+        assert gui_wave._appearance() == "light"
+    finally:
+        combo.setCurrentIndex(combo.findData("system"))
+        gui_wave.set_appearance(None)
+
+
 def test_language_sync_under_cohere_does_not_speak_whisper(standalone):
     """The model-family twin note is whisper's story: under cohere a
     language change must not claim the slider's notch is English-only."""
