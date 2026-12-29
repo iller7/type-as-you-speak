@@ -255,6 +255,32 @@ def cmd_gui(args) -> int:
     )
 
 
+def _reconcile_tray_on_start() -> None:
+    """#924: starting the app reconciles the tray surface. "Quit tray icon"
+    hides the icon for now and writes no config, so the saved ``tray_visible``
+    is the source of truth: config visible + no tray process → best-effort
+    launch, reusing the autostart/settings ``tays tray --detach`` path (a
+    second launch is a clean no-op via the tray.pid lock). Reconciles at app
+    start only, not at settings open — a settings-open check would relaunch
+    the icon seconds after an explicit in-session Quit. Best effort by
+    contract: a failed launch never blocks or fails the window."""
+    try:
+        if not system._config.load_config().get("tray_visible", True):
+            return
+        if lifecycle.tray_up():
+            return
+        subprocess.Popen(
+            [sys.executable, "-m", "type_as_you_speak", "tray", "--detach"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL,
+            start_new_session=True,
+            env=system._privacy.python_environment(),
+        )
+    except Exception:
+        pass  # best effort: the window must open regardless
+
+
 def cmd_monitor(_args) -> int:
     """Open the main window: one flat tab strip — Monitor (waveform +
     transcript), the settings pages (Model & device, System,
@@ -310,6 +336,9 @@ def cmd_monitor(_args) -> int:
             f"tays: window already open (pid {holder}) - bringing it to the {tab} tab"
         )
         return 0
+    # #924: this process owns a fresh window — reconcile the tray surface
+    # (best effort; a failed launch never blocks or fails the window).
+    _reconcile_tray_on_start()
     try:
         try:
             from . import monitor

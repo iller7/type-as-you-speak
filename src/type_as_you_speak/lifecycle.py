@@ -310,6 +310,21 @@ def monitor_up() -> bool:
     return False
 
 
+def tray_up() -> bool:
+    """True when the tray process is running (#924) — the same non-mutating
+    tray.pid probe as pill_up/monitor_up: held means up, and acquiring and
+    giving the lock back changes nothing (pid metadata belongs to the
+    owning process). The Monitor's start path reads it to reconcile the
+    saved ``tray_visible`` against a dead process: "Quit tray icon" hides
+    the icon for now without writing config, so the config is the source of
+    truth and the next app start brings the icon back."""
+    lock = _acquire_lock("tray.pid", None)
+    if lock is None:
+        return True
+    _release_lock(lock)
+    return False
+
+
 def _spawn_pill() -> None:
     """The detached launch both paths share: the pill outlives the caller
     (#647), so it starts in its own session with its log appended.
