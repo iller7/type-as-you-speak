@@ -143,30 +143,72 @@ class AboutView(QWidget):
         v.addWidget(QLabel(self.tr("License: AGPL-3.0-only")))
         v.addStretch(1)
 
-        def _link(text: str, url: str) -> QLabel:
-            label = QLabel(f'<a href="{url}">{text}</a>')
+        # The project and donation links (#910): each carries its mark
+        # beside the words — the badge rides inside the anchor, so it is
+        # as clickable as the text — and the donation pair shares one row:
+        # GitHub Sponsors is the primary channel, Ko-fi the optional
+        # secondary (FUNDING.yml, issue #831). The badges bake the scheme's
+        # ink, so a theme change re-renders the rows (the vendor marks'
+        # pattern, #750).
+        self._link_rows: list[list[tuple[str, str, str]]] = [
+            [
+                (
+                    "github",
+                    self.tr("GitHub repository"),
+                    "https://github.com/iller7/type-as-you-speak",
+                )
+            ],
+            [
+                (
+                    "issues",
+                    self.tr("Issue tracker"),
+                    "https://github.com/iller7/type-as-you-speak/issues",
+                )
+            ],
+            [
+                (
+                    "sponsor",
+                    self.tr("Sponsor (donate)"),
+                    "https://github.com/sponsors/iller7",
+                ),
+                (
+                    "kofi",
+                    self.tr("Ko-fi (donate)"),
+                    "https://ko-fi.com/dictation",
+                ),
+            ],
+        ]
+        self._link_labels: list[QLabel] = []
+        for _segments in self._link_rows:
+            label = QLabel()
             label.setOpenExternalLinks(True)
-            return label
+            label.setWordWrap(True)
+            v.addWidget(label)
+            self._link_labels.append(label)
+        self._render_links()
+        gui_wave.scheme_changed.connect(lambda _scheme: self._render_links())
 
-        v.addWidget(
-            _link(
-                self.tr("GitHub repository"),
-                "https://github.com/iller7/type-as-you-speak",
-            )
-        )
-        v.addWidget(
-            _link(
-                self.tr("Issue tracker"),
-                "https://github.com/iller7/type-as-you-speak/issues",
-            )
-        )
-        # The donate link points at the maintainer's GitHub Sponsors
-        # profile — the primary donation channel (issue #831). It went
-        # live 2026-12-28; Ko-fi remains an optional secondary channel
-        # (README, FUNDING.yml).
-        v.addWidget(
-            _link(self.tr("Sponsor (donate)"), "https://github.com/sponsors/iller7")
-        )
+    def _render_links(self) -> None:
+        """(Re)paint the link rows: every badge bakes the active scheme's
+        ink, so a theme change re-renders them (the vendor marks' pattern,
+        #750/#910). A missing badge degrades to the words alone — the
+        tray's icon pattern — it never drops the link."""
+        for label, segments in zip(self._link_labels, self._link_rows):
+            parts = []
+            for mark, text, url in segments:
+                badge = ""
+                uri = gui_vendors.link_badge_uri(mark, gui_vendors.LINK_HEIGHT)
+                if uri is not None:
+                    # Square 24-viewBox marks (gui_vendors.LINK_MARKS): the
+                    # supersampled raster shrinks to the logical geometry.
+                    badge = (
+                        f'<img src="{uri}" '
+                        f'width="{gui_vendors.LINK_HEIGHT}" '
+                        f'height="{gui_vendors.LINK_HEIGHT}" alt="">'
+                    )
+                inner = f"{badge} {html.escape(text)}".strip()
+                parts.append(f'<a href="{url}">{inner}</a>')
+            label.setText(" · ".join(parts))
 
     def _command_table(self) -> QTableWidget:
         """The `tays` commands as a table: one row per command, the command

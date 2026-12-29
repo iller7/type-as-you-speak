@@ -4,8 +4,10 @@ SVG marks. The marks are decorative: the words carry the facts, so the
 licence lines live in one metadata table (gui_vendors) instead of buried in
 hover prose, and the Help panel's engine tips lead with them."""
 
+import base64
+
 import pytest
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QImage
 
 from type_as_you_speak import gui_data, gui_vendors, gui_wave
 
@@ -212,7 +214,53 @@ def test_a_missing_mark_degrades_instead_of_crashing(qapp, monkeypatch, tmp_path
     monkeypatch.setattr(gui_vendors, "ICONS_DIR", tmp_path)
     assert gui_vendors.logo_pixmap("whisper", 18) is None
     assert gui_vendors.logo_rich_pixmap("whisper", 18) is None
+    assert gui_vendors.link_badge_uri("github", gui_vendors.LINK_HEIGHT) is None
     panel = HelpPanel()
     panel.show_tip("Whisper", gui_data.TIPS["engine_whisper"])
     assert "<img" not in panel._body.toHtml()
     assert "default engine" in panel._body.toHtml()
+
+
+# --- The About page's link badges (#910) ----------------------------------
+
+
+def test_every_link_mark_exists_and_renders(qapp):
+    for name in gui_vendors.LINK_MARKS:
+        assert (gui_vendors.ICONS_DIR / gui_vendors.LINK_MARKS[name]).is_file(), name
+        uri = gui_vendors.link_badge_uri(name, gui_vendors.LINK_HEIGHT)
+        assert uri is not None and uri.startswith("data:image/png;base64,"), name
+        img = QImage.fromData(base64.b64decode(uri.split(",", 1)[1]))
+        # Supersampled for rich text (the RICH_SCALE path), square marks.
+        assert (img.width(), img.height()) == (
+            gui_vendors.LINK_HEIGHT * gui_vendors.RICH_SCALE,
+            gui_vendors.LINK_HEIGHT * gui_vendors.RICH_SCALE,
+        ), name
+
+
+def test_link_badges_render_in_the_scheme_ink(qapp):
+    """The badges take the palette's ink like the single-colour vendor
+    marks, so they read on both schemes."""
+    expected = QColor(gui_wave.current_palette()["ink"]).getRgb()[:3]
+    for name in gui_vendors.LINK_MARKS:
+        uri = gui_vendors.link_badge_uri(name, gui_vendors.LINK_HEIGHT)
+        img = QImage.fromData(base64.b64decode(uri.split(",", 1)[1]))
+        painted = [
+            img.pixelColor(x, y).getRgb()[:3]
+            for y in range(img.height())
+            for x in range(img.width())
+            if img.pixelColor(x, y).alpha() > 32
+        ]
+        assert len(painted) >= 50, f"{name}: the badge rendered nothing"
+        assert all(_close(c, expected, 3) for c in painted), (
+            f"{name}: badge colours outside the palette ink"
+        )
+
+
+def test_link_badges_follow_the_scheme(qapp, monkeypatch):
+    # The cache keys the scheme (as the vendor marks do) and the ink comes
+    # from the active palette, so a scheme change re-renders a new badge.
+    light = gui_vendors.link_badge_uri("github", gui_vendors.LINK_HEIGHT)
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
+    monkeypatch.setattr(gui_wave, "current_palette", lambda: {"ink": "#f5f5f5"})
+    dark = gui_vendors.link_badge_uri("github", gui_vendors.LINK_HEIGHT)
+    assert dark is not None and dark != light

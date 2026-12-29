@@ -16,14 +16,19 @@ sources carry brand colours (IBM's blue, Cohere's palette) keep them. Each
 file's header comment records the mark's source and licence. The marks are
 decorative identifiers of the engines' vendors — the words carry the facts,
 and no endorsement is implied.
+
+The About page's links carry badges of the same contract (icons/link-*.svg,
+#910): one small mark per project and donation link, rendered through the
+same machinery and carried into rich text as a data URI (link_badge_uri).
 """
 
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, Qt
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
 from PySide6.QtGui import QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
@@ -94,6 +99,24 @@ VENDORS: dict[str, Vendor] = {
     ),
 }
 
+# The About page's link badges (#910): one small mark per project and
+# donation link. Same template contract as the vendor marks — icons/link-
+# *.svg, the __INK__ fill swapped for the scheme's ink — and the same
+# renderer below; the badges are decorative link identifiers, the words
+# carry the facts, and no endorsement is implied. Each file's header
+# comment records the mark's source and licence. All four are square
+# 24-viewBox marks, so the rich-text geometry is square too.
+LINK_MARKS: dict[str, str] = {
+    "github": "link-github.svg",
+    "issues": "link-issues.svg",
+    "sponsor": "link-sponsor.svg",
+    "kofi": "link-kofi.svg",
+}
+
+# The badge's height in pixels: inline with the link's words, a shade
+# under the vendor marks' 18 px row.
+LINK_HEIGHT = 16
+
 # The Help panel receives tips as plain strings, so it finds the vendor by
 # the tip's text: the index is derived from the same constants the radios
 # register, never a copy.
@@ -111,27 +134,41 @@ def for_tip(tip: str) -> Vendor | None:
     return _TIP_INDEX.get(tip)
 
 
-def _mark(vendor: Vendor, size: int, scale: int) -> QPixmap | None:
+def _mark_spec(name: str) -> tuple[str, bool, int | None] | None:
+    """The (svg, ink, max-width) behind a mark name — a vendor engine or a
+    link badge (#910) — or None for an unknown name."""
+    vendor = VENDORS.get(name)
+    if vendor is not None:
+        return vendor.svg, vendor.ink, vendor.max_width
+    svg = LINK_MARKS.get(name)
+    if svg is not None:
+        return svg, True, None
+    return None
+
+
+def _mark(
+    svg: str, ink: bool, max_width: int | None, size: int, scale: int
+) -> QPixmap | None:
     """The mark rendered at `scale` times the logical height. None when the
     mark's file is missing — a broken install degrades to an icon-less
     surface (the tray's icon pattern), it never crashes the host."""
-    path = ICONS_DIR / vendor.svg
+    path = ICONS_DIR / svg
     if not path.is_file():
         return None
     text = path.read_text(encoding="utf-8")
-    if vendor.ink:
+    if ink:
         text = text.replace(INK_TOKEN, gui_wave.current_palette()["ink"])
     renderer = QSvgRenderer(QByteArray(text.encode("utf-8")))
     box = renderer.viewBox()
     aspect = box.width() / box.height()
     width = max(1, round(size * scale * aspect))
     height = size * scale
-    if vendor.max_width is not None and width > vendor.max_width * scale:
+    if max_width is not None and width > max_width * scale:
         # The cap shrinks the width and lets the height follow, aspect
         # kept: the wordmark ends up a little wider than the square
         # marks but a shade shorter, so the row stays even (#750,
         # maintainer's screenshot review).
-        width = vendor.max_width * scale
+        width = max_width * scale
         height = max(1, round(width / aspect))
     pixmap = QPixmap(width, height)
     pixmap.fill(Qt.GlobalColor.transparent)
@@ -141,15 +178,19 @@ def _mark(vendor: Vendor, size: int, scale: int) -> QPixmap | None:
     return pixmap
 
 
-def _cached_mark(engine: str, size: int, dark: bool, scale: int) -> QPixmap | None:
+def _cached_mark(name: str, size: int, dark: bool, scale: int) -> QPixmap | None:
     """The cached mark, with the file check per call: a broken install
     (mark gone) must degrade on every call — the cache never masks the
     missing file."""
-    if not (ICONS_DIR / VENDORS[engine].svg).is_file():
+    spec = _mark_spec(name)
+    if spec is None:
         return None
-    key = (engine, size, dark, scale)
+    svg, ink, max_width = spec
+    if not (ICONS_DIR / svg).is_file():
+        return None
+    key = (name, size, dark, scale)
     if key not in _CACHE:
-        _CACHE[key] = _mark(VENDORS[engine], size, scale)
+        _CACHE[key] = _mark(svg, ink, max_width, size, scale)
     return _CACHE[key]
 
 
@@ -168,3 +209,23 @@ def logo_rich_pixmap(engine: str, size: int) -> QPixmap | None:
     logical geometry so QTextDocument's resampling has headroom to soften
     into (#750, maintainer's review). None degrades like logo_pixmap."""
     return _cached_mark(engine, size, gui_wave.scheme_is_dark(), RICH_SCALE)
+
+
+def link_badge_uri(name: str, size: int) -> str | None:
+    """A link badge (#910) for the About page's rich-text links: the mark
+    supersampled at RICH_SCALE times the logical size and carried as a PNG
+    data URI. QLabel — unlike QTextBrowser — has no document resource
+    surface, so the badge rides the HTML itself; the img's width/height
+    carry the logical geometry, exactly as the Help panel's vendor marks
+    do, and the supersampled raster keeps HiDPI crisp. None when the mark's
+    file is missing — the words alone, never a crash."""
+    pixmap = _cached_mark(name, size, gui_wave.scheme_is_dark(), RICH_SCALE)
+    if pixmap is None:
+        return None
+    buffer = QBuffer()
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    if not pixmap.save(buffer, "PNG"):
+        return None
+    return "data:image/png;base64," + base64.b64encode(buffer.data().data()).decode(
+        "ascii"
+    )
