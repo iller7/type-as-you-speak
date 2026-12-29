@@ -2309,3 +2309,70 @@ def test_stream_loop_counts_the_eof_tail_honestly(session):
     # The fixture pins TRANSCRIBE_EVERY_S far out: no round fires, so this
     # is about the accounting, not delivery.
     assert not rounds
+
+
+# ---- whisper round: pure punctuation (#894) -------------------------------
+
+
+def test_pure_punctuation_decode_advances_the_region(session, monkeypatch):
+    """#894's acceptance choreography: a decode that reduces to pure
+    punctuation must not re-read the same region every round. Round one
+    confirms the reading (the #120 gate holds a region's first reading —
+    nothing committed, nothing dropped, but the reading becomes the
+    baseline); round two gates it, the punctuation-only text cleans to
+    empty, and the drop path advances the region (pending/pending_dur
+    shrink, nothing typed); round three decodes the shorter region, not
+    the identical audio.
+
+    Recorded ruling: the issue's mechanism claim — pure punctuation
+    surviving clean_hallucinations into the continuation-fix return — is
+    unreachable. clean_hallucinations ends with "nothing but punctuation
+    survived the stripping" -> "", so punctuation-only text always lands
+    in the hallucination-only branch above it, which advances. This test
+    passes against unfixed master: the behaviour the issue wanted is the
+    behaviour the code already has. It pins that behaviour against
+    regressions in either branch."""
+    rt = engine.runtime
+    stream = engine.session._Stream()
+    stream.committed = "hello world"
+    audio = np.ones(int(2.0 * rt.SR), dtype=np.float32)
+    stream.pending = [audio]
+    stream.pending_dur = 2.0
+
+    def vad(arr):
+        # Every padded frame is speech: the region is speech-certified end
+        # to end and every word's span carries VAD evidence.
+        return np.ones((len(arr) + rt.VAD_FRAME - 1) // rt.VAD_FRAME, dtype=np.float32)
+
+    seg = SimpleNamespace(
+        text=".",
+        start=0.0,
+        end=0.4,
+        words=[SimpleNamespace(word=".", start=0.1, end=0.3)],
+    )
+    decoded = []
+
+    def fake_transcribe(stream_, model, segment, prompt, source="main"):
+        decoded.append(segment)
+        return [seg], None
+
+    monkeypatch.setattr(engine.session, "_transcribe_whisper", fake_transcribe)
+    prepared = (None, vad, SimpleNamespace(injects_hotwords=False), None)
+
+    engine.session._round_whisper(stream, prepared, 0.5, 1000.0)
+    # Round one: the gate holds the first reading (#120) — nothing
+    # committed, nothing dropped; the reading is now the baseline.
+    assert stream.pending_dur == pytest.approx(2.0)
+    assert stream.prev_reading == ["."]
+
+    engine.session._round_whisper(stream, prepared, 0.5, 1000.5)
+    # Round two: the reading gates, the punctuation-only text cleans to
+    # empty, and the hallucination-only drop advances the region.
+    assert stream.pending_dur < 2.0
+    assert stream.committed == "hello world"  # nothing typed
+
+    engine.session._round_whisper(stream, prepared, 0.5, 1001.0)
+    # The next round decodes a different — shorter — region, not the
+    # identical audio: the issue's "re-decodes every round" cannot happen.
+    assert len(decoded) == 3
+    assert len(decoded[2]) < len(decoded[1])
