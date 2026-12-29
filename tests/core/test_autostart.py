@@ -219,3 +219,37 @@ def test_write_login_entries_defers_both_surfaces(monkeypatch, tmp_path):
     (applications / f"{autostart.APP_ENTRY_ID}.desktop").write_text("[Desktop Entry]\n")
     tray, menu, icon, hidden = autostart.write_login_entries()
     assert (tray, menu, icon) == (None, None, None)
+
+
+def test_write_login_entries_resolves_the_launcher(monkeypatch, tmp_path):
+    """#898: the module docstring promises every writer resolves through the
+    stable ``~/.local/bin/tays`` link when one exists and is executable, and
+    otherwise preserves the native import path — write_login_entries
+    hardcoded the stable path, so on a machine without the link it wrote a
+    dead autostart entry. The in-product paths were safe (install.sh
+    creates and verifies the link first); the exposed caller was
+    ``python -m type_as_you_speak.autostart``."""
+    _home(monkeypatch, tmp_path)
+    _system_dirs(monkeypatch, tmp_path)
+    # A fake interpreter with no launcher beside it: resolution has nowhere
+    # to go but the native import path.
+    fake_python = tmp_path / "venv" / "bin" / "python"
+    fake_python.parent.mkdir(parents=True)
+    fake_python.write_text("", encoding="utf-8")
+    monkeypatch.setattr(autostart.sys, "executable", str(fake_python))
+
+    stable = tmp_path / ".local" / "bin" / "tays"
+    tray, menu, _icon, _hidden = autostart.write_login_entries()
+    tray_text = tray.read_text(encoding="utf-8")
+    menu_text = menu.read_text(encoding="utf-8")
+    # Without the link: the native import path, never the dead stable path.
+    assert str(stable) not in tray_text
+    assert f'"{fake_python}" -m type_as_you_speak tray --detach' in tray_text
+    assert f'"{fake_python}" -m type_as_you_speak monitor' in menu_text
+
+    # With the link: the stable path, as every other writer resolves it.
+    stable_path = _link(tmp_path, tmp_path / "real-tays")
+    tray2, menu2, _icon2, _hidden2 = autostart.write_login_entries()
+    tray_text2 = tray2.read_text(encoding="utf-8")
+    assert f'"{stable_path}" tray --detach' in tray_text2
+    assert f'"{stable_path}" monitor' in menu2.read_text(encoding="utf-8")
