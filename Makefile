@@ -1,7 +1,16 @@
 .PHONY: setup check lint test build audit package-deb package-rpm docs clean
 
+# The dev venv may already carry the locked cu12 runtime family (installed by
+# `tays setup --fix-gpu` or an explicit --extra cuda sync). uv's precise sync
+# prunes packages outside the requested extras, so the re-sync must ask for
+# the cuda extra to preserve it (#855). Detection is stdlib-only and runs
+# outside uv — a `uv run` invocation would trigger the strip before the flags
+# apply. No complete family (absent or partial) -> no flag: the light default
+# (#648) and the consent-gated fixer (#559) are untouched.
+CUDA_EXTRA = $(shell python3 scripts/check-cuda-presence.py)
+
 setup:
-	uv sync --locked --extra gui
+	uv sync --locked --extra gui $(CUDA_EXTRA)
 	@echo 'Next: uv run --locked tays setup — diagnoses the system tools and offers the consent-gated GPU runtime fix (asks before installing anything).'
 
 check: lint test
