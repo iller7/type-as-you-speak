@@ -279,6 +279,40 @@ def notify_ready() -> None:
     )
 
 
+# The failure-side copy (#858), shared by the notification and the log line
+# so the two sinks cannot drift: one instruction, one implementation.
+PREP_FAILED_SUMMARY = "Dictation session failed to prepare"
+GENERIC_PREP_HINT = (
+    "Check the engine tools and run `tays download` to verify the model."
+)
+
+
+def notify_prep_failed(error: BaseException) -> None:
+    """The failure-side counterpart to notify_ready (#858): a session that
+    dies during model preparation answers the "Preparing dictation…" promise
+    itself — the dying child is the only surface that always hears about it
+    (the launcher polls once at spawn; the tray discards its output).
+
+    A ModelSetupError is application-authored and surface-safe by its own
+    contract, so its text rides verbatim — it already carries the actionable
+    instruction (#288 pattern). Anything else rides the classified category
+    (#765/#799) with the product's generic instruction: raw backend text,
+    paths and card names never ride the surface (#784). The open Monitor
+    window is guided like every other refused-or-dead surface (#288 walk).
+    A dry run never notifies (#794) — system._notify's guard owns that."""
+    from . import engines, lifecycle, system
+
+    if isinstance(error, engines.ModelSetupError):
+        body = str(error)
+    else:
+        body = (
+            f"Model preparation failed ({engines.error_detail(error)}). "
+            f"{GENERIC_PREP_HINT}"
+        )
+    system._notify(PREP_FAILED_SUMMARY, body)
+    lifecycle._request_window_guidance()
+
+
 def schedule_clipboard_restore() -> None:
     """Hand this session's clipboard fallback to the detached restore
     helper (#429), to run after the session process exits.
