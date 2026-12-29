@@ -794,3 +794,51 @@ def config_warnings() -> list[str]:
             "was not found - readback will not sound"
         )
     return warnings
+
+
+def corrections_warnings() -> list[str]:
+    """#897: the doctor/status surface of the runtime's malformed-count
+    contract (#872): each corrections file with a line grammar is checked
+    with the same parser the session's loader uses, and the malformed-line
+    count reported per label — counts only, never line content. Files
+    without a grammar (hotwords, tails, fillers: every non-empty line is a
+    valid entry) have nothing to count; the inline entries are checked
+    exactly as the session's loader sees them; an unreadable file — a
+    missing one included, like the runtime's read warning — is reported
+    by exception type only."""
+    from . import commands
+
+    cfg = load_config()
+    warnings: list[str] = []
+    for label, path_key, inline, parse in (
+        (
+            "cleanup rules",
+            "cleanup_rules_file",
+            cfg.get("cleanup_rules"),
+            cleanup_rule_entries,
+        ),
+        (
+            "replacements",
+            "replacements_file",
+            cfg.get("replacements"),
+            replacement_entries,
+        ),
+        ("voice commands", "voice_commands_file", [], commands.parse_entries),
+    ):
+        raw = str(cfg.get(path_key) or "").strip()
+        if not raw:
+            # No file configured: the inline entries are the whole list.
+            _entries, bad = parse(inline, "")
+            if bad:
+                warnings.append(f"{label}: {bad} malformed line(s) skipped")
+            continue
+        path = Path(raw).expanduser()
+        try:
+            text = read_corrections(path)
+        except (OSError, UnicodeError, RuntimeError) as exc:
+            warnings.append(f"{label} file {path} unreadable ({type(exc).__name__})")
+            continue
+        _entries, bad = parse(inline, text)
+        if bad:
+            warnings.append(f"{label} file {path}: {bad} malformed line(s) skipped")
+    return warnings

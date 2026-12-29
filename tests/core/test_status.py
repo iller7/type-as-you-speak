@@ -29,6 +29,7 @@ def _base(monkeypatch, tmp_path, running: bool = True, device: str = "cpu"):
                 "strict_offline": False,
             },
             config_warnings=lambda: [],
+            corrections_warnings=lambda: [],
         ),
     )
 
@@ -332,6 +333,29 @@ def test_status_warnings_read_the_real_config_file(monkeypatch, tmp_path):
     monkeypatch.setattr(cli.status, "_cpu_name", lambda: None)
     st = cli._status_dict()
     assert any("moodle_name" in w for w in st["warnings"]), st["warnings"]
+
+
+def test_status_warnings_carry_corrections_counts(monkeypatch, tmp_path, capsys):
+    """#897: the status surface carries the corrections malformed counts
+    too — the additive warnings key, whole path: config file -> corrections
+    file -> warnings. Counts only, never line content."""
+    from type_as_you_speak import config
+
+    # No _base fake: its load_config double carries no corrections keys and
+    # its config_warnings stub would hide the real surface.
+    rules = tmp_path / "rules.txt"
+    rules.write_text("dropafter: the bold\n", encoding="utf-8")
+    p = config.user_config_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(f'cleanup_rules_file = "{rules}"\n', encoding="utf-8")
+    monkeypatch.setattr(cli.system, "_is_running", lambda: (False, None))
+    monkeypatch.setattr(cli.status, "_cpu_name", lambda: None)
+    st = cli._status_dict()
+    joined = "\n".join(st["warnings"])
+    assert f"cleanup rules file {rules}: 1 malformed line(s) skipped" in joined
+    assert "the bold" not in joined  # counts, never content
+    assert cli.cmd_status(SimpleNamespace(json=False)) == 0
+    assert "malformed" in capsys.readouterr().out
 
 
 # ---- install-path and source-first wiring disclosure (issue #469) ------------------

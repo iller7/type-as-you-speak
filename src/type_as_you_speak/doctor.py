@@ -305,7 +305,7 @@ def _report() -> dict:
         },
         "launcher": autostart.launcher_state(),
         "install": wiring.report(),
-        "warnings": config.config_warnings(),
+        "warnings": config.config_warnings() + config.corrections_warnings(),
     }
 
 
