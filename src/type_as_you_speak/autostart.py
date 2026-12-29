@@ -302,11 +302,15 @@ def _refresh_icon_cache(theme_dir: Path) -> None:
 
 
 def write_login_entries() -> tuple[Path | None, Path | None, Path | None, bool]:
-    """Write the tray autostart entry and the app-menu entry against the
-    stable ``~/.local/bin/tays`` launcher (issue #469): source installs use
-    the stable launcher across upgrades and legacy rollback, and a
-    source-first wiring takes effect through what that link resolves to —
-    never through a per-entry Exec edit. Returns
+    """Write the tray autostart entry and the app-menu entry. Every writer
+    resolves the entry's command through the stable ``~/.local/bin/tays``
+    link when one exists and is executable (issue #469), and otherwise
+    preserves the native import path — the module docstring's contract,
+    honoured here like every other writer (#898): a source install's
+    entries keep pointing at the stable launcher across upgrades and legacy
+    rollback, a source-first wiring takes effect through what that link
+    resolves to — never through a per-entry Exec edit — and a machine
+    without the link gets a live entry instead of a dead one. Returns
     ``(tray_entry, menu_entry, icon_path_or_None, tray_hidden)``; a surface
     whose system entry a distro package owns comes back as None (#585).
 
@@ -315,17 +319,16 @@ def write_login_entries() -> tuple[Path | None, Path | None, Path | None, bool]:
     dependencies)."""
     from .config import load_config
 
-    launcher = str(Path.home() / ".local/bin/tays")
     hidden = not load_config().get("tray_visible", True)
     tray = (
         None
         if system_tray_entry() is not None
-        else _write([launcher, "tray", "--detach"], hidden)
+        else _write(_command(sys.executable), hidden)
     )
     menu, icon = (
         (None, None)
         if system_app_entry() is not None
-        else _write_app_entry([launcher, "monitor"])
+        else _write_app_entry(_command(sys.executable, ("monitor",)))
     )
     return tray, menu, icon, hidden
 
