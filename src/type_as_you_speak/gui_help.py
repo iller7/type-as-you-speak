@@ -138,10 +138,15 @@ class AboutView(QWidget):
         )
         remove_note.setWordWrap(True)
         v.addWidget(remove_note)
-        remove_link = QLabel(
-            '<a href="https://github.com/iller7/type-as-you-speak/blob/master/docs/install-source.md#remove-the-installation">Remove the installation</a>'
+        # The removal anchor is a link like any other (#934): it joins the
+        # hover stream below, words and all.
+        remove_url = (
+            "https://github.com/iller7/type-as-you-speak/blob/master/"
+            "docs/install-source.md#remove-the-installation"
         )
+        remove_link = QLabel(f'<a href="{remove_url}">Remove the installation</a>')
         remove_link.setOpenExternalLinks(True)
+        remove_link.linkHovered.connect(self._on_link_hovered)
         v.addWidget(remove_link)
         v.addWidget(QLabel(self.tr("License: AGPL-3.0-only")))
         v.addStretch(1)
@@ -209,6 +214,18 @@ class AboutView(QWidget):
         for _segments in self._link_rows:
             for _mark, _text, _url in _segments:
                 self._link_hover[_url] = (_text, self._link_help[_mark])
+        # The removal anchor (#934): the uninstall flow, in the words the
+        # page already prints next to it — the hover contract covers every
+        # anchor, not just the badge rows.
+        self._link_hover[remove_url] = (
+            self.tr("Remove the installation"),
+            self.tr(
+                "The uninstall walkthrough in the docs: stop dictation, "
+                "close the Monitor, quit the tray, then run `tays "
+                "uninstall` — it detects your install route, prints the "
+                "exact plan and applies only what you approve."
+            ),
+        )
         self._link_labels: list[QLabel] = []
         for _segments in self._link_rows:
             label = QLabel()
