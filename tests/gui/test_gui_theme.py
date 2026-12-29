@@ -355,6 +355,67 @@ def test_a_muted_label_follows_the_palette_across_a_flip(monkeypatch, tmp_path):
         gui_wave.set_appearance(None)
 
 
+def test_no_raw_hex_outside_the_token_table():
+    """#836 acceptance: the token table is the ONE source of colour — no
+    Python GUI module carries a raw hex colour literal outside gui_wave.
+    The two deliberate exceptions are assets with their own pinned
+    contracts, not panels: the scope QML's built-in defaults (pinned to
+    the dark table by test_gui_card) and the vendor marks' brand colours
+    (gui_vendors documents them). This guard covers the app's Python."""
+    import re
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[2] / "src" / "type_as_you_speak"
+    hex_literal = re.compile(r"[\"']#[0-9a-fA-F]{3,8}[\"']")
+    offenders = []
+    for path in sorted(src.glob("*.py")):
+        if path.name == "gui_wave.py":  # the table itself owns the values
+            continue
+        for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if hex_literal.search(line):
+                offenders.append(f"{path.name}:{lineno}")
+    joined = ", ".join(offenders)
+    assert not offenders, f"raw hex outside the token table (gui_wave): {joined}"
+
+
+def test_every_window_entry_point_wears_the_palette():
+    """#836: every window entry point wears the app palette once the
+    QApplication exists — the Monitor, the pill, the tray and the
+    standalone settings window's programmatic path. A window built
+    without it wears the desktop's bare palette instead of the tokens
+    (the #836 split)."""
+    import inspect
+
+    from type_as_you_speak import gui_settings, monitor, pill, tray
+
+    for module in (monitor, pill, tray, gui_settings):
+        source = inspect.getsource(module.main)
+        assert "apply_app_palette" in source, (
+            f"{module.__name__}.main does not wear the app palette"
+        )
+
+
+def test_cloud_hues_follow_the_scheme(monkeypatch, tmp_path):
+    """#836: the history map's data-visualisation hues live in the token
+    table (gui_wave) as its one data family, keyed by hue name in rank
+    order, and follow the active scheme — the map reads them from here
+    and nowhere else."""
+    _isolated_app(monkeypatch, tmp_path)
+    from type_as_you_speak import gui_wave
+
+    gui_wave.set_appearance(None)
+    try:
+        gui_wave.set_appearance("light")
+        assert gui_wave.cloud_hues() == gui_wave.CLOUD_HUES_LIGHT
+        gui_wave.set_appearance("dark")
+        assert gui_wave.cloud_hues() == gui_wave.CLOUD_HUES_DARK
+        # The same hue names in the same order in both families, so a
+        # topic's hue never jumps between schemes.
+        assert list(gui_wave.CLOUD_HUES_LIGHT) == list(gui_wave.CLOUD_HUES_DARK)
+    finally:
+        gui_wave.set_appearance(None)
+
+
 def test_an_open_card_restyles_through_the_bridge(monkeypatch, tmp_path):
     """End to end: the card connects to the bridge, not the platform
     signal — an appearance override restyles an already-open card even

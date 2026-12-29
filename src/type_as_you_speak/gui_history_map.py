@@ -52,29 +52,12 @@ _SPIRAL_STEP_RAD = 0.25
 _SPIRAL_GROWTH_PX_PER_RAD = 2.0
 _MAX_SPIRAL_SAMPLES = 1200
 
-# The cloud's palette, per scheme: saturated hues that hold contrast on the
-# docs' light and dark faces. The chrome stays on the scheme tokens; the
-# cloud is data, and a word cloud is meant to wear many colours (the
+# The cloud's palette lives in the token table (gui_wave.CLOUD_HUES_*,
+# joined there by #836): saturated hues that hold contrast on the docs'
+# light and dark faces. The chrome stays on the scheme tokens; the cloud
+# is data, and a word cloud is meant to wear many colours (the
 # maintainer's reference). Rank order cycles the palette, so the most
 # frequent topic always opens on the first hue.
-_CLOUD_COLOURS_LIGHT = (
-    "#7c3aed",  # violet
-    "#2563eb",  # blue
-    "#0d9488",  # teal
-    "#16a34a",  # green
-    "#ea580c",  # orange
-    "#dc2626",  # red
-    "#c026d3",  # fuchsia
-)
-_CLOUD_COLOURS_DARK = (
-    "#c4b5fd",
-    "#93c5fd",
-    "#5eead4",
-    "#86efac",
-    "#fdba74",
-    "#fca5a5",
-    "#f0abfc",
-)
 
 
 @dataclass(frozen=True)
@@ -208,9 +191,7 @@ class HistoryMapView(QWidget):
         span = hi - lo
         min_px = max(_MIN_FONT_PX, _MIN_FONT_FRACTION * h)
         max_px = min(_MAX_FONT_PX, max(_MIN_FONT_PX + 1.0, _MAX_FONT_FRACTION * h))
-        colours = (
-            _CLOUD_COLOURS_DARK if gui_wave.scheme_is_dark() else _CLOUD_COLOURS_LIGHT
-        )
+        colours = tuple(gui_wave.cloud_hues().values())
         placed: list[tuple[float, float, float, float]] = []
         result: list[PlacedWord] = []
         for i, n in enumerate(m.nodes):

@@ -20,6 +20,16 @@
   --tint: #ede8f5;
   --danger: #d23c56;
   --amber: #9a6a00;
+  /* The history map's data-visualisation hues (the app's word cloud,
+     #736/#836): mirrored from gui_wave.CLOUD_HUES_* so the table and
+     the docs cannot drift — the drift guard pins both families. */
+  --cloud-violet: #7c3aed;
+  --cloud-blue: #2563eb;
+  --cloud-teal: #0d9488;
+  --cloud-green: #16a34a;
+  --cloud-orange: #ea580c;
+  --cloud-red: #dc2626;
+  --cloud-fuchsia: #c026d3;
   --code: #e6e7ee;
   --table: #e1e2ea;
   --table-heading: #d8d9e3;
@@ -42,6 +52,13 @@
   --tint: #2f263a;
   --danger: #f0697f;
   --amber: #f2b632;
+  --cloud-violet: #c4b5fd;
+  --cloud-blue: #93c5fd;
+  --cloud-teal: #5eead4;
+  --cloud-green: #86efac;
+  --cloud-orange: #fdba74;
+  --cloud-red: #fca5a5;
+  --cloud-fuchsia: #f0abfc;
   --code: #1c1925;
   --table: #211e2b;
   --table-heading: #2a2636;
@@ -64,6 +81,13 @@
     --on-action-hover: #13111b;
     --tint: #2f263a;
     --danger: #f0697f;
+    --cloud-violet: #c4b5fd;
+    --cloud-blue: #93c5fd;
+    --cloud-teal: #5eead4;
+    --cloud-green: #86efac;
+    --cloud-orange: #fdba74;
+    --cloud-red: #fca5a5;
+    --cloud-fuchsia: #f0abfc;
     --code: #1c1925;
     --table: #211e2b;
     --table-heading: #2a2636;

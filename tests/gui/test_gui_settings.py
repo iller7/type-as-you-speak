@@ -140,6 +140,38 @@ def test_standalone_places_the_action_row_in_its_window(standalone):
     )
 
 
+def test_standalone_tab_strip_wears_the_shared_tokens_and_restyles(standalone):
+    """#836: the standalone window's strip is styled from the ONE
+    implementation the Monitor's strip calls (gui_wave.style_tab_bar) —
+    no second tab-strip look — and the scheme bridge restyles it live.
+    The stylesheet at the tab bar stops Qt's app-palette propagation at
+    the QTabWidget (the #677/#830 finding), so the restyle also re-wears
+    the app palette there, resuming propagation into the pane subtree."""
+    from PySide6.QtGui import QColor, QPalette
+
+    from type_as_you_speak import gui_wave
+
+    gui_wave.set_appearance(None)
+    try:
+        gui_wave.set_appearance("light")
+        tokens = ("panel", "muted", "stroke", "face", "ink", "accent")
+        light = gui_wave.current_palette()
+        style = standalone.tabs.tabBar().styleSheet()
+        for token in tokens:
+            assert light[token] in style, f"the light {token} is not on the strip"
+        gui_wave.set_appearance("dark")
+        dark = gui_wave.current_palette()
+        style = standalone.tabs.tabBar().styleSheet()
+        for token in tokens:
+            assert dark[token] in style, f"the dark {token} is not on the strip"
+        worn = standalone.tabs.palette().color(QPalette.ColorRole.Window)
+        assert worn == QColor(dark["face"]), (
+            "the pane subtree must resume palette propagation after the flip"
+        )
+    finally:
+        gui_wave.set_appearance(None)
+
+
 # ---- the embedded window: a hidden logic owner, no tabs of its own -----------
 
 
