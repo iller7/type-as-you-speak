@@ -47,7 +47,7 @@ Diagnostic overrides, for testing only and never part of a config: `DICTATE_DRY_
 
 Extra rules live in `cleanup_rules` (inline) and `cleanup_rules_file`, one per line: `drop-after: <phrase>` drops the phrase and everything after it, `keep-after: <phrase>` keeps only what follows it. For example, `drop-after: the bold` turns "let's go the bold part" into "let's go", and `keep-after: I mean` turns "the red one, I mean the blue" into "the blue". Lines starting with `#` and blank lines are ignored; malformed lines are skipped with a count, never their content. Filler matching is word-boundary based, so "uh-oh" and "dumb" are safe. The built-in corrections are English; the filler list is yours to edit for any language. Both act per committed segment. The defaults ship worked sample lines (`drop-after: oops`, `keep-after: I mean`, `keep-after: no wait`) — active values that stay inert unless you enable cleanup; edit or clear them to suit.
 
-The settings window exposes the same options in **Corrections**. Per-run overrides: `DICTATE_CLEANUP`, `DICTATE_CLEANUP_FILLERS`, `DICTATE_CLEANUP_RULES` (and the `_FILE` variants). Cleanup changes nothing about logging: the session log stays char-counts-only, and a segment cleanup empties completely is logged as a fact only.
+The settings window exposes the same options in **Corrections**. Per-run overrides: `DICTATE_CLEANUP`, `DICTATE_CLEANUP_FILLERS`, `DICTATE_CLEANUP_RULES` (and the `_FILE` variants). The rules override carries the file's lines-only format — one rule per line, entries separated by newlines — so a phrase containing a comma survives whole; the fillers override stays a comma-separated list. Cleanup changes nothing about logging: the session log stays char-counts-only, and a segment cleanup empties completely is logged as a fact only.
 
 ### Cleanup model (session end)
 
@@ -63,7 +63,7 @@ Where hotwords steer recognition — transcribe a term correctly — `replacemen
 
 Matching is conservative: case-insensitive (dictated casing is unreliable), word-boundary based — the same pattern as the fillers, so "doc" never matches "doctor" — and the longest source applies first. A substitution's output is never re-substituted: a target containing another rule's source ("Node.js" holding "js") stays as written. The settings window exposes the same options in **Corrections**.
 
-The full text pipeline, in order: guards (hyphen re-joining, capitalisation, hallucination tails) → cleanup rules → replacements → voice commands → text hook → commit. Per-run overrides: `DICTATE_REPLACEMENTS`, `DICTATE_REPLACEMENTS_FILE`. Replacements change nothing about logging: the session log stays char-counts-only, and a segment replacements empties completely is logged as a fact only.
+The full text pipeline, in order: guards (hyphen re-joining, capitalisation, hallucination tails) → cleanup rules → replacements → voice commands → text hook → commit. Per-run overrides: `DICTATE_REPLACEMENTS`, `DICTATE_REPLACEMENTS_FILE`. The substitutions override carries the file's lines-only format — one substitution per line, entries separated by newlines — so a phrase containing a comma survives whole. Replacements change nothing about logging: the session log stays char-counts-only, and a segment replacements empties completely is logged as a fact only.
 
 ## Voice commands
 
