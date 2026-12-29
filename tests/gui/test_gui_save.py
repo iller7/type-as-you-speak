@@ -81,6 +81,31 @@ def test_save_with_file_target_writes_file_and_clears_inline(settings, tmp_path)
     assert str(cfg.get("hotwords_file", "")).strip() == str(target)
 
 
+def test_save_creates_an_empty_list_file_prepopulated(settings, tmp_path):
+    """#868: the save that would create a missing list file with no content
+    (an empty editor, no inline entries) writes the bundled worked sample
+    instead of an empty file — the created file teaches the format. The
+    starter lines are the file's content afterwards: the editor shows them
+    on reload, and saving again is stable."""
+    from type_as_you_speak import setup
+
+    target = tmp_path / "lists" / "hotwords.txt"
+    settings._fields["hotwords_file"].setText(str(target))
+    settings.hw_area.setPlainText("")
+    settings.save()
+    assert target.is_file(), "the list file was not created"
+    sample = setup.bundled_correction_sample("hotwords_file")
+    assert target.read_text(encoding="utf-8") == sample
+    assert "Linux" in sample, "the sample must carry worked lines, not just the header"
+
+    # The starters are real entries now: reload shows them, a re-save
+    # preserves them byte for byte — the round trip is stable.
+    settings.reload()
+    assert "Linux" in settings.hw_area.toPlainText()
+    settings.save()
+    assert target.read_text(encoding="utf-8") == sample
+
+
 def test_save_preserves_list_file_header_comments(settings, tmp_path):
     target = tmp_path / "hotwords.txt"
     target.write_text(
@@ -300,7 +325,11 @@ def test_save_creates_the_voice_commands_file(settings):
     commands row has no editor, but the save contract covers it like the
     five list files — _default_file_for promises "saving with it creates
     the file". An existing file is the source of truth for its content,
-    so a later save must not touch it."""
+    so a later save must not touch it. #868: the created file carries the
+    worked sample — the row has no editor, so the sample is the whole
+    file and never empty."""
+    from type_as_you_speak import setup
+
     field = settings._fields["voice_commands_file"]
     target = Path(field.text().strip()).expanduser()
     assert target.name == "voice-commands.txt"
@@ -308,7 +337,10 @@ def test_save_creates_the_voice_commands_file(settings):
 
     settings.save()
     assert target.is_file(), "the commands file was not created on save"
-    assert target.read_text(encoding="utf-8") == ""
+    assert target.read_text(encoding="utf-8") == setup.bundled_correction_sample(
+        "voice_commands_file"
+    )
+    assert "insert newline => shift+enter" in target.read_text(encoding="utf-8")
     cfg = _cfg()
     assert str(cfg["voice_commands_file"]).strip() == str(target)
 

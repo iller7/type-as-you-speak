@@ -1,0 +1,13 @@
+# Replacements — one substitution per line, applied in order:
+#
+#   <before> => <after>
+#
+# Matching is case-insensitive on word boundaries ("doc" never matches
+# "doctor"). Overlapping matches resolve earliest-start first, then
+# longest source; a substitution's output is never re-substituted. An
+# empty <after> removes the source ("damn => ").
+# A side may contain a comma — lines split on lines only. Only a # at the
+# very beginning of a line is a comment.
+
+Dr Watson => Doctor Watson
+teh => the

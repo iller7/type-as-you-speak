@@ -1,0 +1,20 @@
+# Voice commands — one per line:
+#
+#   <phrase> => <key combo>
+#
+# The phrase must be the ENTIRE utterance (normalised: casing and
+# punctuation ignored) — an embedded phrase never fires ("I said delete
+# that file" is dictation, not a command). "+" joins modifiers and the
+# key ("ctrl+shift+v"); "," separates several combos sent in order
+# ("enter,down"). Key names are the ones ydotool documents (enter, esc,
+# tab, space, home, end, up, down, pageup, pagedown, insert, delete,
+# backspace, f1-f12, letters, digits) — an unknown key makes the line
+# malformed. Entries add to the built-in vocabulary ("new paragraph",
+# "copy that", "go to start", …) or override a built-in of the same
+# normalised phrase. A malformed line is counted and skipped, never
+# logged. Only a # at the very beginning of a line is a comment (the
+# hotwords file cuts at the first # anywhere — this file does not).
+
+insert newline => shift+enter
+select line => shift+end
+go to top => ctrl+home

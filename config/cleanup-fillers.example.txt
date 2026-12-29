@@ -1,0 +1,10 @@
+# Filler words — one per line, removed from dictation before commit.
+#
+# The entry is the whole line (inline lists also accept , or ; separators).
+# An entry is cut at the first # anywhere in the line — so keep # out of
+# your entries (unlike the rules file, where # only starts a comment at the
+# beginning of a line).
+
+uh
+um
+you know

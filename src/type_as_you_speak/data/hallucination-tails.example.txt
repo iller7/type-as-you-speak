@@ -1,0 +1,9 @@
+# Hallucination tails — one per line, stripped from the end of a segment
+# when the model rambles past the speech (whisper's known failure mode).
+#
+# The entry is the whole line (inline lists also accept , or ; separators).
+# An entry is cut at the first # anywhere in the line — keep # out of your
+# entries.
+
+Thanks for watching.
+Subscribe to my channel.

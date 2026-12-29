@@ -543,8 +543,15 @@ class SettingsWindow(QMainWindow):
         return "\n".join(correction_entries(inline, text, full_lines=full_lines))
 
     @staticmethod
-    def _corrections_body(target: Path, lines: list[str]) -> str:
-        """Keep the existing header and refuse to overwrite an unreadable file."""
+    def _corrections_body(target: Path, lines: list[str], sample: str = "") -> str:
+        """Keep the existing header and refuse to overwrite an unreadable file.
+        #868: a missing file the editor has nothing to write is created
+        pre-populated with the bundled worked sample — a created file never
+        starts empty and teaches the format. A save carrying the editor's
+        lines writes those lines as before: the user's content is never
+        padded with the sample's starter entries."""
+        if not target.exists() and not lines and sample:
+            return sample
         header = []
         for line in read_corrections(target, missing_ok=True).splitlines():
             if line.strip() and not line.strip().startswith("#"):
@@ -756,7 +763,10 @@ class SettingsWindow(QMainWindow):
                 ]
                 if p:
                     target = Path(p).expanduser()
-                    files.append((name, target, self._corrections_body(target, lines)))
+                    sample = setup.bundled_correction_sample(key)
+                    files.append(
+                        (name, target, self._corrections_body(target, lines, sample))
+                    )
                 inline[name] = [] if p else lines
 
             # The commands row has no editor, but the save contract covers it
@@ -766,12 +776,20 @@ class SettingsWindow(QMainWindow):
             # content, so only a missing one is created — inside the same
             # transaction, where a failed save rolls it back like any other
             # file. An existing file is left untouched (reading it back would
-            # risk newline translation, and it needs no rewrite).
+            # risk newline translation, and it needs no rewrite). #868: with
+            # no editor to fill it, the created file is the worked sample
+            # itself — never empty.
             commands_path = self._fields["voice_commands_file"].text().strip()
             if commands_path:
                 commands_target = Path(commands_path).expanduser()
                 if not commands_target.exists():
-                    files.append(("voice-commands", commands_target, ""))
+                    files.append(
+                        (
+                            "voice-commands",
+                            commands_target,
+                            setup.bundled_correction_sample("voice_commands_file"),
+                        )
+                    )
 
             if path.is_file():
                 doc = tomlkit.parse(path.read_text(encoding="utf-8"))
