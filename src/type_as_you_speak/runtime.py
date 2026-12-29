@@ -36,15 +36,30 @@ RUNTIME: dict = {}
 _stop = {"flag": False, "cancel": False}
 
 
-def _load_corrections(inline, path, label):
-    text = ""
-    if path:
-        try:
-            text = _cfgmod.read_corrections(Path(path).expanduser())
-        except (OSError, UnicodeError, RuntimeError) as exc:
-            session_log.log(
-                f"{label} file unreadable ({type(exc).__name__}) — inline list only"
-            )
+def _read_corrections_text(path, label, fallback):
+    """One read-and-warn owner for every corrections file (#872): the file's
+    text, or empty with a type-only warning naming what survives when the
+    file is unreadable. Line content never rides the log."""
+    if not path:
+        return ""
+    try:
+        return _cfgmod.read_corrections(Path(path).expanduser())
+    except (OSError, UnicodeError, RuntimeError) as exc:
+        session_log.log(
+            f"{label} file unreadable ({type(exc).__name__}) — {fallback} only"
+        )
+    return ""
+
+
+def _log_malformed(label, bad):
+    """The malformed-count line the parsing loaders share (#872): the count
+    only — never the line content."""
+    if bad:
+        session_log.log(f"{label}: {bad} malformed line(s) skipped")
+
+
+def _load_corrections(inline, path, label, fallback="inline list"):
+    text = _read_corrections_text(path, label, fallback)
     return _cfgmod.correction_entries(inline, text)
 
 
@@ -60,17 +75,9 @@ def load_cleanup_rules(inline, path):
     """Parse the cleanup rules (inline entries + file lines). Malformed lines
     are counted for the warning only — line content is never logged, the same
     contract as the hotwords/tails loaders."""
-    text = ""
-    if path:
-        try:
-            text = _cfgmod.read_corrections(Path(path).expanduser())
-        except (OSError, UnicodeError, RuntimeError) as exc:
-            session_log.log(
-                f"cleanup rules file unreadable ({type(exc).__name__}) — inline rules only"
-            )
+    text = _read_corrections_text(path, "cleanup rules", "inline rules")
     rules, bad = _cfgmod.cleanup_rule_entries(inline or [], text)
-    if bad:
-        session_log.log(f"cleanup rules: {bad} malformed line(s) skipped")
+    _log_malformed("cleanup rules", bad)
     return rules
 
 
@@ -78,17 +85,9 @@ def load_replacements(inline, path):
     """Parse the substitution table (inline entries + file lines). Same
     contract as the cleanup-rules loader: malformed lines are counted for the
     warning only — line content is never logged."""
-    text = ""
-    if path:
-        try:
-            text = _cfgmod.read_corrections(Path(path).expanduser())
-        except (OSError, UnicodeError, RuntimeError) as exc:
-            session_log.log(
-                f"replacements file unreadable ({type(exc).__name__}) — inline list only"
-            )
+    text = _read_corrections_text(path, "replacements", "inline list")
     pairs, bad = _cfgmod.replacement_entries(inline or [], text)
-    if bad:
-        session_log.log(f"replacements: {bad} malformed line(s) skipped")
+    _log_malformed("replacements", bad)
     return pairs
 
 
@@ -96,17 +95,9 @@ def load_voice_commands(inline, path):
     """Build the voice-command table (built-ins + inline + file lines). Same
     contract as the replacements loader: malformed lines are counted for the
     warning only — line content is never logged."""
-    text = ""
-    if path:
-        try:
-            text = _cfgmod.read_corrections(Path(path).expanduser())
-        except (OSError, UnicodeError, RuntimeError) as exc:
-            session_log.log(
-                f"voice-commands file unreadable ({type(exc).__name__}) — built-ins only"
-            )
+    text = _read_corrections_text(path, "voice-commands", "built-ins")
     entries, bad = _cmdmod.parse_entries(inline or [], text)
-    if bad:
-        session_log.log(f"voice commands: {bad} malformed line(s) skipped")
+    _log_malformed("voice commands", bad)
     return _cmdmod.build_table(entries)
 
 
