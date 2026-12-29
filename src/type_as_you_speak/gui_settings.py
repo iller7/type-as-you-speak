@@ -78,6 +78,7 @@ from .config import (
     monitor_conf_path,
     read_corrections,
     user_config_path,
+    user_set_keys,
 )
 from . import gui_data, gui_system, gui_wave
 from .gui_download import ModelDownload, ToolInstall
@@ -872,10 +873,32 @@ class SettingsWindow(QMainWindow):
                 # `tays setup` (#807: one seeding owner, one file shape) —
                 # then apply the values below.
                 doc = tomlkit.parse(setup.bundled_sample_text())
+            # #874: the cadence spin floats with the engine default while the
+            # user has not set the key (#752), and user_set_keys' contract is
+            # that a default is never a choice — so a save must not flatten
+            # the floating default into the file. A fresh file's seeded sample
+            # carries the key too (the bundled sample ships it uncommented);
+            # the skip drops it there as well, so a product-created file never
+            # invents a choice either. An explicit key or a user-edited value
+            # saves as before.
+            user_keys = user_set_keys()
+            default_cadence = float(
+                load_config(self._engine_value())["transcribe_every_s"]
+            )
+            floating_cadence = False
             for key, widget in self._fields.items():
                 if key == "strict_offline" and "DICTATE_STRICT_OFFLINE" in os.environ:
                     continue
+                if (
+                    key == "transcribe_every_s"
+                    and "transcribe_every_s" not in user_keys
+                    and widget.value() == default_cadence
+                ):
+                    floating_cadence = True
+                    continue
                 doc[key] = self._value_for(key, widget)
+            if floating_cadence and not path.is_file() and "transcribe_every_s" in doc:
+                del doc["transcribe_every_s"]
             doc["device"] = self._device_value()
             doc["engine"] = self._engine_value()
             doc["cohere_language"] = self._lang_values["cohere"]

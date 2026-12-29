@@ -2010,15 +2010,19 @@ def test_voice_command_controls_stay_live_under_the_torch_engines(standalone):
 
 
 def _stub_corrections_config(monkeypatch, updates):
-    """Point reload() at a deterministic config: DEFAULTS plus the updates (a
-    real load would read the environment and any user file)."""
+    """Point the window at a deterministic config: DEFAULTS plus the updates
+    (a real load would read the environment and any user file). The engine
+    argument is accepted and ignored — reload() calls with none, the save
+    side passes the selected engine (#874: it reads the engine's floating
+    cadence default through the same load), and the determinism here is the
+    config content, not the call shape."""
     from type_as_you_speak import config, gui_settings
 
     base = {
         k: (list(v) if isinstance(v, list) else v) for k, v in config.DEFAULTS.items()
     }
     base.update(updates)
-    monkeypatch.setattr(gui_settings, "load_config", lambda: dict(base))
+    monkeypatch.setattr(gui_settings, "load_config", lambda engine=None: dict(base))
 
 
 def test_rules_and_replacements_editors_keep_mid_line_hashes(
