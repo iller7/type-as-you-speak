@@ -230,17 +230,21 @@ def test_every_theme_meets_the_contrast_contract():
             assert contrast(t[role], t["face"]) >= 1.2, f"{slug}: {role} separation"
 
 
-def test_the_appearance_combo_offers_every_theme(monkeypatch, tmp_path):
-    """The combo's data values are the config's appearance vocabulary:
-    "system" plus every theme slug, in table order, with prose names."""
+def test_the_appearance_combo_orders_identity_then_alphabetical(monkeypatch, tmp_path):
+    """The combo's data values are the config's appearance vocabulary (#851):
+    "system" first, the identity pair Light/Dark in rows 2-3, then every
+    remaining theme alphabetical by its prose name."""
     _isolated_app(monkeypatch, tmp_path)
     from type_as_you_speak import gui_pages, gui_wave
 
     page = gui_pages.SystemPage()
     combo = page.fields["appearance"]
     assert combo.itemData(0) == "system"
-    slugs = [combo.itemData(i) for i in range(1, combo.count())]
-    assert slugs == list(gui_wave.THEMES)
+    assert [combo.itemData(i) for i in (1, 2)] == ["light", "dark"]
+    rest = [combo.itemData(i) for i in range(3, combo.count())]
+    assert set(rest) == set(gui_wave.THEMES) - {"light", "dark"}
+    names = [combo.itemText(i).strip() for i in range(3, combo.count())]
+    assert names == sorted(names), f"themes not alphabetical: {names}"
     for i in range(combo.count()):
         assert combo.itemText(i).strip(), f"row {i} has no prose"
 

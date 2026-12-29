@@ -1789,6 +1789,27 @@ def test_system_and_typing_pages_can_be_built_without_a_window(gui_env, monkeypa
         typing.deleteLater()
 
 
+def test_system_page_puts_desktop_above_background_audio(gui_env):
+    """#851: the maintainer's order — the Desktop section on top, the
+    Background audio section below it."""
+    from PySide6.QtWidgets import QGroupBox
+
+    from type_as_you_speak import gui_pages
+
+    page = gui_pages.SystemPage()
+    try:
+        layout = page.layout()
+        sections = [
+            layout.itemAt(i).widget()
+            for i in range(layout.count())
+            if layout.itemAt(i).widget() is not None
+        ]
+        titles = [s.title() for s in sections if isinstance(s, QGroupBox)]
+        assert titles == ["Desktop", "Background audio while dictating"]
+    finally:
+        page.deleteLater()
+
+
 # ---- delivery controls (#468) ----------------------------------------------------
 
 
