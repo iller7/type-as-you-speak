@@ -51,14 +51,8 @@ class SystemPage(QWidget):
                 self.tr("Show the system tray icon (and at login)")
             ),
         }
-        audio = QGroupBox(self.tr("Background audio while dictating"))
-        form = QFormLayout(audio)
-        form.addRow(
-            self.tr("Reduce background volume to (% - 0 = mute):"),
-            self.fields["duck_volume_pct"],
-        )
-        form.addRow(self.tr("Fade time (ms):"), self.fields["duck_ramp_ms"])
-
+        # #851: the maintainer's order — Desktop on top, Background audio
+        # below it.
         desktop = QGroupBox(self.tr("Desktop"))
         form = QFormLayout(desktop)
         form.addRow(self.fields["tray_visible"])
@@ -72,11 +66,20 @@ class SystemPage(QWidget):
         form.addRow(self.fields["pill_mode"])
         # Appearance (#830): the app's own light/dark choice, independent of
         # the desktop. The combo's text is prose; the stored value is the
-        # item's data ("system" | "light" | "dark"), like history_retention.
+        # item's data ("system" | theme slug), like history_retention.
         self.fields["appearance"] = QComboBox()
         self.fields["appearance"].addItem(self.tr("Follow the system"), "system")
-        # One row per theme in the table (#830): prose name, stored slug.
-        for _slug in gui_wave.THEMES:
+        # #851: the identity pair holds rows 2-3 (Light, Dark); every other
+        # theme in the table follows, alphabetical by its prose name. The
+        # table's own declaration order is not a display contract.
+        for _slug in ("light", "dark"):
+            self.fields["appearance"].addItem(
+                self.tr(gui_wave.THEME_NAMES[_slug]), _slug
+            )
+        for _slug in sorted(
+            (s for s in gui_wave.THEMES if s not in ("light", "dark")),
+            key=gui_wave.THEME_NAMES.__getitem__,
+        ):
             self.fields["appearance"].addItem(
                 self.tr(gui_wave.THEME_NAMES[_slug]), _slug
             )
@@ -89,9 +92,17 @@ class SystemPage(QWidget):
             button.setToolTip(self.tr("Clear the recorded combo"))
         form.addRow(self.tr("Dictation key:"), self.dictation_edit)
 
+        audio = QGroupBox(self.tr("Background audio while dictating"))
+        form = QFormLayout(audio)
+        form.addRow(
+            self.tr("Reduce background volume to (% - 0 = mute):"),
+            self.fields["duck_volume_pct"],
+        )
+        form.addRow(self.tr("Fade time (ms):"), self.fields["duck_ramp_ms"])
+
         layout = QVBoxLayout(self)
-        layout.addWidget(audio)
         layout.addWidget(desktop)
+        layout.addWidget(audio)
         layout.addStretch(1)
 
 
