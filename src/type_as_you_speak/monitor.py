@@ -751,7 +751,7 @@ class MonitorWindow(QMainWindow):
         if lifecycle.pill_up():
             lifecycle.stop_pill()
         else:
-            lifecycle._ensure_pill()
+            lifecycle.show_pill()
 
     def _update_pill_button(self) -> None:
         """#686: the Live row's pill button mirrors the pill's reality —

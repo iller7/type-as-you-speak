@@ -310,22 +310,11 @@ def monitor_up() -> bool:
     return False
 
 
-def _ensure_pill() -> None:
-    """#647: the pill is its own single-instance window — starting a
-    dictation launches it detached (so it outlives the start command and
-    the Monitor window), unless one is already up. The pill.pid probe
-    keeps a running pill from spawning a second process; the child
-    re-checks the same lock, so any race stays harmless. Best-effort: a
-    failed launch must never block the dictation it only accompanies."""
+def _spawn_pill() -> None:
+    """The detached launch both paths share: the pill outlives the caller
+    (#647), so it starts in its own session with its log appended.
+    Best-effort: a failed launch never blocks what it only accompanies."""
     try:
-        if pill_up():
-            return  # a pill is already running — nothing to do
-        if monitor_up():
-            # #834: the Monitor's Live tab already renders this surface, so an
-            # auto-launched pill would only duplicate it (and on Wayland it
-            # re-centres, which reads as a glitch). The Monitor's Show Pill
-            # button remains the manual path when a user wants both.
-            return
         pill_log = system._state_dir() / "pill.log"
         system._bounded_log(pill_log)
         out = open(pill_log, "ab")
@@ -342,6 +331,33 @@ def _ensure_pill() -> None:
             out.close()
     except OSError:
         pass
+
+
+def _ensure_pill() -> None:
+    """#647: the auto path — starting a dictation launches the pill
+    detached unless one is already up, or the Monitor's Live tab already
+    renders the surface (#834: a duplicate would only re-centre on Wayland
+    and read as a glitch). The manual path is show_pill(). The pill.pid
+    probe keeps a running pill from spawning a second process; the child
+    re-checks the same lock, so any race stays harmless."""
+    if pill_up():
+        return  # a pill is already running — nothing to do
+    if monitor_up():
+        return
+    _spawn_pill()
+
+
+def show_pill() -> None:
+    """#917: the manual path — the Monitor's Show Pill button and anything
+    else that opens the pill by hand. It opens the pill even while the
+    Monitor is up, guarded only by a pill that is already up (the button
+    reads Hide in that state). The #834 guard suppresses only the auto
+    launch, whose duplicate-surface rationale does not apply to an
+    explicit click: the button lives inside the Monitor, so the guard
+    would otherwise make it a permanent no-op."""
+    if pill_up():
+        return
+    _spawn_pill()
 
 
 def _allow_start(strict_offline: bool) -> bool:
