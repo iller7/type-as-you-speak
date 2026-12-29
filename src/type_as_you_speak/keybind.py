@@ -82,6 +82,30 @@ def _toggle_command() -> str:
     return f"{exe} toggle"
 
 
+def _plasma_version() -> int | None:
+    """The KDE Plasma major version, or None when it cannot be probed
+    (#885). `systemsettings --version` prints e.g. 'systemsettings 6.7.5'
+    on current desktops, and the settings app ships with every standard
+    Plasma install. Best-effort like this module's other probes: a missing
+    tool, a timeout or unparseable output means 'unknown', and steps_for
+    then prints steps that lead a stranger to the right page on either
+    generation."""
+    try:
+        proc = _run(["systemsettings", "--version"])
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if proc.returncode != 0:
+        return None
+    parts = proc.stdout.split()
+    if len(parts) < 2:
+        return None
+    head = parts[1].split(".")[0]
+    try:
+        return int(head)
+    except ValueError:
+        return None
+
+
 _KEYBIND_STEPS = {
     "kde": (
         "1. System Settings → **Keyboard** → **Global Shortcuts** → **Custom Shortcuts**.\n"
@@ -126,6 +150,31 @@ _KEYBIND_STEPS = {
         "once to start, again to stop."
     ),
 }
+
+# Plasma 6 moved global shortcuts out of the Keyboard page into a standalone
+# "Shortcuts" entry with a different add-flow (verified on 6.7.5: the Keyboard
+# KCM has no shortcuts subsection; the shortcut module is kcm_keys/"Shortcuts"
+# and its add menu offers "Add new command or script") (#885). _KDE5_NOTE names
+# the legacy page for the unprobeable fallback, so a detection failure still
+# leads a stranger to the right one.
+_KDE_STEPS_6 = (
+    "1. System Settings → **Shortcuts** (on Plasma 6 this is a standalone\n"
+    "   entry — not under Keyboard; the search box finds it).\n"
+    "2. **Add New** → **Add new command or script**.\n"
+    "3. In the dialog:\n"
+    "     • Command:  {cmd}\n"
+    "     • Name:     Dictation\n"
+    "     • Shortcut: {combo_press}\n"
+    "   It's a *run-command* binding, so it won't type into your window.\n"
+    "4. Save / OK. Done — one press starts, the next stops."
+)
+
+_KDE5_NOTE = (
+    "\n\n(No standalone “Shortcuts” entry? That means Plasma 5: the page is\n"
+    "Keyboard → **Global Shortcuts** → **Custom Shortcuts** → **Add New…** →\n"
+    "**Global/Window Shortcut**, where you record the shortcut and set the\n"
+    "run-command action.)"
+)
 
 
 # ---- push-to-talk pair (issue #432) ------------------------------------------------
@@ -283,9 +332,19 @@ def steps_for(
     de = (de or _detect_de()).lower()
     if de not in _KEYBIND_STEPS:
         de = "generic"
+    template = _KEYBIND_STEPS[de]
+    if de == "kde":
+        # The steps depend on the Plasma generation (#885): 6.x and newer use
+        # the standalone Shortcuts entry, 5.x the Keyboard page, and an
+        # unprobeable version gets the current steps plus the legacy note.
+        major = _plasma_version()
+        if major is None:
+            template = _KDE_STEPS_6 + _KDE5_NOTE
+        elif major >= 6:
+            template = _KDE_STEPS_6
     cmd = cmd or _toggle_command()
     example = combo or "Ctrl+M"
-    return _KEYBIND_STEPS[de].format(
+    return template.format(
         cmd=cmd,
         combo_press=(
             f"**{combo}**"
