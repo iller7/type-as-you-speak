@@ -408,6 +408,85 @@ def test_cmd_keybind_without_the_flag_stays_the_toggle(monkeypatch, capsys):
     assert "--release" not in out
 
 
+# ---- KDE Plasma generation detection (#885) -------------------------------------
+# Plasma 6 moved global shortcuts out of the Keyboard page into a standalone
+# "Shortcuts" entry with a different add-flow, so the printed steps must match
+# the user's actual desktop. The probe is best-effort: when the version cannot
+# be probed, the steps lead with the current-generation flow and name the
+# legacy page, so a stranger lands on the right one either way.
+
+
+@pytest.mark.parametrize(
+    "stdout,expected",
+    [
+        ("systemsettings 6.7.5\n", 6),
+        ("systemsettings 5.27.11\n", 5),
+        ("", None),
+        ("garbage output", None),
+        ("systemsettings", None),
+    ],
+)
+def test_plasma_version_parses_the_probe(monkeypatch, stdout, expected):
+    monkeypatch.setattr(
+        keybind,
+        "_run",
+        lambda argv: subprocess.CompletedProcess(argv, 0, stdout, ""),
+    )
+    assert keybind._plasma_version() == expected
+
+
+def test_plasma_version_none_when_the_probe_cannot_run(monkeypatch):
+    def boom(argv):
+        raise FileNotFoundError(argv[0])
+
+    monkeypatch.setattr(keybind, "_run", boom)
+    assert keybind._plasma_version() is None
+
+    def timeout(argv):
+        raise subprocess.TimeoutExpired(argv, 5)
+
+    monkeypatch.setattr(keybind, "_run", timeout)
+    assert keybind._plasma_version() is None
+
+    monkeypatch.setattr(
+        keybind,
+        "_run",
+        lambda argv: subprocess.CompletedProcess(argv, 1, "", "no settings app"),
+    )
+    assert keybind._plasma_version() is None
+
+
+def test_kde_steps_for_plasma6_use_the_shortcuts_entry(monkeypatch):
+    monkeypatch.setattr(keybind, "_plasma_version", lambda: 6)
+    text = keybind.steps_for(de="kde", cmd="/bin/tays toggle")
+    assert "**Shortcuts**" in text
+    assert "Add new command or script" in text
+    assert "/bin/tays toggle" in text
+    assert "Global/Window Shortcut" not in text  # the Plasma 5 flow, not this one
+
+
+def test_kde_steps_for_plasma5_keep_the_keyboard_page(monkeypatch):
+    monkeypatch.setattr(keybind, "_plasma_version", lambda: 5)
+    text = keybind.steps_for(de="kde", cmd="/bin/tays toggle")
+    assert "Global Shortcuts" in text
+    assert "Global/Window Shortcut" in text
+
+
+def test_kde_steps_with_an_unprobeable_version_cover_both(monkeypatch):
+    monkeypatch.setattr(keybind, "_plasma_version", lambda: None)
+    text = keybind.steps_for(de="kde", cmd="/bin/tays toggle")
+    assert "**Shortcuts**" in text  # the current-generation steps lead
+    assert "Plasma 5" in text  # ...naming the legacy page for the fallback
+
+
+def test_cmd_keybind_kde_prints_the_matching_generation(monkeypatch, capsys):
+    monkeypatch.setenv("TAYS", "/bin/tays")
+    monkeypatch.setattr(keybind, "_plasma_version", lambda: 6)
+    assert cli.cmd_keybind(SimpleNamespace(de="kde")) == 0
+    out = capsys.readouterr().out
+    assert "Add new command or script" in out
+
+
 # ---- combo conversion (issue #241) -----------------------------------------------
 # The GUI recorder stores Qt's portable notation; each desktop names the same
 # combo in its own keyspec dialect. These pin the mappings.
