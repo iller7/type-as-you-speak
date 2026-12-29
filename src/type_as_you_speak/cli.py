@@ -599,7 +599,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--cleanup",
         action="store_true",
         help="download the optional session-end cleanup model (#455) instead "
-        "of an engine model; enable it with cleanup_model in the config",
+        "of an engine model — the pass is currently disabled and the session "
+        "ignores cleanup_model",
     )
     download.set_defaults(func=cmd_download)
     md = sub.add_parser(

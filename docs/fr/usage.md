@@ -30,6 +30,8 @@ tays devices      # lister les sources de capture que la dictation peut lire, et
 tays doctor       # rapport de préparation en lecture seule : bureau, outils, audio, modèle, raccourci, avertissements de configuration (--json pour les scripts)
 tays debug        # jeu de données diagnostique complet en lecture seule pour traquer les erreurs — répertoire d'état, bureau, doctor+status en entier, config vs disque vs journal, inventaire de signatures du journal, caches (--decode ajoute un décodage réel)
 tays gui          # alias : ouvre la fenêtre principale sur les pages de paramètres (extra optionnel)
+tays monitor      # ouvrir la fenêtre principale — les onglets Monitor et Paramètres (extra optionnel)
+tays pill         # afficher la pastille flottante de dictée dans sa propre fenêtre — indépendante du Monitor (extra optionnel)
 tays tray         # icône de la barre système — la surface toujours présente par défaut, sur tout bureau (extra optionnel)
 tays uninstall    # supprimer cette installation — détecter la voie, afficher le plan, n'appliquer que ce que vous approuvez
 ```
@@ -73,3 +75,8 @@ La paire réutilise les commandes existantes et hérite donc de leurs garanties 
 ## Où vivent le reste
 
 Les pages de paramètres ont leur propre guide : [Fenêtre de paramètres](settings-window.md) — les onglets, le panneau Help et ce que **Save** écrit. La fenêtre Monitor, l'applet de panneau KDE, l'icône de la barre système et le tableau de compatibilité par bureau vivent dans [Intégration bureau](desktop-integration.md).
+
+<a id="settings"></a>
+<a id="panel-applet-kde-plasma"></a>
+<a id="tray-icon"></a>
+<a id="desktop-compatibility"></a>

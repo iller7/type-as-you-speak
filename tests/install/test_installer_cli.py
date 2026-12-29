@@ -909,3 +909,13 @@ def test_prune_and_rollback_refuse_while_wiring_is_active(tmp_path):
     venv = tmp_path / "installation" / "venv"
     assert Path(os.readlink(venv)) == checkout / ".venv"
     assert (tmp_path / "state" / "type-as-you-speak" / "wiring.json").is_file()
+
+
+def test_closing_advice_matches_the_default_ducking():
+    """#875: the installer's closing advice said `tays start` "mutes
+    output", but the default ducks (duck_volume_pct = 5; a hard mute only
+    when it is 0). The one message every source-installer user reads after
+    installing must match the default behaviour."""
+    text = (ROOT / "install.sh").read_text(encoding="utf-8")
+    assert "ducks output" in text
+    assert "mutes output" not in text

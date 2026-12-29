@@ -29,7 +29,7 @@ desktops fire on press only, so the toggle stays the default there.
 .PP
 The window commands (\fBgui\fR, \fBmonitor\fR, \fBpill\fR, \fBtray\fR) need the
 optional GUI extra: install it with
-.BR "pip install 'type-as-you-speak[gui]'" .
+.BR "pip install 'tays[gui]'" .
 .PP
 Opt-in shell completion for bash and zsh ships with every packaged
 install and the source install: the packages place the scripts in the
@@ -177,7 +177,8 @@ Redownload the Hub model files to repair a corrupt cache.
 .TP
 \-\-cleanup
 Download the optional session-end cleanup model instead of an engine
-model; enable it with \fBcleanup_model\fR in the configuration.
+model. The pass is currently disabled: the session ignores
+\fBcleanup_model\fR and the Settings row is hidden.
 .RE
 .TP
 \fBmodels\fR [\-\-engine ENGINE]
