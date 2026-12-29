@@ -208,19 +208,16 @@ def _resident_status(cfg: dict) -> dict:
     }
 
 
-def _print_resident_line(resident: dict) -> None:
+def _resident_line(resident: dict) -> str:
     """The human-readable twin of the status JSON's resident key (#427)."""
     if not resident["enabled"]:
-        print("  resident engine: off")
-    elif resident["holder_pid"] is not None:
+        return "  resident engine: off"
+    if resident["holder_pid"] is not None:
         detail = f"holder pid {resident['holder_pid']}"
         if resident["rss_kb"] is not None:
             detail += f", RSS {resident['rss_kb']} kB"
-        print(f"  resident engine: on ({detail}, idle {resident['idle_s']:g} s)")
-    else:
-        print(
-            f"  resident engine: on (holder not running, idle {resident['idle_s']:g} s)"
-        )
+        return f"  resident engine: on ({detail}, idle {resident['idle_s']:g} s)"
+    return f"  resident engine: on (holder not running, idle {resident['idle_s']:g} s)"
 
 
 def _status_dict() -> dict:
@@ -243,22 +240,53 @@ def _status_dict() -> dict:
     return st
 
 
-def _print_install_disclosure(disclosure: dict) -> None:
+def _install_disclosure_lines(disclosure: dict) -> list[str]:
     """The human-readable twin of the status JSON's disclosure keys (issue
     #469): which build this is (#18-B), where this install lives, and a
     warning when a source-first wiring points at a different checkout —
     the drift made visible."""
-    print(f"  version: {__version__}")
-    print(f"  installed at: {disclosure['install_path']}")
+    lines = [
+        f"  version: {__version__}",
+        f"  installed at: {disclosure['install_path']}",
+    ]
     wired = disclosure["wired_checkout"]
     if wired:
         if disclosure["wiring_mismatch"]:
-            print(
+            lines.append(
                 f"  warning: source-first wiring points at {wired} but this "
                 f"install runs from {disclosure['install_path']}"
             )
         else:
-            print(f"  source-first wiring: {wired}")
+            lines.append(f"  source-first wiring: {wired}")
+    return lines
+
+
+def _status_human() -> tuple[list[str], int]:
+    """The human report as lines + the exit code (#867): `tays status`
+    prints them, `tays debug` embeds them in full. One implementation,
+    two surfaces — the dataset must never fork the report."""
+    running, pid = system._is_running()
+    warnings = system._config.config_warnings()
+    disclosure = wiring.report()
+    resident = _resident_status(system._config.load_config())
+    lines: list[str] = []
+    if not running:
+        lines.append("tays: not running")
+        lines += _install_disclosure_lines(disclosure)
+        lines.append(_resident_line(resident))
+        lines += [f"  warning: {warning}" for warning in warnings]
+        return lines, 1
+    lines.append(f"tays: running (pid {pid})")
+    lines += _install_disclosure_lines(disclosure)
+    lines.append(_resident_line(resident))
+    live = _read_live_state(pid) or {}
+    model, device = live.get("model"), live.get("device")
+    if isinstance(model, str) and device in ("cpu", "cuda", "rocm"):
+        lines.append(f"  model: {diagnostic_model(model)} on {device}")
+    else:
+        lines.append("  preparing")
+    lines += [f"  warning: {warning}" for warning in warnings]
+    return lines, 0
 
 
 def cmd_status(_args) -> int:
@@ -273,26 +301,7 @@ def cmd_status(_args) -> int:
             status["meter_url"] = state_files.plasma_level_file().absolute().as_uri()
         print(json.dumps(status))
         return 0
-    running, pid = system._is_running()
-    warnings = system._config.config_warnings()
-    disclosure = wiring.report()
-    resident = _resident_status(system._config.load_config())
-    if not running:
-        print("tays: not running")
-        _print_install_disclosure(disclosure)
-        _print_resident_line(resident)
-        for warning in warnings:
-            print(f"  warning: {warning}")
-        return 1
-    print(f"tays: running (pid {pid})")
-    _print_install_disclosure(disclosure)
-    _print_resident_line(resident)
-    live = _read_live_state(pid) or {}
-    model, device = live.get("model"), live.get("device")
-    if isinstance(model, str) and device in ("cpu", "cuda", "rocm"):
-        print(f"  model: {diagnostic_model(model)} on {device}")
-    else:
-        print("  preparing")
-    for warning in warnings:
-        print(f"  warning: {warning}")
-    return 0
+    lines, rc = _status_human()
+    for line in lines:
+        print(line)
+    return rc

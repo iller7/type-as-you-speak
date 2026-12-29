@@ -6,7 +6,7 @@ tays [\-\-version] [\-\-help]
 .br
 tays <command> [<args>]
 .SS Commands
-start, stop, cancel, toggle, status, logs, setup, download, models, use-checkout, use-snapshot, devices, doctor, gui, monitor, pill, tray, keybind, uninstall
+start, stop, cancel, toggle, status, logs, setup, download, models, use-checkout, use-snapshot, devices, doctor, debug, gui, monitor, pill, tray, keybind, uninstall
 .SH DESCRIPTION
 tays Dictation is local, streaming speech-to-text dictation for Linux
 (Wayland and X11). Whisper is the default engine; Granite Speech is an
@@ -226,6 +226,28 @@ you have to recognise it — so it is safe to read, share or paste.
 \-\-json
 Print the machine-readable report on stdout instead; the exit code
 stays 0 either way.
+.RE
+.TP
+\fBdebug\fR [\-\-decode]
+Read-only full diagnostic dataset for debugging: the state directory
+(every file, pid liveness, lock files), desktop integration (tray
+process, stable launcher, autostart entry), the \fBdoctor\fR and
+\fBstatus\fR reports in full and unfiltered, every path-like setting
+against disk and the session log's loader noise, a normalised
+signature inventory of every state log (counts, first/last seen,
+daily success/failure counts, per-engine last event), cache residency
+against the configured model, and with \fB\-\-decode\fR a real-path
+decode (model load plus a throwaway decode on the configured engine
+and device — the only check that catches a runtime failure a
+file-presence probe misses). It writes nothing, prints product-
+generated facts only (counts, normalised signatures, file metadata —
+never dictated text, hotwords or credentials), and exits 0 regardless
+of findings: a report, never a verdict.
+.RS
+.TP
+\-\-decode
+Run the real-path decode. It never runs without this flag; loading
+the model takes seconds to minutes and the decode touches the GPU.
 .RE
 .TP
 \fBgui\fR [\-\-detach]

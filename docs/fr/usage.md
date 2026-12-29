@@ -28,6 +28,7 @@ tays use-checkout # rendre un checkout source faisant autorité pour chaque surf
 tays use-snapshot # défaire le câblage source-first et revenir à l'instantané installé
 tays devices      # lister les sources de capture que la dictation peut lire, et votre choix actuel
 tays doctor       # rapport de préparation en lecture seule : bureau, outils, audio, modèle, raccourci, avertissements de configuration (--json pour les scripts)
+tays debug        # jeu de données diagnostique complet en lecture seule pour traquer les erreurs — répertoire d'état, bureau, doctor+status en entier, config vs disque vs journal, inventaire de signatures du journal, caches (--decode ajoute un décodage réel)
 tays gui          # alias : ouvre la fenêtre principale sur les pages de paramètres (extra optionnel)
 tays tray         # icône de la barre système — la surface toujours présente par défaut, sur tout bureau (extra optionnel)
 tays uninstall    # supprimer cette installation — détecter la voie, afficher le plan, n'appliquer que ce que vous approuvez

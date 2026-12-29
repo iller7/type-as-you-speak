@@ -27,6 +27,7 @@ tays use-checkout # make a source checkout authoritative for every desktop surfa
 tays use-snapshot # revert that wiring back to the installed snapshot
 tays devices      # list the capture sources dictation can read from, and your current choice
 tays doctor       # read-only readiness report: desktop, tools, audio, model, keybind, config warnings (--json for scripts)
+tays debug        # read-only full diagnostic dataset for error hunts — state dir, desktop, doctor+status in full, config vs disk vs log, log signature inventory, caches (--decode adds a real-path decode)
 tays gui          # alias: opens the main window on the settings pages (optional extra)
 tays tray         # system tray icon — the default always-present surface, every desktop (optional extra)
 tays uninstall    # remove this installation — detect the route, print the plan, apply only what you approve

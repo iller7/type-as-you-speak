@@ -88,6 +88,7 @@ def test_about_names_the_product_and_documents_the_cli(window):
         "tays use-snapshot",
         "tays devices",
         "tays doctor",
+        "tays debug",
         "tays gui",
         "tays monitor",
         "tays pill",
