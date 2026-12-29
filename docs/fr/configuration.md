@@ -217,7 +217,7 @@ Priorité : **variable d'environnement > fichier de config > valeur par défaut 
 ## GPU vs CPU
 
 - **`device = "auto"`** (par défaut) : essaie le GPU avec le plus gros modèle qu'il peut contenir, puis retombe sur le CPU. Bon choix par défaut si d'autres applications (ex. un LLM) réservent une partie de la VRAM.
-- **`device = "cuda"`** : force le GPU et échoue clairement si aucun n'est utilisable — pas de repli silencieux sur un CPU lent.
+- **`device = "cuda"`** : force le GPU et échoue clairement si aucun n'est utilisable — pas de repli silencieux sur un CPU lent. Quand la bibliothèque d'exécution CUDA manque, le démarrage est refusé avant le début de la session, avec l'indice de correction (voir le [guide de dépannage](troubleshooting.md#runtime-gpu)).
 - **`device = "rocm"`** : force le GPU AMD. Nécessite une build CTranslate2 avec support ROCm — la roue pip standard est CUDA/CPU uniquement ; voir le [guide de dépannage](troubleshooting.md#runtime-gpu) et les [preuves de tests](test-evidence.md).
 - **`device = "cpu"`** : toujours le CPU (int8). Fonctionne sur n'importe quelle machine, juste plus lentement.
 
