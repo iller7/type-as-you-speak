@@ -186,7 +186,16 @@ class AboutView(QWidget):
             v.addWidget(label)
             self._link_labels.append(label)
         self._render_links()
-        gui_wave.scheme_changed.connect(lambda _scheme: self._render_links())
+        # A bound method, not a lambda: the bridge is module-level, and a
+        # lambda closure would hold every AboutView alive for the app's
+        # lifetime (gui_card's connection is the precedent — it dies with
+        # the widget).
+        gui_wave.scheme_changed.connect(self._on_scheme_changed)
+
+    def _on_scheme_changed(self, _scheme: object) -> None:
+        """The bridge carries the new scheme; the badges read the palette
+        at render time, so all this row needs is the repaint."""
+        self._render_links()
 
     def _render_links(self) -> None:
         """(Re)paint the link rows: every badge bakes the active scheme's

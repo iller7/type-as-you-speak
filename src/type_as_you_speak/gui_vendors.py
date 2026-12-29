@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
-from PySide6.QtGui import QPainter, QPixmap
+from PySide6.QtGui import QGuiApplication, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
 from . import gui_data, gui_wave
@@ -113,9 +113,11 @@ LINK_MARKS: dict[str, str] = {
     "kofi": "link-kofi.svg",
 }
 
-# The badge's height in pixels: inline with the link's words, a shade
-# under the vendor marks' 18 px row.
-LINK_HEIGHT = 16
+# The badge's height in pixels: inline with the link's words. The marks'
+# art lives on a 24-unit grid (simple-icons), so a 16 px blit area-averages
+# the octocat and the cup into grain (the maintainer's test walk, #919) —
+# 24 px reads clean at native scale on both device pixel ratios.
+LINK_HEIGHT = 24
 
 # The Help panel receives tips as plain strings, so it finds the vendor by
 # the tip's text: the index is derived from the same constants the radios
@@ -211,15 +213,25 @@ def logo_rich_pixmap(engine: str, size: int) -> QPixmap | None:
     return _cached_mark(engine, size, gui_wave.scheme_is_dark(), RICH_SCALE)
 
 
+def _badge_scale() -> int:
+    """The supersample headroom over the device pixel ratio: a fixed 3x
+    under-samples a scaled or HiDPI display (the physical target is
+    logical * dpr against a 3x-logical source), so the raster's factor
+    follows the ratio (#919). Offscreen and 1:1 displays keep RICH_SCALE."""
+    app = QGuiApplication.instance()
+    ratio = app.devicePixelRatio() if app is not None else 1.0
+    return RICH_SCALE * max(1, round(ratio))
+
+
 def link_badge_uri(name: str, size: int) -> str | None:
     """A link badge (#910) for the About page's rich-text links: the mark
-    supersampled at RICH_SCALE times the logical size and carried as a PNG
-    data URI. QLabel — unlike QTextBrowser — has no document resource
-    surface, so the badge rides the HTML itself; the img's width/height
-    carry the logical geometry, exactly as the Help panel's vendor marks
-    do, and the supersampled raster keeps HiDPI crisp. None when the mark's
-    file is missing — the words alone, never a crash."""
-    pixmap = _cached_mark(name, size, gui_wave.scheme_is_dark(), RICH_SCALE)
+    supersampled for the surface's density and carried as a PNG data URI.
+    QLabel — unlike QTextBrowser — has no document resource surface, so
+    the badge rides the HTML itself; the img's width/height carry the
+    logical geometry, exactly as the Help panel's vendor marks do, and the
+    supersampled raster keeps HiDPI crisp. None when the mark's file is
+    missing — the words alone, never a crash."""
+    pixmap = _cached_mark(name, size, gui_wave.scheme_is_dark(), _badge_scale())
     if pixmap is None:
         return None
     buffer = QBuffer()
