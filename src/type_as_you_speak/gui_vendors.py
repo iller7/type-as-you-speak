@@ -103,10 +103,11 @@ VENDORS: dict[str, Vendor] = {
 # donation link, rendered by the same pipeline as the vendor marks below.
 # Two colour classes (#930): github and issues bake the scheme's ink (the
 # __INK__ fill swapped at render time — dark-on-light, light-on-dark),
-# while the donation pair bakes its verified brand hue — Ko-fi red
-# #FF5E5B, Sponsors pink #EA4AAA, each from the brand's own published CSS
-# — mid-tones that read on both schemes without a swap, so the ink
-# substitution is a no-op for them. The badges are decorative link
+# while the donation pair bakes its muted brand hue — the hue angle of
+# Ko-fi red #FF5E5B and Sponsors pink #EA4AAA, each from the brand's own
+# published CSS, desaturated and lightness-walked to clear >= 3:1 against
+# both product faces (#933) — fixed, so the ink substitution is a no-op
+# for them. The badges are decorative link
 # identifiers, the words carry the facts, and no endorsement is implied.
 # Each file's header comment records the mark's source and licence. All
 # four are square 24-viewBox marks, so the rich-text geometry is square
