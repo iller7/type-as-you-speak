@@ -1452,6 +1452,10 @@ def test_toggle_failure_warns_and_refreshes_session_state(standalone, monkeypatc
     warnings = []
     monkeypatch.setattr(standalone, "_tays", command)
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[-1]))
+    # #888: the deferred idle emit lands on the event loop — let it land so
+    # the Start button is in its post-construction state (enabled) before
+    # the click; the re-patch above simulates the running session.
+    wait_until(lambda: panel.session_btn.isEnabled())
     standalone.session_btn.click()
     wait_until(lambda: not standalone._status._action_in_flight)
     assert "toggle failed" in warnings[0]
@@ -2266,3 +2270,34 @@ def test_teardown_shutdown_runs_even_if_the_timer_stop_raises(standalone, monkey
     with pytest.raises(RuntimeError):
         standalone.teardown()
     assert calls == ["shutdown"], "the shutdown must not be skipped"
+
+
+def test_construction_is_silent_and_the_idle_status_lands(
+    gui_env, destroy_window, capfd
+):
+    """#888: the idle_status double honours the production contract — the
+    status emit lands on the event loop after construction, never
+    synchronously inside StatusPanel.__init__. Pre-fix the synchronous
+    emit reached the window's status_line delegate before the lifecycle
+    controller existed, and PySide6 printed an AttributeError traceback
+    per window: captured-stderr noise that dragged an unrelated traceback
+    into every failing GUI test, with the label's setText never running.
+    """
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui_settings
+
+    # Constructed in the body, not a fixture: the point of the pin is what
+    # construction writes to stderr, and capfd must be active for all of
+    # it (fixture-instantiation order would make that a silent contract).
+    win = gui_settings.SettingsWindow()
+    try:
+        win._timer.stop()
+        QApplication.instance().processEvents()  # the deferred emit lands here
+        _, err = capfd.readouterr()
+        assert "_lifecycle" not in err
+        # The emit still does its job: the bar shows the idle status line,
+        # formatted by the controller that exists by now.
+        assert "Stopped" in win._status.status_label.text()
+    finally:
+        destroy_window(win)

@@ -1,6 +1,7 @@
 import time
 
 import pytest
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
 
@@ -26,7 +27,18 @@ def idle_status(monkeypatch, tmp_path):
     from type_as_you_speak.gui_settings import SettingsWindow
 
     def refresh(self, *, force=False):
-        self.updated.emit({"running": False})
+        # Emit on the event loop after construction, not synchronously
+        # (#888): the real refresh hands off to a QThreadPool task and the
+        # updated signal reaches the panel through a queued connection —
+        # the owner window's lifecycle controller exists by then. A
+        # synchronous emit here fired during StatusPanel.__init__, before
+        # the controller existed, and PySide6 printed an AttributeError
+        # traceback per window: the captured-stderr noise that dragged an
+        # unrelated traceback into every failing GUI test. The context
+        # object ties the timer to the reader — teardown deletes the
+        # window directly (shiboken), and a pending timer dies with it,
+        # so no stale emit can outlive the panel.
+        QTimer.singleShot(0, self, lambda: self.updated.emit({"running": False}))
 
     monkeypatch.setattr(StatusReader, "refresh", refresh)
     monkeypatch.setattr(
