@@ -170,3 +170,24 @@ def test_site_checker_rejects_broken_links_and_remote_resources(
     result = run_script("check-site.py", tmp_path)
     assert result.returncode != 0
     assert expected in result.stderr
+
+
+def test_voice_commands_doc_states_the_leading_hash_contract():
+    """#871: the voice-commands paragraph called the file "hotwords-file
+    style", but the two parsers disagree — the hotwords file cuts an entry
+    at the first `#` anywhere in the line, while the commands parser skips
+    only lines starting with `#` and keeps a mid-line `#` as phrase
+    content. The docs must state the leading-`#` contract, the convention
+    the corrections lists already document."""
+    en = (ROOT / "docs" / "configuration.md").read_text(encoding="utf-8")
+    fr = (ROOT / "docs" / "fr" / "configuration.md").read_text(encoding="utf-8")
+    en_para = next(
+        line
+        for line in en.splitlines()
+        if "voice_commands_file" in line and "phrase =>" in line
+    )
+    fr_para = next(line for line in fr.splitlines() if "voice_commands_file" in line)
+    assert "hotwords" not in en_para.lower()
+    assert "hotwords" not in fr_para.lower()
+    assert "Lines starting with `#`" in en_para
+    assert "commençant par `#`" in fr_para

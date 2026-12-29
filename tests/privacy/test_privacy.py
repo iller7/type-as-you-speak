@@ -697,7 +697,8 @@ def test_voice_command_phrase_never_reaches_the_model_or_the_log(monkeypatch, ca
     # Voice commands (#430): the match is local and post-decode. The command
     # phrase is delivered as key events — never typed, never committed (so it
     # never primes a decode prompt), and the log carries counts only. The
-    # session here is the inline shape: one chunk, one final-flush decode.
+    # session here is the inline shape: one chunk, a held cadence decode,
+    # and the final flush that commits it and fires the command.
     secret = "sentinel private command"
     sent = []
     monkeypatch.setattr(engine.runtime, "VOICE_COMMANDS", True)
@@ -710,6 +711,13 @@ def test_voice_command_phrase_never_reaches_the_model_or_the_log(monkeypatch, ca
     # utterance, and no developer-config table may interfere.
     monkeypatch.setattr(engine.runtime, "REPLACEMENTS", [])
     monkeypatch.setattr(engine.runtime, "CLEANUP_TEXT", False)
+    # Size-faithful harness (#871): the chunk below is 1.0 s of audio — a
+    # full chunk at the pinned cadence. The loop books pending by the
+    # chunk's true length, so 1.0 s crosses MIN_PENDING_S (0.7) and the
+    # cadence round decodes it but holds (the whisper floor clamps
+    # commit_lag to 2.5 s, beyond the region); the command fires on the
+    # final flush, which commits the whole thing.
+    monkeypatch.setattr(engine.runtime, "CHUNK_S", 1.0)
     monkeypatch.setattr(
         engine.typing,
         "send_key_events",
@@ -723,7 +731,9 @@ def test_voice_command_phrase_never_reaches_the_model_or_the_log(monkeypatch, ca
         # One segment, word ending at 0.8 s of a 1.0 s region: the final
         # flush commits it whole and the untranscribed tail (0.2 s) is too
         # short for tail recovery. (A startup readiness probe decodes
-        # first; the command utterance itself is the second call.)
+        # first; the cadence round decodes the utterance but holds it at
+        # the clamped lag; the final flush — the third call — commits and
+        # fires the command.)
         word = SimpleNamespace(word=secret, start=0.0, end=0.8)
         return (
             [SimpleNamespace(text=secret, start=0.0, end=0.8, words=[word])],
@@ -760,9 +770,10 @@ def test_voice_command_phrase_never_reaches_the_model_or_the_log(monkeypatch, ca
     assert typed == []
     # The command never reached the model as text: no decode ran primed
     # (committed stays empty after a command) and no kwarg carries the
-    # phrase. (The first call is the startup readiness probe; the second
-    # is the main final-flush decode.)
-    assert len(calls) == 2
+    # phrase. (First call: the startup readiness probe. Second: the
+    # cadence round — decodes, holds at the clamped lag, commits nothing.
+    # Third: the final flush — commits the whole reading, command fires.)
+    assert len(calls) == 3
     assert all("initial_prompt" not in kw for kw in calls)
     assert all(secret not in str(v) for kw in calls for v in kw.values())
     err = capsys.readouterr().err

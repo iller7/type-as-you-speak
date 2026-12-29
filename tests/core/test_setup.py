@@ -184,6 +184,17 @@ def test_setup_reports_all_satisfied(monkeypatch, tmp_path, capsys):
     )
 
 
+def test_setup_prints_the_desktop_section_once(monkeypatch, tmp_path, capsys):
+    """#871: cmd_setup printed the "Desktop integration" section header
+    twice back to back — ee9074c (the #614 fix) added a second copy. Every
+    setup run showed the duplicated header."""
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    rc = setup.cmd_setup(SimpleNamespace(download_model=False))
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert out.count("Desktop integration") == 1
+
+
 def test_setup_flags_missing_tools(monkeypatch, tmp_path, capsys):
     from type_as_you_speak import input_setup
 
