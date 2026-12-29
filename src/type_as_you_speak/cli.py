@@ -30,6 +30,7 @@ This module is now a thin facade over the focused submodules:
   setup     — `tays setup` / `download` / `models`
   keybind   — `tays keybind` desktop steps
   doctor    — `tays doctor`, the read-only readiness report
+  debug     — `tays debug`, the read-only full diagnostic dataset (#867)
   wiring    — `tays use-checkout` / `use-snapshot`, source-first wiring (#469)
   uninstall — `tays uninstall`, route-aware consented removal (#555)
 
@@ -121,6 +122,7 @@ from .setup import (
 )
 from .devices import cmd_devices
 from .doctor import cmd_doctor
+from .debug import cmd_debug
 from .wiring import cmd_use_checkout, cmd_use_snapshot
 from .keybind import (
     _DE_ALIASES,
@@ -216,6 +218,7 @@ __all__ = [
     "cmd_devices",
     # doctor (read-only readiness report)
     "cmd_doctor",
+    "cmd_debug",
     # wiring (source-first wiring: use-checkout / use-snapshot)
     "cmd_use_checkout",
     "cmd_use_snapshot",
@@ -636,6 +639,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="machine-readable report on stdout (exit code stays 0)",
     )
     dc.set_defaults(func=cmd_doctor)
+    dbg = sub.add_parser(
+        "debug",
+        help="read-only full diagnostic dataset: state dir, desktop, doctor+status in full, config vs disk vs log, log signature inventory, caches (--decode adds a real-path decode)",
+    )
+    dbg.add_argument(
+        "--decode",
+        action="store_true",
+        help="run the real-path decode (model load + throwaway decode on the configured engine/device); never runs without it",
+    )
+    dbg.set_defaults(func=cmd_debug)
     gp = sub.add_parser(
         "gui",
         help="alias: open the Monitor window on the Settings tab (optional 'gui' extra)",
