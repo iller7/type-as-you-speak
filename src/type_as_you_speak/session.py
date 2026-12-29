@@ -1347,8 +1347,6 @@ def _stream_loop(reader, stream, vad, round_fn, session_start):
             stream.source_ended = reader.describe()
             session_log.log(f"audio source ended: {stream.source_ended}")
             break
-        if chunk.size == 0:
-            continue
         # Level meter (applet visualizer) is published in real time from the
         # AudioReader drainer thread (audio.AudioReader._publish_level), ~30 Hz,
         # so it tracks speech live rather than once per 300 ms chunk. Amplitude
@@ -1406,7 +1404,11 @@ def _stream_loop(reader, stream, vad, round_fn, session_start):
             continue
 
         stream.pending.append(chunk)
-        stream.pending_dur += runtime.CHUNK_S
+        # The chunk's own duration, not a fixed CHUNK_S: the EOF-tail buffer
+        # can be partial (#795 — a source that ends mid-chunk), and a fixed
+        # credit over-counted it by up to a whole chunk. Full chunks are
+        # unaffected (CHUNK_BYTES // 4 samples at runtime.SR is CHUNK_S).
+        stream.pending_dur += chunk.size / runtime.SR
 
         silent_for = now - stream.last_speech
         # One transcription round per TRANSCRIBE_EVERY_S wall time (GPU is

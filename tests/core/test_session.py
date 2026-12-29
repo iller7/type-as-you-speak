@@ -2268,3 +2268,44 @@ def test_run_session_carries_no_dead_clock_parameter():
         "reader",
         "prepared",
     ]
+
+
+# ---- the streaming loop (#700): chunk accounting -----------------------------
+
+
+def test_stream_loop_counts_the_eof_tail_honestly(session):
+    """#871: the loop credited every chunk a full runtime.CHUNK_S, so the
+    EOF-tail partial buffer (audio.py can deliver fewer than CHUNK_BYTES
+    samples when the source ends mid-chunk, #795) over-counted the pending
+    duration — up to a whole chunk of phantom audio feeding the round
+    gates. The honest duration is what the retention paths already compute
+    (keep.size / runtime.SR); full chunks are bit-identical either way."""
+    rt = engine.runtime
+    stream = engine.session._Stream()
+    # _prepare_session normally sets this before the loop runs; this test
+    # enters the loop directly.
+    rt.RUNTIME["state"] = "ready"
+    full = int(rt.CHUNK_S * rt.SR)  # the fixture pins CHUNK_S = 1.0
+    tail = 1600  # 0.1 s — a source that ends mid-chunk
+    chunks = [np.ones(full, dtype=np.float32), np.ones(tail, dtype=np.float32)]
+
+    def read_chunk(**kwargs):
+        return chunks.pop(0) if chunks else None
+
+    reader = SimpleNamespace(
+        read_chunk=read_chunk, is_realtime=False, describe=lambda: "test source"
+    )
+
+    def vad(audio):
+        return np.ones(1, dtype=np.float32)  # every chunk is speech
+
+    rounds = []
+    engine.session._stream_loop(
+        reader, stream, vad, lambda *a, **k: rounds.append(a), 1000.0
+    )
+    assert stream.source_ended == "test source"
+    assert len(stream.pending) == 2
+    assert stream.pending_dur == pytest.approx((full + tail) / rt.SR)
+    # The fixture pins TRANSCRIBE_EVERY_S far out: no round fires, so this
+    # is about the accounting, not delivery.
+    assert not rounds

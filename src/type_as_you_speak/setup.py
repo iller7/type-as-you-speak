@@ -340,7 +340,6 @@ def cmd_setup(_args) -> int:
     # entry a package shipped.
     print()
     print(console.section("Desktop integration"))
-    print(console.section("Desktop integration"))
     if not _gui_extra_available():
         # The tray icon and the Monitor menu entry both launch the GUI,
         # which a core-only install cannot run: writing entries for it

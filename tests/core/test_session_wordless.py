@@ -123,8 +123,13 @@ def blob_session(
     return SimpleNamespace(run=run, typed=typed, calls=calls, vad=vad)
 
 
-def speech(n):
-    return [np.ones(16000, dtype=np.float32) for _ in range(n)]
+def speech(n, samples=16000):
+    # The default is 1.0 s at runtime.SR — the harness's default CHUNK_S.
+    # A test that pins a different chunk_s must pass its chunk's own sample
+    # count: the loop books pending duration by the chunk's true length
+    # (#871), so chunks match the pinned cadence the way production
+    # delivers them (full CHUNK_S chunks, a partial only at EOF).
+    return [np.ones(samples, dtype=np.float32) for _ in range(n)]
 
 
 def test_whole_reading_flushes_at_session_end(monkeypatch, tmp_path):
@@ -228,10 +233,11 @@ def test_boundary_word_dropped_by_whole_commit_is_recovered(monkeypatch, tmp_pat
     # drops the word there ("delta"); the retained tail is re-heard in full
     # by the next round, and the extension commits once it survives a
     # re-decode. The word is typed exactly once, after the boundary.
-    # Pacing: 0.3s of pending bookkeeping per 1.0s chunk (the first round
-    # needs pending_dur >= MIN_PENDING_S, so it fires on chunk 3); the force
-    # guard fires on round 3 (2.0 + 0.3 > 1.4) and rounds 4-5 stay gated
-    # (0.5 + 0.3, +0.3 <= 1.4) — the re-decode rounds the recovery needs.
+    # Pacing: chunks are 0.3 s — the pinned CHUNK_S — so each books 0.3 s of
+    # pending (the first round needs pending_dur >= MIN_PENDING_S, so it
+    # fires on chunk 3); the force guard fires on round 3 (2.0 + 0.3 > 1.4)
+    # and rounds 4-5 stay gated (0.5 + 0.3, +0.3 <= 1.4) — the re-decode
+    # rounds the recovery needs.
     s = blob_session(
         monkeypatch,
         tmp_path,
@@ -247,7 +253,7 @@ def test_boundary_word_dropped_by_whole_commit_is_recovered(monkeypatch, tmp_pat
         overlap_s=0.5,
         chunk_s=0.3,
     )
-    assert s.run(speech(7)) == 0
+    assert s.run(speech(7, 4800)) == 0  # 4800 samples = 0.3 s at runtime.SR
     joined = " ".join(s.typed)
     # "delta" was in the audio and in round 3's window, dropped by the force
     # reading, and recovered by the gated re-decode — typed exactly once
@@ -264,10 +270,10 @@ def test_drifted_boundary_retranscription_is_held_not_typed(monkeypatch, tmp_pat
     # only the stabilised extension commits. (The pre-#448 fix consumed the
     # region entirely; retention re-opens the re-hearing, the survival gate
     # is what keeps it from re-typing drift.)
-    # Pacing: 0.3s of pending bookkeeping per 1.0s chunk; the force guard
-    # fires on round 3 (2.0 + 0.3 > 2.0) and rounds 4-6 stay gated
-    # (0.5 + 0.3 per round: 0.8, 1.1, 1.4 <= 2.0) — the drift needs two
-    # held rounds before the extension can survive one.
+    # Pacing: chunks are 0.3 s — the pinned CHUNK_S — so each books 0.3 s of
+    # pending; the force guard fires on round 3 (2.0 + 0.3 > 2.0) and rounds
+    # 4-6 stay gated (0.5 + 0.3 per round: 0.8, 1.1, 1.4 <= 2.0) — the drift
+    # needs two held rounds before the extension can survive one.
     s = blob_session(
         monkeypatch,
         tmp_path,
@@ -284,7 +290,7 @@ def test_drifted_boundary_retranscription_is_held_not_typed(monkeypatch, tmp_pat
         overlap_s=0.5,
         chunk_s=0.3,
     )
-    assert s.run(speech(8)) == 0
+    assert s.run(speech(8, 4800)) == 0  # 4800 samples = 0.3 s at runtime.SR
     joined = " ".join(s.typed)
     assert "vet" not in joined  # the drifted re-hearing never reaches screen
     assert s.typed[2] == " delta"  # the stabilised extension typed once
@@ -296,26 +302,30 @@ def test_pure_echo_of_retained_tail_advances_without_typing(monkeypatch, tmp_pat
     # the retained tail re-hears as exactly the committed text: nothing new —
     # the span is consumed (advance, don't loop on the same audio) and the
     # next round decodes only the audio after it.
+    # Pacing: chunks are 0.3 s — the pinned CHUNK_S — so each books 0.3 s of
+    # pending; the force guard fires on round 3, and the 10-chunk script
+    # leaves the post-consumption rounds the MIN_PENDING_S bookkeeping the
+    # growth needs.
     s = blob_session(
         monkeypatch,
         tmp_path,
         [
             "alpha beta",  # 1: hold
             "alpha beta gamma",  # 2: survived -> "alpha beta"
-            "alpha beta gamma",  # 3: FORCE — retains the 0.5s tail
+            "alpha beta gamma",  # 3: FORCE round — the growth " gamma" lands
             "alpha beta gamma",  # 4: pure echo — consumed, nothing typed
-            "alpha beta gamma delta",  # 5: growth held (baseline)
-            "alpha beta gamma delta",  # 6: final commit — "delta" typed
+            "alpha beta gamma delta",  # 5: growth churns the baseline — held
+            "alpha beta gamma delta",  # 6: survived -> " delta" typed
         ],
         max_pending_s=1.4,
         overlap_s=0.5,
         chunk_s=0.3,
     )
-    assert s.run(speech(7)) == 0
+    assert s.run(speech(10, 4800)) == 0  # 4800 samples = 0.3 s at runtime.SR
     assert s.typed == ["alpha beta", " gamma", " delta"]
-    # round 5 decodes only what is left after the consumed span: the echo
-    # round consumed its 0.5s retention, so its buffer was 0.5 + 1.0 = 1.5s
-    # and round 5 sees the 1.0s left + its own chunk — not the retention again
+    # the echo round consumed its span (advance, not loop): round 5 decodes
+    # only what is left after it — a 0.9 s buffer, not the 1.5 s the force
+    # round saw — and the re-emitted head is never typed twice
     assert s.calls[4]["audio_s"] <= 2.0
 
 
@@ -419,7 +429,7 @@ def test_force_commit_strips_the_reemitted_committed_head(monkeypatch, tmp_path)
         overlap_s=0.5,
         chunk_s=0.3,
     )
-    assert s.run(speech(6)) == 0
+    assert s.run(speech(6, 4800)) == 0  # 4800 samples = 0.3 s at runtime.SR
     # the re-emitted head stays on screen once; only the growth lands
     assert s.typed == ["alpha beta gamma delta", " epsilon zeta"]
 
@@ -441,7 +451,7 @@ def test_gated_commit_strips_the_reemitted_committed_head(monkeypatch, tmp_path)
         prompt_tail_words=2,
         chunk_s=0.3,
     )
-    assert s.run(speech(6)) == 0
+    assert s.run(speech(6, 4800)) == 0  # 4800 samples = 0.3 s at runtime.SR
     # the final commit re-emits the whole commitment: the head strips to
     # nothing new but the growth past it ("zeta") still lands
     assert s.typed == ["alpha beta gamma", " delta", " epsilon", " zeta"]
