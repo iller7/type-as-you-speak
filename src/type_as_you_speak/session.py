@@ -451,6 +451,11 @@ class _Stream:
         self.overlap_ext = []
         self.last_round_at = 0.0
         self.last_speech = None
+        # The reader's type-only facts when the source ended (#869): the
+        # outcome gate answers the "start speaking now" promise with them
+        # when no speech arrived — a pre-speech source death is never
+        # silent. A user stop leaves it unread (the gate is stop-gated).
+        self.source_ended = None
         # The CPU fallback model, built once by whisper's fallback ladder.
         self.cpu_fallback = None
         # The adapter in-session fallback (#812): a reconnected holder or a
@@ -1325,7 +1330,8 @@ def _stream_loop(reader, stream, vad, round_fn, session_start):
         if chunk is None:
             # The facts leave through the reader's interface (#804): a
             # rename inside audio.py cannot degrade this line.
-            session_log.log(f"audio source ended: {reader.describe()}")
+            stream.source_ended = reader.describe()
+            session_log.log(f"audio source ended: {stream.source_ended}")
             break
         if chunk.size == 0:
             continue
@@ -1489,9 +1495,19 @@ def run_session(reader, prepared=None):
             # holder died on an engine without an in-process fallback, an
             # injection failed, a reading was dropped). Never claim
             # success — report the outcome; the reason is in the log.
-            # A session that heard nothing ends quietly: no outcome to
-            # report.
             typing.notify_undelivered()
+        elif stream.source_ended is not None:
+            # #869: the source died before any speech arrived — the user
+            # was told "start speaking now", so permanent silence after
+            # that promise is the #858 class. The reason rides the surface:
+            # the reader's type-only facts (#804), never audio content. The
+            # quiet exit (#796) belongs to intentional non-use — a user
+            # stop never reaches this gate (the stop flag above), and a
+            # session that simply heard nothing and ended stays quiet.
+            typing.notify_session_failed(
+                f"The audio source stopped before any speech was heard "
+                f"({stream.source_ended}). Details are in the session log."
+            )
     if stream.copied_any:
         # #429: hand the snapshot to the detached restore helper — it fires
         # after this process exits, so the session never lingers on its

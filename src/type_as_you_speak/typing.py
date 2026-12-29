@@ -287,6 +287,16 @@ GENERIC_PREP_HINT = (
 )
 
 
+def _notify_failure(summary: str, body: str) -> None:
+    """The shared failure-side core (#858, generalised #869): notify, then
+    guide the open Monitor window like every refused-or-dead surface (#288
+    walk). system._notify's dry-run guard (#794) owns the no-spawn contract."""
+    from . import lifecycle, system
+
+    system._notify(summary, body)
+    lifecycle._request_window_guidance()
+
+
 def notify_prep_failed(error: BaseException) -> None:
     """The failure-side counterpart to notify_ready (#858): a session that
     dies during model preparation answers the "Preparing dictation…" promise
@@ -297,10 +307,9 @@ def notify_prep_failed(error: BaseException) -> None:
     contract, so its text rides verbatim — it already carries the actionable
     instruction (#288 pattern). Anything else rides the classified category
     (#765/#799) with the product's generic instruction: raw backend text,
-    paths and card names never ride the surface (#784). The open Monitor
-    window is guided like every other refused-or-dead surface (#288 walk).
-    A dry run never notifies (#794) — system._notify's guard owns that."""
-    from . import engines, lifecycle, system
+    paths and card names never ride the surface (#784). A dry run never
+    notifies (#794) — system._notify's guard owns that."""
+    from . import engines
 
     if isinstance(error, engines.ModelSetupError):
         body = str(error)
@@ -309,8 +318,27 @@ def notify_prep_failed(error: BaseException) -> None:
             f"Model preparation failed ({engines.error_detail(error)}). "
             f"{GENERIC_PREP_HINT}"
         )
-    system._notify(PREP_FAILED_SUMMARY, body)
-    lifecycle._request_window_guidance()
+    _notify_failure(PREP_FAILED_SUMMARY, body)
+
+
+# The non-prep death side (#869): every other death path answers the
+# "Dictation ready — start speaking now" promise the same way.
+SESSION_FAILED_SUMMARY = "Dictation session failed"
+
+
+def notify_session_failed(body: str) -> None:
+    """The failure-side counterpart to notify_ready, generalised beyond the
+    prep window (#869): any death outside model preparation — a crash, the
+    offline guard's refusal, an audio source that dies before any speech —
+    answers the go-ahead promise itself, from the dying child (the launcher
+    polls once at spawn; the tray discards its output; under a desktop
+    shortcut the child's stderr goes nowhere — #861's sink routing).
+
+    The body is a product-generated fact — a classified category (#799), the
+    guard's own authored refusal, the reader's type-only facts (#804) —
+    never raw backend text, paths or inputs (#784/#378, the contract
+    notify_prep_failed keeps)."""
+    _notify_failure(SESSION_FAILED_SUMMARY, body)
 
 
 def schedule_clipboard_restore() -> None:

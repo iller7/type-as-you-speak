@@ -107,7 +107,13 @@ from .text import (
 )
 from .models import _preload_nvidia, _load_model, build_model, get_vad
 from .audio import Preroll, AudioReader, _rms_to_level
-from .typing import _clipboard_args, make_type, notify_ready, notify_done
+from .typing import (
+    _clipboard_args,
+    make_type,
+    notify_ready,
+    notify_done,
+    notify_session_failed,
+)
 from .session import _on_signal, run_session
 
 # Public surface re-exported for back-compat (tests, tooling, `engine.<name>`).
@@ -179,6 +185,7 @@ __all__ = [
     "make_type",
     "notify_ready",
     "notify_done",
+    "notify_session_failed",
     # session
     "_on_signal",
     "run_session",
@@ -277,6 +284,11 @@ def main():
             _offline.enforce()
         except RuntimeError as error:
             session_log.log(str(error))
+            # #869: the guard's refusal is product-authored text (offline.py's
+            # own messages — system facts, never inputs), so it rides verbatim
+            # like a ModelSetupError (#858); it still answers the
+            # "Preparing dictation…" promise — never log-only.
+            notify_session_failed(str(error))
             return 2
     runtime.RUNTIME.update(
         state="preparing",
