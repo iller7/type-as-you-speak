@@ -242,10 +242,12 @@ def test_the_badges_centre_with_their_words(about_env):
 
 
 def test_hovering_a_link_populates_the_help_surface(about_env):
-    """#930: the cursor reveals help everywhere in this window (#285 walk),
-    so hovering a link must explain it — the command table's own contract.
-    linkHovered is the anchors' hover signal; the words reach the monitor's
-    panel through `reference` and the standalone window's in-page box."""
+    """#930/#934: the cursor reveals help everywhere in this window (#285
+    walk), so hovering a link must explain it — the command table's own
+    contract, and that covers every anchor on the page, the removal link
+    included. linkHovered is the anchors' hover signal; the words reach the
+    monitor's panel through `reference` and the standalone window's
+    in-page box."""
     from PySide6.QtWidgets import QLabel
 
     from type_as_you_speak import gui_help
@@ -253,16 +255,29 @@ def test_hovering_a_link_populates_the_help_surface(about_env):
     about = gui_help.AboutView()
     seen = []
     about.reference.connect(lambda title, tip: seen.append((title, tip)))
-    rows = [label for label in about.findChildren(QLabel) if "<img" in label.text()]
-    assert len(about._link_hover) == 4
-    for url, (title, tip) in about._link_hover.items():
-        owner = next(label for label in rows if f'href="{url}"' in label.text())
+    labels = [
+        label for label in about.findChildren(QLabel) if "<a href" in label.text()
+    ]
+    urls = [
+        "https://github.com/iller7/type-as-you-speak",
+        "https://github.com/iller7/type-as-you-speak/issues",
+        "https://github.com/sponsors/iller7",
+        "https://ko-fi.com/dictation",
+        (
+            "https://github.com/iller7/type-as-you-speak/blob/master/docs/"
+            "install-source.md#remove-the-installation"
+        ),
+    ]
+    assert len(about._link_hover) == len(urls)
+    for url in urls:
+        title, tip = about._link_hover[url]
+        owner = next(label for label in labels if f'href="{url}"' in label.text())
         owner.linkHovered.emit(url)
         assert seen[-1] == (title, tip)
         assert about._command_detail.text() == tip
         assert title and tip
     # Leaving the anchors keeps the last words — the field-hover contract.
-    rows[0].linkHovered.emit("")
+    labels[0].linkHovered.emit("")
     assert seen[-1] == (title, tip)
 
 
@@ -273,7 +288,7 @@ def test_the_link_explanations_are_distinct_and_ground_the_facts(about_env):
 
     about = gui_help.AboutView()
     tips = [tip for _title, tip in about._link_hover.values()]
-    assert len(tips) == len(set(tips)) == 4
+    assert len(tips) == len(set(tips)) == 5
     repo = about._link_hover["https://github.com/iller7/type-as-you-speak"][1]
     assert "AGPL" in repo
 
