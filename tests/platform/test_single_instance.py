@@ -1188,8 +1188,16 @@ def _preflight_env(monkeypatch, state, cfg, cached=()):
     notes = []
     monkeypatch.setattr(cli.system, "_notify", lambda *args: notes.append(args))
     monkeypatch.setattr(cli.lifecycle.time, "sleep", lambda _: None)
-    from type_as_you_speak import model_cache, offline
+    from type_as_you_speak import gpus, model_cache, models, offline
 
+    # The #854 refusal reads the card and runtime probes; the hermetic world
+    # claims no card, so the runtime check stays inert and the cache check
+    # below governs these tests. (The real probes would run nvidia-smi —
+    # the conftest's subprocess guard rejects it.)
+    monkeypatch.setattr(
+        gpus, "probe_nvidia", lambda: gpus.GpuProbe(gpus.ProbeState.NONE)
+    )
+    monkeypatch.setattr(models, "cuda_runtime_present", lambda: True)
     monkeypatch.setattr(offline, "enforce", lambda: None)
     monkeypatch.setattr(
         model_cache,

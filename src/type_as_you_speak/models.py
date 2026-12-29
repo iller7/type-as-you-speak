@@ -220,9 +220,11 @@ def build_model():
             raise ModelSetupError(
                 "device=cuda was requested but the CUDA runtime library is "
                 f"missing or could not load, so no GPU decode can run ({specifics}). "
-                "`tays doctor` reports the check; the runtime libraries ship "
-                "with the installer's CUDA profile (dev checkout: "
-                "`uv sync --locked --extra cuda`)."
+                f"The engine dlopens the CUDA 12 runtime ({cuda.CUBLAS_SONAME}): "
+                "a system CUDA 13 install does not provide it. `tays doctor` "
+                "reports the check; the runtime libraries ship with the "
+                "installer's CUDA profile (dev checkout: `uv sync --locked "
+                "--extra gui --extra cuda`)."
             )
         # The driver hint applies to device/backend causes only (#765): when
         # every candidate was merely uncached, the download hint is the

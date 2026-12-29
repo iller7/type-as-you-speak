@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from type_as_you_speak import engine, gpus, models
+from type_as_you_speak import cuda, engine, gpus, models
 
 
 def test_fallback_ladder_owns_the_whisper_gpu_order():
@@ -204,6 +204,18 @@ def test_forced_cuda_failure_names_a_missing_runtime_library(model_factory):
     assert engine.runtime.RUNTIME == {}
 
 
+def test_the_runtime_failure_message_explains_cuda_13(model_factory):
+    # #854: the log and the pre-start refusal tell one story — the engine
+    # dlopens the CUDA 12 runtime, so a system CUDA 13 does not provide it.
+    engine.runtime.CFG["device"] = "cuda"
+    model_factory.install(decode_fail=lambda name: True)
+    with pytest.raises(RuntimeError) as excinfo:
+        engine.build_model()
+    message = str(excinfo.value)
+    assert cuda.CUBLAS_SONAME in message
+    assert "CUDA 13" in message
+
+
 def test_a_gpu_candidate_that_validates_stays_selected(model_factory):
     # The validation decode must not demote a healthy GPU: the first
     # candidate that constructs AND decodes wins.
@@ -242,7 +254,11 @@ def test_forced_cuda_failure_enumerates_every_candidates_cause(model_factory):
             in message
         )
     assert "runtime library" in message
-    assert "libcublas.so.12" not in message  # backend text never rides the error
+    # The backend's raw sentence never rides the error (#765). The soname
+    # itself is the product's own fact now (#854: refusal hint and this
+    # message tell one story, naming the CUDA 12 runtime from cuda.py).
+    assert "Library libcublas.so.12 is not found" not in message
+    assert cuda.CUBLAS_SONAME in message
 
 
 def test_a_forced_cuda_mixed_cause_ladder_enumerates_both_kinds(model_factory):

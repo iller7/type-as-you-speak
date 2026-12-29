@@ -227,6 +227,28 @@ def _start_blocked_hint(engine: str, model: str | None) -> str:
             return cohere_asr.not_cached_message()
         return ""
     # whisper (and anything unknown — the engines fail on their own later)
+    if engine == "whisper" and cfg.get("device") == "cuda":
+        # (#854) A forced CUDA device with no runtime the engine can dlopen
+        # kills every session inside the detached child — and the tray
+        # discards toggle's output, so the user sees silence (the field
+        # failure: three days of "dictation is not working at all"). Refuse
+        # pre-spawn like the #288 walk. Not strict-gated: the runtime is a
+        # locked wheel, never a session download. `auto` keeps the #648
+        # degradation — refusing there would take away working CPU
+        # dictation. The card probe is the owner's (#784) and the soname
+        # fact the #785 owner's (cuda.py); an unconfirmed card is not this
+        # refusal — that failure belongs to the device ladder.
+        from . import cuda, gpus, models
+
+        if gpus.probe_nvidia().found and not models.cuda_runtime_present():
+            return (
+                'device = "cuda" forces the GPU, but the CUDA runtime the '
+                f"engine loads ({cuda.CUBLAS_SONAME}) is missing, so no "
+                "session can start on the GPU. The engine loads the CUDA 12 "
+                "runtime — a system CUDA 13 install does not provide it. Run "
+                "`tays setup` for the guided fix (development checkout: "
+                "`uv sync --locked --extra gui --extra cuda`)."
+            )
     if not cfg.get("strict_offline"):
         return ""
     from . import model_cache, models
