@@ -1420,6 +1420,10 @@ def test_the_probe_guards_hold_against_direct_calls(
 
     from type_as_you_speak import torch_backend, toolchain
 
+    # The row's state under test is the toolchain's, not the machine's:
+    # the extra is present on every runner (CI's matrix has no torch —
+    # the real missing_deps there would answer a different question).
+    monkeypatch.setattr(torch_backend, "missing_deps", lambda: [])
     # Under whisper no proof child is spawned, ever.
     standalone._lifecycle._maybe_probe_tools()
     assert _fake_toolchain_probe.started == []
@@ -1433,7 +1437,6 @@ def test_the_probe_guards_hold_against_direct_calls(
     assert "could not run" in standalone.install_status.text()
     # A proven gap names itself — but a pip failure's manual command
     # stays on screen until the next run.
-    monkeypatch.setattr(torch_backend, "missing_deps", lambda: [])
     standalone.install_status.setText("uv pip install --extra-index ... (failed)")
     verdict = {"category": toolchain.CAT_CUDA_HIDDEN, "missing": []}
     standalone._probe_phase(f"{toolchain.PROBE_FLAG} {json.dumps(verdict)}")
