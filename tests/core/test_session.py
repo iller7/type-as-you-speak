@@ -103,6 +103,16 @@ def session(monkeypatch, tmp_path):
         lambda: undelivered.append(True),
         raising=False,
     )
+    # #869: the outcome signal for a source that died before any speech
+    # arrived — the "start speaking now" promise answered instead of ending
+    # in permanent silence.
+    source_notified = []
+    monkeypatch.setattr(
+        engine.typing,
+        "notify_session_failed",
+        lambda body: source_notified.append(body),
+        raising=False,
+    )
     monkeypatch.setattr(
         engine.typing,
         "make_type",
@@ -167,6 +177,7 @@ def session(monkeypatch, tmp_path):
         typed=typed,
         notified=notified,
         undelivered=undelivered,
+        source_notified=source_notified,
         decoded=decoded,
         ready=ready,
         phases=phases,
@@ -503,6 +514,31 @@ def test_failed_input_does_not_report_a_successful_session(session, monkeypatch)
     # signal fires; the success signal never does.
     assert session.notified == []
     assert session.undelivered == [True]
+
+
+def test_source_death_before_speech_notifies_the_ready_promise(session):
+    # #869: the session was told "start speaking now"; the source died
+    # before any speech arrived (the empty chunk sequence is the immediate
+    # EOF). Permanent silence after that promise is the #858 class — the
+    # reason rides the surface: the reader's type-only facts (#804).
+    assert session.run(chunks=[]) == 3
+    assert session.typed == []
+    assert len(session.source_notified) == 1
+    assert "drain=EOF" in session.source_notified[0]
+    # Neither the success nor the undelivered signal fires: no speech was
+    # ever heard.
+    assert session.notified == []
+    assert session.undelivered == []
+
+
+def test_user_stop_without_speech_stays_quiet(session):
+    # #796's quiet exit belongs to intentional non-use: pressing the key
+    # again without speaking notifies nothing — including the source-death
+    # signal (#869): the user knows they stopped.
+    session.run(chunks=[], stop=True)
+    assert session.source_notified == []
+    assert session.notified == []
+    assert session.undelivered == []
 
 
 def test_holder_death_reports_non_delivery_not_completion(session, monkeypatch):

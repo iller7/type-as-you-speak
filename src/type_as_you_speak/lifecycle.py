@@ -475,12 +475,18 @@ def cmd_start(_args) -> int:
         except Exception as error:
             # Detached stderr is the session log. A backend traceback can contain its inputs.
             from .engines import crash_fingerprint, error_detail
+            from .typing import notify_session_failed
 
             system._log_line(f"session crash: {crash_fingerprint(error)}")
-            print(
-                f"Dictation interrupted: {error_detail(error)}. Check the audio device and model.",
-                file=sys.stderr,
+            message = (
+                f"Dictation interrupted: {error_detail(error)}. "
+                "Check the audio device and model."
             )
+            print(message, file=sys.stderr)
+            # #869: the dying child answers the ready promise itself — the
+            # generalised failure notification, so a non-prep death is
+            # never log-only (the #858 pattern on every death path).
+            notify_session_failed(message)
             return 2
     finally:
         try:

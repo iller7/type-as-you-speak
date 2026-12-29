@@ -123,6 +123,10 @@ def _build_recognizer(
     monkeypatch.setattr(engine.typing, "notify_ready", lambda: None)
     # #796: the outcome signal must not reach the desktop either.
     monkeypatch.setattr(engine.typing, "notify_undelivered", lambda: None)
+    # #869: the pre-speech source-death signal is an outcome signal too —
+    # the same sink-mocking contract: recognition measures recognition,
+    # the desktop never hears from these checks.
+    monkeypatch.setattr(engine.typing, "notify_session_failed", lambda body: None)
     settings = dict(
         SR=16000,
         CHUNK_S=0.3,
