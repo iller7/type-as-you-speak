@@ -219,6 +219,14 @@ def logo_rich_pixmap(engine: str, size: int) -> QPixmap | None:
     return _cached_mark(engine, size, gui_wave.scheme_is_dark(), RICH_SCALE)
 
 
+def link_rich_pixmap(name: str, size: int) -> QPixmap | None:
+    """A link badge (#937) supersampled for the Help panel's rich text: the
+    same path logo_rich_pixmap takes for a vendor mark, so the panel's link
+    tips lead with their badge at the quality the About page's rows show —
+    one surface, one treatment. None degrades like the rest."""
+    return _cached_mark(name, size, gui_wave.scheme_is_dark(), RICH_SCALE)
+
+
 def _badge_scale() -> int:
     """The supersample headroom over the device pixel ratio: a fixed 3x
     under-samples a scaled or HiDPI display (the physical target is

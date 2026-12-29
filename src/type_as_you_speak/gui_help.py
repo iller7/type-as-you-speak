@@ -45,7 +45,10 @@ class AboutView(QWidget):
     # surface: the monitor feeds its Help panel with it (one help surface
     # per host, issue #230). The standalone window carries no panel and
     # shows the in-page box instead, so nothing is lost in either host.
-    reference = Signal(str, str)
+    # Since #937 the third field carries the link's mark ("" for commands
+    # and the removal anchor): the panel leads a link tip with its badge
+    # exactly as an engine tip leads with its vendor logo.
+    reference = Signal(str, str, str)
 
     def __init__(self, parent: QWidget | None = None, detail_box: bool = True) -> None:
         super().__init__(parent)
@@ -209,11 +212,13 @@ class AboutView(QWidget):
                 "Ko-fi — the optional secondary donation channel: one-off tips."
             ),
         }
-        # url → (the link's words, its explanation): what a hover looks up.
-        self._link_hover: dict[str, tuple[str, str]] = {}
+        # url → (the link's words, its explanation, its mark): what a hover
+        # looks up. The mark rides the stream (#937) so the panel can lead
+        # with it, exactly as an engine tip leads with its vendor logo.
+        self._link_hover: dict[str, tuple[str, str, str]] = {}
         for _segments in self._link_rows:
             for _mark, _text, _url in _segments:
-                self._link_hover[_url] = (_text, self._link_help[_mark])
+                self._link_hover[_url] = (_text, self._link_help[_mark], _mark)
         # The removal anchor (#934): the uninstall flow, in the words the
         # page already prints next to it — the hover contract covers every
         # anchor, not just the badge rows.
@@ -225,6 +230,9 @@ class AboutView(QWidget):
                 "uninstall` — it detects your install route, prints the "
                 "exact plan and applies only what you approve."
             ),
+            # No badge rides this anchor (#934), so its tip leads with no
+            # mark either (#937) — the words alone, like its page shape.
+            "",
         )
         self._link_labels: list[QLabel] = []
         for _segments in self._link_rows:
@@ -249,17 +257,18 @@ class AboutView(QWidget):
     def _on_link_hovered(self, url: str) -> None:
         """The cursor crossed a link (#930): its explanation joins the help
         stream — the command table's own contract, the cursor browses
-        (#285). The in-page box takes the words where the host has no
-        panel, `reference` where it has one. An empty url means the cursor
-        left the anchors; the last words stay, exactly as a field hover's
-        do."""
+        (#285). Since #937 the mark rides along, so the panel can lead the
+        words with the badge. The in-page box takes the words where the
+        host has no panel, `reference` where it has one. An empty url means
+        the cursor left the anchors; the last words stay, exactly as a
+        field hover's do."""
         entry = self._link_hover.get(url)
         if entry is None:
             return
-        title, tip = entry
+        title, tip, mark = entry
         if self._command_detail is not None:
             self._command_detail.setText(tip)
-        self.reference.emit(title, tip)
+        self.reference.emit(title, tip, mark)
 
     def _render_links(self) -> None:
         """(Re)paint the link rows: the scheme-aware badges bake the active
@@ -341,7 +350,8 @@ class AboutView(QWidget):
         text = cli.format_command_help(command)
         if self._command_detail is not None:
             self._command_detail.setText(text)
-        self.reference.emit(f"tays {name}", text)
+        # Commands carry no mark (#937): the panel stays plain words.
+        self.reference.emit(f"tays {name}", text, "")
 
 
 class HelpPanel(QWidget):
@@ -396,30 +406,48 @@ class HelpPanel(QWidget):
         # The last tip shown, for the scheme-change re-render (#750): the
         # vendor logo takes the palette's ink, so a scheme switch repaints
         # the current tip instead of leaving the old scheme's mark on show.
-        self._last: tuple[str, str] = ("", "")
+        # The mark rides the tuple since #937, so the re-show keeps it.
+        self._last: tuple[str, str, str] = ("", "", "")
         gui_wave.scheme_changed.connect(lambda _scheme: self._reshow_last())
         self.show_hint()
 
     def show_hint(self) -> None:
         """The neutral first state: what the panel is for."""
-        self._last = ("", "")
+        self._last = ("", "", "")
         self._heading.setText(self.tr("Help"))
         self._body.setPlainText(
             self.tr("Hover over a setting - or Tab to it - to read what it does.")
         )
 
-    def show_tip(self, title: str, tip: str) -> None:
+    def show_tip(self, title: str, tip: str, mark: str = "") -> None:
         """Show one field's help; an empty tip leaves the panel unchanged.
 
         An engine's tip leads with its vendor block (#750): the logo, a
         "by ⟨vendor⟩" line and the model-weights licence, each on its own
         line, then the tip's own words. The block comes from gui_vendors —
         the same table the chooser's radio logos read — so the two surfaces
-        cannot disagree about who made an engine or under what licence."""
+        cannot disagree about who made an engine or under what licence.
+
+        A link's tip (#937) leads with the link's badge instead — ``mark``
+        names it in gui_vendors.LINK_MARKS — at the same supersampled
+        quality, the words on the same line; a missing badge degrades to
+        the words alone, the vendor block's own contract. Commands and the
+        removal anchor carry no mark and stay plain words."""
         if not tip:
             return
-        self._last = (title, tip)
+        self._last = (title, tip, mark)
         self._heading.setText(title or self.tr("Help"))
+        if mark:
+            pixmap = gui_vendors.link_rich_pixmap(mark, gui_vendors.LINK_HEIGHT)
+            if pixmap is None:
+                # A missing badge degrades to the words alone (#937).
+                self._body.setPlainText(tip)
+                return
+            self._body.setHtml(
+                f"<p>{self._embed_mark(pixmap, f'link-{mark}')} "
+                f'valign="middle" alt=""> {html.escape(tip)}</p>'
+            )
+            return
         vendor = gui_vendors.for_tip(tip)
         if vendor is None:
             self._body.setPlainText(tip)
@@ -429,21 +457,27 @@ class HelpPanel(QWidget):
             # A missing mark degrades to the tip's words alone (#750).
             self._body.setPlainText(tip)
             return
-        # The resource is supersampled (gui_vendors.RICH_SCALE) so
-        # QTextDocument's resampling has headroom; the img's geometry stays
-        # at the logical size, exactly as the radios show it.
+        self._body.setHtml(
+            f'<p>{self._embed_mark(pixmap, f"vendor-{vendor.engine}")} alt="">'
+            f" <b>by {html.escape(vendor.name)}</b><br>"
+            f"{html.escape(vendor.licence)}</p>"
+            f"<p>{html.escape(tip)}</p>"
+        )
+
+    def _embed_mark(self, pixmap, key: str) -> str:
+        """The <img> opening for a supersampled mark: the raster enters the
+        document as a resource (gui_vendors.RICH_SCALE) so QTextDocument's
+        resampling has headroom to soften into, the geometry stays logical —
+        the radios' pattern (#750). The vendor and link paths share it so
+        they cannot drift apart (#937)."""
         scale = gui_vendors.RICH_SCALE
-        key = f"vendor-{vendor.engine}"
         document = self._body.document()
         document.addResource(
             QTextDocument.ResourceType.ImageResource, QUrl(key), pixmap
         )
-        self._body.setHtml(
-            f'<p><img src="{key}" width="{round(pixmap.width() / scale)}" '
-            f'height="{round(pixmap.height() / scale)}" alt="">'
-            f" <b>by {html.escape(vendor.name)}</b><br>"
-            f"{html.escape(vendor.licence)}</p>"
-            f"<p>{html.escape(tip)}</p>"
+        return (
+            f'<img src="{key}" width="{round(pixmap.width() / scale)}" '
+            f'height="{round(pixmap.height() / scale)}"'
         )
 
     def _reshow_last(self) -> None:
