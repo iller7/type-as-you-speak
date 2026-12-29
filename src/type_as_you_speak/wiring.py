@@ -133,6 +133,64 @@ def report() -> dict:
     }
 
 
+def _git_dir(root: Path) -> Path | None:
+    """The git directory of a checkout: ``.git`` itself, or the directory a
+    ``.git`` pointer file names (worktrees). None when neither exists."""
+    git = root / ".git"
+    if git.is_file():
+        try:
+            line = git.read_text(encoding="utf-8").strip()
+        except OSError:
+            return None
+        if not line.startswith("gitdir: "):
+            return None
+        target = Path(line.split("gitdir: ", 1)[1].strip())
+        return target if target.is_absolute() else root / target
+    return git if git.is_dir() else None
+
+
+def build_id() -> str | None:
+    """The short commit hash this process runs from, or None.
+
+    Issue #840: a window's rendering is determined by the code it loaded at
+    launch, so the About disclosure names that build — the short hash when
+    running from a git checkout, nothing when packaged (the header's version
+    is then the identity). Read from the git directory directly (loose ref,
+    packed ref, detached HEAD, worktree pointer); a missing or unreadable
+    metadata degrades to None rather than failing the window."""
+    root = current_checkout()
+    if root is None:
+        return None
+    git = _git_dir(root)
+    if git is None:
+        return None
+    try:
+        head = (git / "HEAD").read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    if head.startswith("ref: "):
+        ref = head[len("ref: ") :].strip()
+        loose = git / ref
+        if loose.is_file():
+            try:
+                return loose.read_text(encoding="utf-8").strip()[:7]
+            except OSError:
+                return None
+        packed = git / "packed-refs"
+        if packed.is_file():
+            try:
+                for line in packed.read_text(encoding="utf-8").splitlines():
+                    if line.startswith("#") or line.startswith("^"):
+                        continue
+                    parts = line.split()
+                    if len(parts) == 2 and parts[1] == ref:
+                        return parts[0][:7]
+            except OSError:
+                return None
+        return None
+    return head[:7] if head else None
+
+
 def _checkout_root(path: str) -> Path:
     root = Path(path).expanduser().resolve()
     pyproject = root / "pyproject.toml"
