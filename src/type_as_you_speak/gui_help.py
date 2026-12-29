@@ -41,10 +41,10 @@ class AboutView(QWidget):
     so the standalone settings window (where it is a sub-tab) and the combined
     main window (where it is a top-level tab) show the exact same thing."""
 
-    # The inspected command's reference, for the host's help surface: the
-    # monitor feeds its Help panel with it (one help surface per host, issue
-    # #230). The standalone window carries no panel and shows the in-page
-    # box instead, so nothing is lost in either host.
+    # The inspected command's or link's reference, for the host's help
+    # surface: the monitor feeds its Help panel with it (one help surface
+    # per host, issue #230). The standalone window carries no panel and
+    # shows the in-page box instead, so nothing is lost in either host.
     reference = Signal(str, str)
 
     def __init__(self, parent: QWidget | None = None, detail_box: bool = True) -> None:
@@ -111,7 +111,10 @@ class AboutView(QWidget):
         self._command_detail: QLabel | None = None
         if detail_box:
             self._command_detail = QLabel(
-                self.tr("Hover or select a command for its full reference.")
+                self.tr(
+                    "Hover or select a command — or hover a link below — "
+                    "for its reference."
+                )
             )
             self._command_detail.setWordWrap(True)
             self._command_detail.setTextInteractionFlags(
@@ -147,8 +150,9 @@ class AboutView(QWidget):
         # beside the words — the badge rides inside the anchor, so it is
         # as clickable as the text — and the donation pair shares one row:
         # GitHub Sponsors is the primary channel, Ko-fi the optional
-        # secondary (FUNDING.yml, issue #831). The badges bake the scheme's
-        # ink, so a theme change re-renders the rows (the vendor marks'
+        # secondary (FUNDING.yml, issue #831). The scheme-aware badges bake
+        # the scheme's ink and the donation pair bakes its brand hues
+        # (#930), so a theme change re-renders the rows (the vendor marks'
         # pattern, #750).
         self._link_rows: list[list[tuple[str, str, str]]] = [
             [
@@ -178,11 +182,39 @@ class AboutView(QWidget):
                 ),
             ],
         ]
+        # What each link is, for the help surface (#930): the cursor reveals
+        # help everywhere in this window (#285 walk), so hovering a link
+        # explains it — the command table's own contract. The donation copy
+        # follows FUNDING.yml's shape: Sponsors the primary channel, Ko-fi
+        # the optional secondary.
+        self._link_help: dict[str, str] = {
+            "github": self.tr(
+                "Source code and releases on GitHub. The code is "
+                "AGPL-3.0-only: open to read, audit and fork."
+            ),
+            "issues": self.tr(
+                "The issue tracker: bugs and feature requests are filed "
+                "and tracked here — the supported way to report a problem."
+            ),
+            "sponsor": self.tr(
+                "GitHub Sponsors — the primary donation channel: one-off "
+                "or recurring support that funds development time."
+            ),
+            "kofi": self.tr(
+                "Ko-fi — the optional secondary donation channel: one-off tips."
+            ),
+        }
+        # url → (the link's words, its explanation): what a hover looks up.
+        self._link_hover: dict[str, tuple[str, str]] = {}
+        for _segments in self._link_rows:
+            for _mark, _text, _url in _segments:
+                self._link_hover[_url] = (_text, self._link_help[_mark])
         self._link_labels: list[QLabel] = []
         for _segments in self._link_rows:
             label = QLabel()
             label.setOpenExternalLinks(True)
             label.setWordWrap(True)
+            label.linkHovered.connect(self._on_link_hovered)
             v.addWidget(label)
             self._link_labels.append(label)
         self._render_links()
@@ -197,9 +229,25 @@ class AboutView(QWidget):
         at render time, so all this row needs is the repaint."""
         self._render_links()
 
+    def _on_link_hovered(self, url: str) -> None:
+        """The cursor crossed a link (#930): its explanation joins the help
+        stream — the command table's own contract, the cursor browses
+        (#285). The in-page box takes the words where the host has no
+        panel, `reference` where it has one. An empty url means the cursor
+        left the anchors; the last words stay, exactly as a field hover's
+        do."""
+        entry = self._link_hover.get(url)
+        if entry is None:
+            return
+        title, tip = entry
+        if self._command_detail is not None:
+            self._command_detail.setText(tip)
+        self.reference.emit(title, tip)
+
     def _render_links(self) -> None:
-        """(Re)paint the link rows: every badge bakes the active scheme's
-        ink, so a theme change re-renders them (the vendor marks' pattern,
+        """(Re)paint the link rows: the scheme-aware badges bake the active
+        scheme's ink and the donation pair its fixed brand hues (#930), so
+        a theme change re-renders them (the vendor marks' pattern,
         #750/#910). A missing badge degrades to the words alone — the
         tray's icon pattern — it never drops the link."""
         for label, segments in zip(self._link_labels, self._link_rows):
@@ -210,10 +258,15 @@ class AboutView(QWidget):
                 if uri is not None:
                     # Square 24-viewBox marks (gui_vendors.LINK_MARKS): the
                     # supersampled raster shrinks to the logical geometry.
+                    # valign="middle" centres the badge with the words — an
+                    # inline <img> defaults to the text baseline, which parks
+                    # a 24px mark well above a ~13px line and reads as
+                    # misaligned (maintainer's About-tab screenshot).
                     badge = (
                         f'<img src="{uri}" '
                         f'width="{gui_vendors.LINK_HEIGHT}" '
-                        f'height="{gui_vendors.LINK_HEIGHT}" alt="">'
+                        f'height="{gui_vendors.LINK_HEIGHT}" '
+                        f'valign="middle" alt="">'
                     )
                 inner = f"{badge} {html.escape(text)}".strip()
                 parts.append(f'<a href="{url}">{inner}</a>')
