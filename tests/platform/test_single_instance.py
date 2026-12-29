@@ -13,6 +13,18 @@ import pytest
 from type_as_you_speak import cli
 import type_as_you_speak
 
+
+@pytest.fixture(autouse=True)
+def _no_real_tray_launch(monkeypatch):
+    """#926 wired a tray reconcile into cmd_monitor's fresh-launch path.
+    These tests are about the single-instance lock, not the tray — without
+    a stub the reconcile really runs ``tays tray --detach``, and the child
+    outlives the test: it flocks the temporary state dir but registers on
+    the real session bus, leaving orphan tray icons on the developer's
+    panel (observed 2026-12-29: one run of this file leaked 9 processes)."""
+    monkeypatch.setattr(cli, "_reconcile_tray_on_start", lambda: None)
+
+
 # The fake monitor modules below stand in for monitor.TAB_INDEX — the one
 # tab name→index map (#801; it lives in monitor.py, which needs the gui
 # extra, so it is not imported here). The guard test below pins the
