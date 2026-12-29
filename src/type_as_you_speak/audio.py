@@ -293,6 +293,15 @@ class AudioReader:
                 self._proc.wait(timeout=2)
             except subprocess.TimeoutExpired:
                 self._proc.kill()
-                self._proc.wait(timeout=2)
+                try:
+                    self._proc.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    # The last bound on a wedged proc (#893): SIGKILL is not
+                    # honoured in D-state, so the wait can time out again.
+                    # The thread join below and the process exit still bound
+                    # it — close() must not raise: it is the first statement
+                    # of the session finally, and an escape skips
+                    # resident_model.close() and state_files.clear_live_state().
+                    pass
             finally:
                 self._thread.join(timeout=1)

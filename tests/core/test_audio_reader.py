@@ -165,6 +165,41 @@ def test_close_waits_for_exit_and_stops_the_drainer(monkeypatch, stubborn):
         assert proc.stdout.closed
 
 
+def test_close_survives_a_wait_that_times_out_after_the_kill(monkeypatch):
+    # #893: the post-kill wait is the last bound on a wedged recorder. If
+    # ffmpeg stays uninterruptibly wedged (D-state on a stuck PulseAudio
+    # connection, say), TimeoutExpired from the SECOND wait must not escape
+    # close(): close() is the first statement of the session finally, and an
+    # escape skips resident_model.close() and state_files.clear_live_state().
+    # The thread join and the process exit still bound the wedged proc —
+    # the session's teardown must not be bounded by it. Teardown continuation
+    # is covered here per the issue: with close() no longer raising, the
+    # finally's remaining statements run by construction.
+    actions = []
+
+    def wait(timeout):
+        actions.append("wait")
+        # One-shot on the WAIT entries alone: the terminate/kill loggers
+        # share this list, so a len() check would be thrown off by
+        # terminate landing before the first wait (the close then never
+        # fires, the writer stays open, and the drainer blocks for real).
+        if actions.count("wait") == 1:
+            # EOF unblocks the drainer, as the stubborn case's second wait
+            # does — the wedge is in the process, not the pipe.
+            os.close(write_fd)
+        raise subprocess.TimeoutExpired("ffmpeg", timeout)
+
+    with _pipe_env(monkeypatch) as (reader, write_fd, spawned):
+        proc = spawned[0]
+        proc.terminate = lambda: actions.append("terminate")
+        proc.wait = wait
+        proc.kill = lambda: actions.append("kill")
+        reader.close()
+        assert actions == ["terminate", "wait", "kill", "wait"]
+        assert not reader._thread.is_alive()
+        assert proc.stdout.closed
+
+
 # ---- AudioReader.__init__ / _drain: the real capture path -----------------------
 #
 # The tests above build readers with __new__ to exercise the buffer logic in
