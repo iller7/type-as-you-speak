@@ -275,7 +275,12 @@ def _status_human() -> tuple[list[str], int]:
         lines += _install_disclosure_lines(disclosure)
         lines.append(_resident_line(resident))
         lines += [f"  warning: {warning}" for warning in warnings]
-        return lines, 1
+        # #877: a stopped session is the report, not a failure — exit 0 in
+        # both states, the contract --json already carried (status.py's JSON
+        # branch: consumers read the state, never the exit code) and the one
+        # stop/cancel report in the same state. Scripts polling under set -e
+        # treat the normal stopped state as information.
+        return lines, 0
     lines.append(f"tays: running (pid {pid})")
     lines += _install_disclosure_lines(disclosure)
     lines.append(_resident_line(resident))

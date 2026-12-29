@@ -18,7 +18,7 @@ tays start        # lancer une session en direct dans le premier plan (l'audio e
 tays stop         # arrêter la session en cours (valide le texte en attente, rétablit le volume)
 tays cancel       # annuler la session en cours (jette l'audio en attente et le texte retenu ; ne tape rien)
 tays toggle       # une touche : arrêter si la session tourne, sinon démarrer — LIEZ CELLE-CI à votre touche Dictée
-tays status       # afficher l'état, le modèle et le périphérique actifs sans le contenu du journal
+tays status       # afficher l'état, le modèle et le périphérique actifs sans le contenu du journal ; code de sortie 0 que la session tourne ou soit arrêtée — l'état est le rapport, pas un échec
 tays logs         # lire le journal de session borné — privé par construction ; --follow suit les nouvelles lignes, --lines N choisit le nombre de lignes affichées
 tays setup        # vérifier les prérequis et le socket du démon, écrire une config d'exemple
 tays download     # télécharger un modèle pour la dictation hors ligne (le modèle de votre moteur configuré ; --cleanup télécharge le modèle de nettoyage optionnel de fin de session)

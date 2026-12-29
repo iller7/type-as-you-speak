@@ -190,9 +190,13 @@ def test_cmd_status_json_is_machine_readable(monkeypatch, tmp_path, capsys):
 
 
 def test_cmd_status_human_is_not_running(monkeypatch, tmp_path, capsys):
+    # #877: a stopped session is the report, not a failure — status exits 0
+    # in both states, the same contract --json already carried (consumers
+    # read the state, never the exit code), and the one stop/cancel report
+    # in the same state.
     monkeypatch.setattr(cli.system, "_is_running", lambda: (False, None))
     rc = cli.cmd_status(SimpleNamespace(json=False))
-    assert rc == 1
+    assert rc == 0
     assert "not running" in capsys.readouterr().out
 
 
@@ -303,7 +307,9 @@ def test_status_warnings_are_additive_and_visible(monkeypatch, tmp_path, capsys)
     assert cli.cmd_status(SimpleNamespace(json=True)) == 0
     st = json.loads(capsys.readouterr().out)
     assert st["warnings"] == warnings, "the JSON contract carries the warnings"
-    assert cli.cmd_status(SimpleNamespace(json=False)) == 1
+    # #877: stopped is the report, not a failure — human mode exits 0 here
+    # too, like --json above.
+    assert cli.cmd_status(SimpleNamespace(json=False)) == 0
     out = capsys.readouterr().out
     assert "not running" in out
     assert "moodle_name" in out, "the human status surfaces the warnings too"
