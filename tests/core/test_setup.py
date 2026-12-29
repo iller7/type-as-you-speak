@@ -410,8 +410,10 @@ def test_setup_keeps_an_existing_config_and_hotwords(monkeypatch, tmp_path, caps
     setup.cmd_setup(SimpleNamespace(download_model=False))
     out = capsys.readouterr().out
     assert "config present" in out
-    assert "hotwords file present" in out
+    # #868 round 2: a file with content is never rewritten — the user's
+    # own hotwords survive setup untouched.
     assert (tmp_path / "config.toml").read_text() == "model_name = 'large-v3'\n"
+    assert (tmp_path / "hotwords.txt").read_text() == "alpha\n"
 
 
 def test_seeding_works_from_an_installed_layout(monkeypatch, tmp_path, capsys):
@@ -422,7 +424,7 @@ def test_seeding_works_from_an_installed_layout(monkeypatch, tmp_path, capsys):
     setup.cmd_setup(SimpleNamespace(download_model=False))
     out = capsys.readouterr().out
     assert "wrote sample config" in out
-    assert "starter hotwords" in out
+    assert "wrote hotwords sample" in out
     assert (tmp_path / "config.toml").read_text() == (
         ROOT / "config" / "default.toml"
     ).read_text(encoding="utf-8")
@@ -574,6 +576,76 @@ def test_correction_seeding_works_from_an_installed_layout(
     assert target.read_text(encoding="utf-8") == (
         ROOT / "config" / "voice-commands.example.txt"
     ).read_text(encoding="utf-8")
+
+
+# Every corrections surface, by the file name setup seeds next to the
+# config and the bundled sample it seeds from. The names are the GUI's
+# offered default paths (gui_settings._CORRECTIONS default_file) — a
+# rename on either side fails here or in the GUI suite, not in a
+# user's first run.
+_FIRST_INSTALL_FILES = {
+    "hotwords.txt": "hotwords.example.txt",
+    "hallucination-tails.txt": "hallucination-tails.example.txt",
+    "cleanup-fillers.txt": "cleanup-fillers.example.txt",
+    "cleanup-rules.txt": "cleanup-rules.example.txt",
+    "replacements.txt": "replacements.example.txt",
+    "voice-commands.txt": "voice-commands.example.txt",
+}
+
+
+def test_setup_seeds_every_corrections_file_on_first_install(
+    monkeypatch, tmp_path, capsys
+):
+    """#868 round 2: a fresh install seeds every corrections surface next
+    to the config from its bundled worked sample — not only the files the
+    config names (the default config names none). The Settings boxes read
+    the file at the offered default path, so the user sees real entries
+    ('teh => the', 'drop-after: oops') from the first run and can learn
+    the format by editing them."""
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    setup.cmd_setup(SimpleNamespace(download_model=False))
+    for name, sample in _FIRST_INSTALL_FILES.items():
+        target = tmp_path / name
+        assert target.is_file(), f"{name} was not seeded on first install"
+        assert target.read_text(encoding="utf-8") == (
+            ROOT / "config" / sample
+        ).read_text(encoding="utf-8")
+    out = capsys.readouterr().out
+    assert "wrote replacements sample" in out
+    assert "wrote cleanup rules sample" in out
+
+
+def test_setup_heals_an_empty_corrections_file(monkeypatch, tmp_path, capsys):
+    """#868 round 2: a 0-byte leftover (the pre-#868 GUI save created
+    empty files) carries no user content, so setup refills it from the
+    sample instead of leaving the user with empty Settings boxes. The
+    'never rewrite an existing file' rule protects content, not emptiness.
+    """
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    rules = tmp_path / "cleanup-rules.txt"
+    repl = tmp_path / "replacements.txt"
+    rules.write_text("", encoding="utf-8")
+    repl.write_text("", encoding="utf-8")
+    monkeypatch.setattr(
+        setup.system._config,
+        "load_config",
+        lambda: {
+            "engine": "whisper",
+            "model_name": "small.en",
+            "cleanup_rules_file": str(rules),
+            "replacements_file": str(repl),
+        },
+    )
+    setup.cmd_setup(SimpleNamespace(download_model=False))
+    out = capsys.readouterr().out
+    assert "refilled empty cleanup rules file" in out
+    assert "refilled empty replacements file" in out
+    assert rules.read_text(encoding="utf-8") == setup.bundled_correction_sample(
+        "cleanup_rules_file"
+    )
+    assert repl.read_text(encoding="utf-8") == setup.bundled_correction_sample(
+        "replacements_file"
+    )
 
 
 def test_setup_writes_the_tray_autostart_entry_by_default(
