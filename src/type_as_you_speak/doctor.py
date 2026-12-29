@@ -41,6 +41,7 @@ from . import (
     models,
     setup,
     status,
+    toolchain,
     wiring,
 )
 
@@ -100,9 +101,11 @@ def _dead_binding_launcher(instructed: str, applied: str) -> str:
 
 
 def _model_report(cfg: dict) -> dict:
-    """Engine, model name, cache state and missing optional tools. The cache
-    probes make no network call (local snapshots only) and never import the
-    heavy inference dependencies."""
+    """Engine, model name, cache state, missing optional tools and — under
+    the torch-chain engines — the toolchain proof (#909): a child process
+    proves the imports and, when the device demands a GPU, CUDA visibility
+    and executability; the doctor process itself never imports the heavy
+    chain. The cache probes make no network call (local snapshots only)."""
     engine = str(cfg.get("engine"))
     key = config.model_key_for(engine)
     model = str(cfg.get(key, config.default_model_for(engine)))
@@ -124,12 +127,76 @@ def _model_report(cfg: dict) -> dict:
     else:
         cached = model_cache.cached_model_path(model) is not None
         missing = []
+    proof = None
+    if engine in ("granite", "parakeet", "cohere"):
+        # #909: prove, don't presume — the child's verdict replaces the
+        # presence claim for the torch chain; whisper keeps the runtime
+        # probe below as its proof.
+        proof = toolchain.run_proof(str(cfg.get("device")))
     return {
         "engine": engine,
         "model": model,
         "cached": cached,
         "tools_missing": missing,
+        "toolchain": proof,
     }
+
+
+def _torch_proof_gap(verdict: dict | None) -> str | None:
+    """The proved gap's category for the decision line, or None: a proof
+    that could not run names nothing here (the Model section says so
+    separately), and neither does a passing proof."""
+    if not verdict:
+        return None
+    category = verdict.get("category")
+    if category in (None, toolchain.CAT_OK, toolchain.CAT_PROBE_FAILED):
+        return None
+    return category
+
+
+# The proven gap's remedy per category (#909 deliverable 4: the runtime
+# ships with the Python toolchain — a system CUDA install neither provides
+# nor replaces it). Fixed strings only, like every other line.
+_PROOF_REMEDIES = {
+    toolchain.CAT_MISSING: "run: tays setup",
+    toolchain.CAT_BROKEN: (
+        "the install is present but does not import — run: tays setup "
+        "(or the Settings Install system tools button)"
+    ),
+    toolchain.CAT_CPU_BUILD: (
+        "the Device choice demands a GPU — the Settings Install system "
+        "tools button brings the GPU wheels"
+    ),
+    toolchain.CAT_CUDA_HIDDEN: (
+        "check the NVIDIA driver; the CUDA runtime ships inside the "
+        "engine's wheels — a system CUDA install neither provides nor "
+        "replaces it"
+    ),
+    toolchain.CAT_CUDA_FAILED: (
+        "a driver or wheel mismatch (older wheels lack this card's "
+        "architecture) — the Settings Install system tools button brings "
+        "the matching wheels; a system CUDA install does not replace them"
+    ),
+    toolchain.CAT_PROBE_FAILED: (
+        "the proof child could not run — the report proves nothing about "
+        "the toolchain; `tays setup` output may explain"
+    ),
+}
+
+
+def _proof_lines(proof: dict) -> list[str]:
+    """The torch toolchain's proven state in the Model section: what was
+    proved, or the named gap and its remedy (#909 deliverable 2)."""
+    category = proof.get("category")
+    if category == toolchain.CAT_OK:
+        proved = "imports"
+        if proof.get("cuda_visible") is not None:
+            proved += ", CUDA visible and executable"
+        if proof.get("cpu_build"):
+            proved += " — CPU-only build, which the Device choice accepts"
+        return [_mark(True, f"torch toolchain proved: {proved}")]
+    remedy = _PROOF_REMEDIES.get(category, "run: tays setup")
+    return console.check_lines(False, f"torch toolchain: {category}", remedy)
 
 
 def _ladder(cfg: dict) -> list[str]:
@@ -165,20 +232,24 @@ def _effective_device(
     detection_failed: str | None = None,
     *,
     whisper_ladder: bool,
+    torch_proof: dict | None = None,
 ) -> str:
     """What a session actually loads and why (#648): the decision a user
     watching a slow first load needs — CPU-only machine, GPU present but
     runtime missing (the setup fixer's offer), or the GPU path healthy.
     A mid-session GPU failure ("busy") is not visible here: doctor is a
     point-in-time report, and that fallback logs its reason when it
-    engages. Fixed strings only — the report never carries backend
-    messages. ``detection_failed`` (#784) names the probes that failed:
-    a failed probe is never reported as "no GPU detected".
-    ``whisper_ladder`` selects whose ladder semantics the line describes
-    (#857): whisper walks the CT2 size ladder (biggest model that fits,
-    int8 CPU fallback); the torch-chain engines decide in-session (GPU
-    first, float32 CPU fallback). The decision line speaks for every
-    engine — the report is never silent about a known gap."""
+    engages (and, since #909, notifies). Fixed strings only — the report
+    never carries backend messages. ``detection_failed`` (#784) names the
+    probes that failed: a failed probe is never reported as "no GPU
+    detected". ``whisper_ladder`` selects whose ladder semantics the line
+    describes (#857): whisper walks the CT2 size ladder (biggest model
+    that fits, int8 CPU fallback); the torch-chain engines decide
+    in-session (GPU first, float32 CPU fallback). ``torch_proof`` (#909)
+    lets a PROVEN toolchain gap speak here too: the line says what was
+    actually proven, not what the configuration hopes for. The decision
+    line speaks for every engine — the report is never silent about a
+    known gap."""
     if configured == "cpu":
         return 'cpu — forced by configuration (device = "cpu")'
     if not gpu:
@@ -207,6 +278,19 @@ def _effective_device(
         return (
             "gpu requested but the CUDA runtime is missing — the session "
             "fails until the runtime is installed; `tays setup` offers the fix"
+        )
+    gap = _torch_proof_gap(torch_proof)
+    if gap:
+        # #909: a proven toolchain gap outranks the configuration's hope —
+        # the line says what the session will actually do.
+        if configured == "auto":
+            return (
+                f"cpu — the torch toolchain cannot run on CUDA ({gap}); "
+                "the session falls back to CPU (float32)"
+            )
+        return (
+            "gpu requested but the toolchain proof says CUDA cannot run "
+            f"({gap}) — the session fails with a classified reason"
         )
     if configured == "auto":
         if whisper_ladder:
@@ -247,13 +331,17 @@ def _report() -> dict:
     # in-session (GPU first, CPU fallback). The CTranslate2 runtime probe
     # itself stays whisper-scoped (#657) — the decision line says what
     # each engine's session actually does, so the report is never silent
-    # about a known gap.
+    # about a known gap. Under the torch-chain engines the model report
+    # carries the toolchain proof (#909), and a proven gap speaks in the
+    # decision line.
+    model_rep = _model_report(cfg)
     effective = _effective_device(
         str(cfg.get("device")),
         gpu,
         runtime_state,
         detection_failed=detection_failed,
         whisper_ladder=str(cfg.get("engine")) == "whisper",
+        torch_proof=model_rep.get("toolchain"),
     )
     return {
         "version": __version__,
@@ -272,7 +360,7 @@ def _report() -> dict:
             "sources": devices.list_sources(),
             "current": devices.default_source(),
         },
-        "model": _model_report(cfg),
+        "model": model_rep,
         "device": {
             "configured": cfg.get("device"),
             "gpu": gpu,
@@ -428,6 +516,9 @@ def _render(rep: dict) -> str:
             f"optional tools missing: {', '.join(model['tools_missing'])}",
             "run: tays setup",
         )
+    if model.get("toolchain"):
+        # #909: what the proof child actually proved — or the named gap.
+        lines += _proof_lines(model["toolchain"])
     lines += ["", console.section("GPU ladder")]
     device = rep["device"]
     lines.append(console.kv("configured device", device["configured"]))
@@ -446,7 +537,9 @@ def _render(rep: dict) -> str:
             False,
             "CUDA runtime library missing",
             "GPU decode will fail until the runtime is installed — `tays "
-            "setup` offers it; see the GPU runtime troubleshooting entry",
+            "setup` offers it; the runtime libraries ship with the app's "
+            "Python toolchain, and a system CUDA install neither provides "
+            "nor replaces them; see the GPU runtime troubleshooting entry",
         )
     amd_gpu = device.get("amd_gpu")
     if amd_gpu and (device["rocm_guidance"] or device.get("amd_usable")):

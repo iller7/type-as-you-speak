@@ -12,7 +12,7 @@ import sys
 
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, Signal
 
-from . import __version__, privacy
+from . import __version__, privacy, toolchain
 from .model_cache import DOWNLOAD_ERRORS, PREFETCHED, TOOLS_FAILED, VALIDATED_MESSAGE
 
 # The engine-aware download child (issue #274 step 5): the engine name and
@@ -403,3 +403,27 @@ class ToolInstall(_SetupProcess):
                 device, force_torch=force_torch
             )
             self._launch(self.command, environment)
+
+
+class ToolchainProbe(_SetupProcess):
+    """The #909 proof child: one verdict line on stdout, no phase lines —
+    the window keeps the verdict and earns the install row's ✓ with it.
+    Anything but a well-formed verdict line (crash, kill, timeout, launch
+    failure) resolves to "no verdict", which the window reads as a proof
+    that could not run — never as a pass."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent, timeout_ms=toolchain.PROBE_TIMEOUT_S * 1000)
+
+    @staticmethod
+    def parse_phase(segment):
+        text = segment.strip()
+        return text if text.startswith(toolchain.PROBE_FLAG) else ""
+
+    @staticmethod
+    def outcome(code):
+        return "proved" if code == 0 else "probe-failed"
+
+    def start(self, device: str) -> None:
+        if not self.running:
+            self._launch(*toolchain.probe_command(device))

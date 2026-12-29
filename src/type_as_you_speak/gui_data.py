@@ -319,7 +319,9 @@ TIPS = {
         "GPU-capable (Auto takes the CPU chain when no "
         "NVIDIA card is present). Switch Device to GPU "
         "after a CPU install? Press again - it brings the "
-        "GPU torch in. Whisper needs none of it."
+        "GPU torch in. Whisper needs none of it. The CUDA "
+        "runtime ships inside these wheels - a system CUDA "
+        "install neither provides nor replaces it."
     ),
     "granite_model": (
         "The model to download and run. The engine runs the "

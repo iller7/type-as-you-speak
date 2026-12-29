@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from type_as_you_speak import cli, config, gpus, model_cache
+from type_as_you_speak import cli, config, gpus, model_cache, toolchain
 
 
 def _write_config(text: str) -> None:
@@ -93,6 +93,20 @@ def quiet_probes(monkeypatch):
     # patch it so the report's shape is tested against known answers, like
     # every other probe here.
     monkeypatch.setattr(cli.doctor.models, "cuda_runtime_present", lambda: True)
+    # #909: the torch-chain proof runs a child process — tests never spawn
+    # the real one; the default verdict is a pass, and the proof-specific
+    # tests patch their own.
+    monkeypatch.setattr(
+        toolchain,
+        "run_proof",
+        lambda device: {
+            "category": toolchain.CAT_OK,
+            "missing": [],
+            "cpu_build": False,
+            "cuda_visible": True,
+            "cuda_executable": True,
+        },
+    )
     # The GPU-runtime detection (#559) probes the real machine (nvidia-smi,
     # rocm-smi, lspci, the lockfile): patch it too, matching the card name
     # the status probe above reports.
@@ -411,6 +425,13 @@ def test_doctor_reports_engine_tool_gaps(monkeypatch, capsys):
     monkeypatch.setattr(cli.doctor.devices, "default_source", lambda: None)
     monkeypatch.setattr(cli.doctor.status, "_gpu_name", lambda: None)
     monkeypatch.setattr(granite_asr, "cached_granite", lambda name: None)
+    # #909: the toolchain proof runs a child — this test builds its own
+    # patch set (no quiet_probes), so it pins the verdict itself.
+    monkeypatch.setattr(
+        toolchain,
+        "run_proof",
+        lambda device: {"category": toolchain.CAT_MISSING, "missing": ["torch"]},
+    )
     assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
     rep = json.loads(capsys.readouterr().out)
     assert rep["model"]["engine"] == "granite"
@@ -625,6 +646,118 @@ def test_doctor_states_the_device_decision_for_a_torch_chain_engine(
     out = capsys.readouterr().out
     assert "sessions will run on" in out
     assert "CUDA runtime library" not in out
+
+
+def test_doctor_reports_a_proven_toolchain_gap(quiet_probes, monkeypatch, capsys):
+    # #909 deliverables 2+4: the torch chain's proof speaks in both places
+    # — the Model section names the gap and its remedy (carrying the
+    # system-CUDA lesson), and the decision line says what the session
+    # will actually do, not what the configuration hopes for.
+    _patch_torch_chain_engine(monkeypatch, "granite")
+    _write_config('engine = "granite"\n')
+    monkeypatch.setattr(
+        toolchain,
+        "run_proof",
+        lambda device: {
+            "category": toolchain.CAT_CUDA_HIDDEN,
+            "missing": [],
+            "cpu_build": False,
+            "cuda_visible": False,
+            "cuda_executable": None,
+        },
+    )
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["model"]["toolchain"]["category"] == toolchain.CAT_CUDA_HIDDEN
+    assert "CUDA not visible to torch" in rep["device"]["effective"]
+    assert "falls back to CPU (float32)" in rep["device"]["effective"]
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "torch toolchain: CUDA not visible to torch" in out
+    assert "system CUDA install neither provides nor replaces it" in out
+
+
+def test_forced_gpu_with_a_proven_gap_says_the_session_fails(
+    quiet_probes, monkeypatch, capsys
+):
+    # A forced device never falls back — the decision line says the session
+    # fails, and the proof names why.
+    _patch_torch_chain_engine(monkeypatch, "cohere")
+    _write_config('engine = "cohere"\ndevice = "cuda"\n')
+    monkeypatch.setattr(
+        toolchain, "run_proof", lambda device: {"category": toolchain.CAT_CPU_BUILD}
+    )
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert "CPU-only torch build" in rep["device"]["effective"]
+    assert "the session fails with a classified reason" in rep["device"]["effective"]
+
+
+def test_a_proof_that_could_not_run_proves_nothing(quiet_probes, monkeypatch, capsys):
+    # The decision line keeps the configuration's hope (a failed proof is
+    # not a proven gap); the Model section says the proof could not run.
+    _patch_torch_chain_engine(monkeypatch, "parakeet")
+    _write_config('engine = "parakeet"\n')
+    monkeypatch.setattr(
+        toolchain, "run_proof", lambda device: {"category": toolchain.CAT_PROBE_FAILED}
+    )
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["device"]["effective"] == (
+        "gpu — the engine tries the GPU first; CPU (float32) is the "
+        "fallback when the model cannot load"
+    )
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "torch toolchain: proof could not run" in out
+    assert "the proof child could not run" in out
+
+
+def test_a_proven_ok_toolchain_is_reported_as_proved(quiet_probes, monkeypatch, capsys):
+    # quiet_probes' default verdict passes — the Model section says what
+    # was proved, in the engine's own words.
+    _patch_torch_chain_engine(monkeypatch, "granite")
+    _write_config('engine = "granite"\n')
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "torch toolchain proved: imports, CUDA visible and executable" in out
+
+
+def test_a_proven_cpu_build_under_auto_is_reported_as_proved(
+    quiet_probes, monkeypatch, capsys
+):
+    # auto + CPU wheels with no card: the proof passes, and the line says
+    # which build was proved — the Device choice accepts it.
+    _patch_torch_chain_engine(monkeypatch, "granite")
+    _write_config('engine = "granite"\n')
+    monkeypatch.setattr(
+        toolchain,
+        "run_proof",
+        lambda device: {
+            "category": toolchain.CAT_OK,
+            "missing": [],
+            "cpu_build": True,
+            "cuda_visible": None,
+            "cuda_executable": None,
+        },
+    )
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "torch toolchain proved: imports" in out
+    assert "CPU-only build, which the Device choice accepts" in out
+
+
+def test_the_whisper_runtime_line_carries_the_system_cuda_lesson(
+    quiet_probes, monkeypatch, capsys
+):
+    # #909 deliverable 4: doctor's remedy names where the runtime really
+    # comes from — a system CUDA install neither provides nor replaces it.
+    monkeypatch.setattr(cli.doctor.models, "cuda_runtime_present", lambda: False)
+    _write_config('engine = "whisper"\n')
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "CUDA runtime library missing" in out
+    assert "a system CUDA install neither provides nor replaces them" in out
 
 
 @pytest.mark.parametrize("engine", ["granite", "parakeet", "cohere"])

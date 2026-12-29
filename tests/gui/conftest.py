@@ -1,4 +1,5 @@
 import time
+from types import SimpleNamespace
 
 import pytest
 from PySide6.QtCore import QTimer
@@ -40,6 +41,67 @@ def _no_unguarded_modals(monkeypatch):
             )
 
         monkeypatch.setattr(QMessageBox, _name, blocked)
+
+
+@pytest.fixture(autouse=True)
+def _fake_toolchain_probe(monkeypatch):
+    """#909: the install row's ✓ is earned by a proof child process, and
+    the GUI suite never spawns the real one — a torch import inside a test
+    is machine-dependent and slow. The controller's probe class is a fake
+    that records the launch; with no scripted verdict the proof stays
+    pending, and a scripted ``(category, fields)`` verdict is delivered
+    synchronously on start — the real child prints one line, then exits.
+    Tests request this fixture by name to script or inspect it."""
+    import json
+
+    from type_as_you_speak import gui_lifecycle, toolchain
+
+    control = SimpleNamespace(started=[], verdict=None, instances=[])
+
+    class _Signal:
+        def __init__(self):
+            self._slots = []
+
+        def connect(self, fn):
+            self._slots.append(fn)
+
+        def emit(self, *args):
+            for fn in list(self._slots):
+                fn(*args)
+
+    class FakeProbe:
+        running = False
+
+        def __init__(self, parent=None):
+            self.finished = _Signal()
+            self.phase = _Signal()
+            control.instances.append(self)
+
+        def start(self, device):
+            control.started.append(device)
+            self.running = True
+            if control.verdict is not None:
+                category, fields = control.verdict
+                verdict = {
+                    "category": category,
+                    "missing": [],
+                    "cpu_build": None,
+                    "cuda_visible": None,
+                    "cuda_executable": None,
+                }
+                verdict.update(fields)
+                self.phase.emit(f"{toolchain.PROBE_FLAG} {json.dumps(verdict)}")
+                self.finished.emit("proved", 0)
+                self.running = False
+
+        def deleteLater(self):
+            pass
+
+        def shutdown(self):
+            self.running = False
+
+    monkeypatch.setattr(gui_lifecycle, "ToolchainProbe", FakeProbe)
+    return control
 
 
 @pytest.fixture

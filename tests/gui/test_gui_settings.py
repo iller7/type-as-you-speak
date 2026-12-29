@@ -12,6 +12,7 @@ of its own to speak through).
 import pytest
 
 from conftest import wait_until
+from type_as_you_speak import toolchain
 
 
 @pytest.fixture
@@ -978,13 +979,17 @@ def test_language_sync_under_cohere_does_not_speak_whisper(standalone):
     assert "English-only" not in standalone.statusBar().currentMessage()
 
 
-def test_install_row_tracks_the_extra_under_the_torch_engines(standalone, monkeypatch):
+def test_install_row_tracks_the_extra_under_the_torch_engines(
+    standalone, monkeypatch, _fake_toolchain_probe
+):
     """Issue #274 step 5, #288: the tools row exists under granite and
     parakeet — one shared tools directory, one row; its button greys out
-    "Tools installed ✓" once the extra is present."""
+    "Tools installed ✓" once the extra is present AND the toolchain proof
+    passes (#909 — presence earns the attempt, the child's verdict earns
+    the ✓)."""
     from PySide6.QtWidgets import QSizePolicy
 
-    from type_as_you_speak import torch_backend
+    from type_as_you_speak import torch_backend, toolchain
 
     monkeypatch.setattr(
         torch_backend, "missing_deps", lambda: ["torch", "transformers"]
@@ -1017,8 +1022,13 @@ def test_install_row_tracks_the_extra_under_the_torch_engines(standalone, monkey
         standalone.install_status.sizePolicy().horizontalPolicy()
         == QSizePolicy.Policy.Ignored
     )
-    # extra present: greyed out, with the ✓ state
+    # extra present: the proof runs (#909) — and with it scripted to pass,
+    # the button greys out with the ✓ state
     monkeypatch.setattr(torch_backend, "missing_deps", lambda: [])
+    _fake_toolchain_probe.verdict = (
+        toolchain.CAT_OK,
+        {"cuda_visible": True, "cuda_executable": True},
+    )
     standalone._apply_engine_state()
     assert not standalone.install_btn.isEnabled()
     assert standalone.install_btn.text() == "Tools installed ✓"
@@ -1034,6 +1044,13 @@ def test_install_row_tracks_the_extra_under_the_torch_engines(standalone, monkey
     assert standalone._tips[standalone.install_btn] == gui_data.TIPS["install_tools"]
     assert standalone._titles[standalone.install_btn] == "Install system tools"
     assert not standalone.install_btn.toolTip()
+    # #909 deliverable 4: the tip carries the lesson — the CUDA runtime
+    # ships inside the wheels; a system CUDA install neither provides nor
+    # replaces it.
+    assert (
+        "system CUDA install neither provides nor replaces it"
+        in (gui_data.TIPS["install_tools"])
+    )
 
 
 def test_install_click_runs_the_child_and_a_failure_shows_the_manual_command(
@@ -1117,17 +1134,20 @@ def test_install_click_runs_the_child_and_a_failure_shows_the_manual_command(
 
 
 def test_install_button_offers_the_gpu_switch_when_torch_is_cpu_only(
-    standalone, monkeypatch
+    standalone, monkeypatch, _fake_toolchain_probe
 ):
     """The later-switch case (issue #274 step 5): the extra is present
     but torch is the +cpu build while the Device choice demands a GPU —
     the button must not claim ✓. Auto never flags: the runtime ladder
     falls back to CPU honestly. The toggled wiring refreshes the button
-    on every device change — no explicit state call needed."""
-    from type_as_you_speak import torch_backend
+    on every device change — no explicit state call needed. #909: the ✓
+    additionally waits for the toolchain proof — scripted to pass here,
+    because the contract under test is the switch case, not the verdict."""
+    from type_as_you_speak import torch_backend, toolchain
 
     monkeypatch.setattr(torch_backend, "missing_deps", lambda: [])
     monkeypatch.setattr(torch_backend, "cpu_torch_build", lambda: True)
+    _fake_toolchain_probe.verdict = (toolchain.CAT_OK, {})
     standalone._eng_btns["granite"].setChecked(True)
     # Auto + CPU torch: ready — no nagging
     standalone._dev_btns["auto"].setChecked(True)
@@ -1189,6 +1209,242 @@ def test_install_click_passes_the_device_choice_and_the_switch_flag(
     standalone._dev_btns["cuda"].setChecked(True)
     standalone._install_clicked()
     assert started == [("cpu", False), ("cuda", True)]
+
+
+# ---- #909: the toolchain proof earns the install row's ✓ --------------------------
+
+
+def test_install_row_pends_the_proof_and_names_a_proven_gap(
+    standalone, monkeypatch, _fake_toolchain_probe
+):
+    """#909 deliverable 1: presence earns the attempt, the child's verdict
+    earns the ✓. While the proof runs the row says so; a proven gap keeps
+    the button live, names itself in the output area — carrying the
+    system-CUDA lesson — and guides to the install button."""
+    import json
+
+    from type_as_you_speak import torch_backend, toolchain
+
+    monkeypatch.setattr(torch_backend, "missing_deps", lambda: [])
+    standalone._eng_btns["granite"].setChecked(True)
+    # No scripted verdict: the proof child runs, the ✓ is not yet earned.
+    assert standalone.install_btn.text() == "Checking tools…"
+    assert not standalone.install_btn.isEnabled()
+    assert _fake_toolchain_probe.started == ["auto"]
+    # The pending child's verdict arrives: CUDA is not visible.
+    verdict = {
+        "category": toolchain.CAT_CUDA_HIDDEN,
+        "missing": [],
+        "cpu_build": False,
+        "cuda_visible": False,
+        "cuda_executable": None,
+    }
+    standalone._probe_phase(f"{toolchain.PROBE_FLAG} {json.dumps(verdict)}")
+    standalone._probe_finished("proved", 0)
+    assert standalone.install_btn.isEnabled()
+    assert standalone.install_btn.text() == "Install system tools"
+    assert "CUDA is not visible" in standalone.install_status.text()
+    # The row carries the lesson: the runtime ships inside the wheels.
+    assert "system CUDA install does not provide it" in standalone.install_status.text()
+    # The open window guides to the button that fixes the gap.
+    button, why = standalone.guidance_target()
+    assert button is standalone.install_btn
+    assert why == "the Install system tools button"
+
+
+def test_a_proof_that_could_not_run_never_claims_the_check(
+    standalone, monkeypatch, _fake_toolchain_probe
+):
+    # A crash, kill or timeout leaves no verdict line: the row says the
+    # proof could not run — the ✓ stays unearned, the button stays live.
+    from type_as_you_speak import torch_backend
+
+    monkeypatch.setattr(torch_backend, "missing_deps", lambda: [])
+    standalone._eng_btns["granite"].setChecked(True)
+    assert standalone.install_btn.text() == "Checking tools…"
+    standalone._probe_finished("crashed", -1)
+    assert standalone.install_btn.isEnabled()
+    assert standalone.install_btn.text() == "Install system tools"
+    assert "could not run" in standalone.install_status.text()
+
+
+@pytest.mark.parametrize(
+    ("category", "fields", "expected"),
+    [
+        (
+            toolchain.CAT_MISSING,
+            {"missing": ["torch", "transformers"]},
+            "does not import (torch, transformers)",
+        ),
+        (
+            toolchain.CAT_BROKEN,
+            {},
+            "installed torch chain does not import",
+        ),
+        (
+            toolchain.CAT_CPU_BUILD,
+            {"cpu_build": True},
+            "CPU-only build while the Device choice demands a GPU",
+        ),
+        (
+            toolchain.CAT_CUDA_FAILED,
+            {"cuda_visible": True},
+            "a test computation failed",
+        ),
+    ],
+)
+def test_every_proven_gap_names_itself_on_the_row(
+    standalone, monkeypatch, _fake_toolchain_probe, category, fields, expected
+):
+    # #909: each proven category keeps the button live and names its own
+    # gap in the output area — one fixed phrase per category, the shared
+    # vocabulary the notification and doctor read.
+    import json
+
+    from type_as_you_speak import torch_backend
+
+    monkeypatch.setattr(torch_backend, "missing_deps", lambda: [])
+    verdict = {"category": category, "missing": [], **fields}
+    standalone._eng_btns["granite"].setChecked(True)
+    standalone._probe_phase(f"{toolchain.PROBE_FLAG} {json.dumps(verdict)}")
+    standalone._probe_finished("proved", 0)
+    assert standalone.install_btn.isEnabled()
+    assert standalone.install_btn.text() == "Install system tools"
+    assert expected in standalone.install_status.text()
+
+
+def test_a_device_change_re_proves_the_toolchain(
+    standalone, monkeypatch, _fake_toolchain_probe
+):
+    # The proof's mode depends on the Device: switching re-spawns the
+    # child, and the ✓ waits for the new verdict.
+    from type_as_you_speak import torch_backend, toolchain
+
+    monkeypatch.setattr(torch_backend, "missing_deps", lambda: [])
+    _fake_toolchain_probe.verdict = (toolchain.CAT_OK, {})
+    standalone._eng_btns["granite"].setChecked(True)
+    assert standalone.install_btn.text() == "Tools installed ✓"
+    standalone._dev_btns["cuda"].setEnabled(True)
+    standalone._dev_btns["cuda"].setChecked(True)
+    assert _fake_toolchain_probe.started == ["auto", "cuda"]
+    assert standalone.install_btn.text() == "Tools installed ✓"
+
+
+def test_a_verdict_for_another_device_never_claims_the_check(
+    standalone, monkeypatch, _fake_toolchain_probe
+):
+    # The auto verdict says nothing about the cuda toolchain: the row is
+    # pending until the cuda proof lands — a stale ✓ is the same lie.
+    from type_as_you_speak import torch_backend, toolchain
+
+    monkeypatch.setattr(torch_backend, "missing_deps", lambda: [])
+    _fake_toolchain_probe.verdict = (toolchain.CAT_OK, {})
+    standalone._eng_btns["granite"].setChecked(True)
+    assert standalone.install_btn.text() == "Tools installed ✓"
+    _fake_toolchain_probe.verdict = None
+    standalone._dev_btns["cuda"].setEnabled(True)
+    standalone._dev_btns["cuda"].setChecked(True)
+    assert standalone.install_btn.text() == "Checking tools…"
+    assert not standalone.install_btn.isEnabled()
+
+
+def test_a_finished_install_earns_a_fresh_proof(
+    standalone, monkeypatch, _fake_toolchain_probe
+):
+    # Whatever verdict the previous installation earned says nothing about
+    # the new one: the finished install invalidates it and re-proves.
+    from type_as_you_speak import torch_backend
+
+    monkeypatch.setattr(torch_backend, "missing_deps", lambda: [])
+    _fake_toolchain_probe.verdict = None  # every proof stays pending
+    standalone._eng_btns["granite"].setChecked(True)
+    assert standalone.install_btn.text() == "Checking tools…"
+    # The pending child ends without a verdict (as a real crash would);
+    # the row says so — then the install finishes and re-proves from
+    # scratch.
+    standalone._probe_finished("crashed", -1)
+    assert "could not run" in standalone.install_status.text()
+
+    class _Job:
+        command = ["uv", "pip", "install"]
+
+        def deleteLater(self):
+            pass
+
+    standalone._install = _Job()
+    standalone._install_finished("installed", 0)
+    # The finished install invalidates the old verdict: the fresh proof
+    # is pending again — and it is a NEW child.
+    assert standalone.install_btn.text() == "Checking tools…"
+    assert _fake_toolchain_probe.started == ["auto", "auto"]
+
+
+def test_a_missing_extra_never_spawns_a_proof_child(
+    standalone, monkeypatch, _fake_toolchain_probe
+):
+    # Absence is already named by the presence branch — a child would
+    # only repeat it, so the row spends no process on it.
+    from type_as_you_speak import torch_backend
+
+    monkeypatch.setattr(
+        torch_backend, "missing_deps", lambda: ["torch", "transformers"]
+    )
+    standalone._eng_btns["granite"].setChecked(True)
+    assert standalone.install_btn.text() == "Install system tools"
+    assert _fake_toolchain_probe.started == []
+
+
+def test_closing_the_window_stops_the_proof_child(
+    standalone, monkeypatch, _fake_toolchain_probe
+):
+    # The proof child joins the job lifetime: closeEvent stops it like
+    # every other in-flight child.
+    from type_as_you_speak import torch_backend
+
+    monkeypatch.setattr(torch_backend, "missing_deps", lambda: [])
+    standalone._eng_btns["granite"].setChecked(True)
+    (probe,) = _fake_toolchain_probe.instances
+    assert probe.running
+    standalone.shutdown_downloads()
+    assert not probe.running
+
+
+def test_the_probe_guards_hold_against_direct_calls(
+    standalone, monkeypatch, _fake_toolchain_probe
+):
+    """The delegate surface is re-entrant: every guard holds when the
+    window calls it directly — no child under whisper, chatter on the
+    phase channel is not a verdict, a second finish is harmless, and a
+    proven gap never overwrites a pip failure's manual command."""
+    import json
+
+    from type_as_you_speak import torch_backend, toolchain
+
+    # The row's state under test is the toolchain's, not the machine's:
+    # the extra is present on every runner (CI's matrix has no torch —
+    # the real missing_deps there would answer a different question).
+    monkeypatch.setattr(torch_backend, "missing_deps", lambda: [])
+    # Under whisper no proof child is spawned, ever.
+    standalone._lifecycle._maybe_probe_tools()
+    assert _fake_toolchain_probe.started == []
+    standalone._eng_btns["granite"].setChecked(True)
+    # Chatter on the phase channel is not a verdict: the ✓ stays pending.
+    standalone._probe_phase("some torch chatter")
+    assert standalone.install_btn.text() == "Checking tools…"
+    # A second finish without a running child is harmless.
+    standalone._probe_finished("crashed", -1)
+    standalone._probe_finished("crashed", -1)
+    assert "could not run" in standalone.install_status.text()
+    # A proven gap names itself — but a pip failure's manual command
+    # stays on screen until the next run.
+    standalone.install_status.setText("uv pip install --extra-index ... (failed)")
+    verdict = {"category": toolchain.CAT_CUDA_HIDDEN, "missing": []}
+    standalone._probe_phase(f"{toolchain.PROBE_FLAG} {json.dumps(verdict)}")
+    standalone._update_install_btn()
+    assert standalone.install_status.text() == (
+        "uv pip install --extra-index ... (failed)"
+    )
+    assert standalone.install_btn.isEnabled()
 
 
 def test_reload_reflects_a_granite_config(standalone):

@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 
 from . import config as _config
+from . import gpus
 from . import privacy as _privacy
 from . import state_files
 
@@ -480,3 +481,35 @@ def _notify(summary: str, body: str) -> None:
         )
     except Exception:
         pass
+
+
+# The once-per-session flag: the session child is one process per session,
+# so module state IS the session scope (#909's "exactly one").
+_CPU_FALLBACK_NOTIFIED = False
+
+
+def _notify_cpu_fallback(category: str) -> None:
+    """A session that lands on CPU after a GPU attempt must be visible
+    outside live.log (#909): the user watches a slow session and believes
+    it is on the GPU, while the log carries the truth nobody reads. One
+    notification per session, the classified category and the doctor
+    pointer — never a backend message (#784's rule). A machine with no card
+    (detection certain) is the documented auto rung, not a failure: it
+    stays silent. An uncertain probe (#784: never read as absence) still
+    notifies — a false alarm beats silence."""
+    global _CPU_FALLBACK_NOTIFIED
+    if _CPU_FALLBACK_NOTIFIED:
+        return
+    probe = gpus.probe_nvidia()
+    if probe.state is gpus.ProbeState.NONE:
+        return
+    _CPU_FALLBACK_NOTIFIED = True
+    if probe.state is gpus.ProbeState.UNKNOWN:
+        detail = f"GPU detection failed ({probe.reason})"
+    else:
+        detail = f"The GPU was unavailable ({category})"
+    _notify(
+        "Dictation runs on CPU",
+        f"{detail} — the session decodes on the CPU instead. "
+        "Run `tays doctor` for the device report.",
+    )

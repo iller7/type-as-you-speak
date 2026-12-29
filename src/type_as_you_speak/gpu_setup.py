@@ -454,6 +454,15 @@ def ensure_gpu(*, assume_yes: bool = False) -> int:
     print(console.section("GPU runtime — what is missing:"))
     for gap in missing:
         print(f"  {console.miss_mark()} {gap}")
+    # #909 deliverable 4: the lesson the live machine taught — a system
+    # CUDA install (13 included) neither provides nor replaces the runtime
+    # the app loads; it ships with the app's own Python toolchain.
+    print(
+        f"  {console.info_mark()} The runtime libraries ship with the app's "
+        "own Python toolchain (the locked wheels, the installer's CUDA "
+        "profile or `--extra cuda`); a system CUDA installation neither "
+        "provides nor replaces them."
+    )
     print()
     print(console.section("The fix — every command is printed before it runs:"))
     for step in steps:
