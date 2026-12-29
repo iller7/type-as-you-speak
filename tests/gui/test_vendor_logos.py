@@ -238,10 +238,10 @@ def test_every_link_mark_exists_and_renders(qapp):
 
 
 def test_link_badges_render_in_the_scheme_ink(qapp):
-    """The badges take the palette's ink like the single-colour vendor
-    marks, so they read on both schemes."""
+    """The scheme-aware marks (github, issues) take the palette's ink like
+    the single-colour vendor marks, so they read on both schemes (#930)."""
     expected = QColor(gui_wave.current_palette()["ink"]).getRgb()[:3]
-    for name in gui_vendors.LINK_MARKS:
+    for name in ("github", "issues"):
         uri = gui_vendors.link_badge_uri(name, gui_vendors.LINK_HEIGHT)
         img = QImage.fromData(base64.b64decode(uri.split(",", 1)[1]))
         painted = [
@@ -254,6 +254,57 @@ def test_link_badges_render_in_the_scheme_ink(qapp):
         assert all(_close(c, expected, 3) for c in painted), (
             f"{name}: badge colours outside the palette ink"
         )
+
+
+# The donation pair's brand hues, verified from the brands' own published
+# CSS rather than memory (#930): Ko-fi red in ko-fi.com's homepage
+# stylesheet, Sponsors pink in GitHub's production asset bundle.
+_LINK_BRAND_HUES = {"kofi": "#FF5E5B", "sponsor": "#EA4AAA"}
+
+
+def test_the_donation_marks_bake_their_brand_hues(qapp):
+    """#930: Ko-fi and Sponsor carry their brand hues — mid-tones that read
+    on both schemes — instead of the scheme ink; github and issues keep the
+    ink. The hue lives in the file, so the render-time swap never touches
+    it."""
+    for name, hue in _LINK_BRAND_HUES.items():
+        text = (gui_vendors.ICONS_DIR / gui_vendors.LINK_MARKS[name]).read_text(
+            encoding="utf-8"
+        )
+        assert hue.upper() in text.upper(), name
+        assert gui_vendors.INK_TOKEN not in text, name
+        uri = gui_vendors.link_badge_uri(name, gui_vendors.LINK_HEIGHT)
+        img = QImage.fromData(base64.b64decode(uri.split(",", 1)[1]))
+        painted = [
+            img.pixelColor(x, y).getRgb()[:3]
+            for y in range(img.height())
+            for x in range(img.width())
+            if img.pixelColor(x, y).alpha() > 32
+        ]
+        assert len(painted) >= 50, f"{name}: the badge rendered nothing"
+        # Tol 6, not the ink test's 3: a bright hue's antialiased fringe
+        # shifts a few counts through the PNG round-trip (measured worst
+        # 4), and the hue — not the fringe — is the claim.
+        assert all(_close(c, QColor(hue).getRgb()[:3], 6) for c in painted), (
+            f"{name}: badge colours outside the brand hue"
+        )
+    # The scheme-aware pair is the complement: the ink token, no brand hue.
+    for name in ("github", "issues"):
+        text = (gui_vendors.ICONS_DIR / gui_vendors.LINK_MARKS[name]).read_text(
+            encoding="utf-8"
+        )
+        assert gui_vendors.INK_TOKEN in text, name
+
+
+def test_the_brand_hues_do_not_follow_the_scheme(qapp, monkeypatch):
+    """The fixed hues are scheme-invariant: the ink swap is a no-op for
+    them, so both schemes render the identical badge (the cache still keys
+    the scheme, exactly as the vendor marks')."""
+    light = gui_vendors.link_badge_uri("kofi", gui_vendors.LINK_HEIGHT)
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
+    monkeypatch.setattr(gui_wave, "current_palette", lambda: {"ink": "#f5f5f5"})
+    dark = gui_vendors.link_badge_uri("kofi", gui_vendors.LINK_HEIGHT)
+    assert dark is not None and dark == light
 
 
 def test_link_badges_follow_the_scheme(qapp, monkeypatch):

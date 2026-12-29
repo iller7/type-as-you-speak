@@ -27,6 +27,19 @@ def _table(about):
     return tables[0]
 
 
+def _count_near(img, rgb, tol=12):
+    """Pixels close to `rgb` in an image — the paint tests' count, shared
+    so the ink and brand-hue checks cannot drift apart (#930)."""
+    return sum(
+        1
+        for y in range(img.height())
+        for x in range(img.width())
+        if all(
+            abs(a - b) <= tol for a, b in zip(img.pixelColor(x, y).getRgb()[:3], rgb)
+        )
+    )
+
+
 def test_rows_and_summaries_come_from_the_parser(about_env):
     from type_as_you_speak import cli, gui_help
 
@@ -189,31 +202,80 @@ def test_the_about_links_carry_their_marks(about_env):
 
 
 def test_the_link_badges_paint(about_env):
-    """#910: the badges are not dead markup — each row's raster paints the
-    scheme's ink where its <img> sits."""
+    """#910/#930: the badges are not dead markup — the scheme-aware rows
+    paint the scheme's ink where their <img> sits, and the donation row
+    paints its two brand hues."""
     from PySide6.QtGui import QColor
     from PySide6.QtWidgets import QLabel
 
     from type_as_you_speak import gui_help, gui_wave
 
     about = gui_help.AboutView()
-    expected = QColor(gui_wave.current_palette()["ink"]).getRgb()[:3]
+    ink = QColor(gui_wave.current_palette()["ink"]).getRgb()[:3]
     rows = [label for label in about.findChildren(QLabel) if "<img" in label.text()]
     assert len(rows) == 3  # repo, issues, donation pair
-    for label in rows:
-        img = label.grab().toImage()
-        painted = sum(
-            1
-            for y in range(img.height())
-            for x in range(img.width())
-            if all(
-                abs(a - b) <= 12
-                for a, b in zip(img.pixelColor(x, y).getRgb()[:3], expected)
-            )
-        )
+    for label in rows[:2]:
+        painted = _count_near(label.grab().toImage(), ink)
         assert painted >= 30, (
             f"the badge did not paint in the About page ({painted} px)"
         )
+    donate = rows[2].grab().toImage()
+    for hue in ("#EA4AAA", "#FF5E5B"):  # Sponsors pink, Ko-fi red (#930)
+        painted = _count_near(donate, QColor(hue).getRgb()[:3])
+        assert painted >= 20, f"{hue}: the donation badge did not paint ({painted} px)"
+
+
+def test_the_badges_centre_with_their_words(about_env):
+    """#930: an inline <img> defaults to the text baseline, which parks a
+    24 px mark above a ~13 px line and reads as misaligned; every badge
+    carries valign="middle" so it centres with its words (the maintainer's
+    screenshot, pixel-compared against a widget reference)."""
+    from PySide6.QtWidgets import QLabel
+
+    from type_as_you_speak import gui_help
+
+    about = gui_help.AboutView()
+    rows = [label for label in about.findChildren(QLabel) if "<img" in label.text()]
+    joined = " ".join(label.text() for label in rows)
+    assert joined.count("<img") == 4
+    assert joined.count('valign="middle"') == 4
+
+
+def test_hovering_a_link_populates_the_help_surface(about_env):
+    """#930: the cursor reveals help everywhere in this window (#285 walk),
+    so hovering a link must explain it — the command table's own contract.
+    linkHovered is the anchors' hover signal; the words reach the monitor's
+    panel through `reference` and the standalone window's in-page box."""
+    from PySide6.QtWidgets import QLabel
+
+    from type_as_you_speak import gui_help
+
+    about = gui_help.AboutView()
+    seen = []
+    about.reference.connect(lambda title, tip: seen.append((title, tip)))
+    rows = [label for label in about.findChildren(QLabel) if "<img" in label.text()]
+    assert len(about._link_hover) == 4
+    for url, (title, tip) in about._link_hover.items():
+        owner = next(label for label in rows if f'href="{url}"' in label.text())
+        owner.linkHovered.emit(url)
+        assert seen[-1] == (title, tip)
+        assert about._command_detail.text() == tip
+        assert title and tip
+    # Leaving the anchors keeps the last words — the field-hover contract.
+    rows[0].linkHovered.emit("")
+    assert seen[-1] == (title, tip)
+
+
+def test_the_link_explanations_are_distinct_and_ground_the_facts(about_env):
+    """Each link carries its own explanation, and the repository one names
+    the licence the page also prints — the copy cannot drift into noise."""
+    from type_as_you_speak import gui_help
+
+    about = gui_help.AboutView()
+    tips = [tip for _title, tip in about._link_hover.values()]
+    assert len(tips) == len(set(tips)) == 4
+    repo = about._link_hover["https://github.com/iller7/type-as-you-speak"][1]
+    assert "AGPL" in repo
 
 
 def test_the_links_re_render_on_a_scheme_change(about_env, monkeypatch):
