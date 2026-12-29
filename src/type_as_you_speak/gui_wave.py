@@ -231,16 +231,22 @@ def set_appearance(value: str | None) -> None:
     surface restyles at once."""
     global _appearance_cache
     before = _effective_scheme()
+    before_table = _active_tokens()
     new = value.strip().lower() if value else None
     if new is not None and new not in _APPEARANCES:
         new = "system"  # the same safe direction the config read takes
     _appearance_cache = new
     after = _effective_scheme()
+    after_table = _active_tokens()
     # The probe above re-reads config when the cache was cleared (None), so
     # put the intended value back: clearing means the NEXT lookup re-reads,
     # not that this call caches config's answer.
     _appearance_cache = new
-    if after != before:
+    # Emit when anything visible changed: the resolved table swapped (a
+    # theme-to-theme switch inside one scheme darkness — the curated set
+    # is all dark, so a scheme comparison alone would swallow it) or the
+    # effective scheme itself moved.
+    if after_table is not before_table or after != before:
         _bridge.scheme_changed.emit(after)
 
 

@@ -766,9 +766,15 @@ class MonitorWindow(QMainWindow):
 
     def _apply_scheme_chrome(self) -> None:
         """#677: the Monitor's own chrome — the row's glyph icons and the
-        tab strip — follows the scheme like the card does."""
+        tab strip — follows the scheme like the card does. The tab strip's
+        stylesheet stops Qt's app-palette propagation at the QTabWidget, so
+        the pane subtree would keep its build-time palette while the chrome
+        around it flips (the light-chrome-over-dark-pane split of the #830
+        report): re-wearing the app palette there resumes propagation
+        below it."""
         self._apply_icon_colors()
         self._apply_tab_style()
+        self.tabs.setPalette(gui_wave.app_palette())
 
     def _apply_icon_colors(self) -> None:
         """#677/#682/#688: the copy control keeps the card's diamond in

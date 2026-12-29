@@ -279,6 +279,54 @@ def test_an_unknown_appearance_falls_back_to_the_system(monkeypatch, tmp_path):
         gui_wave.set_appearance(None)
 
 
+def test_a_theme_to_theme_switch_still_restyles(monkeypatch, tmp_path):
+    """The curated set is all dark, so comparing the effective scheme alone
+    would make every dark-theme switch a no-op — the maintainer's report
+    that none of the curated list made a single difference. The bridge must
+    emit whenever the resolved token table changes, not only when the
+    platform scheme flips."""
+    try:
+        from type_as_you_speak import gui_wave
+    except ImportError as e:  # pragma: no cover - gui extra not installed
+        pytest.skip(f"PySide6 not available: {e}")
+
+    _isolated_app(monkeypatch, tmp_path)
+    fires = []
+    gui_wave.scheme_changed.connect(lambda _scheme: fires.append(_scheme))
+    gui_wave.set_appearance(None)
+    try:
+        gui_wave.set_appearance("dracula")
+        fires.clear()  # count the switch, not the walk into the theme
+        gui_wave.set_appearance("monokai")
+        assert len(fires) == 1, "a dark-theme switch must re-style"
+        assert gui_wave.current_palette() == gui_wave.THEMES["monokai"]
+    finally:
+        gui_wave.set_appearance(None)
+
+
+def test_a_muted_label_follows_the_palette_across_a_flip(monkeypatch, tmp_path):
+    """The hint-grey label copies the PlaceholderText role into WindowText;
+    the copy must follow the palette, not snapshot it at build — a snapshot
+    leaves the old scheme's ink on the new scheme's face (the illegible
+    text of the #830 report)."""
+    try:
+        from PySide6.QtGui import QPalette
+        from type_as_you_speak import gui_settings_pages, gui_wave
+    except ImportError as e:  # pragma: no cover - gui extra not installed
+        pytest.skip(f"PySide6 not available: {e}")
+
+    _isolated_app(monkeypatch, tmp_path)
+    gui_wave.set_appearance(None)
+    try:
+        gui_wave.set_appearance("dracula")
+        label = gui_settings_pages._muted_label("hint")
+        gui_wave.set_appearance("monokai")
+        got = label.palette().color(QPalette.ColorRole.WindowText)
+        assert got == _qcolor(gui_wave.THEMES["monokai"]["muted"])
+    finally:
+        gui_wave.set_appearance(None)
+
+
 def test_an_open_card_restyles_through_the_bridge(monkeypatch, tmp_path):
     """End to end: the card connects to the bridge, not the platform
     signal — an appearance override restyles an already-open card even

@@ -1807,3 +1807,24 @@ def test_monitor_close_runs_the_settings_teardown(make_monitor, monkeypatch):
     monkeypatch.setattr(mon._settings, "teardown", lambda: calls.append("teardown"))
     mon.close()
     assert calls == ["teardown"]
+
+
+def test_the_pane_subtree_follows_the_palette_across_a_flip(make_monitor):
+    # The tab strip's stylesheet stops Qt's app-palette propagation at the
+    # QTabWidget, so without a nudge the pane keeps its build-time palette
+    # while the chrome around it flips — the light-chrome-over-dark-pane
+    # split of the #830 report. After a flip the pane must wear the active
+    # table, like every other surface.
+    from PySide6.QtGui import QColor, QPalette
+
+    from type_as_you_speak import gui_wave
+
+    W = QPalette.ColorRole.Window
+    gui_wave.set_appearance("dracula")
+    try:
+        mon = make_monitor()
+        gui_wave.set_appearance("light")
+        pane = mon.tabs.currentWidget()
+        assert pane.palette().color(W) == QColor(gui_wave.PALETTE_LIGHT["face"])
+    finally:
+        gui_wave.set_appearance(None)
