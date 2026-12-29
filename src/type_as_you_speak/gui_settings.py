@@ -945,9 +945,10 @@ class SettingsWindow(QMainWindow):
             QMessageBox.warning(
                 self.window(), self.tr("Settings saved"), "\n".join(warnings)
             )
-        self._say(
-            self.tr("Saved to {p} - applies to the next session.").format(p=str(path))
-        )
+        # No blanket "applies to the next session": the tray and the
+        # appearance apply immediately (each names its own effect below), and
+        # a single latency claim across every setting contradicted them (#925).
+        self._say(self.tr("Saved to {p}.").format(p=str(path)))
         self._apply_tray_visible()
         self._apply_dictation_key()
         self._apply_appearance()
@@ -1047,8 +1048,12 @@ class SettingsWindow(QMainWindow):
                 ).format(e=e),
             )
             return
-        message = self.tr("Tray icon: {s} (applied now)").format(
-            s="on" if visible else "off"
+        # Name the visible effect, not just the state (#925): a maintainer
+        # watching the tray for the icon missed a bare "on"/"off" line, so the
+        # two-save walk could not tell what each save did to the icon.
+        message = self.tr("Tray icon: {s} — {e} (applied now)").format(
+            s="on" if visible else "off",
+            e="shown in the system tray" if visible else "hidden from the system tray",
         )
         notice = autostart.provenance_notice(sys.executable)
         if notice:

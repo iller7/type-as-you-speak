@@ -588,6 +588,43 @@ def test_tray_launch_failure_keeps_the_saved_value(settings, monkeypatch):
     assert any("could not be started/stopped" in str(a) for a in settings._dialogs)
 
 
+# ---- #925: the save feedback names the effect and stops contradicting itself ----
+
+
+def _capture_say(settings, monkeypatch):
+    """Record every status-line message the save path emits."""
+    said: list[str] = []
+    monkeypatch.setattr(settings, "_say", lambda text, timeout=0: said.append(text))
+    return said
+
+
+def test_save_feedback_names_the_tray_effect_when_on(settings, monkeypatch):
+    said = _capture_say(settings, monkeypatch)
+    settings._fields["tray_visible"].setChecked(True)
+    settings.save()
+    tray_line = next(m for m in said if "Tray icon" in m)
+    assert "shown in the system tray" in tray_line, (
+        "the feedback must name the visible effect, not just the state (#925)"
+    )
+
+
+def test_save_feedback_names_the_tray_effect_when_off(settings, monkeypatch):
+    said = _capture_say(settings, monkeypatch)
+    settings._fields["tray_visible"].setChecked(False)
+    settings.save()
+    tray_line = next(m for m in said if "Tray icon" in m)
+    assert "hidden from the system tray" in tray_line
+
+
+def test_save_confirmation_drops_the_blanket_next_session_claim(settings, monkeypatch):
+    # The tray and appearance apply immediately; a blanket "applies to the
+    # next session" contradicts the tray's own "applied now" line (#925).
+    said = _capture_say(settings, monkeypatch)
+    settings.save()
+    assert "applies to the next session" not in said[0]
+    assert said[0].startswith("Saved to")
+
+
 # ---- the settings tip: it must describe the tray that exists (#453) -------------
 
 

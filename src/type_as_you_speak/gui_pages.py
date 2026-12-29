@@ -64,6 +64,19 @@ class SystemPage(QWidget):
             self.tr("Show the floating dictation pill")
         )
         form.addRow(self.fields["pill_mode"])
+        # #925: checked does not mean "showing now" — a dictation opens the
+        # pill, or Show Pill (Live tab) opens it by hand. The label itself is a
+        # #660 contract (the pill's close prompt points at the exact string to
+        # walk users back here), so the contract is made visible with a hint
+        # line under the checkbox — not a reword, and not a hover-only tip.
+        pill_hint = QLabel(
+            self.tr(
+                "Opens when you start dictating — or use Show Pill on the Live tab."
+            )
+        )
+        pill_hint.setObjectName("pill_hint")
+        pill_hint.setStyleSheet(f"color: {gui_wave.current_palette()['muted']};")
+        form.addRow(pill_hint)
         # Appearance (#830): the app's own light/dark choice, independent of
         # the desktop. The combo's text is prose; the stored value is the
         # item's data ("system" | theme slug), like history_retention.
