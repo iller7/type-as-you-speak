@@ -1212,6 +1212,52 @@ def test_cpu_fallback_model_serves_every_later_round(session, monkeypatch):
     )
 
 
+def test_repetition_loop_with_an_unloadable_cpu_fallback_stays_on_the_session_model(
+    session, monkeypatch
+):
+    # #870: the tripwire's CPU fallback is a best-effort upgrade, not a
+    # precondition. Under strict offline small.en is cached only if the
+    # user downloaded it; a cache miss there used to crash the session
+    # mid-dictation (the call site was unguarded) and discard the pending
+    # audio. The refusal is logged and the session continues: this round's
+    # loop is stripped by clean_hallucinations at commit, so the genuine
+    # words deliver and the session completes.
+    frame = 512
+    audio = np.zeros(46 * frame, dtype=np.float32)
+    audio[: 24 * frame] = 0.5  # 0.75 s of speech, then silence
+    # A degenerate decode: one genuine word, then a locked run — the
+    # signature has_repetition_loop trips on (min_run=3), and
+    # clean_hallucinations drops the whole run at commit.
+    seg = _spoken_session(
+        [
+            ("hello", 0.0, 0.3),
+            ("the", 0.35, 0.47),
+            ("the", 0.47, 0.59),
+            ("the", 0.59, 0.71),
+        ]
+    )
+
+    def refuse(*_a, **_kw):
+        raise RuntimeError("private-sentinel")
+
+    monkeypatch.setitem(
+        sys.modules,
+        "faster_whisper",
+        SimpleNamespace(WhisperModel=refuse),
+    )
+    term = []
+    monkeypatch.setattr(engine.session_log, "log", term.append)
+    assert session.run(chunks=[audio], decode=lambda *_: iter([seg])) == 0
+    # The genuine word delivers; the loop never reaches the field.
+    assert session.typed == ["hello"]
+    assert session.notified == [True]  # delivery completed
+    assert session.undelivered == []
+    assert session.source_notified == []
+    # The refusal is logged — the type name only, never the raw message.
+    assert any("cpu fallback refused" in line for line in term)
+    assert not any("private-sentinel" in line for line in term)
+
+
 def test_hyphen_join_and_whitespace_words_commit_as_one_word(session, monkeypatch):
     # "open" + "-source" must join into "open-source" (a hyphen-leading word
     # continues the previous part), and a whitespace-only word is skipped —

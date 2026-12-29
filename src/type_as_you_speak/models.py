@@ -125,6 +125,16 @@ class _CandidateFailure:
         return f"{self.model}: {detail}"
 
 
+def _is_cache_miss(e: BaseException) -> bool:
+    """Whether a load failure is the cache-miss refusal — the one fixed
+    hint (#288). Distinguished by its exact message, not a substring match,
+    per #799's structured-diagnosis rule. Shared by the GPU walk and the
+    auto CPU rung so both branches agree on what "merely uncached" means."""
+    return (
+        isinstance(e, ModelSetupError) and bool(e.args) and e.args[0] == NOT_CACHED_HINT
+    )
+
+
 def build_model():
     """Pick a model + device from config.
 
@@ -191,11 +201,7 @@ def build_model():
             last_error = e
             # Type name + the classified category — safe identifiers, never
             # the backend's raw text (error_detail's contract, #378).
-            cache_miss = (
-                isinstance(e, ModelSetupError)
-                and bool(e.args)
-                and e.args[0] == NOT_CACHED_HINT
-            )
+            cache_miss = _is_cache_miss(e)
             causes.append(
                 _CandidateFailure(
                     # Structured (#799): the diagnosis below branches on the
@@ -248,18 +254,60 @@ def build_model():
             "https://github.com/OpenNMT/CTranslate2/releases for the ROCm "
             "build (then reinstall faster-whisper against it)."
         )
-    m = _load_model(name, device="cpu", compute_type="int8")
-    # The decision line names why (#648): a silent CPU fallback reads as a
-    # stall, and "runtime missing vs GPU busy" is the difference between
-    # running `tays setup` and waiting the contention out. The cause is the
-    # fixed category error_detail() already classifies — never a backend
-    # message.
-    why = ""
-    if last_error is not None:
-        why = f" [auto: GPU unavailable — {error_detail(last_error)}]"
-    session_log.log(f"model: {diagnostic_model(name)} on cpu (int8){why}")
-    runtime.RUNTIME.update(model=name, device="cpu")
-    return m
+    # The auto CPU rung walks the same single-owner ladder the GPU walk and
+    # the preflight consult (#782): preflight allows a start when any rung
+    # is cached, so the rung must honour that promise — a machine with a
+    # dead GPU gets working degraded dictation on whichever rung is cached,
+    # not a cache-miss death on the configured name alone. Ladder[0] is the
+    # configured model, so the all-cached case is unchanged.
+    cpu_causes = []
+    for cand in fallback_ladder(name):
+        try:
+            m = _load_model(cand, device="cpu", compute_type="int8")
+        except _privacy.TelemetryOptOutError:
+            # The opt-out is a process-wide precondition, not a per-model
+            # condition: it must escape the ladder (the GPU walk's rule).
+            raise
+        except Exception as e:
+            cache_miss = _is_cache_miss(e)
+            cpu_causes.append(
+                _CandidateFailure(
+                    kind=(FailureKind.NOT_CACHED if cache_miss else classify_error(e)),
+                    model=diagnostic_model(cand),
+                    type_name="" if cache_miss else type(e).__name__,
+                )
+            )
+            session_log.log(
+                f"cpu {diagnostic_model(cand)} unavailable ({type(e).__name__})"
+            )
+            system._log_line(f"cpu model failure: {error_detail(e)}")
+            continue
+        # The decision line names why (#648): a silent CPU fallback reads as
+        # a stall, and "runtime missing vs GPU busy" is the difference
+        # between running `tays setup` and waiting the contention out. The
+        # cause is the fixed category error_detail() already classifies —
+        # never a backend message.
+        why = ""
+        if last_error is not None:
+            why = f" [auto: GPU unavailable — {error_detail(last_error)}]"
+        session_log.log(f"model: {diagnostic_model(cand)} on cpu (int8){why}")
+        runtime.RUNTIME.update(model=cand, device="cpu")
+        return m
+
+    # No rung loaded on CPU either: the terminal error names every rung's
+    # cause (the #765 pattern), and the hint is the one that applies.
+    specifics = "; ".join(cause.line() for cause in cpu_causes)
+    kinds = [cause.kind for cause in cpu_causes]
+    if all(kind is FailureKind.NOT_CACHED for kind in kinds):
+        hint = NOT_CACHED_HINT
+    else:
+        hint = (
+            "Check the engine tools (`tays setup`) and run `tays download` "
+            "to verify the model."
+        )
+    raise ModelSetupError(
+        f"device=auto was requested but no CPU model could load ({specifics}). {hint}"
+    )
 
 
 def get_vad():
