@@ -303,15 +303,15 @@ def test_a_theme_to_theme_switch_still_restyles(monkeypatch, tmp_path):
     try:
         gui_wave.set_appearance("dracula")
         fires.clear()  # count the switch, not the walk into the theme
-        gui_wave.set_appearance("monokai")
+        gui_wave.set_appearance("one-dark")
         assert len(fires) == 1, "a dark-theme switch must re-style"
-        assert gui_wave.current_palette() == gui_wave.THEMES["monokai"]
+        assert gui_wave.current_palette() == gui_wave.THEMES["one-dark"]
 
-        gui_wave.set_appearance("tango-light")
+        gui_wave.set_appearance("one-light")
         fires.clear()
-        gui_wave.set_appearance("tomorrow")
+        gui_wave.set_appearance("ayu-light")
         assert len(fires) == 1, "a light-theme switch must re-style"
-        assert gui_wave.current_palette() == gui_wave.THEMES["tomorrow"]
+        assert gui_wave.current_palette() == gui_wave.THEMES["ayu-light"]
     finally:
         gui_wave.set_appearance(None)
 
@@ -328,7 +328,7 @@ def test_a_curated_light_theme_reads_light_whatever_the_desktop(monkeypatch, tmp
     _isolated_app(monkeypatch, tmp_path)
     gui_wave.set_appearance(None)
     try:
-        for slug in ("tango-light", "tomorrow", "one-light", "ayu-light"):
+        for slug in ("one-light", "ayu-light"):
             gui_wave.set_appearance(slug)
             assert gui_wave.current_palette() == gui_wave.THEMES[slug]
             assert gui_wave.scheme_is_dark() is False, slug
@@ -352,9 +352,9 @@ def test_a_muted_label_follows_the_palette_across_a_flip(monkeypatch, tmp_path):
     try:
         gui_wave.set_appearance("dracula")
         label = gui_settings_pages._muted_label("hint")
-        gui_wave.set_appearance("monokai")
+        gui_wave.set_appearance("gruvbox-dark")
         got = label.palette().color(QPalette.ColorRole.WindowText)
-        assert got == _qcolor(gui_wave.THEMES["monokai"]["muted"])
+        assert got == _qcolor(gui_wave.THEMES["gruvbox-dark"]["muted"])
     finally:
         gui_wave.set_appearance(None)
 

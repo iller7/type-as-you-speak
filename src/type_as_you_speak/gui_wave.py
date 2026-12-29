@@ -80,23 +80,24 @@ PALETTE_DARK = {
 
 # The appearance themes (#830): the identity pair above plus a curated
 # starter set. A theme is just another token table — the same nine keys — so
-# every surface that reads the table reads a theme without knowing. The
-# curated colours adapt values from the kitty-themes collection (MIT licence,
-# copyright (c) 2019 Fabrizio Destro, https://github.com/dexpota/kitty-themes;
-# see NOTICE); the derived roles follow one documented rule set: muted is the
-# mix toward ink (raised until it clears 4.5:1), panel the 10% inner step,
-# stroke the 40% border step, tint the 20% accent wash. Contrast contract
-# pinned by tests: ink/muted >= 4.5:1 and accent/danger/amber >= 3:1 against
-# the face, panel/stroke visibly separate. #841 grew the light side; a light
-# face needs two inverse steps of the same rules — the panel/stroke mixes
-# are raised until the separation contract holds (the luminance floor
-# compresses the fixed steps on a light face), and a control colour that
-# misses 3:1 keeps its hue mixed toward black. The dark set's bright control
-# colours pass natively.
+# every surface that reads the table reads a theme without knowing. Every
+# entry's upstream is licence-verified per theme before it enters the table
+# (#940): a collection's blanket licence is not a substitute for a theme's
+# own grant, and an entry whose upstream carries no verifiable permissive
+# grant does not ship. The derived roles follow one documented rule set:
+# muted is the mix toward ink (raised until it clears 4.5:1), panel the 10%
+# inner step, stroke the 40% border step, tint the 20% accent wash. Contrast
+# contract pinned by tests: ink/muted >= 4.5:1 and accent/danger/amber >=
+# 3:1 against the face, panel/stroke visibly separate. #841 grew the light
+# side; a light face needs two inverse steps of the same rules — the
+# panel/stroke mixes are raised until the separation contract holds (the
+# luminance floor compresses the fixed steps on a light face), and a control
+# colour that misses 3:1 keeps its hue mixed toward black. The dark set's
+# bright control colours pass natively.
 THEMES = {
     "light": PALETTE_LIGHT,
     "dark": PALETTE_DARK,
-    "dracula": {  # Dracula
+    "dracula": {  # Dracula — dracula/dracula-theme, MIT
         "face": "#1e1f28",
         "panel": "#34353c",
         "stroke": "#757679",
@@ -107,18 +108,9 @@ THEMES = {
         "danger": "#ff5555",
         "amber": "#f0fa8b",
     },
-    "monokai": {  # Monokai
-        "face": "#272822",
-        "panel": "#3c3d37",
-        "stroke": "#7b7b75",
-        "ink": "#f8f8f2",
-        "muted": "#a4a59f",
-        "accent": "#ae81ff",
-        "tint": "#423a4e",
-        "danger": "#f92672",
-        "amber": "#e6db74",
-    },
-    "one-dark": {  # One Dark — the theme's bright foreground (color15): its
+    "one-dark": {  # One Dark — the Atom syntax themes' published palette
+        # (atom/one-dark-syntax, MIT; not the GPL-2.0 kitty OneDark conf, a
+        # different work); the theme's bright foreground (color15): its
         # plain foreground leaves no room for a muted step below 4.5:1
         "face": "#282c34",
         "panel": "#353942",
@@ -130,7 +122,8 @@ THEMES = {
         "danger": "#e06c75",
         "amber": "#e5c07b",
     },
-    "gruvbox-dark": {  # Gruvbox Dark
+    "gruvbox-dark": {  # Gruvbox Dark — morhetz/gruvbox, MIT (its README's
+        # own MIT/X11 statement, echoed in its kitty conf header)
         "face": "#282828",
         "panel": "#3c3a36",
         "stroke": "#76705f",
@@ -141,7 +134,8 @@ THEMES = {
         "danger": "#fb4934",
         "amber": "#fabd2d",
     },
-    "snazzy": {  # Snazzy
+    "snazzy": {  # Snazzy — Connor Holyday's MIT grant, recorded in its
+        # kitty conf header
         "face": "#282a36",
         "panel": "#3c3e48",
         "stroke": "#78797e",
@@ -152,7 +146,8 @@ THEMES = {
         "danger": "#ff5c57",
         "amber": "#f3f99d",
     },
-    "ayu-mirage": {  # Ayu Mirage
+    "ayu-mirage": {  # Ayu Mirage — the ayu project's published palette
+        # (dempfi/ayu, MIT)
         "face": "#212733",
         "panel": "#333942",
         "stroke": "#6b6d71",
@@ -163,32 +158,9 @@ THEMES = {
         "danger": "#ed8274",
         "amber": "#ffd580",
     },
-    "tango-light": {  # Tango Light — the theme's own primaries carry the
-        # light face; only the gold is darkened to clear 3:1 (#841)
-        "face": "#ffffff",
-        "panel": "#e6e6e6",
-        "stroke": "#999999",
-        "ink": "#000000",
-        "muted": "#666666",
-        "accent": "#3464a4",
-        "tint": "#d6e0ed",
-        "danger": "#cc0000",
-        "amber": "#b09000",
-    },
-    "tomorrow": {  # Tomorrow — the classic palette; the yellow darkened to
-        # clear 3:1 (#841)
-        "face": "#ffffff",
-        "panel": "#e4e4e4",
-        "stroke": "#b7b7b7",
-        "ink": "#4c4c4c",
-        "muted": "#707070",
-        "accent": "#4170ae",
-        "tint": "#d9e2ef",
-        "danger": "#c82828",
-        "amber": "#af8800",
-    },
-    "one-light": {  # One Light — the light half of One Dark; the tan yellow
-        # darkened to clear 3:1 (#841)
+    "one-light": {  # One Light — the light half of One Dark: the Atom
+        # syntax themes' published palette (atom/one-light-syntax, MIT);
+        # the tan yellow darkened to clear 3:1 (#841)
         "face": "#f8f8f8",
         "panel": "#d9d9da",
         "stroke": "#a6a6a9",
@@ -199,8 +171,9 @@ THEMES = {
         "danger": "#de3d35",
         "amber": "#9e885c",
     },
-    "ayu-light": {  # Ayu Light — Ayu Mirage's light sibling; the blue and
-        # the gold darkened to clear 3:1 (#841)
+    "ayu-light": {  # Ayu Light — Ayu Mirage's light sibling in the ayu
+        # project's published palettes (dempfi/ayu, MIT); the blue and the
+        # gold darkened to clear 3:1 (#841)
         "face": "#fafafa",
         "panel": "#e2e4e6",
         "stroke": "#babfc4",
@@ -218,13 +191,10 @@ THEME_NAMES = {
     "light": "Light",
     "dark": "Dark",
     "dracula": "Dracula",
-    "monokai": "Monokai",
     "one-dark": "One Dark",
     "gruvbox-dark": "Gruvbox Dark",
     "snazzy": "Snazzy",
     "ayu-mirage": "Ayu Mirage",
-    "tango-light": "Tango Light",
-    "tomorrow": "Tomorrow",
     "one-light": "One Light",
     "ayu-light": "Ayu Light",
 }
