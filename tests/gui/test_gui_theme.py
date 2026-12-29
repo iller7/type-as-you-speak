@@ -307,7 +307,7 @@ def test_a_theme_to_theme_switch_still_restyles(monkeypatch, tmp_path):
         assert len(fires) == 1, "a dark-theme switch must re-style"
         assert gui_wave.current_palette() == gui_wave.THEMES["one-dark"]
 
-        gui_wave.set_appearance("one-light")
+        gui_wave.set_appearance("light")
         fires.clear()
         gui_wave.set_appearance("ayu-light")
         assert len(fires) == 1, "a light-theme switch must re-style"
@@ -328,7 +328,7 @@ def test_a_curated_light_theme_reads_light_whatever_the_desktop(monkeypatch, tmp
     _isolated_app(monkeypatch, tmp_path)
     gui_wave.set_appearance(None)
     try:
-        for slug in ("one-light", "ayu-light"):
+        for slug in ("ayu-light",):
             gui_wave.set_appearance(slug)
             assert gui_wave.current_palette() == gui_wave.THEMES[slug]
             assert gui_wave.scheme_is_dark() is False, slug

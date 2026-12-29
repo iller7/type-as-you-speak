@@ -108,10 +108,12 @@ THEMES = {
         "danger": "#ff5555",
         "amber": "#f0fa8b",
     },
-    "one-dark": {  # One Dark — the Atom syntax themes' published palette
-        # (atom/one-dark-syntax, MIT; not the GPL-2.0 kitty OneDark conf, a
-        # different work); the theme's bright foreground (color15): its
-        # plain foreground leaves no room for a muted step below 4.5:1
+    "one-dark": {  # One Dark — value-for-value from atom/one-dark-syntax's
+        # published palette (MIT): face = @syntax-bg hsl(220,13%,18%), ink =
+        # @mono-1, accent = hue-2, danger = hue-5, amber = hue-6-2 (the
+        # GPL-2.0 kitty OneDark conf carries the same famous hexes but is a
+        # different work and is not the source); the theme's bright
+        # foreground leaves no room for a muted step below 4.5:1
         "face": "#282c34",
         "panel": "#353942",
         "stroke": "#5c626c",
@@ -158,19 +160,6 @@ THEMES = {
         "danger": "#ed8274",
         "amber": "#ffd580",
     },
-    "one-light": {  # One Light — the light half of One Dark: the Atom
-        # syntax themes' published palette (atom/one-light-syntax, MIT);
-        # the tan yellow darkened to clear 3:1 (#841)
-        "face": "#f8f8f8",
-        "panel": "#d9d9da",
-        "stroke": "#a6a6a9",
-        "ink": "#2a2b33",
-        "muted": "#68686e",
-        "accent": "#2f5af3",
-        "tint": "#d0d8f7",
-        "danger": "#de3d35",
-        "amber": "#9e885c",
-    },
     "ayu-light": {  # Ayu Light — Ayu Mirage's light sibling in the ayu
         # project's published palettes (dempfi/ayu, MIT); the blue and the
         # gold darkened to clear 3:1 (#841)
@@ -195,7 +184,6 @@ THEME_NAMES = {
     "gruvbox-dark": "Gruvbox Dark",
     "snazzy": "Snazzy",
     "ayu-mirage": "Ayu Mirage",
-    "one-light": "One Light",
     "ayu-light": "Ayu Light",
 }
 
