@@ -722,17 +722,44 @@ def test_save_preserves_links_modes_and_creates_private_files(settings, tmp_path
     assert not list(path.parent.glob("*.bak"))
 
 
-def test_invalid_config_leaves_corrections_alone(settings):
-    from type_as_you_speak import config
+def test_invalid_config_leaves_corrections_alone(settings, monkeypatch):
+    """#896: an unparseable config.toml gets the dedicated parse dialog —
+    it names the file and offers the exits — instead of the generic
+    "Could not prepare settings." The fail-safe this test pins is the
+    unchanged half of the ruling: nothing else is written, the broken
+    file stays byte-identical, no tray launch."""
+    from PySide6.QtWidgets import QMessageBox
+
+    from type_as_you_speak import config, gui_settings
 
     path = config.user_config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b"broken = [\n")
     settings.hw_area.setPlainText("alpha")
+
+    # The dedicated dialog is instance-based (it carries exit buttons), so
+    # the fixture's static-method recorders do not see it: record it here
+    # instead of running the modal loop offscreen.
+    shown = []
+
+    class RecordingBox(gui_settings.QMessageBox):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            shown.append(self)
+
+        def exec(self):
+            # No button clicked: the exits are #896's test's subject, not
+            # the fail-safe this test pins — running one would touch the
+            # file.
+            return QMessageBox.StandardButton.Cancel
+
+    monkeypatch.setattr(gui_settings, "QMessageBox", RecordingBox)
     settings.save()
     assert list(path.parent.iterdir()) == [path]
     assert path.read_bytes() == b"broken = [\n"
-    assert settings._dialogs[-1][1] == "Save failed"
+    assert len(shown) == 1
+    assert shown[0].windowTitle() == "Save failed"
+    assert str(path) in shown[0].informativeText()  # names the file
     assert not settings._launched
 
 

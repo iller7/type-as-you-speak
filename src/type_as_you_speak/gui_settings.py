@@ -866,7 +866,16 @@ class SettingsWindow(QMainWindow):
                     inline[spec.inline] = [] if p else lines
 
             if path.is_file():
-                doc = tomlkit.parse(path.read_text(encoding="utf-8"))
+                try:
+                    doc = tomlkit.parse(path.read_text(encoding="utf-8"))
+                except tomlkit.exceptions.TOMLKitError as exc:
+                    # #896: the generic except below dead-ends without
+                    # saying which file failed or what the exits are —
+                    # the parse gets its own dialog instead. The
+                    # fail-safe is unchanged: nothing is written, and
+                    # the unparseable file is never overwritten.
+                    self._config_parse_failed(path, exc)
+                    return
             else:
                 # No file yet: seed the full sample — the bundled commented
                 # file when present, exactly like the reset button and
@@ -942,6 +951,43 @@ class SettingsWindow(QMainWindow):
         self._apply_tray_visible()
         self._apply_dictation_key()
         self._apply_appearance()
+
+    def _config_parse_failed(self, path: Path, exc: Exception) -> None:
+        """#896: the parse-specific dead-end dialog. The generic
+        "Could not prepare settings." never named the file or offered the
+        exits, while the window itself looked healthy (the load path had
+        recovered to defaults). This one names the file, states that it
+        could not be parsed, and offers the exits: open/repair it by
+        hand, or reset to the first-install defaults — which backs the
+        current file up first. Save never writes over the unparseable
+        file either way. The exception text is tomlkit's, position-only:
+        it never echoes the file's content."""
+        box = QMessageBox(self.window())
+        box.setIcon(QMessageBox.Icon.Critical)
+        box.setWindowTitle(self.tr("Save failed"))
+        box.setText(self.tr("Your configuration file could not be parsed:"))
+        box.setInformativeText(
+            self.tr(
+                "{p}\n\n{e}\n\n"
+                "Nothing was saved, and the file was not touched. "
+                "Repair it by hand and save again, or reset to the "
+                "first-install defaults — your current file is backed "
+                "up first."
+            ).format(p=str(path), e=exc)
+        )
+        repair_btn = box.addButton(
+            self.tr("Open the file"), QMessageBox.ButtonRole.ActionRole
+        )
+        reset_btn = box.addButton(
+            self.tr("Reset to defaults…"), QMessageBox.ButtonRole.ActionRole
+        )
+        box.addButton(self.tr("Cancel"), QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is repair_btn:
+            self._open_file(str(path))
+        elif clicked is reset_btn:
+            self.reset_to_defaults()
 
     def _launch_tray(self) -> None:
         """Start the tray icon in the background. A no-op if one is already
