@@ -220,7 +220,7 @@ def test_the_link_badges_paint(about_env):
             f"the badge did not paint in the About page ({painted} px)"
         )
     donate = rows[2].grab().toImage()
-    for hue in ("#EA4AAA", "#FF5E5B"):  # Sponsors pink, Ko-fi red (#930)
+    for hue in ("#C4639D", "#C66A69"):  # Sponsors pink, Ko-fi red, muted (#933)
         painted = _count_near(donate, QColor(hue).getRgb()[:3])
         assert painted >= 20, f"{hue}: the donation badge did not paint ({painted} px)"
 

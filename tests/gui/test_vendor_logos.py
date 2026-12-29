@@ -256,17 +256,20 @@ def test_link_badges_render_in_the_scheme_ink(qapp):
         )
 
 
-# The donation pair's brand hues, verified from the brands' own published
-# CSS rather than memory (#930): Ko-fi red in ko-fi.com's homepage
-# stylesheet, Sponsors pink in GitHub's production asset bundle.
-_LINK_BRAND_HUES = {"kofi": "#FF5E5B", "sponsor": "#EA4AAA"}
+# The donation pair's muted brand hues (#933): the hue angle is the brand's
+# own, verified from its published CSS rather than memory (#930) — Ko-fi red
+# in ko-fi.com's homepage stylesheet, Sponsors pink in GitHub's production
+# asset bundle — desaturated to S=0.45 and lightness walked down until the
+# tone clears the product's control-colour contract (>= 3:1 against both
+# PALETTE_LIGHT and PALETTE_DARK faces). The vivid brand saturation (100% /
+# 79%) read as an alarm on the desktop walk.
+_LINK_BRAND_HUES = {"kofi": "#C66A69", "sponsor": "#C4639D"}
 
 
 def test_the_donation_marks_bake_their_brand_hues(qapp):
-    """#930: Ko-fi and Sponsor carry their brand hues — mid-tones that read
-    on both schemes — instead of the scheme ink; github and issues keep the
-    ink. The hue lives in the file, so the render-time swap never touches
-    it."""
+    """#930/#933: Ko-fi and Sponsor carry their muted brand hues instead of
+    the scheme ink; github and issues keep the ink. The hue lives in the
+    file, so the render-time swap never touches it."""
     for name, hue in _LINK_BRAND_HUES.items():
         text = (gui_vendors.ICONS_DIR / gui_vendors.LINK_MARKS[name]).read_text(
             encoding="utf-8"
