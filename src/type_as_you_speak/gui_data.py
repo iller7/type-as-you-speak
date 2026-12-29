@@ -450,7 +450,8 @@ TIPS = {
     ),
     "hotwords": (
         "Words the app keeps getting wrong - names, products, "
-        "jargon. One per line (commas work too). Keep it short: "
+        "jargon. One per line; commas and semicolons separate "
+        "entries and cannot appear inside one. Keep it short: "
         "every entry nudges the model a little, so a very long list "
         "can backfire."
     ),
