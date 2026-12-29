@@ -9,8 +9,17 @@
 # (#648) and the consent-gated fixer (#559) are untouched.
 CUDA_EXTRA = $(shell python3 scripts/check-cuda-presence.py)
 
+# The same strip hits the engine chain: the venv may already carry it
+# (the GUI's Install system tools button, or an explicit extra sync). uv's
+# precise sync prunes it too, so the re-sync asks for the engine extra the
+# venv holds (#859, extending #855's preservation). Detection reads the
+# chain facts from pyproject.toml — stdlib-only, outside uv, like the
+# runtime check above. No complete chain (absent or partial) -> no flag:
+# the light default (#648) holds and the product's install path re-runs.
+ENGINE_EXTRA = $(shell python3 scripts/check-engine-presence.py)
+
 setup:
-	uv sync --locked --extra gui $(CUDA_EXTRA)
+	uv sync --locked --extra gui $(CUDA_EXTRA) $(ENGINE_EXTRA)
 	@echo 'Next: uv run --locked tays setup — diagnoses the system tools and offers the consent-gated GPU runtime fix (asks before installing anything).'
 
 check: lint test
