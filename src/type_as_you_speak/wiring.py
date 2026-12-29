@@ -156,8 +156,9 @@ def build_id() -> str | None:
     launch, so the About disclosure names that build — the short hash when
     running from a git checkout, nothing when packaged (the header's version
     is then the identity). Read from the git directory directly (loose ref,
-    packed ref, detached HEAD, worktree pointer); a missing or unreadable
-    metadata degrades to None rather than failing the window."""
+    packed ref, detached HEAD, worktree pointer — and a linked worktree's
+    refs, which live in the common dir it names, #849); a missing or
+    unreadable metadata degrades to None rather than failing the window."""
     root = current_checkout()
     if root is None:
         return None
@@ -168,15 +169,30 @@ def build_id() -> str | None:
         head = (git / "HEAD").read_text(encoding="utf-8").strip()
     except OSError:
         return None
-    if head.startswith("ref: "):
-        ref = head[len("ref: ") :].strip()
-        loose = git / ref
+    if not head.startswith("ref: "):
+        return head[:7] if head else None
+    ref = head[len("ref: ") :].strip()
+    # A linked worktree's git dir holds HEAD, but the refs live in the
+    # common dir it points at (#849) — follow the commondir file so the
+    # lookup covers both, loose ref first then packed-refs.
+    dirs = [git]
+    common = git / "commondir"
+    if common.is_file():
+        try:
+            target = (git / common.read_text(encoding="utf-8").strip()).resolve()
+        except OSError:
+            target = None
+        if target is not None and target.is_dir():
+            dirs.append(target)
+    for d in dirs:
+        loose = d / ref
         if loose.is_file():
             try:
                 return loose.read_text(encoding="utf-8").strip()[:7]
             except OSError:
                 return None
-        packed = git / "packed-refs"
+    for d in dirs:
+        packed = d / "packed-refs"
         if packed.is_file():
             try:
                 for line in packed.read_text(encoding="utf-8").splitlines():
@@ -187,8 +203,7 @@ def build_id() -> str | None:
                         return parts[0][:7]
             except OSError:
                 return None
-        return None
-    return head[:7] if head else None
+    return None
 
 
 def _checkout_root(path: str) -> Path:

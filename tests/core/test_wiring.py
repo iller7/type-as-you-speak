@@ -768,6 +768,46 @@ def test_build_id_is_none_when_git_metadata_is_missing(tmp_path, monkeypatch):
     assert wiring.build_id() is None
 
 
+def test_build_id_reads_a_linked_worktrees_ref(tmp_path, monkeypatch):
+    """#849: a linked worktree's git dir holds HEAD, but the branch ref
+    lives in the common dir — build_id follows the commondir pointer so
+    the disclosure names the running HEAD there too."""
+    common = tmp_path / "main" / ".git"
+    (common / "refs" / "heads" / "fix").mkdir(parents=True)
+    (common / "refs" / "heads" / "fix" / "x").write_text(
+        "9ce14c9abcdef0123456789abcdef01234567\n"
+    )
+    wt_git = common / "worktrees" / "wt"
+    wt_git.mkdir(parents=True)
+    (wt_git / "HEAD").write_text("ref: refs/heads/fix/x\n")
+    (wt_git / "commondir").write_text("../..\n")
+    root = tmp_path / "wt"
+    root.mkdir()
+    (root / ".git").write_text(f"gitdir: {wt_git}\n")
+    monkeypatch.setattr(wiring, "current_checkout", lambda: root)
+    assert wiring.build_id() == "9ce14c9"
+
+
+def test_build_id_reads_a_packed_ref_from_the_common_dir(tmp_path, monkeypatch):
+    """#849: same for a ref that exists only in the common dir's
+    packed-refs — the lookup must not stop at the worktree git dir."""
+    common = tmp_path / "main" / ".git"
+    common.mkdir(parents=True)
+    (common / "packed-refs").write_text(
+        "# pack-refs with: peeled fully-pealed sorted \n"
+        "9ce14c9abcdef0123456789abcdef01234567 refs/heads/main\n"
+    )
+    wt_git = common / "worktrees" / "wt"
+    wt_git.mkdir(parents=True)
+    (wt_git / "HEAD").write_text("ref: refs/heads/main\n")
+    (wt_git / "commondir").write_text("../..\n")
+    root = tmp_path / "wt"
+    root.mkdir()
+    (root / ".git").write_text(f"gitdir: {wt_git}\n")
+    monkeypatch.setattr(wiring, "current_checkout", lambda: root)
+    assert wiring.build_id() == "9ce14c9"
+
+
 def test_build_id_matches_the_real_checkout():
     """Running from this repository, the disclosure names the running HEAD."""
     import subprocess
