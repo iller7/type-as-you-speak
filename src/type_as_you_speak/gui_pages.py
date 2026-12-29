@@ -130,6 +130,12 @@ class TypingPage(QWidget):
         )
         form.addRow(replace)
         self.fields["replace_at_end"] = replace
+        # Copy-on-end (#920): the opt-in end-of-session clipboard copy.
+        copy_end = QCheckBox(
+            self.tr("Copy the final text to the clipboard when dictation ends")
+        )
+        form.addRow(copy_end)
+        self.fields["copy_on_end"] = copy_end
 
         decode = QGroupBox(self.tr("Decode stability"))
         form = QFormLayout(decode)

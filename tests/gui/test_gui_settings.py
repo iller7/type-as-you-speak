@@ -2137,6 +2137,17 @@ def test_replace_at_end_control_exists_on_by_default_with_tip(standalone):
     assert standalone._tips.get(replace) == gui_data.TIPS["replace_at_end"]
 
 
+def test_copy_on_end_control_exists_off_by_default_with_tip(standalone):
+    from type_as_you_speak import gui_data
+
+    standalone.reload()
+    # #920: the end-of-session clipboard copy is opt-in — off by default,
+    # nothing is copied automatically.
+    copy_end = standalone._fields["copy_on_end"]
+    assert copy_end.isChecked() is False
+    assert standalone._tips.get(copy_end) == gui_data.TIPS["copy_on_end"]
+
+
 # ---- text cleanup controls (#454) ------------------------------------------------
 
 

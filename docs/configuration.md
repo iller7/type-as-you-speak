@@ -95,6 +95,14 @@ The app records exactly what it typed and compares it with the final transcript.
 
 The mechanism is a verified selection plus plain keystrokes, over the desktop accessibility interface on a local Unix socket: no network, no clipboard on this path, and the same behaviour on Wayland and X11 — no X11-only tools required. Applications that keep their text private to the accessibility interface keep the typed words as-is. Toggle: `replace_at_end` (on by default), shown in the settings window under **Typing** (Delivery). Per-run override: `DICTATE_REPLACE_AT_END`.
 
+## Copy on end
+
+Opt-in: with `copy_on_end` on, the final transcript is copied to the clipboard when the session ends — and it stays there: the clipboard-restore helper never rides this path, because you asked for the text. The copy uses the same desktop clipboard tool as the fallback, and the text rides a pipe — never the arguments, the environment, a file or the logs (char counts only). Strict offline mode is unaffected.
+
+This is the answer to the session that placed nothing: when no text box had focus, the typed words had nowhere to go. With `copy_on_end` on, the clipboard carries the final transcript and a failed placement's notification names it. With it off (the default), the pill opens with the transcript instead — the manual show path (#917), so the Monitor's suppression of the automatic pill (#834) cannot swallow it — and the text is reachable from there, never silently nowhere. The fallback is the delivery surface, not the dictation-time pill: it opens on the failed placement alone, and closing it follows the pill's usual close rules.
+
+Shown in the settings window under **Typing** (Delivery). Per-run override: `DICTATE_COPY_ON_END`.
+
 ## Clipboard fallback
 
 When ydotool cannot inject into the focused window, the fallback delivers the dictated text on the clipboard instead: each committed chunk is copied and you paste it yourself. The done notification says the text is on the clipboard. Overwriting the clipboard is privacy-relevant — clipboard managers keep a history and other applications can read it — so the fallback preserves the previous clipboard:

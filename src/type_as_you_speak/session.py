@@ -55,7 +55,18 @@ def _on_signal(signum, frame):
         runtime._stop["cancel"] = True
 
 
-def _replace_at_end(typed_span, committed, typed_any, copied_any):
+def _copy_on_end(committed):
+    """Copy-on-end (#920): the opt-in end-of-session copy — the final
+    transcript to the clipboard, where the user asked for it. The gate is
+    the config key alone (empty text is the mechanism's own no-op); the
+    promise is that the text stays, so no #429 snapshot/restore rides this
+    path. Returns whether the clipboard now carries the final transcript."""
+    if not runtime.COPY_ON_END:
+        return False
+    return typing.copy_for_end(committed)
+
+
+def _replace_at_end(typed_span, committed, typed_any, copied_any, copied_for_end=False):
     """Replace-at-end (#468): swap the span typed live for the finalised
     transcript, silently — no window, no user action. Span-only and
     verified against the field before anything is touched; on anything but
@@ -66,7 +77,13 @@ def _replace_at_end(typed_span, committed, typed_any, copied_any):
     the same text in the common case, and re-typing it would be redundant
     (design point 3). The no-divergence skip is logged (reason only, never
     content) so a session that ended without a replace is attributable in
-    live.log."""
+    live.log.
+
+    Copy-on-end (#920) changes the failure-side answer: when the final
+    transcript is already on the clipboard the notification names it and no
+    second surface opens; otherwise the pill fallback opens the pill with
+    the transcript, so a session that placed nothing leaves the text
+    reachable instead of silently nowhere."""
     if not (
         runtime.REPLACE_AT_END
         and typed_any
@@ -83,13 +100,28 @@ def _replace_at_end(typed_span, committed, typed_any, copied_any):
     outcome = atspi.replace_span(typed_span, committed, typing.type_exact)
     if outcome == "replaced":
         session_log.log("replace-at-end: final transcript replaced the typed span")
-    else:
-        session_log.log(f"replace-at-end: {outcome} — field left as typed")
+        return
+    session_log.log(f"replace-at-end: {outcome} — field left as typed")
+    if copied_for_end:
+        # #920: the clipboard carries the final transcript — name it.
         system._notify(
             "Dictation",
-            "The final text could not be placed automatically — it is in "
-            "the capture panel.",
+            "The final text could not be placed automatically — it is on "
+            "your clipboard.",
         )
+        return
+    system._notify(
+        "Dictation",
+        "The final text could not be placed automatically — it is in "
+        "the capture panel.",
+    )
+    # #920: nothing else carries the text — the pill is the surface
+    # that does. The manual path (#917): the #834 auto guard must not
+    # swallow it. Deferred import, as the failure-side helpers in
+    # typing.py do: lifecycle is the CLI-side control plane.
+    from . import lifecycle
+
+    lifecycle.show_pill()
 
 
 def _onset_head(
@@ -1498,10 +1530,18 @@ def run_session(reader, prepared=None):
     stream.committed = _finalise_whole_transcript(stream.committed)
     stream.committed = _cleanup_model_pass(stream.committed)
     _record_transcript_history(stream.committed)
+    # Copy-on-end (#920): before the swap decision, so a failed swap can
+    # name the clipboard instead of the capture panel — and so a
+    # successful copy cancels the #429 restore below.
+    copied_for_end = _copy_on_end(stream.committed)
     # Replace-at-end (#468): swap the finalised span before the done signal —
     # the swap is part of delivery, and a failed swap must notify (D4).
     _replace_at_end(
-        stream.typed_span, stream.committed, stream.typed_any, stream.copied_any
+        stream.typed_span,
+        stream.committed,
+        stream.typed_any,
+        stream.copied_any,
+        copied_for_end,
     )
     if not runtime._stop["flag"]:
         if stream.typed_any or stream.copied_any:
@@ -1524,10 +1564,13 @@ def run_session(reader, prepared=None):
                 f"The audio source stopped before any speech was heard "
                 f"({stream.source_ended}). Details are in the session log."
             )
-    if stream.copied_any:
+    if stream.copied_any and not copied_for_end:
         # #429: hand the snapshot to the detached restore helper — it fires
         # after this process exits, so the session never lingers on its
         # lock. The notify_done() above reads the fallback state first.
+        # #920: a successful copy-on-end copy cancels the handoff — the
+        # clipboard is meant to hold the dictation text now, and the
+        # helper's unchanged-guard could otherwise restore over it.
         typing.schedule_clipboard_restore()
     session_log.log(
         f"done in {time.time() - session_start:.1f}s "

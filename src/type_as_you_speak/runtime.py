@@ -117,6 +117,10 @@ CLIPBOARD_RESTORE_S = float(CFG.get("clipboard_restore_s"))
 # `replace_at_end`; default on). Loaded once at startup like the other
 # knobs — a config change applies to the next session.
 REPLACE_AT_END = bool(CFG.get("replace_at_end"))
+# Copy-on-end (#920): copy the final transcript to the clipboard at
+# session end (config `copy_on_end`; off by default — the text stays, no
+# #429 restore rides the path).
+COPY_ON_END = bool(CFG.get("copy_on_end"))
 CHUNK_S = float(CFG["chunk_s"])  # audio chunk size (loop pacing)
 VAD_THRESHOLD = float(CFG["vad_threshold"])  # mean Silero prob that is speech
 PREROLL_S = float(CFG["preroll_s"])  # pre-speech audio retained (onset margin)

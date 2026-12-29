@@ -1707,6 +1707,44 @@ def test_typed_session_never_schedules_a_clipboard_restore(session, monkeypatch)
     assert scheduled == []
 
 
+def test_copy_on_end_copies_the_final_transcript(session, monkeypatch):
+    # #920: opted in, the final transcript is copied to the clipboard at
+    # session end — the text stays there.
+    monkeypatch.setattr(engine.runtime, "COPY_ON_END", True)
+    copied = []
+    monkeypatch.setattr(
+        engine.typing, "copy_for_end", lambda t: copied.append(t) or True
+    )
+    assert session.run() == 0
+    assert len(copied) == 1
+    assert copied[0].strip()  # the final committed text, not empty
+
+
+def test_copy_on_end_off_never_copies(session, monkeypatch):
+    # Off by default: nothing is copied automatically — Copy stays explicit.
+    copied = []
+    monkeypatch.setattr(
+        engine.typing, "copy_for_end", lambda t: copied.append(t) or True
+    )
+    assert session.run() == 0
+    assert copied == []
+
+
+def test_copy_on_end_delivery_cancels_the_restore(session, monkeypatch):
+    # #429 x #920: when the copy-on-end copy delivered, the clipboard is
+    # meant to hold the dictation text — the restore helper must not undo
+    # it, even though the fallback copied mid-session.
+    monkeypatch.setattr(engine.typing, "make_type", lambda: lambda t: "copied")
+    monkeypatch.setattr(engine.runtime, "COPY_ON_END", True)
+    monkeypatch.setattr(engine.typing, "copy_for_end", lambda t: True)
+    scheduled = []
+    monkeypatch.setattr(
+        engine.typing, "schedule_clipboard_restore", lambda: scheduled.append(True)
+    )
+    assert session.run() == 0
+    assert scheduled == []
+
+
 def test_warn_output_tools_names_both_missing_tools(monkeypatch):
     # A session with neither ydotool nor pactl must say so at startup: the
     # degradation is visible, not silent. Each line names the tool and

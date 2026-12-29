@@ -96,6 +96,14 @@ L'application enregistre exactement ce qu'elle a tapé et le compare à la trans
 
 Le mécanisme est une sélection vérifiée plus des frappe simple, via l'interface d'accessibilité du bureau sur un socket Unix local : ni réseau, ni presse-papiers sur ce chemin, et le même comportement sur Wayland et X11 — aucun outil réservé à X11 n'est nécessaire. Les applications qui gardent leur texte privé de l'interface d'accessibilité conservent les mots tels que tapés. Commutateur : `replace_at_end` (activé par défaut), visible dans la fenêtre de paramètres sous **Typing** (Delivery). Remplacement par exécution : `DICTATE_REPLACE_AT_END`.
 
+## Copie en fin de session
+
+Au choix : avec `copy_on_end` activé, la transcription finale est copiée dans le presse-papiers à la fin de la session — et elle y reste : l'assistant de restauration du presse-papiers ne s'applique pas à ce trajet, parce que vous avez demandé le texte. La copie utilise le même outil de presse-papiers du bureau que le recours, et le texte circule par un pipe — jamais dans les arguments, l'environnement, un fichier ou les journaux (comptes de caractères uniquement). Le mode strict hors ligne n'est pas affecté.
+
+C'est la réponse de la session qui n'a rien placé : quand aucune zone de texte n'avait le focus, les mots tapés n'avaient nulle part où aller. Avec `copy_on_end` activé, le presse-papiers porte la transcription finale et la notification d'un placement raté la nomme. Avec le réglage off (par défaut), la pastille s'ouvre plutôt avec la transcription — le chemin manuel (#917), pour que la suppression de la pastille automatique par le Monitor (#834) ne l'avale pas — et le texte reste accessible depuis, jamais silencieusement absent. Le recours est la surface de livraison, pas la pastille de dictée : il ne s'ouvre qu'au placement raté, et le fermer suit les règles de fermeture habituelles de la pastille.
+
+Visible dans la fenêtre de paramètres sous **Typing** (Delivery). Remplacement par exécution : `DICTATE_COPY_ON_END`.
+
 ## Recours au presse-papiers
 
 Quand ydotool ne parvient pas à injecter dans la fenêtre active, le recours livre le texte dicté sur le presse-papiers : chaque bloc validé est copié et vous le collez vous-même. La notification de fin signale que le texte se trouve sur le presse-papiers. Écraser le presse-papiers touche à la confidentialité — les gestionnaires de presse-papiers en conservent un historique et d'autres applications peuvent le lire — le recours préserve donc le presse-papiers précédent :
