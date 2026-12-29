@@ -3,8 +3,9 @@
 """The adapter word round (_round_words, #288): engine adapters with word
 timestamps (parakeet) commit through the whisper path's #120 gate and word
 timing, with the engine-capability differences — no decode priming (no
-prompt API), no hotword-leak guard (only injection can re-emit), no whisper
-CPU-fallback ladder. These tests register a fake adapter engine, so they
+prompt API), no hotword-leak guard (only injection can re-emit). The
+#812 in-session recovery ladder is pinned in test_session_adapter_recovery.py.
+These tests register a fake adapter engine, so they
 exercise the session machinery without any model. Whisper's own word tests
 stay in test_session.py; the wordless gate's stay in test_session_wordless.py.
 
@@ -264,10 +265,13 @@ def test_empty_words_skip_the_round(monkeypatch, tmp_path):
 
 
 def test_transcribe_error_retries_without_typing(monkeypatch, tmp_path):
-    # No whisper CPU-fallback ladder on the adapter round: a mid-session
-    # failure logs and retries next round (the blob path's stance). The two
-    # failed rounds consume no reading and commit nothing; the first good
-    # round sets the baseline; the final flush commits the whole reading.
+    # #812's fail-closed degradation: when the recovery ladder has no holder
+    # to reconnect to and the local rebuild finds no cached weights, a
+    # mid-session failure logs and retries next round — the rebuild raises,
+    # so the failed rounds consume no reading and commit nothing. The first
+    # good round sets the baseline; the final flush commits the whole
+    # reading. The ladder's recovering legs are pinned in
+    # test_session_adapter_recovery.py.
     fail = {"n": 2}
     readings = [
         [("hello", 0.0, 0.4)],
@@ -287,6 +291,16 @@ def test_transcribe_error_retries_without_typing(monkeypatch, tmp_path):
         return [SimpleNamespace(word=w, start=st, end=e) for (w, st, e) in words]
 
     monkeypatch.setattr(provider, "transcribe_words", wrapped)
+    # Hermetic ladder: no holder feature (nothing to probe), and the local
+    # rebuild fails closed on uncached weights.
+    monkeypatch.setattr(
+        engine.runtime, "CFG", dict(engine.runtime.CFG, resident_engine=False)
+    )
+
+    def uncached_build():
+        raise FileNotFoundError("weights not cached")
+
+    monkeypatch.setattr(provider, "build", uncached_build)
     assert s.run(speech(3)) == 0
     assert fail["n"] == 0
     assert transcript(tmp_path)["text"] == "hello world"

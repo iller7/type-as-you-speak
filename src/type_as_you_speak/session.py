@@ -453,6 +453,10 @@ class _Stream:
         self.last_speech = None
         # The CPU fallback model, built once by whisper's fallback ladder.
         self.cpu_fallback = None
+        # The adapter in-session fallback (#812): a reconnected holder or a
+        # CPU-forced local rebuild of the same engine, built once; every
+        # adapter round checks it before the resident/provider call.
+        self.local_fallback = None
 
 
 def _commit_delivery(stream, new_text, type_text):
@@ -583,6 +587,68 @@ def _engage_cpu_fallback(stream, reason):
         runtime.RUNTIME.update(model="small.en", device="cpu")
         state_files.write_live_state()
         session_log.log(f"{reason} — cpu small.en for the rest of this session")
+
+
+def _engage_adapter_fallback(stream, prepared, reason):
+    """#812: the adapter engines' in-session recovery ladder, mirroring
+    whisper's one-shot shape. The adapter models have no small CPU sibling,
+    so the ladder is: first a zero-wait reconnect probe to a holder that
+    respawned (resident.try_connect never raises and never blocks) — per
+    failure, so a holder that dies again is recovered when it respawns. The
+    probe can only answer while the session's own connection is dead — the
+    holder serves one connection at a time — so a probe success always means
+    the stashed proxy is gone, and the fresh one replaces it (the session
+    keeps exactly one; the replaced proxy is closed). A transient
+    holder-side error on a live connection therefore falls through to the
+    local leg: considered — dropping the errored proxy is the recovery,
+    because re-decoding the object that just failed is what this issue
+    removes. Else the stashed CPU-forced local rebuild of the SAME engine's
+    model: cache-only, inside the offline guard that already applied before
+    run_session, so it can never download. One-shot on success — a failed
+    rebuild is not stashed, so the next failure retries it (a cache-miss
+    failure is a fast lookup, not a load). If it keeps failing closed
+    (uncached weights / missing extra) the session degrades to today's
+    honest non-delivery report — never a download, never a crash. Logging
+    stays type-name-only per the house privacy contract."""
+    from . import resident
+
+    if runtime.CFG.get("resident_engine") and resident.supported():
+        proxy = resident.try_connect(runtime.ENGINE)
+        if proxy is not None:
+            stale = stream.local_fallback
+            stream.local_fallback = proxy
+            if getattr(stale, "resident", False):
+                stale.close()  # idempotent; a dead socket just closes
+            session_log.log(f"{reason} — reconnected holder")
+            return proxy
+
+    cached = stream.local_fallback
+    if getattr(cached, "resident", False):
+        # The cached holder died again and nothing respawned: drop it and
+        # fall through to the local leg.
+        cached.close()
+        stream.local_fallback = None
+    elif cached is not None:
+        return cached
+
+    _model, _vad, provider, _type = prepared
+    prev_device = runtime.CFG.get("device")
+    try:
+        runtime.CFG["device"] = "cpu"
+        built = provider.build()
+    except Exception as e:
+        session_log.log(f"{reason} — local fallback unavailable ({type(e).__name__})")
+        return None
+    finally:
+        if prev_device is None:
+            runtime.CFG.pop("device", None)
+        else:
+            runtime.CFG["device"] = prev_device
+    stream.local_fallback = built
+    runtime.RUNTIME.update(device="cpu")
+    state_files.write_live_state()
+    session_log.log(f"{reason} — cpu local model for the rest of this session")
+    return built
 
 
 def _transcribe_whisper(stream, model, audio_data, prompt, source="main"):
@@ -890,11 +956,14 @@ def _round_words(stream, prepared, commit_lag, now, force_commit=False):
     continuation fixes and retention are the whisper path's, shared
     through _gated_words/_word_parts. The differences are each engine's
     capability: no decode priming (the engines with adapters document no
-    prompt API — the committed tail is not sent), no hotword-leak guard
-    (only engines that inject hotwords can re-emit them), and no whisper
-    CPU-fallback ladder (a mid-session failure logs and retries next
-    round, as in the blob path)."""
+    prompt API — the committed tail is not sent), and no hotword-leak guard
+    (only engines that inject hotwords can re-emit them). The recovery
+    ladder is #812's own, not whisper's CPU fallback: a mid-session failure
+    reconnects to a respawned holder or builds a CPU-forced local model
+    once, then re-decodes the retained segment."""
     model, vad, provider, type_text = prepared
+    if stream.local_fallback is not None:
+        model = stream.local_fallback
     if not stream.pending:
         return
     audio = np.concatenate(stream.pending)
@@ -923,9 +992,26 @@ def _round_words(stream, prepared, commit_lag, now, force_commit=False):
         else:
             words = provider.transcribe_words(model, segment, None)
     except Exception as e:
-        session_log.log(f"transcribe error: {type(e).__name__}")
+        # #812: recover in-session — reconnect to a respawned holder or build
+        # a CPU-forced local model, then re-decode the same segment. If the
+        # ladder hands back the very model that just failed (a cached
+        # fallback), do not re-decode it: log and retry next round, as
+        # before.
         stream.last_round_at = now
-        return
+        fb = _engage_adapter_fallback(
+            stream, prepared, f"transcribe error ({type(e).__name__})"
+        )
+        if fb is None or fb is model:
+            session_log.log(f"transcribe error: {type(e).__name__}")
+            return
+        try:
+            if getattr(fb, "resident", False):
+                words = fb.transcribe_words(segment)
+            else:
+                words = provider.transcribe_words(fb, segment, None)
+        except Exception as e2:
+            session_log.log(f"transcribe error: {type(e2).__name__}")
+            return
     stream.last_round_at = now
     if not words:
         stream.prev_reading = []
@@ -993,6 +1079,8 @@ def _round_blob(stream, prepared, commit_lag, now, force_commit=False):
     force-commits, as in whisper.
     """
     model, vad, provider, type_text = prepared
+    if stream.local_fallback is not None:
+        model = stream.local_fallback
     if not stream.pending:
         return
     audio = np.concatenate(stream.pending)
@@ -1027,12 +1115,26 @@ def _round_blob(stream, prepared, commit_lag, now, force_commit=False):
         else:
             raw = provider.transcribe(model, segment, prompt)
     except Exception as e:
-        # No CPU fallback model to engage (that is whisper's ladder); a
-        # mid-session failure just logs and retries next round — the
-        # commit gate + clean_hallucinations are the net.
-        session_log.log(f"transcribe error: {type(e).__name__}")
+        # #812: recover in-session — reconnect to a respawned holder or build
+        # a CPU-forced local model, then re-decode the same segment. If the
+        # ladder hands back the very model that just failed (a cached
+        # fallback), do not re-decode it: log and retry next round, as
+        # before.
         stream.last_round_at = now
-        return
+        fb = _engage_adapter_fallback(
+            stream, prepared, f"transcribe error ({type(e).__name__})"
+        )
+        if fb is None or fb is model:
+            session_log.log(f"transcribe error: {type(e).__name__}")
+            return
+        try:
+            if getattr(fb, "resident", False):
+                raw = fb.transcribe_blob(segment, prompt)
+            else:
+                raw = provider.transcribe(fb, segment, prompt)
+        except Exception as e2:
+            session_log.log(f"transcribe error: {type(e2).__name__}")
+            return
     stream.last_round_at = now
     # Leak guard for engines that inject hotwords only — an engine without
     # a prompt API names your hotwords as genuine dictation (see
