@@ -7,6 +7,7 @@ for Hebrew)."""
 import re
 
 from type_as_you_speak.gui_data import (
+    TIPS,
     LANGUAGES,
     _lang_code,
     _lang_display,
@@ -94,3 +95,10 @@ def test_model_size_finds_direct_and_twin_names():
     assert _model_size("tiny.en") != ""  # direct table hit
     assert _model_size("tiny").startswith("≈")  # the twin gets the sibling size
     assert _model_size("no-such-model") == ""
+
+
+def test_hotwords_tip_states_the_separator_contract():
+    """#895: "commas work too" read as an invitation to put a comma inside
+    an entry; commas and semicolons separate entries and cannot appear
+    inside one. The tip must say so."""
+    assert "cannot appear inside one" in TIPS["hotwords"]

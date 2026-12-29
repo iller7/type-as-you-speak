@@ -191,3 +191,24 @@ def test_voice_commands_doc_states_the_leading_hash_contract():
     assert "hotwords" not in fr_para.lower()
     assert "Lines starting with `#`" in en_para
     assert "commençant par `#`" in fr_para
+
+
+def test_hotwords_doc_states_the_separator_contract():
+    """#895: the wording implied a comma could sit inside a hotword entry
+    ("commas work too" in the GUI tip), but commas and semicolons are
+    separators at every surface — the editor splits the box on them, the
+    runtime inline value splits on them, and the engine prompt joins
+    entries with commas, so a comma inside an entry fragments it
+    everywhere. The docs must state the contract."""
+    en = (ROOT / "docs" / "configuration.md").read_text(encoding="utf-8")
+    fr = (ROOT / "docs" / "fr" / "configuration.md").read_text(encoding="utf-8")
+    en_para = next(
+        line for line in en.splitlines() if "hotwords, tails and fillers" in line
+    )
+    fr_para = next(
+        line
+        for line in fr.splitlines()
+        if "hotwords, de tails et de remplissages" in line
+    )
+    assert "Commas and semicolons separate entries" in en_para
+    assert "Les virgules et les points-virgules séparent les entrées" in fr_para
