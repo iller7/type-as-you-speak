@@ -175,7 +175,7 @@ def replay(
             try:
                 reader = audio.AudioReader()
                 _await_first_audio(reader)
-                session.run_session(reader, time.time(), prepared=prepared)
+                session.run_session(reader, prepared=prepared)
             finally:
                 os.environ.pop("DICTATE_WAV", None)
                 if reader is not None:
