@@ -343,14 +343,52 @@ def test_replacement_defaults_are_not_shared(tmp_path, monkeypatch):
 
 
 def test_replacement_env_overrides(tmp_path, monkeypatch):
+    # #873: the env channel carries the file's lines-only format — entries
+    # are newline-separated. This test used to pin semicolon-separated
+    # entries: an env-only format the file channel contradicted, the
+    # split the audit flagged.
     for name in config._ENV_MAP:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
-    monkeypatch.setenv("DICTATE_REPLACEMENTS", "js => JavaScript; node js => Node.js")
+    monkeypatch.setenv("DICTATE_REPLACEMENTS", "js => JavaScript\nnode js => Node.js")
     monkeypatch.setenv("DICTATE_REPLACEMENTS_FILE", "/tmp/sentinel-replacements.txt")
     cfg = config.load_config()
     assert cfg["replacements"] == ["js => JavaScript", "node js => Node.js"]
     assert cfg["replacements_file"] == "/tmp/sentinel-replacements.txt"
+
+
+def test_replacement_env_keeps_commas_in_a_phrase(tmp_path, monkeypatch):
+    # #873: the lines-only contract survives the env channel — a comma
+    # inside a phrase is content, exactly as in the file channel (the
+    # audit's reproduction: the file kept the entry whole while env
+    # truncated it mid-phrase).
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("DICTATE_REPLACEMENTS", "hello => world, again")
+    assert config.load_config()["replacements"] == ["hello => world, again"]
+
+
+def test_cleanup_rules_env_keeps_commas_in_a_phrase(tmp_path, monkeypatch):
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("DICTATE_CLEANUP_RULES", "drop-after: note, the real")
+    assert config.load_config()["cleanup_rules"] == ["drop-after: note, the real"]
+
+
+def test_env_list_blank_lines_are_dropped(tmp_path, monkeypatch):
+    # The file contract ignores blank lines; the env channel matches.
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv(
+        "DICTATE_CLEANUP_RULES", " drop-after: one \n\n  drop-after: two \n"
+    )
+    assert config.load_config()["cleanup_rules"] == [
+        "drop-after: one",
+        "drop-after: two",
+    ]
 
 
 # ---- user text hook (#456) ---------------------------------------------------------

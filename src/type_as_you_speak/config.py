@@ -384,6 +384,15 @@ def _env_list(raw: str) -> list[str]:
     return [e.strip() for e in re.split(r"[,;]", raw) if e.strip()]
 
 
+def _env_lines(raw: str) -> list[str]:
+    """Lines-only list for keys whose file contract is lines-only (#873):
+    one entry per line, entries separated by newlines — a comma or
+    semicolon inside a line is content, exactly as in the file channel.
+    The comma/semicolon split of _env_list belongs to the comma-list keys
+    (fillers) only."""
+    return [e.strip() for e in raw.splitlines() if e.strip()]
+
+
 # Environment variable -> config key (quick overrides).
 _ENV_MAP: dict[str, tuple[str, Callable[[str], object]]] = {
     "DICTATE_STRICT_OFFLINE": (
@@ -417,10 +426,10 @@ _ENV_MAP: dict[str, tuple[str, Callable[[str], object]]] = {
     "DICTATE_CLEANUP": ("cleanup_text", _env_bool),
     "DICTATE_CLEANUP_FILLERS": ("cleanup_fillers", _env_list),
     "DICTATE_CLEANUP_FILLERS_FILE": ("cleanup_fillers_file", str),
-    "DICTATE_CLEANUP_RULES": ("cleanup_rules", _env_list),
+    "DICTATE_CLEANUP_RULES": ("cleanup_rules", _env_lines),
     "DICTATE_CLEANUP_RULES_FILE": ("cleanup_rules_file", str),
     "DICTATE_CLEANUP_MODEL": ("cleanup_model", _env_bool),
-    "DICTATE_REPLACEMENTS": ("replacements", _env_list),
+    "DICTATE_REPLACEMENTS": ("replacements", _env_lines),
     "DICTATE_REPLACEMENTS_FILE": ("replacements_file", str),
     "DICTATE_VOICE_COMMANDS": ("voice_commands", _env_bool),
     "DICTATE_VOICE_COMMANDS_FILE": ("voice_commands_file", str),
