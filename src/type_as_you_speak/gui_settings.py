@@ -78,7 +78,7 @@ from .config import (
     read_corrections,
     user_config_path,
 )
-from . import gui_data, gui_system
+from . import gui_data, gui_system, gui_wave
 from .gui_download import ModelDownload, ToolInstall
 
 
@@ -268,6 +268,13 @@ class SettingsWindow(QMainWindow):
             tabs.addTab(AboutView(self), self.tr("About"))
             root.addWidget(tabs, 1)
             root.addWidget(self._actions_widget)
+            # #836: the standalone strip wears the SAME tokens as the
+            # Monitor's — one implementation (gui_wave.style_tab_bar) —
+            # and the scheme bridge restyles it live. The connection is
+            # made only here: the embedded window never shows a strip of
+            # its own, its host owns that.
+            gui_wave.scheme_changed.connect(self._apply_tab_chrome)
+            self._apply_tab_chrome()
         # Embedded: the host lifts page() widgets into its own tab strip and
         # places actions_widget where it wants; this window shows nothing
         # itself (stays a hidden child of the host).
@@ -886,6 +893,20 @@ class SettingsWindow(QMainWindow):
             message += " — " + notice
         self._say(message, 4000)
 
+    def _apply_tab_chrome(self, _scheme=None) -> None:
+        """#836: the standalone window's tab strip — the same token style
+        as the Monitor's (gui_wave.style_tab_bar, the one implementation),
+        re-applied on every scheme change through the bridge. The
+        stylesheet at the tab bar stops Qt's app-palette propagation at
+        the QTabWidget (the #677/#830 finding), so the re-wear also puts
+        the app palette on the strip's widget, resuming propagation into
+        the pane subtree — the Monitor's own treatment
+        (monitor._apply_scheme_chrome), for this host's strip."""
+        if getattr(self, "tabs", None) is None:
+            return  # embedded: the host owns the strip, not this window
+        gui_wave.style_tab_bar(self.tabs.tabBar())
+        self.tabs.setPalette(gui_wave.app_palette())
+
     def _apply_appearance(self) -> None:
         """#830: apply the picked appearance right away — update this
         process's palette cache and ask the platform to match it. Wired to
@@ -894,8 +915,6 @@ class SettingsWindow(QMainWindow):
         the palette or open; a platform without app-level scheme support
         ignores the request, and the choice still applies on open. Never
         blocks the save: the config write is the source of truth."""
-        from . import gui_wave
-
         gui_wave.set_appearance(str(self._fields["appearance"].currentData()))
         gui_wave.apply_platform_scheme()
 
@@ -1126,6 +1145,7 @@ del _name
 
 def main() -> int:
     app = QApplication.instance() or QApplication(sys.argv)
+    gui_wave.apply_app_palette()
     win = SettingsWindow()
     # Size the window to its content — with the compact tabs a fixed size
     # leaves an empty band at the bottom.

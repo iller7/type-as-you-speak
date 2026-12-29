@@ -229,6 +229,35 @@ THEME_NAMES = {
     "ayu-light": "Ayu Light",
 }
 
+# The history map's data-visualisation hues (#736, joined to the token
+# table by #836): saturated hues that hold contrast on the docs' light and
+# dark faces. The chrome stays on the tokens above — a theme is nine keys
+# of chrome, and the cloud is not chrome: it is the one DATA family of the
+# table, keyed by hue name in rank order (the most frequent topic always
+# opens on the first hue) and chosen per scheme, not per theme. The docs
+# CSS carries the matching --cloud-* variables and the drift guard pins
+# both families (#836's design decision: the guard's mapping widens
+# consciously — not excluded, not left as drift). gui_history_map reads
+# them from here and nowhere else.
+CLOUD_HUES_LIGHT = {
+    "violet": "#7c3aed",
+    "blue": "#2563eb",
+    "teal": "#0d9488",
+    "green": "#16a34a",
+    "orange": "#ea580c",
+    "red": "#dc2626",
+    "fuchsia": "#c026d3",
+}
+CLOUD_HUES_DARK = {
+    "violet": "#c4b5fd",
+    "blue": "#93c5fd",
+    "teal": "#5eead4",
+    "green": "#86efac",
+    "orange": "#fdba74",
+    "red": "#fca5a5",
+    "fuchsia": "#f0abfc",
+}
+
 
 # The scheme bridge (#836): the ONE restyle trigger every surface connects
 # to. It forwards the platform's colour-scheme changes and emits when the
@@ -361,6 +390,14 @@ def current_palette() -> dict[str, str]:
     return _active_tokens()
 
 
+def cloud_hues() -> dict[str, str]:
+    """The history map's data-visualisation hues for the active scheme
+    (#836): the light or dark family, keyed by hue name in rank order.
+    The map is the family's only reader — the hues live in the token
+    table so no surface carries raw hex of its own."""
+    return CLOUD_HUES_DARK if scheme_is_dark() else CLOUD_HUES_LIGHT
+
+
 def app_palette() -> QPalette:
     """The identity palette for the active scheme (#836): the token table
     in QPalette clothing, so native widgets — the Monitor's tabs, the
@@ -411,6 +448,31 @@ def apply_app_palette() -> None:
 
 # The bridge's palette path: every scheme change re-wears the palette.
 _bridge.scheme_changed.connect(lambda _scheme: apply_app_palette())
+
+
+def style_tab_bar(tab_bar) -> None:
+    """#677/#836: the tab strip in the scheme's tokens — unselected tabs
+    quiet (muted on panel), the selected one raised (ink on face,
+    blending into the pane), hover in the accent. ONE implementation
+    every host's strip calls — the Monitor's and the standalone settings
+    window's — so the two strips cannot drift (#836: no per-widget
+    stylesheet drift). The padding is what keeps descenders (the "g" in
+    "Typing/Stability") un-cropped whatever the platform style does.
+
+    The stylesheet rule makes Qt draw the tabs itself, which stops the
+    app-palette propagation at the QTabWidget: hosts that style a strip
+    must re-wear the app palette on the QTabWidget on every scheme
+    change (gui_wave's bridge does the app-wide half; the host resumes
+    propagation below the bar — see monitor._apply_scheme_chrome and
+    gui_settings._apply_tab_chrome)."""
+    t = current_palette()
+    tab_bar.setStyleSheet(
+        f"QTabBar::tab {{ background: {t['panel']}; color: {t['muted']};"
+        f" border: 1px solid {t['stroke']}; padding: 7px 14px; }}"
+        f"QTabBar::tab:selected {{ background: {t['face']};"
+        f" color: {t['ink']}; border-bottom-color: {t['face']}; }}"
+        f"QTabBar::tab:hover:!selected {{ color: {t['accent']}; }}"
+    )
 
 
 # Tick cadences: fast while levels flow, slow once the trace is frozen.

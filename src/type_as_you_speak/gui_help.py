@@ -22,6 +22,20 @@ from PySide6.QtWidgets import (
 from . import __version__, cli, gui_vendors, gui_wave, wiring
 
 
+def _bold_label(label: QLabel, size_pt: float | None = None) -> None:
+    """Make one label a heading: bold via the widget's own font, not a
+    per-widget stylesheet (#836: the token table owns the panels' looks,
+    and a stylesheet on a plain label is chrome-less drift waiting to
+    happen). The optional point size scales the heading above the app
+    default. One helper for every heading in this module, so the two
+    views cannot drift."""
+    f = label.font()
+    f.setBold(True)
+    if size_pt is not None:
+        f.setPointSizeF(size_pt)
+    label.setFont(f)
+
+
 class AboutView(QWidget):
     """The About content (name, version, license, links) as a standalone widget,
     so the standalone settings window (where it is a sub-tab) and the combined
@@ -39,7 +53,7 @@ class AboutView(QWidget):
         # The header is the window title's string, version included: the
         # version does not get a line of its own (issue #224 follow-up).
         name = QLabel(self.tr("tays Dictation ({v})").format(v=__version__))
-        name.setStyleSheet("font-weight: bold; font-size: 14pt;")
+        _bold_label(name, 14)
         v.addWidget(name)
         # Source-first disclosure (issue #469): where this install lives, and
         # which checkout a wiring points at — the same facts the status JSON,
@@ -79,7 +93,7 @@ class AboutView(QWidget):
         # reads as complete rather than sparse: the same engine this window
         # mirrors is driven by the `tays` command, one table row per command.
         cli_head = QLabel(self.tr("Command line"))
-        cli_head.setStyleSheet("font-weight: bold;")
+        _bold_label(cli_head)
         v.addWidget(cli_head)
         intro = QLabel(
             self.tr("Dictation also runs from a terminal as the `tays` command:")
@@ -108,7 +122,7 @@ class AboutView(QWidget):
         # dictation, this window and the tray have stopped, so a button
         # here would silently do nothing. Say so, and point at the docs.
         remove_head = QLabel(self.tr("Remove this installation"))
-        remove_head.setStyleSheet("font-weight: bold;")
+        _bold_label(remove_head)
         v.addWidget(remove_head)
         remove_note = QLabel(
             self.tr(
@@ -232,9 +246,7 @@ class HelpPanel(QWidget):
         v = QVBoxLayout(self)
         v.setContentsMargins(10, 10, 10, 10)
         self._heading = QLabel(self.tr("Help"))
-        hf = self._heading.font()
-        hf.setBold(True)
-        self._heading.setFont(hf)
+        _bold_label(self._heading)
         self._heading.setWordWrap(True)
         # The panel's own close (✕), in the heading's corner — the job the
         # dock's title-bar button did before the panel moved out of the

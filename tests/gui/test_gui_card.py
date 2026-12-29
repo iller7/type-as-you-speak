@@ -30,6 +30,22 @@ _DOCS_VAR = {
 }
 
 
+# The cloud's data-visualisation hues (#836): gui_wave carries them as the
+# palette's one data family and the docs CSS carries the matching --cloud-*
+# variables. The guard's mapping widens consciously here — the #836 design
+# decision: the hues are data, not chrome, but they live in one table and
+# cannot drift from the docs either. Not excluded, not left as drift.
+_CLOUD_DOCS_VAR = {
+    "violet": "--cloud-violet",
+    "blue": "--cloud-blue",
+    "teal": "--cloud-teal",
+    "green": "--cloud-green",
+    "orange": "--cloud-orange",
+    "red": "--cloud-red",
+    "fuchsia": "--cloud-fuchsia",
+}
+
+
 def test_palette_values_are_pinned_to_the_docs_css():
     # Every token the card paints must be the docs' value, both schemes —
     # the illustration is the product's identity, the app mirrors it.
@@ -43,6 +59,22 @@ def test_palette_values_are_pinned_to_the_docs_css():
         for key, value in palette.items():
             assert f"{_DOCS_VAR[key]}: {value}" in text, (
                 f"{name} palette '{key}' ({value}) no longer matches the docs CSS"
+            )
+
+
+def test_cloud_hues_are_pinned_to_the_docs_css():
+    # The history map's cloud hues (#836's consciously widened mapping):
+    # the docs CSS carries the matching --cloud-* variables, both schemes.
+    from type_as_you_speak import gui_wave
+
+    text = DOCS_CSS.read_text(encoding="utf-8")
+    for name, hues in (
+        ("light", gui_wave.CLOUD_HUES_LIGHT),
+        ("dark", gui_wave.CLOUD_HUES_DARK),
+    ):
+        for hue, value in hues.items():
+            assert f"{_CLOUD_DOCS_VAR[hue]}: {value}" in text, (
+                f"{name} cloud hue '{hue}' ({value}) no longer matches the docs CSS"
             )
 
 

@@ -186,7 +186,6 @@ def test_grid_scan_finds_a_spot_and_gives_up_when_full():
 def test_cloud_layout_wears_the_dark_palette(history_env, monkeypatch):
     from type_as_you_speak import history
     from type_as_you_speak import gui_wave
-    from type_as_you_speak.gui_history_map import _CLOUD_COLOURS_DARK
 
     monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
     history.append("the python keyboard", now=1000.0)
@@ -196,7 +195,7 @@ def test_cloud_layout_wears_the_dark_palette(history_env, monkeypatch):
     page.map_button.click()
     placed = page.map_window.view.cloud_layout(800, 600)
     assert placed
-    assert all(p.colour in _CLOUD_COLOURS_DARK for p in placed)
+    assert all(p.colour in gui_wave.CLOUD_HUES_DARK.values() for p in placed)
 
 
 def test_scheme_change_restyles_both_surfaces(history_env):

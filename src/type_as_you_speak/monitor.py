@@ -793,18 +793,12 @@ class MonitorWindow(QMainWindow):
             gui_card.style_action_button(btn, kind)
 
     def _apply_tab_style(self) -> None:
-        """#677: the tab strip in the scheme's tokens — unselected tabs
-        quiet (muted on panel), the selected one raised (ink on face,
-        blending into the pane), hover in the accent. The padding is what
-        keeps descenders un-cropped whatever the platform style does."""
-        t = gui_wave.current_palette()
-        self.tabs.tabBar().setStyleSheet(
-            f"QTabBar::tab {{ background: {t['panel']}; color: {t['muted']};"
-            f" border: 1px solid {t['stroke']}; padding: 7px 14px; }}"
-            f"QTabBar::tab:selected {{ background: {t['face']};"
-            f" color: {t['ink']}; border-bottom-color: {t['face']}; }}"
-            f"QTabBar::tab:hover:!selected {{ color: {t['accent']}; }}"
-        )
+        """#677: the tab strip in the scheme's tokens. #836: the style
+        itself lives in the token table's module — gui_wave.style_tab_bar
+        is the ONE implementation every host's strip calls (the
+        standalone settings window's strip rides it too), so the strips
+        cannot drift."""
+        gui_wave.style_tab_bar(self.tabs.tabBar())
 
     def _copy(self) -> None:
         text = self.transcript.toPlainText()
