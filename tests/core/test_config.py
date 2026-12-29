@@ -217,7 +217,13 @@ def test_cleanup_defaults_are_off_and_conservative(tmp_path, monkeypatch):
     cfg = config.load_config()
     assert cfg["cleanup_text"] is False, "cleanup must be opt-in"
     assert cfg["cleanup_fillers"] == ["um", "uh", "erm"]
-    assert cfg["cleanup_rules"] == []
+    # #865: the defaults carry worked sample lines — active values, inert
+    # until cleanup is enabled (opt-in above). Validity is pinned below.
+    assert cfg["cleanup_rules"] == [
+        "drop-after: oops",
+        "keep-after: I mean",
+        "keep-after: no wait",
+    ]
     assert cfg["cleanup_fillers_file"] == ""
     assert cfg["cleanup_rules_file"] == ""
 
@@ -228,7 +234,63 @@ def test_cleanup_defaults_are_not_shared(tmp_path, monkeypatch):
     config.load_config()["cleanup_rules"].append("drop-after: test")
     fresh = config.load_config()
     assert "test filler" not in fresh["cleanup_fillers"]
-    assert fresh["cleanup_rules"] == []
+    # The sample lines come back fresh; the mutation never leaks into them.
+    assert fresh["cleanup_rules"] == [
+        "drop-after: oops",
+        "keep-after: I mean",
+        "keep-after: no wait",
+    ]
+
+
+def test_default_sample_rules_are_validated_before_after():
+    """#865: every shipped sample line is pinned through the real pass —
+    the #827 discipline applied to the defaults: the lines users see in the
+    settings window can never drift from the behaviour."""
+    from type_as_you_speak import text
+
+    samples = config.DEFAULTS["cleanup_rules"]
+    assert samples == [
+        "drop-after: oops",
+        "keep-after: I mean",
+        "keep-after: no wait",
+    ]
+    rules, bad = config.cleanup_rule_entries(samples, "")
+    assert bad == 0
+    assert rules == [
+        ("drop-after", "oops"),
+        ("keep-after", "I mean"),
+        ("keep-after", "no wait"),
+    ]
+    fillers = config.DEFAULTS["cleanup_fillers"]
+    # One trailing-retraction drop and two correction-marker keeps.
+    assert (
+        text.cleanup_dictation(
+            "send the report oops that was the draft", fillers, rules
+        )
+        == "send the report"
+    )
+    assert (
+        text.cleanup_dictation("the small box, I mean the bigger box", fillers, rules)
+        == "the bigger box"
+    )
+    assert (
+        text.cleanup_dictation(
+            "let's meet at five no wait six is better", fillers, rules
+        )
+        == "six is better"
+    )
+
+
+def test_explicit_empty_cleanup_rules_stays_empty(tmp_path, monkeypatch):
+    """#865: the samples reach configs that never set the key; a user
+    config with an explicit empty list stays empty (the merge semantics
+    are unchanged — the user file overrides DEFAULTS)."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    cfg_path = tmp_path / "type-as-you-speak" / "config.toml"
+    cfg_path.parent.mkdir(parents=True)
+    cfg_path.write_text("cleanup_rules = []\n", encoding="utf-8")
+    cfg = config.load_config()
+    assert cfg["cleanup_rules"] == []
 
 
 def test_cleanup_model_defaults_off_and_env_overrides(tmp_path, monkeypatch):

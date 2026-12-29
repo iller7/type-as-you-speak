@@ -183,7 +183,14 @@ DEFAULTS = {
     #   keep-after: <phrase>   — keep only what follows the phrase
     # '#' comments and blank lines ignored; malformed lines are counted and
     # skipped. The built-in rules ("I mean", "never mind") always apply.
-    "cleanup_rules": [],
+    # The defaults ship worked sample lines (#865) — active values, inert
+    # because cleanup is opt-in; each is pinned by a before→after test.
+    # An explicit empty list in a user config stays empty.
+    "cleanup_rules": [
+        "drop-after: oops",
+        "keep-after: I mean",
+        "keep-after: no wait",
+    ],
     "cleanup_rules_file": "",
     # ---- cleanup model (tier 2: opt-in session-end model pass, #455) --------
     # A small LOCAL model rewrites the committed transcript once the session

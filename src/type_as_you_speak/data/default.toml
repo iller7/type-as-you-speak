@@ -245,7 +245,9 @@ cleanup_fillers_file = ""
 #   keep-after: <phrase>   — keep only what follows the phrase
 # '#' comments and blank lines ignored; malformed lines are skipped. The
 # built-in rules ("I mean", "never mind") always apply. Inline list first.
-cleanup_rules = []
+# The sample lines are the shipped defaults (#865) — active values, inert
+# because cleanup is opt-in; edit or clear them to suit your language.
+cleanup_rules = ["drop-after: oops", "keep-after: I mean", "keep-after: no wait"]
 
 # Optional: a text file of the same rule shape. "" = no file.
 cleanup_rules_file = ""

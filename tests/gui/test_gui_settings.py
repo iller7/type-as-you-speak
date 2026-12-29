@@ -1865,9 +1865,13 @@ def test_cleanup_controls_exist_off_by_default_with_tips(standalone):
     standalone.reload()
     # The master switch is opt-in: off until the user asks for cleanup.
     assert standalone._fields["cleanup_text"].isChecked() is False
-    # The fillers area shows the conservative defaults; rules start empty.
+    # The fillers area shows the conservative defaults; the rules area
+    # shows the worked sample lines the same way (#865) — active values,
+    # inert until cleanup is enabled.
     assert standalone.fillers_area.toPlainText() == "um\nuh\nerm"
-    assert standalone.rules_area.toPlainText() == ""
+    assert standalone.rules_area.toPlainText() == (
+        "drop-after: oops\nkeep-after: I mean\nkeep-after: no wait"
+    )
     # Every new control carries its help tip, like the rest of the page.
     widgets = {
         "cleanup_text": standalone._fields["cleanup_text"],
