@@ -232,6 +232,44 @@ def _identity_line():
     return line
 
 
+def _prepare_model(resident_model):
+    """Load the engine's model before capture opens — the #858 surface.
+
+    Both paths prepare here (strict-offline and not): the model must load,
+    and any failure must surface, before capture opens. A missing engine
+    extra ([granite]/[parakeet]) or uncached weights reaches the user as a
+    logged exit 2 — and, since #858, as the failure-side notification that
+    answers the "Preparing dictation…" promise: the dying child is the only
+    surface that always hears about it (the launcher polls once at spawn;
+    the tray discards its output). Returns the prepared pair, or None when
+    preparation died (surfaced: logged + notified).
+    """
+    try:
+        models._preload_nvidia()
+        prepared = (
+            resident_model
+            if resident_model is not None
+            else engines.get(runtime.ENGINE).build(),
+            models.get_vad(),
+        )
+    except engines.ModelSetupError as error:
+        session_log.log(str(error))
+        typing.notify_prep_failed(error)
+        return None
+    except Exception as error:
+        system._log_line(
+            f"model preparation failure: {engines.error_detail(error)} "
+            f"({engines.crash_fingerprint(error)})"
+        )
+        session_log.log(
+            f"Model preparation failed ({type(error).__name__}). "
+            f"{typing.GENERIC_PREP_HINT}"
+        )
+        typing.notify_prep_failed(error)
+        return None
+    return prepared
+
+
 def main():
     session_log.log(_identity_line())
     if runtime.CFG.get("strict_offline"):
@@ -270,31 +308,11 @@ def main():
         resident_model = resident.try_connect(runtime.ENGINE)
         if resident_model is None:
             resident.spawn_holder()
-    # Both paths prepare here (strict-offline and not): the model must load —
-    # and any failure must surface as a logged exit 2 — before capture opens.
-    # A missing engine extra ([granite]/[parakeet]) or uncached weights then reach the user
-    # identically: foreground stderr, background via the session log + the
-    # launcher's "session failed to start" line.
-    try:
-        models._preload_nvidia()
-        prepared = (
-            resident_model
-            if resident_model is not None
-            else engines.get(runtime.ENGINE).build(),
-            models.get_vad(),
-        )
-    except engines.ModelSetupError as error:
-        session_log.log(str(error))
-        return 2
-    except Exception as error:
-        system._log_line(
-            f"model preparation failure: {engines.error_detail(error)} "
-            f"({engines.crash_fingerprint(error)})"
-        )
-        session_log.log(
-            f"Model preparation failed ({type(error).__name__}). "
-            "Check the engine tools and run `tays download` to verify the model."
-        )
+    # Both paths prepare through the #858 surface: the model must load, and
+    # any failure surfaces — logged exit 2 plus the failure-side notification
+    # that answers the "Preparing dictation…" promise — before capture opens.
+    prepared = _prepare_model(resident_model)
+    if prepared is None:
         return 2
     if runtime._stop["flag"]:
         return 3
