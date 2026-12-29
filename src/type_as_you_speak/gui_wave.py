@@ -87,7 +87,12 @@ PALETTE_DARK = {
 # mix toward ink (raised until it clears 4.5:1), panel the 10% inner step,
 # stroke the 40% border step, tint the 20% accent wash. Contrast contract
 # pinned by tests: ink/muted >= 4.5:1 and accent/danger/amber >= 3:1 against
-# the face, panel/stroke visibly separate.
+# the face, panel/stroke visibly separate. #841 grew the light side; a light
+# face needs two inverse steps of the same rules — the panel/stroke mixes
+# are raised until the separation contract holds (the luminance floor
+# compresses the fixed steps on a light face), and a control colour that
+# misses 3:1 keeps its hue mixed toward black. The dark set's bright control
+# colours pass natively.
 THEMES = {
     "light": PALETTE_LIGHT,
     "dark": PALETTE_DARK,
@@ -158,6 +163,54 @@ THEMES = {
         "danger": "#ed8274",
         "amber": "#ffd580",
     },
+    "tango-light": {  # Tango Light — the theme's own primaries carry the
+        # light face; only the gold is darkened to clear 3:1 (#841)
+        "face": "#ffffff",
+        "panel": "#e6e6e6",
+        "stroke": "#999999",
+        "ink": "#000000",
+        "muted": "#666666",
+        "accent": "#3464a4",
+        "tint": "#d6e0ed",
+        "danger": "#cc0000",
+        "amber": "#b09000",
+    },
+    "tomorrow": {  # Tomorrow — the classic palette; the yellow darkened to
+        # clear 3:1 (#841)
+        "face": "#ffffff",
+        "panel": "#e4e4e4",
+        "stroke": "#b7b7b7",
+        "ink": "#4c4c4c",
+        "muted": "#707070",
+        "accent": "#4170ae",
+        "tint": "#d9e2ef",
+        "danger": "#c82828",
+        "amber": "#af8800",
+    },
+    "one-light": {  # One Light — the light half of One Dark; the tan yellow
+        # darkened to clear 3:1 (#841)
+        "face": "#f8f8f8",
+        "panel": "#d9d9da",
+        "stroke": "#a6a6a9",
+        "ink": "#2a2b33",
+        "muted": "#68686e",
+        "accent": "#2f5af3",
+        "tint": "#d0d8f7",
+        "danger": "#de3d35",
+        "amber": "#9e885c",
+    },
+    "ayu-light": {  # Ayu Light — Ayu Mirage's light sibling; the blue and
+        # the gold darkened to clear 3:1 (#841)
+        "face": "#fafafa",
+        "panel": "#e2e4e6",
+        "stroke": "#babfc4",
+        "ink": "#5b6673",
+        "muted": "#636d7a",
+        "accent": "#3a95c3",
+        "tint": "#d4e6ef",
+        "danger": "#ff3333",
+        "amber": "#c17813",
+    },
 }
 
 # The combo's prose names — proper nouns except the identity pair.
@@ -170,6 +223,10 @@ THEME_NAMES = {
     "gruvbox-dark": "Gruvbox Dark",
     "snazzy": "Snazzy",
     "ayu-mirage": "Ayu Mirage",
+    "tango-light": "Tango Light",
+    "tomorrow": "Tomorrow",
+    "one-light": "One Light",
+    "ayu-light": "Ayu Light",
 }
 
 
@@ -243,9 +300,9 @@ def set_appearance(value: str | None) -> None:
     # not that this call caches config's answer.
     _appearance_cache = new
     # Emit when anything visible changed: the resolved table swapped (a
-    # theme-to-theme switch inside one scheme darkness — the curated set
-    # is all dark, so a scheme comparison alone would swallow it) or the
-    # effective scheme itself moved.
+    # theme-to-theme switch inside one scheme darkness or lightness — the
+    # curated sets each hold same-scheme members, so a scheme comparison
+    # alone would swallow them) or the effective scheme itself moved.
     if after_table is not before_table or after != before:
         _bridge.scheme_changed.emit(after)
 

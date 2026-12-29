@@ -280,11 +280,13 @@ def test_an_unknown_appearance_falls_back_to_the_system(monkeypatch, tmp_path):
 
 
 def test_a_theme_to_theme_switch_still_restyles(monkeypatch, tmp_path):
-    """The curated set is all dark, so comparing the effective scheme alone
-    would make every dark-theme switch a no-op — the maintainer's report
-    that none of the curated list made a single difference. The bridge must
-    emit whenever the resolved token table changes, not only when the
-    platform scheme flips."""
+    """Two themes of the same scheme darkness differ only in their token
+    table, so comparing the effective scheme alone would make every
+    same-scheme switch a no-op — the maintainer's report that none of the
+    curated list made a single difference. The bridge must emit whenever
+    the resolved token table changes, not only when the platform scheme
+    flips. Both directions are curated reality: the dark set switches
+    among its members, and the light set (#841) does the same."""
     try:
         from type_as_you_speak import gui_wave
     except ImportError as e:  # pragma: no cover - gui extra not installed
@@ -300,6 +302,32 @@ def test_a_theme_to_theme_switch_still_restyles(monkeypatch, tmp_path):
         gui_wave.set_appearance("monokai")
         assert len(fires) == 1, "a dark-theme switch must re-style"
         assert gui_wave.current_palette() == gui_wave.THEMES["monokai"]
+
+        gui_wave.set_appearance("tango-light")
+        fires.clear()
+        gui_wave.set_appearance("tomorrow")
+        assert len(fires) == 1, "a light-theme switch must re-style"
+        assert gui_wave.current_palette() == gui_wave.THEMES["tomorrow"]
+    finally:
+        gui_wave.set_appearance(None)
+
+
+def test_a_curated_light_theme_reads_light_whatever_the_desktop(monkeypatch, tmp_path):
+    """The light side of the curated set (#841): each light slug colours
+    every surface and reads as a light scheme regardless of the desktop —
+    the scheme reading follows the theme's own face, as for the dark set."""
+    try:
+        from type_as_you_speak import gui_wave
+    except ImportError as e:  # pragma: no cover - gui extra not installed
+        pytest.skip(f"PySide6 not available: {e}")
+
+    _isolated_app(monkeypatch, tmp_path)
+    gui_wave.set_appearance(None)
+    try:
+        for slug in ("tango-light", "tomorrow", "one-light", "ayu-light"):
+            gui_wave.set_appearance(slug)
+            assert gui_wave.current_palette() == gui_wave.THEMES[slug]
+            assert gui_wave.scheme_is_dark() is False, slug
     finally:
         gui_wave.set_appearance(None)
 
