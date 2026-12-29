@@ -975,6 +975,8 @@ class SettingsLifecycleController(QObject):
         # its costlier rounds further apart. An explicit user key is the
         # user's choice and never moves with the engine (user_set_keys
         # reads the raw file, so an unsaved spin edit does not count).
+        # Save honours the same rule (#874): a floating default is never
+        # written as a choice.
         cadence = self._fields.get("transcribe_every_s")
         if cadence is not None and "transcribe_every_s" not in user_set_keys():
             cadence.setValue(float(load_config(engine)["transcribe_every_s"]))

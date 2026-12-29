@@ -447,6 +447,66 @@ def test_save_writes_the_cohere_engine(settings):
     assert settings._selected_lang() == "auto"
 
 
+# ---- cadence stays floating until the user chooses it (#874) --------------------
+
+
+def test_save_does_not_flatten_a_floating_cadence_default(settings):
+    """#874: with no explicit key the cadence spin floats with the engine
+    default (#752); saving must not flatten that default into a permanent
+    choice — user_set_keys' contract: a default is never a choice. A fresh
+    file's seeded sample carries the key too, and the skip drops it there
+    as well, so a product-created file never invents a choice."""
+    from type_as_you_speak import config
+
+    settings._eng_btns["cohere"].setChecked(True)
+    settings.save()
+    assert "transcribe_every_s" not in config.user_set_keys()
+    # the float survives a later engine switch
+    settings._eng_btns["whisper"].setChecked(True)
+    spin = settings._fields["transcribe_every_s"]
+    assert spin.value() == config.DEFAULTS["transcribe_every_s"]
+
+
+def test_save_with_a_minimal_file_does_not_invent_a_cadence_choice(settings):
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('engine = "cohere"\n', encoding="utf-8")
+    settings.reload()
+    settings.save()
+    assert "transcribe_every_s" not in config.user_set_keys()
+
+
+def test_save_keeps_an_explicit_cadence_choice(settings):
+    # An explicit key is the user's choice: the spin never moved with the
+    # engine, and saving stores it unchanged.
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("transcribe_every_s = 0.8\n", encoding="utf-8")
+    settings.reload()
+    spin = settings._fields["transcribe_every_s"]
+    assert spin.value() == 0.8
+    settings.save()
+    assert config.load_config()["transcribe_every_s"] == 0.8
+
+
+def test_save_records_a_user_edited_cadence(settings):
+    # No explicit key; the user moves the spin to a value distinct from
+    # the engine default — that edit is a choice and saves as one.
+    from type_as_you_speak import config
+
+    settings._eng_btns["cohere"].setChecked(True)
+    spin = settings._fields["transcribe_every_s"]
+    assert spin.value() == 1.2  # floating on cohere's bundle
+    spin.setValue(2.0)
+    settings.save()
+    assert config.load_config()["transcribe_every_s"] == 2.0
+    assert "transcribe_every_s" in config.user_set_keys()
+
+
 def test_cohere_repository_survives_unrelated_save(settings):
     """The granite/parakeet repository twin (#690): a full owner/repo id
     in the config stays the selection (the slider carries the whisper
