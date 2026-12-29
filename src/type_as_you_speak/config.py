@@ -146,7 +146,7 @@ DEFAULTS = {
     # Appearance (#830): the app's palette choice, independent of the
     # desktop. "system" (default) follows the desktop colour scheme; any
     # other value names a theme in gui_wave.THEMES (light, dark, dracula,
-    # monokai, ...) and forces that palette on every surface that reads the
+    # one-dark, ...) and forces that palette on every surface that reads the
     # shared table. The settings window applies it immediately.
     "appearance": "system",
     # Whisper "end-of-speech" hallucinations: when it hits trailing silence it emits a

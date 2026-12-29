@@ -390,7 +390,7 @@ pill_mode = false
 # Appearance (#830): the app's palette choice, independent of the desktop.
 # "system" (the default) follows the desktop colour scheme; "light" and
 # "dark" are the product's identity palettes, and the curated themes
-# (dracula, monokai, one-dark, gruvbox-dark, snazzy, ayu-mirage) each
+# (dracula, one-dark, gruvbox-dark, snazzy, ayu-mirage) each
 # fix that look on every surface that shares the app's palette — the
 # dictation card, the pill, the Monitor's tabs and History. The settings
 # window applies a change right away.
