@@ -544,13 +544,79 @@ def test_doctor_effective_device_runtime_missing(quiet_probes, monkeypatch, caps
     assert "fails until the runtime is installed" in rep["device"]["effective"]
 
 
-def test_doctor_effective_device_is_whisper_scope(quiet_probes, capsys):
-    # The other engines carry their own device handling and the
-    # CTranslate2 runtime probe does not apply — no decision line.
+def _patch_torch_chain_engine(monkeypatch, engine):
+    """The per-engine cache/tools probes are hermetic like the whisper one
+    the quiet_probes fixture patches (the real helpers call into the Hub
+    cache and set telemetry env vars)."""
+    from type_as_you_speak import cohere_asr, granite_asr, parakeet_asr
+
+    mod, cached = {
+        "granite": (granite_asr, "cached_granite"),
+        "parakeet": (parakeet_asr, "cached_parakeet"),
+        "cohere": (cohere_asr, "cached_cohere"),
+    }[engine]
+    monkeypatch.setattr(mod, cached, lambda name: "/tmp/unused-cache-dir")
+    monkeypatch.setattr(mod, "missing_deps", lambda: [])
+
+
+def test_doctor_states_the_device_decision_for_a_torch_chain_engine(
+    quiet_probes, monkeypatch, capsys
+):
+    # #857: the decision line speaks for every engine — the torch chain's
+    # in-session ladder (GPU first, CPU fallback) instead of the silence
+    # the whisper-scoped report left. The CTranslate2 runtime verdict
+    # stays whisper-scoped (#657): no runtime line for granite, and the
+    # scope lives in the docs.
+    _patch_torch_chain_engine(monkeypatch, "granite")
     _write_config('engine = "granite"\n')
     assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
     rep = json.loads(capsys.readouterr().out)
-    assert rep["device"]["effective"] == ""
+    assert rep["device"]["effective"] == (
+        "gpu — the engine tries the GPU first; CPU (float32) is the "
+        "fallback when the model cannot load"
+    )
+    assert cli.cmd_doctor(SimpleNamespace(json=False)) == 0
+    out = capsys.readouterr().out
+    assert "sessions will run on" in out
+    assert "CUDA runtime library" not in out
+
+
+@pytest.mark.parametrize("engine", ["granite", "parakeet", "cohere"])
+def test_doctor_torch_chain_engine_without_a_gpu_gets_the_shared_decision(
+    quiet_probes, monkeypatch, capsys, engine
+):
+    # The shared decision surfaces are engine-neutral and true for the
+    # torch chain (#857): no GPU means CPU, whatever the engine.
+    _patch_torch_chain_engine(monkeypatch, engine)
+    _write_config(f'engine = "{engine}"\n')
+    monkeypatch.setattr(cli.doctor.status, "_gpu_name", lambda: "")
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["device"]["effective"] == "cpu — no GPU detected"
+
+
+def test_doctor_torch_chain_engine_cpu_forced(quiet_probes, monkeypatch, capsys):
+    _patch_torch_chain_engine(monkeypatch, "cohere")
+    _write_config('engine = "cohere"\ndevice = "cpu"\n')
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["device"]["effective"] == (
+        'cpu — forced by configuration (device = "cpu")'
+    )
+
+
+def test_doctor_torch_chain_engine_forced_gpu_without_a_gpu(
+    quiet_probes, monkeypatch, capsys
+):
+    # Forced devices fail instead of falling back — for the torch chain
+    # too (#857): torch_backend raises the classified ModelSetupError.
+    _patch_torch_chain_engine(monkeypatch, "granite")
+    _write_config('engine = "granite"\ndevice = "cuda"\n')
+    monkeypatch.setattr(cli.doctor.status, "_gpu_name", lambda: "")
+    assert cli.cmd_doctor(SimpleNamespace(json=True)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["device"]["effective"].startswith("gpu requested")
+    assert "fails instead of silently falling back" in rep["device"]["effective"]
 
 
 def test_doctor_surfaces_the_amd_guidance_when_the_build_cannot_use_the_card(

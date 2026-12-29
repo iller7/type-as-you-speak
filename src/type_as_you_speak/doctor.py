@@ -163,6 +163,8 @@ def _effective_device(
     gpu: str | None,
     runtime_state: bool | None,
     detection_failed: str | None = None,
+    *,
+    whisper_ladder: bool,
 ) -> str:
     """What a session actually loads and why (#648): the decision a user
     watching a slow first load needs — CPU-only machine, GPU present but
@@ -171,7 +173,12 @@ def _effective_device(
     point-in-time report, and that fallback logs its reason when it
     engages. Fixed strings only — the report never carries backend
     messages. ``detection_failed`` (#784) names the probes that failed:
-    a failed probe is never reported as "no GPU detected"."""
+    a failed probe is never reported as "no GPU detected".
+    ``whisper_ladder`` selects whose ladder semantics the line describes
+    (#857): whisper walks the CT2 size ladder (biggest model that fits,
+    int8 CPU fallback); the torch-chain engines decide in-session (GPU
+    first, float32 CPU fallback). The decision line speaks for every
+    engine — the report is never silent about a known gap."""
     if configured == "cpu":
         return 'cpu — forced by configuration (device = "cpu")'
     if not gpu:
@@ -202,9 +209,14 @@ def _effective_device(
             "fails until the runtime is installed; `tays setup` offers the fix"
         )
     if configured == "auto":
+        if whisper_ladder:
+            return (
+                "gpu — the ladder picks the biggest model that fits; "
+                "CPU (int8) is the fallback when none fits"
+            )
         return (
-            "gpu — the ladder picks the biggest model that fits; "
-            "CPU (int8) is the fallback when none fits"
+            "gpu — the engine tries the GPU first; CPU (float32) is the "
+            "fallback when the model cannot load"
         )
     return f'gpu — device = "{configured}" is forced'
 
@@ -230,18 +242,18 @@ def _report() -> dict:
         )
         or None
     )
-    # The device decision in one line (#648) — whisper ladder scope: the
-    # other engines carry their own device handling and the CTranslate2
-    # runtime probe does not apply to them.
-    effective = (
-        _effective_device(
-            str(cfg.get("device")),
-            gpu,
-            runtime_state,
-            detection_failed=detection_failed,
-        )
-        if str(cfg.get("engine")) == "whisper"
-        else ""
+    # The device decision in one line (#648) — for every engine (#857):
+    # whisper walks the CT2 size ladder; the torch-chain engines decide
+    # in-session (GPU first, CPU fallback). The CTranslate2 runtime probe
+    # itself stays whisper-scoped (#657) — the decision line says what
+    # each engine's session actually does, so the report is never silent
+    # about a known gap.
+    effective = _effective_device(
+        str(cfg.get("device")),
+        gpu,
+        runtime_state,
+        detection_failed=detection_failed,
+        whisper_ladder=str(cfg.get("engine")) == "whisper",
     )
     return {
         "version": __version__,
