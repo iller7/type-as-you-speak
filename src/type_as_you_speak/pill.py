@@ -451,6 +451,13 @@ class PillWindow(QMainWindow):
             self.move(area.left() + offset, area.top())
 
     def _snap_and_save(self) -> None:
+        # #834: on Wayland a client cannot position its own window (xdg-shell
+        # has no arbitrary-placement request) and ``pos()`` reports wherever
+        # the compositor happened to put the window — noise, not intent. There
+        # is nothing honest to persist, so we do not: the pill is placed by the
+        # compositor and pinned with compositor window rules instead.
+        if _on_wayland():
+            return
         screen = QGuiApplication.primaryScreen()
         if screen is None:
             return

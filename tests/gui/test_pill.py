@@ -172,6 +172,28 @@ def test_pill_snaps_to_the_nearest_edge_and_persists(pill, monkeypatch, tmp_path
     assert s.value("pill/offset", type=int) == 8
 
 
+def test_pill_does_not_persist_compositor_placement_on_wayland(
+    pill, monkeypatch, tmp_path
+):
+    # #834: on Wayland a client cannot place its window and pos() reports
+    # wherever the compositor put it — noise, not intent — so closing must
+    # not store it as a remembered spot.
+    from PySide6.QtCore import QSettings
+
+    from type_as_you_speak import pill as pill_module
+    from type_as_you_speak.config import user_config_path
+
+    monkeypatch.setattr(pill_module, "_on_wayland", lambda: True)
+    screen = QApplication.primaryScreen()
+    area = screen.availableGeometry()
+    pill.move(area.left() + 30, area.top() + 30)
+    pill._snap_and_save()
+    s = QSettings(
+        str(user_config_path().parent / "monitor.conf"), QSettings.Format.IniFormat
+    )
+    assert s.value("pill/edge") is None
+
+
 def test_pill_quit_menu_closes_the_window(pill, monkeypatch):
     # #647: the pill is its own process now — right-click on the body
     # offers Quit, the way the tray does. Closing the window is what ends
