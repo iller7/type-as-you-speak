@@ -34,6 +34,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 from PySide6.QtCore import QEvent, QObject, QSettings, QThreadPool, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QKeySequence, Qt
@@ -80,6 +81,97 @@ from .config import (
 )
 from . import gui_data, gui_system, gui_wave
 from .gui_download import ModelDownload, ToolInstall
+
+
+class _CorrectionSpec(NamedTuple):
+    """One corrections surface, declared once (#872 — the #798 pattern):
+    reload, save and ``_default_file_for`` read every surface's plumbing
+    from this table instead of hand-listing the keys. A key wired into one
+    surface only — or a seventh corrections key missing here — fails the
+    drift guard in tests/gui/test_corrections_registry.py."""
+
+    key: str  # the config file key ("hotwords_file")
+    name: str  # the save transaction's file name ("hotwords")
+    inline: str | None  # the inline config key ("hotwords"); None: file-only
+    inline_join: str | None  # inline serialization: "," for hotwords, lists otherwise
+    default_file: str  # the natural home name next to the config file
+    area: str | None  # the editor area attribute; None: no editor
+    splitter: str | None  # save: the line splitter (None: whole lines)
+    full_lines: bool  # reload: the leading-'#' comment contract (#463)
+    loader: str  # the runtime loader that reads the file
+
+
+_CORRECTIONS = (
+    _CorrectionSpec(
+        key="hotwords_file",
+        name="hotwords",
+        inline="hotwords",
+        inline_join=",",
+        default_file="hotwords.txt",
+        area="hw_area",
+        splitter=r"[,;]",
+        full_lines=False,
+        loader="load_hotwords",
+    ),
+    _CorrectionSpec(
+        key="hallucination_tails_file",
+        name="tails",
+        inline="hallucination_tails",
+        inline_join=None,
+        default_file="hallucination-tails.txt",
+        area="tails_area",
+        splitter=r"[,;]",
+        full_lines=False,
+        loader="load_tail_lines",
+    ),
+    _CorrectionSpec(
+        key="cleanup_fillers_file",
+        name="fillers",
+        inline="cleanup_fillers",
+        inline_join=None,
+        default_file="cleanup-fillers.txt",
+        area="fillers_area",
+        splitter=r"[,;]",
+        full_lines=False,
+        loader="_load_corrections",
+    ),
+    _CorrectionSpec(
+        key="cleanup_rules_file",
+        name="rules",
+        inline="cleanup_rules",
+        inline_join=None,
+        default_file="cleanup-rules.txt",
+        area="rules_area",
+        splitter=None,
+        full_lines=True,
+        loader="load_cleanup_rules",
+    ),
+    _CorrectionSpec(
+        key="replacements_file",
+        name="replacements",
+        inline="replacements",
+        inline_join=None,
+        default_file="replacements.txt",
+        area="replacements_area",
+        splitter=None,
+        full_lines=True,
+        loader="load_replacements",
+    ),
+    # The commands row has no editor and no inline list: user commands live
+    # in the file only (#430/#719). The save contract still covers creating
+    # the file — see save()'s area-is-None branch.
+    _CorrectionSpec(
+        key="voice_commands_file",
+        name="voice-commands",
+        inline=None,
+        inline_join=None,
+        default_file="voice-commands.txt",
+        area=None,
+        splitter=None,
+        full_lines=True,
+        loader="load_voice_commands",
+    ),
+)
 
 
 class _LaunchTrayResult(QObject):
@@ -518,15 +610,10 @@ class SettingsWindow(QMainWindow):
         """The natural home for a list file (next to the settings file) —
         offered in the field when the config has no entry yet, so there is
         always a visible, sensible path; saving with it creates the file."""
-        name = {
-            "hotwords_file": "hotwords.txt",
-            "hallucination_tails_file": "hallucination-tails.txt",
-            "cleanup_fillers_file": "cleanup-fillers.txt",
-            "cleanup_rules_file": "cleanup-rules.txt",
-            "replacements_file": "replacements.txt",
-            "voice_commands_file": "voice-commands.txt",
-        }.get(key, key + ".txt")
-        return str(user_config_path().parent / name)
+        for spec in _CORRECTIONS:
+            if spec.key == key:
+                return str(user_config_path().parent / spec.default_file)
+        return str(user_config_path().parent / (key + ".txt"))
 
     def _effective_list(
         self, inline: str | list[str], file_key: str, *, full_lines: bool = False
@@ -671,14 +758,7 @@ class SettingsWindow(QMainWindow):
     def reload(self) -> None:
         """Refresh every widget from the current config (file + defaults)."""
         cfg = load_config()
-        file_keys = (
-            "hotwords_file",
-            "hallucination_tails_file",
-            "cleanup_fillers_file",
-            "cleanup_rules_file",
-            "replacements_file",
-            "voice_commands_file",
-        )
+        file_keys = frozenset(spec.key for spec in _CORRECTIONS)
         for key, widget in self._fields.items():
             if key in cfg:
                 value = cfg[key]
@@ -698,30 +778,20 @@ class SettingsWindow(QMainWindow):
         self._set_engine(str(cfg.get("engine")))
         self._apply_engine_state()
         self._corrections_error = ""
-        self.hw_area.setPlainText(
-            self._effective_list(cfg["hotwords"], "hotwords_file")
-        )
-        self.tails_area.setPlainText(
-            self._effective_list(cfg["hallucination_tails"], "hallucination_tails_file")
-        )
-        self.fillers_area.setPlainText(
-            self._effective_list(cfg["cleanup_fillers"], "cleanup_fillers_file")
-        )
-        # These two parsers treat only a leading '#' as a comment, so their
-        # editors show whole lines (#463) — otherwise a phrase containing '#'
-        # is displayed truncated and a reopen-and-save round trip corrupts
-        # the file. The hotwords/tails/fillers contract is unchanged: those
-        # lists cut at the first '#' anywhere.
-        self.rules_area.setPlainText(
-            self._effective_list(
-                cfg["cleanup_rules"], "cleanup_rules_file", full_lines=True
+        # The rules and replacements parsers treat only a leading '#' as a
+        # comment, so their editors show whole lines (#463 — the registry's
+        # full_lines flag) — otherwise a phrase containing '#' is displayed
+        # truncated and a reopen-and-save round trip corrupts the file. The
+        # hotwords/tails/fillers contract is unchanged: those lists cut at
+        # the first '#' anywhere.
+        for spec in _CORRECTIONS:
+            if spec.area is None:
+                continue
+            getattr(self, spec.area).setPlainText(
+                self._effective_list(
+                    cfg[spec.inline], spec.key, full_lines=spec.full_lines
+                )
             )
-        )
-        self.replacements_area.setPlainText(
-            self._effective_list(
-                cfg["replacements"], "replacements_file", full_lines=True
-            )
-        )
         self._refresh_model_label()
         self._refresh_cleanup_status()
         self._load_dictation_key()
@@ -745,51 +815,54 @@ class SettingsWindow(QMainWindow):
             files = []
             inline = {}
             # Rule and substitution lines carry free-form phrases — a comma
-            # inside one is content, so those split on lines only.
-            lists = (
-                ("hotwords", "hotwords_file", self.hw_area, r"[,;]"),
-                ("tails", "hallucination_tails_file", self.tails_area, r"[,;]"),
-                ("fillers", "cleanup_fillers_file", self.fillers_area, r"[,;]"),
-                ("rules", "cleanup_rules_file", self.rules_area, None),
-                ("replacements", "replacements_file", self.replacements_area, None),
-            )
-            for name, key, area, splitter in lists:
-                p = self._fields[key].text().strip()
+            # inside one is content, so those split on lines only (the
+            # registry's splitter field carries that contract).
+            for spec in _CORRECTIONS:
+                p = self._fields[spec.key].text().strip()
+                if spec.area is None:
+                    # The commands row has no editor, but the save contract
+                    # covers it like the list files (#719): saving with the
+                    # path the field shows creates the file, so a session
+                    # never reads a configured-but-absent one. The file is
+                    # the source of truth for its own content, so only a
+                    # missing one is created — inside the same transaction,
+                    # where a failed save rolls it back like any other file.
+                    # An existing file is left untouched (reading it back
+                    # would risk newline translation, and it needs no
+                    # rewrite). #868: with no editor to fill it, the created
+                    # file is the worked sample itself — never empty.
+                    if p:
+                        target = Path(p).expanduser()
+                        if not target.exists():
+                            files.append(
+                                (
+                                    spec.name,
+                                    target,
+                                    setup.bundled_correction_sample(spec.key),
+                                )
+                            )
+                    continue
+                area = getattr(self, spec.area)
                 lines = [
                     e.strip()
                     for line in area.toPlainText().splitlines()
-                    for e in (re.split(splitter, line) if splitter else [line])
+                    for e in (
+                        re.split(spec.splitter, line) if spec.splitter else [line]
+                    )
                     if e.strip()
                 ]
                 if p:
                     target = Path(p).expanduser()
-                    sample = setup.bundled_correction_sample(key)
-                    files.append(
-                        (name, target, self._corrections_body(target, lines, sample))
-                    )
-                inline[name] = [] if p else lines
-
-            # The commands row has no editor, but the save contract covers it
-            # like the five list files (#719): saving with the path the field
-            # shows creates the file, so a session never reads a configured-
-            # but-absent one. The file is the source of truth for its own
-            # content, so only a missing one is created — inside the same
-            # transaction, where a failed save rolls it back like any other
-            # file. An existing file is left untouched (reading it back would
-            # risk newline translation, and it needs no rewrite). #868: with
-            # no editor to fill it, the created file is the worked sample
-            # itself — never empty.
-            commands_path = self._fields["voice_commands_file"].text().strip()
-            if commands_path:
-                commands_target = Path(commands_path).expanduser()
-                if not commands_target.exists():
+                    sample = setup.bundled_correction_sample(spec.key)
                     files.append(
                         (
-                            "voice-commands",
-                            commands_target,
-                            setup.bundled_correction_sample("voice_commands_file"),
+                            spec.name,
+                            target,
+                            self._corrections_body(target, lines, sample),
                         )
                     )
+                if spec.inline is not None:
+                    inline[spec.inline] = [] if p else lines
 
             if path.is_file():
                 doc = tomlkit.parse(path.read_text(encoding="utf-8"))
@@ -806,11 +879,13 @@ class SettingsWindow(QMainWindow):
             doc["device"] = self._device_value()
             doc["engine"] = self._engine_value()
             doc["cohere_language"] = self._lang_values["cohere"]
-            doc["hotwords"] = ",".join(inline["hotwords"])
-            doc["hallucination_tails"] = inline["tails"]
-            doc["cleanup_fillers"] = inline["fillers"]
-            doc["cleanup_rules"] = inline["rules"]
-            doc["replacements"] = inline["replacements"]
+            for spec in _CORRECTIONS:
+                if spec.inline is None:
+                    continue
+                value = inline[spec.inline]
+                doc[spec.inline] = (
+                    spec.inline_join.join(value) if spec.inline_join else value
+                )
             files.append(("config", path, tomlkit.dumps(doc)))
             warnings = settings_store.save_settings(files, path.parent)
         except settings_store.SaveError as exc:
