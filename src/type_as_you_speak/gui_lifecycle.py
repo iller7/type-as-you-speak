@@ -31,9 +31,9 @@ from pathlib import Path
 
 from PySide6.QtCore import QThreadPool, QObject, Signal
 
-from . import devices, gui_data, gui_system, privacy, system
+from . import devices, gui_data, gui_system, privacy, system, toolchain
 from .config import ENGINE_SCOPE, commit_lag_floor_for, load_config, user_set_keys
-from .gui_download import OUTCOMES, CleanupModelDownload
+from .gui_download import OUTCOMES, CleanupModelDownload, ToolchainProbe
 
 
 class _DevicesResult(QObject):
@@ -79,6 +79,8 @@ class SettingsLifecycleController(QObject):
         "_tools_missing",
         "_gpu_tools_gap",
         "_update_install_btn",
+        "_probe_phase",
+        "_probe_finished",
         "_install_phase",
         "_install_finished",
         "_tays",
@@ -141,6 +143,14 @@ class SettingsLifecycleController(QObject):
         self._download = None
         self._install = None
         self._cleanup_download = None
+        self._probe = None
+        # #909's toolchain proof: the verdict for the Device in _proof_key,
+        # and the gap text already shown — a stale verdict (another Device)
+        # or a pip failure's manual command is never overwritten by the
+        # wrong one.
+        self._proof = None
+        self._proof_key: str | None = None
+        self._proof_text = ""
         self._repair_model: tuple[str, str] | None = None
         self._download_target: tuple[str, str] | None = None
         self._granite_repo: str | None = None
@@ -472,11 +482,13 @@ class SettingsLifecycleController(QObject):
     def _update_install_btn(self) -> None:
         """The install row's state: hidden under whisper; under the
         torch-chain engines (granite, parakeet, cohere — one shared tools
-        directory) the button greys out "Tools installed ✓" when the extra
-        is present AND its wheels fit the Device choice, runs the pip child
-        on click, and shows the indeterminate bar while it runs. A CPU-only
-        torch under GPU-CUDA re-activates it (the switch case). A failure
-        keeps its exact manual command on screen until the next run."""
+        directory) the button greys out "Tools installed ✓" only once the
+        toolchain proof passes (#909) — presence earns the attempt, the
+        child's verdict earns the ✓. Until then the row shows "Checking
+        tools…" while the proof child runs, and a proven gap keeps the
+        button live and names itself in the output area. A CPU-only torch
+        under GPU-CUDA re-activates it (the switch case). A failure keeps
+        its exact manual command on screen until the next run."""
         tools = self._engine_value() in ("granite", "parakeet", "cohere")
         self.install_label.setVisible(tools)
         self.install_btn.setVisible(tools)
@@ -495,9 +507,127 @@ class SettingsLifecycleController(QObject):
         elif self._tools_missing() or self._gpu_tools_gap():
             self.install_btn.setEnabled(True)
             self.install_btn.setText(self.tr("Install system tools"))
+        elif gap_text := self._proof_gap_text():
+            self.install_btn.setEnabled(True)
+            self.install_btn.setText(self.tr("Install system tools"))
+            # The proven gap names itself — but never over a pip failure's
+            # manual command (that stays until the next run) and never
+            # twice (the text is idempotent across refreshes).
+            if not self.install_status.text() or (
+                self.install_status.text() == self._proof_text
+            ):
+                self.install_status.setText(gap_text)
+                self._proof_text = gap_text
+        elif self._current_proof() is None:
+            # Pending: the proof child runs (or the next refresh spawns
+            # it) — an unearned ✓ is the lie this state exists to prevent.
+            # A verdict cached for another Device does not count: the row
+            # asks about THIS device's toolchain.
+            self.install_btn.setEnabled(False)
+            self.install_btn.setText(self.tr("Checking tools…"))
         else:
             self.install_btn.setEnabled(False)
             self.install_btn.setText(self.tr("Tools installed ✓"))
+        self._maybe_probe_tools()
+
+    def _current_proof(self) -> dict | None:
+        """The verdict in hand for the current Device, or None: a verdict
+        cached for another Device says nothing about this one's toolchain
+        (#909 — the proof's mode depends on the device)."""
+        if self._proof is not None and self._proof_key == self._device_value():
+            return self._proof
+        return None
+
+    def _maybe_probe_tools(self) -> None:
+        """Spawn the toolchain proof child when the row is visible, the
+        tools are present (absence is already named by the presence
+        branch — a child would only repeat it) and no verdict for the
+        current Device is in hand. Idempotent: a running child or a cached
+        verdict returns at once, so every button refresh can call it."""
+        if self._engine_value() not in ("granite", "parakeet", "cohere"):
+            return
+        if self._install is not None and self._install.running:
+            return  # the proof re-runs when the install finishes
+        if self._tools_missing():
+            return
+        if self._probe is not None and self._probe.running:
+            return
+        if self._current_proof() is not None:
+            return  # a verdict for this device is already in hand
+        device = self._device_value()
+        self._proof = None
+        self._proof_key = device
+        job = ToolchainProbe(self._host)
+        self._probe = job
+        job.finished.connect(self._probe_finished)
+        job.phase.connect(self._probe_phase)
+        job.start(device)
+
+    def _probe_phase(self, text: str) -> None:
+        """The child's verdict line — the only phase a proof emits."""
+        verdict = toolchain.parse_verdict(text)
+        if verdict is not None:
+            self._proof = verdict
+
+    def _probe_finished(self, outcome: str, exit_code: int) -> None:
+        job = self._probe
+        self._probe = None
+        if job is not None:
+            job.deleteLater()
+        if self._proof is None:
+            # No verdict line arrived — crash, kill, timeout, launch
+            # failure: a proof that could not run proves nothing (#909),
+            # and the row says so instead of claiming ✓. The verdict stays
+            # cached for this Device (no spawn loop on a persistent
+            # failure); a Device change or a new install retries it.
+            self._proof = {"category": toolchain.CAT_PROBE_FAILED}
+        self._update_install_btn()
+
+    def _proof_gap_text(self) -> str:
+        """The proven gap's name for the install row (#909: the row names
+        the exact gap), or "" when the proof is pending, healthy or absent
+        — a verdict for another Device says nothing about this one."""
+        verdict = self._current_proof()
+        if not verdict:
+            return ""
+        category = verdict.get("category")
+        if category == toolchain.CAT_OK:
+            return ""
+        if category == toolchain.CAT_PROBE_FAILED:
+            return self.tr(
+                "The toolchain proof could not run — the ✓ stays unearned; "
+                "check `tays doctor`."
+            )
+        if category == toolchain.CAT_MISSING:
+            names = ", ".join(verdict.get("missing") or []) or "?"
+            return self.tr(
+                "The torch chain does not import ({names}) — a broken "
+                "install; Install system tools repairs it."
+            ).format(names=names)
+        if category == toolchain.CAT_BROKEN:
+            return self.tr(
+                "The installed torch chain does not import — a broken "
+                "install; Install system tools repairs it."
+            )
+        if category == toolchain.CAT_CPU_BUILD:
+            return self.tr(
+                "torch is the CPU-only build while the Device choice "
+                "demands a GPU — the session would run on CPU; Install "
+                "system tools brings the GPU wheels."
+            )
+        if category == toolchain.CAT_CUDA_HIDDEN:
+            return self.tr(
+                "CUDA is not visible to the installed torch — check the "
+                "NVIDIA driver; the CUDA runtime ships inside the engine's "
+                "wheels, and a system CUDA install does not provide it."
+            )
+        if category == toolchain.CAT_CUDA_FAILED:
+            return self.tr(
+                "CUDA is visible but a test computation failed — a driver "
+                "or wheel mismatch; Install system tools brings the "
+                "matching wheels."
+            )
+        return ""
 
     def _install_clicked(self, job_class) -> None:
         """One-click installation of the engine tools: the child runs
@@ -508,6 +638,7 @@ class SettingsLifecycleController(QObject):
         if self._install is not None and self._install.running:
             return
         self.install_status.setText("")
+        self._proof_text = ""
         self._install_lines = []
         job = job_class(self._host)
         self._install = job
@@ -530,6 +661,9 @@ class SettingsLifecycleController(QObject):
     def _install_finished(self, outcome: str, exit_code: int) -> None:
         job = self._install
         self._install = None
+        # A finished install needs its own proof (#909) — whatever verdict
+        # the previous installation earned says nothing about this one.
+        self._proof = None
         # the command that actually ran — a switch install's failure text
         # must quote that, not a fresh install's
         command = list(job.command) if job is not None else []
@@ -617,7 +751,12 @@ class SettingsLifecycleController(QObject):
         """Stop every in-flight child cleanly. The window's closeEvent
         calls this, and so does the monitor when it closes over an
         embedded window (it owns the embedded window's job lifetime)."""
-        for job in (self._download, self._install, self._cleanup_download):
+        for job in (
+            self._download,
+            self._install,
+            self._cleanup_download,
+            self._probe,
+        ):
             if job is not None:
                 job.shutdown()
 
@@ -1026,7 +1165,7 @@ class SettingsLifecycleController(QObject):
         of re-deriving it from privates."""
         engine = self._engine_value()
         if engine in ("granite", "parakeet", "cohere") and (
-            self._tools_missing() or self._gpu_tools_gap()
+            self._tools_missing() or self._gpu_tools_gap() or self._proof_gap_text()
         ):
             return self.install_btn, "the Install system tools button"
         _engine, name = self._selected_download()

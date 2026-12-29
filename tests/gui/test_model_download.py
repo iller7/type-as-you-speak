@@ -686,3 +686,51 @@ def test_tool_install_stops_once(application, monkeypatch, stop):
     assert results == [stop]
     assert job.process.state() == QProcess.ProcessState.NotRunning
     assert not job.running and not job.timer.isActive()
+
+
+def test_toolchain_probe_passes_only_the_verdict_line():
+    """#909: the proof child prints exactly one sentinel line — torch's
+    import chatter never becomes a phase, and the window's verdict parser
+    only ever sees the sentinel."""
+    import json
+
+    from type_as_you_speak import toolchain
+    from type_as_you_speak.gui_download import ToolchainProbe
+
+    line = f"{toolchain.PROBE_FLAG} {json.dumps({'category': toolchain.CAT_OK})}"
+    assert ToolchainProbe.parse_phase(line) == line
+    assert ToolchainProbe.parse_phase(f"  {line}  ") == line
+    assert ToolchainProbe.parse_phase("some torch chatter") == ""
+    assert ToolchainProbe.parse_phase("") == ""
+
+
+def test_toolchain_probe_outcomes_are_proved_or_not():
+    # A non-zero exit is never a pass: the window reads "no verdict" and
+    # keeps the ✓ unearned (#909).
+    from type_as_you_speak.gui_download import ToolchainProbe
+
+    assert ToolchainProbe.outcome(0) == "proved"
+    assert ToolchainProbe.outcome(1) == "probe-failed"
+    assert ToolchainProbe.outcome(-1) == "probe-failed"
+
+
+def test_toolchain_probe_launches_the_proof_child_once(application, monkeypatch):
+    """#909: the probe job is a setup child — one launch carrying the
+    proof command and its private environment, and a second start while
+    running is ignored (the window's refresh loop calls start freely)."""
+    from type_as_you_speak import toolchain
+    from type_as_you_speak.gui_download import ToolchainProbe
+
+    launched = []
+
+    def fake_launch(job, command, environment):
+        launched.append((command, environment))
+        job.running = True
+
+    monkeypatch.setattr(ToolchainProbe, "_launch", fake_launch)
+    job = ToolchainProbe()
+    job.start("cuda")
+    assert launched[0][0] == toolchain.probe_command("cuda")[0]
+    # A second start while running is ignored — no double proof.
+    job.start("cuda")
+    assert len(launched) == 1

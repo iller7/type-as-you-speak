@@ -36,8 +36,11 @@ def hermetic_config_and_state(monkeypatch, tmp_path):
         return _real_run(cmd, *args, **kwargs)
 
     monkeypatch.setattr(subprocess, "run", _guarded_run)
-    from type_as_you_speak import config, engine, runtime
+    from type_as_you_speak import config, engine, runtime, system
 
+    # #909's once-per-session CPU-fallback flag is module state — every
+    # test starts from "nothing notified yet", like the rest of the world.
+    monkeypatch.setattr(system, "_CPU_FALLBACK_NOTIFIED", False)
     for name in config._ENV_MAP:
         monkeypatch.delenv(name, raising=False)
     # The colour policy (#551) reads NO_COLOR/FORCE_COLOR from the shell;

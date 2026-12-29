@@ -52,24 +52,40 @@ def cpu_torch_build() -> bool:
         return False
 
 
+def tools_path() -> str | None:
+    """The bundled tools directory when one exists (the private install
+    target), else None — the active environment serves the chain."""
+    target = native_tools_dir()
+    return str(target) if target and target.is_dir() else None
+
+
+def insert_tools_path(path: str) -> None:
+    """Put the bundled tools directory ahead of site-packages — the rule
+    ``import_tools`` follows, shared with the #909 toolchain proof child so
+    both routes resolve the very same installation."""
+    if path in sys.path:
+        return
+    index = next(
+        (
+            i
+            for i, entry in enumerate(sys.path)
+            if Path(entry).name in {"site-packages", "dist-packages"}
+        ),
+        len(sys.path),
+    )
+    sys.path.insert(index, path)
+
+
 @contextmanager
 def import_tools(missing_error, hint):
     """Keep bundled packages first, skip .pth hooks and distinguish absent tools from a broken install."""
     # Hub kernels can contact the Hub even with local_files_only. Disable them before importing Transformers.
     os.environ["USE_HUB_KERNELS"] = "NO"
-    target = native_tools_dir()
-    if target and target.is_dir() and str(target) not in sys.path:
+    path = tools_path()
+    if path:
         if missing_deps():
             raise missing_error(hint())
-        index = next(
-            (
-                i
-                for i, entry in enumerate(sys.path)
-                if Path(entry).name in {"site-packages", "dist-packages"}
-            ),
-            len(sys.path),
-        )
-        sys.path.insert(index, str(target))
+        insert_tools_path(path)
     try:
         import torch
         import torchaudio  # noqa: F401 — both engines require the complete shared installation
@@ -143,7 +159,8 @@ def build_model(
         except cache_error:
             raise
         except Exception as error:
-            system._log_line(f"{name} GPU failure: {engines.error_detail(error)}")
+            detail = engines.error_detail(error)
+            system._log_line(f"{name} GPU failure: {detail}")
             if device == "cuda":
                 raise engines.ModelSetupError(
                     f"device=cuda was requested but the {display_name} model could "
@@ -152,6 +169,9 @@ def build_model(
                     f"[{name}] extra's environment."
                 ) from error
             session_log.log(f"{name}: GPU unavailable ({type(error).__name__}) — cpu")
+            # The log is not the only surface (#909): the session the user
+            # watches must say out loud that it runs on CPU, once.
+            system._notify_cpu_fallback(detail)
         else:
             session_log.log(f"{name} model: {label} on cuda (bfloat16)")
             runtime.RUNTIME.update(model=label, device="cuda")

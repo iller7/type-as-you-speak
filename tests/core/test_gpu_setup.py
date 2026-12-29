@@ -900,7 +900,11 @@ def test_a_declined_fix_proves_nothing(monkeypatch, capsys):
         _state(nvidia="NVIDIA GeForce RTX 5090", runtime_present=False),
     )
     assert gpu_setup.ensure_gpu() == 1
-    assert "Left unchanged" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "Left unchanged" in out
+    # #909 deliverable 4: the offer itself carries the lesson — the
+    # runtime ships with the app's own toolchain, not the system CUDA.
+    assert "a system CUDA installation neither provides nor replaces them" in out
 
 
 def test_a_guidance_only_route_keeps_the_file_verdict(monkeypatch, capsys):

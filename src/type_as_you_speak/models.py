@@ -289,7 +289,11 @@ def build_model():
         # never a backend message.
         why = ""
         if last_error is not None:
-            why = f" [auto: GPU unavailable — {error_detail(last_error)}]"
+            category = error_detail(last_error)
+            why = f" [auto: GPU unavailable — {category}]"
+            # …and the log is not the only surface (#909): a session the
+            # user believes is on the GPU must say so out loud, once.
+            system._notify_cpu_fallback(category)
         session_log.log(f"model: {diagnostic_model(cand)} on cpu (int8){why}")
         runtime.RUNTIME.update(model=cand, device="cpu")
         return m
