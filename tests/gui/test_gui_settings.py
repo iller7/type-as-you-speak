@@ -107,6 +107,19 @@ def test_every_field_carries_a_help_tip(standalone):
     assert all(not w.toolTip() for w in standalone._tips)
 
 
+def test_pill_checkbox_carries_a_visible_contract_hint(standalone):
+    # #925: "Show the floating dictation pill" checked does not mean the pill
+    # is showing now — a dictation opens it, or Show Pill opens it by hand. The
+    # label itself is a #660 contract (the pill's close prompt points at the
+    # exact string), so the contract becomes visible through a hint line under
+    # the checkbox, not a hover and not a reword.
+    from PySide6.QtWidgets import QLabel
+
+    hint = standalone.findChild(QLabel, "pill_hint")
+    assert hint is not None, "the pill contract must be visible without hovering"
+    assert "Show Pill" in hint.text(), "the hint must name the manual path"
+
+
 # ---- the standalone window: one flat strip, the shared action row inside -----
 
 
