@@ -174,6 +174,9 @@ class AboutView(QWidget):
         remove_link.linkHovered.connect(self._on_link_hovered)
         v.addWidget(remove_link)
         v.addWidget(QLabel(self.tr("License: AGPL-3.0-only")))
+        # The maintainer's walk asked for the page to name who keeps the
+        # project (#951): one plain row after the License, in both hosts.
+        v.addWidget(QLabel(self.tr("Maintained by iller7")))
         v.addStretch(1)
 
         # The project and donation links (#910): each carries its mark

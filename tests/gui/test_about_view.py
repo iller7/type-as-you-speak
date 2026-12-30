@@ -171,6 +171,26 @@ def test_a_packaged_about_carries_the_version_only(about_env, monkeypatch):
     assert not any("build " in text for text in texts)
 
 
+def test_the_about_page_names_its_maintainer(about_env):
+    """#951: the page says who keeps the project — a Maintained-by row
+    directly after the License row, in both hosts (one widget)."""
+    from PySide6.QtWidgets import QLabel
+
+    from type_as_you_speak import gui_help
+
+    about = gui_help.AboutView()
+    layout = about.layout()
+    labels = [
+        layout.itemAt(i).widget()
+        for i in range(layout.count())
+        if isinstance(layout.itemAt(i).widget(), QLabel)
+    ]
+    texts = [label.text() for label in labels]
+    assert "Maintained by iller7" in texts
+    license_at = texts.index("License: AGPL-3.0-only")
+    assert texts[license_at + 1] == "Maintained by iller7"
+
+
 def test_the_about_links_carry_their_marks(about_env):
     """#910/#947: every project and donation link carries its mark beside
     the words — the mark is a decorative widget-pixmap blit (the radios'
