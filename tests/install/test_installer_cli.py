@@ -222,7 +222,10 @@ def _dep_offer_environment(tmp_path, missing=("ffmpeg", "pactl")):
 
 def _installer_env(tmp_path, commands):
     # Only the stubs plus the few core tools install.sh needs — a host
-    # ffmpeg/pactl must not leak into the synthetic environment.
+    # ffmpeg/pactl must not leak into the synthetic environment. cat and
+    # sh join for the #1006 uv stubs: the standalone installer's pipeline
+    # runs its right half through sh, and the curl stand-in emits the
+    # installer script through a quoted heredoc.
     core = tmp_path / "core"
     core.mkdir()
     for name in (
@@ -235,6 +238,8 @@ def _installer_env(tmp_path, commands):
         "chmod",
         "dirname",
         "rm",
+        "cat",
+        "sh",
     ):
         (core / name).symlink_to(shutil.which(name))
     return {
@@ -409,6 +414,179 @@ def test_terminal_prompt_asks_before_installing_uv(tmp_path, answer, installs):
         assert "dnf install -y uv" in output
         assert "still required" in output
         assert calls == ""
+
+
+# ---- the apt-based uv offer (issue #1006) --------------------------------------
+
+
+def _apt_uv_environment(tmp_path, archives_uv=False, with_pipx=True):
+    """The apt-based installer environment: apt-get and apt-cache stubbed,
+    no dnf stub — PM detection lands on apt-get — and uv absent from the
+    prerequisite list. `archives_uv` flips the empirical archive check:
+    exit 0 means the archive packages uv, 100 means it does not (the real
+    apt-cache contract, verified on Ubuntu 26.10). `with_pipx` controls
+    the fallback route; the pipx stub lands uv in ~/.local/bin like the
+    real one. Every manager call is logged."""
+    commands = _fake_installer_environment(tmp_path)
+    log = tmp_path / "pm-calls.log"
+    provide = (
+        f"printf '#!/bin/sh\\necho uv 0.10.0\\n' > '{commands}/uv'\n"
+        f"chmod +x '{commands}/uv'\n"
+    )
+    apt_get = commands / "apt-get"
+    apt_get.write_text(f'#!/bin/sh\necho "apt-get: $*" >> "{log}"\n{provide}')
+    apt_get.chmod(0o755)
+    apt_cache = commands / "apt-cache"
+    apt_cache.write_text(
+        f'#!/bin/sh\necho "apt-cache: $*" >> "{log}"\n'
+        f"exit {0 if archives_uv else 100}\n"
+    )
+    apt_cache.chmod(0o755)
+    sudo = commands / "sudo"
+    sudo.write_text(f'#!/bin/sh\necho "sudo: $*" >> "{log}"\nexec "$@"\n')
+    sudo.chmod(0o755)
+    if with_pipx:
+        pipx = commands / "pipx"
+        pipx.write_text(
+            f'#!/bin/sh\necho "pipx: $*" >> "{log}"\n'
+            'mkdir -p "$HOME/.local/bin"\n'
+            "printf '#!/bin/sh\\necho uv 0.10.0\\n' > \"$HOME/.local/bin/uv\"\n"
+            'chmod +x "$HOME/.local/bin/uv"\n'
+        )
+        pipx.chmod(0o755)
+    else:
+        # No pipx: the standalone route's stand-in. The stub never touches
+        # the network — it emits the installer script the pipeline's sh
+        # runs, landing uv in ~/.local/bin like the real one does.
+        curl = commands / "curl"
+        curl.write_text(
+            f'#!/bin/sh\necho "curl: $*" >> "{log}"\n'
+            "cat <<'INSTALLER'\n"
+            "#!/bin/sh\n"
+            'mkdir -p "$HOME/.local/bin"\n'
+            "echo '#!/bin/sh' > \"$HOME/.local/bin/uv\"\n"
+            "echo 'echo uv 0.10.0' >> \"$HOME/.local/bin/uv\"\n"
+            'chmod +x "$HOME/.local/bin/uv"\n'
+            "INSTALLER\n"
+        )
+        curl.chmod(0o755)
+    return commands, log
+
+
+def test_apt_without_uv_in_archives_offers_pipx_not_the_archive(tmp_path):
+    """#1006: Ubuntu's LTS archives do not package uv, so on an apt system
+    the offer must not be `apt-get install -y uv` — it offers the route
+    that works, pipx where it exists. --install-deps consents: pipx runs,
+    uv lands in ~/.local/bin, and the re-check passes — the PATH refresh
+    makes the new uv visible — so the locked build proceeds."""
+    commands, log = _apt_uv_environment(tmp_path)
+    result = subprocess.run(
+        [BASH, str(ROOT / "install.sh"), "--no-daemon", "--install-deps"],
+        env=_installer_env(tmp_path, commands),
+        capture_output=True,
+        text=True,
+        input="",
+        timeout=15,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Installing uv with --install-deps: pipx install uv" in result.stdout
+    calls = log.read_text()
+    assert "apt-cache: show uv" in calls  # the empirical check decided
+    assert "pipx: install uv" in calls
+    assert "apt-get: install -y uv" not in calls
+    assert (tmp_path / ".local/bin/uv").is_file()
+
+
+def test_apt_with_uv_in_archives_keeps_the_package_manager(tmp_path):
+    """#1006's graceful degradation, pinned: when the archive does package
+    uv (Ubuntu 26.10 does), the empirical check passes and the native
+    package-manager command stays the offer — the fallback never runs."""
+    commands, log = _apt_uv_environment(tmp_path, archives_uv=True)
+    result = subprocess.run(
+        [BASH, str(ROOT / "install.sh"), "--no-daemon", "--install-deps"],
+        env=_installer_env(tmp_path, commands),
+        capture_output=True,
+        text=True,
+        input="",
+        timeout=15,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = log.read_text()
+    assert "apt-get: install -y uv" in calls
+    if os.geteuid() != 0:
+        assert "sudo: apt-get install -y uv" in calls
+    assert "pipx: install uv" not in calls
+
+
+def test_apt_without_uv_or_pipx_offers_the_official_installer(tmp_path):
+    """#1006: with no pipx either, the offer is uv's official standalone
+    installer — the exact command its own docs publish. The stub stands in
+    for the download (no network in tests): the pipeline's sh runs the
+    emitted installer, uv lands in ~/.local/bin, the PATH refresh makes it
+    visible to the re-check, and the locked build proceeds."""
+    commands, log = _apt_uv_environment(tmp_path, with_pipx=False)
+    result = subprocess.run(
+        [BASH, str(ROOT / "install.sh"), "--no-daemon", "--install-deps"],
+        env=_installer_env(tmp_path, commands),
+        capture_output=True,
+        text=True,
+        input="",
+        timeout=15,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    offered = "Installing uv with --install-deps: curl -LsSf https://astral.sh/uv/install.sh | sh"
+    assert offered in result.stdout
+    calls = log.read_text()
+    assert "curl: -LsSf https://astral.sh/uv/install.sh" in calls
+    assert "apt-get: install -y uv" not in calls
+    assert (tmp_path / ".local/bin/uv").is_file()
+
+
+@pytest.mark.parametrize(("answer", "installs"), [(b"y\n", True), (b"\n", False)])
+def test_apt_fallback_terminal_consent(tmp_path, answer, installs):
+    """#1006 under #997's consent pattern on the fallback route: on a
+    terminal the offer asks y/N and defaults to no. Yes installs through
+    pipx and the build proceeds; the default stops with the exact command
+    visible — the archive command is never offered."""
+    commands, log = _apt_uv_environment(tmp_path)
+    output, code = _run_on_pty(
+        [BASH, str(ROOT / "install.sh"), "--no-daemon"],
+        _installer_env(tmp_path, commands),
+        answer,
+    )
+    assert "Install uv 0.9 or later now?" in output
+    assert "  pipx install uv" in output
+    assert "apt-get install -y uv" not in output
+    calls = log.read_text() if log.exists() else ""
+    if installs:
+        assert code == 0, output
+        assert "pipx: install uv" in calls
+    else:
+        assert code == 1, output
+        assert "Skipped — install uv later with: pipx install uv" in output
+        assert "still required" in output
+        assert "pipx: install uv" not in calls
+
+
+def test_apt_fallback_non_interactive_prints_the_command(tmp_path):
+    """#1006 under #997: a non-interactive run never installs unprompted —
+    it prints the exact fallback command (no pipx hint: that IS the offer)
+    and stops with the hard requirement, uv still missing."""
+    commands, log = _apt_uv_environment(tmp_path)
+    result = subprocess.run(
+        [BASH, str(ROOT / "install.sh"), "--no-daemon"],
+        env=_installer_env(tmp_path, commands),
+        capture_output=True,
+        text=True,
+        input="",
+        timeout=15,
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "Install uv with: pipx install uv" in result.stdout
+    assert "still required" in result.stdout
+    calls = log.read_text() if log.exists() else ""
+    assert "pipx: install uv" not in calls
+    assert "apt-get: install -y uv" not in calls
 
 
 def _run_on_pty(argv, env, feed):
