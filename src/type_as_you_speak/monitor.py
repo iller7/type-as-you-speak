@@ -533,9 +533,14 @@ class MonitorWindow(QMainWindow):
         self.card.set_status(PHASE_LABELS.get(state, "Idle"))
         # #990: the first Start press completes the step guide's Step 2
         # — the blocked-state row stands down and the guide runs on to
-        # Step 3 (bind a shortcut). Idempotent past Step 2.
+        # Step 3 (bind a shortcut), carried by the Help panel. Push only
+        # on the real transition: every phase read would otherwise
+        # re-push and steal the user's hover.
         if state in ("preparing", "listening"):
-            self._settings.journey_note_started()
+            active, step = self._settings.journey_state()
+            if active and step == 2:
+                self._settings.journey_note_started()
+                self._show_step_guide()
 
     def _push_wave(self, ts: float, level: float) -> None:
         gui_wave.push_wave(self.wave, self._history, ts, level)
@@ -738,23 +743,43 @@ class MonitorWindow(QMainWindow):
             return
         print(f"monitor: first-run guidance — pointing at {what}")
         # #990: the guidance firing begins the first-run journey — the
-        # callout row rises beside the pointed-at control with the step
-        # guide's Step 1. Idempotent: an active journey keeps its step
+        # callout row rises beside the pointed-at control, and the Help
+        # panel opens with the step guide (idea 4: the first-run user is
+        # given the panel). Idempotent: an active journey keeps its step
         # (a refused Start re-points, it does not restart the count).
         self._settings.journey_begin()
+        self._show_step_guide()
         if self.tabs.currentIndex() != _MODEL_TAB_INDEX:
             self.tabs.setCurrentIndex(_MODEL_TAB_INDEX)
         self._flash_button(btn)
 
+    def _show_step_guide(self) -> None:
+        """The panel's first-run content (#990): the journey's current
+        step, pushed through the panel's own stream, and the panel
+        opened when the journey fires or advances — the acceptance
+        criterion's balance: dismissal is respected (no re-pop on
+        hover), but the journey beginning, advancing, or a refused
+        Start earn the panel back. Hovering a field still wins
+        afterwards (the latest-content-wins stream); the panel keeps
+        updating while shut, so the guide is current whenever it opens.
+        """
+        guide = self._settings.journey_step_guide()
+        if guide is None:
+            return
+        self._help.show_tip(guide[0], guide[1])
+        self._set_help_open(True, save=True)
+
     def _model_validated_guidance(self) -> None:
         """The journey advance (issue #990): the download child reported
         a validated success — the GLOBAL Start (the unified bottom row,
-        #991/#993) flashes IN PLACE, no tab switch. The completion words
-        travel through the controller's own status line (one
-        implementation of the text — the bar and the callout row agree);
-        this is the flash half of the advance.
+        #991/#993) flashes IN PLACE, no tab switch, and the step guide
+        runs on to Step 2 (press Start). The completion words travel
+        through the controller's own status line (one implementation of
+        the text — the bar and the callout row agree); this is the
+        flash-and-guide half of the advance.
         """
         self._flash_button(self._status.session_btn)
+        self._show_step_guide()
 
     def _flash_button(self, btn) -> None:
         """One flash on a button — two quick dips, one event, impossible

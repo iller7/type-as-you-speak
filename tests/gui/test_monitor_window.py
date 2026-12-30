@@ -1404,9 +1404,10 @@ def test_a_blocked_first_open_begins_the_journey_and_raises_the_callout(
     assert s.callout_download.isVisible(), "the callout did not rise"
     assert not s.callout_install.isVisible()
     assert s.callout_download.text() == (
-        "Whisper is chosen by default — a good everyday balance, and it "
-        "needs nothing extra. Choose Download to fetch your first model; "
-        "it stays on this machine. You may pick another engine instead."
+        "Whisper is chosen by default (small.en — a good everyday "
+        "balance, and it needs nothing extra). Choose Download to fetch "
+        "it; it stays on this machine. You may pick another engine "
+        "instead."
     )
 
 
@@ -1446,7 +1447,9 @@ def test_choosing_a_tooling_engine_switches_the_callout_language(
     lc = mon._settings._lifecycle
     state = {"engine": "whisper", "tools_missing": False}
     monkeypatch.setattr(lc, "_engine_value", lambda: state["engine"])
-    monkeypatch.setattr(lc, "_tools_missing", lambda: ["torch"] if state["tools_missing"] else [])
+    monkeypatch.setattr(
+        lc, "_tools_missing", lambda: ["torch"] if state["tools_missing"] else []
+    )
     monkeypatch.setattr(lc, "_gpu_tools_gap", lambda: False)
     monkeypatch.setattr(lc, "_model_cached", lambda name: False)
     mon.show()
@@ -1575,6 +1578,223 @@ def test_a_ready_engine_gets_no_journey(make_monitor, monkeypatch):
     assert mon._settings.journey_state() == (False, 0)
     assert not mon._settings.callout_download.isVisible()
     assert not mon._settings.callout_install.isVisible()
+
+
+# ---- the Help panel's step guide (#990 phase C) ------------------------------
+
+
+def test_the_journey_opens_the_panel_with_step_one(make_monitor):
+    """#990 ideas 4+7: the first-run user gets the Help panel opened
+    with the step guide — "Step 1 of 3", the step the journey is at.
+    Step 1's body is the callout row's own language (one wording, the
+    guide mirrors the row), naming the default model."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    assert mon._help.isVisible(), "the first-run user was not given the panel"
+    assert mon._help._heading.text() == "Step 1 of 3 — Get your model"
+    body = mon._help._body.toPlainText()
+    assert body == mon._settings.callout_download.text(), (
+        "the guide and the row must not disagree about step 1"
+    )
+    assert body.startswith("Whisper is chosen by default (small.en")
+
+
+def test_step_one_names_the_tooling_step(make_monitor, monkeypatch):
+    """#990: the panel's step guide reflects the same facts as the row —
+    a tooling engine blocked on its tools reads the harness step in both
+    surfaces."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    _stub_engine(mon, monkeypatch, "granite", tools_missing=True, model_cached=True)
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    assert mon._help._heading.text() == "Step 1 of 3 — Get your model"
+    assert mon._help._body.toPlainText() == mon._settings.callout_install.text()
+    assert "Granite needs its system tools" in mon._help._body.toPlainText()
+
+
+def test_the_guide_advances_to_step_two_on_validation(make_monitor, monkeypatch):
+    """#990: validated success advances the panel's guide — Step 2 of 3,
+    press Start — the same advance the callout and the status line make."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    s = mon._settings
+    lc = s._lifecycle
+    monkeypatch.setattr(lc, "_model_cached", lambda name: True)
+    lc._download_finished("ready", 0)
+    QApplication.processEvents()
+    assert s.journey_state() == (True, 2)
+    assert mon._help._heading.text() == "Step 2 of 3 — Press Start"
+    assert mon._help._body.toPlainText() == (
+        "Your model is ready. Press Start and speak — your words appear as you talk."
+    )
+
+
+def test_step_three_follows_the_first_start_and_the_desktop(make_monitor, monkeypatch):
+    """#990: after the first Start the guide runs on to Step 3 (bind a
+    shortcut), and its tail follows the detected desktop — the #267
+    fragment pattern, detection is keybind's."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import keybind
+
+    monkeypatch.setattr(keybind, "_detect_de", lambda: "kde")
+    mon = make_monitor()
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    s = mon._settings
+    lc = s._lifecycle
+    monkeypatch.setattr(lc, "_model_cached", lambda name: True)
+    lc._download_finished("ready", 0)
+    mon._show_phase({"state": "listening"})
+    QApplication.processEvents()
+    assert s.journey_state() == (True, 3)
+    assert mon._help._heading.text() == "Step 3 of 3 — Bind a shortcut"
+    body = mon._help._body.toPlainText()
+    assert "Dictation key box records the combo" in body
+    assert "KDE's own shortcut settings work too" in body
+
+
+def test_a_view_close_keeps_the_journey_and_an_advance_earns_the_panel_back(
+    make_monitor, monkeypatch
+):
+    """#990: the bar button is a view toggle, not a dismissal — the
+    journey keeps its place, and an advance earns the panel back (the
+    acceptance criterion: dismissal is respected — no re-pop until the
+    journey advances or Start is refused)."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    s = mon._settings
+    mon._help_toggled(False)  # the bar button shuts the panel - a view toggle
+    QApplication.processEvents()
+    assert not mon._help.isVisible()
+    assert s.journey_state() == (True, 1), "a view close is not a dismissal"
+    lc = s._lifecycle
+    monkeypatch.setattr(lc, "_model_cached", lambda name: True)
+    lc._download_finished("ready", 0)
+    QApplication.processEvents()
+    assert s.journey_state() == (True, 2)
+    assert mon._help.isVisible(), "the advance did not earn the panel back"
+    assert mon._help._heading.text() == "Step 2 of 3 — Press Start"
+
+
+def test_dismissal_ends_the_guide_and_hover_works_as_usual(make_monitor):
+    """#990: after the ✕ the journey is over — the hover stream drives
+    the panel as it always has, and nothing re-pops the step guide
+    (the refusal path re-begins the journey, which is its own test)."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    s = mon._settings
+    mon._help.closeRequested.emit()
+    QApplication.processEvents()
+    assert s.journey_state() == (False, 0)
+    assert not mon._help.isVisible()
+    # The hover stream works as usual: a field's help is what the panel
+    # carries now - the step guide is not re-pushed over it.
+    s.help_tip.emit("Dictation key", "The key combo that runs tays toggle.")
+    QApplication.processEvents()
+    assert mon._help._body.toPlainText() == "The key combo that runs tays toggle."
+    assert not mon._help.isVisible(), "hover must not re-pop a dismissed panel"
+    # And a journey advance cannot fire any more: the guide is gone.
+    assert s.journey_step_guide() is None
+
+
+def test_a_ready_engine_never_opens_the_panel(make_monitor, monkeypatch):
+    """The usual user's Help panel behaviour is unchanged: no proactive
+    entry when a model is ready and no journey is active."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    _stub_engine(mon, monkeypatch, "granite", tools_missing=False, model_cached=True)
+    mon.show()
+    QApplication.processEvents()
+    was_open = mon._help.isVisible()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    assert mon._help.isVisible() == was_open, "guidance opened the panel"
+    assert mon._settings.journey_step_guide() is None
+
+
+def test_the_callout_follows_the_scheme(make_monitor, monkeypatch):
+    """#990: the callout's treatment bakes the scheme's tokens - a flip
+    re-derives it through the row's one refresh, so both schemes are
+    covered (the bound-method contract: no lambda on the bridge)."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui_wave
+
+    mon = make_monitor()
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    s = mon._settings
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
+    gui_wave.scheme_changed.emit(None)
+    QApplication.processEvents()
+    dark = gui_wave.current_palette()
+    assert dark["tint"] in s.callout_download.styleSheet()
+    assert dark["accent"] in s.callout_download.styleSheet()
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: False)
+    gui_wave.scheme_changed.emit(None)
+    QApplication.processEvents()
+    light = gui_wave.current_palette()
+    assert light["tint"] in s.callout_download.styleSheet()
+    assert light["accent"] in s.callout_download.styleSheet()
+
+
+def test_the_panel_does_not_cover_the_callout(make_monitor):
+    """#990 acceptance: offscreen-verified layout — the Help panel is
+    docked beside the tab strip, so the callout row inside the Model
+    tab stays visible and unobscured at the shipped window width with
+    both layers up at once."""
+    from PySide6.QtCore import QRect
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    mon.resize(620, 480)
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()  # the callout up AND the panel open
+    QApplication.processEvents()
+    callout = mon._settings.callout_download
+    assert callout.isVisible(), "the callout did not survive the layout"
+
+    def _rect_in_window(widget) -> QRect:
+        return QRect(
+            widget.mapTo(mon, widget.rect().topLeft()),
+            widget.mapTo(mon, widget.rect().bottomRight()),
+        )
+
+    assert not _rect_in_window(callout).intersects(_rect_in_window(mon._help)), (
+        "the panel covers the callout row"
+    )
 
 
 def test_a_guide_request_applies_the_same_rule(make_monitor, monkeypatch):

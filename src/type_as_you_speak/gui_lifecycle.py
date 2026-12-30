@@ -31,7 +31,17 @@ from pathlib import Path
 
 from PySide6.QtCore import QThreadPool, QObject, Signal
 
-from . import devices, gui_card, gui_data, gui_system, privacy, session_log, system, toolchain
+from . import (
+    devices,
+    gui_card,
+    gui_data,
+    gui_system,
+    gui_wave,
+    privacy,
+    session_log,
+    system,
+    toolchain,
+)
 from .config import ENGINE_SCOPE, commit_lag_floor_for, load_config, user_set_keys
 from .gui_download import OUTCOMES, CleanupModelDownload, ToolchainProbe
 
@@ -171,6 +181,17 @@ class SettingsLifecycleController(QObject):
         self.callout_install = host.callout_install
         self._journey_active = False
         self._journey_step = 0
+        # The callout's treatment bakes the scheme's tokens (#990): a
+        # flip re-derives it through the row's one refresh. A bound
+        # method, not a lambda — the #922 contract (the closure would
+        # outlive the window and the bridge would hold it forever).
+        gui_wave.scheme_changed.connect(self._callout_scheme_flip)
+
+    def _callout_scheme_flip(self, _scheme: object) -> None:
+        """The scheme flip's callout pass: re-derive the row (tokens,
+        language, visibility) — the same one refresh every transition
+        uses. Bound method, per the #922 contract."""
+        self.refresh_callouts()
 
     # ---- model accessors: what the current selection means -------------------
     def _selected_model(self) -> str:
@@ -707,9 +728,7 @@ class SettingsLifecycleController(QObject):
             else:
                 self.install_status.setText("")
                 self._host._say(
-                    self.tr(
-                        "Tools installed. Select Verify to check the model."
-                    )
+                    self.tr("Tools installed. Select Verify to check the model.")
                 )
         elif outcome == "uv-missing":
             # #994: no dead-end on a missing uv — a guided step with the
@@ -1227,8 +1246,9 @@ class SettingsLifecycleController(QObject):
         model that is not cached points at Download. The rule lives here
         because its data does (#803): the window exposes it as the
         public ``guidance_target()``, and the monitor relays it instead
-        of re-deriving it from privates. #990: the first-run callout row
-        is a second consumer of this one rule."""
+        of re-deriving it from privates. #990: the first-run journey's
+        layers — the callout row and the Help panel's step guide — are
+        further consumers of this one rule, never re-derivations."""
         engine = self._engine_value()
         if engine in ("granite", "parakeet", "cohere") and (
             self._tools_missing() or self._gpu_tools_gap() or self._proof_gap_text()
@@ -1323,33 +1343,17 @@ class SettingsLifecycleController(QObject):
             self.callout_install.setVisible(False)
             return
         # Step 1: blocked — the language follows the engine choice, the
-        # row follows the target.
+        # row follows the target. The words are the step guide's own
+        # (_journey_step_one_text): one wording, both surfaces.
         btn, _what = self.guidance_target()
-        engine = self._engine_value()
+        text = self._journey_step_one_text()
         if btn is self.install_btn:
             gui_card.style_callout_label(self.callout_install)
-            self.callout_install.setText(
-                self.tr(
-                    "{engine} needs its system tools before the model can "
-                    "run. Choose Install system tools first, then Download."
-                ).format(engine=engine.capitalize())
-            )
+            self.callout_install.setText(text)
             self.callout_install.setVisible(True)
             self.callout_download.setVisible(False)
         elif btn is self.dl_btn:
             gui_card.style_callout_label(self.callout_download)
-            if engine == "whisper":
-                text = self.tr(
-                    "Whisper is chosen by default — a good everyday "
-                    "balance, and it needs nothing extra. Choose Download "
-                    "to fetch your first model; it stays on this machine. "
-                    "You may pick another engine instead."
-                )
-            else:
-                text = self.tr(
-                    "{engine} is chosen — choose Download to fetch your "
-                    "first model; it stays on this machine."
-                ).format(engine=engine.capitalize())
             self.callout_download.setText(text)
             self.callout_download.setVisible(True)
             self.callout_install.setVisible(False)
@@ -1358,3 +1362,81 @@ class SettingsLifecycleController(QObject):
             # stands down — the step guide carries the next move.
             self.callout_download.setVisible(False)
             self.callout_install.setVisible(False)
+
+    def _journey_step_one_text(self) -> str:
+        """Step 1's language — ONE implementation for the callout row
+        and the Help panel's step guide (#990: the guide mirrors the
+        row, the two surfaces never disagree). The target the guidance
+        rule picks and the engine choice decide it: the first-model
+        call-out for whisper (naming the selected model), the harness
+        step for a tooling engine blocked on its tools."""
+        btn, _what = self.guidance_target()
+        engine = self._engine_value()
+        if btn is self.install_btn:
+            return self.tr(
+                "{engine} needs its system tools before the model can "
+                "run. Choose Install system tools first, then Download."
+            ).format(engine=engine.capitalize())
+        if engine == "whisper":
+            name = self._selected_download()[1]
+            return self.tr(
+                "Whisper is chosen by default ({model} — a good everyday "
+                "balance, and it needs nothing extra). Choose Download to "
+                "fetch it; it stays on this machine. You may pick another "
+                "engine instead."
+            ).format(model=name)
+        return self.tr(
+            "{engine} is chosen — choose Download to fetch your first "
+            "model; it stays on this machine."
+        ).format(engine=engine.capitalize())
+
+    def _journey_key_text(self) -> str:
+        """Step 3's body: the System tab's Dictation key box records the
+        combo; the tail follows the desktop — XFCE, Sway and Hyprland
+        get the binding applied right away (keybind.APPLY_DES), elsewhere
+        the app shows its steps (the #267 fragment pattern, detection is
+        keybind's). No over-promising in-app capture: the 2026-12-29 KDE
+        finding is that the desktop's own settings work there."""
+        from . import keybind
+
+        de = keybind._detect_de()
+        if de in keybind.APPLY_DES:
+            advice = gui_data.JOURNEY_KEY_ADVICE_APPLIED
+        else:
+            advice = (
+                gui_data.JOURNEY_KEY_ADVICE.get(de)
+                or gui_data.JOURNEY_KEY_ADVICE_DEFAULT
+            )
+        return self.tr(
+            "To dictate from any app, set your dictation key: the System "
+            "tab's Dictation key box records the combo. {advice}"
+        ).format(advice=advice)
+
+    def journey_step_guide(self) -> tuple[str, str] | None:
+        """The Help panel's first-run content (issue #990, ideas 4+7):
+        the journey's current step as (title, body) — "Step X of 3",
+        the guide advancing with the user — or None when the journey is
+        not active. Step 1 shares its language with the callout row
+        (one implementation). The panel pushes this at each transition
+        the monitor conducts; hovering a field still wins (the
+        latest-content-wins stream), and the ✕ ends the journey with
+        the guide."""
+        if not self._journey_active:
+            return None
+        if self._journey_step == 1:
+            return (
+                self.tr("Step 1 of 3 — Get your model"),
+                self._journey_step_one_text(),
+            )
+        if self._journey_step == 2:
+            return (
+                self.tr("Step 2 of 3 — Press Start"),
+                self.tr(
+                    "Your model is ready. Press Start and speak — your "
+                    "words appear as you talk."
+                ),
+            )
+        return (
+            self.tr("Step 3 of 3 — Bind a shortcut"),
+            self._journey_key_text(),
+        )

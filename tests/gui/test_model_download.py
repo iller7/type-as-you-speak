@@ -212,9 +212,7 @@ def test_the_stepper_greys_verify_while_a_download_runs(settings, monkeypatch):
     the stepper does not offer a second action mid-flight."""
     from type_as_you_speak import gui_download
 
-    monkeypatch.setattr(
-        gui_download, "_DOWNLOAD_CODE", "import time; time.sleep(30)"
-    )
+    monkeypatch.setattr(gui_download, "_DOWNLOAD_CODE", "import time; time.sleep(30)")
     settings.dl_btn.click()
     job = settings._download
     assert job is not None

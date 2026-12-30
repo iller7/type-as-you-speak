@@ -643,6 +643,12 @@ class SettingsWindow(QMainWindow):
         token-driven)."""
         self._lifecycle.refresh_callouts()
 
+    def journey_step_guide(self) -> tuple[str, str] | None:
+        """The Help panel's first-run content: the journey's current
+        step as (title, body), or None when the journey is not active
+        (#990 — the panel's step guide is the journey's carrier)."""
+        return self._lifecycle.journey_step_guide()
+
     def status_line(self, st: dict) -> str:
         """The shared bar's declared host interface (#803): the status
         line the StatusPanel shows for a session state. Routes to the
