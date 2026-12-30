@@ -21,6 +21,10 @@ An optional local mirror of the `make lint` gates is available with `uv run --lo
 
 The parser in `src/type_as_you_speak/cli.py` is the single source of truth for the command line. The About page's command table is generated from it (`cli.iter_subcommands()`), as is the docs reference, so those stay current automatically. The hand-maintained copies — `man/tays.1` and `completions/_tays` / `completions/tays.bash` — are pinned against the parser by tests (`tests/release/test_man_page.py`, `tests/release/test_shell_completion.py`): adding a command or flag, or changing a summary, must update those files in the same change, and `make check` fails until they match. When a command's behaviour changes, re-read its one-line summary too — the flag-level help is not enough.
 
+## GUI help surfaces
+
+The Help panel is the help surface of the windows (#688, #230): every interactive control streams its explanation on hover or focus, and a registered control carries no native tooltip. Coverage is enforced by CI, not by memory — `tests/gui/test_help_coverage.py` builds both windows offscreen, enumerates every interactive widget and fails on any control that is not registered in one of the three help registries (the window's own, its embedded settings window's, the shared status panel's) or listed on the reviewed exemption list in that file. Adding a control means giving it a tip (`gui_data.TIPS`, snake_case keys) or recording the exemption with its reason; the About page's text rows stream the same way and are pinned in `tests/gui/test_about_view.py`.
+
 ## Pull requests
 
 GitHub Issues owns priorities, decisions, acceptance criteria and live status. Record verification evidence and remaining gaps in the linked issue. Do not add agent plans, transcripts or workflow state to the repository.

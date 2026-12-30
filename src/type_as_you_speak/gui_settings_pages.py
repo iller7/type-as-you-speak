@@ -429,11 +429,14 @@ class ModelPage(_OwnerPage):
 
         self.dl_btn = QPushButton(self.tr("Download"))
         gui_card.style_plain_button(self.dl_btn)
-        self.dl_btn.setToolTip(
-            self.tr(
-                "Download the model at the current notch (stored in the Hugging "
-                "Face cache). Download before starting strict offline dictation."
-            )
+        # #1025: the help stream, not a native tooltip — the button's old
+        # tooltip words moved to the panel (#688: a registered control's
+        # panel is its only help surface), and the scan test pins both
+        # halves.
+        self._register(
+            self.dl_btn,
+            gui_data.TIPS["model_download"],
+            title=self.tr("Download"),
         )
         self.dl_btn.clicked.connect(self._download_clicked)
         # #990's two-step stepper: the plan is visible from the start —
@@ -446,6 +449,13 @@ class ModelPage(_OwnerPage):
         self.verify_btn = QPushButton(self.tr("Verify"))
         gui_card.style_plain_button(self.verify_btn)
         self.verify_btn.setEnabled(False)
+        # #1025: the standing re-check streams too — both buttons run
+        # the one job, the cache deciding download vs verify.
+        self._register(
+            self.verify_btn,
+            gui_data.TIPS["model_verify"],
+            title=self.tr("Verify"),
+        )
         self.verify_btn.clicked.connect(self._download_clicked)
         self.model_label = QLabel("")
         self.model_label.setTextFormat(Qt.TextFormat.PlainText)
@@ -683,6 +693,14 @@ class CorrectionsPage(_OwnerPage):
         self._fields["cleanup_model"] = self.cleanup_model_cb
         self.cleanup_dl_btn = QPushButton(self.tr("Download"))
         gui_card.style_plain_button(self.cleanup_dl_btn)
+        # #1025: the help stream, not a native tooltip — the state-driven
+        # tooltips the lifecycle used to set (#688 parity) become one
+        # registered tip; the button's own words carry the state.
+        self._register(
+            self.cleanup_dl_btn,
+            gui_data.TIPS["cleanup_download"],
+            title=self.tr("Cleanup model"),
+        )
         # the lambda drops the clicked flag for the same reason as the
         # language combo's wiring above (#701).
         self.cleanup_dl_btn.clicked.connect(
@@ -842,13 +860,32 @@ class CorrectionsPage(_OwnerPage):
         hf = QHBoxLayout()
         hf.addWidget(w, 1)
         browse = QPushButton(self.tr("Browse…"))
-        browse.setAccessibleName(self.tr("Browse for {file}").format(file=row_title))
+        browse_name = self.tr("Browse for {file}").format(file=row_title)
+        browse.setAccessibleName(browse_name)
         browse.clicked.connect(lambda: self._browse_file(key, browse_title))
         editor = QPushButton(self.tr("Open in editor"))
-        editor.setAccessibleName(
-            self.tr("Open in editor — {file}").format(file=row_title)
-        )
+        editor_name = self.tr("Open in editor — {file}").format(file=row_title)
+        editor.setAccessibleName(editor_name)
         editor.clicked.connect(lambda: self._open_file(w.text()))
+        # #1025: both row buttons stream like the path field — the tip
+        # names the row's file, the heading its identity.
+        self._register(
+            browse,
+            self.tr(
+                "Choose the file that keeps the {file} list with a file "
+                "picker. The path field shows the current file — the list "
+                "is read from it, and saving writes it back."
+            ).format(file=row_title),
+            title=browse_name,
+        )
+        self._register(
+            editor,
+            self.tr(
+                "Open the {file} in your editor — the list lives in that "
+                "file, and the window reads it when it (re)loads."
+            ).format(file=row_title),
+            title=editor_name,
+        )
         # #992: the row's raised controls wear the designed register —
         # the one styling language.
         gui_card.style_plain_button(browse)

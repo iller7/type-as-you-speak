@@ -720,6 +720,66 @@ TIPS = {
         "steps aside, and the Help panel's step guide keeps your "
         "place."
     ),
+    # #1025: the bottom row's controls, the shared bar's session
+    # buttons and the download family — every control streams, the scan
+    # test pins it. Plain words: the Reset tip answers the maintainer's
+    # "Reset vs Revert" question in the words of the row that exists now
+    # (Revert left with auto-save, #1026).
+    "save_state": (
+        'Where your settings stand: "All changes saved" - everything '
+        'is on disk; "Unsaved changes" - an edit is settling and '
+        'writes in a moment; "Not saved" - a write is gated (for '
+        "example a corrections file that cannot be read - fix the path "
+        "and the next change saves). There is no Save button: edits "
+        "write themselves after a short pause."
+    ),
+    "reset_defaults": (
+        "Rewrites the configuration file with the first-install "
+        "defaults. Your current file is backed up first, so nothing is "
+        "lost - but this is not an undo: with auto-save your edits are "
+        "already on disk, and Reset replaces them with the defaults."
+    ),
+    "open_config_file": (
+        "Opens the configuration file in your editor, so you can read "
+        "or repair it by hand. The window never writes over a file it "
+        "cannot parse - repair it and the next change saves."
+    ),
+    "clear_transcript": (
+        "Wipes the displayed transcript - the pane here and the pill's "
+        "preview together, since every live surface reads the same "
+        "state file. Disabled while there is nothing shown."
+    ),
+    "help_toggle": (
+        "Shows or hides the Help panel beside the tab strip - F1 does "
+        "the same. While the cursor rests on any field, button or "
+        "label, the panel names what it does."
+    ),
+    "session_toggle": (
+        "Starts a dictation session, or stops the one running - the "
+        "button says Start while idle and Stop while a session runs, "
+        "and the status line names the phase. The same action as tays "
+        "toggle."
+    ),
+    "session_cancel": (
+        "Discards the running session - pending audio and held text, "
+        "nothing is typed - where Stop finalises it. Enabled only "
+        "while a session runs."
+    ),
+    "model_download": (
+        "Download the model at the current notch (stored in the "
+        "Hugging Face cache). Download before starting strict offline "
+        "dictation."
+    ),
+    "model_verify": (
+        "Re-checks the downloaded files in the cache. Greyed until a "
+        "download completes; after that it is the standing re-check "
+        "(the Download button greys out with its done tick)."
+    ),
+    "cleanup_download": (
+        "Download the cleanup model into the model cache, or verify "
+        "the cached copy. Download before enabling the session-end "
+        "pass."
+    ),
 }
 
 # Desktop-specific keep-above guidance for Wayland sessions (issue #267): the

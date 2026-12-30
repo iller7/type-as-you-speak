@@ -314,8 +314,12 @@ class MonitorWindow(QMainWindow):
         self._help_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         # #992: the Help toggle is an action control too — the register,
         # the one language (its checked on-state rides the register's
-        # :checked rule like Pin's).
+        # :checked rule like Pin's). #1025: it streams too — the tip
+        # names what the panel is and the F1 path NoFocus takes away.
         gui_card.style_plain_button(self._help_btn)
+        self._help_register(
+            self._help_btn, gui_data.TIPS["help_toggle"], self.tr("Help")
+        )
         self._status.add_end_widget(self._help_btn)
         self._help = HelpPanel(self)
         self._middle.addWidget(self._help)
@@ -329,6 +333,11 @@ class MonitorWindow(QMainWindow):
         self._help_f1 = QShortcut(QKeySequence(Qt.Key_F1), self)
         self._help_f1.activated.connect(self._help_f1_toggled)
         self._settings.help_tip.connect(self._help.show_tip)
+        # #1025: the shared bar's session buttons belong to the panel —
+        # their tips stream through the same surface (the Monitor
+        # relocates them onto the global bottom row, #991, so the
+        # connection lives with the panel, not the row).
+        self._status.help_tip.connect(self._help.show_tip)
         # The About tab's command reference joins the same stream: the panel
         # is this host's help surface (issue #230), and AboutView omits its
         # in-page box when the monitor hosts it (issue #285 walk).
@@ -470,12 +479,16 @@ class MonitorWindow(QMainWindow):
         self._help_register(self.copy_btn, gui_data.TIPS["copy"], self.tr("Copy"))
         # #673: Clear wipes the displayed committed transcript by hand —
         # disabled while there is nothing shown, styled like the rest of
-        # the row's controls in both schemes.
+        # the row's controls in both schemes. #1025: it streams like its
+        # row siblings (Copy/Pill/Pin) — the native tooltip was the last
+        # of #688's kind, and the scan test pins its absence.
         self.clear_btn = QPushButton(self.tr("Clear"))
         self.clear_btn.setAccessibleName(self.tr("Clear"))
-        self.clear_btn.setToolTip(self.tr("Clear the displayed transcript"))
         self.clear_btn.setEnabled(False)
         self.clear_btn.clicked.connect(self._clear_transcript)
+        self._help_register(
+            self.clear_btn, gui_data.TIPS["clear_transcript"], self.tr("Clear")
+        )
         # #699: the polling loop and the clear write are shared with the
         # pill. The monitor's Copy stays always-on (its empty-state feedback
         # is the status bar), so only Clear rides the tick.

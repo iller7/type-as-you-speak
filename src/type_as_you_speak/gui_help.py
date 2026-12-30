@@ -172,10 +172,115 @@ class AboutView(QWidget):
         remove_link.setOpenExternalLinks(True)
         remove_link.linkHovered.connect(self._on_link_hovered)
         v.addWidget(remove_link)
-        v.addWidget(QLabel(self.tr("License: AGPL-3.0-only")))
+        license_lbl = QLabel(self.tr("License: AGPL-3.0-only"))
+        v.addWidget(license_lbl)
         # The maintainer's walk asked for the page to name who keeps the
         # project (#951): one plain row after the License, in both hosts.
-        v.addWidget(QLabel(self.tr("Maintained by iller7")))
+        maintained_lbl = QLabel(self.tr("Maintained by iller7"))
+        v.addWidget(maintained_lbl)
+        # #1025: the text rows stream too — the cursor reveals help
+        # everywhere in this window (#285 walk): links since #930/#934,
+        # the page's own words were the leak. A row's hover fills the
+        # in-page box (standalone) and feeds `reference` (the monitor's
+        # panel) exactly as a link's hover does — no badge riding, the
+        # mark is the links' own. The scan test's sibling
+        # (tests/gui/test_about_view.py) pins every fixed row.
+        self._row_hover: dict[QLabel, tuple[str, str]] = {}
+        for row, title, tip in (
+            (
+                name,
+                self.tr("Version"),
+                self.tr(
+                    "The version of tays Dictation you are running — name "
+                    "it when reporting a problem, so the report says "
+                    "exactly which code ran."
+                ),
+            ),
+            (
+                loc,
+                self.tr("Installed at"),
+                self.tr(
+                    'Where this install lives on disk. "Source-first" '
+                    "means the window runs from a source checkout rather "
+                    "than a packaged install; the build field names this "
+                    "very build, so a screenshot can tell which code a "
+                    "window ran."
+                ),
+            ),
+            (
+                desc,
+                self.tr("What this is"),
+                self.tr(
+                    "Local, privacy-first dictation: a model on this "
+                    "machine turns your voice into text typed into "
+                    "whatever window has focus. Nothing is sent to a "
+                    "server; strict offline mode refuses "
+                    "network-dependent features outright."
+                ),
+            ),
+            (
+                cli_head,
+                self.tr("Command line"),
+                self.tr(
+                    "The same engine this window mirrors also runs from a "
+                    "terminal — the table below lists every tays "
+                    "subcommand; hover or select a row for its full "
+                    "reference."
+                ),
+            ),
+            (
+                intro,
+                self.tr("Command line"),
+                self.tr(
+                    "tays is the command-line face of this window: start, "
+                    "stop, cancel and inspect dictation without opening "
+                    "it. The table is generated from the parser, so it "
+                    "never drifts from tays --help."
+                ),
+            ),
+            (
+                remove_head,
+                self.tr("Remove this installation"),
+                self.tr(
+                    "Uninstalling is deliberately a terminal action, not "
+                    "a button here: it asks for consent in a terminal and "
+                    "must run after dictation, this window and the tray "
+                    "have stopped — a button in a live window could not "
+                    "do that safely."
+                ),
+            ),
+            (
+                remove_note,
+                self.tr("Remove this installation"),
+                self.tr(
+                    "tays uninstall detects your install route, prints "
+                    "the exact plan and applies only what you approve. "
+                    "The link below opens the full walkthrough in the "
+                    "docs."
+                ),
+            ),
+            (
+                license_lbl,
+                self.tr("License"),
+                self.tr(
+                    "AGPL-3.0-only: free software — you may use, study, "
+                    "modify and share it, and anything derived from it "
+                    "carries the same licence."
+                ),
+            ),
+            (
+                maintained_lbl,
+                self.tr("Maintained by"),
+                self.tr(
+                    "The project is maintained by iller7. The issue "
+                    "tracker is the supported way to report problems; the "
+                    "donation links fund the work."
+                ),
+            ),
+        ):
+            row.setAttribute(Qt.WA_Hover, True)
+            row.installEventFilter(self)
+            self._row_hover[row] = (title, tip)
         v.addStretch(1)
 
         # The project and donation links (#910): each carries its mark
@@ -315,6 +420,21 @@ class AboutView(QWidget):
         if self._command_detail is not None:
             self._command_detail.setText(tip)
         self.reference.emit(title, tip, mark)
+
+    def eventFilter(self, obj, ev) -> bool:
+        """#1025: hovering a registered text row streams its explanation —
+        the in-page box (standalone) and `reference` (the monitor's
+        panel), the links' own contract extended to the page's words.
+        The last words stay until replaced, exactly as a link hover's
+        do and a field hover's."""
+        if ev.type() == QEvent.Type.Enter:
+            hit = self._row_hover.get(obj)
+            if hit is not None:
+                title, tip = hit
+                if self._command_detail is not None:
+                    self._command_detail.setText(tip)
+                self.reference.emit(title, tip, "")
+        return super().eventFilter(obj, ev)
 
     def _render_links(self) -> None:
         """(Re)paint the link rows' marks: the scheme-aware ones bake the

@@ -13,7 +13,7 @@ from queue import SimpleQueue
 from threading import Thread
 from time import monotonic
 
-from PySide6.QtCore import QObject, QThreadPool, QTimer, Signal, Slot
+from PySide6.QtCore import QObject, QEvent, QThreadPool, QTimer, Signal, Slot
 
 from PySide6.QtGui import Qt
 from PySide6.QtWidgets import (
@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import gui_card, gui_wave, status
+from . import gui_card, gui_data, gui_wave, status
 from .config import load_config
 
 
@@ -161,6 +161,11 @@ class StatusPanel(QWidget):
     # A toggle that was refused (no model, tools missing): the host window
     # can point at what to do first, not only say why (#288 first-load walk).
     startRefused = Signal()
+    # #1025: the session buttons' help stream — (heading, tip), the shape
+    # every help registry in the codebase speaks. The panel owns the
+    # buttons (wherever the host relocates them, #991), so it owns their
+    # tips; the host connects this to its help surface.
+    help_tip = Signal(str, str)
 
     def __init__(
         self,
@@ -200,6 +205,22 @@ class StatusPanel(QWidget):
             self.cancel_btn.clicked.connect(self._cancel_clicked)
         else:
             self.cancel_btn = None
+        # #1025: the session buttons stream help like every control — the
+        # panel keeps the registry, the host feeds the surface (the
+        # Monitor relocates these onto its global bottom row, #991; the
+        # standalone bar carries both, the Monitor's row none — #1031).
+        self._help_tips: dict[QWidget, tuple[str, str]] = {}
+        self._help_register(
+            self.session_btn,
+            gui_data.TIPS["session_toggle"],
+            self.tr("Start / Stop"),
+        )
+        if self.cancel_btn is not None:
+            self._help_register(
+                self.cancel_btn,
+                gui_data.TIPS["session_cancel"],
+                self.tr("Cancel"),
+            )
         # #688: the glyphs ride as real button icons — Qt centres an icon
         # with its text as one unit, fixing the inline glyphs' baseline
         # offset — and the state's colour rides with them. A scheme flip
@@ -250,6 +271,22 @@ class StatusPanel(QWidget):
 
     def stop(self) -> None:
         self._timer.stop()
+
+    def _help_register(self, w: QWidget, tip: str, title: str) -> None:
+        """#1025: one of the bar's buttons joins the context-help stream
+        — hover OR focus, the same contract every settings field wears.
+        The registry and the filter live here because the panel owns the
+        buttons; the words reach the host through :attr:`help_tip`."""
+        w.setAttribute(Qt.WA_Hover, True)
+        w.installEventFilter(self)
+        self._help_tips[w] = (title, tip)
+
+    def eventFilter(self, obj, ev) -> bool:
+        if ev.type() == QEvent.Type.Enter:
+            hit = self._help_tips.get(obj)
+            if hit:
+                self.help_tip.emit(hit[0], hit[1])
+        return super().eventFilter(obj, ev)
 
     def _apply_button_chrome(self) -> None:
         """#688, DRY follow-up: the glyphs and colours ride gui_card's
