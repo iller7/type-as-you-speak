@@ -316,6 +316,16 @@ GENERIC_PREP_HINT = (
     "Check the engine tools and run `tays download` to verify the model."
 )
 
+# The failure-time offer (#970): a product-authored pointer under the
+# diagnosis, so a broken session still produces a usable report. It names
+# both submission surfaces — the GUI button and the CLI command — and rides
+# the same no-raw-text contract as everything it accompanies: the pointer
+# is copy, not diagnosis.
+BUG_REPORT_POINTER = (
+    "A bug report with your diagnostics is available: "
+    "Settings → System → Submit bug report, or run `tays bug-report`."
+)
+
 
 def _notify_failure(summary: str, body: str) -> None:
     """The shared failure-side core (#858, generalised #869): notify, then
@@ -367,8 +377,10 @@ def notify_session_failed(body: str) -> None:
     The body is a product-generated fact — a classified category (#799), the
     guard's own authored refusal, the reader's type-only facts (#804) —
     never raw backend text, paths or inputs (#784/#378, the contract
-    notify_prep_failed keeps)."""
-    _notify_failure(SESSION_FAILED_SUMMARY, body)
+    notify_prep_failed keeps). #970: the product-authored bug-report
+    pointer rides under the diagnosis, so every death path — crash, guard
+    refusal, audio death — offers the report flow."""
+    _notify_failure(SESSION_FAILED_SUMMARY, f"{body}\n\n{BUG_REPORT_POINTER}")
 
 
 # The streak side (#961): a session whose rounds keep failing stops and
@@ -384,14 +396,17 @@ def notify_round_failures(count: int) -> None:
     itself, instead of the streak running silent forever (the 2026-12-28
     burst). The body carries only product-authored facts (#784/#378):
     the streak count and where the cause identifiers live — the helper
-    never receives backend text, so none can ride the surface. Like
+    never receives backend text, so none can ride the surface. #970: the
+    bug-report pointer rides under it too — a session that lives while
+    failing every round is a broken session worth reporting. Like
     every failure surface, the open Monitor window is guided (#288
     walk) and a dry run never notifies (#794 — system._notify's guard
     owns it)."""
     _notify_failure(
         ROUND_FAILURES_SUMMARY,
         f"The session stopped after {count} consecutive rounds failed to "
-        "decode. Check the session log for the cause identifiers.",
+        "decode. Check the session log for the cause identifiers.\n\n"
+        f"{BUG_REPORT_POINTER}",
     )
 
 
