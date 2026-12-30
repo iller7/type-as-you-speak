@@ -2152,7 +2152,9 @@ def test_system_page_puts_desktop_above_background_audio(gui_env):
     """#851: the maintainer's order — the Desktop section on top, the
     Background audio section below it. #965 appended a third section
     (Diagnostics — the log family's master switch governs the whole
-    process, not one surface); the order between the first two holds."""
+    process, not one surface) and #989 a fourth (Typing input — the
+    first-run requirements report and the guided fix, the GUI end of the
+    CLI's parity); the order between the first two holds."""
     from PySide6.QtWidgets import QGroupBox
 
     from type_as_you_speak import gui_pages
@@ -2169,6 +2171,7 @@ def test_system_page_puts_desktop_above_background_audio(gui_env):
         assert titles == [
             "Desktop",
             "Background audio while dictating",
+            "Typing input",
             "Diagnostics",
         ]
     finally:

@@ -40,27 +40,12 @@ def _session() -> str:
     return "none"
 
 
-def cmd_setup(_args) -> int:
-    print(console.section(f"tays Dictation ({__version__}) - setup check"))
-    print()
-
-    # A dev checkout gets the same stable path ./install.sh writes, so bare
-    # `tays`, the panel add-on and the documented keybind resolve the same
-    # way after setup (#638). Wire it before the checks so they report the
-    # state setup leaves behind, not the state it found.
-    wiring_outcome = wiring.wire_from_setup()
-    if wiring_outcome["outcome"] == "wired":
-        print(f"  {console.ok_mark()} stable launcher -> {wiring_outcome['link']}")
-    elif wiring_outcome["outcome"] == "already-wired":
-        print(f"  {console.ok_mark()} stable launcher already points at this checkout")
-    elif wiring_outcome["outcome"] == "snapshot-present":
-        print(
-            f"  {console.info_mark()} a source install is present — this"
-            " checkout is not wired; run `tays use-checkout` to switch to it"
-        )
-    elif wiring_outcome["outcome"] in ("foreign-link", "venv-unrunnable"):
-        print(f"  {console.warn_mark()} {wiring_outcome['detail']}")
-
+def runtime_checks() -> list[tuple[str, bool, str]]:
+    """The requirements report — one implementation for both surfaces
+    (#989): ``tays setup`` prints these rows, the settings window's System
+    tab renders them. Each row is (name, ok, hint): the hint is empty when
+    the requirement is met, and names the remedy when it is not. The probes
+    degrade instead of raising, so the report is safe on any session."""
     sess = _session()
     checks: list[tuple[str, bool, str]] = []
     import ctypes.util
@@ -137,6 +122,31 @@ def cmd_setup(_args) -> int:
             "part of most desktops (libnotify)",
         )
     )
+    return checks
+
+
+def cmd_setup(_args) -> int:
+    print(console.section(f"tays Dictation ({__version__}) - setup check"))
+    print()
+
+    # A dev checkout gets the same stable path ./install.sh writes, so bare
+    # `tays`, the panel add-on and the documented keybind resolve the same
+    # way after setup (#638). Wire it before the checks so they report the
+    # state setup leaves behind, not the state it found.
+    wiring_outcome = wiring.wire_from_setup()
+    if wiring_outcome["outcome"] == "wired":
+        print(f"  {console.ok_mark()} stable launcher -> {wiring_outcome['link']}")
+    elif wiring_outcome["outcome"] == "already-wired":
+        print(f"  {console.ok_mark()} stable launcher already points at this checkout")
+    elif wiring_outcome["outcome"] == "snapshot-present":
+        print(
+            f"  {console.info_mark()} a source install is present — this"
+            " checkout is not wired; run `tays use-checkout` to switch to it"
+        )
+    elif wiring_outcome["outcome"] in ("foreign-link", "venv-unrunnable"):
+        print(f"  {console.warn_mark()} {wiring_outcome['detail']}")
+
+    checks = runtime_checks()
     # The docs toolchain is a checkout-only requirement (#669): `make docs`
     # needs Ruby/Bundler, which no install route provides. Report it with
     # the other tools; the fixer below offers the consent-gated install.

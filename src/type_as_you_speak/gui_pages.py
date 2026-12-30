@@ -2,11 +2,13 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Settings forms. The host owns configuration, contextual help and shortcut registration."""
 
+import html
+import re
 import time
 from datetime import date, datetime, timedelta
 
 from PySide6.QtCore import QEvent, QObject, QThreadPool, QTimer, Qt, Signal
-from PySide6.QtGui import QGuiApplication, QIcon
+from PySide6.QtGui import QGuiApplication, QIcon, QShowEvent
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -18,6 +20,7 @@ from PySide6.QtWidgets import (
     QKeySequenceEdit,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QSpinBox,
     QToolButton,
@@ -25,8 +28,42 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import bug_report, gui_card, gui_data, gui_history_map, gui_wave, history
+from . import (
+    bug_report,
+    gui_card,
+    gui_data,
+    gui_history_map,
+    gui_wave,
+    history,
+    input_setup,
+    setup,
+)
 from .config import load_config
+
+# The fixer's status lines carry the terminal's colour when the process has
+# one (launched from a terminal); the log is the window's surface, not a
+# terminal, so the sink strips the escapes (#989).
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def input_fix_dialog_text(steps: list) -> str:
+    """The approval dialog's text (#989): the intro, every planned step with
+    its exact command, and the sudo note. The facts come from
+    :func:`input_setup.consent_items` — the same source the CLI prints
+    before it asks — so what is approved and what is shown cannot drift.
+    Plain text by design: the commands must be readable, not decorative."""
+    lines = ["The guided fix runs these steps, in order:", ""]
+    for what, preview in input_setup.consent_items(steps):
+        if preview is None:
+            lines.append(f"· {what}")
+        else:
+            lines.append(f"→ {what}")
+            lines.append(f"    {preview}")
+        lines.append("")
+    lines.append("Nothing is applied without your approval.")
+    if any(step.sudo for step in steps):
+        lines.append("(Steps marked sudo may ask for your password.)")
+    return "\n".join(lines)
 
 
 def spin_box(key: str) -> QSpinBox | QDoubleSpinBox:
@@ -48,6 +85,18 @@ class _BugReportResult(QObject):
     signal. Parenting to the page means a late result lands nowhere once the
     page is gone — the same contract as the tray launch."""
 
+    done = Signal(object)
+
+
+class _InputResult(QObject):
+    """Carrier for the off-thread input check and fix (#989): status lines
+    stream as they happen and one final payload lands back on the GUI
+    thread — a widget is never touched from the worker thread (the
+    python-desktop contract). Parenting to the page means a late result
+    lands nowhere once the page is gone — the same contract as the bug
+    report."""
+
+    line = Signal(str)
     done = Signal(object)
 
 
@@ -129,6 +178,44 @@ class SystemPage(QWidget):
         )
         form.addRow(self.tr("Fade time (ms):"), self.fields["duck_ramp_ms"])
 
+        # #989: the typing-input report and the guided fix — the GUI end of
+        # the parity the CLI has carried since #548: `tays setup` reports
+        # the same requirements and offers the same consent-gated fix. One
+        # implementation behind both (setup.runtime_checks for the report,
+        # input_setup's detect/gaps/plan/apply_steps for the fix), so the
+        # two surfaces cannot drift. The report names the misses; the fix
+        # button offers the plan — every command shown before it runs.
+        input_group = QGroupBox(self.tr("Typing input"))
+        iform = QFormLayout(input_group)
+        self.input_status = QLabel("")
+        self.input_status.setWordWrap(True)
+        self.input_status.setObjectName("input_status")
+        # Rich text: the miss lines ride the danger token, their hints the
+        # muted one — the palette table, not raw colour, so both schemes
+        # fall out of the tokens.
+        self.input_status.setTextFormat(Qt.TextFormat.RichText)
+        iform.addRow(self.input_status)
+        self.input_fix_btn = QPushButton(self.tr("Fix input stack…"))
+        # #992: the settings family wears the designed register — the
+        # button is not a native holdout beside the themed tabs.
+        gui_card.style_plain_button(self.input_fix_btn)
+        self.input_fix_btn.hide()  # appears only when a check finds gaps
+        iform.addRow(self.input_fix_btn)
+        self.input_fix_log = QLabel("")
+        self.input_fix_log.setWordWrap(True)
+        self.input_fix_log.setObjectName("input_fix_log")
+        self.input_fix_log.setStyleSheet(
+            f"color: {gui_wave.current_palette()['muted']};"
+        )
+        self.input_fix_log.hide()  # appears once a fix has run
+        iform.addRow(self.input_fix_log)
+        self.input_fix_btn.clicked.connect(self._fix_input_clicked)
+        self._input_checked = False
+        self._input_busy = False
+        # The last report, so a scheme flip can re-render it (#922: the
+        # bound-method follow below, never a lambda closure).
+        self._input_payload = None
+
         # #965: the diagnostics master switch — the log family's on/off.
         # Its own group: it governs the whole process, not one surface.
         diagnostics = QGroupBox(self.tr("Diagnostics"))
@@ -158,8 +245,215 @@ class SystemPage(QWidget):
         layout = QVBoxLayout(self)
         layout.addWidget(desktop)
         layout.addWidget(audio)
+        layout.addWidget(input_group)
         layout.addWidget(diagnostics)
         layout.addStretch(1)
+
+        # Bound-method follow (#922): a lambda closure would hold the page
+        # alive for the app's lifetime. The report re-renders with the new
+        # scheme's tokens; the log's grey follows too.
+        gui_wave.scheme_changed.connect(self._input_scheme_flip)
+
+    def showEvent(self, event: QShowEvent) -> None:
+        """#989: the first show of the tab runs the requirements report —
+        the app reports what is missing, the GUI end of the parity (the CLI
+        reports it in `tays setup`). Once per window: the fix path re-checks
+        itself after it runs."""
+        super().showEvent(event)
+        if not self._input_checked:
+            self._check_input()
+
+    # ---- the typing-input report and guided fix (#989) ---------------------
+    def _check_input(self) -> None:
+        """The requirements report: the same rows `tays setup` prints, read
+        off the UI thread (the probes shell out — the client check spawns
+        ydotool). The report names the misses and their hints; the full
+        list with its ticks is the CLI's audit surface."""
+        if self._input_busy:
+            return
+        self._input_busy = True
+        self._input_checked = True
+        self.input_status.show()
+        self.input_status.setText(self.tr("Checking typing input…"))
+        result = _InputResult(self)
+        result.done.connect(self._input_check_done)
+
+        def work() -> None:
+            try:
+                checks = setup.runtime_checks()
+                state = input_setup.detect()
+            except Exception as e:  # a worker failure must surface, not vanish
+                result.done.emit({"error": str(e)})
+                return
+            result.done.emit({"checks": checks, "gaps": input_setup.gaps(state)})
+
+        QThreadPool.globalInstance().start(work)
+
+    def _input_check_done(self, payload: dict) -> None:
+        self._input_busy = False
+        if "error" in payload:
+            self.input_fix_btn.hide()
+            self.input_status.setText(
+                self.tr("Could not check the requirements: {detail}").format(
+                    detail=payload["error"]
+                )
+            )
+            return
+        self._render_input_report(payload["checks"], payload["gaps"])
+
+    def _render_input_report(self, checks: list, gaps: list) -> None:
+        """The report, token-driven: one line per miss with its hint, or the
+        completion line. The gaps gate the fix button — the fixer's own
+        decision (:func:`input_setup.gaps`, custom sockets and all), never
+        re-derived here (#803's rule)."""
+        t = gui_wave.current_palette()
+        self._input_payload = (checks, gaps)
+        misses = [(name, hint) for name, ok, hint in checks if not ok]
+        if not misses and gaps:
+            # Defensive: the fixer's language when no report row missed.
+            misses = [(gap, "") for gap in gaps]
+        if not misses:
+            self.input_status.setText(
+                f'<span style="color: {t["ink"]}">✓ '
+                + html.escape(self.tr("Typing input and requirements are complete."))
+                + "</span>"
+            )
+            self.input_fix_btn.hide()
+            return
+        rows = []
+        for name, hint in misses:
+            rows.append(
+                f'<span style="color: {t["danger"]}">✗ {html.escape(name)}</span>'
+            )
+            if hint:
+                rows.append(
+                    f'<span style="color: {t["muted"]}">'
+                    f"&nbsp;&nbsp;&nbsp;&nbsp;{html.escape(hint)}</span>"
+                )
+        self.input_status.setText("<br>".join(rows))
+        self.input_fix_btn.setVisible(bool(gaps))
+
+    def _input_scheme_flip(self, _scheme: object) -> None:
+        """The flip follow (#922): re-render the report from the new
+        scheme's tokens — the stored payload, not a re-probe."""
+        self.input_fix_log.setStyleSheet(
+            f"color: {gui_wave.current_palette()['muted']};"
+        )
+        if self._input_payload is not None:
+            checks, gaps = self._input_payload
+            self._render_input_report(checks, gaps)
+
+    def _fix_input_clicked(self) -> None:
+        """The guided fix's first step: plan it off the UI thread (plan()
+        reads the unit manager), then show the approval dialog — every
+        command before anything runs. The decision is the user's; the
+        applying is input_setup.apply_steps', the one implementation the
+        CLI's consent path also goes through."""
+        self.input_fix_btn.setEnabled(False)
+        self.input_fix_log.show()
+        self.input_fix_log.setText(self.tr("Planning the fix…"))
+        result = _InputResult(self)
+        result.done.connect(self._input_plan_done)
+
+        def work() -> None:
+            try:
+                state = input_setup.detect()
+                steps = input_setup.plan(state)
+            except Exception as e:  # a worker failure must surface, not vanish
+                result.done.emit({"error": str(e)})
+                return
+            result.done.emit({"steps": steps, "state": state})
+
+        QThreadPool.globalInstance().start(work)
+
+    def _input_plan_done(self, payload: dict) -> None:
+        self.input_fix_btn.setEnabled(True)
+        if "error" in payload:
+            self.input_fix_log.setText(
+                self.tr("Could not plan the fix: {detail}").format(
+                    detail=payload["error"]
+                )
+            )
+            return
+        steps = payload["steps"]
+        if not steps:
+            # The stack changed since the check — refresh the report.
+            self._check_input()
+            return
+        if not self._ask_input_fix(steps):
+            # The CLI's decline wording, so both surfaces tell the same
+            # story: nothing changed, the fallback carries dictation, the
+            # commands above remain the manual remedy.
+            self.input_fix_log.setText(
+                self.tr(
+                    "Left unchanged — nothing was installed or modified. "
+                    "Dictation falls back to the clipboard; the commands "
+                    "above are the manual remedy."
+                )
+            )
+            return
+        self._apply_input_fix(steps, payload["state"])
+
+    def _ask_input_fix(self, steps: list) -> bool:
+        """The approval dialog (#989): every planned step with its exact
+        command before anything runs — the CLI's printed consent in the
+        window's own language. Cancel is the safe half: declining leaves
+        the system exactly as it was."""
+        box = QMessageBox(
+            QMessageBox.Icon.Question,
+            self.tr("Fix the typing input stack"),
+            input_fix_dialog_text(steps),
+            QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
+            self,
+        )
+        box.setButtonText(QMessageBox.StandardButton.Ok, self.tr("Fix input stack"))
+        return box.exec() == QMessageBox.StandardButton.Ok
+
+    def _apply_input_fix(self, steps: list, state: input_setup.InputState) -> None:
+        """Apply the approved steps, start the daemon as the last resort,
+        and let the report re-read itself — all off the UI thread. Status
+        lines stream to the log as they happen; the CLI prints the same
+        lines through the same :func:`input_setup.apply_steps`."""
+        self.input_fix_btn.setEnabled(False)
+        self.input_fix_log.setText(self.tr("Applying the fix:"))
+        result = _InputResult(self)
+        result.line.connect(self._input_line)
+        result.done.connect(self._input_apply_done)
+
+        def work() -> None:
+            lines: list[str] = []
+
+            def emit(line: str) -> None:
+                clean = _ANSI_RE.sub("", line)
+                lines.append(clean)
+                result.line.emit(clean)
+
+            try:
+                ok = input_setup.apply_steps(steps, emit=emit)
+                input_setup.start_daemon_last_resort(state)
+                checks = setup.runtime_checks()
+                gaps = input_setup.gaps(input_setup.detect())
+            except Exception as e:  # a worker failure must surface, not vanish
+                result.done.emit({"ok": False, "lines": lines, "error": str(e)})
+                return
+            result.done.emit({"ok": ok, "lines": lines, "checks": checks, "gaps": gaps})
+
+        QThreadPool.globalInstance().start(work)
+
+    def _input_line(self, line: str) -> None:
+        current = self.input_fix_log.text()
+        self.input_fix_log.setText(f"{current}\n{line}" if current else line)
+
+    def _input_apply_done(self, payload: dict) -> None:
+        self.input_fix_btn.setEnabled(True)
+        if "error" in payload:
+            self._input_line(
+                self.tr("The fix hit an error: {detail}").format(
+                    detail=payload["error"]
+                )
+            )
+            return
+        self._render_input_report(payload["checks"], payload["gaps"])
 
     def _submit_bug_report(self) -> None:
         """File a bug report from the GUI (#970): save the diagnostic bundle,
