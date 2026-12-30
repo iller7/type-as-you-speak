@@ -7,7 +7,7 @@ nav_order: 1
 
 # Debian and Ubuntu
 
-Install the published `.deb` matching your exact distribution, version and x86-64 (`amd64`) architecture. Start from [the latest release](https://github.com/iller7/type-as-you-speak/releases/latest); do not install a package built for another distro or Python ABI.
+Install the published `.deb` matching your exact distribution, version and x86-64 (`amd64`) architecture. Start from [the latest release](https://github.com/iller7/type-as-you-speak/releases/latest); do not install a package built for another distro or Python ABI. If your exact release is not in the table below, the rule after the table says which profile matches.
 
 {% include page-outline.md %}
 
@@ -19,6 +19,8 @@ Install the published `.deb` matching your exact distribution, version and x86-6
 | Debian 13 | `debian13` | 3.13 |
 | Ubuntu 24.04 | `ubuntu24.04` | 3.12 |
 | Ubuntu 26.04 | `ubuntu26.04` | 3.14 |
+
+The table lists every profile the build matrix produces — there is no package built for interim releases such as Ubuntu 26.10. When your exact release is not listed, pick the newest profile whose **Native Python** matches your own Python minor version: `python3 --version` prints it (e.g. `Python 3.14.8`). The Python ABI is the compatibility boundary — a package built against the same minor runs on any release shipping that Python (Ubuntu 26.10 ships 3.14, so `ubuntu26.04` matches it). The remaining dependencies resolve from your own release's archive at install time.
 
 Select your profile below; the example is Ubuntu 24.04. The release page must contain the resulting filename. These packages include compatible private input tools; installation does not grant input-device access or silently enable the daemon.
 
