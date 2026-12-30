@@ -117,8 +117,8 @@ _KEYBIND_STEPS = {
         "5. OK / Apply. Done — one press starts, the next stops."
     ),
     "gnome": (
-        "GNOME has no built-in “run command” shortcut — install the **Custom Shortcut**\n"
-        "extension (GNOME Extensions site), then add:\n"
+        "GNOME has no built-in “run command” shortcut — install the "
+        "**Custom Shortcut** extension (GNOME Extensions site), then add:\n"
         "  • Command:  {cmd}\n"
         "  • Shortcut: {combo_short}\n"
         "It's a run-command binding, so nothing gets typed into your window."
@@ -129,25 +129,25 @@ _KEYBIND_STEPS = {
         "then reload with `swaymsg reload`."
     ),
     "hyprland": (
-        "In your Hyprland config — `~/.config/hypr/hyprland.lua` on 0.57+,\n"
+        "In your Hyprland config — `~/.config/hypr/hyprland.lua` on 0.57+, "
         "`~/.config/hypr/hyprland.conf` on older releases — add:\n\n"
         "         {hypr_line}\n\n"
         "then `hyprctl reload`."
     ),
     "xfce": (
-        "In **Settings → Keyboard → Application Shortcuts**, click **Add**, press\n"
-        "{combo_press}, and set the command to:\n\n"
+        "In **Settings → Keyboard → Application Shortcuts**, click **Add**, "
+        "press {combo_press}, and set the command to:\n\n"
         "         {cmd}\n\n"
         "OK. One press starts, the next stops."
     ),
     "generic": (
-        "Any environment that can run a command on a key press — bind this command to\n"
-        "your Dictation key:\n\n"
+        "Any environment that can run a command on a key press — bind this "
+        "command to your Dictation key:\n\n"
         "         {cmd}\n\n"
-        "Examples: **OpenLogi** (Logi devices) → set the key's action to *Run Shell\n"
-        "Command* with the above; your compositor's global hotkey; or a global-hotkey\n"
-        "tool. It's a run-command binding, so it won't type into your window. Press\n"
-        "once to start, again to stop."
+        "Examples: **OpenLogi** (Logi devices) → set the key's action to *Run "
+        "Shell Command* with the above; your compositor's global hotkey; or a "
+        "global-hotkey tool. It's a run-command binding, so it won't type into "
+        "your window. Press once to start, again to stop."
     ),
 }
 
@@ -158,8 +158,8 @@ _KEYBIND_STEPS = {
 # the legacy page for the unprobeable fallback, so a detection failure still
 # leads a stranger to the right one.
 _KDE_STEPS_6 = (
-    "1. System Settings → **Shortcuts** (on Plasma 6 this is a standalone\n"
-    "   entry — not under Keyboard; the search box finds it).\n"
+    "1. System Settings → **Shortcuts** (on Plasma 6 this is a standalone "
+    "entry — not under Keyboard; the search box finds it).\n"
     "2. **Add New** → **Add new command or script**.\n"
     "3. In the dialog:\n"
     "     • Command:  {cmd}\n"
@@ -170,9 +170,9 @@ _KDE_STEPS_6 = (
 )
 
 _KDE5_NOTE = (
-    "\n\n(No standalone “Shortcuts” entry? That means Plasma 5: the page is\n"
-    "Keyboard → **Global Shortcuts** → **Custom Shortcuts** → **Add New…** →\n"
-    "**Global/Window Shortcut**, where you record the shortcut and set the\n"
+    "\n\n(No standalone “Shortcuts” entry? That means Plasma 5: the page is "
+    "Keyboard → **Global Shortcuts** → **Custom Shortcuts** → **Add New…** "
+    "→ **Global/Window Shortcut**, where you record the shortcut and set the "
     "run-command action.)"
 )
 
@@ -188,17 +188,17 @@ _KDE5_NOTE = (
 
 _PAIR_STEPS = {
     "sway": (
-        "In your Sway config (usually `~/.config/sway/config`), bind the\n"
+        "In your Sway config (usually `~/.config/sway/config`), bind the "
         "press and the release of the same key:\n\n"
         "         {bindsym_press}\n"
         "         {bindsym_release}\n\n"
         "then reload with `swaymsg reload`.\n\n"
-        "Caveat: if another key is pressed during the hold, Sway may not fire\n"
-        "the release binding - `tays stop` (or `tays toggle`) then ends the\n"
+        "Caveat: if another key is pressed during the hold, Sway may not fire "
+        "the release binding - `tays stop` (or `tays toggle`) then ends the "
         "session."
     ),
     "hyprland": (
-        "In your Hyprland config — `~/.config/hypr/hyprland.lua` on 0.57+,\n"
+        "In your Hyprland config — `~/.config/hypr/hyprland.lua` on 0.57+, "
         "`~/.config/hypr/hyprland.conf` on older releases — bind the pair:\n\n"
         "         {hypr_press}\n"
         "         {hypr_release}\n\n"
@@ -207,15 +207,14 @@ _PAIR_STEPS = {
 }
 
 _PAIR_NOTE = (
-    "This desktop's shortcuts run a command on key *press* only -\n"
-    "no release event is delivered - so a press/release (hold-to-talk)\n"
-    "pair cannot be expressed here. Keep the toggle: one press starts,\n"
-    "the next stops."
+    "This desktop's shortcuts run a command on key *press* only - no release "
+    "event is delivered - so a press/release (hold-to-talk) pair cannot be "
+    "expressed here. Keep the toggle: one press starts, the next stops."
 )
 
 _PAIR_NOTE_GENERIC = (
-    _PAIR_NOTE + "\n\nOn X11 an app-side key grab could express hold-to-talk (press\n"
-    "starts, release stops); this app does not grab keys itself, so the\n"
+    _PAIR_NOTE + "\n\nOn X11 an app-side key grab could express hold-to-talk (press "
+    "starts, release stops); this app does not grab keys itself, so the "
     "toggle below stays the mode."
 )
 
@@ -459,8 +458,10 @@ def cmd_keybind(args) -> int:
         if de not in _PAIR_STEPS:
             print()
             print(steps_for(de=de, cmd=f"{exe} toggle"))
-        print("\n(The toggle stays the default - `tays keybind` without")
-        print("--push-to-talk prints it.)")
+        print(
+            "\n(The toggle stays the default - `tays keybind` without "
+            "--push-to-talk prints it.)"
+        )
         # Record the press leg (issue #576): doctor checks the launcher the
         # instructed binding names, and a push-to-talk user whose launcher
         # disappears must be flagged just like a toggle user.
@@ -468,8 +469,10 @@ def cmd_keybind(args) -> int:
         return 0
     cmd = f"{exe} toggle"
     _record_instructed(cmd)
-    print("Bind this command to your Dictation key (a *toggle*: press to start,")
-    print("press again to stop):\n")
+    print(
+        "Bind this command to your Dictation key (a *toggle*: press to start, "
+        "press again to stop):\n"
+    )
     print(f"    {cmd}\n")
     if warning:
         print(f"{warning}\n")
