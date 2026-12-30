@@ -642,7 +642,7 @@ def test_failed_load_requires_revert_before_overwriting_recovered_file(settings)
     assert not (path.parent / "hotwords.txt").exists()
     assert path.read_bytes() == original
 
-    settings.revert_btn.click()
+    settings.reload()  # #1026: Revert left the row — the method stays
     assert settings.tails_area.toPlainText() == "alpha"
     settings.save()
     assert path.read_bytes() != original

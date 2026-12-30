@@ -51,9 +51,9 @@ Completion stays opt-in — nothing runs until your shell is set up to use it:
 
 ## Bind the key
 
-Easiest: the settings window's **Desktop → Dictation key** row — click it, press the combo (at least one modifier), hit **Save**. On XFCE, Sway and Hyprland the app applies the binding right away (the Sway/Hyprland writes are marker-guarded in your config file, so saving twice never duplicates); on KDE and GNOME it shows the desktop's own steps, personalised with your combo. The combo itself is remembered in `monitor.conf`, not the engine's config.
+Easiest: the settings window's **Desktop → Dictation key** row — click it, press the combo (at least one modifier), and the change saves on its own. On XFCE, Sway and Hyprland the app applies the binding right away (the Sway/Hyprland writes are marker-guarded in your config file, so saving twice never duplicates); on KDE and GNOME it shows the desktop's own steps, personalised with your combo. The combo itself is remembered in `monitor.conf`, not the engine's config.
 
-To remove a recorded combo, click the × inside the recorder box (no key clears it — Backspace and friends would be recorded) and Save again. The recorder accepts one combination with a modifier, such as `Ctrl+Shift+M`; an unsupported older multi-stroke record must be replaced. Save retries a failed desktop binding after you fix its tool/configuration, including after reopening Settings; unchanged successfully applied shortcuts are not applied again.
+To remove a recorded combo, click the × inside the recorder box (no key clears it — Backspace and friends would be recorded) and the empty record saves on its own. The recorder accepts one combination with a modifier, such as `Ctrl+Shift+M`; an unsupported older multi-stroke record must be replaced. A save retries a failed desktop binding after you fix its tool/configuration, including after reopening Settings; unchanged successfully applied shortcuts are not applied again.
 
 No settings window handy? `tays keybind` prints the exact steps for any desktop (auto-detects KDE/GNOME/Sway/…; `--de <name>` to pick one).
 
@@ -74,7 +74,7 @@ The pair reuses the existing commands, so it inherits their guarantees: the sing
 
 ## Where the rest lives
 
-The settings pages have their own guide: [Settings window](settings-window.md) — the tabs, the Help panel and what **Save** writes. The Monitor window, the KDE panel applet, the tray icon and the per-desktop compatibility table live in [Desktop integration](desktop-integration.md).
+The settings pages have their own guide: [Settings window](settings-window.md) — the tabs, the Help panel and how saving works. The Monitor window, the KDE panel applet, the tray icon and the per-desktop compatibility table live in [Desktop integration](desktop-integration.md).
 
 <a id="settings"></a>
 <a id="panel-applet-kde-plasma"></a>

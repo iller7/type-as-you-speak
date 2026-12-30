@@ -208,8 +208,13 @@ def test_embedded_pages_and_actions_are_available_for_composition(embedded):
         assert embedded.page(key) is not None
     row = embedded.actions_widget
     texts = [b.text() for b in row.findChildren(QPushButton)]
-    assert {"Save", "Revert", "Open config file"} <= set(texts), (
-        "the action row carries all three settings actions"
+    assert {"Reset to defaults…", "Open config file"} <= set(texts), (
+        "the action row carries the remaining settings actions (#1026: "
+        "Save and Revert left the row — auto-save and the config-file "
+        "watcher took their jobs)"
+    )
+    assert not ({"Save", "Revert"} & set(texts)), (
+        "#1026: the unbusy row has no Save or Revert"
     )
 
 
@@ -339,8 +344,8 @@ def test_hovering_an_engine_blurb_streams_that_engine_help(embedded):
 def test_dictation_key_persists_and_applies(standalone, monkeypatch):
     """The recorder is desktop chrome: the combo persists to monitor.conf
     (never config.toml), a changed combo applies on save - XFCE here, via a
-    captured apply_binding - and an unchanged save does nothing. Reload (and
-    with it Revert) restores the recorded combo."""
+    captured apply_binding - and an unchanged save does nothing. Reload
+    restores the recorded combo."""
     from PySide6.QtGui import QKeySequence
 
     from type_as_you_speak import gui_settings, keybind
@@ -512,7 +517,7 @@ def test_dictation_key_clear_button_removes_the_record(standalone, monkeypatch):
     """The × inside the recorder is the way to remove a combo (issue #271):
     it names itself for hover discovery, clicking it empties the recorder,
     saving persists the empty record without re-binding, and the record
-    stays empty across reload (and with it Revert)."""
+    stays empty across reload."""
     from PySide6.QtGui import QKeySequence
     from PySide6.QtWidgets import QToolButton
 
@@ -545,7 +550,7 @@ def test_dictation_key_clear_button_removes_the_record(standalone, monkeypatch):
     conf = gui_settings.user_config_path().parent / "monitor.conf"
     assert "Ctrl+M" not in conf.read_text(encoding="utf-8")
     assert "cleared" in standalone.statusBar().currentMessage()
-    # the record stays empty across a reload (and with it Revert)
+    # the record stays empty across a reload
     standalone.reload()
     assert standalone._dictation_edit.keySequence().toString() == ""
 
@@ -966,8 +971,7 @@ def test_appearance_combo_round_trips(standalone):
 def test_picking_a_theme_applies_without_saving(standalone):
     """The maintainer picked themes from the list and saw no difference:
     the choice only landed on Save. Selecting is a preview — it applies
-    right away — while Save persists and Revert restores, so the list
-    never feels dead."""
+    right away, auto-save persists it, so the list never feels dead."""
     from type_as_you_speak import gui_wave
 
     combo = standalone._fields["appearance"]
@@ -2744,16 +2748,15 @@ def _assert_register(sheet, what):
 
 
 def test_the_settings_action_row_wears_the_register(standalone):
-    """#992: Save / Revert / Reset to defaults / Open config file stop
-    being native holdouts — the settings action row wears the designed
-    register (the panel step, the stroke border, the radius and the
-    padding, every state) like the Live row always did."""
+    """#992/#1026: Reset to defaults / Open config file stop being native
+    holdouts — the settings action row wears the designed register (the
+    panel step, the stroke border, the radius and the padding, every
+    state) like the Live row always did. (#1026: Save and Revert left
+    the row — auto-save and the file watcher took their jobs.)"""
     from type_as_you_speak import gui_wave
 
     t = gui_wave.current_palette()
     for btn in (
-        standalone.save_btn,
-        standalone.revert_btn,
         standalone.reset_btn,
         standalone.open_btn,
     ):
@@ -2808,8 +2811,6 @@ def test_the_settings_flip_rewears_the_register(standalone, monkeypatch):
     gui_wave.scheme_changed.emit(None)
     dark = gui_wave.current_palette()
     for btn in (
-        standalone.save_btn,
-        standalone.revert_btn,
         standalone.reset_btn,
         standalone.open_btn,
         standalone.page("model").install_btn,
@@ -2820,4 +2821,4 @@ def test_the_settings_flip_rewears_the_register(standalone, monkeypatch):
     monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: False)
     gui_wave.scheme_changed.emit(None)
     light = gui_wave.current_palette()
-    assert light["panel"] in standalone.save_btn.styleSheet()
+    assert light["panel"] in standalone.reset_btn.styleSheet()

@@ -569,8 +569,8 @@ def test_the_global_row_fits_at_the_default_window_width(make_monitor, monkeypat
                 f"{btn.text()} clips the row at 620px (dark={dark}): "
                 f"{btn.x() + btn.width()} > {row.width()}"
             )
-    # The settings tab carries the widest left group (Save / Revert /
-    # Open config file / Reset) — check it shares the row without clipping.
+    # The settings tab carries the widest left group (state label /
+    # Reset / Open config file) — check it shares the row without clipping.
     mon.tabs.setCurrentIndex(2)
     QApplication.processEvents()
     assert mon._settings_actions.isVisible()
@@ -744,8 +744,7 @@ def test_the_register_follows_the_scheme(make_monitor, monkeypatch):
     QApplication.processEvents()
     dark = gui_wave.current_palette()
     for btn in (
-        settings.save_btn,
-        settings.revert_btn,
+        settings.reset_btn,
         mon.copy_btn,
         mon._status.session_btn,
         mon._help_btn,
@@ -758,8 +757,7 @@ def test_the_register_follows_the_scheme(make_monitor, monkeypatch):
     QApplication.processEvents()
     light = gui_wave.current_palette()
     for btn in (
-        settings.save_btn,
-        settings.revert_btn,
+        settings.reset_btn,
         mon.copy_btn,
         mon._status.session_btn,
         mon._help_btn,
