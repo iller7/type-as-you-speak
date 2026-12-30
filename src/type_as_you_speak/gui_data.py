@@ -623,7 +623,7 @@ TIPS = {
         "fixes the look whatever your desktop is set to. It colours every "
         "surface that shares the app's palette - the dictation card, the "
         "pill, the Monitor's tabs and History. Picking an entry applies it "
-        "right away; Saving persists it and Revert restores the saved one."
+        "right away; the choice saves on its own."
     ),
     "pill_mode": (
         "Show the floating dictation pill in its own window: "

@@ -8,7 +8,7 @@ pages itself (Model & device / System / Corrections /
 Typing/Stability / About), while the combined monitor window lifts the SAME
 page widgets to its own top-level tabs and places the shared action row
 below its strip. An embedded ``SettingsWindow``
-is therefore a hidden logic owner (fields, tips, save/revert, downloads) —
+is therefore a hidden logic owner (fields, tips, auto-save, downloads) —
 never shown itself — and its status-line messages travel to the host through
 the ``feedback`` signal.
 
@@ -36,19 +36,31 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
-from PySide6.QtCore import QEvent, QObject, QSettings, QThreadPool, QTimer, QUrl, Signal
+from PySide6.QtCore import (
+    QEvent,
+    QFileSystemWatcher,
+    QObject,
+    QSettings,
+    QThreadPool,
+    QTimer,
+    QUrl,
+    Signal,
+)
 from PySide6.QtGui import QDesktopServices, QKeySequence, Qt
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
+    QComboBox,
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMainWindow,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QRadioButton,
     QSpinBox,
@@ -191,11 +203,16 @@ def _heading_of(label_text: str) -> str:
 
 class SettingsWindow(QMainWindow):
     """The settings logic owner: builds every page once, owns the fields,
-    tips, save/revert and the model download. Standalone (``tays gui``) it
+    tips, auto-save (#1026) and the model download. Standalone (``tays gui``) it
     shows itself — status panel + tab strip + action row. Embedded (a tab of
     the monitor window) it is a hidden child the host composes through
     :meth:`page` / :attr:`actions_widget`, and its status-line messages go
     out through :attr:`feedback` instead of a status bar of its own."""
+
+    # #1026: the auto-save debounce — an edit settles this long before the
+    # validated write fires. Short enough to feel immediate, long enough
+    # to coalesce a burst of keystrokes into one write.
+    _AUTOSAVE_DEBOUNCE_MS = 800
 
     # One status-line message for the host to show (embedded mode): the host
     # displays it in its own status bar (above every tab in the monitor),
@@ -311,8 +328,8 @@ class SettingsWindow(QMainWindow):
             title=system_page.input_fix_btn.text(),
         )
         # #830: picking an appearance is a preview, not a commitment — the
-        # choice applies the moment it is selected (Save persists it,
-        # Revert restores the saved one), so the list never feels dead.
+        # choice applies the moment it is selected (auto-save persists it),
+        # so the list never feels dead.
         self._fields["appearance"].currentIndexChanged.connect(
             lambda _index: self._apply_appearance()
         )
@@ -355,10 +372,13 @@ class SettingsWindow(QMainWindow):
         av.setContentsMargins(0, 0, 0, 0)
         av.setSpacing(4)
         actions = QHBoxLayout()
-        self.save_btn = QPushButton(self.tr("Save"))
-        self.save_btn.clicked.connect(self.save)
-        self.revert_btn = QPushButton(self.tr("Revert"))
-        self.revert_btn.clicked.connect(self.reload)
+        # #1026: the row unbusies — auto-save replaces Save (a field edit
+        # settles, validates and writes on its own), and Revert's job
+        # (restoring the disk state) belongs to the config-file watcher
+        # and Reset now. The state label beside the buttons is the visible
+        # answer to "did it save?": All changes saved / Unsaved changes /
+        # Not saved.
+        self.save_state_label = QLabel(self.tr("All changes saved"))
         self.reset_btn = QPushButton(self.tr("Reset to defaults…"))
         self.reset_btn.clicked.connect(self.reset_to_defaults)
         self.open_btn = QPushButton(self.tr("Open config file"))
@@ -369,11 +389,12 @@ class SettingsWindow(QMainWindow):
         # names; the flip walk re-wears them (standalone: below, the
         # window owns its connection; embedded: the host walks the whole
         # window).
-        for b in (self.reset_btn, self.revert_btn, self.open_btn, self.save_btn):
+        for b in (self.reset_btn, self.open_btn):
             gui_card.style_plain_button(b)
         actions.addStretch(1)
-        for b in (self.reset_btn, self.revert_btn, self.open_btn, self.save_btn):
-            actions.addWidget(b)
+        actions.addWidget(self.save_state_label)
+        actions.addWidget(self.reset_btn)
+        actions.addWidget(self.open_btn)
         av.addLayout(actions)
 
         if not embedded:
@@ -409,10 +430,45 @@ class SettingsWindow(QMainWindow):
         # places actions_widget where it wants; this window shows nothing
         # itself (stays a hidden child of the host).
 
+        # #1026: auto-save machinery first — reload() below settles the
+        # initial state against it.
+        self._last_written_content: str | None = None
+        self._autosave_timer = QTimer(self)
+        self._autosave_timer.setSingleShot(True)
+        self._autosave_timer.timeout.connect(self._autosave)
+        self._config_watcher = QFileSystemWatcher(self)
+        self._config_watcher.fileChanged.connect(self._config_file_changed)
+        self._watch_config_path()
         self.reload()
         # The pages exist now, so each field's form-row label can join the
         # hover stream (issue #244) - see _wire_row_labels.
         self._wire_row_labels()
+        # Every config widget's change signal feeds one debounce; the
+        # snapshot comparison at fire time is the single source of truth,
+        # so churn that lands no real change (an engine switch populating
+        # combos, an external reload) writes nothing. The walk runs after
+        # reload() — the load itself must not flash the state label — and
+        # here, before the host lifts the pages into its tab strip, while
+        # they are still children of this window. The History page's
+        # filter box is the one text field that is not configuration: it
+        # is skipped, or every filter keystroke would flash the label.
+        history = self._pages["history"]
+        for widget in self.findChildren(QWidget):
+            if isinstance(widget, (QLineEdit, QPlainTextEdit)):
+                if isinstance(widget, QLineEdit) and history.isAncestorOf(widget):
+                    continue  # the filter searches the store, not the config
+                widget.textChanged.connect(self._note_activity)
+            elif isinstance(widget, (QCheckBox, QRadioButton)):
+                widget.toggled.connect(self._note_activity)
+            elif isinstance(widget, QComboBox):
+                widget.currentTextChanged.connect(self._note_activity)
+            elif isinstance(widget, (QSpinBox, QDoubleSpinBox, QSlider)):
+                widget.valueChanged.connect(self._note_activity)
+        # The dictation-key recorder is its own widget family (and its
+        # record lives in monitor.conf, not config.toml), but a recorded
+        # change must still settle — the snapshot carries the combo, so
+        # the save path runs and the record lands (#1026).
+        self._dictation_edit.keySequenceChanged.connect(self._note_activity)
         # Forward the shared bar's controls so the window's public interface is
         # unchanged for callers and tests (status line, Start/Stop, timer, the
         # status-line builder and the toggle helper all live on the panel now).
@@ -438,9 +494,10 @@ class SettingsWindow(QMainWindow):
 
     @property
     def actions_widget(self) -> QWidget:
-        """The Save / Revert / Open-config row — ONE widget, placed once per
-        host: every settings page saves through this same row, so it shows on
-        whichever settings-family tab is active."""
+        """The Reset / Open-config row with its save-state label — ONE
+        widget, placed once per host: every settings page writes through
+        the same auto-save, so the row shows on whichever settings-family
+        tab is active."""
         return self._actions_widget
 
     def _say(self, text: str, timeout: int = 0) -> None:
@@ -697,7 +754,7 @@ class SettingsWindow(QMainWindow):
             text = read_corrections(target, missing_ok=True)
         except (OSError, UnicodeError, RuntimeError):
             self._corrections_error = self.tr(
-                "Could not read corrections. Check the file path, permissions and UTF-8 encoding, then click Revert."
+                "Could not read corrections. Check the file path, permissions and UTF-8 encoding — the next change saves once it reads."
             )
             text = ""
         return "\n".join(correction_entries(inline, text, full_lines=full_lines))
@@ -869,19 +926,30 @@ class SettingsWindow(QMainWindow):
         self._refresh_cleanup_status()
         self._load_dictation_key()
         # The history list is a live view of the store, not configuration:
-        # rebuild it from the file on every reload (reload runs at init and
-        # on Revert; the monitor also refreshes when the tab is opened).
+        # rebuild it from the file on every reload (reload runs at init, on
+        # an external config change (#1026) and after Reset; the monitor
+        # also refreshes when the tab is opened).
         self._pages["history"].refresh()
+        # #1026: the widgets now mirror the file — the snapshot is the
+        # state the debounce compares against, the label says so, and any
+        # signal the reload itself fired is settled (it lands no change).
+        self._saved_snapshot = self._config_snapshot()
+        self._autosave_timer.stop()
+        self.save_state_label.setText(self.tr("All changes saved"))
         self._say(self._corrections_error or self.tr("Settings reloaded from config."))
 
-    # ---- save / revert / open ---------------------------------------------------
-    def save(self) -> None:
+    # ---- save / auto-save / open ------------------------------------------------
+    def save(self, quiet: bool = False) -> None:
+        """Write the form to disk. ``quiet`` skips the status-line message
+        — the auto-save path lets the state label carry it instead
+        (#1026); an explicit call still says where it wrote."""
         path = user_config_path()
 
         if self._corrections_error:
-            QMessageBox.critical(
-                self.window(), self.tr("Save failed"), self._corrections_error
-            )
+            # #1026: the auto-save path validates before it writes
+            # (_check_corrections_readable), so this gate is the explicit
+            # save's modal — a quiet caller routes the reason to the line.
+            self._report_save_failure(self._corrections_error, quiet)
             return
 
         try:
@@ -946,7 +1014,7 @@ class SettingsWindow(QMainWindow):
                     # the parse gets its own dialog instead. The
                     # fail-safe is unchanged: nothing is written, and
                     # the unparseable file is never overwritten.
-                    self._config_parse_failed(path, exc)
+                    self._config_parse_failed(path, exc, quiet=quiet)
                     return
             else:
                 # No file yet: seed the full sample — the bundled commented
@@ -990,7 +1058,8 @@ class SettingsWindow(QMainWindow):
                 doc[spec.inline] = (
                     spec.inline_join.join(value) if spec.inline_join else value
                 )
-            files.append(("config", path, tomlkit.dumps(doc)))
+            config_text = tomlkit.dumps(doc)
+            files.append(("config", path, config_text))
             warnings = settings_store.save_settings(files, path.parent)
         except settings_store.SaveError as exc:
             if exc.recovery:
@@ -1000,32 +1069,184 @@ class SettingsWindow(QMainWindow):
                 message += "\n" + "\n".join(exc.recovery)
             else:
                 message = self.tr("No changes saved.")
-            QMessageBox.critical(
-                self.window(),
-                self.tr("Save failed"),
-                "\n".join([message, str(exc), *exc.warnings]),
+            self._report_save_failure(
+                "\n".join([message, str(exc), *exc.warnings]), quiet
             )
             return
         except Exception as exc:
-            QMessageBox.critical(
-                self.window(),
-                self.tr("Save failed"),
-                self.tr("Could not prepare settings.") + f"\n{exc}",
+            self._report_save_failure(
+                self.tr("Could not prepare settings.") + f"\n{exc}", quiet
             )
             return
+        # #1026: the write landed — the watcher's content guard learns
+        # what the window last wrote (its own echo is not an external
+        # change), the snapshot becomes the state the label compares
+        # against, and a file this save created starts being watched.
+        self._last_written_content = config_text
+        self._saved_snapshot = self._config_snapshot()
+        self._watch_config_path()
         if warnings:
-            QMessageBox.warning(
-                self.window(), self.tr("Settings saved"), "\n".join(warnings)
-            )
+            # #1026: the auto-save path never modals — even the rare
+            # close-error warnings ride the status line there.
+            if quiet:
+                self._say("\n".join(warnings))
+            else:
+                QMessageBox.warning(
+                    self.window(), self.tr("Settings saved"), "\n".join(warnings)
+                )
         # No blanket "applies to the next session": the tray and the
         # appearance apply immediately (each names its own effect below), and
         # a single latency claim across every setting contradicted them (#925).
-        self._say(self.tr("Saved to {p}.").format(p=str(path)))
+        if not quiet:
+            self._say(self.tr("Saved to {p}.").format(p=str(path)))
         self._apply_tray_visible()
         self._apply_dictation_key()
         self._apply_appearance()
 
-    def _config_parse_failed(self, path: Path, exc: Exception) -> None:
+    def _report_save_failure(self, text: str, quiet: bool) -> None:
+        """#1026: a failed write is reported where the user can see it —
+        an explicit save still modals, while the auto-save path lets the
+        state label ("Unsaved changes") and the status line carry it: no
+        modal per settle while the problem persists."""
+        if quiet:
+            self._say(text)
+        else:
+            QMessageBox.critical(self.window(), self.tr("Save failed"), text)
+
+    # ---- auto-save (#1026) ------------------------------------------------------
+    def _config_snapshot(self) -> dict:
+        """The canonical saved state: every value the write path takes
+        from the widgets, in one comparable dict. The debounce compares
+        against the last saved snapshot, so programmatic churn that lands
+        no real change writes nothing. Keep it in step with save(): a
+        value save() takes from a widget belongs here too."""
+        snap = {
+            key: self._value_for(key, widget) for key, widget in self._fields.items()
+        }
+        for spec in _CORRECTIONS:
+            if spec.area is not None:
+                snap["__area__" + spec.key] = getattr(self, spec.area).toPlainText()
+        snap["__engine__"] = self._engine_value()
+        snap["__device__"] = self._device_value()
+        snap["__cohere_language__"] = self._lang_values["cohere"]
+        # The dictation-key recorder persists through the save path to
+        # monitor.conf, not to config.toml — but a recorded change still
+        # needs a settle to run that path (#1026).
+        snap["__dictation_key__"] = self._dictation_edit.keySequence().toString()
+        return snap
+
+    def _note_activity(self, *_args) -> None:
+        """A config widget moved: the label says so, and the debounce
+        settles the write (#1026)."""
+        self.save_state_label.setText(self.tr("Unsaved changes"))
+        self._autosave_timer.start(self._AUTOSAVE_DEBOUNCE_MS)
+
+    def _autosave(self) -> None:
+        """The debounce fired. The snapshot comparison is the single
+        source of truth: churn that lands no real change writes nothing
+        and the label comes home. Validation runs fresh before the write
+        (never latched): a corrections file that cannot be read gates the
+        write — the label says Not saved and the reason rides the status
+        line, and the auto-save path never modals (an explicit save()
+        still does). Fixing the path clears the gate on the next settle.
+        """
+        if self._config_snapshot() == self._saved_snapshot:
+            self.save_state_label.setText(self.tr("All changes saved"))
+            return
+        if not self._check_corrections_readable():
+            self.save_state_label.setText(self.tr("Not saved"))
+            self._say(self._corrections_error)
+            return
+        self.save(quiet=True)
+        # save() updates the snapshot when the write lands; a modal
+        # failure path leaves it behind, and the label says the truth.
+        if self._config_snapshot() == self._saved_snapshot:
+            self.save_state_label.setText(self.tr("All changes saved"))
+        else:
+            self.save_state_label.setText(self.tr("Unsaved changes"))
+
+    def _check_corrections_readable(self) -> bool:
+        """#1026: the auto-save path validates before it writes — every
+        corrections file the fields point at must read. The check is
+        fresh on every settle and clears the shared error on success
+        (self-healing: fixing the path un-gates the next change, with no
+        Revert button to press). A failure sets the shared
+        _corrections_error, so an explicit save() still modals on it."""
+        self._corrections_error = ""
+        for spec in _CORRECTIONS:
+            p = self._fields[spec.key].text().strip()
+            if not p:
+                continue
+            try:
+                read_corrections(Path(p).expanduser(), missing_ok=True)
+            except (OSError, UnicodeError, RuntimeError):
+                self._corrections_error = self.tr(
+                    "Could not read corrections. Check the file path, permissions and UTF-8 encoding — the next change saves once it reads."
+                )
+                return False
+        return True
+
+    def _watch_config_path(self) -> None:
+        """Watch the config file — the external-change seam (#1026).
+        addPath on an absent path is a no-op; save() re-adds after it
+        creates the file."""
+        path = user_config_path()
+        if path.is_file() and str(path) not in self._config_watcher.files():
+            self._config_watcher.addPath(str(path))
+
+    def _config_file_changed(self, *_args) -> None:
+        """The config file moved under the window (#1026). The window's
+        own write echoing back is not an external change — the content
+        guard says so. An external edit reloads when nothing real is
+        pending; with one pending it is a genuine conflict, and the
+        window asks which side wins."""
+        path = user_config_path()
+        try:
+            content = path.read_text(encoding="utf-8")
+        except OSError:
+            content = None  # deleted or unreadable: an external event
+        if content is not None and content == self._last_written_content:
+            return
+        # Pending means the widgets differ from the last saved state —
+        # whether a debounce is running or the last write was gated
+        # (the label says Not saved). Either way an external edit is a
+        # genuine conflict, and only the user can say which side wins.
+        if self._config_snapshot() != self._saved_snapshot:
+            self._ask_config_conflict()
+            return
+        self._autosave_timer.stop()
+        self.reload()
+
+    def _ask_config_conflict(self) -> None:
+        """#1026: an external edit landed while one of ours is pending —
+        both are the user's intent, and only they can say which wins.
+        "Reload from disk" discards the pending edit; keeping it flushes
+        the write. A closed dialog (no answer) keeps the user's changes,
+        matching the default button."""
+        answer = QMessageBox.question(
+            self.window(),
+            self.tr("Config changed on disk"),
+            self.tr(
+                "The configuration file changed outside the window while "
+                "you had unsaved changes. Keep your changes (they overwrite "
+                "the file), or reload from disk (your changes are discarded)?"
+            ),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        self._autosave_timer.stop()
+        if answer == QMessageBox.StandardButton.No:
+            self.reload()
+            return
+        self.save(quiet=True)
+        if self._config_snapshot() == self._saved_snapshot:
+            self.save_state_label.setText(self.tr("All changes saved"))
+        else:
+            self.save_state_label.setText(self.tr("Unsaved changes"))
+
+    def _config_parse_failed(
+        self, path: Path, exc: Exception, quiet: bool = False
+    ) -> None:
         """#896: the parse-specific dead-end dialog. The generic
         "Could not prepare settings." never named the file or offered the
         exits, while the window itself looked healthy (the load path had
@@ -1034,7 +1255,21 @@ class SettingsWindow(QMainWindow):
         hand, or reset to the first-install defaults — which backs the
         current file up first. Save never writes over the unparseable
         file either way. The exception text is tomlkit's, position-only:
-        it never echoes the file's content."""
+        it never echoes the file's content. #1026: the auto-save path
+        routes the dead-end to the status line instead — the row already
+        carries the exits (Reset to defaults…, Open config file) — so a
+        corrupt file never pops a modal per settle."""
+        if quiet:
+            self._say(
+                self.tr(
+                    "Your configuration file could not be parsed ({p}): "
+                    "nothing was saved and the file was not touched. "
+                    "Repair it by hand and the next change saves, or use "
+                    "Reset to defaults… — your current file is backed up "
+                    "first."
+                ).format(p=str(path))
+            )
+            return
         box = QMessageBox(self.window())
         box.setIcon(QMessageBox.Icon.Critical)
         box.setWindowTitle(self.tr("Save failed"))
@@ -1158,8 +1393,8 @@ class SettingsWindow(QMainWindow):
     def _apply_appearance(self) -> None:
         """#830: apply the picked appearance right away — update this
         process's palette cache and ask the platform to match it. Wired to
-        the combo's selection (a preview: Save persists it, Revert
-        restores) and to the save path. Surfaces restyle as they next read
+        the combo's selection (the preview applies right away; auto-save
+        persists it) and to the save path. Surfaces restyle as they next read
         the palette or open; a platform without app-level scheme support
         ignores the request, and the choice still applies on open. Never
         blocks the save: the config write is the source of truth."""
@@ -1175,8 +1410,8 @@ class SettingsWindow(QMainWindow):
         return QSettings(str(monitor_conf_path()), QSettings.Format.IniFormat)
 
     def _load_dictation_key(self) -> None:
-        """Show the persisted combo in the recorder. Revert is reload, so this
-        is also what Revert restores."""
+        """Show the persisted combo in the recorder. Reload is the refresh,
+        so this is also what a reload restores."""
         combo = self._monitor_settings().value("dictation/key", "", str)
         self._dictation_saved = combo
         seq = QKeySequence(combo) if combo else QKeySequence()

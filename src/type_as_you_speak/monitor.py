@@ -15,7 +15,7 @@ Layout (one window, no duplication):
   │  │  Copy/Clear/Pin/Show Pill ride the             │   │          │   tab inherits
   │  │  global row below (#991/#993). Model /         │   │          │   it
   │  │  System / Corrections / Typing: one page.      │   │          │
-  │  [Copy][Clear][Pin] Live · [Save][Revert][Open config] settings  │
+  │  [Copy][Clear][Pin] Live · [Reset][Open config] settings         │
   │  [Show Pill] [Start/Stop] — right zone, every tab (#993/#1031)   │
   └──────────────────────────────────────────────────────────────────┘
 
@@ -23,7 +23,7 @@ Layout (one window, no duplication):
 and Cancel ride the global bottom row — present on every tab, reversing #682's
 Live-row placement so the control is reachable wherever the user is. #993
 settles the row's shape: the contextual group on the left (the Live tab's
-Copy/Clear/Pin; the settings pages' Save/Revert/Open config) and the
+Copy/Clear/Pin; the settings pages' save state, Reset and Open config) and the
 always-present zone on the right — Show Pill, then Start/Stop (#686:
 right-aligned, Start/Stop rightmost). #1031 unbusies the row: Cancel left
 it — the panel is built without one, and discard stays reachable on the

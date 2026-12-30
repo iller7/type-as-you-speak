@@ -52,9 +52,9 @@ La complétion reste optionnelle — rien ne s'exécute tant que votre shell n'e
 
 ## Lier la touche
 
-Le plus simple : la ligne **Desktop → Dictation key** de la fenêtre de paramètres — cliquez dessus, appuyez sur la combinaison (au moins une touche modificatrice), puis cliquez sur **Save**. Sur XFCE, Sway et Hyprland l'application applique le lien immédiatement (les écritures Sway/Hyprland sont protégées par des marqueurs dans votre fichier de configuration, donc enregistrer deux fois ne crée jamais de doublon) ; sous KDE et GNOME, elle affiche les étapes du bureau lui-même, personnalisées avec votre combinaison. La combinaison elle-même est mémorisée dans `monitor.conf`, pas dans la config du moteur.
+Le plus simple : la ligne **Desktop → Dictation key** de la fenêtre de paramètres — cliquez dessus, appuyez sur la combinaison (au moins une touche modificatrice), et le changement s'enregistre de lui-même. Sur XFCE, Sway et Hyprland l'application applique le lien immédiatement (les écritures Sway/Hyprland sont protégées par des marqueurs dans votre fichier de configuration, donc enregistrer deux fois ne crée jamais de doublon) ; sous KDE et GNOME, elle affiche les étapes du bureau lui-même, personnalisées avec votre combinaison. La combinaison elle-même est mémorisée dans `monitor.conf`, pas dans la config du moteur.
 
-Pour supprimer une combinaison enregistrée, cliquez sur le × à l'intérieur de la zone d'enregistrement (aucune touche ne l'efface — Backspace et consort seraient enregistrés) puis enregistrez à nouveau. L'enregistreur de touche Dictée accepte une combinaison avec une modificatrice, comme `Ctrl+Shift+M` ; un enregistrement ancien non supporté à plusieurs frappes doit être remplacé. Save réessaie un lien bureau échoué après que vous avez corrigé son outil/sa configuration, y compris après avoir rouvert les Paramètres ; les raccourcis inchangés appliqués avec succès ne sont pas appliqués à nouveau.
+Pour supprimer une combinaison enregistrée, cliquez sur le × à l'intérieur de la zone d'enregistrement (aucune touche ne l'efface — Backspace et consort seraient enregistrés) et l'enregistrement vide s'enregistre de lui-même. L'enregistreur de touche Dictée accepte une combinaison avec une modificatrice, comme `Ctrl+Shift+M` ; un enregistrement ancien non supporté à plusieurs frappes doit être remplacé. Un enregistrement réessaie un lien bureau échoué après que vous avez corrigé son outil/sa configuration, y compris après avoir rouvert les Paramètres ; les raccourcis inchangés appliqués avec succès ne sont pas appliqués à nouveau.
 
 Pas de fenêtre de paramètres sous la main ? `tays keybind` affiche les étapes exactes pour n'importe quel bureau (détection automatique de KDE/GNOME/Sway/… ; `--de <nom>` pour en choisir un).
 
@@ -75,7 +75,7 @@ La paire réutilise les commandes existantes et hérite donc de leurs garanties 
 
 ## Où vivent le reste
 
-Les pages de paramètres ont leur propre guide : [Fenêtre de paramètres](settings-window.md) — les onglets, le panneau Help et ce que **Save** écrit. La fenêtre Monitor, l'applet de panneau KDE, l'icône de la barre système et le tableau de compatibilité par bureau vivent dans [Intégration bureau](desktop-integration.md).
+Les pages de paramètres ont leur propre guide : [Fenêtre de paramètres](settings-window.md) — les onglets, le panneau Help et le fonctionnement de la sauvegarde. La fenêtre Monitor, l'applet de panneau KDE, l'icône de la barre système et le tableau de compatibilité par bureau vivent dans [Intégration bureau](desktop-integration.md).
 
 <a id="settings"></a>
 <a id="panel-applet-kde-plasma"></a>
