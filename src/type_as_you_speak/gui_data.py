@@ -387,6 +387,16 @@ TIPS = {
         "problem then leaves no trace to diagnose. Save, then "
         "stop/restart dictation to apply."
     ),
+    "bug_report": (
+        "Opens a bug report you review before it is sent - nothing is "
+        "filed until you submit it. It saves your diagnostics to a file, "
+        "copies them to the clipboard, and opens this project's GitHub bug "
+        "form with your environment already filled in. Describe the "
+        "problem in the form, paste the diagnostics (already on your "
+        "clipboard) into its 'Sanitised diagnostics' box, and submit. The "
+        "diagnostics are product-generated facts - states and counts, "
+        "never dictated text, audio or hotwords."
+    ),
     "strict_offline": (
         "Block direct Internet access during dictation and "
         "require models you already downloaded. Model downloads "

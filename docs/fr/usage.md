@@ -29,7 +29,7 @@ tays use-snapshot # défaire le câblage source-first et revenir à l'instantan�
 tays devices      # lister les sources de capture que la dictation peut lire, et votre choix actuel
 tays doctor       # rapport de préparation en lecture seule : bureau, outils, audio, modèle, raccourci, avertissements de configuration (--json pour les scripts)
 tays debug        # jeu de données diagnostique complet en lecture seule pour traquer les erreurs — répertoire d'état, bureau, doctor+status en entier, config vs disque vs journal, inventaire de signatures du journal, caches (--decode ajoute un décodage réel)
-tays bug-report   # enregistrer le bundle diagnostique et ouvrir le formulaire d'issue GitHub prérempli avec votre environnement — décrivez le problème et joignez le bundle (glisser ou coller) (--output PATH)
+tays bug-report   # enregistrez vos diagnostics et ouvrez le formulaire d'issue GitHub prérempli avec votre environnement — décrivez le problème et collez vos diagnostics sur place (--output PATH)
 tays gui          # alias : ouvre la fenêtre principale sur les pages de paramètres (extra optionnel)
 tays monitor      # ouvrir la fenêtre principale — les onglets Monitor et Paramètres (extra optionnel)
 tays pill         # afficher la pastille flottante de dictée dans sa propre fenêtre — indépendante du Monitor (extra optionnel)

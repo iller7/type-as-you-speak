@@ -256,20 +256,21 @@ the model takes seconds to minutes and the decode touches the GPU.
 .RE
 .TP
 \fBbug-report\fR [\-\-output PATH]
-The bug report: saves the diagnostic bundle (the same product-generated
-facts \fBdebug\fR collects — never dictated text, audio, hotwords or
-credentials), copies it to the clipboard, and opens the repository's bug
-issue form prefilled with the title and an environment field filled from
-the machine's facts (distro, desktop and session, install method,
-versions, GPU/CPU, model). In the form the reporter describes the problem
-and adds the bundle — dragging the saved file into the diagnostics field
-or pasting it from the clipboard — then submits; the template applies
-its own \fBbug\fR label. It writes nothing into the state or config
-directories.
+Files a bug report: saves your diagnostics to a file (the same
+product-generated facts \fBdebug\fR collects — never dictated text, audio,
+hotwords or credentials), copies them to the clipboard, and opens the
+repository's GitHub bug report form prefilled with the title and an
+environment field filled from the machine's facts (distro, desktop and
+session, install method, versions, GPU/CPU, model). To finish, the
+reporter describes the problem in the form and pastes the diagnostics —
+already on the clipboard — into its "Sanitised diagnostics" box, then
+submits; the template applies its own \fBbug\fR label. With no clipboard
+tool available the saved file is the copy source instead. It writes
+nothing into the state or config directories.
 .RS
 .TP
 \-\-output PATH
-Where to write the bundle file (default: a timestamped
+Where to save the diagnostics file (default: a timestamped
 tays-bug-report-\fI*.txt\fR in the working directory).
 .RE
 .TP

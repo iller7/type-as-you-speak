@@ -137,14 +137,10 @@ class SystemPage(QWidget):
         dform.addRow(self.fields["diagnostics"])
         # #970: the one-click bug report lives with the diagnostics story — it
         # packages the same log family the switch above governs. The button is
-        # an action, not a settings field, so it is not in self.fields.
+        # an action, not a settings field, so it is not in self.fields; its
+        # explanation is a TIPS entry registered by SettingsWindow (the Help
+        # panel is the help surface), so the button carries no native tooltip.
         self.bug_report_button = QPushButton(self.tr("Submit bug report"))
-        self.bug_report_button.setToolTip(
-            self.tr(
-                "Open GitHub's bug form with your environment prefilled and the "
-                "diagnostic bundle ready to attach"
-            )
-        )
         dform.addRow(self.bug_report_button)
         self.bug_report_status = QLabel("")
         self.bug_report_status.setWordWrap(True)
@@ -166,13 +162,14 @@ class SystemPage(QWidget):
         """File a bug report from the GUI (#970): save the diagnostic bundle,
         copy it to the clipboard, and open the repo's bug form prefilled with
         the title and environment. The reporter then describes the problem in
-        the form and adds the bundle (drag or paste) before submitting. The
-        work blocks on subprocess / clipboard / browser, so it runs on the
-        QThreadPool and the result lands back through a signal: a widget is
-        never touched from the worker thread (the python-desktop contract)."""
+        the form and pastes the diagnostics (already on the clipboard) into
+        its diagnostics field before submitting. The work blocks on subprocess
+        / clipboard / browser, so it runs on the QThreadPool and the result
+        lands back through a signal: a widget is never touched from the worker
+        thread (the python-desktop contract)."""
         self.bug_report_button.setEnabled(False)
         self.bug_report_status.show()
-        self.bug_report_status.setText(self.tr("Packaging the diagnostic bundle…"))
+        self.bug_report_status.setText(self.tr("Packaging your diagnostics…"))
         result = _BugReportResult(self)
         result.done.connect(self._bug_report_done)
 
@@ -194,23 +191,25 @@ class SystemPage(QWidget):
 
     def _bug_report_done(self, res: dict) -> None:
         """Render the submission result on the GUI thread — the worker only
-        emits; it never touches a widget."""
+        emits; it never touches a widget. The next-steps copy comes from
+        :func:`bug_report.next_steps`, the same source the CLI prints, so the
+        two surfaces cannot drift."""
         self.bug_report_button.setEnabled(True)
         if res["route"] == "web":
             if res["browser_opened"]:
-                text = self.tr(
-                    "The bug form opened with your environment prefilled — "
-                    "describe the problem, then drag the bundle into "
-                    "'Sanitised diagnostics' and submit."
+                self.bug_report_status.setText(
+                    self.tr(
+                        "The bug report form is open, with your environment prefilled."
+                    )
+                    + "\n\n"
+                    + bug_report.next_steps(res)
                 )
-                if res["clipboard"]:
-                    text += self.tr(" (It is also on your clipboard.)")
-                self.bug_report_status.setText(text)
             else:
                 self.bug_report_status.setText(
                     self.tr(
-                        "No browser opened — the bundle is saved at {path}. "
-                        "Open the bug form manually."
+                        "No browser opened — your diagnostics are saved at "
+                        "{path}. Open this repository's bug report form on "
+                        "GitHub manually to finish."
                     ).format(path=res["path"])
                 )
         else:

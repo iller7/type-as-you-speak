@@ -6,10 +6,13 @@ the reporter adds their description and the bundle there and submits.
 
 The pins here are what only this surface decides: the button exists on the
 System page, the submission runs on the QThreadPool (not the UI thread), the
-result lands back through a signal and is rendered for each outcome, and the
-button re-enables afterwards. The routes themselves are pinned in the core
-bug-report tests; here ``submit_bundle`` is stubbed, so no clipboard / browser
-is ever touched.
+result lands back through a signal and is rendered for each outcome, the
+button re-enables afterwards, and — per the repo's help philosophy — the
+button carries its explanation in the Help panel (a TIPS entry, registered
+like every other surface) and NOT a native tooltip, which the project
+abolished so the panel stays the only help surface. The routes themselves are
+pinned in the core bug-report tests; here ``submit_bundle`` is stubbed, so no
+clipboard / browser is ever touched.
 """
 
 from conftest import wait_until
@@ -57,10 +60,10 @@ def test_submit_runs_off_thread_and_renders_the_web_result(monkeypatch, tmp_path
     monkeypatch.setattr(bug_report, "submit_bundle", fake_submit)
     page.bug_report_button.click()
     # The work runs on the QThreadPool; the result lands back via the signal.
-    wait_until(lambda: "bug form opened" in page.bug_report_status.text())
+    wait_until(lambda: "Submit new issue" in page.bug_report_status.text())
     assert calls, "the submission must run"
-    # The status tells the reporter what to do next, and that the bundle is
-    # on the clipboard.
+    # The status tells the reporter what to do next in plain steps, and that
+    # the diagnostics are on the clipboard to paste.
     assert "clipboard" in page.bug_report_status.text()
     assert page.bug_report_button.isEnabled()  # re-enabled after the result
 
@@ -82,9 +85,11 @@ def test_web_result_without_clipboard_still_names_the_saved_file(monkeypatch, tm
         },
     )
     page.bug_report_button.click()
-    wait_until(lambda: "bug form opened" in page.bug_report_status.text())
-    # No clipboard hint, but the form-opened instruction is still there.
+    wait_until(lambda: "Sanitised diagnostics" in page.bug_report_status.text())
+    # No clipboard hint, but the saved file is named as the paste source and
+    # the form-opened framing is still there.
     assert "clipboard" not in page.bug_report_status.text()
+    assert str(tmp_path / "b.txt") in page.bug_report_status.text()
     assert page.bug_report_button.isEnabled()
 
 
@@ -122,3 +127,41 @@ def test_worker_exception_surfaces_as_an_error_result(monkeypatch, tmp_path):
     page.bug_report_button.click()
     wait_until(lambda: "exploded" in page.bug_report_status.text())
     assert page.bug_report_button.isEnabled()
+
+
+# ------------------------------------------------------------- help surface
+
+
+def test_bug_report_button_carries_no_native_tooltip(monkeypatch, tmp_path):
+    # The Help panel is the help surface (#230): the per-field native tooltip
+    # is gone so hovering never shows a second copy of the same words. The
+    # bug-report button is no exception — its explanation lives in TIPS.
+    page = _isolated_page(monkeypatch, tmp_path)
+    assert page.bug_report_button.toolTip() == ""
+
+
+def test_bug_report_button_streams_its_help_on_hover(history_env):
+    # history_env builds a real SettingsWindow with the construction stubs.
+    # The button is an action, not a settings field, so it is not in
+    # page.fields — SettingsWindow registers it individually, like the
+    # dictation key and the history filter. The whole point of the registration
+    # is that hovering or tabbing to the button streams its TIPS entry to the
+    # Help panel (the Monitor renders help_tip there) under the button's own
+    # name — so the help section updates for this button like every other.
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui_data
+
+    win = history_env
+    button = win._pages["system"].bug_report_button
+    # Registered: it carries the shared TIPS text under its own heading ...
+    assert win._tips.get(button) == gui_data.TIPS["bug_report"]
+    assert win._titles.get(button) == "Submit bug report"
+    # ... and the panel is its only surface: no duplicate native tooltip.
+    assert button.toolTip() == ""
+    # An Enter (hover) on the button fires the help stream with exactly that.
+    seen = []
+    win.help_tip.connect(lambda title, tip: seen.append((title, tip)))
+    QApplication.sendEvent(button, QEvent(QEvent.Type.Enter))
+    assert seen == [("Submit bug report", gui_data.TIPS["bug_report"])]

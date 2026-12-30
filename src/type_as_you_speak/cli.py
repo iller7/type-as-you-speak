@@ -698,12 +698,12 @@ def build_parser() -> argparse.ArgumentParser:
     dbg.set_defaults(func=cmd_debug)
     br = sub.add_parser(
         "bug-report",
-        help="save the diagnostic bundle and open GitHub's bug form prefilled with your environment — describe the problem and attach the bundle there",
+        help="save your diagnostics and open GitHub's bug report form, prefilled with your environment",
     )
     br.add_argument(
         "--output",
         metavar="PATH",
-        help="where to write the bundle (default: a timestamped tays-bug-report-*.txt in the working directory)",
+        help="where to save the diagnostics file (default: a timestamped tays-bug-report-*.txt in the working directory)",
     )
     br.set_defaults(func=cmd_bug_report)
     gp = sub.add_parser(

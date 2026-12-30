@@ -16,11 +16,13 @@ The route (maintainer decision, #970): the repository's bug issue form
 (.github/ISSUE_TEMPLATE/bug.yml), opened prefilled — GitHub's issue forms
 take query parameters named after each field's id, so the title and the
 auto-filled Environment field ride the URL. The full bundle is far too big
-for a URL (GitHub 414s well before 64 KB), so it rides the clipboard (paste)
-and the saved file (drag — form textareas accept file attachments); the
-reporter describes the problem in the form's own required field and submits.
-The template applies its own ``bug`` label. No gh dependency: the route works
-for everyone.
+for a URL (GitHub 414s well before 64 KB), so it rides the clipboard — the
+reporter pastes it into the form's diagnostics field (drag-and-drop file
+upload is a GitHub comment-box behaviour, not an issue-form one, so it is
+never offered); the saved file is the no-clipboard fallback. The reporter
+describes the problem in the form's own required field and submits.
+The template applies its own ``bug`` label. No gh dependency: the route
+works for everyone.
 """
 
 from pathlib import Path
@@ -154,17 +156,46 @@ def test_cmd_bug_report_saves_bundle_and_opens_the_prefilled_form(
     assert out.exists()
     text = out.read_text(encoding="utf-8")
     assert "tays bug report" in text and __version__ in text
-    # The repo's bug issue FORM opened (template=bug.yml), the path named, and
-    # the diagnostics delivery explained — paste from the clipboard or drag
-    # the file into the form's diagnostics field.
+    # The repo's bug issue FORM opened (template=bug.yml).
     assert opened
     assert opened[0].startswith(
         "https://github.com/iller7/type-as-you-speak/issues/new"
     )
     assert "template=bug.yml" in opened[0]
+    # The instructions are plain and concrete (#970 desktop-QA finding: the
+    # old "drag the bundle file" wording was unfollowable): the saved file is
+    # named by its path, the steps are numbered, the form's real fields are
+    # quoted, and PASTE leads (the diagnostics are on the clipboard).
+    assert "Saved your diagnostic report" in captured
     assert str(out) in captured
+    assert "1." in captured and "2." in captured and "3." in captured
+    assert "Steps, expected result and actual result" in captured
     assert "Sanitised diagnostics" in captured
+    assert "Submit new issue" in captured
     assert "clipboard" in captured
+    # The drag claim is gone: drag-and-drop file upload is documented for
+    # GitHub's comment box, not the issue-form fields — never offer it.
+    assert "drag" not in captured.lower()
+
+
+def test_next_steps_lead_with_paste_and_name_the_saved_file():
+    """The shared next-steps copy (the CLI prints it, the GUI status shows
+    it): one implementation so the wording cannot drift. Paste leads — the
+    diagnostics are already on the clipboard — and the no-clipboard branch
+    names the saved file explicitly."""
+    clipboard = bug_report.next_steps({"clipboard": True, "path": "/tmp/b.txt"})
+    assert "clipboard" in clipboard
+    assert "paste" in clipboard.lower()
+    assert "Sanitised diagnostics" in clipboard
+    assert "Steps, expected result and actual result" in clipboard
+    assert "Submit new issue" in clipboard
+    # The clipboard branch need not name the file (it is a paste, not a hunt).
+    assert "drag" not in clipboard.lower()
+
+    no_clip = bug_report.next_steps({"clipboard": False, "path": "/tmp/b.txt"})
+    assert "/tmp/b.txt" in no_clip
+    assert "Sanitised diagnostics" in no_clip
+    assert "drag" not in no_clip.lower()
 
 
 def test_submit_bundle_result_contract_web(monkeypatch, tmp_path):

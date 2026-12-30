@@ -25,11 +25,13 @@ ride, so a report is useful even with diagnostics off.
 The issue is the repository's own bug template (`.github/ISSUE_TEMPLATE/bug.yml`),
 opened prefilled: the Environment field is filled from the machine's facts and
 the reporter writes their description in the form's own required field. The
-bundle rides the form's diagnostics field — dragged in as a file or pasted from
-the clipboard — and the template applies its own ``bug`` label. The web form is
-the route (maintainer decision, #970): the reporter submits on GitHub, where
-they write issues anyway, and no gh dependency stands between a broken machine
-and a filed report.
+bundle rides the form's diagnostics field — pasted from the clipboard, which
+:func:`submit_bundle` fills; the saved file is the no-clipboard fallback — and
+the template applies its own ``bug`` label. (Drag-and-drop file upload is a
+GitHub comment-box behaviour, not an issue-form one, so it is never offered.)
+The web form is the route (maintainer decision, #970): the reporter submits on
+GitHub, where they write issues anyway, and no gh dependency stands between a
+broken machine and a filed report.
 
 The bundle is plain text by construction: console colour is suppressed for the
 assembly so a terminal run never embeds ANSI codes in the file. Read-only —
@@ -233,9 +235,11 @@ def build_bundle(
 #     (bug.yml: environment). The reporter's description is theirs to write,
 #     in the form's own required field — no in-app form duplicating GitHub's.
 #   * The bundle is far too big for a URL (GitHub 414s well before 64 KB), so
-#     it rides two ways: the clipboard (paste into the diagnostics field) and
-#     the saved file (GitHub's form textareas accept file attachments — drag
-#     it in). No manual file hunt; the path is named.
+#     it rides the clipboard: the reporter pastes it into the diagnostics
+#     field. The saved file is the no-clipboard fallback (open it, copy,
+#     paste). Drag-and-drop file upload is a GitHub comment-box behaviour,
+#     not an issue-form one, so it is never offered — the paste path is the
+#     one that always works, and it leads.
 #   * The template applies its own ``bug`` label.
 #
 # No backend, no token handling, no network from the app itself beyond opening
@@ -290,7 +294,7 @@ _CLIPBOARD_TOOLS = (
 
 
 def _copy_to_clipboard(text: str) -> bool:
-    """Best-effort clipboard copy so the diagnostics field is paste-or-drag,
+    """Best-effort clipboard copy so the diagnostics field is a single paste,
     never a manual file hunt. True when a tool took the text; False when none
     is available (headless), and the caller falls back to naming the file."""
     for cmd in _CLIPBOARD_TOOLS:
@@ -316,11 +320,12 @@ def submit_bundle(*, output=None, failure_context=None) -> dict:
     """Package the diagnostic bundle and hand it to GitHub (#970): save the
     bundle, copy it to the clipboard, and open the repository's bug form
     prefilled with the title and the environment. The reporter describes the
-    problem in the form and adds the bundle (drag or paste), then submits —
-    the route works for everyone, with no gh dependency. This is the ONE
-    implementation the CLI and the GUI both call. It blocks on subprocess /
-    clipboard / browser, so the GUI runs it on the QThreadPool and renders the
-    result, while the CLI calls it directly and prints.
+    problem in the form and pastes the diagnostics (already on the clipboard)
+    into its diagnostics field, then submits — the route works for everyone,
+    with no gh dependency. This is the ONE implementation the CLI and the GUI
+    both call. It blocks on subprocess / clipboard / browser, so the GUI runs
+    it on the QThreadPool and renders the result, while the CLI calls it
+    directly and prints.
 
     Returns a result dict:
       route: "web" (the prefilled form opened) | "error" (the bundle could
@@ -361,29 +366,50 @@ def submit_bundle(*, output=None, failure_context=None) -> dict:
     }
 
 
+def next_steps(result: dict) -> str:
+    """What the reporter does to finish the report — the ONE source both
+    surfaces render (the CLI prints it, the GUI's status label shows it), so
+    the wording cannot drift between them. Plain language, naming the form's
+    real fields, and paste leads: the diagnostics are already on the
+    clipboard, so finishing is three concrete steps, not a file hunt. (The
+    saved file is named explicitly only in the no-clipboard branch, where it
+    is the paste source.)"""
+    if result["clipboard"]:
+        step2 = (
+            "Your diagnostics are already on your clipboard — click the "
+            "form's 'Sanitised diagnostics' box and paste (Ctrl+V)"
+        )
+    else:
+        step2 = (
+            f"Open the saved file ({result['path']}), select all its text, "
+            "copy it, and paste it into the form's 'Sanitised diagnostics' box"
+        )
+    return (
+        "To finish filing the report:\n"
+        "  1. In the form, describe the problem in the 'Steps, expected "
+        "result and actual result' box.\n"
+        f"  2. {step2}.\n"
+        "  3. Press 'Submit new issue'."
+    )
+
+
 def cmd_bug_report(args) -> int:
     """`tays bug-report` — the CLI surface over :func:`submit_bundle`: save
-    the bundle, open the prefilled bug form, and print what the reporter does
-    next. Exit 0 when the user has what they need — this is a report, never a
-    verdict; exit 1 only when the bundle could not be written."""
+    the diagnostics file, open the prefilled bug form, and print what the
+    reporter does next. Exit 0 when the user has what they need — this is a
+    report, never a verdict; exit 1 only when the file could not be written."""
     result = submit_bundle(output=getattr(args, "output", None))
     if result["route"] == "error":
         print(f"tays: {result['detail']}", file=sys.stderr)
         return 1
-    print(f"Bug-report bundle saved: {result['path']}")
-    print("The GitHub bug form opened — the environment is prefilled:")
-    print(f"  {result['url']}")
-    print("In the form: describe the problem, then add the diagnostics —")
-    if result["clipboard"]:
+    print(f"Saved your diagnostic report:\n  {result['path']}")
+    if result["browser_opened"]:
         print(
-            "drag the bundle file into 'Sanitised diagnostics' or paste it "
-            "from the clipboard — and submit."
+            "\nThe bug report form is open in your browser, with your system "
+            "details already filled in."
         )
     else:
-        print(
-            f"drag the bundle file into 'Sanitised diagnostics' (or open "
-            f"{result['path']} and paste its contents) — and submit."
-        )
-    if not result["browser_opened"]:
-        print("(no browser opened — open the URL above manually)")
+        print("\nNo browser opened. Open the bug report form yourself:")
+        print(f"  {result['url']}")
+    print(f"\n{next_steps(result)}")
     return 0
