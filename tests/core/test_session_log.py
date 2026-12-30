@@ -166,6 +166,60 @@ def test_disabled_diagnostics_mute_the_qt_category_messages(monkeypatch):
     assert err.getvalue() == ""
 
 
+_FONT_NOISE = 'OpenType support missing for "Noto Sans", script 12'
+
+
+def test_benign_font_coverage_noise_stays_off_the_default_surface(monkeypatch):
+    """#998: Qt's font backend warns per-script when the system font lacks
+    OpenType coverage — cosmetic on a clean install (the UI renders), not
+    actionable by the user. The default user surface must not carry it."""
+    err = StringIO()
+    monkeypatch.setattr(sys, "stderr", err)
+    monkeypatch.delenv("TAYS_QT_VERBOSE", raising=False)
+    session_log.qt_message_handler(0, None, _FONT_NOISE)
+    assert err.getvalue() == ""
+
+
+def test_tays_qt_verbose_restores_the_font_coverage_noise(monkeypatch):
+    """#998: the noise stays inspectable behind an explicit flag — with
+    TAYS_QT_VERBOSE=1 it rides the timestamped stderr like every other
+    Qt message (font debugging without polluting first launch)."""
+    inner = StringIO()
+    monkeypatch.setattr(sys, "stderr", session_log.TimestampedStream(inner))
+    monkeypatch.setenv("TAYS_QT_VERBOSE", "1")
+    session_log.qt_message_handler(0, None, _FONT_NOISE)
+    line = inner.getvalue()
+    assert _STAMP_RE.match(line)
+    assert line.rstrip("\n").endswith(_FONT_NOISE)
+
+
+def test_the_font_noise_filter_is_narrow(monkeypatch):
+    """#998: only the known-benign coverage probe is filtered — a real
+    font failure (database not loading) is a diagnostic and still
+    surfaces."""
+    err = StringIO()
+    monkeypatch.setattr(sys, "stderr", err)
+    monkeypatch.delenv("TAYS_QT_VERBOSE", raising=False)
+    session_log.qt_message_handler(
+        0, None, "qt.qpa.fonts: font database failed to load"
+    )
+    assert "font database failed to load" in err.getvalue()
+
+
+def test_the_diagnostics_switch_still_mutes_verbose_font_noise(monkeypatch):
+    """#998: the #965 master switch governs the whole family — off, even
+    the verbose flag writes nothing."""
+    err = StringIO()
+    monkeypatch.setattr(sys, "stderr", err)
+    monkeypatch.setenv("TAYS_QT_VERBOSE", "1")
+    session_log.set_enabled(False)
+    try:
+        session_log.qt_message_handler(0, None, _FONT_NOISE)
+    finally:
+        session_log.set_enabled(True)
+    assert err.getvalue() == ""
+
+
 def test_the_monitor_child_stamps_its_own_lines(monkeypatch, tmp_path):
     """#964 wiring: the launcher pointed the monitor child's descriptor
     at monitor.log; the child stamps the already-open notice it prints —
