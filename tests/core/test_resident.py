@@ -321,7 +321,7 @@ def test_serve_records_a_warmup_failure_never_silent(monkeypatch):
         ),
     )
     assert resident.serve() == 0
-    assert any("warmup failed (RuntimeError)" in line for line in live)
+    assert any("warmup failed (RuntimeError @" in line for line in live)
     assert any(
         "GPU runtime library missing or unloadable" in line for line in system_lines
     )

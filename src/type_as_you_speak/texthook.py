@@ -37,7 +37,7 @@ or the configured path.
 import os
 import subprocess
 
-from . import offline, runtime, session_log
+from . import engines, offline, runtime, session_log
 
 # The per-commit timeout bound (#456 decision Q2, settled 2026-12-23) is
 # configurable via text_hook_timeout_s (default the implemented 30 s) and
@@ -106,10 +106,14 @@ def rewrite(text: str) -> str:
     except subprocess.TimeoutExpired as e:
         # Type-only logging throughout: an exception message can name the
         # private path, the script's output never belongs in a log.
-        session_log.log(f"text hook timed out: {type(e).__name__} (original typed)")
+        session_log.log(
+            f"text hook timed out: {engines.crash_fingerprint(e)} (original typed)"
+        )
         return text
     except Exception as e:
-        session_log.log(f"text hook failed: {type(e).__name__} (original typed)")
+        session_log.log(
+            f"text hook failed: {engines.crash_fingerprint(e)} (original typed)"
+        )
         return text
     if done.returncode != 0:
         session_log.log(f"text hook exited {done.returncode} (original typed)")
@@ -121,7 +125,9 @@ def rewrite(text: str) -> str:
     try:
         rewritten = out.decode("utf-8")
     except UnicodeDecodeError as e:
-        session_log.log(f"text hook failed: {type(e).__name__} (original typed)")
+        session_log.log(
+            f"text hook failed: {engines.crash_fingerprint(e)} (original typed)"
+        )
         return text
     # One trailing newline is the shell's line discipline, not content.
     if rewritten.endswith("\n"):

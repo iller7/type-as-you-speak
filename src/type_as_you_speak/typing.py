@@ -13,7 +13,7 @@ import sys
 from collections.abc import Callable
 from typing import IO, cast
 
-from . import runtime, session_log, system
+from . import engines, runtime, session_log, system
 
 
 def collapse_ws(text: str) -> str:
@@ -42,7 +42,7 @@ def _inject(args: list[str], text: str | None = None, timeout: float = 30) -> bo
         )
         return True
     except Exception as e:
-        session_log.log(f"ydotool failed: {type(e).__name__}")
+        session_log.log(f"ydotool failed: {engines.crash_fingerprint(e)}")
         return False
 
 
@@ -171,7 +171,9 @@ def _read_clipboard() -> bytes | None:
         )
         return result.stdout
     except Exception as e:
-        session_log.log(f"clipboard snapshot read failed: {type(e).__name__}")
+        session_log.log(
+            f"clipboard snapshot read failed: {engines.crash_fingerprint(e)}"
+        )
         return None
 
 
@@ -206,7 +208,7 @@ def make_type() -> Callable[[str], str | bool]:
             )
             return "typed"
         except Exception as e:
-            session_log.log(f"ydotool failed: {type(e).__name__}")
+            session_log.log(f"ydotool failed: {engines.crash_fingerprint(e)}")
             return False
 
     # Result contract (#418): "typed" = keystrokes injected (or a dry run),
@@ -258,7 +260,9 @@ def make_type() -> Callable[[str], str | bool]:
             _clip_last = text
             return "copied"
         except Exception as e2:
-            session_log.log(f"clipboard fallback failed: {type(e2).__name__}")
+            session_log.log(
+                f"clipboard fallback failed: {engines.crash_fingerprint(e2)}"
+            )
             return False
 
     def type_text(text: str) -> str | bool:
@@ -287,7 +291,7 @@ def copy_for_end(text: str) -> bool:
             check=True,
         )
     except Exception as e:
-        session_log.log(f"copy-on-end failed: {type(e).__name__}")
+        session_log.log(f"copy-on-end failed: {engines.crash_fingerprint(e)}")
         return False
     session_log.log(f"copy-on-end: final transcript copied ({len(text)} chars)")
     return True
@@ -408,7 +412,9 @@ def schedule_clipboard_restore() -> None:
             start_new_session=True,
         )
     except Exception as e:
-        session_log.log(f"clipboard restore helper launch failed: {type(e).__name__}")
+        session_log.log(
+            f"clipboard restore helper launch failed: {engines.crash_fingerprint(e)}"
+        )
         return
     try:
         # stdin=PIPE guarantees the pipe; typeshed still types Popen.stdin
@@ -417,7 +423,9 @@ def schedule_clipboard_restore() -> None:
         stdin.write(payload)
         stdin.close()
     except Exception as e:
-        session_log.log(f"clipboard restore helper handoff failed: {type(e).__name__}")
+        session_log.log(
+            f"clipboard restore helper handoff failed: {engines.crash_fingerprint(e)}"
+        )
 
 
 def notify_done() -> None:
