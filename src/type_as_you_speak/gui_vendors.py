@@ -19,16 +19,17 @@ and no endorsement is implied.
 
 The About page's links carry badges of the same contract (icons/link-*.svg,
 #910): one small mark per project and donation link, rendered through the
-same machinery and carried into rich text as a data URI (link_badge_uri).
+same machinery and blitted as widget pixmaps at device resolution
+(mark_pixmap — the radios' pattern; a document image resamples with
+point sampling and grains, #947).
 """
 
 from __future__ import annotations
 
-import base64
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
+from PySide6.QtCore import QByteArray, Qt
 from PySide6.QtGui import QGuiApplication, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
@@ -115,11 +116,13 @@ LINK_MARKS: dict[str, str] = {
     "kofi": "link-kofi.svg",
 }
 
-# The badge's height in pixels: inline with the link's words. The marks'
-# art lives on a 24-unit grid (simple-icons), so a 16 px blit area-averages
-# the octocat and the cup into grain (the maintainer's test walk, #919) —
-# 24 px reads clean at native scale on both device pixel ratios.
-LINK_HEIGHT = 24
+# The badge's height in pixels: the link marks ride smaller than the
+# radios' LOGO_HEIGHT because they sit inline with a ~13 px text line
+# (the maintainer's walk judged 18 and 16 both too big on the About rows,
+# #948 — their eyes set the spec). The #919-era grain was the supersampled
+# rich-text pipeline, not the art's grid: at device resolution and a 1:1
+# widget blit the simple-icons silhouettes read clean even this small.
+LINK_HEIGHT = 12
 
 # The Help panel receives tips as plain strings, so it finds the vendor by
 # the tip's text: the index is derived from the same constants the radios
@@ -201,25 +204,19 @@ def _cached_mark(name: str, size: int, dark: bool, scale: int) -> QPixmap | None
 def logo_pixmap(engine: str, size: int) -> QPixmap | None:
     """The engine's vendor mark at its logical size (the width follows the
     mark's viewBox), rendered for the active colour scheme. The chooser's
-    radios blit it 1:1. See logo_rich_pixmap for the Help panel's path.
+    radios blit it 1:1. See mark_pixmap for the device-resolution path.
     None when the mark's file is missing — a broken install degrades to an
     icon-less surface (the tray's icon pattern), it never crashes the host."""
     return _cached_mark(engine, size, gui_wave.scheme_is_dark(), 1)
 
 
-def logo_rich_pixmap(engine: str, size: int) -> QPixmap | None:
-    """The same mark at device resolution for the Help panel's rich text
-    (#947): logical x device_scale, the HTML's width/height carrying the
-    logical geometry, so QTextDocument blits the raster 1:1 instead of
-    point-sampling it into speckle. None degrades like logo_pixmap."""
-    return _cached_mark(engine, size, gui_wave.scheme_is_dark(), device_scale())
-
-
-def link_rich_pixmap(name: str, size: int) -> QPixmap | None:
-    """A link badge (#937) at device resolution for the Help panel's rich
-    text: the same path logo_rich_pixmap takes for a vendor mark, so the
-    panel's link tips lead with their badge at the quality the About page's
-    rows show — one surface, one treatment. None degrades like the rest."""
+def mark_pixmap(name: str, size: int) -> QPixmap | None:
+    """A mark — vendor engine or link badge — at device resolution: the
+    raster equals its consuming slot's device-pixel geometry, so every
+    surface renders the mark once and blits or embeds it 1:1 without
+    resampling it into speckle (#947): the Help panel embeds it as a
+    document resource, the About rows blit it as a widget pixmap (the
+    radios' pattern). None degrades like logo_pixmap."""
     return _cached_mark(name, size, gui_wave.scheme_is_dark(), device_scale())
 
 
@@ -237,26 +234,6 @@ def device_scale() -> int:
     app = QGuiApplication.instance()
     ratio = app.devicePixelRatio() if app is not None else 1.0
     return max(1, round(ratio))
-
-
-def link_badge_uri(name: str, size: int) -> str | None:
-    """A link badge (#910) for the About page's rich-text links: the mark
-    at device resolution (device_scale — #947: the document blits it 1:1
-    instead of point-sampling it) carried as a PNG data URI. QLabel —
-    unlike QTextBrowser — has no document resource surface, so the badge
-    rides the HTML itself; the img's width/height carry the logical
-    geometry, exactly as the Help panel's vendor marks do. None when the
-    mark's file is missing — the words alone, never a crash."""
-    pixmap = _cached_mark(name, size, gui_wave.scheme_is_dark(), device_scale())
-    if pixmap is None:
-        return None
-    buffer = QBuffer()
-    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
-    if not pixmap.save(buffer, "PNG"):
-        return None
-    return "data:image/png;base64," + base64.b64encode(buffer.data().data()).decode(
-        "ascii"
-    )
 
 
 def link_badge_geometry(name: str, height: int) -> tuple[int, int] | None:

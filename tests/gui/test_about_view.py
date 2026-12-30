@@ -172,17 +172,17 @@ def test_a_packaged_about_carries_the_version_only(about_env, monkeypatch):
 
 
 def test_the_about_links_carry_their_marks(about_env):
-    """#910: every project and donation link carries its mark beside the
-    words — the badge rides inside the anchor, so it is as clickable as
-    the text — and the donation pair shares one row (FUNDING.yml:
+    """#910/#947: every project and donation link carries its mark beside
+    the words — the mark is a decorative widget-pixmap blit (the radios'
+    consumption pattern) and the words the anchor, exactly the removal
+    link's shape — and the donation pair shares one row (FUNDING.yml:
     Sponsors primary, Ko-fi secondary)."""
-    from PySide6.QtWidgets import QLabel
-
     from type_as_you_speak import gui_help
 
     about = gui_help.AboutView()
-    links = [label for label in about.findChildren(QLabel) if "<a href" in label.text()]
-    joined = " ".join(label.text() for label in links)
+    words, marks = about._link_labels, about._link_marks
+    assert len(words) == 4 and len(marks) == 4
+    joined = " ".join(label.text() for label in words)
     for url in (
         'href="https://github.com/iller7/type-as-you-speak"',
         'href="https://github.com/iller7/type-as-you-speak/issues"',
@@ -190,37 +190,40 @@ def test_the_about_links_carry_their_marks(about_env):
         'href="https://ko-fi.com/dictation"',
     ):
         assert url in joined, url
-    # One badge per mark: four marks across the rows (the removal anchor
-    # keeps its words-only shape).
-    assert joined.count("<img") == 4
     # The donation pair shares one row.
-    donate = [
-        label for label in links if 'href="https://ko-fi.com/dictation"' in label.text()
-    ]
-    assert len(donate) == 1
-    assert 'href="https://github.com/sponsors/iller7"' in donate[0].text()
-    # The existing link path: the labels open their anchors externally.
-    assert all(label.openExternalLinks() for label in links)
+    donate = next(
+        label for label in words if 'href="https://ko-fi.com/dictation"' in label.text()
+    )
+    sponsor = next(
+        label
+        for label in words
+        if 'href="https://github.com/sponsors/iller7"' in label.text()
+    )
+    assert donate.parent() is sponsor.parent()
+    # The words are the anchor — the removal link's own shape (#934) — and
+    # the mark a decorative blit beside them.
+    assert all(label.openExternalLinks() for label in words)
+    assert all(badge.pixmap() is not None for badge in marks)
 
 
 def test_the_link_badges_paint(about_env):
-    """#910/#930: the badges are not dead markup — the scheme-aware rows
-    paint the scheme's ink where their <img> sits, and the donation row
-    paints its two brand hues."""
+    """#910/#930/#947: the marks are not dead markup — the scheme-aware
+    rows paint the scheme's ink where their pixmap sits, and the donation
+    row paints its two brand hues."""
     from PySide6.QtGui import QColor
-    from PySide6.QtWidgets import QLabel
 
     from type_as_you_speak import gui_help, gui_wave
 
     about = gui_help.AboutView()
     ink = QColor(gui_wave.current_palette()["ink"]).getRgb()[:3]
-    rows = [label for label in about.findChildren(QLabel) if "<img" in label.text()]
+    rows = about._link_row_widgets
     assert len(rows) == 3  # repo, issues, donation pair
-    for label in rows[:2]:
-        painted = _count_near(label.grab().toImage(), ink)
-        assert painted >= 30, (
-            f"the badge did not paint in the About page ({painted} px)"
-        )
+    for row in rows[:2]:
+        painted = _count_near(row.grab().toImage(), ink)
+        # Floor per the dial: the thinnest mark at 12 px is the issue
+        # ring (~12 px at tol 12), so the floor sits below it — a dead
+        # mark still fails.
+        assert painted >= 10, f"the mark did not paint in the About page ({painted} px)"
     donate = rows[2].grab().toImage()
     # #945: the donation pair ships the brands' own marks, not monochrome
     # hue smears — the Sponsors heart solid in its muted register (#933)
@@ -228,44 +231,43 @@ def test_the_link_badges_paint(about_env):
     # Ko-fi's brand-asset kit publishes them.
     for hue in ("#C4639D", "#FF5A16", "#FFFFFF"):
         painted = _count_near(donate, QColor(hue).getRgb()[:3])
-        assert painted >= 20, f"{hue}: the donation badge did not paint ({painted} px)"
+        # Floors are per the dial's smallest mark: the Ko-fi heart is a
+        # ~16 px blob at 12, so the floor sits below it and above zero —
+        # a missing mark still fails.
+        assert painted >= 10, f"{hue}: the donation badge did not paint ({painted} px)"
 
 
 def test_the_donation_badges_keep_their_proportions(about_env):
-    """#945: the Ko-fi symbol is not square (viewBox 241×194) and the row's
-    <img> slot must carry each mark's own proportions — a square slot
-    squeezes the cup — while the square marks keep their 24 px slot."""
-    import re
-
-    from PySide6.QtWidgets import QLabel
-
+    """#945/#948: the Ko-fi symbol is not square (viewBox 241×194) and the
+    row blits each mark at its own proportions — a square slot squeezes
+    the cup — while the square marks keep their 12 px slot (the walk's
+    dial, #948)."""
     from type_as_you_speak import gui_help
 
     about = gui_help.AboutView()
-    rows = [label for label in about.findChildren(QLabel) if "<img" in label.text()]
-    donate = next(
-        label for label in rows if 'href="https://ko-fi.com/dictation"' in label.text()
-    )
-    # The row leads with the Sponsors heart (square), then the Ko-fi symbol.
-    assert re.findall(r'width="(\d+)"', donate.text()) == ["24", "30"]
-    repo = rows[0]
-    assert re.findall(r'width="(\d+)"', repo.text()) == ["24"]
+    repo, issues, sponsor, kofi = about._link_marks
+    assert (repo.pixmap().width(), repo.pixmap().height()) == (12, 12)
+    assert (issues.pixmap().width(), issues.pixmap().height()) == (12, 12)
+    assert (sponsor.pixmap().width(), sponsor.pixmap().height()) == (12, 12)
+    # The Ko-fi symbol keeps its width: 241×194 at a 12 px height.
+    assert (kofi.pixmap().width(), kofi.pixmap().height()) == (15, 12)
 
 
-def test_the_badges_centre_with_their_words(about_env):
-    """#930: an inline <img> defaults to the text baseline, which parks a
-    24 px mark above a ~13 px line and reads as misaligned; every badge
-    carries valign="middle" so it centres with its words (the maintainer's
-    screenshot, pixel-compared against a widget reference)."""
-    from PySide6.QtWidgets import QLabel
-
+def test_the_marks_centre_with_their_words(about_env):
+    """#930/#947: the mark and its words sit on one line — the layout
+    centres each widget in the row at integer positions, so the blit stays
+    1:1 and nothing resamples (the maintainer's screenshot: a mark parked
+    above the line reads as misaligned)."""
     from type_as_you_speak import gui_help
 
     about = gui_help.AboutView()
-    rows = [label for label in about.findChildren(QLabel) if "<img" in label.text()]
-    joined = " ".join(label.text() for label in rows)
-    assert joined.count("<img") == 4
-    assert joined.count('valign="middle"') == 4
+    about.resize(480, 320)
+    about.show()
+    for badge, words in zip(about._link_marks, about._link_labels):
+        row = words.parent()
+        mark_y = badge.mapTo(row, badge.rect().center()).y()
+        words_y = words.mapTo(row, words.rect().center()).y()
+        assert abs(mark_y - words_y) <= 1
 
 
 def test_hovering_a_link_populates_the_help_surface(about_env):
@@ -311,6 +313,17 @@ def test_hovering_a_link_populates_the_help_surface(about_env):
         assert seen[-1] == (title, tip, mark)
         assert about._command_detail.text() == tip
         assert title and tip
+    # The mark feeds the same stream on hover (#930): entering one explains
+    # its link exactly as the words do. This contract briefly regressed in
+    # the #947 convergence (the mark was declared decorative); pinned here
+    # so no future refactor can drop it silently.
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication
+
+    url = "https://github.com/iller7/type-as-you-speak"
+    title, tip = about._link_hover[url][:2]
+    QApplication.sendEvent(about._link_marks[0], QEvent(QEvent.Type.Enter))
+    assert seen[-1] == (title, tip, "github")
     # Leaving the anchors keeps the last words — the field-hover contract.
     labels[0].linkHovered.emit("")
     assert seen[-1][:2] == (title, tip)
