@@ -49,11 +49,13 @@ Poursuivez avec [Premier lancement et modèles](install-first-run.md). La dictat
 
 Arrêtez la dictation, sélectionnez une release plus récente pour le même profil, puis répétez les étapes de téléchargement et de vérification avant de l'installer avec la même commande `apt install`. Ces étapes ne configurent aucun dépôt APT publié.
 
-Pour supprimer le paquet :
+Pour supprimer, lancez `tays uninstall` — la commande de suppression pour chaque voie d’installation. Elle détecte la voie et chaque surface bureau que l’application a pu placer, affiche le plan exact — ce qui est supprimé et ce qui est conservé (la configuration, le cache de modèles et l’historique des sessions par défaut) — n’applique que les étapes que vous approuvez, propose de copier l’historique des sessions et de supprimer les modules complémentaires que l’application a installés, et affiche (sans les exécuter) la commande du gestionnaire de paquets pour la dernière étape :
 
 ```sh
 sudo apt remove type-as-you-speak
 ```
+
+La commande du gestionnaire de paquets, seule, supprime le paquet et ses fichiers système, mais pas les surfaces de niveau utilisateur : la configuration, le cache de modèles, l’historique des sessions, le lien de la touche Dictée et les modules complémentaires restent en place. Le contrat complet inter-voies — ce qui part, ce qui reste, ce qui vous revient, la procédure manuelle de repli et les notes d’après-suppression — est sur la page [Supprimer l’installation](remove.md).
 
 Les tests automatiques du cycle de vie des paquets préservent les fichiers de configuration/données/cache de test présents dans le répertoire personnel pendant la suppression. Sauvegardez votre configuration et votre cache de modèles avant de changer d'installation.
 

@@ -39,7 +39,7 @@ tays --version
 
 ## Updates and verification
 
-Repeat the build in a fresh directory for each update. Back up your configuration and models before switching installations. Remove the package with `sudo pacman -R type-as-you-speak`.
+Repeat the build in a fresh directory for each update. Back up your configuration and models before switching installations. To remove, run `tays uninstall` — the removal command for every install route — which prints the exact plan, keeps configuration, model cache and session history by default and prints (never runs) the package-manager command for the last step: `sudo pacman -R type-as-you-speak`. The package-manager command alone removes the package and its system files, but not the user-level surfaces: configuration, model cache, session history, the dictation-key binding and the add-ons stay in place. The full cross-route contract is on the [Remove the installation](remove.md) page.
 
 CI generates `.SRCINFO` and runs `makepkg` offline as a regular user. It installs the package with pacman and checks imports, offscreen Qt, CLI and login integration. The disposable test system supplies Faster Whisper, CTranslate2 and Tokenizers from hash-locked wheels. It does not test third-party AUR recipes, the microphone, GPU or a live desktop.
 

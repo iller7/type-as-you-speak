@@ -49,11 +49,13 @@ Stop dictation, select a newer release for the same Fedora profile, and repeat t
 sudo dnf upgrade "./$package"
 ```
 
-These steps use GitHub Release downloads; they do not configure a Copr repository. To remove the package:
+These steps use GitHub Release downloads; they do not configure a Copr repository. To remove, run `tays uninstall` — the removal command for every install route. It detects the route and every desktop surface the app may have placed, prints the exact plan — what is removed and what is kept (configuration, model cache and session history by default) — applies only the steps you approve, offers to copy the session history out and to remove the add-ons the app placed, and prints (never runs) the package-manager command for the last step:
 
 ```sh
 sudo dnf remove type-as-you-speak
 ```
+
+The package-manager command alone removes the package and its system files, but not the user-level surfaces: configuration, model cache, session history, the dictation-key binding and the add-ons stay in place. The full cross-route contract — what goes, what stays, what is yours, the manual fallback and the after-removal notes — is on the [Remove the installation](remove.md) page.
 
 Automated package lifecycle tests preserve seeded home configuration/data/cache files during removal. Back up your configuration and model cache before changing installations.
 

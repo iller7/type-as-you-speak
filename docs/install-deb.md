@@ -48,11 +48,13 @@ Continue with [First run and models](install-first-run.md). Ordinary dictation r
 
 Stop dictation, select a newer release for the same profile, then repeat the download and verification steps before installing it with the same `apt install` command. There is no published APT repository configured by these steps.
 
-To remove the package:
+To remove, run `tays uninstall` — the removal command for every install route. It detects the route and every desktop surface the app may have placed, prints the exact plan — what is removed and what is kept (configuration, model cache and session history by default) — applies only the steps you approve, offers to copy the session history out and to remove the add-ons the app placed, and prints (never runs) the package-manager command for the last step:
 
 ```sh
 sudo apt remove type-as-you-speak
 ```
+
+The package-manager command alone removes the package and its system files, but not the user-level surfaces: configuration, model cache, session history, the dictation-key binding and the add-ons stay in place. The full cross-route contract — what goes, what stays, what is yours, the manual fallback and the after-removal notes — is on the [Remove the installation](remove.md) page.
 
 Automated package lifecycle tests preserve seeded home configuration/data/cache files during removal. Back up your configuration and model cache before changing installations.
 
