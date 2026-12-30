@@ -292,6 +292,7 @@ def main() -> int:
 
     qInstallMessageHandler(_qt_message_handler)
     app = QApplication.instance() or QApplication(sys.argv)
+    gui_wave.install_app_identity(app)
     gui_wave.apply_app_palette()
     platform = app.platformName()
     if platform in _HEADLESS_PLATFORMS:

@@ -840,6 +840,7 @@ class MonitorWindow(QMainWindow):
 
 def main(initial_tab: int = 0) -> int:
     app = QApplication.instance() or QApplication(sys_argv())
+    gui_wave.install_app_identity(app)
     gui_wave.apply_app_palette()
     win = MonitorWindow(initial_tab)
     win.show()
