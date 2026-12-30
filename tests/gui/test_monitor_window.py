@@ -1670,6 +1670,60 @@ def test_step_three_follows_the_first_start_and_the_desktop(make_monitor, monkey
     assert "KDE's own shortcut settings work too" in body
 
 
+def test_step_three_on_an_apply_desktop_says_it_binds_right_away(
+    make_monitor, monkeypatch
+):
+    """#990: the step guide's tail follows the desktop — XFCE, Sway and
+    Hyprland get the binding applied right away (keybind.APPLY_DES), so
+    Step 3 says so instead of pointing at steps to follow."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import keybind
+
+    monkeypatch.setattr(keybind, "_detect_de", lambda: "xfce")
+    mon = make_monitor()
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    s = mon._settings
+    lc = s._lifecycle
+    monkeypatch.setattr(lc, "_model_cached", lambda name: True)
+    lc._download_finished("ready", 0)
+    mon._show_phase({"state": "listening"})
+    QApplication.processEvents()
+    assert s.journey_state() == (True, 3)
+    body = mon._help._body.toPlainText()
+    assert "Dictation key box records the combo" in body
+    assert "The app binds it right away on Save." in body
+
+
+def test_an_engine_that_becomes_ready_stands_the_callout_down(
+    make_monitor, monkeypatch
+):
+    """#990: the callout row is a consumer of the guidance rule — when
+    the engine becomes ready between fires (the target is gone), the row
+    stands down rather than pointing at a blocker that no longer exists;
+    the step guide carries the next move."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    s = mon._settings
+    assert s.callout_download.isVisible(), "the blocked callout did not rise"
+    lc = s._lifecycle
+    # The model lands in the cache between fires: the rule now points at
+    # nothing, and the row follows it down.
+    monkeypatch.setattr(lc, "_model_cached", lambda name: True)
+    lc.refresh_callouts()
+    QApplication.processEvents()
+    assert not s.callout_download.isVisible()
+    assert not s.callout_install.isVisible()
+
+
 def test_a_view_close_keeps_the_journey_and_an_advance_earns_the_panel_back(
     make_monitor, monkeypatch
 ):
