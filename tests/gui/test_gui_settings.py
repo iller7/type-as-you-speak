@@ -2294,14 +2294,14 @@ def test_corrections_examples_are_concrete_and_true(standalone):
 # ---- voice-command controls (#430) ------------------------------------------------
 
 
-def test_voice_command_controls_exist_on_by_default_with_tips(standalone):
+def test_voice_command_controls_exist_off_by_default_with_tips(standalone):
     from type_as_you_speak import gui_data
 
     standalone.reload()
-    # The always-on design decision (#430): the matcher is on by default —
-    # the toggle is the escape hatch, not the default state.
+    # The opt-in decision (#968): after #430 desktop QA the matcher is off
+    # by default — the toggle is how you turn it on.
     commands_cb = standalone._fields["voice_commands"]
-    assert commands_cb.isChecked() is True
+    assert commands_cb.isChecked() is False
     # The file entry comes pre-filled with the natural home next to settings.
     assert (
         standalone._fields["voice_commands_file"].text().endswith("voice-commands.txt")

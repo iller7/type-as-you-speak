@@ -305,7 +305,7 @@ replacements_file = ""
 # cut that, paste, undo that, redo that, delete that, delete word, bold
 # that, italic that, go to start, go to end, new line). Off = commands are
 # not matched and everything is typed as before.
-voice_commands = true
+voice_commands = false
 
 # Optional: a text file of extra or custom commands, combined with the
 # built-in table. One "phrase => key combo" per line ("+" joins modifiers
