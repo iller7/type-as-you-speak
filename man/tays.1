@@ -6,7 +6,7 @@ tays [\-\-version] [\-\-help]
 .br
 tays <command> [<args>]
 .SS Commands
-start, stop, cancel, toggle, status, logs, setup, download, models, use-checkout, use-snapshot, devices, doctor, debug, gui, monitor, pill, tray, keybind, uninstall
+start, stop, cancel, toggle, status, logs, setup, download, models, use-checkout, use-snapshot, devices, doctor, debug, bug-report, gui, monitor, pill, tray, keybind, uninstall
 .SH DESCRIPTION
 tays Dictation is local, streaming speech-to-text dictation for Linux
 (Wayland and X11). Whisper is the default engine; Granite Speech is an
@@ -253,6 +253,24 @@ of findings: a report, never a verdict.
 \-\-decode
 Run the real-path decode. It never runs without this flag; loading
 the model takes seconds to minutes and the decode touches the GPU.
+.RE
+.TP
+\fBbug-report\fR [\-\-output PATH]
+The bug report: saves the diagnostic bundle (the same product-generated
+facts \fBdebug\fR collects — never dictated text, audio, hotwords or
+credentials), copies it to the clipboard, and opens the repository's bug
+issue form prefilled with the title and an environment field filled from
+the machine's facts (distro, desktop and session, install method,
+versions, GPU/CPU, model). In the form the reporter describes the problem
+and adds the bundle — dragging the saved file into the diagnostics field
+or pasting it from the clipboard — then submits; the template applies
+its own \fBbug\fR label. It writes nothing into the state or config
+directories.
+.RS
+.TP
+\-\-output PATH
+Where to write the bundle file (default: a timestamped
+tays-bug-report-\fI*.txt\fR in the working directory).
 .RE
 .TP
 \fBgui\fR [\-\-detach]

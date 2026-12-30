@@ -28,6 +28,7 @@ tays use-snapshot # revert that wiring back to the installed snapshot
 tays devices      # list the capture sources dictation can read from, and your current choice
 tays doctor       # read-only readiness report: desktop, tools, audio, model, keybind, config warnings (--json for scripts)
 tays debug        # read-only full diagnostic dataset for error hunts — state dir, desktop, doctor+status in full, config vs disk vs log, log signature inventory, caches (--decode adds a real-path decode)
+tays bug-report   # save the diagnostic bundle and open GitHub's bug form prefilled with your environment — describe the problem there and attach the bundle (drag or paste) (--output PATH)
 tays gui          # alias: opens the main window on the settings pages (optional extra)
 tays monitor      # open the main window — the Monitor and the Settings tabs (optional extra)
 tays pill         # show the floating dictation pill in its own window — independent of the Monitor (optional extra)

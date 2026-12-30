@@ -35,6 +35,7 @@ _tays() {
         'devices:list the capture sources dictation can read from, and the current one'
         'doctor:read-only readiness report: desktop, input tools, audio, model, keybind, config warnings'
         'debug:read-only full diagnostic dataset: state dir, desktop, doctor+status in full, config vs disk vs log, log signature inventory, caches (--decode adds a real-path decode)'
+        "bug-report:save the diagnostic bundle and open GitHub's bug form prefilled with your environment — describe the problem and attach the bundle there"
         "gui:alias: open the Monitor window on the Settings tab (optional 'gui' extra)"
         "monitor:open the main window (Monitor + Settings tabs, optional 'gui' extra)"
         "pill:show the floating dictation pill in its own window — independent of the Monitor (optional 'gui' extra)"
@@ -60,6 +61,7 @@ _tays() {
         devices) flags=(-h --help) ;;
         doctor) flags=(--json -h --help) ;;
         debug) flags=(--decode -h --help) ;;
+        bug-report) flags=(--output -h --help) ;;
         gui) flags=(--detach -h --help) ;;
         monitor) flags=(--detach --settings --tab -h --help) ;;
         pill) flags=(--detach -h --help) ;;
