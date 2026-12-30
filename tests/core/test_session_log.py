@@ -1,0 +1,119 @@
+"""The session-log writer family (#697, #953): the diagnostic line contract
+and the timestamped streams the tray child writes through.
+
+The tray launcher hands its child a raw descriptor for tray.log, so every
+line the child writes — its own prints and Qt's category messages alike —
+used to land bare: unorderable and uncorrelatable. These tests pin the
+timestamping contract with synthetic lines only; the privacy contract (no
+speech, hotwords, credentials or file contents) holds here as everywhere.
+"""
+
+import re
+import sys
+import time
+from io import StringIO
+from types import SimpleNamespace
+
+from type_as_you_speak import session_log
+
+# The shape every diagnostic surface stamps lines with: one format shared by
+# the system lifecycle lines (system._log_line) and the timestamped streams.
+_STAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2} ")
+
+
+def test_complete_lines_carry_one_stamp():
+    inner = StringIO()
+    stream = session_log.TimestampedStream(inner)
+    stream.write("first line\nsecond line\n")
+    lines = inner.getvalue().splitlines()
+    assert len(lines) == 2
+    for line in lines:
+        assert _STAMP_RE.match(line)
+    assert lines[0].endswith("first line")
+    assert lines[1].endswith("second line")
+
+
+def test_a_line_split_across_writes_gets_exactly_one_stamp():
+    inner = StringIO()
+    stream = session_log.TimestampedStream(inner)
+    stream.write("hel")
+    stream.write("lo wo")
+    stream.write("rld\n")
+    lines = inner.getvalue().splitlines()
+    assert len(lines) == 1
+    assert lines[0].endswith("hello world")
+
+
+def test_a_partial_line_waits_for_its_newline_or_flush():
+    inner = StringIO()
+    stream = session_log.TimestampedStream(inner)
+    stream.write("still typing")
+    assert inner.getvalue() == ""
+    stream.flush()
+    assert _STAMP_RE.match(inner.getvalue())
+    assert inner.getvalue().endswith("still typing\n")
+
+
+def test_flushing_with_no_pending_line_writes_nothing():
+    inner = StringIO()
+    stream = session_log.TimestampedStream(inner)
+    stream.write("done\n")
+    stream.flush()
+    assert len(inner.getvalue().splitlines()) == 1
+
+
+def test_the_installer_wraps_both_streams(monkeypatch):
+    out, err = StringIO(), StringIO()
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setattr(sys, "stderr", err)
+    session_log.install_timestamped_streams()
+    assert isinstance(sys.stdout, session_log.TimestampedStream)
+    assert isinstance(sys.stderr, session_log.TimestampedStream)
+    print("a printed line")
+    assert _STAMP_RE.match(out.getvalue())
+
+
+def test_the_tray_child_stamps_its_own_lines(monkeypatch, tmp_path):
+    """#953 wiring: the child cmd_tray runs (the launcher pointed its
+    descriptor at tray.log) stamps the line it prints — the already-running
+    notice included — through the timestamped streams."""
+    from type_as_you_speak import cli
+
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(cli.lifecycle, "_acquire_lock", lambda *a, **k: None)
+    monkeypatch.setattr(cli.lifecycle, "_read_pid_file", lambda *a: "42")
+    out = StringIO()
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setattr(sys, "stderr", StringIO())
+    rc = cli.cmd_tray(SimpleNamespace(detach=False))
+    assert rc == 0
+    line = out.getvalue()
+    assert _STAMP_RE.match(line)
+    assert line.rstrip("\n").endswith("tays: tray icon already running (pid 42)")
+
+
+def test_qt_messages_carry_the_stream_stamp(monkeypatch):
+    """#953: Qt's own log categories (qt.qpa.*) route through the
+    timestamped stderr like every other tray line."""
+    from type_as_you_speak import tray
+
+    inner = StringIO()
+    monkeypatch.setattr(sys, "stderr", session_log.TimestampedStream(inner))
+    tray._qt_message_handler(0, None, "qt.qpa.services: registration failed")
+    line = inner.getvalue()
+    assert _STAMP_RE.match(line)
+    assert line.rstrip("\n").endswith("qt.qpa.services: registration failed")
+
+
+def test_the_system_lifecycle_lines_share_the_stream_format(monkeypatch, tmp_path):
+    """One stamp format for every surface: system._log_line's lifecycle
+    lines and the timestamped streams read the same constant, so a log
+    read across surfaces orders by one clock."""
+    from type_as_you_speak import system
+
+    target = tmp_path / "live.log"
+    monkeypatch.setattr(system, "_logfile", lambda: str(target))
+    system._log_line("lifecycle line")
+    line = target.read_text()
+    stamp = time.strftime(session_log.STAMP_FORMAT)
+    assert line == f"{stamp} lifecycle line\n"

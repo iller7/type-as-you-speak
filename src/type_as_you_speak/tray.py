@@ -279,7 +279,18 @@ class TrayIcon(QObject):
 _HEADLESS_PLATFORMS = frozenset({"offscreen", "minimal"})
 
 
+def _qt_message_handler(_type, _context, message):
+    """Qt's message-handler sink (#953): the category messages (qt.qpa.*)
+    ride the process's timestamped stderr like every other tray line, so
+    tray.log carries them stamped instead of bare. Installed by main()
+    once the streams are wrapped (cmd_tray does that before calling in)."""
+    sys.stderr.write(f"{message}\n")
+
+
 def main() -> int:
+    from PySide6.QtCore import qInstallMessageHandler
+
+    qInstallMessageHandler(_qt_message_handler)
     app = QApplication.instance() or QApplication(sys.argv)
     gui_wave.apply_app_palette()
     platform = app.platformName()
