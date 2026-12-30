@@ -3,6 +3,7 @@ lang: fr
 title: "Premier lancement et modèles"
 parent: Installation
 nav_order: 5
+nav_next: /fr/usage.html
 translated_from: install-first-run.md
 ---
 
@@ -43,4 +44,8 @@ Si les fichiers sont incomplets ou si vous soupçonnez une corruption du cache, 
 
 Ouvrez les paramètres avec `tays gui` — un alias qui ouvre la fenêtre Monitor sur l'onglet Settings — pour choisir un modèle, puis suivez [Utilisation de la dictation](usage.md) pour lier le raccourci et vérifier la saisie de votre application au focus. Une règle guide tous les moteurs : la fenêtre pointe vers le bouton qui règle ce qui bloque Start — le bouton **Install system tools** sous un moteur à chaîne torch dont les outils manquent, sinon le bouton **Download** quand le modèle n'est pas en cache. Elle passe à l'onglet Model quand il n'est pas déjà ouvert et fait clignoter une fois le bouton cible, pour que l'étape requise soit impossible à manquer. Appuyer sur **Start** avant que le moteur soit prêt est refusé avec la raison — pas de modèle en cache sous hors ligne strict, ou les outils optionnels du moteur manquants — dans la barre d'état (sous le nom de l'application, « Dictation: … ») et une notification bureau, avant que le volume ou le microphone ne soit touché ; le refus guide avec la même règle, donc l'avertissement et la solution arrivent ensemble. Téléchargez le modèle ou installez les outils d'abord, comme ci-dessus. L'inférence CPU est disponible sans GPU NVIDIA. Installer les bibliothèques d'exécution GPU ou passer un build conteneur n'établit pas l'accélération GPU ; voir [la vérification matérielle explicite](test-evidence.md).
 
+## Étape suivante
+
 Pour les mises à jour et la suppression d'installation, revenez au guide de votre voie [Debian/Ubuntu](install-deb.md), [Fedora](install-fedora.md) ou [source](install-source.md).
+
+Votre étape suivante : [Utilisation de la dictation](usage.md) — liez le raccourci de dictation et vérifiez la saisie de votre application au focus.

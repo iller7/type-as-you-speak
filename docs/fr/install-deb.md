@@ -56,3 +56,5 @@ sudo apt remove type-as-you-speak
 ```
 
 Les tests automatiques du cycle de vie des paquets préservent les fichiers de configuration/données/cache de test présents dans le répertoire personnel pendant la suppression. Sauvegardez votre configuration et votre cache de modèles avant de changer d'installation.
+
+Voir [Premier lancement et modèles](install-first-run.md).

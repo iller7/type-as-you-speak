@@ -56,3 +56,5 @@ sudo dnf remove type-as-you-speak
 ```
 
 Automated package lifecycle tests preserve seeded home configuration/data/cache files during removal. Back up your configuration and model cache before changing installations.
+
+Continue with [First run and models](install-first-run.md).

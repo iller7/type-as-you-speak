@@ -3,6 +3,7 @@ lang: en
 title: "First run and models"
 parent: Installation
 nav_order: 5
+nav_next: /usage.html
 ---
 
 # First run and models
@@ -42,4 +43,8 @@ If files are incomplete or you suspect cache corruption, use **Repair download**
 
 Open settings with `tays gui` — an alias that opens the Monitor window on the Settings tab — to choose a model, then follow [Using dictation](usage.md) to bind the shortcut and check your focused application's input. One rule guides every engine: the window points at the button that fixes whatever blocks Start — the **Install system tools** button under a torch-chain engine whose tools are missing, otherwise the **Download** button when the model is not cached. It switches to the Model tab when it isn't already open and flashes the target button once, so the required step is impossible to miss. Pressing **Start** before the engine is ready is refused with the reason — no cached model under strict offline, or the engine's optional tools missing — in the status bar (under the app's own name, "Dictation: …") and a desktop notification, before the volume or the microphone is touched; the refusal guides with the same rule, so the warning and the fix arrive together. Download the model or install the tools first, as above. CPU inference is available without an NVIDIA GPU. Installing GPU runtime libraries or passing a container build does not establish GPU acceleration; see [explicit hardware verification](test-evidence.md#explicit-gpu-recognition).
 
+## Next step
+
 For installation updates and removal, return to the guide for your [Debian/Ubuntu](install-deb.md#update-or-remove), [Fedora](install-fedora.md#update-or-remove) or [source](install-source.md#update-and-rollback) route.
+
+Your next step: [Using dictation](usage.md) — bind the dictation shortcut and check your focused application's input.
