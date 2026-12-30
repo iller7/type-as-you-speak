@@ -45,6 +45,31 @@ from . import cleanup_model, commands, history, readback, texthook
 
 _WHISPER_OVERLAP_S = 0.1
 
+# #961: consecutive discarded rounds at which the session stops and
+# answers its own promise once. A single transient failure (a GPU
+# hiccup) must never kill a session, but a streak must not run silent
+# forever either — the 2026-12-28 burst ran 19 failed rounds with no
+# signal at all. Not a config knob: a product-safety decision.
+_MAX_CONSECUTIVE_ROUND_FAILURES = 3
+
+
+def _note_round_failure(stream, error):
+    """One discarded round (#961): log the cause identifier (#957 — the
+    crash fingerprint is identifiers only, never a message), count the
+    streak, and at the threshold answer the go-ahead promise once —
+    notify with product-authored facts only (#784/#378) — and stop the
+    session through the same flag the user's stop key sets, so
+    finalisation keeps what was said."""
+    stream.consecutive_failures += 1
+    session_log.log(f"transcribe error: {engines.crash_fingerprint(error)}")
+    if stream.consecutive_failures == _MAX_CONSECUTIVE_ROUND_FAILURES:
+        session_log.log(
+            f"round failures: {stream.consecutive_failures} consecutive "
+            "- stopping the session"
+        )
+        typing.notify_round_failures(stream.consecutive_failures)
+        runtime._stop["flag"] = True
+
 
 def _on_signal(signum, frame):
     # SIGINT/SIGTERM stop the session (finalise what was said); SIGUSR1 cancels
@@ -476,6 +501,10 @@ class _Stream:
         self.prev_reading = []
         self.prev_blob_reading = None
         self.blob_advance_at = 0.0
+        # #961: consecutive discarded rounds — reset by any successful
+        # decode; at the threshold the session notifies once and stops
+        # (_note_round_failure).
+        self.consecutive_failures = 0
         # Boundary re-transcription (#448): after a whole commit the region
         # tail (overlap_span samples) stays at the head of pending so the
         # next round re-hears the boundary in full; overlap_ext is that
@@ -819,9 +848,10 @@ def _round_whisper(stream, prepared, commit_lag, now, force_commit=False):
         # engines.crash_fingerprint: the exception type plus the code
         # positions of its frames, identifiers only, never the message or
         # any content (the privacy contract).
-        session_log.log(f"transcribe error: {engines.crash_fingerprint(e)}")
+        _note_round_failure(stream, e)
         stream.last_round_at = now
         return
+    stream.consecutive_failures = 0  # #961: decode worked — the streak ends
     # Hotword prompt leak: whisper can re-emit the hotword prompt itself
     # as "transcription" (observed: 'for the Linux, glue, productised,
     # per-disk, for all the' over 0.06 s of silence). A segment naming
@@ -1063,7 +1093,7 @@ def _round_words(stream, prepared, commit_lag, now, force_commit=False):
             stream, prepared, f"transcribe error ({engines.crash_fingerprint(e)})"
         )
         if fb is None or fb is model:
-            session_log.log(f"transcribe error: {engines.crash_fingerprint(e)}")
+            _note_round_failure(stream, e)
             return
         try:
             if getattr(fb, "resident", False):
@@ -1071,8 +1101,9 @@ def _round_words(stream, prepared, commit_lag, now, force_commit=False):
             else:
                 words = provider.transcribe_words(fb, segment, None)
         except Exception as e2:
-            session_log.log(f"transcribe error: {engines.crash_fingerprint(e2)}")
+            _note_round_failure(stream, e2)
             return
+    stream.consecutive_failures = 0  # #961: decode worked — the streak ends
     stream.last_round_at = now
     if not words:
         stream.prev_reading = []
@@ -1186,7 +1217,7 @@ def _round_blob(stream, prepared, commit_lag, now, force_commit=False):
             stream, prepared, f"transcribe error ({engines.crash_fingerprint(e)})"
         )
         if fb is None or fb is model:
-            session_log.log(f"transcribe error: {engines.crash_fingerprint(e)}")
+            _note_round_failure(stream, e)
             return
         try:
             if getattr(fb, "resident", False):
@@ -1194,8 +1225,9 @@ def _round_blob(stream, prepared, commit_lag, now, force_commit=False):
             else:
                 raw = provider.transcribe(fb, segment, prompt)
         except Exception as e2:
-            session_log.log(f"transcribe error: {engines.crash_fingerprint(e2)}")
+            _note_round_failure(stream, e2)
             return
+    stream.consecutive_failures = 0  # #961: decode worked — the streak ends
     stream.last_round_at = now
     # Leak guard for engines that inject hotwords only — an engine without
     # a prompt API names your hotwords as genuine dictation (see

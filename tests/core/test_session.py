@@ -113,6 +113,16 @@ def session(monkeypatch, tmp_path):
         lambda body: source_notified.append(body),
         raising=False,
     )
+    # #961: the outcome signal for the consecutive-round-failure streak —
+    # the session stopping on a streak that will not clear. The stub keeps
+    # the tests hermetic (no spawn), like every other outcome signal.
+    round_notified = []
+    monkeypatch.setattr(
+        engine.typing,
+        "notify_round_failures",
+        lambda count: round_notified.append(count),
+        raising=False,
+    )
     monkeypatch.setattr(
         engine.typing,
         "make_type",
@@ -178,6 +188,7 @@ def session(monkeypatch, tmp_path):
         notified=notified,
         undelivered=undelivered,
         source_notified=source_notified,
+        round_notified=round_notified,
         decoded=decoded,
         ready=ready,
         phases=phases,
@@ -1505,6 +1516,65 @@ def test_transcribe_failure_logs_the_cause_identifier_not_the_message(
     line = next(m for m in err.splitlines() if "transcribe error:" in m)
     assert "RuntimeError @" in line
     assert "SECRET-TOKEN" not in err
+
+
+def test_persistent_round_failures_stop_the_session_and_notify_once(
+    session, monkeypatch, capsys
+):
+    # #961: a streak of discarded rounds must not run silent forever —
+    # the 2026-12-28 burst ran 19 failed rounds with no signal at all.
+    # At the threshold the session answers the go-ahead promise once
+    # (product-authored facts only, #784/#378) and stops through the
+    # user's own stop flag, so finalisation keeps what was said.
+    monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 1.0)
+
+    def fail(*_):
+        raise RuntimeError("SECRET backend detail must not ride the surface")
+
+    def no_fallback(*_a, **_kw):
+        # The streak's shape is BOTH paths failing (the burst's): the
+        # CPU fallback build fails too, so every round is discarded.
+        raise OSError("no fallback model")
+
+    monkeypatch.setattr(engine.models, "_load_model", no_fallback)
+
+    chunks = [np.ones(16000, dtype=np.float32) for _ in range(10)]
+    rc = session.run(chunks=chunks, decode=fail)
+
+    assert rc == 3  # nothing typed: the session stopped before committing
+    assert session.round_notified == [3]  # exactly once, at the threshold
+    assert "SECRET" not in capsys.readouterr().err
+    assert engine.runtime._stop["flag"] is True  # the user's own stop flag
+
+
+def test_a_successful_round_resets_the_failure_streak(session, monkeypatch):
+    # #961: the counter counts CONSECUTIVE failures — one successful
+    # round ends the streak. Pinned with the shape a broken reset would
+    # fail: two failures, a success, two more failures — five calls,
+    # never three in a row, so the session must run to its end.
+    monkeypatch.setattr(engine.runtime, "TRANSCRIBE_EVERY_S", 1.0)
+    calls = []
+
+    def flaky(audio, kwargs):
+        calls.append(1)
+        if len(calls) in (1, 2, 4, 5):
+            raise RuntimeError("hiccup")
+        return iter([segment()])
+
+    def no_fallback(*_a, **_kw):
+        # The failures' shape: no CPU sibling to heal them — every
+        # failing round is discarded, and the streak counts those.
+        raise OSError("no fallback model")
+
+    monkeypatch.setattr(engine.models, "_load_model", no_fallback)
+
+    chunks = [np.ones(16000, dtype=np.float32) for _ in range(12)]
+    rc = session.run(chunks=chunks, decode=flaky)
+
+    assert len(calls) >= 5  # the streak-reset path actually ran
+    assert session.round_notified == []
+    assert engine.runtime._stop["flag"] is False
+    assert rc == 0  # the successful rounds committed text
 
 
 def test_onset_head_logs_the_trim_decision():

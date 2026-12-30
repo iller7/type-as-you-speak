@@ -48,6 +48,21 @@ def test_session_failed_helper_notifies_and_guides(sinks):
     assert guided == [True]
 
 
+def test_round_failures_helper_notifies_with_product_facts_only(sinks):
+    # #961: the streak notification carries only the count and where the
+    # cause identifiers live — the helper never receives backend text, so
+    # none can ride the surface (#784/#378). The open window is guided
+    # like every refused-or-dead surface (#288).
+    notified, guided = sinks
+    engine.typing.notify_round_failures(3)
+    assert len(notified) == 1
+    summary, body = notified[0]
+    assert summary == engine.typing.ROUND_FAILURES_SUMMARY
+    assert "3 consecutive rounds" in body
+    assert "session log" in body
+    assert guided == [True]
+
+
 def test_dry_run_never_notifies_session_failure(monkeypatch):
     # The real system._notify's dry-run guard (#794) owns this: a dry run
     # spawns nothing, notifications included.

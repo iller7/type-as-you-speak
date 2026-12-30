@@ -371,6 +371,30 @@ def notify_session_failed(body: str) -> None:
     _notify_failure(SESSION_FAILED_SUMMARY, body)
 
 
+# The streak side (#961): a session whose rounds keep failing stops and
+# answers the promise itself — the death paths (#869) cover a session
+# that dies; this covers the one that lives while failing every round.
+ROUND_FAILURES_SUMMARY = "Dictation session stopped"
+
+
+def notify_round_failures(count: int) -> None:
+    """The failure-side counterpart for the consecutive-round streak
+    (#961): every round the session has tried failed to decode, so it
+    stops — the go-ahead promise is answered once, from the session
+    itself, instead of the streak running silent forever (the 2026-12-28
+    burst). The body carries only product-authored facts (#784/#378):
+    the streak count and where the cause identifiers live — the helper
+    never receives backend text, so none can ride the surface. Like
+    every failure surface, the open Monitor window is guided (#288
+    walk) and a dry run never notifies (#794 — system._notify's guard
+    owns it)."""
+    _notify_failure(
+        ROUND_FAILURES_SUMMARY,
+        f"The session stopped after {count} consecutive rounds failed to "
+        "decode. Check the session log for the cause identifiers.",
+    )
+
+
 def schedule_clipboard_restore() -> None:
     """Hand this session's clipboard fallback to the detached restore
     helper (#429), to run after the session process exits.
