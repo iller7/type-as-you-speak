@@ -458,40 +458,42 @@ def test_copy_control_is_the_diamond_icon(make_monitor):
 
 
 def test_shared_bar_keeps_status_and_help_only(make_monitor):
-    """#682/#991: the shared bar keeps the status line and the Help toggle.
-    #991 reverses #682's Live-row placement: Start/Cancel ride the global
-    bottom row's right end on every tab — the first-run journey and everyday
-    use both need the control where the user is — while the Live row keeps
-    its contextual controls (Copy/Clear/the pill button/Pin) on the left."""
+    """#682/#991/#993: the shared bar keeps the status line and the Help
+    toggle. #991 moved Start/Cancel to the global bottom row's right end on
+    every tab; #993 completes the move — the Live card's contextual controls
+    (Copy/Clear/Pin) join the row's left on the Live tab, Show Pill joins
+    the always-present right zone, and the card hosts no action row of its
+    own (#671 drift accepted: the card and the pill no longer mirror each
+    other's full look — the window's UI language wins)."""
     mon = make_monitor()
     bar = mon._status.layout()
     bar_widgets = [bar.itemAt(i).widget() for i in range(bar.count())]
     assert mon._status.session_btn not in bar_widgets
     assert mon._status.cancel_btn not in bar_widgets
     assert mon._help_btn in bar_widgets
-    # ... and they live on the global bottom row's right end.
+    # ... and they live on the global bottom row: contextual controls on
+    # the left, the always-present zone (Show Pill, Cancel, Start/Stop) on
+    # the right, one stretch between (#993).
     row = mon._global_actions.layout()
     row_widgets = [row.itemAt(i).widget() for i in range(row.count())]
     row_widgets = [w for w in row_widgets if w is not None]
     assert row_widgets == [
         mon._settings_actions,
+        mon.copy_btn,
+        mon.clear_btn,
+        mon.pin_btn,
+        mon.pill_btn,
         mon._status.cancel_btn,
         mon._status.session_btn,
     ]
-    # One stretch splits the row; the session controls sit past it.
+    # One stretch splits the row; the always-present zone sits past it.
     gaps = [i for i in range(row.count()) if row.itemAt(i).widget() is None]
     assert len(gaps) == 1, "exactly one stretch separates the groups"
-    assert gaps[0] < row.indexOf(mon._status.cancel_btn)
-    # The Live row keeps its contextual controls and ends with a stretch so
-    # they stay left; the session controls are not duplicated there (#991).
-    live = mon.card.actions
-    live_widgets = [live.itemAt(i).widget() for i in range(live.count())]
-    live_widgets = [w for w in live_widgets if w is not None]
-    assert live_widgets == [mon.copy_btn, mon.clear_btn, mon.pill_btn, mon.pin_btn]
-    assert mon._status.session_btn not in live_widgets
-    assert mon._status.cancel_btn not in live_widgets
-    live_gaps = [i for i in range(live.count()) if live.itemAt(i).widget() is None]
-    assert live_gaps == [live.count() - 1], "the Live row ends with a stretch"
+    assert gaps[0] < row.indexOf(mon.pill_btn)
+    # #993: the Monitor's card hosts no action row — its controls ride the
+    # global row; the pill keeps its own row (the accepted drift).
+    assert mon.card.actions is None
+    assert mon.card._actions_row is None
 
 
 def test_the_session_controls_are_reachable_on_every_tab(make_monitor):
@@ -510,6 +512,69 @@ def test_the_session_controls_are_reachable_on_every_tab(make_monitor):
         assert not mon._global_actions.isHidden(), f"row hidden on tab {index}"
         assert not mon._status.session_btn.isHidden(), f"Start hidden on tab {index}"
         assert not mon._status.cancel_btn.isHidden(), f"Cancel hidden on tab {index}"
+
+
+def test_the_global_row_toggles_contextual_controls_per_tab(make_monitor):
+    """#993: the global row's left group is contextual — Copy/Clear/Pin
+    show on the Live tab (index 0) only. The right zone never changes:
+    Show Pill rides the row on every tab, including the sparse ones
+    (History, About), so no tab holds a single lonely button."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor(initial_tab=0)
+    mon.show()
+    QApplication.processEvents()
+    contextual = (mon.copy_btn, mon.clear_btn, mon.pin_btn)
+    for index in range(mon.tabs.count()):
+        mon.tabs.setCurrentIndex(index)
+        QApplication.processEvents()
+        live = index == 0  # TAB_INDEX["monitor"] — the Live tab
+        for btn in contextual:
+            assert btn.isVisible() is live, (
+                f"tab {index}: {btn.text()} visibility wrong"
+            )
+        assert mon.pill_btn.isVisible(), f"tab {index}: Show Pill missing"
+
+
+def test_the_global_row_fits_at_the_default_window_width(make_monitor, monkeypatch):
+    """#993: offscreen-verified at the shipped window width (620px, the
+    ``resize`` default) in both schemes — every control on the global row
+    stays visible and inside the row: nothing clips at the right end when
+    the contextual group and the always-present zone share the row."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui_wave
+
+    mon = make_monitor(initial_tab=0)
+    mon.resize(620, 480)
+    mon.show()
+    QApplication.processEvents()
+    row = mon._global_actions
+    controls = (
+        mon.copy_btn,
+        mon.clear_btn,
+        mon.pin_btn,
+        mon.pill_btn,
+        mon._status.session_btn,
+    )
+    for dark in (False, True):
+        monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda d=dark: d)
+        mon._apply_scheme_chrome()
+        QApplication.processEvents()
+        for btn in controls:
+            assert btn.isVisible(), f"control hidden at 620px (dark={dark})"
+            assert btn.x() + btn.width() <= row.width(), (
+                f"{btn.text()} clips the row at 620px (dark={dark}): "
+                f"{btn.x() + btn.width()} > {row.width()}"
+            )
+    # The settings tab carries the widest left group (Save / Revert /
+    # Open config file / Reset) — check it shares the row without clipping.
+    mon.tabs.setCurrentIndex(2)
+    QApplication.processEvents()
+    assert mon._settings_actions.isVisible()
+    assert mon._settings_actions.x() + mon._settings_actions.width() <= row.width(), (
+        "the settings action group clips the row at 620px"
+    )
 
 
 def test_pill_button_mirrors_the_pills_reality(make_monitor, monkeypatch):

@@ -138,17 +138,22 @@ def session_kind(word: str, stop_word: str, start_word: str) -> str | None:
     return None
 
 
-def place_session_controls_end(layout, cancel_btn, session_btn) -> None:
+def place_session_controls_end(layout, cancel_btn, session_btn, *, ahead=()) -> None:
     """#703: the one home for where the session controls sit — the right
     end of the action row: a stretch, then Cancel, then Start/Stop, so
-    Start/Stop sits rightmost. Both surfaces that render a card action
-    row place them through here — the Monitor's global bottom row via
-    :meth:`gui_status.StatusPanel.relocate_session_controls` (#991; it
-    rides the row present on every tab), the pill's
-    row directly — so the placement cannot drift between the two the way
-    the glyphs did before #689's table (#682's stance, applied to
-    placement)."""
+    Start/Stop sits rightmost. #993: ``ahead`` names widgets of the row's
+    always-present zone that sit left of the session controls — the
+    Monitor's global bottom row passes its Show Pill button there (the
+    pill is a global utility, not a Live-tab control); the pill's own row
+    passes nothing, so its placement is unchanged. Both surfaces that
+    render a card action row place them through this one helper — the
+    Monitor's global bottom row through the status panel's relocation
+    method (#991; it rides the row present on every tab), the pill's row
+    directly — so the placement cannot drift between the two the way the
+    glyphs did before #689's table (#682's stance, applied to placement)."""
     layout.addStretch(1)
+    for w in ahead:
+        layout.addWidget(w)
     layout.addWidget(cancel_btn)
     layout.addWidget(session_btn)
 
@@ -179,7 +184,10 @@ class DictationCard(QWidget):
     Hosts read the parts they need (``wave``, ``status``, ``transcript``,
     ``actions``) and keep ownership of the timers and feeds — the card is
     chrome, not behaviour. Since #682 there is no top bar: the window
-    title lives in the desktop's native decoration.
+    title lives in the desktop's native decoration. Since #993 the action
+    row is optional (``actions=False``): the Monitor's card hosts none —
+    its controls ride the window's global bottom row — while the pill's
+    card keeps the row by default.
     """
 
     def __init__(
@@ -187,6 +195,7 @@ class DictationCard(QWidget):
         parent: QWidget | None = None,
         *,
         transcript_label: str = "Transcript",
+        actions: bool = True,
     ) -> None:
         super().__init__(parent)
         self._tokens = gui_wave.current_palette()
@@ -229,11 +238,18 @@ class DictationCard(QWidget):
         box_lay.addWidget(self.transcript, 1)
 
         # ---- bottom action row (host buttons)
-        self._actions_row = QWidget(self)
-        self.actions = QHBoxLayout(self._actions_row)
-        # #686: top breathing room — the buttons used to sit hard against
-        # the transcript box's bottom edge.
-        self.actions.setContentsMargins(12, 10, 12, 10)
+        # #993: the Monitor's card hosts no row — its controls ride the
+        # window's global bottom row instead (the #671 drift the issue
+        # accepts: the pill keeps its own row, so the default stays).
+        if actions:
+            self._actions_row = QWidget(self)
+            self.actions = QHBoxLayout(self._actions_row)
+            # #686: top breathing room — the buttons used to sit hard
+            # against the transcript box's bottom edge.
+            self.actions.setContentsMargins(12, 10, 12, 10)
+        else:
+            self._actions_row = None
+            self.actions = None
 
         # The scope leads the split and the transcript follows (issue #224 —
         # the waveform is the bigger of the two); the hosts size the band
@@ -242,7 +258,8 @@ class DictationCard(QWidget):
         lay.addWidget(self.wave, 2)
         lay.addWidget(self.status_row)
         lay.addWidget(self.box, 1)
-        lay.addWidget(self._actions_row)
+        if self._actions_row is not None:
+            lay.addWidget(self._actions_row)
 
         # Follow the colour scheme live through the bridge (#836): the
         # platform's changes and the appearance override (#830) both
