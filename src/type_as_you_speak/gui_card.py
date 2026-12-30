@@ -262,11 +262,15 @@ def place_session_controls_end(layout, cancel_btn, session_btn, *, ahead=()) -> 
     Monitor's global bottom row through the status panel's relocation
     method (#991; it rides the row present on every tab), the pill's row
     directly — so the placement cannot drift between the two the way the
-    glyphs did before #689's table (#682's stance, applied to placement)."""
+    glyphs did before #689's table (#682's stance, applied to placement).
+    #1031: ``cancel_btn`` may be None — the Monitor's unbusy row carries
+    no Cancel (discard stays on the pill's row and `tays cancel`); the
+    pill's row keeps passing its own."""
     layout.addStretch(1)
     for w in ahead:
         layout.addWidget(w)
-    layout.addWidget(cancel_btn)
+    if cancel_btn is not None:
+        layout.addWidget(cancel_btn)
     layout.addWidget(session_btn)
 
 

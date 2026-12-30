@@ -258,6 +258,20 @@ def test_session_controls_place_at_the_row_end(monkeypatch):
         session,
     ]
 
+    # #1031: the Monitor's row carries no Cancel — the helper accepts a
+    # missing one (the pill's row keeps passing its own, so discard stays
+    # one click away there).
+    row_no_cancel = QHBoxLayout()
+    lead2 = QPushButton("Lead")
+    session2 = QPushButton("Start")
+    row_no_cancel.addWidget(lead2)
+    gui_card.place_session_controls_end(row_no_cancel, None, session2)
+    assert [row_no_cancel.itemAt(i).widget() for i in range(row_no_cancel.count())] == [
+        lead2,
+        None,
+        session2,
+    ]
+
     # Both surfaces place through it — the Live row via the panel's
     # relocate, the pill's row directly in its build.
     src_status = inspect.getsource(gui_status.StatusPanel.relocate_session_controls)

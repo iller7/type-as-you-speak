@@ -168,6 +168,7 @@ class StatusPanel(QWidget):
         parent: QWidget | None = None,
         *,
         session_controls: bool = True,
+        cancel_button: bool = True,
     ) -> None:
         super().__init__(parent)
         self._owner = owner
@@ -188,11 +189,17 @@ class StatusPanel(QWidget):
         self.session_btn.clicked.connect(self._session_clicked)
         # Cancel (#458): the discard twin of Start/Stop — enabled only while a
         # session runs. Same NoFocus guard as the toggle button: dictated
-        # spaces/enters must never re-fire it.
-        self.cancel_btn = QPushButton(self.tr("Cancel"))
-        self.cancel_btn.setEnabled(False)
-        self.cancel_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.cancel_btn.clicked.connect(self._cancel_clicked)
+        # spaces/enters must never re-fire it. #1031: the Monitor builds
+        # the panel with cancel_button=False — its unbusy row carries no
+        # Cancel at all (discard stays on the pill's row and `tays
+        # cancel`); the standalone settings bar keeps it.
+        if cancel_button:
+            self.cancel_btn = QPushButton(self.tr("Cancel"))
+            self.cancel_btn.setEnabled(False)
+            self.cancel_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            self.cancel_btn.clicked.connect(self._cancel_clicked)
+        else:
+            self.cancel_btn = None
         # #688: the glyphs ride as real button icons — Qt centres an icon
         # with its text as one unit, fixing the inline glyphs' baseline
         # offset — and the state's colour rides with them. A scheme flip
@@ -202,7 +209,8 @@ class StatusPanel(QWidget):
         lay.addWidget(self.status_label, 1)
         if session_controls:
             lay.addWidget(self.session_btn)
-            lay.addWidget(self.cancel_btn)
+            if self.cancel_btn is not None:
+                lay.addWidget(self.cancel_btn)
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
         self._reader = StatusReader(self)
@@ -225,9 +233,11 @@ class StatusPanel(QWidget):
         at the row's right end) rides gui_card's one helper, the same call
         the pill's row makes, so the rows cannot drift. #993: ``ahead``
         passes through — widgets of the row's always-present zone that sit
-        left of the session controls (the Monitor's Show Pill). The
-        buttons keep their state driving, in-flight guard and feedback
-        here; only their home moves."""
+        left of the session controls (the Monitor's Show Pill). #1031:
+        ``cancel_btn`` may be None — the Monitor's unbusy row carries no
+        Cancel and the helper simply places what exists. The buttons keep
+        their state driving, in-flight guard and feedback here; only their
+        home moves."""
         gui_card.place_session_controls_end(
             layout, self.cancel_btn, self.session_btn, ahead=ahead
         )
@@ -261,15 +271,17 @@ class StatusPanel(QWidget):
             gui_card.style_unavailable_button(self.session_btn)
         else:
             gui_card.style_action_button(self.session_btn, kind)
-        gui_card.style_action_button(self.cancel_btn, "cancel")
+        if self.cancel_btn is not None:
+            gui_card.style_action_button(self.cancel_btn, "cancel")
 
     def _show_status(self, st: dict | None) -> None:
         # A session action still running on the pool keeps both buttons
         # down: a second click would race the child already in flight.
         self.session_btn.setEnabled(not self._action_in_flight)
-        self.cancel_btn.setEnabled(
-            not self._action_in_flight and st is not None and st["running"]
-        )
+        if self.cancel_btn is not None:
+            self.cancel_btn.setEnabled(
+                not self._action_in_flight and st is not None and st["running"]
+            )
         if st is None:
             word = self.tr("Toggle")
             self.status_label.setText(self.tr("status: (unavailable)"))
@@ -306,7 +318,8 @@ class StatusPanel(QWidget):
             return
         self._action_in_flight = True
         self.session_btn.setEnabled(False)
-        self.cancel_btn.setEnabled(False)
+        if self.cancel_btn is not None:
+            self.cancel_btn.setEnabled(False)
         result = _SessionResult(self)
         result.done.connect(self._session_action_done)
         owner = self._owner
