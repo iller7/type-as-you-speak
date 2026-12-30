@@ -443,8 +443,10 @@ def test_interruption_after_completed_commit_reports_valid_active_install(
 
 def test_man_page_installs_beside_the_environment(source, monkeypatch, tmp_path):
     """The source install ships the manual page too (issue #248): man-db's
-    default search path picks up ~/.local/share/man. A checkout without the
-    page is a silent no-op - nothing is created."""
+    default search path picks up ~/.local/share/man. From a checkout the
+    staged entry is a symlink to the page (issue #983), so the manual
+    tracks the checkout. A checkout without the page is a silent no-op -
+    nothing is created."""
     project, _ = source
     tools = installer()
     data = tmp_path / "data"
@@ -452,12 +454,56 @@ def test_man_page_installs_beside_the_environment(source, monkeypatch, tmp_path)
     (project / "man").mkdir()
     (project / "man" / "tays.1").write_text(".TH TAYS 1\n")
     tools.install_man_page(project)
-    assert (data / "man" / "man1" / "tays.1").is_file()
+    staged = data / "man" / "man1" / "tays.1"
+    assert staged.is_file()
+    assert staged.is_symlink()
+    assert staged.resolve() == (project / "man" / "tays.1").resolve()
     # no page in the checkout: nothing happens
     shutil.rmtree(data)
     (project / "man" / "tays.1").unlink()
     tools.install_man_page(project)
     assert not (data / "man").exists()
+
+
+def test_man_page_stays_a_copy_under_the_transient_bootstrap(
+    source, monkeypatch, tmp_path
+):
+    """The curl bootstrap installs from an mktemp tree it deletes on exit
+    (issue #983): TAYS_BOOTSTRAP=1 marks that run, and the staged page
+    must be a plain copy - a symlink there would dangle the moment the
+    installer exits."""
+    project, _ = source
+    tools = installer()
+    data = tmp_path / "data"
+    monkeypatch.setenv("XDG_DATA_HOME", str(data))
+    monkeypatch.setenv("TAYS_BOOTSTRAP", "1")
+    (project / "man").mkdir()
+    (project / "man" / "tays.1").write_text(".TH TAYS 1\n")
+    tools.install_man_page(project)
+    staged = data / "man" / "man1" / "tays.1"
+    assert not staged.is_symlink()
+    assert staged.read_text() == ".TH TAYS 1\n"
+    # the bootstrap tree can go away: the copy stands on its own
+    shutil.rmtree(project)
+    assert staged.read_text() == ".TH TAYS 1\n"
+
+
+def test_man_page_re_staging_replaces_a_stale_copy(source, monkeypatch, tmp_path):
+    """A checkout that staged a plain copy before #983 gets the tracking
+    symlink on the next install: re-staging replaces whatever sits at the
+    target."""
+    project, _ = source
+    tools = installer()
+    data = tmp_path / "data"
+    monkeypatch.setenv("XDG_DATA_HOME", str(data))
+    (project / "man").mkdir()
+    (project / "man" / "tays.1").write_text(".TH TAYS 1\n")
+    staged = data / "man" / "man1" / "tays.1"
+    staged.parent.mkdir(parents=True)
+    staged.write_text("stale copy\n")
+    tools.install_man_page(project)
+    assert staged.is_symlink()
+    assert staged.read_text() == ".TH TAYS 1\n"
 
 
 def test_shell_completions_install_beside_the_environment(
