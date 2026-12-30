@@ -108,6 +108,64 @@ def test_the_host_without_a_box_emits_the_reference(about_env):
     assert seen == [(f"tays {name}", cli.format_command_help(command), "")]
 
 
+def test_text_rows_stream_their_explanation_on_hover(about_env):
+    """#1025: the cursor reveals help everywhere in this window (#285
+    walk) — links since #930/#934, but the text rows (version,
+    disclosure, description, section notes, license, maintainer) were
+    the leak: hovering them changed nothing. Every registered row now
+    streams its explanation to the in-page box and the `reference`
+    signal, no badge riding (the mark is the links' own)."""
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import Qt
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui_help
+
+    about = gui_help.AboutView()
+    seen = []
+    # Arity-agnostic recorder — the stream carries the mark field too.
+    about.reference.connect(lambda *args: seen.append(args))
+    assert about._row_hover, "no text rows registered — the stream is dead"
+    for row, (title, tip) in about._row_hover.items():
+        assert row.testAttribute(Qt.WA_Hover), (
+            f"row '{title}' does not hover — WA_Hover missing"
+        )
+        QApplication.sendEvent(row, QEvent(QEvent.Type.Enter))
+        assert seen[-1] == (title, tip, ""), f"row '{title}' emitted nothing"
+        assert about._command_detail.text() == tip, (
+            f"row '{title}' did not fill the in-page box"
+        )
+
+
+def test_the_text_rows_cover_the_whole_page(about_env):
+    """The page's fixed text — version header, disclosure, description,
+    license, maintainer — must all be registered rows. A text row added
+    without registration fails here, the same philosophy as the control
+    scan (#1025)."""
+    from PySide6.QtWidgets import QLabel
+
+    from type_as_you_speak import gui_help
+
+    about = gui_help.AboutView()
+    registered = set(about._row_hover)
+    for needle in (
+        "tays Dictation",
+        "Installed at",
+        "privacy-first",
+        "License:",
+        "Maintained by",
+    ):
+        hits = [
+            lbl
+            for lbl in about.findChildren(QLabel)
+            if needle in lbl.text() and "href" not in lbl.text()
+        ]
+        assert hits, f"no row carries {needle!r} — the page changed shape"
+        assert any(lbl in registered for lbl in hits), (
+            f"the row carrying {needle!r} does not stream help (#1025)"
+        )
+
+
 def test_about_page_explains_uninstall_is_terminal_only(about_env):
     """Issue #632 (shape 3): the command table lists `tays uninstall`, but
     uninstall() is tty-consent-gated and must run after dictation, the

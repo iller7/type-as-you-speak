@@ -898,8 +898,11 @@ class SettingsLifecycleController(QObject):
 
     # ---- cleanup model download: the shared child contract (#455, #480) -----
     def _update_cleanup_btn(self) -> None:
-        """The button's state, mirroring the engine download's. The
-        tooltip stays honest about the feature's temporary disable. When
+        """The button's state, mirroring the engine download's: its words
+        carry the state (Download / Download / verify / Cancel download).
+        #1025: the state-driven native tooltips left with #688's parity —
+        the button streams one registered tip (gui_data's
+        ``cleanup_download``), the scan test pinning both halves. When
         the cache root cannot be resolved the button degrades to disabled
         (#530) — the status row explains why."""
         self.cleanup_dl_btn.setEnabled(True)
@@ -922,21 +925,6 @@ class SettingsLifecycleController(QObject):
         self.cleanup_dl_btn.setText(
             self.tr("Download / verify") if cached else self.tr("Download")
         )
-        if cleanup_model.FEATURE_ENABLED:
-            self.cleanup_dl_btn.setToolTip(
-                self.tr(
-                    "Download the cleanup model (stored in the model cache). "
-                    "Download before enabling the session-end pass."
-                )
-            )
-        else:
-            self.cleanup_dl_btn.setToolTip(
-                self.tr(
-                    "Download the cleanup model (stored in the model cache). "
-                    "The session-end pass is temporarily disabled; the "
-                    "download is kept for a future release."
-                )
-            )
 
     def _refresh_cleanup_status(self) -> None:
         """The name/state line: the model's name plus what the cache

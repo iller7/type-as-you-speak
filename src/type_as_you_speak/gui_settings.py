@@ -396,6 +396,25 @@ class SettingsWindow(QMainWindow):
         actions.addWidget(self.reset_btn)
         actions.addWidget(self.open_btn)
         av.addLayout(actions)
+        # #1025: the row streams like every control — the label names
+        # the three states, the buttons explain what they do (the Reset
+        # tip answers the old "Reset vs Revert" question in the words of
+        # the row that exists now: Revert left with auto-save, #1026).
+        self._register(
+            self.save_state_label,
+            gui_data.TIPS["save_state"],
+            title=self.tr("Save state"),
+        )
+        self._register(
+            self.reset_btn,
+            gui_data.TIPS["reset_defaults"],
+            title=self.tr("Reset to defaults…"),
+        )
+        self._register(
+            self.open_btn,
+            gui_data.TIPS["open_config_file"],
+            title=self.tr("Open config file"),
+        )
 
         if not embedded:
             # Standalone: status panel above, tab strip, then the action row.
