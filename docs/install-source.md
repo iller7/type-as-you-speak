@@ -9,6 +9,16 @@ nav_order: 4
 
 Use this route if you want a source installation and can manage its system prerequisites. For a published distro package, return to [Installation](install.md). These instructions follow the current checkout; installed release behaviour can differ.
 
+Three routes share this page; pick the one that matches what you want:
+
+| You want | Route | What gets installed |
+| --- | --- | --- |
+| Develop or edit the code | `make setup` / `uv sync` — [contributor setup](contributor-setup.md) | the editable checkout |
+| Run the latest source | `./install.sh` from your clone | a locked, non-editable snapshot of that checkout's source |
+| Run the latest stable release | the one-step `curl … \| bash` below | the latest published release tag — no checkout needed |
+
+**The same script, two sources.** `install.sh` installs what is next to it: run from a checkout it installs that checkout's source; piped to Bash from the URL below (no checkout) it downloads and installs the latest published release. The URL names the release for exactly that reason.
+
 {% include page-outline.md %}
 
 ## Requirements

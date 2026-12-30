@@ -7,7 +7,7 @@ nav_order: 1
 
 # Contributor setup
 
-Use an editable checkout to develop the application. The user-facing `install.sh` creates a locked, non-editable installation with staged activation and rollback; pulling its source checkout does not update that installed copy. See [installation](install.md) and [issue #18](https://github.com/iller7/type-as-you-speak/issues/18) for that separate workflow.
+Use an editable checkout to develop the application. The user-facing `install.sh` creates a locked, non-editable installation with staged activation and rollback; pulling its source checkout does not update that installed copy. Run from a clone, `install.sh` installs that checkout's source; the one-step `curl` route instead installs the latest published release — [Install from source](install-source.md) compares the routes. See [installation](install.md) and [issue #18](https://github.com/iller7/type-as-you-speak/issues/18) for that separate workflow.
 
 {% include page-outline.md %}
 

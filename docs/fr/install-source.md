@@ -10,6 +10,16 @@ translated_from: install-source.md
 
 Utilisez cette voie si vous voulez une installation depuis les sources et pouvez gérer ses prérequis système. Pour un paquet de distribution publié, revenez à [Installation](install.md). Ces instructions suivent le checkout courant ; le comportement de la release installée peut différer.
 
+Trois voies partagent cette page ; choisissez celle qui correspond à ce que vous voulez :
+
+| Vous voulez | Voie | Ce qui est installé |
+| --- | --- | --- |
+| Développer ou modifier le code | `make setup` / `uv sync` — [configuration des contributeurs](contributor-setup.md) | le checkout éditable |
+| Exécuter la dernière version des sources | `./install.sh` depuis votre clone | un instantané verrouillé et non éditable des sources de ce checkout |
+| Exécuter la dernière release stable | la voie en une étape `curl … \| bash` ci-dessous | le tag de la dernière release publiée — aucun checkout nécessaire |
+
+**Le même script, deux sources.** `install.sh` installe ce qui se trouve à côté de lui : lancé depuis un checkout, il installe les sources de ce checkout ; passé à Bash depuis l'URL ci-dessous (sans checkout), il télécharge et installe la dernière release publiée. L'URL nomme la release précisément pour cette raison.
+
 {% include page-outline.md %}
 
 ## Prérequis

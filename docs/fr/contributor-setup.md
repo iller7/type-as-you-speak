@@ -8,7 +8,7 @@ translated_from: contributor-setup.md
 
 # Configuration des contributeurs
 
-Utilisez un checkout éditable pour développer l'application. Le `install.sh` destiné aux utilisateurs crée une installation verrouillée, non éditable, avec activation progressive et retour arrière ; mettre à jour par pull son checkout source ne met pas à jour cette copie installée. Voir [installation](install.md) et [issue #18](https://github.com/iller7/type-as-you-speak/issues/18) pour ce flux séparé.
+Utilisez un checkout éditable pour développer l'application. Le `install.sh` destiné aux utilisateurs crée une installation verrouillée, non éditable, avec activation progressive et retour arrière ; mettre à jour par pull son checkout source ne met pas à jour cette copie installée. Lancé depuis un clone, `install.sh` installe les sources de ce checkout ; la voie en une étape `curl` installe quant à elle la dernière release publiée — [Installer depuis les sources](install-source.md) compare les voies. Voir [installation](install.md) et [issue #18](https://github.com/iller7/type-as-you-speak/issues/18) pour ce flux séparé.
 
 {% include page-outline.md %}
 
