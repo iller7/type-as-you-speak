@@ -355,6 +355,43 @@ def test_card_has_no_faux_top_bar_or_drag_machinery(monkeypatch):
     card.deleteLater()
 
 
+def test_card_can_host_no_action_row(monkeypatch):
+    """#993: the Monitor's card hosts no action row — its controls ride the
+    window's global bottom row instead (the #671 drift the issue accepts:
+    the pill keeps its own row, the card keeps wave/status/transcript).
+    ``actions=False`` builds the card without the row; the default keeps
+    it, so the pill's surface is unchanged."""
+    import pytest
+
+    try:
+        from PySide6.QtWidgets import QApplication
+
+        from type_as_you_speak import gui_card, gui_wave
+    except ImportError as e:  # pragma: no cover - gui extra not installed
+        pytest.skip(f"PySide6 not available: {e}")
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: False)
+
+    card = gui_card.DictationCard(actions=False)
+    assert card.actions is None
+    assert card._actions_row is None
+    # The shared parts remain — the card is chrome minus the row.
+    assert card.wave is not None
+    assert card.status_row is not None
+    assert card.transcript is not None
+    lay = card.layout()
+    laid = [lay.itemAt(i).widget() for i in range(lay.count())]
+    assert laid == [card.wave, card.status_row, card.box]
+    card.deleteLater()
+
+    default = gui_card.DictationCard()
+    assert default.actions is not None
+    default.deleteLater()
+
+
 def test_double_click_on_display_surfaces_toggles(monkeypatch):
     """#682: one double-click affordance for both hosts — the wave band
     and the status line toggle; a single click is inert; the transcript

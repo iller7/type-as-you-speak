@@ -10,21 +10,24 @@ Layout (one window, no duplication):
   │  Live History Model System Corrections Typing About   │  Help    │   status line
   │  ┌────────────────────────────────────────────────┐   │  panel   │   + Help toggle,
   │  │ (tab content)                                   │   │  (split  │   shared by
-  │  │  Monitor  : wave + status + transcript; the row│   │right,    │   every tab —
-  │  │  keeps Copy/Clear/Pill/Pin on the left (#686); │   │drag)     │   any future
-  │  │  session controls ride the global row below    │   │          │   tab inherits
-  │  │  (#991). Model / System / Corrections / Typing:│   │          │   it
-  │  │  one page each; About: version and details.    │   │          │
-  │  [Save] [Revert] [Open config file] (settings tabs only)         │
-  │  [Cancel] [Start/Stop] — on every tab (#991)                     │
+  │  │  Monitor  : wave + status + transcript;        │   │right,    │   every tab —
+  │  │  the card hosts no action row (#993);          │   │drag)     │   any future
+  │  │  Copy/Clear/Pin/Show Pill ride the             │   │          │   tab inherits
+  │  │  global row below (#991/#993). Model /         │   │          │   it
+  │  │  System / Corrections / Typing: one page.      │   │          │
+  │  [Copy][Clear][Pin] Live · [Save][Revert][Open config] settings  │
+  │  [Show Pill] [Cancel] [Start/Stop] — right zone, every tab (#993)│
   └──────────────────────────────────────────────────────────────────┘
 
 #682: the shared bar keeps the status line and the Help toggle. #991: Start/Stop
 and Cancel ride the global bottom row — present on every tab, reversing #682's
-Live-row placement so the control is reachable wherever the user is; #686: the
-row right-aligns them (Cancel just left of Start/Stop). The Live tab's own row
-keeps its contextual controls (Copy, Clear, the pill's Show/Hide button,
-Pin-on-top) on the left.
+Live-row placement so the control is reachable wherever the user is. #993
+settles the row's shape: the contextual group on the left (the Live tab's
+Copy/Clear/Pin; the settings pages' Save/Revert/Open config) and the
+always-present zone on the right — Show Pill, then Cancel, then Start/Stop
+(#686: right-aligned, Start/Stop rightmost). The Live card hosts no action row
+of its own — #671 drift accepted, the window's UI language outranks card-pill
+parity for the action row; the pill keeps its own row unchanged.
 
 The Help panel spans exactly the band between the shared bar and the global
 bottom row — it never overlaps either (issue #230).
@@ -253,21 +256,30 @@ class MonitorWindow(QMainWindow):
         self._about = AboutView(self, detail_box=False)
         self.tabs.addTab(self._scrollable(self._about), self.tr("About"))  # 6
 
-        # The settings action row (Save / Revert / Open config + hint) lives
-        # below the strip and shows only on the settings-family tabs; the
-        # global bottom row (#991, settling #993's placement) is always
-        # present and carries the session controls on every tab. One
-        # implementation: the settings window's own action row as a child of
-        # the global row.
+        # The unified bottom row (#991, settling #993): always present on
+        # every tab, one visual band framing the Help panel below the shared
+        # bar. Left = the contextual group — the settings action row (Save /
+        # Revert / Open config) on the settings-family tabs, Copy/Clear/Pin
+        # on the Live tab; right = the always-present zone — Show Pill, then
+        # the session controls. One implementation each: the settings
+        # window's own action row and the Live tab's own buttons become
+        # children of this row.
         self._settings_actions = self._settings.actions_widget
         self._global_actions = QWidget()
         global_row = QHBoxLayout(self._global_actions)
         global_row.setContentsMargins(0, 0, 0, 0)
         global_row.addWidget(self._settings_actions)
+        # #993: the Live tab's contextual controls join the left (built in
+        # _build_monitor_tab, which ran above); _tab_changed toggles them
+        # with the tab.
+        for btn in (self.copy_btn, self.clear_btn, self.pin_btn):
+            global_row.addWidget(btn)
         # #991 reverses #682's placement: Start/Cancel ride the global row's
         # right end (gui_card's one placement helper) so the control is
         # reachable wherever the user is — the first-run journey included.
-        self._status.relocate_session_controls(global_row)
+        # #993: Show Pill joins the same always-present zone, just left of
+        # the session controls — the pill is raisable from any tab.
+        self._status.relocate_session_controls(global_row, ahead=(self.pill_btn,))
         root.addWidget(self._global_actions)
         self.tabs.currentChanged.connect(self._tab_changed)
         self._tab_changed(self.tabs.currentIndex())
@@ -383,14 +395,18 @@ class MonitorWindow(QMainWindow):
         root.setSpacing(8)
 
         # #671: the docs illustration's card — the SAME shared widget the
-        # floating pill renders from, so the two live surfaces cannot drift
-        # apart in look. Inside it the shared live scope (one QML file, also
-        # used by the panel applet) leads and the transcript follows (issue
-        # #224 — the scope used to be behind and the transcript dominated);
-        # a QQuickWidget hosts the scope in this Qt-Widgets window and the
-        # card's feeds stay exactly as they were. #682: no faux top bar —
-        # the window's native decoration carries the title.
-        self.card = gui_card.DictationCard(w)
+        # floating pill renders from. Inside it the shared live scope (one
+        # QML file, also used by the panel applet) leads and the transcript
+        # follows (issue #224 — the scope used to be behind and the
+        # transcript dominated); a QQuickWidget hosts the scope in this
+        # Qt-Widgets window and the card's feeds stay exactly as they were.
+        # #682: no faux top bar — the window's native decoration carries the
+        # title. #993: the card hosts NO action row (``actions=False``) —
+        # the drift the issue accepts: the window's UI language (one unified
+        # bottom row) outranks card-pill parity for the action row, so the
+        # card keeps wave/status/transcript and its controls ride the global
+        # bottom row below; the pill keeps its own row unchanged.
+        self.card = gui_card.DictationCard(w, actions=False)
         root.addWidget(self.card, 1)
         self.wave = self.card.wave
         self.wave.setMinimumHeight(72)
@@ -421,15 +437,14 @@ class MonitorWindow(QMainWindow):
         self._phase_reader.updated.connect(self._show_phase)
         self._phase_reader.refresh()
 
-        # #686/#688: the Live row — Copy, Clear, the pill's Show/Hide
-        # button and the Monitor-only Pin on top — keeps the left. Every
-        # control carries its glyph as a real button icon (#688): Qt
-        # centres an icon with its text as one unit, fixing the inline
-        # glyphs' baseline offset. #991: Start/Cancel moved out of this row
-        # onto the global bottom row (reachable on every tab); the bar
-        # keeps the status line and Help. They carry context help like
-        # every other view on this tab.
-        actions = self.card.actions
+        # #686/#688/#993: the contextual controls — Copy, Clear, the pill's
+        # Show/Hide button and the Monitor-only Pin on top — are BUILT here
+        # but placed on the window's global bottom row (in __init__, below
+        # this call): the card hosts no action row anymore, the row's left
+        # group is this tab's context. Every control carries its glyph as a
+        # real button icon (#688): Qt centres an icon with its text as one
+        # unit, fixing the inline glyphs' baseline offset. They carry
+        # context help like every other view on this tab.
         # #677/#688: the card's purple diamond is the copy icon — the
         # scheme's accent colours it, now as a real button icon so the
         # glyph centres with its word. Like every help-registered view
@@ -439,16 +454,14 @@ class MonitorWindow(QMainWindow):
         self.copy_btn.setAccessibleName(self.tr("Copy"))
         self.copy_btn.clicked.connect(self._copy)
         self._help_register(self.copy_btn, gui_data.TIPS["copy"], self.tr("Copy"))
-        actions.addWidget(self.copy_btn)
         # #673: Clear wipes the displayed committed transcript by hand —
         # disabled while there is nothing shown, styled like the rest of
-        # the card's controls in both schemes.
+        # the row's controls in both schemes.
         self.clear_btn = QPushButton(self.tr("Clear"))
         self.clear_btn.setAccessibleName(self.tr("Clear"))
         self.clear_btn.setToolTip(self.tr("Clear the displayed transcript"))
         self.clear_btn.setEnabled(False)
         self.clear_btn.clicked.connect(self._clear_transcript)
-        actions.addWidget(self.clear_btn)
         # #699: the polling loop and the clear write are shared with the
         # pill. The monitor's Copy stays always-on (its empty-state feedback
         # is the status bar), so only Clear rides the tick.
@@ -461,12 +474,14 @@ class MonitorWindow(QMainWindow):
         # #714); the word carries the state and the 1 s tick keeps it
         # honest. Its glyph rides the ink like the other buttons' words
         # (#688), not the accent.
+        # #993: Show Pill joins the global row's always-present right zone
+        # (built here, placed in __init__) — the pill is the app's floating
+        # companion surface, raisable from any tab, not a Live-tab control.
         self.pill_btn = QPushButton(self.tr("Show Pill"))
         self.pill_btn.clicked.connect(self._pill_clicked)
         self._help_register(
             self.pill_btn, gui_data.TIPS["pill_toggle"], self.tr("Pill")
         )
-        actions.addWidget(self.pill_btn)
         self.pin_btn = QPushButton(self.tr("Pin on top"))
         if _on_wayland():
             # xdg-shell has no keep-above request: the flag would be ignored,
@@ -481,13 +496,12 @@ class MonitorWindow(QMainWindow):
             self.pin_btn.toggled.connect(self._pin_toggled)
             pin_tip = gui_data.TIPS["pin"]
         self._help_register(self.pin_btn, pin_tip, self.tr("Pin on top"))
-        # #686/#703: the Live row keeps its contextual controls on the left
-        # and ends with a stretch. #991: the session controls moved out of
-        # this row — they ride the global bottom row on every tab — reversing
-        # #682's placement; the double-click affordance on display-only
-        # surfaces stays.
-        actions.addWidget(self.pin_btn)
-        actions.addStretch(1)
+        # #686/#703/#991: the session controls moved out of the Live row —
+        # they ride the global bottom row on every tab — reversing #682's
+        # placement; the double-click affordance on display-only surfaces
+        # stays. #993: with the card's row gone, the four buttons above ride
+        # the global row too — Copy/Clear/Pin in its contextual left group,
+        # Show Pill in the always-present right zone (placed in __init__).
         self._update_pill_button()
         gui_wave.scheme_changed.connect(self._apply_scheme_chrome)
         self._apply_scheme_chrome()
@@ -547,11 +561,16 @@ class MonitorWindow(QMainWindow):
         self._transcript.tick()
 
     def _tab_changed(self, index: int) -> None:
-        """The settings action row (a child of the global bottom row)
-        belongs to the settings pages: show it on the settings-family tabs
-        only. The global row itself — carrying the session controls — is
+        """Two groups on the global bottom row follow the tab (#993): the
+        settings action row (a child of the row) belongs to the settings
+        pages — shown on the settings-family tabs only — and the Live tab's
+        contextual controls (Copy/Clear/Pin) belong to Live. The row itself
+        and its always-present zone (Show Pill, session controls) are
         present on every tab (#991)."""
         self._settings_actions.setVisible(index in self._SETTINGS_TABS)
+        live = index == TAB_INDEX["monitor"]
+        for btn in (self.copy_btn, self.clear_btn, self.pin_btn):
+            btn.setVisible(live)
         if index == _HISTORY_TAB_INDEX:
             # The entry list is a live view of the store, not configuration:
             # rebuild it when the tab is opened.

@@ -217,16 +217,20 @@ class StatusPanel(QWidget):
         its bar stays status + Start/Stop."""
         self.layout().addWidget(w)
 
-    def relocate_session_controls(self, layout) -> None:
+    def relocate_session_controls(self, layout, *, ahead=()) -> None:
         """#682: move Start/Cancel into a host layout and the shared bar
         keeps the status line (and Help). #991: the Monitor's host is its
         global bottom row — present on every tab, reversing #682's Live-row
         placement. #703: the placement itself (stretch, Cancel, Start/Stop
         at the row's right end) rides gui_card's one helper, the same call
-        the pill's row makes, so the rows cannot drift. The buttons keep
-        their state driving, in-flight guard and feedback here; only their
-        home moves."""
-        gui_card.place_session_controls_end(layout, self.cancel_btn, self.session_btn)
+        the pill's row makes, so the rows cannot drift. #993: ``ahead``
+        passes through — widgets of the row's always-present zone that sit
+        left of the session controls (the Monitor's Show Pill). The
+        buttons keep their state driving, in-flight guard and feedback
+        here; only their home moves."""
+        gui_card.place_session_controls_end(
+            layout, self.cancel_btn, self.session_btn, ahead=ahead
+        )
 
     def toggle(self) -> None:
         """Start/Stop on demand — a host surface that carries no button of
