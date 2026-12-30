@@ -335,7 +335,7 @@ def test_addon_and_package_steps_are_printed_but_never_run(home, monkeypatch, ca
         lambda name: "/usr/bin/dnf" if name == "dnf" else None,
     )
     monkeypatch.setattr(uninstall.sys, "prefix", "/usr")
-    _answers(monkeypatch, "y")  # approve the app-owned steps only
+    _answers(monkeypatch, "n", "y")  # keep the add-ons, approve the rest
     result = uninstall.uninstall()
     out = capsys.readouterr().out
     assert result == 0
@@ -348,6 +348,111 @@ def test_addon_and_package_steps_are_printed_but_never_run(home, monkeypatch, ca
     # ... and the app never ran them: the add-ons are still on disk.
     assert plasmoid.is_dir()
     assert extension.is_dir()
+
+
+# ---- the add-on offer (#999): consent-gated, unmissable, ordered -------
+
+
+def _addon_footprint(home: Path) -> tuple[Path, Path]:
+    """The add-on directories the installer and tays setup place."""
+    data = home / ".local" / "share"
+    plasmoid = data / "plasma" / "plasmoids" / "org.iller7.tays"
+    extension = data / "gnome-shell" / "extensions" / "tays@iller7-github"
+    plasmoid.mkdir(parents=True)
+    extension.mkdir(parents=True)
+    return plasmoid, extension
+
+
+def test_the_uninstaller_offers_to_remove_the_addons_it_placed(
+    home, monkeypatch, capsys
+):
+    """#999: add-ons the app placed get a consent-gated removal offered by
+    the uninstaller — not a footnote-style printed command that is easy to
+    miss. Consenting removes the files; the extension is disabled first."""
+    _install_tree(home)
+    plasmoid, extension = _addon_footprint(home)
+    calls = []
+    monkeypatch.setattr(
+        uninstall.shutil,
+        "which",
+        lambda name: (
+            "/usr/bin/gnome-extensions" if name == "gnome-extensions" else None
+        ),
+    )
+    monkeypatch.setattr(
+        uninstall.subprocess, "run", lambda argv, **_kw: calls.append(argv)
+    )
+    _answers(monkeypatch, "y", "y")  # remove the add-ons, then proceed
+    result = uninstall.uninstall()
+    out = capsys.readouterr().out
+    assert result == 0
+    assert not plasmoid.exists()
+    assert not extension.exists()
+    # The disable ran before the files went — the ordering the guidance owes.
+    assert calls == [["/usr/bin/gnome-extensions", "disable", "tays@iller7-github"]]
+    assert "Desktop add-on" in out  # the unmissable offer section
+
+
+def test_declining_the_addon_offer_keeps_the_printed_commands(
+    home, monkeypatch, capsys
+):
+    """#999: declining keeps the conservative boundary — the add-ons stay
+    and the exact removal commands are still printed."""
+    tree = _install_tree(home)
+    plasmoid, extension = _addon_footprint(home)
+    _answers(monkeypatch, "n", "y")  # keep the add-ons, remove the rest
+    result = uninstall.uninstall()
+    out = capsys.readouterr().out
+    assert result == 0
+    assert plasmoid.is_dir()
+    assert extension.is_dir()
+    assert f"rm -rf {plasmoid}" in out
+    assert "gnome-extensions disable tays@iller7-github" in out
+    assert f"rm -rf {extension}" in out
+    assert not tree.exists()  # the rest of the plan still went
+
+
+def test_noninteractive_run_keeps_addons_as_printed_commands(home, monkeypatch, capsys):
+    """#999: no terminal, no offer — the add-ons stay and the commands are
+    printed, nothing is changed."""
+    tree = _install_tree(home)
+    plasmoid, extension = _addon_footprint(home)
+    monkeypatch.setattr(uninstall.sys, "stdin", SimpleNamespace(isatty=lambda: False))
+    result = uninstall.uninstall()
+    out = capsys.readouterr().out
+    assert result == 1
+    assert plasmoid.is_dir()
+    assert extension.is_dir()
+    assert f"rm -rf {plasmoid}" in out
+    assert tree.is_dir()
+
+
+def test_the_panel_reference_guides_widget_removal_first(home, monkeypatch, capsys):
+    """#999: when the panel layout references the applet, the offer carries
+    the ordering guidance — remove the widget from the panel first; the app
+    cannot do the shell UI operation for the user."""
+    _install_tree(home)
+    plasmoid, _extension = _addon_footprint(home)
+    layout = home / ".config" / "plasma-org.kde.plasma.desktop-appletsrc"
+    layout.write_text("[Containment][1]\nplugin=org.iller7.tays\n")
+    _answers(monkeypatch, "y", "y")
+    result = uninstall.uninstall()
+    out = capsys.readouterr().out
+    assert result == 0
+    assert "remove the widget from the panel first" in out
+    assert not plasmoid.exists()
+
+
+def test_no_panel_reference_needs_no_widget_guidance(home, monkeypatch, capsys):
+    """#999: an applet that was placed but never added to a panel needs no
+    widget-removal guidance — the files can simply go."""
+    _install_tree(home)
+    _addon_footprint(home)
+    _answers(monkeypatch, "y", "y")
+    result = uninstall.uninstall()
+    out = capsys.readouterr().out
+    assert result == 0
+    assert "remove the widget from the panel first" not in out
 
 
 # ---- the remaining branches: disclosure variants, failures, EOF, colour ----
