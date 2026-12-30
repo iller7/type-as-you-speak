@@ -13,7 +13,10 @@ This module is the twin of input_setup's consent pattern:
 2. Print the exact plan: what the app removes, what is kept (configuration,
    model cache and session history by default), and the exact commands for
    the steps the app cannot or must not own (the distro package manager,
-   pipx, the add-ons) — printed, never run by the app.
+   pipx) — printed, never run by the app. The add-ons the app placed (KDE
+   applet, GNOME Shell extension) get a consent-gated removal offer (#999):
+   with consent they join the plan; declined or never offered, they stay
+   the printed commands.
 3. Apply only the approved steps. Declining — or a non-interactive run —
    leaves the system exactly as it was; nothing is removed partially.
 
@@ -26,6 +29,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -43,6 +47,11 @@ ICON_NAMES = (
     "type-as-you-speak-idle.svg",
     "type-as-you-speak-active.svg",
 )
+# The KDE panel applet's id — the directory the installer and ``tays setup``
+# place under the XDG data home (#999: the uninstaller offers to remove what
+# it placed; the conservative boundary for anything else is by construction —
+# detection only ever looks at these two ids).
+PLASMOID_ID = "org.iller7.tays"
 # The GNOME Shell extension's id — the one ``gnome-extensions`` acts on.
 EXTENSION_ID = "tays@iller7-github"
 
@@ -121,6 +130,42 @@ def _inside(path: Path, root: Path) -> bool:
     return True
 
 
+def _plasmoid_panel_reference() -> bool:
+    """Read-only: does the Plasma panel layout reference the applet? The
+    layout file is the session's own configuration — read, never written:
+    removing the widget from the panel is a shell UI operation the app must
+    not script (#999). A crude containment check, not a format parse: a stale
+    reference over-guides (safe), a missing file means never added."""
+    layout = (
+        xdg_base("XDG_CONFIG_HOME", ".config")
+        / "plasma-org.kde.plasma.desktop-appletsrc"
+    )
+    try:
+        return PLASMOID_ID in layout.read_text(errors="replace")
+    except OSError:
+        return False
+
+
+def _disable_extension() -> None:
+    """Disable the app-placed GNOME Shell extension before its files go
+    (#999): the documented removal order. Best effort by nature — without
+    ``gnome-extensions`` the disable cannot run, and removing the files
+    makes the shell treat the extension as missing (disclosed, not silent);
+    a failing disable command stops the plan like any other step."""
+    exe = shutil.which("gnome-extensions")
+    if exe is None:
+        print(
+            f"  {console.warn_mark()} gnome-extensions is not available — the "
+            "extension cannot be disabled here; removing its files makes the "
+            "shell treat it as missing."
+        )
+        return
+    try:
+        subprocess.run([exe, "disable", EXTENSION_ID], check=True)
+    except subprocess.CalledProcessError as e:
+        raise OSError(f"gnome-extensions disable failed: {e}") from e
+
+
 def _unlink_all(paths: list[Path]) -> None:
     for path in paths:
         path.unlink(missing_ok=True)
@@ -180,8 +225,8 @@ def detect() -> State:
             and _inside(history_file, managed_root)
         ),
         plasmoid=(
-            xdg_data / "plasma" / "plasmoids" / "org.iller7.tays"
-            if (xdg_data / "plasma" / "plasmoids" / "org.iller7.tays").is_dir()
+            xdg_data / "plasma" / "plasmoids" / PLASMOID_ID
+            if (xdg_data / "plasma" / "plasmoids" / PLASMOID_ID).is_dir()
             else None
         ),
         extension=(
@@ -205,12 +250,15 @@ def _package_removal_command() -> str | None:
 
 
 def build_plan(
-    state: State, keep_history: bool | None
+    state: State, keep_history: bool | None, remove_addons: bool = False
 ) -> tuple[list[Step], list[Guidance]]:
     """The plan, decided before any mutation: the app-owned removal steps in
     the order they apply, plus the guidance for what the app does not own.
     ``keep_history`` is the user's answer to the history offer — None when
-    the offer was never made (non-interactive) or not needed."""
+    the offer was never made (non-interactive) or not needed. ``remove_addons``
+    is the user's answer to the add-on offer (#999): the add-ons the app
+    placed become consented steps; declined or never offered, they stay the
+    printed-only guidance they always were."""
     steps: list[Step] = []
     guidance: list[Guidance] = []
 
@@ -322,23 +370,54 @@ def build_plan(
         guidance.append(
             Guidance("remove the pipx install", [f"pipx uninstall {wiring.DIST_NAME}"])
         )
-    if state.plasmoid is not None:
-        guidance.append(
-            Guidance(
-                "KDE panel applet — remove the widget from the panel first, then:",
-                [f"rm -rf {state.plasmoid}"],
+    # #999: the add-ons the app placed are offered for consented removal —
+    # with consent they join the plan (the extension disabled first, the
+    # ordering the guidance owes); declined or never offered (non-
+    # interactive), they stay the printed-only commands they always were.
+    if remove_addons:
+        if state.plasmoid is not None:
+            plasmoid = state.plasmoid
+            steps.append(
+                Step(
+                    what="remove the KDE panel applet files the app placed",
+                    target=str(plasmoid),
+                    apply=lambda: shutil.rmtree(plasmoid),
+                )
             )
-        )
-    if state.extension is not None:
-        guidance.append(
-            Guidance(
-                "GNOME Shell extension — disable it first, then:",
-                [
-                    f"gnome-extensions disable {EXTENSION_ID}",
-                    f"rm -rf {state.extension}",
-                ],
+        if state.extension is not None:
+            steps.append(
+                Step(
+                    what="disable the GNOME Shell extension the app placed",
+                    target=str(state.extension),
+                    apply=_disable_extension,
+                )
             )
-        )
+            extension = state.extension
+            steps.append(
+                Step(
+                    what="remove the GNOME Shell extension files the app placed",
+                    target=str(extension),
+                    apply=lambda: shutil.rmtree(extension),
+                )
+            )
+    else:
+        if state.plasmoid is not None:
+            guidance.append(
+                Guidance(
+                    "KDE panel applet — remove the widget from the panel first, then:",
+                    [f"rm -rf {state.plasmoid}"],
+                )
+            )
+        if state.extension is not None:
+            guidance.append(
+                Guidance(
+                    "GNOME Shell extension — disable it first, then:",
+                    [
+                        f"gnome-extensions disable {EXTENSION_ID}",
+                        f"rm -rf {state.extension}",
+                    ],
+                )
+            )
     return steps, guidance
 
 
@@ -434,7 +513,52 @@ def uninstall() -> int:
         else:
             keep_history = None
 
-    steps, guidance = build_plan(state, keep_history)
+    # #999: add-ons the app placed get their own unmissable offer — the
+    # consent pattern, not a footnote-style printed command that is easy to
+    # miss ("i want a clean system with no confusion over what is running
+    # and from where"). Declining — or a non-interactive run — falls back to
+    # the printed commands, so nothing is ever lost.
+    remove_addons = False
+    has_addons = state.plasmoid is not None or state.extension is not None
+    if has_addons and sys.stdin.isatty():
+        print()
+        print(console.section("Desktop add-on — action required to finish cleaning:"))
+        if state.plasmoid is not None:
+            print(
+                f"  {console.info_mark()} the app placed the KDE panel applet "
+                f"at {state.plasmoid}"
+            )
+            if _plasmoid_panel_reference():
+                print(
+                    "    it is referenced in your panel layout — remove the "
+                    "widget from the panel first (right-click the widget → "
+                    "Remove Panel Widget); the app cannot remove panel widgets "
+                    "for you"
+                )
+            else:
+                print(
+                    "    nothing references it in your panel layout — the files can go"
+                )
+        if state.extension is not None:
+            print(
+                f"  {console.info_mark()} the app placed the GNOME Shell "
+                f"extension at {state.extension}"
+            )
+            print(
+                f"    removing it disables the extension — the uninstaller "
+                f"runs `gnome-extensions disable {EXTENSION_ID}` first when "
+                "that tool is available"
+            )
+        try:
+            answer = input(
+                console.paint("Remove the add-on files the app placed?", "bold")
+                + " [y/N] "
+            )
+        except EOFError:
+            answer = ""
+        remove_addons = answer.strip().lower() in ("y", "yes")
+
+    steps, guidance = build_plan(state, keep_history, remove_addons)
 
     print()
     print(console.section("Uninstall — what was found:"))
