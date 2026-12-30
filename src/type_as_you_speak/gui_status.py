@@ -144,8 +144,9 @@ class StatusPanel(QWidget):
     combined main window (where it sits above every tab, so the bar is identical
     on all of them and any future tab inherits it automatically). #682: the
     Monitor's bar keeps only the status line (and its Help toggle) — the two
-    buttons are built here as always but the host moves them onto the Live
-    row via :meth:`relocate_session_controls`, so the panel stays the one
+    buttons are built here as always but the host moves them onto its global
+    bottom row via :meth:`relocate_session_controls` (#991: reachable on
+    every tab), so the panel stays the one
     implementation of the action (state driving, in-flight guard, feedback)
     wherever the buttons live. ``sessionFeedback`` carries a toggle's
     one-line result to the host window's status bar, because a plain QWidget
@@ -217,13 +218,14 @@ class StatusPanel(QWidget):
         self.layout().addWidget(w)
 
     def relocate_session_controls(self, layout) -> None:
-        """#682: move Start/Cancel into a host layout — the Monitor's Live
-        row — and the shared bar keeps the status line (and Help). #703:
-        the placement itself (stretch, Cancel, Start/Stop at the row's
-        right end) rides gui_card's one helper, the same call the pill's
-        row makes, so the two rows cannot drift. The buttons keep their
-        state driving, in-flight guard and feedback here; only their home
-        moves."""
+        """#682: move Start/Cancel into a host layout and the shared bar
+        keeps the status line (and Help). #991: the Monitor's host is its
+        global bottom row — present on every tab, reversing #682's Live-row
+        placement. #703: the placement itself (stretch, Cancel, Start/Stop
+        at the row's right end) rides gui_card's one helper, the same call
+        the pill's row makes, so the rows cannot drift. The buttons keep
+        their state driving, in-flight guard and feedback here; only their
+        home moves."""
         gui_card.place_session_controls_end(layout, self.cancel_btn, self.session_btn)
 
     def toggle(self) -> None:

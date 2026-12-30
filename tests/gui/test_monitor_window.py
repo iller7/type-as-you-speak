@@ -458,25 +458,23 @@ def test_copy_control_is_the_diamond_icon(make_monitor):
 
 
 def test_shared_bar_keeps_status_and_help_only(make_monitor):
-    """#682: the shared bar keeps the status line and the Help toggle —
-    Start/Cancel are the Live row's. #686: the row leads with
-    Copy/Clear/the pill button/Pin and right-aligns the session
-    controls — Cancel, then Start/Stop rightmost."""
+    """#682/#991: the shared bar keeps the status line and the Help toggle.
+    #991 reverses #682's Live-row placement: Start/Cancel ride the global
+    bottom row's right end on every tab — the first-run journey and everyday
+    use both need the control where the user is — while the Live row keeps
+    its contextual controls (Copy/Clear/the pill button/Pin) on the left."""
     mon = make_monitor()
     bar = mon._status.layout()
     bar_widgets = [bar.itemAt(i).widget() for i in range(bar.count())]
     assert mon._status.session_btn not in bar_widgets
     assert mon._status.cancel_btn not in bar_widgets
     assert mon._help_btn in bar_widgets
-    # ... and they live on the Live row's right end.
-    row = mon.card.actions
+    # ... and they live on the global bottom row's right end.
+    row = mon._global_actions.layout()
     row_widgets = [row.itemAt(i).widget() for i in range(row.count())]
     row_widgets = [w for w in row_widgets if w is not None]
     assert row_widgets == [
-        mon.copy_btn,
-        mon.clear_btn,
-        mon.pill_btn,
-        mon.pin_btn,
+        mon._settings_actions,
         mon._status.cancel_btn,
         mon._status.session_btn,
     ]
@@ -484,6 +482,34 @@ def test_shared_bar_keeps_status_and_help_only(make_monitor):
     gaps = [i for i in range(row.count()) if row.itemAt(i).widget() is None]
     assert len(gaps) == 1, "exactly one stretch separates the groups"
     assert gaps[0] < row.indexOf(mon._status.cancel_btn)
+    # The Live row keeps its contextual controls and ends with a stretch so
+    # they stay left; the session controls are not duplicated there (#991).
+    live = mon.card.actions
+    live_widgets = [live.itemAt(i).widget() for i in range(live.count())]
+    live_widgets = [w for w in live_widgets if w is not None]
+    assert live_widgets == [mon.copy_btn, mon.clear_btn, mon.pill_btn, mon.pin_btn]
+    assert mon._status.session_btn not in live_widgets
+    assert mon._status.cancel_btn not in live_widgets
+    live_gaps = [i for i in range(live.count()) if live.itemAt(i).widget() is None]
+    assert live_gaps == [live.count() - 1], "the Live row ends with a stretch"
+
+
+def test_the_session_controls_are_reachable_on_every_tab(make_monitor):
+    """#991: the global bottom row is present on every tab and carries
+    Start/Stop (and Cancel during a session) everywhere — the first-run
+    journey's "press Start" is reachable from the tab the journey leaves
+    the user on, not only from Live."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor(initial_tab=0)
+    mon.show()
+    QApplication.processEvents()
+    for index in range(mon.tabs.count()):
+        mon.tabs.setCurrentIndex(index)
+        QApplication.processEvents()
+        assert not mon._global_actions.isHidden(), f"row hidden on tab {index}"
+        assert not mon._status.session_btn.isHidden(), f"Start hidden on tab {index}"
+        assert not mon._status.cancel_btn.isHidden(), f"Cancel hidden on tab {index}"
 
 
 def test_pill_button_mirrors_the_pills_reality(make_monitor, monkeypatch):
@@ -1313,21 +1339,21 @@ def test_help_panel_sits_between_the_bar_and_the_action_row(make_monitor):
     mon.tabs.setCurrentIndex(1)  # Settings: the action row shows
     mon._help_btn.click()
     QApplication.processEvents()
-    # The central layout stacks: shared bar -> splitter row -> action row.
+    # The central layout stacks: shared bar -> splitter row -> global row.
     root = mon.centralWidget().layout()
     assert root.indexOf(mon._status) < root.indexOf(mon._middle)
-    assert root.indexOf(mon._middle) < root.indexOf(mon._settings_actions)
+    assert root.indexOf(mon._middle) < root.indexOf(mon._global_actions)
     # The splitter row holds exactly [tabs | help panel].
     assert mon._middle.count() == 2
     assert mon._middle.widget(0) is mon.tabs
     assert mon._middle.widget(1) is mon._help
-    # Geometry: below the bar, above the action row — it overlaps neither.
+    # Geometry: below the bar, above the global row — it overlaps neither.
     # (The panel's geometry is relative to the splitter, so shift it into
     # the central widget's frame before comparing.)
     mid = mon._middle.geometry()
     panel = mon._help.geometry()
     assert mid.top() + panel.top() >= mon._status.geometry().bottom()
-    assert mid.top() + panel.bottom() <= mon._settings_actions.geometry().top()
+    assert mid.top() + panel.bottom() <= mon._global_actions.geometry().top()
 
 
 def test_hover_and_focus_stream_help_to_the_panel(make_monitor):

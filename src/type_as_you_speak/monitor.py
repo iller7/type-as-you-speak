@@ -10,29 +10,33 @@ Layout (one window, no duplication):
   │  Live History Model System Corrections Typing About   │  Help    │   status line
   │  ┌────────────────────────────────────────────────┐   │  panel   │   + Help toggle,
   │  │ (tab content)                                   │   │  (split  │   shared by
-  │  │  Monitor  : wave + status + transcript; a row of│   │   right, │   every tab —
-  │  │  Copy/Clear/Pill/Pin, Start/Stop right (#686)   │   │   drag)  │   any future
-  │  │  Model / System / Corrections / Typing: one page │   │          │   tab inherits
-  │  │  each (Save row below the strip); About: version │   │          │   it
-  │  └────────────────────────────────────────────────┘   │          │
-  │  [Save] [Revert] [Open config file]  (settings tabs only)        │
+  │  │  Monitor  : wave + status + transcript; the row│   │right,    │   every tab —
+  │  │  keeps Copy/Clear/Pill/Pin on the left (#686); │   │drag)     │   any future
+  │  │  session controls ride the global row below    │   │          │   tab inherits
+  │  │  (#991). Model / System / Corrections / Typing:│   │          │   it
+  │  │  one page each; About: version and details.    │   │          │
+  │  [Save] [Revert] [Open config file] (settings tabs only)         │
+  │  [Cancel] [Start/Stop] — on every tab (#991)                     │
   └──────────────────────────────────────────────────────────────────┘
 
-#682: the shared bar keeps the status line and the Help toggle — Start/Stop
-and Cancel are the Live row's. #686: the row right-aligns Start/Stop (Cancel
-just left of it) and carries the pill's Show/Hide button.
+#682: the shared bar keeps the status line and the Help toggle. #991: Start/Stop
+and Cancel ride the global bottom row — present on every tab, reversing #682's
+Live-row placement so the control is reachable wherever the user is; #686: the
+row right-aligns them (Cancel just left of Start/Stop). The Live tab's own row
+keeps its contextual controls (Copy, Clear, the pill's Show/Hide button,
+Pin-on-top) on the left.
 
-The Help panel spans exactly the band between the shared bar and the action
-row — it never overlaps either (issue #230).
+The Help panel spans exactly the band between the shared bar and the global
+bottom row — it never overlaps either (issue #230).
 
 One navigation level — no tabs within tabs (issue #222): the three settings
-pages, the shared bar and the action row are the SAME
+pages, the shared bar and the global bottom row are the SAME
 ``gui_settings.SettingsWindow`` (one embedded instance: its pages become the
-top-level tabs, its Save row sits below the strip, its ``_tays``/``_status_line``
+top-level tabs, its Save row is a child of the global row, its ``_tays``/``_status_line``
 drive the bar), and the About tab is the same ``AboutView`` the settings window
 builds — so there is one implementation of the status line, the Start/Stop
-(the shared bar's buttons, relocated to the Live row by #682), the settings
-pages and the About content, not a copy per tab.
+(the shared bar's buttons, relocated to the global bottom row by #991), the
+settings pages and the About content, not a copy per tab.
 
 Passive — it is NOT the typing target. The engine types into whatever window is
 focused; this window only MIRRORS the session by reading the files the engine
@@ -52,6 +56,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QFrame,
     QGraphicsOpacityEffect,
+    QHBoxLayout,
     QMainWindow,
     QPushButton,
     QScrollArea,
@@ -134,8 +139,9 @@ def _pin_advice() -> str:
 
 
 class MonitorWindow(QMainWindow):
-    # The settings-family tabs: the shared action row (Save / Revert / Open
-    # config file) shows on these and nowhere else.
+    # The settings-family tabs: the settings action row (Save / Revert / Open
+    # config file) — a child of the global bottom row — shows on these and
+    # nowhere else; the row itself is global (#991/#993).
     _SETTINGS_TABS = (1, 2, 3, 4, 5)
 
     def __init__(self, initial_tab: int = 0) -> None:
@@ -174,8 +180,8 @@ class MonitorWindow(QMainWindow):
 
         # Shared bar (status line + Help toggle) above every tab — the same
         # implementation the standalone settings window uses. #682: the
-        # bar keeps no session buttons; Start/Cancel are the Live row's
-        # (relocated below), mirroring the pill's action row.
+        # bar keeps no session buttons; #991: Start/Cancel ride the global
+        # bottom row (relocated below), reachable on every tab.
         self._status = gui_settings.StatusPanel(
             self._settings, self, session_controls=False
         )
@@ -248,11 +254,21 @@ class MonitorWindow(QMainWindow):
         self.tabs.addTab(self._scrollable(self._about), self.tr("About"))  # 6
 
         # The settings action row (Save / Revert / Open config + hint) lives
-        # below the strip and shows only on the settings-family tabs — the
-        # Live tab has its own session row (#682) and About needs none. One
-        # implementation: the settings window's own action row.
+        # below the strip and shows only on the settings-family tabs; the
+        # global bottom row (#991, settling #993's placement) is always
+        # present and carries the session controls on every tab. One
+        # implementation: the settings window's own action row as a child of
+        # the global row.
         self._settings_actions = self._settings.actions_widget
-        root.addWidget(self._settings_actions)
+        self._global_actions = QWidget()
+        global_row = QHBoxLayout(self._global_actions)
+        global_row.setContentsMargins(0, 0, 0, 0)
+        global_row.addWidget(self._settings_actions)
+        # #991 reverses #682's placement: Start/Cancel ride the global row's
+        # right end (gui_card's one placement helper) so the control is
+        # reachable wherever the user is — the first-run journey included.
+        self._status.relocate_session_controls(global_row)
+        root.addWidget(self._global_actions)
         self.tabs.currentChanged.connect(self._tab_changed)
         self._tab_changed(self.tabs.currentIndex())
         self.tabs.setCurrentIndex(initial_tab)
@@ -405,15 +421,14 @@ class MonitorWindow(QMainWindow):
         self._phase_reader.updated.connect(self._show_phase)
         self._phase_reader.refresh()
 
-        # #682/#686/#688: the action row — Copy, Clear, the pill's
-        # Show/Hide button and the Monitor-only Pin on top keep the
-        # left; Start/Stop sits at the right end with Cancel just left
-        # of it. Every control carries its glyph as a real button icon
-        # (#688): Qt centres an icon with its text as one unit, fixing
-        # the inline glyphs' baseline offset. Start/Cancel are the
-        # shared bar's own buttons, relocated here: the bar keeps the
-        # status line and Help. They carry context help like every other
-        # view on this tab.
+        # #686/#688: the Live row — Copy, Clear, the pill's Show/Hide
+        # button and the Monitor-only Pin on top — keeps the left. Every
+        # control carries its glyph as a real button icon (#688): Qt
+        # centres an icon with its text as one unit, fixing the inline
+        # glyphs' baseline offset. #991: Start/Cancel moved out of this row
+        # onto the global bottom row (reachable on every tab); the bar
+        # keeps the status line and Help. They carry context help like
+        # every other view on this tab.
         actions = self.card.actions
         # #677/#688: the card's purple diamond is the copy icon — the
         # scheme's accent colours it, now as a real button icon so the
@@ -466,12 +481,13 @@ class MonitorWindow(QMainWindow):
             self.pin_btn.toggled.connect(self._pin_toggled)
             pin_tip = gui_data.TIPS["pin"]
         self._help_register(self.pin_btn, pin_tip, self.tr("Pin on top"))
+        # #686/#703: the Live row keeps its contextual controls on the left
+        # and ends with a stretch. #991: the session controls moved out of
+        # this row — they ride the global bottom row on every tab — reversing
+        # #682's placement; the double-click affordance on display-only
+        # surfaces stays.
         actions.addWidget(self.pin_btn)
-        # #686/#703: the session controls join the row's right end via
-        # gui_card's one placement helper — stretch, Cancel, Start/Stop —
-        # the same call the pill's row makes, so the two rows cannot
-        # drift.
-        self._status.relocate_session_controls(actions)
+        actions.addStretch(1)
         self._update_pill_button()
         gui_wave.scheme_changed.connect(self._apply_scheme_chrome)
         self._apply_scheme_chrome()
@@ -531,9 +547,10 @@ class MonitorWindow(QMainWindow):
         self._transcript.tick()
 
     def _tab_changed(self, index: int) -> None:
-        """The action row belongs to the settings pages: show it on the
-        settings-family tabs only (the Live tab has its session row, #682;
-        About needs no actions)."""
+        """The settings action row (a child of the global bottom row)
+        belongs to the settings pages: show it on the settings-family tabs
+        only. The global row itself — carrying the session controls — is
+        present on every tab (#991)."""
         self._settings_actions.setVisible(index in self._SETTINGS_TABS)
         if index == _HISTORY_TAB_INDEX:
             # The entry list is a live view of the store, not configuration:
