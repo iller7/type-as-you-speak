@@ -312,7 +312,7 @@ def test_voice_commands_toggle_and_file_roundtrip(settings):
     # for file rows), never an empty box.
     assert settings._fields["voice_commands_file"].text().endswith("voice-commands.txt")
 
-    # The default state: on, with the natural file home pre-filled.
+    # The opt-in state: on, with the natural file home pre-filled.
     settings._fields["voice_commands"].setChecked(True)
     settings.save()
     settings.reload()

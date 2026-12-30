@@ -64,9 +64,10 @@ def test_voice_commands_default_and_env(tmp_path, monkeypatch):
     for name in config._ENV_MAP:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
-    # Default ON (#430): the design decision is always-on whole-utterance
-    # matching; the toggle is the escape hatch, not the default state.
-    assert config.load_config()["voice_commands"] is True
+    # Default OFF (#968): the #430 slice shipped always-on in v0.12.0 and
+    # v0.13.0, but desktop QA found the exact-phrase matching fiddly — the
+    # feature is opt-in now, and the toggle is how you turn it on.
+    assert config.load_config()["voice_commands"] is False
     assert config.load_config()["voice_commands_file"] == ""
     monkeypatch.setenv("DICTATE_VOICE_COMMANDS", "0")
     assert config.load_config()["voice_commands"] is False

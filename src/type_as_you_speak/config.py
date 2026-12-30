@@ -243,7 +243,7 @@ DEFAULTS = {
     # voice_commands_file add to or override it ("phrase => key combo"
     # lines, hotwords-file style). Off = commands are not matched and
     # everything is typed as before.
-    "voice_commands": True,
+    "voice_commands": False,
     # Optional file with extra commands (same line format), combined with
     # the built-in table. "" = no file; a missing/unreadable file is skipped
     # with a warning (the built-ins still apply).
