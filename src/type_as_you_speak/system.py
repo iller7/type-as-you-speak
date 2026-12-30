@@ -24,6 +24,7 @@ from pathlib import Path
 from . import config as _config
 from . import gpus
 from . import privacy as _privacy
+from . import session_log
 from . import state_files
 
 # The config/privacy aliases are this package's single import point: the other
@@ -104,7 +105,7 @@ def _bounded_log(path: Path) -> None:
 def _log_line(msg: str) -> None:
     try:
         with open(_logfile(), "a", encoding="utf-8") as f:
-            f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} {msg}\n")
+            f.write(f"{time.strftime(session_log.STAMP_FORMAT)} {msg}\n")
     except OSError:
         pass
 

@@ -203,6 +203,11 @@ DEFAULTS = {
     # final replace-at-end swap. Off by default; live typing is untouched.
     # Needs an explicit one-time download first: `tays download --cleanup`.
     # English-only in v1. Any rejection or failure keeps the finalised text.
+    # CURRENTLY DISABLED (#491, owned by #954): the feature flag
+    # cleanup_model.FEATURE_ENABLED gates the whole pass off — see its
+    # status comment there for the delivery-side decision that revives it.
+    # The default stays False throughout; a user config turning the key on
+    # changes nothing until the flag goes back on.
     "cleanup_model": False,
     # ---- replacements (post-recognition substitutions, #457) ----------------
     # A user-defined table applied to committed text after cleanup and before

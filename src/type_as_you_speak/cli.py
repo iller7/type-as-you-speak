@@ -59,6 +59,7 @@ from . import (
     keybind,
     doctor,
     logs,
+    session_log,
     wiring,
     uninstall,
 )
@@ -396,6 +397,10 @@ def cmd_tray(_args) -> int:
                 file=sys.stderr,
             )
             return 1
+    # The launcher pointed this child's stdout/stderr at tray.log; stamp
+    # every line it writes there (#953) — its own prints and Qt's category
+    # messages alike — so the log orders and correlates like every surface.
+    session_log.install_timestamped_streams()
     lock = lifecycle._acquire_lock("tray.pid", os.getpid())
     if lock is None:
         holder = lifecycle._read_pid_file(system._state_dir() / "tray.pid") or "?"

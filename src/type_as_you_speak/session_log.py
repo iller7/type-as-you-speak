@@ -17,7 +17,69 @@ contract; ``tays logs``' docstring states the same for the file).
 """
 
 import sys
+import threading
+import time
+
+# The timestamp format every diagnostic surface shares (#953): the system
+# lifecycle lines (system._log_line) and the timestamped streams below stamp
+# with one constant, so a log read across surfaces orders by one clock.
+STAMP_FORMAT = "%Y-%m-%dT%H:%M:%S"
 
 
 def log(msg):
     print(f"[live] {msg}", file=sys.stderr, flush=True)
+
+
+def _stamp():
+    return time.strftime(STAMP_FORMAT)
+
+
+class TimestampedStream:
+    """A line-oriented timestamping wrapper around a diagnostic stream.
+
+    The surfaces whose descriptors a launcher hands to a log file (the tray
+    child) would otherwise write bare lines — unorderable and
+    uncorrelatable (#953). Every complete line this wrapper emits carries
+    the shared stamp; a line split across writes still gets exactly one,
+    because the tail stays buffered until the newline completes it. Flush
+    stamps a pending partial, so a crash mid-line still reads as a line.
+    A lock makes concurrent writers (Qt worker threads, the Qt message
+    handler) safe; everything else about the wrapped stream passes through
+    (isatty, encoding, fileno).
+    """
+
+    def __init__(self, inner):
+        self._inner = inner
+        self._partial = ""
+        self._lock = threading.Lock()
+
+    def write(self, text):
+        if not text:
+            return 0
+        with self._lock:
+            self._partial += text
+            lines = self._partial.split("\n")
+            self._partial = lines.pop()
+            for line in lines:
+                self._inner.write(f"{_stamp()} {line}\n")
+            self._inner.flush()
+        return len(text)
+
+    def flush(self):
+        with self._lock:
+            if self._partial:
+                self._inner.write(f"{_stamp()} {self._partial}\n")
+                self._partial = ""
+            self._inner.flush()
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+
+def install_timestamped_streams():
+    """Stamp this process's stdout/stderr lines (#953). Called by the tray
+    child, whose descriptor the launcher points at tray.log: its own prints
+    and Qt's category messages (routed through the message handler) all
+    land timestamped, like every other diagnostic surface."""
+    sys.stdout = TimestampedStream(sys.stdout)
+    sys.stderr = TimestampedStream(sys.stderr)
