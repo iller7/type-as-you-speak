@@ -165,7 +165,7 @@ def test_config_section_stats_paths_and_crossreferences_loader_noise(
     state = state_files.state_dir()
     state.mkdir(parents=True, exist_ok=True)
     (state / "live.log").write_text(
-        "hotwords file unreadable (FileNotFoundError) — inline list only\n",
+        "hotwords file missing — inline list only\n",
         encoding="utf-8",
     )
     monkeypatch.setattr(debug, "_tray_processes", lambda: [])
@@ -174,7 +174,10 @@ def test_config_section_stats_paths_and_crossreferences_loader_noise(
     assert rc == 0
     assert "voice_commands_file" in out and "exists" in out
     assert "hotwords_file" in out and "MISSING" in out
-    assert "hotwords" in out  # the noise cross-reference names the loader label
+    # The noise cross-reference names the loader label AND counts the
+    # missing-file line (#958 wording: "file missing", not "file
+    # unreadable" — the crossref must match both wordings).
+    assert "hotwords" in out and "for 'hotwords': 1 line(s)" in out
 
 
 # ---------------------------------------------------------------- E: signatures

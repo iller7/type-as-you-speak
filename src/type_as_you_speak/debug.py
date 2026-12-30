@@ -196,7 +196,7 @@ def _config_lines(cfg: dict, state_dir: Path) -> list[str]:
     noise: dict[str, int] = {}
     malformed: dict[str, int] = {}
     for line in log:
-        m = re.search(r"([a-z -]+) file unreadable", line)
+        m = re.search(r"([a-z -]+) file (?:unreadable|missing)", line)
         if m:
             label = m.group(1).strip()
             noise[label] = noise.get(label, 0) + 1

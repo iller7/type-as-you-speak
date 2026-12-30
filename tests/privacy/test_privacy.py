@@ -307,14 +307,18 @@ def test_opt_out_failure_escapes_the_gpu_ladder(monkeypatch, device):
 @pytest.mark.parametrize(
     "loader,inline", [("load_hotwords", "safe"), ("load_tail_lines", ["safe"])]
 )
-def test_unreadable_phrase_files_do_not_log_private_paths(
+def test_phrase_file_warnings_never_log_the_private_path(
     loader, inline, tmp_path, capsys
 ):
+    # The invariant is the path: a configured path carrying private
+    # content never rides the log, in any file state. #958: a missing
+    # file is worded "missing" (the exception type is self-evident);
+    # the unreadable wording (type-only) is pinned in
+    # tests/core/test_runtime_loaders.py, path-free like this one.
     secret_path = tmp_path / "private-customer-phrase-list"
     getattr(engine, loader)(inline, str(secret_path))
     output = capsys.readouterr().err
-    assert "unreadable" in output
-    assert "FileNotFoundError" in output
+    assert "missing" in output
     assert str(secret_path) not in output
 
 
