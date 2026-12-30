@@ -509,9 +509,32 @@ def cmd_uninstall(_args) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    # clig.dev: lead with examples. A newcomer should see what to run before a
+    # flag list. The block renders verbatim (RawDescriptionHelpFormatter keeps
+    # the description and epilog as written), so the padding below is the
+    # alignment on screen; the commands are real invocations, not placeholders.
+    examples = [
+        ("tays setup", "first run: check requirements, write config"),
+        ("tays toggle", "start or stop dictation (bind this to a key)"),
+        ("tays doctor", "read-only readiness report"),
+        ("tays start --model small.en", "run one session with a specific model"),
+        ("tays logs --follow", "stream the session log as it grows"),
+        ("tays status --json", "machine-readable session state for scripts"),
+    ]
+    pad = max(len(cmd) for cmd, _ in examples) + 2
+    epilog = (
+        "examples:\n"
+        + "".join(f"  {cmd:<{pad}}{desc}\n" for cmd, desc in examples)
+        + (
+            "\nRun 'tays <command> --help' for a command's options. Exit codes and\n"
+            "full details are documented in the manual: man 1 tays."
+        )
+    )
     p = argparse.ArgumentParser(
         prog="tays",
         description=TAGLINE,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=epilog,
     )
     p.add_argument(
         "--version", action="version", version=f"tays Dictation {__version__}"

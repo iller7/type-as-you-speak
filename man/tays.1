@@ -363,6 +363,27 @@ Print the version and exit.
 .TP
 \-\-help, \-h
 Print the help and exit. Without a command, \fBtays\fR prints its help.
+.SH EXIT STATUS
+.TP
+\fB0\fR
+Success. A stopped session, an already-running \fBstart\fR and an idempotent
+\fBstop\fR or \fBcancel\fR all exit 0: the state is the report, not a failure.
+.TP
+\fB1\fR
+The command failed: a missing log, an unreadable device, or an action that
+could not complete.
+.TP
+\fB2\fR
+The command could not run as asked: a usage error (unknown flag, subcommand
+or engine), a platform the app does not support, or a start the engine
+refuses (missing model, strict-offline guard).
+.TP
+\fB130\fR
+Interrupted with Ctrl-C.
+.PP
+\fBdownload\fR reports finer codes for the model fetch: \fB0\fR ok, \fB1\fR
+failed, \fB2\fR out of disk space, \fB3\fR model unavailable, \fB4\fR
+validation failed.
 .SH FILES
 .TP
 .I $XDG_CONFIG_HOME/type-as-you-speak/config.toml

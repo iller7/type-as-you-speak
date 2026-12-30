@@ -109,6 +109,19 @@ def test_man_page_status_documents_the_exit_code_contract():
     )
 
 
+def test_man_page_documents_the_exit_status_contract():
+    """clig.dev: document exit codes. The page carries an EXIT STATUS section
+    stating the one contract every command shares, so scripts, the docs and
+    the terminal agree on what the codes mean — including the Ctrl-C code and
+    download's finer-grained fetch codes, which live nowhere else."""
+    text = MAN_PAGE.read_text(encoding="utf-8")
+    assert ".SH EXIT STATUS" in text, "the page must document exit codes"
+    # 130 (Ctrl-C) is documented on no other surface — pin the contract covers it.
+    assert "130" in text
+    # download's finer fetch codes are part of the same documented contract.
+    assert "validation failed" in text
+
+
 def test_man_page_names_the_real_package():
     """#875: the man page's GUI-extra install line named a package that
     does not exist (`type-as-you-speak[gui]`) — the distribution is `tays`
