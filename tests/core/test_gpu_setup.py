@@ -37,7 +37,9 @@ def _state(**overrides):
         runtime_present=True,
         venv_python=Path("/venv/bin/python"),
         native_package=False,
-        uv=True,
+        # #994: State.uv carries the resolved uv path (None when uv cannot
+        # be found), not a bare boolean — the install step runs that path.
+        uv="/usr/bin/uv",
         x86_64=True,
         # Non-empty by default: the install branch is the common case.
         # No-lock (fail-closed) tests pass lock_versions={} explicitly.
@@ -120,11 +122,9 @@ def _stub_probes(
     monkeypatch.setattr(gpu_setup, "_venv_python", lambda: venv)
     monkeypatch.setattr(gpu_setup, "_lock_versions", lambda: lock or {})
     monkeypatch.setattr(gpu_setup.models, "cuda_runtime_present", lambda: runtime)
-    monkeypatch.setattr(
-        gpu_setup.shutil,
-        "which",
-        lambda name: "/usr/bin/uv" if uv else None,
-    )
+    # #994: detect() resolves uv beyond PATH — the stub answers the resolver,
+    # not shutil.which.
+    monkeypatch.setattr(gpu_setup, "resolve_uv", lambda: "/usr/bin/uv" if uv else None)
     monkeypatch.setattr(gpu_setup.platform, "machine", lambda: machine)
     if prefix is not None:
         monkeypatch.setattr(gpu_setup.sys, "prefix", prefix)
@@ -147,7 +147,7 @@ def test_detect_carries_the_probe_states(monkeypatch):
     monkeypatch.setattr(gpu_setup.models, "cuda_runtime_present", lambda: True)
     monkeypatch.setattr(gpu_setup, "_venv_python", lambda: None)
     monkeypatch.setattr(gpu_setup, "_lock_versions", lambda: {})
-    monkeypatch.setattr(gpu_setup.shutil, "which", lambda name: None)
+    monkeypatch.setattr(gpu_setup, "resolve_uv", lambda: None)
     monkeypatch.setattr(gpu_setup.platform, "machine", lambda: "x86_64")
     state = gpu_setup.detect()
     assert state.nvidia.state is gpus.ProbeState.UNKNOWN
@@ -254,13 +254,13 @@ def test_detect_skips_the_amd_probe_on_a_hybrid_machine(monkeypatch):
 def test_detect_routes_the_environment(monkeypatch):
     _stub_probes(monkeypatch, uv=True, prefix="/home/user/app/.venv")
     state = gpu_setup.detect()
-    assert state.uv is True
+    assert state.uv == "/usr/bin/uv"
     assert state.x86_64 is True
     assert state.native_package is False
 
     _stub_probes(monkeypatch, uv=False, machine="aarch64", prefix="/usr")
     state = gpu_setup.detect()
-    assert state.uv is False
+    assert state.uv is None
     assert state.x86_64 is False
     assert state.native_package is True
 
@@ -409,8 +409,9 @@ def test_install_argv_is_route_and_lock_aware():
         venv_python=Path("/venv/bin/python"),
         lock_versions={"nvidia-cublas-cu12": "1.2.3", "nvidia-cudnn-cu12": "4.5.6"},
     )
+    # #994: the install step runs the RESOLVED uv path, not the bare name.
     assert gpu_setup._install_argv(state) == [
-        "uv",
+        "/usr/bin/uv",
         "pip",
         "install",
         "--python",
@@ -432,7 +433,7 @@ def test_plan_installs_into_the_apps_own_environment_when_it_can():
     assert len(steps) == 1
     assert steps[0].argv is not None
     assert steps[0].argv[:5] == [
-        "uv",
+        "/usr/bin/uv",  # #994: the resolved uv path
         "pip",
         "install",
         "--python",
@@ -455,13 +456,47 @@ def test_plan_fails_closed_when_no_lock_is_findable():
 
 
 def test_plan_without_uv_prints_the_command_instead_of_running():
-    state = _state(nvidia="NVIDIA GeForce RTX 5090", runtime_present=False, uv=False)
+    state = _state(nvidia="NVIDIA GeForce RTX 5090", runtime_present=False, uv=None)
     steps = gpu_setup.plan(state)
     assert len(steps) == 1
     assert steps[0].argv is None
-    assert "uv is not on PATH" in steps[0].what
+    assert "uv was not found" in steps[0].what
     assert len(steps[0].commands) == 1
     assert steps[0].commands[0].startswith("uv pip install --python /venv/bin/python")
+
+
+def test_plan_uses_the_resolved_uv_path():
+    """#994: when uv resolves beyond PATH (a desktop launcher misses
+    ~/.local/bin), the install step runs the resolved path — not the bare
+    name the child would fail to launch."""
+    state = _state(
+        nvidia="NVIDIA GeForce RTX 5090", runtime_present=False, uv="/opt/uv/uv"
+    )
+    steps = gpu_setup.plan(state)
+    assert len(steps) == 1
+    assert steps[0].argv is not None
+    assert steps[0].argv[0] == "/opt/uv/uv"
+
+
+def test_detect_resolves_uv_beyond_path(monkeypatch, tmp_path):
+    """#994: a uv the machine has but a desktop launcher's PATH cannot see
+    (pipx and the Astral installer both land in ~/.local/bin) must still be
+    found — or the GPU fixer drops to guidance on a machine that has uv."""
+    uv_bin = tmp_path / ".local" / "bin"
+    uv_bin.mkdir(parents=True)
+    uv = uv_bin / "uv"
+    uv.write_text("#!/bin/sh\necho uv 0.10.0\n")
+    uv.chmod(0o755)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("PATH", "")  # nothing on PATH — only the fake home
+    monkeypatch.setattr(gpus, "probe_nvidia", lambda: _probe(None))
+    monkeypatch.setattr(gpus, "probe_amd", lambda: _probe(None))
+    monkeypatch.setattr(gpu_setup.models, "cuda_runtime_present", lambda: True)
+    monkeypatch.setattr(gpu_setup, "_venv_python", lambda: Path("/venv/bin/python"))
+    monkeypatch.setattr(gpu_setup, "_lock_versions", lambda: {})
+    monkeypatch.setattr(gpu_setup.platform, "machine", lambda: "x86_64")
+    state = gpu_setup.detect()
+    assert state.uv == str(uv)
 
 
 def test_plan_route_awareness_for_venv_less_routes():
@@ -612,11 +647,15 @@ def test_consent_applies_the_printed_install(monkeypatch, capsys):
     assert gpu_setup.ensure_gpu(assume_yes=True) == 0
     out = capsys.readouterr().out
     # Everything that ran was printed first ...
-    assert "$ uv pip install --python /venv/bin/python nvidia-cublas-cu12==1.2.3" in out
-    # ... and exactly the locked install ran — into the app's own python.
+    assert (
+        "$ /usr/bin/uv pip install --python /venv/bin/python nvidia-cublas-cu12==1.2.3"
+        in out
+    )
+    # ... and exactly the locked install ran — into the app's own python,
+    # through the resolved uv path (#994).
     assert calls == [
         [
-            "uv",
+            "/usr/bin/uv",
             "pip",
             "install",
             "--python",

@@ -451,6 +451,39 @@ def test_install_command_force_torch_switches_from_the_default_index():
     assert gui_download._GRANITE_SPEC not in command
 
 
+def test_install_tools_command_resolves_uv_beyond_path(monkeypatch, tmp_path):
+    """#994: a desktop launcher's PATH misses ~/.local/bin — a uv the
+    machine has (pipx, the Astral installer) must still run, or the button
+    dead-ends on a machine that has uv."""
+    from type_as_you_speak import gui_download, model_cache
+
+    monkeypatch.setattr(model_cache, "native_tools_dir", lambda: tmp_path)
+    uv_bin = tmp_path / "home" / ".local" / "bin"
+    uv_bin.mkdir(parents=True)
+    uv = uv_bin / "uv"
+    uv.write_text("#!/bin/sh\necho uv 0.10.0\n")
+    uv.chmod(0o755)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("PATH", "")
+    command, _ = gui_download.install_tools_command()
+    assert command[0] == str(uv)
+
+
+def test_install_tools_command_without_uv_raises_the_guided_error(
+    monkeypatch, tmp_path
+):
+    """#994: with uv unresolvable the route must not build a command that
+    dead-ends at launch — it raises the dedicated error the window turns
+    into a guided step with the exact install command."""
+    from type_as_you_speak import gui_download, model_cache
+
+    monkeypatch.setattr(model_cache, "native_tools_dir", lambda: tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))  # no uv under the fake home
+    monkeypatch.setenv("PATH", "")
+    with pytest.raises(gui_download.UvUnavailable):
+        gui_download.install_tools_command()
+
+
 def test_prefetch_tells_users_how_to_validate(settings, monkeypatch):
     from type_as_you_speak import gui_download
 
@@ -510,13 +543,16 @@ def test_broken_runtime_retry_does_not_refetch_weights(settings, monkeypatch):
 )
 def test_install_in_unseeded_source_environment(monkeypatch, device, force):
     from importlib import util
-    from type_as_you_speak import __version__, gui_download
+    from type_as_you_speak import __version__, gui_download, model_cache
 
     monkeypatch.setattr(util, "find_spec", lambda name: None)
+    # #994: pin the resolver — the test checks the command shape, not the
+    # machine's uv.
+    monkeypatch.setattr(model_cache, "resolve_uv", lambda: "/usr/bin/uv")
     monkeypatch.setattr(gui_download.sys, "prefix", "/test/venv")
     monkeypatch.setattr(gui_download.sys, "executable", "/test/venv/bin/python")
     command, env = gui_download.install_tools_command(device, force_torch=force)
-    assert command[:3] == ["uv", "pip", "install"]
+    assert command[:3] == ["/usr/bin/uv", "pip", "install"]
     assert command[command.index("--python") + 1] == "/test/venv/bin/python"
     assert "--system" not in command
     assert ("--torch-backend" in command) == (device == "cpu")
@@ -539,14 +575,17 @@ def test_native_granite_install_is_private_and_matches_the_extra(
     import tomllib
     from pathlib import Path
     from importlib import util
-    from type_as_you_speak import gui_download
+    from type_as_you_speak import gui_download, model_cache
 
     root = tmp_path / "user data"
     monkeypatch.setenv("XDG_DATA_HOME", str(root))
     monkeypatch.setattr(sys, "prefix", sys.base_prefix)
     monkeypatch.setattr(util, "find_spec", lambda name: object() if has_pip else None)
+    # #994: pin the resolver — the test checks the command shape, not the
+    # machine's uv.
+    monkeypatch.setattr(model_cache, "resolve_uv", lambda: "/usr/bin/uv")
     command, env = gui_download.install_tools_command(device)
-    assert command[:3] == ["uv", "pip", "install"]
+    assert command[:3] == ["/usr/bin/uv", "pip", "install"]
     assert command[command.index("--python") + 1] == sys.executable
     target = Path(command[command.index("--target") + 1])
     assert target == root / "type-as-you-speak" / "tools" / sys.implementation.cache_tag

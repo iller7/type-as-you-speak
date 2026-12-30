@@ -885,6 +885,14 @@ def test_shared_tools_dir_is_none_inside_a_venv(monkeypatch, tmp_path):
     assert cohere_asr.tools_hint().count("pip install") == 1
 
 
+def test_tools_hint_native_route_points_at_the_button(monkeypatch, tmp_path):
+    """#994: the native route no longer asks the user to install uv first —
+    Install system tools provides what it needs, so the hint is the button."""
+    monkeypatch.setattr(sys, "prefix", sys.base_prefix)
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    assert cohere_asr.tools_hint() == "Choose Install system tools in Settings."
+
+
 def test_cohere_worker_finds_private_tools_without_running_site_hooks(
     monkeypatch, tmp_path
 ):

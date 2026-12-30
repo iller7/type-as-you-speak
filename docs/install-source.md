@@ -64,7 +64,7 @@ Configuration already present is preserved; new sample configuration is private.
 
 ### Optional engine tools
 
-The source installer creates a private environment without pip. **Install system tools** uses `uv pip install` with the app’s exact interpreter and version. If the desktop cannot find `uv`, make it available on your PATH and run the command shown in Settings from a terminal. Avoid `sudo` and system Python.
+The source installer creates a private environment without pip. **Install system tools** uses `uv pip install` with the app’s exact interpreter and version. The app resolves `uv` beyond the desktop PATH — including `~/.local/bin`, where pipx and the Astral installer put it — so an installed-but-invisible `uv` works; if `uv` is genuinely missing the button prints the exact install command instead of dead-ending. Avoid `sudo` and system Python.
 
 The optional tools (Granite, Parakeet and Cohere share one chain) are installed on demand, outside the initial locked sync. A source upgrade creates a fresh environment, so check **Install system tools** again after upgrading. The [model cache](install-first-run.md#download-a-model) is separate.
 

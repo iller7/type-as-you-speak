@@ -1858,17 +1858,36 @@ def test_language_switch_tracks_the_multilingual_model(standalone, monkeypatch, 
     assert ("verify" in standalone.dl_btn.text()) == cached
 
 
-def test_missing_uv_explains_the_prerequisite(standalone, monkeypatch):
+@pytest.mark.parametrize(
+    "uv_command",
+    [
+        ["uv", "pip", "install"],
+        # #994: the resolved absolute path must hit the same uv guidance —
+        # the guard cannot match the bare name only.
+        ["/home/user/.local/bin/uv", "pip", "install"],
+    ],
+)
+def test_missing_uv_explains_the_prerequisite(standalone, monkeypatch, uv_command):
     from types import SimpleNamespace
     from type_as_you_speak import torch_backend
 
     monkeypatch.setattr(torch_backend, "missing_deps", lambda: ["torch"])
     standalone._set_engine("granite")
-    standalone._install = SimpleNamespace(
-        command=["uv", "pip", "install"], deleteLater=lambda: None
-    )
+    standalone._install = SimpleNamespace(command=uv_command, deleteLater=lambda: None)
     standalone._install_finished("launch-failed", -1)
-    assert "Install uv" in standalone.install_status.text()
+    # #994 reword: no apt command (the Ubuntu archives do not package uv) —
+    # pipx and the official installer are the routes that work everywhere.
+    assert "uv could not be started" in standalone.install_status.text()
+    assert "pipx install uv" in standalone.install_status.text()
+    assert standalone.install_btn.isEnabled()
+
+
+def test_missing_uv_offers_a_guided_step_not_a_dead_end(standalone):
+    """#994: the uv-missing outcome carries the exact install command and
+    the retry path — the button must never dead-end on a missing uv."""
+    standalone._install_finished("uv-missing", -1)
+    text = standalone.install_status.text()
+    assert "pipx install uv" in text
     assert standalone.install_btn.isEnabled()
 
 

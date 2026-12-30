@@ -41,7 +41,6 @@ from __future__ import annotations
 import ctypes
 import platform
 import shlex
-import shutil
 import site
 import subprocess
 import sys
@@ -49,6 +48,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import console, cuda, gpus, models, wiring
+from .model_cache import resolve_uv
 
 # The download is large (the cublas wheel alone is ~0.6 GB per uv.lock), so
 # the install step gets a generous timeout — longer than the input fixer's.
@@ -68,7 +68,8 @@ class State:
     venv_python: Path | None  # the app environment's own python; None when
     # this process runs from a distro package prefix or an unknown env
     native_package: bool  # running from a distro package prefix (/usr)
-    uv: bool  # uv is on PATH
+    uv: str | None  # the resolved uv path (#994: beyond PATH too); None
+    # when uv cannot be found — the install step runs that path itself
     x86_64: bool  # the locked cuda extra's platform gate
     lock_versions: dict[str, str]  # pinned versions when a lockfile is found
 
@@ -178,7 +179,7 @@ def detect() -> State:
         runtime_present=models.cuda_runtime_present(),
         venv_python=_venv_python(),
         native_package=Path(sys.prefix).is_relative_to(Path("/usr")),
-        uv=shutil.which("uv") is not None,
+        uv=resolve_uv(),
         x86_64=platform.machine() == "x86_64",
         lock_versions=_lock_versions(),
     )
@@ -234,8 +235,10 @@ def rocm_guidance() -> list[str]:
 def _install_argv(state: State) -> list[str]:
     """The exact uv invocation for the detected route: the app environment's
     own python and the four locked packages, pinned from uv.lock. Only
-    called when a lock was found — the no-lock route is guidance-only."""
-    argv = ["uv", "pip", "install", "--python", str(state.venv_python)]
+    called when a lock was found — the no-lock route is guidance-only.
+    The resolved uv path runs the install (#994); the bare name is the
+    manual command's wording for the guidance-only route."""
+    argv = [state.uv or "uv", "pip", "install", "--python", str(state.venv_python)]
     for name in cuda.CUDA_PACKAGES:
         version = state.lock_versions.get(name)
         argv.append(f"{name}=={version}" if version else name)
@@ -277,9 +280,10 @@ def plan(state: State) -> list[Step]:
         elif not state.uv:
             steps.append(
                 Step(
-                    what="uv is not on PATH — the app will not run the "
-                    "install itself; install uv (docs/install-source.md "
-                    "documents it) or run this yourself:",
+                    what="uv was not found — not on PATH, nor in ~/.local/bin "
+                    "or ~/.cargo/bin — the app will not run the install "
+                    "itself; install uv (your package manager, or pipx "
+                    "install uv) or run this yourself:",
                     commands=[command],
                 )
             )
