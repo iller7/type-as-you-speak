@@ -34,3 +34,15 @@ def test_command_help_is_plain_even_on_a_terminal(monkeypatch):
     monkeypatch.setenv("PYTHON_COLORS", "1")
     assert "\x1b" in command.format_help()  # the terminal really colours here
     assert "\x1b" not in cli.format_command_help(command)
+
+
+def test_help_leads_with_examples():
+    """clig.dev's most-repeated advice is to lead with examples: `tays --help`
+    should show a newcomer what to actually run, not only a flag list. The
+    examples block names real invocations with the ``tays`` prefix — a prefix
+    the subcommand list never uses — so these pin that the block exists and
+    carries the two commands a first-time user needs first."""
+    help_text = cli.build_parser().format_help()
+    assert "examples:" in help_text
+    assert "tays toggle" in help_text
+    assert "tays setup" in help_text
