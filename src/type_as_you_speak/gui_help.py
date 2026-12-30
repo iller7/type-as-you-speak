@@ -442,8 +442,14 @@ class HelpPanel(QWidget):
         # the current tip instead of leaving the old scheme's mark on show.
         # The mark rides the tuple since #937, so the re-show keeps it.
         self._last: tuple[str, str, str] = ("", "", "")
-        gui_wave.scheme_changed.connect(lambda _scheme: self._reshow_last())
+        gui_wave.scheme_changed.connect(self._on_scheme_changed)
         self.show_hint()
+
+    def _on_scheme_changed(self, _scheme: object) -> None:
+        """The bridge carries the new scheme: repaint the tip the panel
+        baked (#750/#937). A bound method, not a lambda — the closure
+        would hold every HelpPanel alive for the app's lifetime (#922)."""
+        self._reshow_last()
 
     def show_hint(self) -> None:
         """The neutral first state: what the panel is for."""

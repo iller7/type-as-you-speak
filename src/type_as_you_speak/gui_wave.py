@@ -563,7 +563,15 @@ def apply_app_palette() -> None:
 
 
 # The bridge's palette path: every scheme change re-wears the palette.
-_bridge.scheme_changed.connect(lambda _scheme: apply_app_palette())
+# A module-level function, not a lambda, so no connection line carries a
+# closure (#922).
+
+
+def _apply_palette_on_scheme(_scheme: object) -> None:
+    apply_app_palette()
+
+
+_bridge.scheme_changed.connect(_apply_palette_on_scheme)
 
 
 def style_tab_bar(tab_bar) -> None:

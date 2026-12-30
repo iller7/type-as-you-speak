@@ -30,8 +30,9 @@ objects, not duplicates.
 """
 
 import os
+import weakref
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QObject, Qt
 from PySide6.QtGui import QIcon, QPalette
 from PySide6.QtWidgets import (
     QApplication,
@@ -72,7 +73,12 @@ class _MutedLabel(QLabel):
         super().__init__(text, parent)
         self.setTextFormat(Qt.TextFormat.PlainText)
         self._follow_hint_grey()
-        gui_wave.scheme_changed.connect(lambda _scheme: self._follow_hint_grey())
+        gui_wave.scheme_changed.connect(self._on_scheme_changed)
+
+    def _on_scheme_changed(self, _scheme: object) -> None:
+        """Bound-method follow (#922): a lambda closure would hold every
+        hint label alive for the app's lifetime."""
+        self._follow_hint_grey()
 
     def _follow_hint_grey(self) -> None:
         app = QApplication.instance()
@@ -126,6 +132,25 @@ class _OwnerPage(QWidget):
         raise AttributeError(
             f"{type(self).__name__!r} object has no attribute {name!r}"
         )
+
+
+class _SchemeWatcher(QObject):
+    """#922: the tracked receiver for a page's bridge connection. The
+    page classes mirror and delegate every attribute onto their owner,
+    and PySide's receiver tracking for a bound page method confuses that
+    mirroring — the owner's next signal-to-signal connect then fails. A
+    plain child QObject carries the connection instead: no mirroring to
+    confuse, the page held only weakly, and the watcher dies with its
+    page parent so the connection cannot outlive it."""
+
+    def __init__(self, page: QWidget) -> None:
+        super().__init__(page)
+        self._page = weakref.ref(page)
+
+    def on_scheme_changed(self, _scheme: object) -> None:
+        page = self._page()
+        if page is not None:
+            page._on_scheme_page()
 
 
 class ModelPage(_OwnerPage):
@@ -211,7 +236,8 @@ class ModelPage(_OwnerPage):
         # once the window's lifecycle controller exists — #701; reload()
         # re-applies it from the config regardless.)
         self._set_vendor_logos()
-        gui_wave.scheme_changed.connect(lambda _scheme: self._set_vendor_logos())
+        self._scheme_watcher = _SchemeWatcher(self)
+        gui_wave.scheme_changed.connect(self._scheme_watcher.on_scheme_changed)
         eng_label = QLabel(self.tr("Engine:"))
         self._register(eng_label, gui_data.TIPS["engine"], title=self.tr("Engine"))
         f.addRow(eng_label, eng_col)
@@ -557,6 +583,11 @@ class ModelPage(_OwnerPage):
         # after every builder) applies the initial state.
         for rb in self._eng_btns.values():
             rb.toggled.connect(lambda _checked: self._apply_engine_state())
+
+    def _on_scheme_page(self) -> None:
+        """The watcher's hook (#922): re-bake the vendor logos with the
+        palette's ink on a scheme change."""
+        self._set_vendor_logos()
 
     def _set_vendor_logos(self) -> None:
         """Each engine radio's vendor logo beside its name (#750): the mark
