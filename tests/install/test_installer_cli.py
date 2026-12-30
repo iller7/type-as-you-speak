@@ -285,6 +285,132 @@ def test_install_deps_flag_runs_the_package_manager(tmp_path):
     assert "pactl is now available" in result.stdout
 
 
+def test_uv_present_is_reported_with_its_version(tmp_path):
+    """#997: the prerequisite list shows uv and its version — a visible ok
+    line like every other tool — instead of passing silently."""
+    commands, _log = _dep_offer_environment(tmp_path)  # plants a uv 0.9.0 stub
+    result = subprocess.run(
+        [BASH, str(ROOT / "install.sh"), "--no-daemon"],
+        env=_installer_env(tmp_path, commands),
+        capture_output=True,
+        text=True,
+        input="",
+        timeout=15,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "uv 0.9.0" in result.stdout
+
+
+def test_missing_uv_is_offered_not_a_docs_dead_end(tmp_path):
+    """#997: uv is a system tool the installer provides. With uv absent the
+    installer offers the exact install command (consent), not a 'see the
+    docs' dead-end; a non-interactive run only prints the command."""
+    commands, log = _dep_offer_environment(tmp_path)
+    (commands / "uv").unlink()  # uv absent
+    result = subprocess.run(
+        [BASH, str(ROOT / "install.sh"), "--no-daemon"],
+        env=_installer_env(tmp_path, commands),
+        capture_output=True,
+        text=True,
+        input="",
+        timeout=15,
+    )
+    combined = result.stdout + result.stderr
+    assert not log.exists()  # non-interactive: prints, installs nothing
+    assert "dnf install -y uv" in combined
+    assert (
+        "see the source install docs (docs/install-source.md) for setup" not in combined
+    )
+
+
+def test_old_uv_reports_an_upgrade_not_a_silent_pass(tmp_path):
+    """#997: the 0.9 floor is enforced. An old uv gets a clear 'too old'
+    message + upgrade command, not a silent pass that fails obscurely later."""
+    commands, log = _dep_offer_environment(tmp_path)
+    uv = commands / "uv"
+    uv.write_text("#!/bin/sh\necho uv 0.8.1\n")
+    uv.chmod(0o755)
+    result = subprocess.run(
+        [BASH, str(ROOT / "install.sh"), "--no-daemon"],
+        env=_installer_env(tmp_path, commands),
+        capture_output=True,
+        text=True,
+        input="",
+        timeout=15,
+    )
+    combined = result.stdout + result.stderr
+    assert "too old" in combined
+    assert not log.exists()  # non-interactive: prints, installs nothing
+
+
+def test_install_deps_flag_installs_missing_uv(tmp_path):
+    """#997: --install-deps consents for uv too — the installer drives the
+    distro manager, then re-checks before building (the package-offer
+    contract, issue #17, applied to uv)."""
+    commands, log = _dep_offer_environment(tmp_path, missing=())
+    (commands / "uv").unlink()
+    provide = (
+        f"printf '#!/bin/sh\\necho uv 0.10.0\\n' > '{commands}/uv'\n"
+        f"chmod +x '{commands}/uv'\n"
+    )
+    for name in ("dnf", "apt-get"):
+        manager = commands / name
+        manager.write_text(f'#!/bin/sh\necho "{name}: $*" >> "{log}"\n{provide}')
+        manager.chmod(0o755)
+    result = subprocess.run(
+        [BASH, str(ROOT / "install.sh"), "--no-daemon", "--install-deps"],
+        env=_installer_env(tmp_path, commands),
+        capture_output=True,
+        text=True,
+        input="",
+        timeout=15,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = log.read_text()
+    assert "dnf: install -y uv" in calls
+    if os.geteuid() != 0:
+        assert "sudo: dnf install -y uv" in calls
+    assert "uv missing" in result.stdout  # the report line that triggered it
+
+
+@pytest.mark.parametrize(
+    ("answer", "installs"),
+    [(b"y\n", True), (b"\n", False)],
+)
+def test_terminal_prompt_asks_before_installing_uv(tmp_path, answer, installs):
+    """#997: on a terminal the uv offer asks y/N and defaults to no. Yes
+    installs uv and the build proceeds; the default declines — and because
+    uv is a hard build requirement the installer then stops with the exact
+    command instead of dead-ending on a docs pointer."""
+    commands, log = _dep_offer_environment(tmp_path, missing=())
+    (commands / "uv").unlink()
+    provide = (
+        f"printf '#!/bin/sh\\necho uv 0.10.0\\n' > '{commands}/uv'\n"
+        f"chmod +x '{commands}/uv'\n"
+    )
+    for name in ("dnf", "apt-get"):
+        manager = commands / name
+        manager.write_text(f'#!/bin/sh\necho "{name}: $*" >> "{log}"\n{provide}')
+        manager.chmod(0o755)
+    output, code = _run_on_pty(
+        [BASH, str(ROOT / "install.sh"), "--no-daemon"],
+        _installer_env(tmp_path, commands),
+        answer,
+    )
+    assert "Install uv 0.9 or later now?" in output
+    assert "dnf install -y uv" in output
+    calls = log.read_text() if log.exists() else ""
+    if installs:
+        assert code == 0, output
+        assert "dnf: install -y uv" in calls
+    else:
+        assert code == 1, output
+        assert "Skipped — install uv later with:" in output
+        assert "dnf install -y uv" in output
+        assert "still required" in output
+        assert calls == ""
+
+
 def _run_on_pty(argv, env, feed):
     """Run argv attached to a pseudo-terminal and feed it `feed` once, so the
     installer's y/N prompt reads the answer. Returns (output, exit code)."""

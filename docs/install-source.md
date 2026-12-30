@@ -46,7 +46,7 @@ cd type-as-you-speak
 ./install.sh
 ```
 
-Install uv 0.9 or later first — for example `pipx install uv`, or use your distro's uv. The installer uses your existing Python 3.11–3.14 and never replaces system Python or downloads another interpreter. The installer checks OS prerequisites; when a tool is missing it shows the exact distro package-manager command and offers to install it — on a terminal you answer y/N (default no), and `--install-deps` consents for unattended runs. sudo drives the distro package manager only for packages you approve, and a non-interactive run only prints the command. Stop dictation before installing or updating.
+The installer uses your existing Python 3.11–3.14 and never replaces system Python or downloads another interpreter. The installer checks OS prerequisites, including uv 0.9 or later (reported with its version); when a tool is missing or too old it shows the exact command — the distro package-manager command for OS packages, `pipx install uv` for uv — and offers to install it, on a terminal you answer y/N (default no), and `--install-deps` consents for unattended runs. sudo drives the distro package manager only for packages you approve, and a non-interactive run only prints the command. Stop dictation before installing or updating.
 
 Normal installation uses `uv.lock` and installs a snapshot of the application with its GUI into a new private environment. Build, dependency consistency and CLI checks must pass before the active environment changes. Editing or pulling the checkout then leaves the installed snapshot unchanged. Contributors who want editable code should use `make setup`; see [CONTRIBUTING.md](https://github.com/iller7/type-as-you-speak/blob/master/CONTRIBUTING.md).
 
