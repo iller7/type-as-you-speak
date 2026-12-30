@@ -701,6 +701,14 @@ TIPS = {
         "decides which window stays on top, so this button can't "
         "do it here."
     ),
+    "first_run_guidance": (
+        "The highlighted row is your first-run guide: it names the "
+        "one thing to do next — install the engine's system tools, "
+        "download your model, or press Start — and it follows you "
+        "through the journey. Once you are no longer blocked it "
+        "steps aside, and the Help panel's step guide keeps your "
+        "place."
+    ),
 }
 
 # Desktop-specific keep-above guidance for Wayland sessions (issue #267): the

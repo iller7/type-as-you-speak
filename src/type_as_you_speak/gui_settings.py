@@ -210,6 +210,11 @@ class SettingsWindow(QMainWindow):
     # and listens; the standalone window has no panel (native tooltips only).
     help_tip = Signal(str, str)
 
+    # The first-run journey's advance (#990): the download child reported a
+    # validated success while the journey was active — the monitor flashes
+    # the global Start in place and says the same words as the step guide.
+    model_validated = Signal()
+
     def __init__(self, embedded: bool = False) -> None:
         super().__init__()
         self._embedded = embedded
@@ -608,6 +613,35 @@ class SettingsWindow(QMainWindow):
         lives on the controller with its data; the monitor relays it
         instead of re-deriving it from privates)."""
         return self._lifecycle.guidance_target()
+
+    # The first-run journey's public interface (#990) — the same #803
+    # relay shape: the journey state and the callout row live on the
+    # controller (the guidance rule's data owner), the monitor conducts
+    # through these names.
+    def journey_begin(self) -> None:
+        """The guidance firing (a blocked open or a refused Start)
+        begins the journey; the callout row rises with it."""
+        self._lifecycle.journey_begin()
+
+    def journey_state(self) -> tuple[bool, int]:
+        """(active, step) — the journey's current state."""
+        return self._lifecycle.journey_state()
+
+    def journey_note_started(self) -> None:
+        """The first Start press completes the step guide's Step 2."""
+        self._lifecycle.journey_note_started()
+
+    def journey_end(self) -> None:
+        """The ✕ dismissal ends the journey; a later refusal begins it
+        again."""
+        self._lifecycle.journey_end()
+
+    def refresh_callouts(self) -> None:
+        """Re-derive the callout row (language, slot, visibility) from
+        the journey state, the engine choice and the guidance rule —
+        also the scheme flip's re-style path (the row's treatment is
+        token-driven)."""
+        self._lifecycle.refresh_callouts()
 
     def status_line(self, st: dict) -> str:
         """The shared bar's declared host interface (#803): the status

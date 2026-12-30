@@ -201,6 +201,22 @@ def unstyle_action_button(btn: QAbstractButton) -> None:
         btn.setProperty(ACTION_KIND_PROPERTY, None)
 
 
+def style_callout_label(label: QLabel) -> None:
+    """The first-run callout row's treatment (#990): a highlighted row
+    in the register's family — the tint step, the accent border, the
+    radius and the padding, the word on the ink — token-driven, so both
+    schemes fall out for free. One mechanism, one treatment: the row
+    rises beside whichever control the guidance points at, and the
+    settings family's chrome stays out of it (this is a row, not a
+    raised action — the register's button language does not apply)."""
+    t = gui_wave.current_palette()
+    label.setStyleSheet(
+        f"QLabel {{ background: {t['tint']}; color: {t['ink']};"
+        f" border: 1px solid {t['accent']}; border-radius: 8px;"
+        f" padding: 6px 14px; }}"
+    )
+
+
 def restyle_action_buttons(root: QWidget) -> None:
     """Re-wear the register on every control that remembers its kind
     (#992): one walk per scheme flip per surface — the Monitor delegates

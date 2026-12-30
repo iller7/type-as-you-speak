@@ -1382,6 +1382,201 @@ def test_a_ready_engine_gets_no_guidance(make_monitor, monkeypatch):
     assert mon._settings.install_btn.graphicsEffect() is None
 
 
+# ---- the first-run journey (#990): callout row, step guide, advance -------
+
+
+def test_a_blocked_first_open_begins_the_journey_and_raises_the_callout(
+    make_monitor,
+):
+    """#990: the flash gets attention; the callout row communicates it.
+    A blocked first open begins the journey (Step 1) and the row rises
+    beside the pointed-at control — Download for whisper — with the
+    first-model language; the install slot stays hidden."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    s = mon._settings
+    assert s.journey_state() == (True, 1)
+    assert s.callout_download.isVisible(), "the callout did not rise"
+    assert not s.callout_install.isVisible()
+    assert s.callout_download.text() == (
+        "Whisper is chosen by default — a good everyday balance, and it "
+        "needs nothing extra. Choose Download to fetch your first model; "
+        "it stays on this machine. You may pick another engine instead."
+    )
+
+
+def test_the_callout_moves_to_install_for_a_tooling_engine(make_monitor, monkeypatch):
+    """#990's consistency directive: the Install system tools button
+    carries the same callout as Download — one mechanism, drawn beside
+    whichever control the guidance points at, with the tooling-harness
+    language."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    _stub_engine(mon, monkeypatch, "granite", tools_missing=True, model_cached=True)
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    s = mon._settings
+    assert s.journey_state() == (True, 1)
+    assert s.callout_install.isVisible(), "the callout did not move to Install"
+    assert not s.callout_download.isVisible()
+    assert s.callout_install.text() == (
+        "Granite needs its system tools before the model can run. Choose "
+        "Install system tools first, then Download."
+    )
+
+
+def test_choosing_a_tooling_engine_switches_the_callout_language(
+    make_monitor, monkeypatch
+):
+    """#990: choosing another engine switches the row's language to the
+    harness step and moves the callout to Install system tools — the
+    engine radios' own hook (the controller's applicability pass)
+    refreshes the row, no second mechanism."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    lc = mon._settings._lifecycle
+    state = {"engine": "whisper", "tools_missing": False}
+    monkeypatch.setattr(lc, "_engine_value", lambda: state["engine"])
+    monkeypatch.setattr(lc, "_tools_missing", lambda: ["torch"] if state["tools_missing"] else [])
+    monkeypatch.setattr(lc, "_gpu_tools_gap", lambda: False)
+    monkeypatch.setattr(lc, "_model_cached", lambda name: False)
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    s = mon._settings
+    assert s.callout_download.isVisible()
+    # The user picks granite: the radios' hook runs the refresh.
+    state["engine"] = "granite"
+    state["tools_missing"] = True
+    lc._apply_engine_state()
+    QApplication.processEvents()
+    assert s.callout_install.isVisible(), "the callout did not follow the engine"
+    assert not s.callout_download.isVisible()
+    assert "Granite needs its system tools" in s.callout_install.text()
+
+
+def test_the_callout_flips_to_completion_and_the_global_start_flashes(
+    make_monitor, monkeypatch
+):
+    """#990's journey advance: validated success while the journey is
+    active flips the row to the completion language, the GLOBAL Start
+    (the unified bottom row, #991/#993) flashes in place — no tab
+    switch — and the status line says the same thing."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    s = mon._settings
+    lc = s._lifecycle
+    monkeypatch.setattr(lc, "_model_cached", lambda name: True)
+    # The download child reports the validated success — the real
+    # outcome path, journey and all.
+    lc._download_finished("ready", 0)
+    QApplication.processEvents()
+    assert s.journey_state() == (True, 2), "the step guide did not advance"
+    assert s.callout_download.text() == (
+        "Download done! Press Start to dictate — or set up your key "
+        "binding to dictate from anywhere."
+    )
+    assert s.callout_download.isVisible()
+    assert mon.tabs.currentIndex() == 2, "the advance must not switch tabs"
+    assert mon._status.session_btn.graphicsEffect() is not None, (
+        "the global Start did not flash"
+    )
+    assert "Press Start" in mon.statusBar().currentMessage()
+
+
+def test_the_first_start_advances_the_guide_and_stands_the_callout_down(
+    make_monitor, monkeypatch
+):
+    """#990: the first Start press completes Step 2 — the blocked-state
+    guidance (flash + callout) stands down, and the step guide runs on
+    to Step 3 (bind a shortcut), carried by the Help panel."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    s = mon._settings
+    lc = s._lifecycle
+    monkeypatch.setattr(lc, "_model_cached", lambda name: True)
+    lc._download_finished("ready", 0)
+    QApplication.processEvents()
+    assert s.journey_state() == (True, 2)
+    # The session starts — the phase reader's real path.
+    mon._show_phase({"state": "listening"})
+    QApplication.processEvents()
+    assert s.journey_state() == (True, 3), "the guide did not reach Step 3"
+    assert not s.callout_download.isVisible(), "the callout stood down late"
+    assert not s.callout_install.isVisible()
+
+
+def test_dismissal_ends_the_journey_and_a_refused_start_begins_it_again(
+    make_monitor,
+):
+    """#990: the ✕ dismissal is respected — the journey ends and the
+    panel returns to its usual hover behaviour. A refused Start (the
+    user is blocked again) begins the journey again."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    s = mon._settings
+    assert s.journey_state() == (True, 1)
+    mon._help.closeRequested.emit()
+    QApplication.processEvents()
+    assert s.journey_state() == (False, 0)
+    assert not s.callout_download.isVisible()
+    # Blocked again: the refusal guidance begins the journey anew.
+    mon._first_run_guidance()
+    assert s.journey_state() == (True, 1)
+    assert s.callout_download.isVisible()
+
+
+def test_the_callout_row_is_registered_for_help(make_monitor):
+    """#970's lesson: every surface gets help. The callout row joins
+    the hover stream with its own TIPS entry — one entry for the one
+    mechanism, both slots registered to it."""
+    from type_as_you_speak import gui_data
+
+    mon = make_monitor()
+    s = mon._settings
+    assert "first_run_guidance" in gui_data.TIPS
+    assert s._tips.get(s.callout_download) == gui_data.TIPS["first_run_guidance"]
+    assert s._tips.get(s.callout_install) == gui_data.TIPS["first_run_guidance"]
+
+
+def test_a_ready_engine_gets_no_journey(make_monitor, monkeypatch):
+    """The usual user's journey never begins: a cached model means no
+    guidance, no callout, no proactive panel — today's behaviour,
+    unchanged."""
+    mon = make_monitor()
+    _stub_engine(mon, monkeypatch, "granite", tools_missing=False, model_cached=True)
+    mon.show()
+    mon._first_run_guidance()
+    assert mon._settings.journey_state() == (False, 0)
+    assert not mon._settings.callout_download.isVisible()
+    assert not mon._settings.callout_install.isVisible()
+
+
 def test_a_guide_request_applies_the_same_rule(make_monitor, monkeypatch):
     """#288 walk — one logic, every surface: a refused start from the
     tray, a keybind or the CLI writes a guide request instead of running
