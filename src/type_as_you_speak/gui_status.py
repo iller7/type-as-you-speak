@@ -15,7 +15,7 @@ from time import monotonic
 
 from PySide6.QtCore import QObject, QThreadPool, QTimer, Signal, Slot
 
-from PySide6.QtGui import QIcon, Qt
+from PySide6.QtGui import Qt
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -248,14 +248,17 @@ class StatusPanel(QWidget):
         the scheme's accent with ▶, Stop the amber with ◼ — text and
         icon together, so the state reads at a glance; Cancel's ✕ rides
         the ink like its word. The unavailable state's plain Toggle
-        promises no action, so it carries neither. The colour lives on
-        the buttons themselves, so the standalone bar wears it too."""
+        promises no action, so it carries no glyph and its word rides
+        the muted ink — but #992 gave it the register's chrome too: its
+        disabled Cancel neighbour wears it, and one bare native button
+        beside a registered one is the split #992 removes. The colour
+        lives on the buttons themselves, so the standalone bar wears it
+        too."""
         kind = gui_card.session_kind(
             self.session_btn.text(), self.tr("Stop"), self.tr("Start")
         )
         if kind is None:
-            self.session_btn.setIcon(QIcon())
-            self.session_btn.setStyleSheet("")
+            gui_card.style_unavailable_button(self.session_btn)
         else:
             gui_card.style_action_button(self.session_btn, kind)
         gui_card.style_action_button(self.cancel_btn, "cancel")

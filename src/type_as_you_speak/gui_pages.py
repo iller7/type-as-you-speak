@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import bug_report, gui_data, gui_history_map, gui_wave, history
+from . import bug_report, gui_card, gui_data, gui_history_map, gui_wave, history
 from .config import load_config
 
 
@@ -141,6 +141,9 @@ class SystemPage(QWidget):
         # explanation is a TIPS entry registered by SettingsWindow (the Help
         # panel is the help surface), so the button carries no native tooltip.
         self.bug_report_button = QPushButton(self.tr("Submit bug report"))
+        # #992: the designed register — the one styling language — so the
+        # button is not a native holdout beside the themed tabs.
+        gui_card.style_plain_button(self.bug_report_button)
         dform.addRow(self.bug_report_button)
         self.bug_report_status = QLabel("")
         self.bug_report_status.setWordWrap(True)
@@ -447,6 +450,13 @@ class HistoryPage(QWidget):
         self.delete_all_btn.setText(self.tr("Delete all entries"))
         self.delete_all_btn.clicked.connect(self._delete_all)
         all_row.addWidget(self.delete_all_btn)
+        # #992: the page's two raised text controls wear the designed
+        # register (QToolButtons included — the register's selector
+        # follows the widget family). The per-row ◇/✕ glyph controls and
+        # the pager ‹ › stay the flat inline form #683/#702 designed —
+        # they are row glyphs, not raised actions.
+        gui_card.style_plain_button(self.map_button)
+        gui_card.style_plain_button(self.delete_all_btn)
         ev.addLayout(all_row)
 
         layout = QVBoxLayout(self)

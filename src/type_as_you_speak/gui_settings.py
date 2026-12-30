@@ -80,7 +80,7 @@ from .config import (
     user_config_path,
     user_set_keys,
 )
-from . import gui_data, gui_system, gui_wave
+from . import gui_card, gui_data, gui_system, gui_wave
 from .gui_download import ModelDownload, ToolInstall
 
 
@@ -350,6 +350,14 @@ class SettingsWindow(QMainWindow):
         self.reset_btn.clicked.connect(self.reset_to_defaults)
         self.open_btn = QPushButton(self.tr("Open config file"))
         self.open_btn.clicked.connect(self._open_config_file)
+        # #992: the settings family wears the designed register — the one
+        # styling language (gui_card), not native buttons sitting beside
+        # the themed Live row. The words stay the text and the accessible
+        # names; the flip walk re-wears them (standalone: below, the
+        # window owns its connection; embedded: the host walks the whole
+        # window).
+        for b in (self.reset_btn, self.revert_btn, self.open_btn, self.save_btn):
+            gui_card.style_plain_button(b)
         actions.addStretch(1)
         for b in (self.reset_btn, self.revert_btn, self.open_btn, self.save_btn):
             actions.addWidget(b)
@@ -379,6 +387,11 @@ class SettingsWindow(QMainWindow):
             # its own, its host owns that.
             gui_wave.scheme_changed.connect(self._apply_tab_chrome)
             self._apply_tab_chrome()
+            # #992: the register flip too — the standalone window walks
+            # its own subtree; the embedded window's host walks the whole
+            # window instead, so the connection lives only here, like the
+            # tab strip's above.
+            gui_wave.scheme_changed.connect(self._restyle_action_buttons)
         # Embedded: the host lifts page() widgets into its own tab strip and
         # places actions_widget where it wants; this window shows nothing
         # itself (stays a hidden child of the host).
@@ -1084,6 +1097,15 @@ class SettingsWindow(QMainWindow):
             return  # embedded: the host owns the strip, not this window
         gui_wave.style_tab_bar(self.tabs.tabBar())
         self.tabs.setPalette(gui_wave.app_palette())
+
+    def _restyle_action_buttons(self) -> None:
+        """#992: the standalone window's register flip — the action row
+        and every page button re-wear the designed register from the new
+        palette (gui_card.restyle_action_buttons, the one walk). The
+        connection lives in the standalone branch only: an embedded
+        window shows nothing of its own, its host walks the whole window
+        (monitor._restyle_action_buttons)."""
+        gui_card.restyle_action_buttons(self)
 
     def _apply_appearance(self) -> None:
         """#830: apply the picked appearance right away — update this
