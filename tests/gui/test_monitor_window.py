@@ -458,22 +458,24 @@ def test_copy_control_is_the_diamond_icon(make_monitor):
 
 
 def test_shared_bar_keeps_status_and_help_only(make_monitor):
-    """#682/#991/#993: the shared bar keeps the status line and the Help
-    toggle. #991 moved Start/Cancel to the global bottom row's right end on
-    every tab; #993 completes the move — the Live card's contextual controls
-    (Copy/Clear/Pin) join the row's left on the Live tab, Show Pill joins
-    the always-present right zone, and the card hosts no action row of its
-    own (#671 drift accepted: the card and the pill no longer mirror each
-    other's full look — the window's UI language wins)."""
+    """#682/#991/#993/#1031: the shared bar keeps the status line and the
+    Help toggle. #991 moved Start/Cancel to the global bottom row's right
+    end on every tab; #993 completes the move — the Live card's contextual
+    controls (Copy/Clear/Pin) join the row's left on the Live tab, Show
+    Pill joins the always-present right zone, and the card hosts no action
+    row of its own (#671 drift accepted: the card and the pill no longer
+    mirror each other's full look — the window's UI language wins). #1031
+    unbusies the row: Cancel left it entirely — the panel carries no Cancel
+    button at all, and discard lives on the pill's row and `tays cancel`."""
     mon = make_monitor()
     bar = mon._status.layout()
     bar_widgets = [bar.itemAt(i).widget() for i in range(bar.count())]
     assert mon._status.session_btn not in bar_widgets
-    assert mon._status.cancel_btn not in bar_widgets
+    assert mon._status.cancel_btn is None, "Cancel left the Monitor's row (#1031)"
     assert mon._help_btn in bar_widgets
     # ... and they live on the global bottom row: contextual controls on
-    # the left, the always-present zone (Show Pill, Cancel, Start/Stop) on
-    # the right, one stretch between (#993).
+    # the left, the always-present zone (Show Pill, Start/Stop) on
+    # the right, one stretch between (#993/#1031).
     row = mon._global_actions.layout()
     row_widgets = [row.itemAt(i).widget() for i in range(row.count())]
     row_widgets = [w for w in row_widgets if w is not None]
@@ -483,7 +485,6 @@ def test_shared_bar_keeps_status_and_help_only(make_monitor):
         mon.clear_btn,
         mon.pin_btn,
         mon.pill_btn,
-        mon._status.cancel_btn,
         mon._status.session_btn,
     ]
     # One stretch splits the row; the always-present zone sits past it.
@@ -498,20 +499,21 @@ def test_shared_bar_keeps_status_and_help_only(make_monitor):
 
 def test_the_session_controls_are_reachable_on_every_tab(make_monitor):
     """#991: the global bottom row is present on every tab and carries
-    Start/Stop (and Cancel during a session) everywhere — the first-run
-    journey's "press Start" is reachable from the tab the journey leaves
-    the user on, not only from Live."""
+    Start/Stop everywhere — the first-run journey's "press Start" is
+    reachable from the tab the journey leaves the user on, not only from
+    Live. #1031: Cancel left the row (discard lives on the pill's row and
+    `tays cancel`) — the panel carries no Cancel button at all."""
     from PySide6.QtWidgets import QApplication
 
     mon = make_monitor(initial_tab=0)
     mon.show()
     QApplication.processEvents()
+    assert mon._status.cancel_btn is None, "Cancel left the row (#1031)"
     for index in range(mon.tabs.count()):
         mon.tabs.setCurrentIndex(index)
         QApplication.processEvents()
         assert not mon._global_actions.isHidden(), f"row hidden on tab {index}"
         assert not mon._status.session_btn.isHidden(), f"Start hidden on tab {index}"
-        assert not mon._status.cancel_btn.isHidden(), f"Cancel hidden on tab {index}"
 
 
 def test_the_global_row_toggles_contextual_controls_per_tab(make_monitor):
@@ -648,7 +650,6 @@ def test_every_row_control_carries_an_icon(make_monitor):
         mon.clear_btn,
         mon.pill_btn,
         mon.pin_btn,
-        mon._status.cancel_btn,
     ):
         assert not btn.icon().isNull(), "a row control lost its glyph"
 
@@ -782,16 +783,17 @@ def test_pill_button_carries_its_help_tip(make_monitor):
 
 
 def test_live_row_actions_drive_the_shared_bar_engine(make_monitor):
-    """#682: the relocated buttons keep the panel's action machinery —
-    Start/Cancel fire the same subprocess path the standalone bar uses."""
+    """#682/#1031: the relocated buttons keep the panel's action machinery —
+    Start fires the same subprocess path the standalone bar uses. Cancel
+    left the Monitor's row (#1031); its machinery stays pinned on the
+    surfaces that carry it (the standalone panel's test, the pill's)."""
     mon = make_monitor()
     ran: list = []
     mon._status._run_session_action = lambda kind: ran.append(kind)
-    # Cancel is only pressable while a session runs — show one first.
+    # Show a running session first so the toggle is live.
     mon._status._show_status({"running": True})
     mon._status.session_btn.click()
-    mon._status.cancel_btn.click()
-    assert ran == ["toggle", "cancel"]
+    assert ran == ["toggle"]
 
 
 def test_double_click_on_display_surfaces_toggles(make_monitor, monkeypatch):
@@ -1019,10 +1021,10 @@ def test_start_stop_button_cannot_take_focus(make_monitor):
         "a focusable Start/Stop would be re-triggered by the dictation it mirrors "
         "(the start/stop loop)"
     )
-    assert mon._status.cancel_btn.focusPolicy() == Qt.FocusPolicy.NoFocus, (
-        "a focusable Cancel would be re-triggered by the dictation it mirrors "
-        "(the same loop, one button over — #458)"
-    )
+    # #1031: Cancel left the Monitor's row entirely — there is no button
+    # to guard here; the surfaces that still carry it pin their own guard
+    # (the standalone panel's test).
+    assert mon._status.cancel_btn is None
 
 
 def test_help_button_and_its_close_cannot_take_focus(make_monitor):
@@ -1219,29 +1221,6 @@ def test_a_refused_start_shows_why_in_the_bar(make_monitor, monkeypatch):
     mon._status._session_clicked()
     wait_until(lambda: not mon._status._action_in_flight)
     assert "not cached" in mon.statusBar().currentMessage()
-
-
-def test_cancel_puts_the_cli_feedback_line_on_the_bar(make_monitor, monkeypatch):
-    """Cancel (#458) speaks through the same bar as toggle — the CLI's
-    "cancelled" line, re-labelled in the app's own words (#288) — and the
-    button is dead until a session runs: there is nothing to discard when
-    nothing was dictated."""
-    import subprocess
-
-    mon = make_monitor()
-    assert not mon._status.cancel_btn.isEnabled()
-    mon._status._reader.updated.emit({"running": True})
-    assert mon._status.cancel_btn.isEnabled()
-
-    def fake_tays(*args):
-        assert args == ("cancel",)
-        return subprocess.CompletedProcess([], 0, "tays: cancelled\n")
-
-    monkeypatch.setattr(mon._settings, "_tays", fake_tays)
-    monkeypatch.setattr(mon._status._reader, "refresh", lambda **_: None)
-    mon._status.cancel_btn.click()
-    wait_until(lambda: not mon._status._action_in_flight)
-    assert mon.statusBar().currentMessage() == "tays Dictation: cancelled"
 
 
 def test_a_first_open_with_nothing_cached_points_at_download(make_monitor):

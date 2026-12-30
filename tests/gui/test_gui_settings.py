@@ -2038,6 +2038,12 @@ def test_cancel_button_runs_only_while_a_session_is_live(standalone, monkeypatch
     )
     panel = StatusPanel(standalone, standalone)
     assert not panel.cancel_btn.isEnabled()
+    from PySide6.QtCore import Qt
+
+    assert panel.cancel_btn.focusPolicy() == Qt.FocusPolicy.NoFocus, (
+        "a focusable Cancel would be re-triggered by the dictation it mirrors "
+        "(the same loop, one button over — #458)"
+    )
     panel._reader.updated.emit({"running": True})
     assert panel.cancel_btn.isEnabled()
     feedback = []

@@ -16,7 +16,7 @@ Layout (one window, no duplication):
   │  │  global row below (#991/#993). Model /         │   │          │   it
   │  │  System / Corrections / Typing: one page.      │   │          │
   │  [Copy][Clear][Pin] Live · [Save][Revert][Open config] settings  │
-  │  [Show Pill] [Cancel] [Start/Stop] — right zone, every tab (#993)│
+  │  [Show Pill] [Start/Stop] — right zone, every tab (#993/#1031)   │
   └──────────────────────────────────────────────────────────────────┘
 
 #682: the shared bar keeps the status line and the Help toggle. #991: Start/Stop
@@ -24,9 +24,11 @@ and Cancel ride the global bottom row — present on every tab, reversing #682's
 Live-row placement so the control is reachable wherever the user is. #993
 settles the row's shape: the contextual group on the left (the Live tab's
 Copy/Clear/Pin; the settings pages' Save/Revert/Open config) and the
-always-present zone on the right — Show Pill, then Cancel, then Start/Stop
-(#686: right-aligned, Start/Stop rightmost). The Live card hosts no action row
-of its own — #671 drift accepted, the window's UI language outranks card-pill
+always-present zone on the right — Show Pill, then Start/Stop (#686:
+right-aligned, Start/Stop rightmost). #1031 unbusies the row: Cancel left
+it — the panel is built without one, and discard stays reachable on the
+pill's row and `tays cancel`. The Live card hosts no action row of its
+own — #671 drift accepted, the window's UI language outranks card-pill
 parity for the action row; the pill keeps its own row unchanged.
 
 The Help panel spans exactly the band between the shared bar and the global
@@ -184,9 +186,11 @@ class MonitorWindow(QMainWindow):
         # Shared bar (status line + Help toggle) above every tab — the same
         # implementation the standalone settings window uses. #682: the
         # bar keeps no session buttons; #991: Start/Cancel ride the global
-        # bottom row (relocated below), reachable on every tab.
+        # bottom row (relocated below), reachable on every tab. #1031:
+        # the row is unbusy — no Cancel button is built at all; discard
+        # stays on the pill's row and `tays cancel`.
         self._status = gui_settings.StatusPanel(
-            self._settings, self, session_controls=False
+            self._settings, self, session_controls=False, cancel_button=False
         )
 
         central = QWidget()
@@ -282,7 +286,9 @@ class MonitorWindow(QMainWindow):
         # right end (gui_card's one placement helper) so the control is
         # reachable wherever the user is — the first-run journey included.
         # #993: Show Pill joins the same always-present zone, just left of
-        # the session controls — the pill is raisable from any tab.
+        # the session controls — the pill is raisable from any tab. #1031:
+        # Cancel left the row — the helper places Show Pill and Start/Stop
+        # only (the panel carries no Cancel button).
         self._status.relocate_session_controls(global_row, ahead=(self.pill_btn,))
         root.addWidget(self._global_actions)
         self.tabs.currentChanged.connect(self._tab_changed)
