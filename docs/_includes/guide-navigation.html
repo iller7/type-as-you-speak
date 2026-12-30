@@ -2,7 +2,10 @@
   Guide navigation (previous / next / overview) scoped to the page's locale
   and labelled in it (issue #182). Locale pages carry `lang`; English pages
   carry `lang: en`; the guide list is filtered to the current locale so
-  prev/next never crosses languages.
+  prev/next never crosses languages. A page can force its Next slot with
+  `nav_next: <url>` (issue #988) — e.g. the last page of a group hands the
+  journey to the next group's first page; the target resolves within the
+  current locale and falls back to Overview when it does not.
 {%- endcomment -%}
 {%- assign nav_locale = page.lang | default: 'en' -%}
 {%- assign ui = site.data.i18n.strings[nav_locale] | default: site.data.i18n.strings.en -%}
@@ -29,9 +32,14 @@
       {% else %}
       <a href="{{ overview_url | relative_url }}"><span>{{ ui.overview | default: 'Overview' }}</span><strong>{{ overview_title | escape }}</strong></a>
       {% endif %}
-      {% if forloop.last == false %}
-      {% assign next = guides[next_index] %}
-      <a href="{{ next.url | relative_url }}" rel="next"><span>{{ ui.next | default: 'Next' }}</span><strong>{{ next.title | escape }}</strong></a>
+      {% assign next_page = nil %}
+      {% if page.nav_next %}
+        {% assign next_page = site.pages | where: "url", page.nav_next | where: "lang", nav_locale | first %}
+      {% elsif forloop.last == false %}
+        {% assign next_page = guides[next_index] %}
+      {% endif %}
+      {% if next_page %}
+      <a href="{{ next_page.url | relative_url }}" rel="next"><span>{{ ui.next | default: 'Next' }}</span><strong>{{ next_page.title | escape }}</strong></a>
       {% else %}
       <a href="{{ overview_url | relative_url }}"><span>{{ ui.overview | default: 'Overview' }}</span><strong>{{ overview_title | escape }}</strong></a>
       {% endif %}
