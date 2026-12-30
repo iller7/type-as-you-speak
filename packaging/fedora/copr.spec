@@ -2,7 +2,7 @@
 Name:           type-as-you-speak
 Version:        @VERSION@
 Release:        0.1.copr%{?dist}
-Summary:        Local dictation for Linux (Wayland and X11)
+Summary:        AI voice dictation - privacy-first local dictation for Linux (Wayland and X11)
 License:        AGPL-3.0-only
 URL:            https://github.com/iller7/type-as-you-speak
 Source0:        tays-%{version}.tar.gz

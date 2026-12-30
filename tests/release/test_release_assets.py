@@ -3,6 +3,7 @@
 import importlib.util
 import io
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -319,7 +320,14 @@ def test_installed_wheel_rejects_wrong_runtime_version(distributions):
     path = next(distributions.glob("*.whl"))
     with zipfile.ZipFile(path) as wheel:
         contents = {name: wheel.read(name) for name in wheel.namelist()}
-    contents["type_as_you_speak/__init__.py"] = b'__version__ = "0.0.1"\n'
+    # Dial the shipped init back to an older version while keeping its real
+    # shape, so the CLI still starts and reports: the identity comparison,
+    # not an ImportError, must be what rejects the wheel.
+    init = contents["type_as_you_speak/__init__.py"]
+    contents["type_as_you_speak/__init__.py"] = re.sub(
+        rb'__version__ = "[^"]+"', b'__version__ = "0.0.1"', init, count=1
+    )
+    assert contents["type_as_you_speak/__init__.py"] != init, "version rewrite missed"
     with zipfile.ZipFile(path, "w") as wheel:
         for name, data in contents.items():
             wheel.writestr(name, data)

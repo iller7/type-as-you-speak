@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Faizal Sahebdin
 # SPDX-License-Identifier: AGPL-3.0-only
-"""type-as-you-speak — Mac-like, type-as-you-speak dictation for Linux (Wayland & X11).
+"""type-as-you-speak — AI voice dictation - privacy-first local dictation for Linux (Wayland & X11).
 
 Press a key and the words you speak are typed into the focused window as you
 talk: each word finalises with full sentence context, so it never changes and
@@ -17,3 +17,8 @@ from .privacy import configure_environment as _configure_environment
 _configure_environment()
 
 __version__ = "0.13.0"  # x-release-please-version
+
+# Product tagline: the single declaration. The CLI help reads this constant;
+# packaging and metadata surfaces embed it verbatim and are pinned by
+# tests/release/test_product_tagline.py so they cannot drift apart.
+TAGLINE = "AI voice dictation - privacy-first local dictation"
