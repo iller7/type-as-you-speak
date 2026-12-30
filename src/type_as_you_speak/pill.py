@@ -568,6 +568,7 @@ def _hide_on_signal(win: PillWindow) -> None:
 
 def main() -> int:
     app = QApplication.instance() or QApplication(sys.argv)
+    gui_wave.install_app_identity(app)
     gui_wave.apply_app_palette()
     win = PillWindow()
     win.show()

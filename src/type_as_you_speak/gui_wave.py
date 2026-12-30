@@ -21,6 +21,7 @@ from PySide6.QtGui import QGuiApplication, QColor, QPainter, QPalette, QPixmap
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import QApplication
 
+from .autostart import APP_ENTRY_ID
 from .monitor_state import WaveHistory
 
 # Phase words — one owner for every surface that shows phase (#671: moved
@@ -551,6 +552,19 @@ def app_palette() -> QPalette:
     ):
         pal.setColor(role, QColor(t["stroke"]))
     return pal
+
+
+def install_app_identity(app) -> None:
+    """Wear the product's desktop identity app-wide (#955). Every entry
+    point calls it right after the QApplication exists and before its
+    first window, so the desktop portal is offered a resolvable app ID —
+    the installed application entry's name — instead of an empty string,
+    which is what made every tray launch log
+    ``qt.qpa.services: ... App info not found for ''``. Both names come
+    from autostart, the module that owns and installs the desktop entry;
+    never a second copy of the identity."""
+    app.setApplicationName(APP_ENTRY_ID)
+    app.setDesktopFileName(APP_ENTRY_ID)
 
 
 def apply_app_palette() -> None:
