@@ -1875,7 +1875,10 @@ def test_missing_uv_explains_the_prerequisite(standalone, monkeypatch, uv_comman
     standalone._set_engine("granite")
     standalone._install = SimpleNamespace(command=uv_command, deleteLater=lambda: None)
     standalone._install_finished("launch-failed", -1)
-    assert "Install uv" in standalone.install_status.text()
+    # #994 reword: no apt command (the Ubuntu archives do not package uv) —
+    # pipx and the official installer are the routes that work everywhere.
+    assert "uv could not be started" in standalone.install_status.text()
+    assert "pipx install uv" in standalone.install_status.text()
     assert standalone.install_btn.isEnabled()
 
 

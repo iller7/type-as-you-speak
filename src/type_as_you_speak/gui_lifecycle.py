@@ -686,13 +686,18 @@ class SettingsLifecycleController(QObject):
                 )
         elif outcome == "uv-missing":
             # #994: no dead-end on a missing uv — a guided step with the
-            # exact install command, not a refusal.
+            # exact install command, not a refusal. No apt command: the
+            # Ubuntu archives do not package uv (verified noble + resolute,
+            # 2026-12-30) — pipx and the official installer are the routes
+            # that work there; dnf/pacman package it.
             self.install_status.setText(
                 self.tr(
                     "uv is missing — Install system tools installs the engine "
-                    "chain through uv. Install uv (sudo apt install uv, "
-                    "sudo dnf install uv, sudo pacman -S uv, or pipx install "
-                    "uv), then retry Install system tools."
+                    "chain through uv. Install uv with pipx install uv, or "
+                    "the official installer: curl -LsSf "
+                    "https://astral.sh/uv/install.sh | sh (Fedora: sudo dnf "
+                    "install uv; Arch: sudo pacman -S uv), then retry Install "
+                    "system tools."
                 )
             )
             self._host._say(
@@ -710,9 +715,10 @@ class SettingsLifecycleController(QObject):
             # for the rare broken-install case.
             self.install_status.setText(
                 self.tr(
-                    "uv could not be started — Install uv again (sudo apt "
-                    "install uv, sudo dnf install uv, or pipx install uv), "
-                    "then retry Install system tools."
+                    "uv could not be started — install a working uv again "
+                    "(pipx install uv, or the official installer: curl "
+                    "-LsSf https://astral.sh/uv/install.sh | sh), then retry "
+                    "Install system tools."
                 )
             )
         else:
