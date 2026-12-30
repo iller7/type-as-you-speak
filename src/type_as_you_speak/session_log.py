@@ -11,6 +11,11 @@ honest home — it depends on nothing but the standard library, so every
 module (session core, engines, hooks, desktop surfaces) can import it
 without coupling.
 
+The diagnostics master switch (#965) lives here too: the flag every writer
+consults, set by each process bootstrap from the loaded config
+(``diagnostics``, default on). Off mutes the diagnostic family; the
+content contract holds either way.
+
 The content contract is unchanged: diagnostics name keys and states, never
 values — no speech, hotwords, credentials or file contents (the privacy
 contract; ``tays logs``' docstring states the same for the file).
@@ -25,8 +30,32 @@ import time
 # with one constant, so a log read across surfaces orders by one clock.
 STAMP_FORMAT = "%Y-%m-%dT%H:%M:%S"
 
+# The diagnostics master switch (#965): config key ``diagnostics`` (default
+# on), the settings window's System-tab checkbox. This leaf reads nothing:
+# each process bootstrap sets the flag from the loaded config — runtime for
+# every CLI process, resident for the holder — and the writers consult it
+# (log below, system._log_line, the tray's Qt sink, the download outcome).
+# Off mutes the diagnostic family; notifications and on-screen surfaces
+# are unaffected, and the content contract holds either way.
+_enabled = True
+
+
+def set_enabled(enabled: bool) -> None:
+    """Set the diagnostics master switch (#965) — the process bootstrap's
+    call, from the loaded config. Process-wide: every writer in this
+    process follows from here."""
+    global _enabled
+    _enabled = bool(enabled)
+
+
+def is_enabled() -> bool:
+    """Whether this process writes diagnostic lines (#965)."""
+    return _enabled
+
 
 def log(msg):
+    if not _enabled:
+        return
     print(f"[live] {msg}", file=sys.stderr, flush=True)
 
 

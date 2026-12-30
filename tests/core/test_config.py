@@ -49,6 +49,17 @@ def test_replace_at_end_default_and_env(tmp_path, monkeypatch):
     assert config.load_config()["replace_at_end"] is False
 
 
+def test_diagnostics_default_and_env(tmp_path, monkeypatch):
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    # Default ON (#965): the diagnostic log family writes unless the user
+    # turns the master switch off — an existing install never changes.
+    assert config.load_config()["diagnostics"] is True
+    monkeypatch.setenv("DICTATE_DIAGNOSTICS", "0")
+    assert config.load_config()["diagnostics"] is False
+
+
 def test_voice_commands_default_and_env(tmp_path, monkeypatch):
     for name in config._ENV_MAP:
         monkeypatch.delenv(name, raising=False)

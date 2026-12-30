@@ -379,6 +379,14 @@ TIPS = {
         ".en models - they understand English only (the list will mark "
         "them, and can switch to the matching all-language model)."
     ),
+    "diagnostics": (
+        "Writes the diagnostic log family - session, system lifecycle, "
+        "tray, monitor, pill and model-download lines: states and counts, "
+        "never dictated text. Turn off for zero diagnostic output: "
+        "notifications and on-screen surfaces are unaffected, but a "
+        "problem then leaves no trace to diagnose. Save, then "
+        "stop/restart dictation to apply."
+    ),
     "strict_offline": (
         "Block direct Internet access during dictation and "
         "require models you already downloaded. Model downloads "
