@@ -906,6 +906,22 @@ div.highlight {
 div pre.highlight {
   background: unset;
 }
+/* The copy button (issue #986): it sits in the block's top-right corner and
+   is invisible (opacity: 0) until the block is hovered — but opacity does not
+   disable pointer events, so the corner box intercepts mouse selection of any
+   line reaching it, and a mis-aimed click copies the whole block (on the
+   install pages, pasting the wrong example value into the shell). Keep the
+   button inert until the block is hovered or focused, then fully interactive;
+   give the visible button the code background so the corner reads as an
+   intentional chip instead of an icon floating over the text. */
+div.highlighter-rouge > button {
+  pointer-events: none;
+}
+div.highlighter-rouge:hover > button,
+div.highlighter-rouge:focus-within > button {
+  pointer-events: auto;
+  background: var(--code);
+}
 @media (max-width: 800px) {
   .landing-hero {
     gap: 30px;
