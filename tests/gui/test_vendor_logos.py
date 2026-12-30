@@ -4,10 +4,8 @@ SVG marks. The marks are decorative: the words carry the facts, so the
 licence lines live in one metadata table (gui_vendors) instead of buried in
 hover prose, and the Help panel's engine tips lead with them."""
 
-import base64
-
 import pytest
-from PySide6.QtGui import QColor, QImage
+from PySide6.QtGui import QColor
 
 from type_as_you_speak import gui_data, gui_vendors, gui_wave
 
@@ -123,30 +121,29 @@ def test_ink_mark_follows_the_scheme(qapp, monkeypatch):
     assert gui_vendors.logo_pixmap("whisper", 18) is dark
 
 
-def test_rich_raster_supersamples_the_mark_for_the_panel(qapp):
-    """QTextDocument draws inline images at fractional positions and
-    resamples them, so a 1:1 raster comes out soft-jagged in the Help
-    panel's HTML (#750, maintainer's review). The rich-text path therefore
-    gets the mark at RICH_SCALE times the logical size — the HTML's
-    width/height still carry the logical geometry, and the radios keep the
-    crisp 1:1 raster."""
-    ibm = gui_vendors.logo_rich_pixmap("granite", 18)
-    assert (ibm.width(), ibm.height()) == (
-        40 * gui_vendors.RICH_SCALE,
-        15 * gui_vendors.RICH_SCALE,
-    )
-    sq = gui_vendors.logo_rich_pixmap("whisper", 18)
-    assert (sq.width(), sq.height()) == (
-        18 * gui_vendors.RICH_SCALE,
-        18 * gui_vendors.RICH_SCALE,
-    )
+def test_rich_rasters_ship_at_device_resolution(qapp):
+    """#947: QTextDocument resamples <img> rasters with point sampling —
+    proven with a synthetic 3:1 pattern that comes back as binary
+    alternation, never greyed — so a supersampled raster grains every thin
+    edge that misses its grid, while a raster equal to the slot's
+    device-pixel geometry blits pixel-identical (verified offscreen, bare
+    and inside a valign="middle" row). The rich-text marks therefore ship
+    at device resolution — logical x round(dpr), 1:1 at the offscreen dpr
+    — and the HTML's width/height still carry the logical geometry. The
+    #750-era supersample ("headroom to soften into") is what #947 removes:
+    it guaranteed a mismatch, so every badge was point-sampled."""
+    ibm = gui_vendors.mark_pixmap("granite", 18)
+    assert (ibm.width(), ibm.height()) == (40, 15)
+    sq = gui_vendors.mark_pixmap("whisper", 18)
+    assert (sq.width(), sq.height()) == (18, 18)
     # Same scheme and size: cached, not re-rendered.
-    assert gui_vendors.logo_rich_pixmap("granite", 18) is ibm
+    assert gui_vendors.mark_pixmap("granite", 18) is ibm
 
 
 def test_help_panel_img_carries_the_logical_geometry(qapp):
-    """The supersampled resource must not leak into the layout: the HTML's
-    width/height stay at the logical size, exactly as the radios show it."""
+    """The device-resolution resource must not leak into the layout: the
+    HTML's width/height stay at the logical size, exactly as the radios
+    show it (#947 keeps the slot logical; the blit is 1:1)."""
     from type_as_you_speak.gui_help import HelpPanel
 
     panel = HelpPanel()
@@ -213,8 +210,8 @@ def test_a_missing_mark_degrades_instead_of_crashing(qapp, monkeypatch, tmp_path
 
     monkeypatch.setattr(gui_vendors, "ICONS_DIR", tmp_path)
     assert gui_vendors.logo_pixmap("whisper", 18) is None
-    assert gui_vendors.logo_rich_pixmap("whisper", 18) is None
-    assert gui_vendors.link_badge_uri("github", gui_vendors.LINK_HEIGHT) is None
+    assert gui_vendors.mark_pixmap("whisper", 18) is None
+    assert gui_vendors.mark_pixmap("github", gui_vendors.LINK_HEIGHT) is None
     panel = HelpPanel()
     panel.show_tip("Whisper", gui_data.TIPS["engine_whisper"])
     assert "<img" not in panel._body.toHtml()
@@ -227,20 +224,19 @@ def test_a_missing_mark_degrades_instead_of_crashing(qapp, monkeypatch, tmp_path
 def test_every_link_mark_exists_and_renders(qapp):
     for name in gui_vendors.LINK_MARKS:
         assert (gui_vendors.ICONS_DIR / gui_vendors.LINK_MARKS[name]).is_file(), name
-        uri = gui_vendors.link_badge_uri(name, gui_vendors.LINK_HEIGHT)
-        assert uri is not None and uri.startswith("data:image/png;base64,"), name
-        img = QImage.fromData(base64.b64decode(uri.split(",", 1)[1]))
-        # Supersampled for rich text (the RICH_SCALE path). The square
-        # marks raster square; the Ko-fi symbol's 241×194 viewBox keeps
-        # its proportions (#945).
-        if name == "kofi":
-            assert img.height() == gui_vendors.LINK_HEIGHT * gui_vendors.RICH_SCALE
-            assert img.width() > img.height(), name
-        else:
-            assert (img.width(), img.height()) == (
-                gui_vendors.LINK_HEIGHT * gui_vendors.RICH_SCALE,
-                gui_vendors.LINK_HEIGHT * gui_vendors.RICH_SCALE,
-            ), name
+        pixmap = gui_vendors.mark_pixmap(name, gui_vendors.LINK_HEIGHT)
+        assert pixmap is not None, name
+        # Device resolution (#947): the raster equals the consuming slot's
+        # device-pixel geometry — logical x round(dpr), 1:1 at the
+        # offscreen dpr — so every surface blits it pixel-identical
+        # instead of resampling it into speckle. The slot carries the
+        # mark's own proportions (#945), the Ko-fi symbol among them.
+        scale = gui_vendors.device_scale()
+        geom = gui_vendors.link_badge_geometry(name, gui_vendors.LINK_HEIGHT)
+        assert (pixmap.width(), pixmap.height()) == (
+            geom[0] * scale,
+            geom[1] * scale,
+        ), name
 
 
 def test_link_badges_render_in_the_scheme_ink(qapp):
@@ -248,8 +244,7 @@ def test_link_badges_render_in_the_scheme_ink(qapp):
     the single-colour vendor marks, so they read on both schemes (#930)."""
     expected = QColor(gui_wave.current_palette()["ink"]).getRgb()[:3]
     for name in ("github", "issues"):
-        uri = gui_vendors.link_badge_uri(name, gui_vendors.LINK_HEIGHT)
-        img = QImage.fromData(base64.b64decode(uri.split(",", 1)[1]))
+        img = gui_vendors.mark_pixmap(name, gui_vendors.LINK_HEIGHT).toImage()
         painted = [
             img.pixelColor(x, y).getRgb()[:3]
             for y in range(img.height())
@@ -282,8 +277,7 @@ def test_the_donation_marks_carry_their_brand_art(qapp):
             encoding="utf-8"
         )
         assert hue.upper() in text.upper(), name
-        uri = gui_vendors.link_badge_uri(name, gui_vendors.LINK_HEIGHT)
-        img = QImage.fromData(base64.b64decode(uri.split(",", 1)[1]))
+        img = gui_vendors.mark_pixmap(name, gui_vendors.LINK_HEIGHT).toImage()
         painted = [
             img.pixelColor(x, y).getRgb()[:3]
             for y in range(img.height())
@@ -319,11 +313,11 @@ def test_the_sponsors_heart_does_not_follow_the_scheme(qapp, monkeypatch):
     """The muted pink is scheme-invariant: the ink swap is a no-op for
     the heart, so both schemes render the identical badge (the cache still
     keys the scheme, exactly as the vendor marks')."""
-    light = gui_vendors.link_badge_uri("sponsor", gui_vendors.LINK_HEIGHT)
+    light = gui_vendors.mark_pixmap("sponsor", gui_vendors.LINK_HEIGHT).toImage()
     monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
     monkeypatch.setattr(gui_wave, "current_palette", lambda: {"ink": "#f5f5f5"})
-    dark = gui_vendors.link_badge_uri("sponsor", gui_vendors.LINK_HEIGHT)
-    assert dark is not None and dark == light
+    dark = gui_vendors.mark_pixmap("sponsor", gui_vendors.LINK_HEIGHT).toImage()
+    assert dark == light
 
 
 def test_the_kofi_outline_follows_the_scheme(qapp, monkeypatch):
@@ -331,18 +325,18 @@ def test_the_kofi_outline_follows_the_scheme(qapp, monkeypatch):
     face gets the kit's dark outline, the dark face its white variant —
     so the two schemes render different badges (the cache keys the
     scheme, exactly as the vendor marks')."""
-    light = gui_vendors.link_badge_uri("kofi", gui_vendors.LINK_HEIGHT)
+    light = gui_vendors.mark_pixmap("kofi", gui_vendors.LINK_HEIGHT).toImage()
     monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
     monkeypatch.setattr(gui_wave, "current_palette", lambda: {"ink": "#f5f5f5"})
-    dark = gui_vendors.link_badge_uri("kofi", gui_vendors.LINK_HEIGHT)
-    assert dark is not None and dark != light
+    dark = gui_vendors.mark_pixmap("kofi", gui_vendors.LINK_HEIGHT).toImage()
+    assert dark != light
 
 
 def test_link_badges_follow_the_scheme(qapp, monkeypatch):
     # The cache keys the scheme (as the vendor marks do) and the ink comes
     # from the active palette, so a scheme change re-renders a new badge.
-    light = gui_vendors.link_badge_uri("github", gui_vendors.LINK_HEIGHT)
+    light = gui_vendors.mark_pixmap("github", gui_vendors.LINK_HEIGHT).toImage()
     monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
     monkeypatch.setattr(gui_wave, "current_palette", lambda: {"ink": "#f5f5f5"})
-    dark = gui_vendors.link_badge_uri("github", gui_vendors.LINK_HEIGHT)
-    assert dark is not None and dark != light
+    dark = gui_vendors.mark_pixmap("github", gui_vendors.LINK_HEIGHT).toImage()
+    assert dark != light

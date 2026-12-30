@@ -4,7 +4,7 @@
 
 import html
 
-from PySide6.QtCore import QUrl, Signal
+from PySide6.QtCore import QEvent, QUrl, Signal
 from PySide6.QtGui import Qt, QTextDocument
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -34,6 +34,28 @@ def _bold_label(label: QLabel, size_pt: float | None = None) -> None:
     if size_pt is not None:
         f.setPointSizeF(size_pt)
     label.setFont(f)
+
+
+class _MarkLabel(QLabel):
+    """One link row's mark: the radios' consumption pattern — a widget
+    pixmap blit at device resolution, integer positions (#947) — that
+    still feeds the cursor's help stream: hovering any part of a link
+    explains it (#930, the #285 walk), the mark included. Plain Qt
+    enter/leave, and the one destination the words' anchors use (#930)."""
+
+    hovered = Signal(str)
+
+    def __init__(self, url: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._url = url
+
+    def enterEvent(self, event: QEvent) -> None:
+        self.hovered.emit(self._url)
+        super().enterEvent(event)
+
+    def leaveEvent(self, event: QEvent) -> None:
+        self.hovered.emit("")
+        super().leaveEvent(event)
 
 
 class AboutView(QWidget):
@@ -155,13 +177,14 @@ class AboutView(QWidget):
         v.addStretch(1)
 
         # The project and donation links (#910): each carries its mark
-        # beside the words — the badge rides inside the anchor, so it is
-        # as clickable as the text — and the donation pair shares one row:
+        # beside the words — the mark is a decorative widget-pixmap blit
+        # at device resolution (#947), the words the anchor, exactly the
+        # removal link's shape — and the donation pair shares one row:
         # GitHub Sponsors is the primary channel, Ko-fi the optional
-        # secondary (FUNDING.yml, issue #831). The scheme-aware badges bake
-        # the scheme's ink and the donation pair bakes its brand hues
-        # (#930), so a theme change re-renders the rows (the vendor marks'
-        # pattern, #750).
+        # secondary (FUNDING.yml, issue #831). The scheme-aware marks bake
+        # the scheme's ink and the donation pair the brands' hues
+        # (#930/#945), so a theme change re-renders them (the vendor
+        # marks' pattern, #750).
         self._link_rows: list[list[tuple[str, str, str]]] = [
             [
                 (
@@ -234,14 +257,35 @@ class AboutView(QWidget):
             # mark either (#937) — the words alone, like its page shape.
             "",
         )
+        self._link_row_widgets: list[QWidget] = []
         self._link_labels: list[QLabel] = []
+        self._link_marks: list[_MarkLabel] = []
         for _segments in self._link_rows:
-            label = QLabel()
-            label.setOpenExternalLinks(True)
-            label.setWordWrap(True)
-            label.linkHovered.connect(self._on_link_hovered)
-            v.addWidget(label)
-            self._link_labels.append(label)
+            row = QWidget()
+            flow = QHBoxLayout(row)
+            flow.setContentsMargins(0, 0, 0, 0)
+            flow.setSpacing(6)
+            for _index, (mark, text, url) in enumerate(_segments):
+                if _index:
+                    flow.addWidget(QLabel("·"))
+                # The mark is a pixmap blit — the radios' consumption
+                # pattern (#750/#947): integer-positioned, 1:1, never a
+                # document image, so nothing resamples it — and it feeds
+                # the help stream on hover like the words do (#930). The
+                # words are the anchor, exactly as the removal link above.
+                badge = _MarkLabel(url)
+                badge.hovered.connect(self._on_link_hovered)
+                words = QLabel(f'<a href="{url}">{html.escape(text)}</a>')
+                words.setOpenExternalLinks(True)
+                words.setWordWrap(True)
+                words.linkHovered.connect(self._on_link_hovered)
+                flow.addWidget(badge)
+                flow.addWidget(words)
+                self._link_marks.append(badge)
+                self._link_labels.append(words)
+            flow.addStretch(1)
+            v.addWidget(row)
+            self._link_row_widgets.append(row)
         self._render_links()
         # A bound method, not a lambda: the bridge is module-level, and a
         # lambda closure would hold every AboutView alive for the app's
@@ -271,35 +315,22 @@ class AboutView(QWidget):
         self.reference.emit(title, tip, mark)
 
     def _render_links(self) -> None:
-        """(Re)paint the link rows: the scheme-aware badges bake the active
-        scheme's ink and the donation pair the brands' own marks (#945), so
-        a theme change re-renders them (the vendor marks' pattern,
-        #750/#910). A missing badge degrades to the words alone — the
-        tray's icon pattern — it never drops the link."""
-        for label, segments in zip(self._link_labels, self._link_rows):
-            parts = []
-            for mark, text, url in segments:
-                badge = ""
-                uri = gui_vendors.link_badge_uri(mark, gui_vendors.LINK_HEIGHT)
-                geom = gui_vendors.link_badge_geometry(mark, gui_vendors.LINK_HEIGHT)
-                if uri is not None and geom is not None:
-                    # The badge carries its own proportions (#945): the
-                    # supersampled raster shrinks to the mark's viewBox
-                    # aspect, so the Ko-fi symbol keeps its width instead
-                    # of being squeezed into a square slot.
-                    # valign="middle" centres the badge with the words — an
-                    # inline <img> defaults to the text baseline, which parks
-                    # a 24px mark well above a ~13px line and reads as
-                    # misaligned (maintainer's About-tab screenshot).
-                    badge = (
-                        f'<img src="{uri}" '
-                        f'width="{geom[0]}" '
-                        f'height="{geom[1]}" '
-                        f'valign="middle" alt="">'
-                    )
-                inner = f"{badge} {html.escape(text)}".strip()
-                parts.append(f'<a href="{url}">{inner}</a>')
-            label.setText(" · ".join(parts))
+        """(Re)paint the link rows' marks: the scheme-aware ones bake the
+        active scheme's ink and the donation pair the brands' own marks
+        (#945), so a theme change re-renders them (the vendor marks'
+        pattern, #750/#910). The words are static anchors — their colour
+        follows the palette on its own — so only the pixmaps re-render,
+        each blitted 1:1 at its own proportions (#945/#947). A missing
+        mark degrades to the words alone — the tray's icon pattern — it
+        never drops the link."""
+        segments = (seg for row in self._link_rows for seg in row)
+        for badge, (mark, _text, _url) in zip(self._link_marks, segments):
+            pixmap = gui_vendors.mark_pixmap(mark, gui_vendors.LINK_HEIGHT)
+            if pixmap is None:
+                badge.setVisible(False)
+                continue
+            badge.setVisible(True)
+            badge.setPixmap(pixmap)
 
     def _command_table(self) -> QTableWidget:
         """The `tays` commands as a table: one row per command, the command
@@ -432,7 +463,7 @@ class HelpPanel(QWidget):
         cannot disagree about who made an engine or under what licence.
 
         A link's tip (#937) leads with the link's badge instead — ``mark``
-        names it in gui_vendors.LINK_MARKS — at the same supersampled
+        names it in gui_vendors.LINK_MARKS — at the same device-resolution
         quality, the words on the same line; a missing badge degrades to
         the words alone, the vendor block's own contract. Commands and the
         removal anchor carry no mark and stay plain words."""
@@ -441,7 +472,7 @@ class HelpPanel(QWidget):
         self._last = (title, tip, mark)
         self._heading.setText(title or self.tr("Help"))
         if mark:
-            pixmap = gui_vendors.link_rich_pixmap(mark, gui_vendors.LINK_HEIGHT)
+            pixmap = gui_vendors.mark_pixmap(mark, gui_vendors.LINK_HEIGHT)
             if pixmap is None:
                 # A missing badge degrades to the words alone (#937).
                 self._body.setPlainText(tip)
@@ -455,7 +486,7 @@ class HelpPanel(QWidget):
         if vendor is None:
             self._body.setPlainText(tip)
             return
-        pixmap = gui_vendors.logo_rich_pixmap(vendor.engine, gui_vendors.LOGO_HEIGHT)
+        pixmap = gui_vendors.mark_pixmap(vendor.engine, gui_vendors.LOGO_HEIGHT)
         if pixmap is None:
             # A missing mark degrades to the tip's words alone (#750).
             self._body.setPlainText(tip)
@@ -468,12 +499,13 @@ class HelpPanel(QWidget):
         )
 
     def _embed_mark(self, pixmap, key: str) -> str:
-        """The <img> opening for a supersampled mark: the raster enters the
-        document as a resource (gui_vendors.RICH_SCALE) so QTextDocument's
-        resampling has headroom to soften into, the geometry stays logical —
+        """The <img> opening for a device-resolution mark: the raster enters
+        the document as a resource at logical x device_scale
+        (gui_vendors), so QTextDocument blits it 1:1 instead of
+        point-sampling it into speckle (#947); the geometry stays logical —
         the radios' pattern (#750). The vendor and link paths share it so
         they cannot drift apart (#937)."""
-        scale = gui_vendors.RICH_SCALE
+        scale = gui_vendors.device_scale()
         document = self._body.document()
         document.addResource(
             QTextDocument.ResourceType.ImageResource, QUrl(key), pixmap
