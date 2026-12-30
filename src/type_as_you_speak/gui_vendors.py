@@ -101,17 +101,21 @@ VENDORS: dict[str, Vendor] = {
 
 # The About page's link badges (#910): one small mark per project and
 # donation link, rendered by the same pipeline as the vendor marks below.
-# Two colour classes (#930): github and issues bake the scheme's ink (the
-# __INK__ fill swapped at render time — dark-on-light, light-on-dark),
-# while the donation pair bakes its muted brand hue — the hue angle of
-# Ko-fi red #FF5E5B and Sponsors pink #EA4AAA, each from the brand's own
-# published CSS, desaturated and lightness-walked to clear >= 3:1 against
-# both product faces (#933) — fixed, so the ink substitution is a no-op
-# for them. The badges are decorative link
-# identifiers, the words carry the facts, and no endorsement is implied.
-# Each file's header comment records the mark's source and licence. All
-# four are square 24-viewBox marks, so the rich-text geometry is square
-# too.
+# Colour classes (#930, re-shaped by #945): github and issues bake the
+# scheme's ink (the __INK__ fill swapped at render time — dark-on-light,
+# light-on-dark); the donation pair carries the brands' own marks — the
+# Sponsors heart solid in the muted pink that clears >= 3:1 against both
+# product faces (#933), and the Ko-fi symbol exactly as Ko-fi's
+# brand-asset kit publishes it, its outline through the ink token so the
+# light face gets the kit's dark outline and the dark face its white
+# variant. Monochrome hue badges were the #930/#933 shape and read as
+# grain at badge size (the maintainer's walk, #945): a mark needs its
+# outline, interior and accent to legibly fill 24 px. The badges are
+# decorative link identifiers, the words carry the facts, and no
+# endorsement is implied. Each file's header comment records the mark's
+# source and licence. The three square marks carry a 24-viewBox; the
+# Ko-fi symbol is 241×194, so the row sizes each badge by its own
+# proportions (link_badge_geometry).
 LINK_MARKS: dict[str, str] = {
     "github": "link-github.svg",
     "issues": "link-issues.svg",
@@ -255,3 +259,14 @@ def link_badge_uri(name: str, size: int) -> str | None:
     return "data:image/png;base64," + base64.b64encode(buffer.data().data()).decode(
         "ascii"
     )
+
+
+def link_badge_geometry(name: str, height: int) -> tuple[int, int] | None:
+    """The badge's logical (width, height) at `height`: the mark's own
+    viewBox proportions, so a non-square mark (the Ko-fi symbol, 241×194)
+    keeps its shape in the row's <img> slot instead of being squeezed into
+    a square (#945). None degrades like the rest — the words alone."""
+    pixmap = _cached_mark(name, height, gui_wave.scheme_is_dark(), 1)
+    if pixmap is None:
+        return None
+    return pixmap.width(), pixmap.height()

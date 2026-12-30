@@ -272,7 +272,7 @@ class AboutView(QWidget):
 
     def _render_links(self) -> None:
         """(Re)paint the link rows: the scheme-aware badges bake the active
-        scheme's ink and the donation pair its fixed brand hues (#930), so
+        scheme's ink and the donation pair the brands' own marks (#945), so
         a theme change re-renders them (the vendor marks' pattern,
         #750/#910). A missing badge degrades to the words alone — the
         tray's icon pattern — it never drops the link."""
@@ -281,17 +281,20 @@ class AboutView(QWidget):
             for mark, text, url in segments:
                 badge = ""
                 uri = gui_vendors.link_badge_uri(mark, gui_vendors.LINK_HEIGHT)
-                if uri is not None:
-                    # Square 24-viewBox marks (gui_vendors.LINK_MARKS): the
-                    # supersampled raster shrinks to the logical geometry.
+                geom = gui_vendors.link_badge_geometry(mark, gui_vendors.LINK_HEIGHT)
+                if uri is not None and geom is not None:
+                    # The badge carries its own proportions (#945): the
+                    # supersampled raster shrinks to the mark's viewBox
+                    # aspect, so the Ko-fi symbol keeps its width instead
+                    # of being squeezed into a square slot.
                     # valign="middle" centres the badge with the words — an
                     # inline <img> defaults to the text baseline, which parks
                     # a 24px mark well above a ~13px line and reads as
                     # misaligned (maintainer's About-tab screenshot).
                     badge = (
                         f'<img src="{uri}" '
-                        f'width="{gui_vendors.LINK_HEIGHT}" '
-                        f'height="{gui_vendors.LINK_HEIGHT}" '
+                        f'width="{geom[0]}" '
+                        f'height="{geom[1]}" '
                         f'valign="middle" alt="">'
                     )
                 inner = f"{badge} {html.escape(text)}".strip()
