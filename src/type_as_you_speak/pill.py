@@ -60,7 +60,15 @@ from PySide6.QtWidgets import (
 
 import tomlkit
 
-from . import gui_card, gui_system, gui_wave, settings_store, state_files, system
+from . import (
+    gui_card,
+    gui_system,
+    gui_wave,
+    session_log,
+    settings_store,
+    state_files,
+    system,
+)
 from .config import monitor_conf_path, user_config_path
 from .gui_status import StatusReader
 from .gui_wave import PHASE_LABELS
@@ -567,6 +575,8 @@ def _hide_on_signal(win: PillWindow) -> None:
 
 
 def main() -> int:
+    # #964: Qt's category messages ride the log family like the tray's.
+    session_log.install_qt_message_handler()
     app = QApplication.instance() or QApplication(sys.argv)
     gui_wave.install_app_identity(app)
     gui_wave.apply_app_palette()

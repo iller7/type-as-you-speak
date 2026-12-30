@@ -94,12 +94,12 @@ def test_the_tray_child_stamps_its_own_lines(monkeypatch, tmp_path):
 
 def test_qt_messages_carry_the_stream_stamp(monkeypatch):
     """#953: Qt's own log categories (qt.qpa.*) route through the
-    timestamped stderr like every other tray line."""
-    from type_as_you_speak import tray
-
+    timestamped stderr like every other line. #964 moved the sink into
+    session_log — one implementation the tray, the monitor and the pill
+    all install."""
     inner = StringIO()
     monkeypatch.setattr(sys, "stderr", session_log.TimestampedStream(inner))
-    tray._qt_message_handler(0, None, "qt.qpa.services: registration failed")
+    session_log.qt_message_handler(0, None, "qt.qpa.services: registration failed")
     line = inner.getvalue()
     assert _STAMP_RE.match(line)
     assert line.rstrip("\n").endswith("qt.qpa.services: registration failed")
@@ -152,15 +152,54 @@ def test_disabled_diagnostics_write_no_lifecycle_line(monkeypatch, tmp_path):
 
 
 def test_disabled_diagnostics_mute_the_qt_category_messages(monkeypatch):
-    """#965: the tray child's Qt category sink rides the switch too —
-    off, qt.* noise lands nowhere (the #953 stamping applies when on)."""
-    from type_as_you_speak import tray
-
+    """#965: the Qt category sink rides the switch too — off, qt.* noise
+    lands nowhere (the #953 stamping applies when on). #964: the sink is
+    session_log's, so the pin covers the tray, the monitor and the pill
+    through their one shared implementation."""
     err = StringIO()
     monkeypatch.setattr(sys, "stderr", err)
     session_log.set_enabled(False)
     try:
-        tray._qt_message_handler(0, None, "qt.qpa.services: registration failed")
+        session_log.qt_message_handler(0, None, "qt.qpa.services: registration failed")
     finally:
         session_log.set_enabled(True)
     assert err.getvalue() == ""
+
+
+def test_the_monitor_child_stamps_its_own_lines(monkeypatch, tmp_path):
+    """#964 wiring: the launcher pointed the monitor child's descriptor
+    at monitor.log; the child stamps the already-open notice it prints —
+    the #953 treatment extended from the tray to the monitor surface."""
+    from type_as_you_speak import cli
+
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(cli.lifecycle, "_acquire_lock", lambda *a, **k: None)
+    monkeypatch.setattr(cli.lifecycle, "_read_pid_file", lambda *a: "42")
+    out = StringIO()
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setattr(sys, "stderr", StringIO())
+    rc = cli.cmd_monitor(SimpleNamespace(detach=False))
+    assert rc == 0
+    line = out.getvalue()
+    assert _STAMP_RE.match(line)
+    assert line.rstrip("\n").endswith(
+        "tays: window already open (pid 42) - bringing it to the monitor tab"
+    )
+
+
+def test_the_pill_child_stamps_its_own_lines(monkeypatch, tmp_path):
+    """#964 wiring: the pill child stamps its already-running notice the
+    same way — the #953 treatment extended to the pill surface."""
+    from type_as_you_speak import cli
+
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    monkeypatch.setattr(cli.lifecycle, "_acquire_lock", lambda *a, **k: None)
+    monkeypatch.setattr(cli.lifecycle, "_read_pid_file", lambda *a: "42")
+    out = StringIO()
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setattr(sys, "stderr", StringIO())
+    rc = cli.cmd_pill(SimpleNamespace(detach=False))
+    assert rc == 0
+    line = out.getvalue()
+    assert _STAMP_RE.match(line)
+    assert line.rstrip("\n").endswith("tays: pill already running (pid 42)")
