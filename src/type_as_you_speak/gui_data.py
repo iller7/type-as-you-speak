@@ -701,6 +701,14 @@ TIPS = {
         "decides which window stays on top, so this button can't "
         "do it here."
     ),
+    "first_run_guidance": (
+        "The highlighted row is your first-run guide: it names the "
+        "one thing to do next — install the engine's system tools, "
+        "download your model, or press Start — and it follows you "
+        "through the journey. Once you are no longer blocked it "
+        "steps aside, and the Help panel's step guide keeps your "
+        "place."
+    ),
 }
 
 # Desktop-specific keep-above guidance for Wayland sessions (issue #267): the
@@ -718,3 +726,21 @@ PIN_WAYLAND_ADVICE = {
     ),
 }
 PIN_WAYLAND_ADVICE_DEFAULT = "Use your desktop's own window controls instead."
+
+# The dictation-key advice's tail for the first-run step guide's Step 3
+# (#990): the System tab's Dictation key box records the combo on every
+# desktop, but only XFCE, Sway and Hyprland get the binding applied
+# right away (keybind.APPLY_DES); KDE, GNOME and unknown desktops get
+# the app's shown steps (keybind.steps_for). keybind._detect_de() picks
+# the fragment — the keep-above advice's own pattern (#267). No
+# over-promising in-app capture: the 2026-12-29 KDE finding is that the
+# desktop's own settings work there, so the fragment says so.
+JOURNEY_KEY_ADVICE = {
+    "kde": (
+        "KDE's own shortcut settings work too - the app shows the steps "
+        "to follow after you record."
+    ),
+    "gnome": "The app shows the steps for GNOME to follow after you record.",
+}
+JOURNEY_KEY_ADVICE_APPLIED = "The app binds it right away on Save."
+JOURNEY_KEY_ADVICE_DEFAULT = "The app shows the steps to follow after you record."

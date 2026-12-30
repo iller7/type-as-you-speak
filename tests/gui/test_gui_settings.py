@@ -1855,7 +1855,10 @@ def test_language_switch_tracks_the_multilingual_model(standalone, monkeypatch, 
     assert standalone._selected_download() == ("whisper", "tiny")
     assert "tiny.en is English-only" in standalone.statusBar().currentMessage()
     assert ("cached locally" in standalone.model_label.text()) == cached
-    assert ("verify" in standalone.dl_btn.text()) == cached
+    # #990's stepper: cached reads as the done step (grey + tick) and
+    # Verify as the enabled standing re-check.
+    assert (standalone.dl_btn.text() == "Downloaded ✓") == cached
+    assert standalone.verify_btn.isEnabled() == cached
 
 
 @pytest.mark.parametrize(

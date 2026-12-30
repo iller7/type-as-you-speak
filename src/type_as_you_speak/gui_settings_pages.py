@@ -335,6 +335,21 @@ class ModelPage(_OwnerPage):
         iw.addWidget(self.install_progress, 1)
         f.addRow(self.install_label, iw)
         f.addRow("", self.install_status)
+        # #990's consistency directive: the Install system tools button
+        # carries the same callout row as Download — the slot beside
+        # that control, the same treatment, the tooling-harness language
+        # when the guidance points here.
+        self.callout_install = QLabel("")
+        self.callout_install.setTextFormat(Qt.TextFormat.PlainText)
+        self.callout_install.setWordWrap(True)
+        self.callout_install.setVisible(False)
+        gui_card.style_callout_label(self.callout_install)
+        self._register(
+            self.callout_install,
+            gui_data.TIPS["first_run_guidance"],
+            title=self.tr("First-run guidance"),
+        )
+        f.addRow("", self.callout_install)
 
         # model: a notched slider, smallest → largest
         self.model_slider = QSlider(Qt.Orientation.Horizontal)
@@ -421,6 +436,17 @@ class ModelPage(_OwnerPage):
             )
         )
         self.dl_btn.clicked.connect(self._download_clicked)
+        # #990's two-step stepper: the plan is visible from the start —
+        # Download enabled and Verify greyed until the files complete;
+        # after that Download greys out with the done tick (the "Tools
+        # installed ✓" precedent) and Verify is the standing re-check
+        # (and the post-tools check in the file-check-only case). Both
+        # buttons run the one job — it decides download vs verify from
+        # the cache — so the automatic validation pipeline is unchanged.
+        self.verify_btn = QPushButton(self.tr("Verify"))
+        gui_card.style_plain_button(self.verify_btn)
+        self.verify_btn.setEnabled(False)
+        self.verify_btn.clicked.connect(self._download_clicked)
         self.model_label = QLabel("")
         self.model_label.setTextFormat(Qt.TextFormat.PlainText)
         self.model_label.setWordWrap(True)
@@ -430,7 +456,25 @@ class ModelPage(_OwnerPage):
         mh.addWidget(self.parakeet_size_label, 1)
         mh.addWidget(self.cohere_slider, 1)
         mh.addWidget(self.dl_btn)
+        mh.addWidget(self.verify_btn)
         f.addRow(self.tr("Model size:"), mh)
+        # #990's first-run callout: the highlighted row beside the
+        # pointed-at control — one mechanism, one treatment (the token
+        # callout styling), the language following the engine choice
+        # and the journey state. Hidden until the journey begins; the
+        # lifecycle controller owns the content (it owns the guidance
+        # rule), the page only hosts the slot.
+        self.callout_download = QLabel("")
+        self.callout_download.setTextFormat(Qt.TextFormat.PlainText)
+        self.callout_download.setWordWrap(True)
+        self.callout_download.setVisible(False)
+        gui_card.style_callout_label(self.callout_download)
+        self._register(
+            self.callout_download,
+            gui_data.TIPS["first_run_guidance"],
+            title=self.tr("First-run guidance"),
+        )
+        f.addRow("", self.callout_download)
         f.addRow("", self.model_label)
         # the download's output area: the same lifecycle as the install
         # row's — fixed three lines, Ignored width, no idle waste. The

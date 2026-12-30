@@ -31,7 +31,17 @@ from pathlib import Path
 
 from PySide6.QtCore import QThreadPool, QObject, Signal
 
-from . import devices, gui_data, gui_system, privacy, session_log, system, toolchain
+from . import (
+    devices,
+    gui_card,
+    gui_data,
+    gui_system,
+    gui_wave,
+    privacy,
+    session_log,
+    system,
+    toolchain,
+)
 from .config import ENGINE_SCOPE, commit_lag_floor_for, load_config, user_set_keys
 from .gui_download import OUTCOMES, CleanupModelDownload, ToolchainProbe
 
@@ -114,6 +124,7 @@ class SettingsLifecycleController(QObject):
         self.model_label = host.model_label
         self.model_status = host.model_status
         self.dl_btn = host.dl_btn
+        self.verify_btn = host.verify_btn
         self.install_label = host.install_label
         self.install_btn = host.install_btn
         self.install_progress = host.install_progress
@@ -160,6 +171,27 @@ class SettingsLifecycleController(QObject):
         self._install_lines: list[str] = []
         self._cleanup_lines: list[str] = []
         self._devices_result = None
+        # #990's first-run journey: the callout slots (the page hosts
+        # them, the controller drives them — it owns the guidance rule's
+        # data) and the journey state itself: active from the first
+        # guidance fire until the ✕ dismissal, the step counting what
+        # the user has done (1 get the model, 2 press Start, 3 bind a
+        # shortcut). No new persistence — this is the window's session.
+        self.callout_download = host.callout_download
+        self.callout_install = host.callout_install
+        self._journey_active = False
+        self._journey_step = 0
+        # The callout's treatment bakes the scheme's tokens (#990): a
+        # flip re-derives it through the row's one refresh. A bound
+        # method, not a lambda — the #922 contract (the closure would
+        # outlive the window and the bridge would hold it forever).
+        gui_wave.scheme_changed.connect(self._callout_scheme_flip)
+
+    def _callout_scheme_flip(self, _scheme: object) -> None:
+        """The scheme flip's callout pass: re-derive the row (tokens,
+        language, visibility) — the same one refresh every transition
+        uses. Bound method, per the #922 contract."""
+        self.refresh_callouts()
 
     # ---- model accessors: what the current selection means -------------------
     def _selected_model(self) -> str:
@@ -347,16 +379,30 @@ class SettingsLifecycleController(QObject):
 
     # ---- model download: the button, the rolling tail, the outcome ------------
     def _update_download_btn(self) -> None:
+        """#990: the two-step stepper. Before the files complete the plan
+        is visible: Download enabled, Verify greyed. During the run the
+        Download button carries the cancel path and Verify stays greyed
+        (progress reads in the status area). After the files complete
+        Download greys out with the done tick — the "Tools installed ✓"
+        precedent — and Verify is the enabled standing re-check (and
+        the post-tools check in the file-check-only case). Both buttons
+        run the one job; the job decides download vs verify from the
+        cache, so the automatic validation pipeline is unchanged."""
         engine, name = self._selected_download()
         self.dl_btn.setEnabled(True)
         if self._download is not None and self._download.running:
             self.dl_btn.setText(self.tr("Cancel download"))
+            self.verify_btn.setEnabled(False)
         elif self._repair_model == (engine, name) and not Path(name).is_dir():
             self.dl_btn.setText(self.tr("Repair download"))
+            self.verify_btn.setEnabled(False)
         elif self._model_cached(name):
-            self.dl_btn.setText(self.tr("Download / verify"))
+            self.dl_btn.setText(self.tr("Downloaded ✓"))
+            self.dl_btn.setEnabled(False)
+            self.verify_btn.setEnabled(True)
         else:
             self.dl_btn.setText(self.tr("Download"))
+            self.verify_btn.setEnabled(False)
 
     def _download_clicked(self, job_class) -> None:
         """Start or cancel the model download. The job CLASS is injected
@@ -414,11 +460,13 @@ class SettingsLifecycleController(QObject):
             self._refresh_model_label()
             self._host._say(
                 self.tr(
-                    "Model files downloaded. Select Install system tools, then Download / verify to check the model."
+                    "Model files downloaded. Select Install system tools, then Verify to check the model."
                 )
                 if outcome == "prefetched"
                 else self.tr("Model downloaded and validated for offline use.")
             )
+            if outcome == "ready":
+                self._journey_model_validated()
         else:
             if outcome == "validation-failed":
                 self._repair_model = self._download_target
@@ -680,9 +728,7 @@ class SettingsLifecycleController(QObject):
             else:
                 self.install_status.setText("")
                 self._host._say(
-                    self.tr(
-                        "Tools installed. Select Download / verify to check the model."
-                    )
+                    self.tr("Tools installed. Select Verify to check the model.")
                 )
         elif outcome == "uv-missing":
             # #994: no dead-end on a missing uv — a guided step with the
@@ -1127,7 +1173,9 @@ class SettingsLifecycleController(QObject):
         row swaps picker, and controls the engine cannot honour disable —
         one applicability registry (config.ENGINE_SCOPE, #752) drives the
         grey-out rule, so no enabled control is a false affordance.
-        Idempotent — the radios and reload() both call it."""
+        Idempotent — the radios and reload() both call it. #990: the
+        engine choice moves the callout row too (the language and the
+        slot follow the target), so the applicability pass refreshes it."""
         engine = self._engine_value()
         whisper = engine == "whisper"
         self.model_slider.setVisible(whisper)
@@ -1165,6 +1213,9 @@ class SettingsLifecycleController(QObject):
         self._refresh_model_label()
         self._update_download_btn()
         self._update_install_btn()
+        # #990: the engine choice moves the callout row — the language
+        # and the slot follow the target the guidance rule picks.
+        self.refresh_callouts()
 
     def _selected_download(self) -> tuple[str, str]:
         """(engine, model name) for the Download button right now."""
@@ -1190,12 +1241,14 @@ class SettingsLifecycleController(QObject):
         engine is ready. One rule for every engine (#288 walk — every
         combination should not need testing by hand): under a torch-chain
         engine, missing tools (or a CPU build under an explicit GPU) come
-        first — the documented order, Install system tools then Download
-        / verify, and the refusal text names the same button; otherwise a
+        first — the documented order, Install system tools then Verify,
+        and the refusal text names the same button; otherwise a
         model that is not cached points at Download. The rule lives here
         because its data does (#803): the window exposes it as the
         public ``guidance_target()``, and the monitor relays it instead
-        of re-deriving it from privates."""
+        of re-deriving it from privates. #990: the first-run journey's
+        layers — the callout row and the Help panel's step guide — are
+        further consumers of this one rule, never re-derivations."""
         engine = self._engine_value()
         if engine in ("granite", "parakeet", "cohere") and (
             self._tools_missing() or self._gpu_tools_gap() or self._proof_gap_text()
@@ -1205,3 +1258,185 @@ class SettingsLifecycleController(QObject):
         if not name or not self._model_cached(name):
             return self.dl_btn, "the Download button"
         return None, ""
+
+    # ---- the first-run journey (#990) ---------------------------------------
+    def journey_begin(self) -> None:
+        """The monitor's guidance firing (a blocked open or a refused
+        Start) begins the journey — idempotent: an active journey keeps
+        its step (the guidance re-points at the target, it does not
+        restart the count). The callout row rises with it."""
+        if not self._journey_active:
+            self._journey_active = True
+            self._journey_step = 1
+        self.refresh_callouts()
+
+    def journey_state(self) -> tuple[bool, int]:
+        """(active, step) — the read the window relays to the monitor,
+        the journey's conductor."""
+        return (self._journey_active, self._journey_step)
+
+    def journey_note_started(self) -> None:
+        """The first Start press completes Step 2: the blocked-state
+        guidance (flash + callout) stands down — refresh_callouts hides
+        the row — and the step guide runs on to Step 3 (bind a
+        shortcut), carried by the Help panel."""
+        if self._journey_active and self._journey_step == 2:
+            self._journey_step = 3
+            self.refresh_callouts()
+
+    def journey_end(self) -> None:
+        """The ✕ dismissal is respected: the journey ends, the callout
+        stands down, the Help panel returns to its usual hover
+        behaviour. A later refused Start begins the journey again
+        (#990: dismissal never re-pops on its own)."""
+        self._journey_active = False
+        self._journey_step = 0
+        self.refresh_callouts()
+
+    def _journey_completion_text(self) -> str:
+        """The journey's completion language — one implementation, both
+        the callout row and the status line read it (#990: "Download
+        done! Press Start …", the maintainer's polished wording)."""
+        return self.tr(
+            "Download done! Press Start to dictate — or set up "
+            "your key binding to dictate from anywhere."
+        )
+
+    def _journey_model_validated(self) -> None:
+        """The download child reported a validated success (#990's
+        advance): while the journey is at Step 1, the step guide
+        advances to Step 2 (press Start), the callout flips to the
+        completion language, and the host's public signal lets the
+        monitor flash the GLOBAL Start in place — no tab switch. The
+        automatic validation pipeline is untouched: this only reads the
+        outcome the pipeline already reported."""
+        if not (self._journey_active and self._journey_step == 1):
+            return
+        self._journey_step = 2
+        self.refresh_callouts()
+        # The same words on the status line — the bar and the callout
+        # row agree through the one implementation of the text.
+        self._host._say(self._journey_completion_text())
+        self._host.model_validated.emit()
+
+    def refresh_callouts(self) -> None:
+        """The callout row's one refresh: hidden when the journey is
+        not active or the user is past the blocked states; beside
+        whichever control guidance_target() points at, with the
+        language the journey state and the engine choice call for. The
+        row is a second consumer of the guidance rule (#803) — never a
+        re-derivation of it. The treatment lives in gui_card (one
+        implementation, tokens, both schemes)."""
+        if not self._journey_active or self._journey_step >= 3:
+            # Step 3 (bind a shortcut) is the Help panel's step guide's
+            # job; the blocked-state row stands down with it.
+            self.callout_download.setVisible(False)
+            self.callout_install.setVisible(False)
+            return
+        if self._journey_step == 2:
+            # Validated: the completion language, beside the model row
+            # where the journey happened — the global Start's flash is
+            # the monitor's half (model_validated).
+            gui_card.style_callout_label(self.callout_download)
+            self.callout_download.setText(self._journey_completion_text())
+            self.callout_download.setVisible(True)
+            self.callout_install.setVisible(False)
+            return
+        # Step 1: blocked — the language follows the engine choice, the
+        # row follows the target. The words are the step guide's own
+        # (_journey_step_one_text): one wording, both surfaces.
+        btn, _what = self.guidance_target()
+        text = self._journey_step_one_text()
+        if btn is self.install_btn:
+            gui_card.style_callout_label(self.callout_install)
+            self.callout_install.setText(text)
+            self.callout_install.setVisible(True)
+            self.callout_download.setVisible(False)
+        elif btn is self.dl_btn:
+            gui_card.style_callout_label(self.callout_download)
+            self.callout_download.setText(text)
+            self.callout_download.setVisible(True)
+            self.callout_install.setVisible(False)
+        else:
+            # No target (the engine became ready between fires): the row
+            # stands down — the step guide carries the next move.
+            self.callout_download.setVisible(False)
+            self.callout_install.setVisible(False)
+
+    def _journey_step_one_text(self) -> str:
+        """Step 1's language — ONE implementation for the callout row
+        and the Help panel's step guide (#990: the guide mirrors the
+        row, the two surfaces never disagree). The target the guidance
+        rule picks and the engine choice decide it: the first-model
+        call-out for whisper (naming the selected model), the harness
+        step for a tooling engine blocked on its tools."""
+        btn, _what = self.guidance_target()
+        engine = self._engine_value()
+        if btn is self.install_btn:
+            return self.tr(
+                "{engine} needs its system tools before the model can "
+                "run. Choose Install system tools first, then Download."
+            ).format(engine=engine.capitalize())
+        if engine == "whisper":
+            name = self._selected_download()[1]
+            return self.tr(
+                "Whisper is chosen by default ({model} — a good everyday "
+                "balance, and it needs nothing extra). Choose Download to "
+                "fetch it; it stays on this machine. You may pick another "
+                "engine instead."
+            ).format(model=name)
+        return self.tr(
+            "{engine} is chosen — choose Download to fetch your first "
+            "model; it stays on this machine."
+        ).format(engine=engine.capitalize())
+
+    def _journey_key_text(self) -> str:
+        """Step 3's body: the System tab's Dictation key box records the
+        combo; the tail follows the desktop — XFCE, Sway and Hyprland
+        get the binding applied right away (keybind.APPLY_DES), elsewhere
+        the app shows its steps (the #267 fragment pattern, detection is
+        keybind's). No over-promising in-app capture: the 2026-12-29 KDE
+        finding is that the desktop's own settings work there."""
+        from . import keybind
+
+        de = keybind._detect_de()
+        if de in keybind.APPLY_DES:
+            advice = gui_data.JOURNEY_KEY_ADVICE_APPLIED
+        else:
+            advice = (
+                gui_data.JOURNEY_KEY_ADVICE.get(de)
+                or gui_data.JOURNEY_KEY_ADVICE_DEFAULT
+            )
+        return self.tr(
+            "To dictate from any app, set your dictation key: the System "
+            "tab's Dictation key box records the combo. {advice}"
+        ).format(advice=advice)
+
+    def journey_step_guide(self) -> tuple[str, str] | None:
+        """The Help panel's first-run content (issue #990, ideas 4+7):
+        the journey's current step as (title, body) — "Step X of 3",
+        the guide advancing with the user — or None when the journey is
+        not active. Step 1 shares its language with the callout row
+        (one implementation). The panel pushes this at each transition
+        the monitor conducts; hovering a field still wins (the
+        latest-content-wins stream), and the ✕ ends the journey with
+        the guide."""
+        if not self._journey_active:
+            return None
+        if self._journey_step == 1:
+            return (
+                self.tr("Step 1 of 3 — Get your model"),
+                self._journey_step_one_text(),
+            )
+        if self._journey_step == 2:
+            return (
+                self.tr("Step 2 of 3 — Press Start"),
+                self.tr(
+                    "Your model is ready. Press Start and speak — your "
+                    "words appear as you talk."
+                ),
+            )
+        return (
+            self.tr("Step 3 of 3 — Bind a shortcut"),
+            self._journey_key_text(),
+        )

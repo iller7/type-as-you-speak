@@ -185,8 +185,66 @@ def test_cached_model_remains_verifiable(settings, monkeypatch):
 
     monkeypatch.setattr(gui.gui_system, "_model_available", lambda name: True)
     settings._update_download_btn()
+    # #990's stepper: the files are complete, so the download step reads
+    # as done — Download greys out with the done tick (the "Tools
+    # installed ✓" precedent) — and Verify is the enabled standing
+    # re-check.
+    assert not settings.dl_btn.isEnabled()
+    assert settings.dl_btn.text() == "Downloaded ✓"
+    assert settings.verify_btn.isEnabled()
+
+
+def test_the_stepper_shows_both_steps_from_the_start(settings):
+    """#990: the two-step plan is visible from the start — Download
+    enabled, Verify greyed (the maintainer's question "does that mean
+    the Verify existed before this step and was greyed out?" answered
+    in the UI: yes, and the grey reads as the plan, not a defect)."""
+    settings._update_download_btn()
+    assert settings.dl_btn.text() == "Download"
     assert settings.dl_btn.isEnabled()
-    assert "verify" in settings.dl_btn.text()
+    assert settings.verify_btn.text() == "Verify"
+    assert not settings.verify_btn.isEnabled()
+
+
+def test_the_stepper_greys_verify_while_a_download_runs(settings, monkeypatch):
+    """#990: during the download the Download button carries the cancel
+    path and Verify stays greyed — progress reads in the status area,
+    the stepper does not offer a second action mid-flight."""
+    from type_as_you_speak import gui_download
+
+    monkeypatch.setattr(gui_download, "_DOWNLOAD_CODE", "import time; time.sleep(30)")
+    settings.dl_btn.click()
+    job = settings._download
+    assert job is not None
+    assert job.process.waitForStarted(5000)
+    assert settings.dl_btn.text() == "Cancel download"
+    assert settings.dl_btn.isEnabled()
+    assert not settings.verify_btn.isEnabled()
+    settings.dl_btn.click()  # cancel
+    if job.running:
+        assert job.process.waitForFinished(5000)
+    assert settings.dl_btn.text() == "Download"
+    assert settings.dl_btn.isEnabled()
+    assert not settings.verify_btn.isEnabled()
+
+
+def test_the_stepper_verify_is_the_standing_recheck(settings, monkeypatch):
+    """#990: Verify runs the same job as the Download button ever did
+    (the job decides download vs verify from the cache) — the standing
+    re-check, and the post-tools check in the file-check-only case."""
+    from type_as_you_speak import gui, gui_download
+
+    monkeypatch.setattr(gui_download, "_DOWNLOAD_CODE", "raise SystemExit(0)")
+    monkeypatch.setattr(gui.gui_system, "_model_available", lambda name: True)
+    settings._update_download_btn()
+    assert settings.verify_btn.isEnabled()
+    settings.verify_btn.click()
+    assert run_download(settings._download) == ("ready", 0)
+    # The completed state reads as done: the grey tick + the enabled
+    # re-check.
+    assert not settings.dl_btn.isEnabled()
+    assert settings.dl_btn.text() == "Downloaded ✓"
+    assert settings.verify_btn.isEnabled()
 
 
 def test_validation_failure_offers_explicit_repair(settings, monkeypatch):
@@ -494,8 +552,21 @@ def test_prefetch_tells_users_how_to_validate(settings, monkeypatch):
     settings._download_clicked()
     assert run_download(settings._download) == ("prefetched", 5)
     assert "Install system tools" in messages[-1]
-    assert "Download / verify" in messages[-1]
+    # #990's stepper: the message names the Verify button, not the old
+    # "Download / verify" relabelling.
+    assert "then Verify to check the model" in messages[-1]
     assert "validated" not in messages[-1]
+    # The files are complete: the download step reads as done and Verify
+    # is the enabled post-tools check. The stub child never wrote the
+    # weights, so the files-complete state is simulated through the very
+    # predicate production reads (weights in the cache).
+    from type_as_you_speak import gui
+
+    monkeypatch.setattr(gui.gui_system, "_granite_available", lambda name: True)
+    settings._update_download_btn()
+    assert not settings.dl_btn.isEnabled()
+    assert settings.dl_btn.text() == "Downloaded ✓"
+    assert settings.verify_btn.isEnabled()
 
 
 def test_progress_is_plain_text_and_filters_unknown_output(settings, monkeypatch):
