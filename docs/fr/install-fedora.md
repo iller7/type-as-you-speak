@@ -50,11 +50,13 @@ Arrêtez la dictation, sélectionnez une release plus récente pour le même pro
 sudo dnf upgrade "./$package"
 ```
 
-Ces étapes utilisent les téléchargements de GitHub Release ; elles ne configurent pas un dépôt Copr. Pour supprimer le paquet :
+Ces étapes utilisent les téléchargements de GitHub Release ; elles ne configurent pas un dépôt Copr. Pour supprimer, lancez `tays uninstall` — la commande de suppression pour chaque voie d’installation. Elle détecte la voie et chaque surface bureau que l’application a pu placer, affiche le plan exact — ce qui est supprimé et ce qui est conservé (la configuration, le cache de modèles et l’historique des sessions par défaut) — n’applique que les étapes que vous approuvez, propose de copier l’historique des sessions et de supprimer les modules complémentaires que l’application a installés, et affiche (sans les exécuter) la commande du gestionnaire de paquets pour la dernière étape :
 
 ```sh
 sudo dnf remove type-as-you-speak
 ```
+
+La commande du gestionnaire de paquets, seule, supprime le paquet et ses fichiers système, mais pas les surfaces de niveau utilisateur : la configuration, le cache de modèles, l’historique des sessions, le lien de la touche Dictée et les modules complémentaires restent en place. Le contrat complet inter-voies — ce qui part, ce qui reste, ce qui vous revient, la procédure manuelle de repli et les notes d’après-suppression — est sur la page [Supprimer l’installation](remove.md).
 
 Les tests automatiques du cycle de vie des paquets préservent les fichiers de configuration/données/cache de test présents dans le répertoire personnel pendant la suppression. Sauvegardez votre configuration et votre cache de modèles avant de changer d'installation.
 

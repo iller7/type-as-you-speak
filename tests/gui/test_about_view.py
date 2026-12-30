@@ -123,7 +123,7 @@ def test_about_page_explains_uninstall_is_terminal_only(about_env):
     assert "tays uninstall" in joined
     assert "terminal" in joined.lower()
     assert "stop" in joined.lower()
-    assert any("remove-the-installation" in text for text in texts)
+    assert any("docs/remove.md" in text for text in texts)
 
 
 def test_the_about_page_discloses_the_install_path(about_env, tmp_path):
@@ -320,10 +320,7 @@ def test_hovering_a_link_populates_the_help_surface(about_env):
         "https://github.com/iller7/type-as-you-speak/issues": "issues",
         "https://github.com/sponsors/iller7": "sponsor",
         "https://ko-fi.com/dictation": "kofi",
-        (
-            "https://github.com/iller7/type-as-you-speak/blob/master/docs/"
-            "install-source.md#remove-the-installation"
-        ): "",
+        ("https://github.com/iller7/type-as-you-speak/blob/master/docs/remove.md"): "",
     }
     assert len(about._link_hover) == len(marks)
     for url, mark in marks.items():

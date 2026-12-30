@@ -166,8 +166,7 @@ class AboutView(QWidget):
         # The removal anchor is a link like any other (#934): it joins the
         # hover stream below, words and all.
         remove_url = (
-            "https://github.com/iller7/type-as-you-speak/blob/master/"
-            "docs/install-source.md#remove-the-installation"
+            "https://github.com/iller7/type-as-you-speak/blob/master/docs/remove.md"
         )
         remove_link = QLabel(f'<a href="{remove_url}">Remove the installation</a>')
         remove_link.setOpenExternalLinks(True)

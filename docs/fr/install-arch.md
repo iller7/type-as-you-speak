@@ -40,7 +40,7 @@ tays --version
 
 ## Mise à jour et vérification
 
-Recommencez dans un nouveau répertoire à chaque mise à jour. Sauvegardez la configuration et les modèles avant de changer d’installation. Supprimez le paquet avec `sudo pacman -R type-as-you-speak`.
+Recommencez dans un nouveau répertoire à chaque mise à jour. Sauvegardez la configuration et les modèles avant de changer d’installation. Pour supprimer, lancez `tays uninstall` — la commande de suppression pour chaque voie d’installation — qui affiche le plan exact, conserve par défaut la configuration, le cache de modèles et l’historique des sessions, et affiche (sans les exécuter) la commande du gestionnaire de paquets pour la dernière étape : `sudo pacman -R type-as-you-speak`. La commande du gestionnaire de paquets, seule, supprime le paquet et ses fichiers système, mais pas les surfaces de niveau utilisateur : la configuration, le cache de modèles, l’historique des sessions, le lien de la touche Dictée et les modules complémentaires restent en place. Le contrat complet inter-voies est sur la page [Supprimer l’installation](remove.md).
 
 La CI génère `.SRCINFO` et lance `makepkg` hors ligne sans privilèges administrateur. Elle installe le paquet avec pacman et vérifie les imports, Qt hors écran, la CLI et le démarrage à la connexion. Le système de test temporaire utilise des wheels vérifiées par empreinte pour Faster Whisper, CTranslate2 et Tokenizers. Il ne teste ni les recettes AUR tierces, ni le microphone, ni le GPU, ni une session de bureau réelle.
 

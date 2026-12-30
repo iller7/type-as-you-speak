@@ -129,44 +129,7 @@ Keep personal files outside the environment directories. Cleanup removes the ent
 
 ## Remove the installation
 
-`tays uninstall` is the removal command for every install route — the snapshot tree, the source-first wiring, the distro package, pipx. It detects the route and every desktop surface the app may have placed, prints the exact plan — what will be removed, what is kept (configuration, model cache and session history by default) — and applies only the steps you approve. Declining, or a non-interactive run, leaves the system unchanged; nothing is removed partially. A running dictation session blocks removal until it is stopped, and the session history is offered a copy before the install tree takes it, so it is never silently lost.
-
-The steps the app cannot or must not own — the distro package manager, pipx — are printed as exact commands and never executed. The add-ons the app placed (the KDE panel applet, the GNOME Shell extension) are offered for consented removal instead: with consent they join the plan — the GNOME extension is disabled before its files go — and declined or non-interactive runs keep the printed commands. When the plan removes the PATH launcher it also carries a dictation-key reminder: a binding made from the command `tays keybind` printed names that launcher and does nothing once it is removed — take it out of your desktop's shortcut settings. A source checkout you run from is your own code and is left untouched.
-
-Stop dictation, close the monitor and quit the tray first. The manual procedure below stays as the fallback — for example when the app itself is broken — and covers the same surfaces: the install tree, the PATH link, the desktop entries and icons, the staged manual page, the shell completions and the wiring state.
-
-```bash
-# The install tree: environments, launcher, links and the install lock.
-rm -rf "${TAYS_HOME:-$HOME/.local/share/type-as-you-speak}"
-
-# The stable launcher on your PATH (rm -f is a no-op if it is absent).
-rm -f "$HOME/.local/bin/tays"
-
-# The tray autostart entry and the app-menu entry.
-rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/type-as-you-speak-tray.desktop"
-rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/applications/type-as-you-speak.desktop"
-
-# The icons the installer placed in your hicolor theme: the app-menu icon,
-# plus the grey/red status pair when the KDE applet was installed.
-rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/type-as-you-speak.svg" \
-      "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/type-as-you-speak-idle.svg" \
-      "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/type-as-you-speak-active.svg"
-
-# The manual page and the shell completions the source installer staged.
-rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/man/man1/tays.1"
-rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions/tays"
-rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/zsh/site-functions/_tays"
-
-# The source-first wiring state: without it, `tays` resolves to the
-# snapshot install (or your PATH) again instead of the checkout.
-rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/type-as-you-speak/wiring.json"
-```
-
-The session history is the one user file inside the default tree: the `history.db` store lives under `$XDG_DATA_HOME/type-as-you-speak/`, which is the install-tree root when `TAYS_HOME` is unset. `tays uninstall` offers to copy it out before removal (as `type-as-you-speak-history.db` beside the data directory); the manual procedure removes the tree without asking — copy it out yourself if you want to keep it.
-
-Optional add-ons live in their own places: the KDE panel applet (`${XDG_DATA_HOME:-~/.local/share}/plasma/plasmoids/org.iller7.tays`) and the GNOME Shell extension (`~/.local/share/gnome-shell/extensions/tays@iller7-github`). `tays uninstall` offers to remove both with consent: for the KDE applet, if your panel layout still references it you are guided to remove the widget from the panel first (right-click the widget → Remove Panel Widget) — the app cannot do that shell operation for you; the GNOME extension is disabled before its files are removed. Decline — or a non-interactive run — and the exact commands are printed instead; add-ons the app did not place are never touched. Their install steps are in [desktop integration](desktop-integration.md). The pipx/pip alternative needs no install tree: `pipx uninstall type-as-you-speak`, or delete your venv, then remove the same desktop entries.
-
-`tays setup` re-creates the tray autostart and app-menu entries — and the app-menu icon — from whatever environment runs it; it never removes an installation. After removing, do not run `tays setup` from a checkout unless you intend to wire a fresh install. The desktop menu and icon caches refresh at the next login; `gtk-update-icon-cache -f --ignore-theme-index` on the hicolor directory refreshes the icons immediately when that tool is installed.
+The cross-route removal contract lives on its own page: [Remove the installation](remove.md) — `tays uninstall` for every route, what it keeps and discloses, the package-manager steps it prints, the manual fallback and the after-removal notes. The source route adds two notes: a checkout you run from is your own code and is left untouched, and after removing, do not run `tays setup` from a checkout unless you intend to wire a fresh install.
 
 ## Building distro packages
 
