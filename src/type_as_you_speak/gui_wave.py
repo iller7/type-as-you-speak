@@ -162,6 +162,60 @@ THEMES = {
         "danger": "#ed8274",
         "amber": "#ffd580",
     },
+    "nord": {  # Nord — nordtheme/nord, MIT (the colour repo's own licence
+        # file; the CC BY-NC-SA brand assets are a different repo and are
+        # not used — the chip carries no logo): the aurora palette — nord0
+        # face, nord4 ink, nord8 accent, nord11 danger, nord13 amber
+        "face": "#2e3440",
+        "panel": "#3f4551",
+        "stroke": "#727884",
+        "ink": "#d8dee9",
+        "muted": "#9ca2ae",
+        "accent": "#88c0d0",
+        "tint": "#40505d",
+        "danger": "#bf616a",
+        "amber": "#ebcb8b",
+    },
+    "catppuccin-mocha": {  # Catppuccin Mocha — catppuccin/palette, MIT (the
+        # flavour's own published palette): base face, text ink, blue
+        # accent, red danger, yellow amber
+        "face": "#1e1e2e",
+        "panel": "#303042",
+        "stroke": "#64687d",
+        "ink": "#cdd6f4",
+        "muted": "#878ca5",
+        "accent": "#89b4fa",
+        "tint": "#333c57",
+        "danger": "#f38ba8",
+        "amber": "#f9e2af",
+    },
+    "night-owl": {  # Night Owl — sdras/night-owl-vscode-theme, MIT (its
+        # published theme JSON): editor background face, foreground ink,
+        # ansiBlue accent, ansiRed danger, ansiYellow amber
+        "face": "#011627",
+        "panel": "#162a3b",
+        "stroke": "#566675",
+        "ink": "#d6deeb",
+        "muted": "#818e9d",
+        "accent": "#82aaff",
+        "tint": "#1b3452",
+        "danger": "#ef5350",
+        "amber": "#c5e478",
+    },
+    "tokyo-night": {  # Tokyo Night — folke/tokyonight.nvim, Apache-2.0 (the
+        # repo's own licence file): the night palette is the storm table's
+        # colours under the night background — fg ink, blue accent, red
+        # danger, yellow amber
+        "face": "#1a1b26",
+        "panel": "#2b2c3b",
+        "stroke": "#5c6179",
+        "ink": "#c0caf5",
+        "muted": "#7e84a2",
+        "accent": "#7aa2f7",
+        "tint": "#2d3650",
+        "danger": "#f7768e",
+        "amber": "#e0af68",
+    },
     "ayu-light": {  # Ayu Light — Ayu Mirage's light sibling in the ayu
         # project's published palettes (dempfi/ayu, MIT); the blue and the
         # gold darkened to clear 3:1 (#841)
@@ -202,6 +256,47 @@ THEMES = {
         "danger": "#dc322f",
         "amber": "#ac8200",
     },
+    "catppuccin-latte": {  # Catppuccin Latte — catppuccin/palette, MIT: the
+        # light flavour — base face, text ink, blue accent, red danger; the
+        # yellow darkened to clear 3:1
+        "face": "#eff1f5",
+        "panel": "#d7d9e0",
+        "stroke": "#aeb0bd",
+        "ink": "#4c4f69",
+        "muted": "#64677e",
+        "accent": "#1e66f5",
+        "tint": "#c5d5f5",
+        "danger": "#d20f39",
+        "amber": "#be7919",
+    },
+    "one-light": {  # One Light — atom/one-light-syntax, MIT: re-derived
+        # value-for-value from its published palette (the removed entry's
+        # values traced to a headerless kitty conf) — @syntax-bg face,
+        # @mono-1 ink, hue-2 accent, hue-5 danger, hue-6-2 amber
+        "face": "#fafafa",
+        "panel": "#ddddde",
+        "stroke": "#acadb0",
+        "ink": "#383a42",
+        "muted": "#686a70",
+        "accent": "#4078f2",
+        "tint": "#d5e0f8",
+        "danger": "#e45649",
+        "amber": "#c18401",
+    },
+    "gruvbox-light": {  # Gruvbox Light — morhetz/gruvbox, MIT: the light
+        # palette published in colors/gruvbox.vim, the same source as the
+        # dark entry above — light0 face, dark1 ink, neutral_blue accent,
+        # neutral_red danger; neutral_yellow darkened to clear 3:1
+        "face": "#fbf1c7",
+        "panel": "#ded5b1",
+        "stroke": "#afa78d",
+        "ink": "#3c3836",
+        "muted": "#6c665a",
+        "accent": "#458588",
+        "tint": "#d7dbba",
+        "danger": "#cc241d",
+        "amber": "#ac7a1a",
+    },
 }
 
 # The combo's prose names — proper nouns except the identity pair.
@@ -213,9 +308,16 @@ THEME_NAMES = {
     "gruvbox-dark": "Gruvbox Dark",
     "snazzy": "Snazzy",
     "ayu-mirage": "Ayu Mirage",
+    "nord": "Nord",
+    "catppuccin-mocha": "Catppuccin Mocha",
+    "night-owl": "Night Owl",
+    "tokyo-night": "Tokyo Night",
     "ayu-light": "Ayu Light",
     "solarized-dark": "Solarized Dark",
     "solarized-light": "Solarized Light",
+    "catppuccin-latte": "Catppuccin Latte",
+    "one-light": "One Light",
+    "gruvbox-light": "Gruvbox Light",
 }
 
 # The dropdown's colour chip (#938): one band each for the theme's ink,

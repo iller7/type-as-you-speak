@@ -360,6 +360,42 @@ def test_a_curated_light_theme_reads_light_whatever_the_desktop(monkeypatch, tmp
         gui_wave.set_appearance(None)
 
 
+def test_the_permissive_breadth_set_joins_the_table(monkeypatch, tmp_path):
+    """#942: the picker's breadth is restored by seven themes, each
+    licence-verified per theme on a permissive grant — Nord, Catppuccin
+    Mocha and Latte, Night Owl, One Light (re-derived from the verified
+    Atom source), Gruvbox Light and Tokyo Night (Apache-2.0, admitted
+    under the widened bar). Each carries its prose name, colours every
+    surface, and reads its own scheme: the dark set reads dark and the
+    light set reads light whatever the desktop — the scheme reading
+    follows the theme's own face, as for the earlier curated sets."""
+    try:
+        from type_as_you_speak import gui_wave
+    except ImportError as e:  # pragma: no cover - gui extra not installed
+        pytest.skip(f"PySide6 not available: {e}")
+
+    expected = {
+        "nord": ("Nord", True),
+        "catppuccin-mocha": ("Catppuccin Mocha", True),
+        "catppuccin-latte": ("Catppuccin Latte", False),
+        "night-owl": ("Night Owl", True),
+        "one-light": ("One Light", False),
+        "gruvbox-light": ("Gruvbox Light", False),
+        "tokyo-night": ("Tokyo Night", True),
+    }
+    _isolated_app(monkeypatch, tmp_path)
+    gui_wave.set_appearance(None)
+    try:
+        for slug, (name, dark) in expected.items():
+            assert slug in gui_wave.THEMES, f"{slug} missing from the table"
+            assert gui_wave.THEME_NAMES.get(slug) == name, slug
+            gui_wave.set_appearance(slug)
+            assert gui_wave.current_palette() == gui_wave.THEMES[slug], slug
+            assert gui_wave.scheme_is_dark() is dark, slug
+    finally:
+        gui_wave.set_appearance(None)
+
+
 def test_a_muted_label_follows_the_palette_across_a_flip(monkeypatch, tmp_path):
     """The hint-grey label copies the PlaceholderText role into WindowText;
     the copy must follow the palette, not snapshot it at build — a snapshot
