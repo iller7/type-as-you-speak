@@ -416,3 +416,39 @@ def test_a_missing_badge_leaves_the_words_alone(about_env, monkeypatch, tmp_path
     joined = " ".join(label.text() for label in links)
     assert 'href="https://ko-fi.com/dictation"' in joined
     assert "<img" not in joined
+
+
+def test_scheme_connections_die_with_their_widgets(about_env):
+    """#922: a lambda closure on the module-level scheme bridge holds its
+    host widget alive for the app's lifetime; a bound-method connection
+    dies with the widget (gui_card's precedent). A HelpPanel with no
+    remaining references must be collectable."""
+    import gc
+    import weakref
+
+    from type_as_you_speak import gui_help
+
+    panel = gui_help.HelpPanel()
+    ref = weakref.ref(panel)
+    del panel
+    gc.collect()
+    assert ref() is None, (
+        "the HelpPanel outlived its references: the scheme connection leaks"
+    )
+
+
+def test_no_lambda_connections_on_the_scheme_bridge(about_env):
+    """#922 acceptance: no `scheme_changed.connect(lambda …)` remains —
+    every connection is a tracked callable (bound method or module
+    function), so none of them pins a host widget alive."""
+    from pathlib import Path
+
+    import type_as_you_speak
+
+    src = Path(type_as_you_speak.__file__).parent
+    leaks = [
+        p.name
+        for p in sorted(src.glob("*.py"))
+        if "scheme_changed.connect(lambda" in p.read_text()
+    ]
+    assert leaks == []
