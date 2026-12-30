@@ -64,7 +64,15 @@ from PySide6.QtWidgets import (
 )
 
 from . import __version__
-from . import gui_card, gui_data, gui_settings, gui_wave, keybind, state_files
+from . import (
+    gui_card,
+    gui_data,
+    gui_settings,
+    gui_wave,
+    keybind,
+    session_log,
+    state_files,
+)
 from . import lifecycle, system
 from .gui_help import AboutView, HelpPanel
 from .gui_status import StatusReader
@@ -839,6 +847,8 @@ class MonitorWindow(QMainWindow):
 
 
 def main(initial_tab: int = 0) -> int:
+    # #964: Qt's category messages ride the log family like the tray's.
+    session_log.install_qt_message_handler()
     app = QApplication.instance() or QApplication(sys_argv())
     gui_wave.install_app_identity(app)
     gui_wave.apply_app_palette()

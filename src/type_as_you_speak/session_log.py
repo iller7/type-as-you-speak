@@ -9,7 +9,9 @@ The helper was ``runtime._log``: a private name called from a dozen modules,
 a shared logging utility disguised as an internal. This leaf module is its
 honest home — it depends on nothing but the standard library, so every
 module (session core, engines, hooks, desktop surfaces) can import it
-without coupling.
+without coupling. The one Qt-facing helper (#964) imports PySide6 lazily
+inside the function, so the import-time leaf property holds for every
+importer.
 
 The diagnostics master switch (#965) lives here too: the flag every writer
 consults, set by each process bootstrap from the loaded config
@@ -106,9 +108,34 @@ class TimestampedStream:
 
 
 def install_timestamped_streams():
-    """Stamp this process's stdout/stderr lines (#953). Called by the tray
-    child, whose descriptor the launcher points at tray.log: its own prints
-    and Qt's category messages (routed through the message handler) all
+    """Stamp this process's stdout/stderr lines (#953). Called by the
+    tray, monitor and pill children (#964), whose descriptors the
+    launchers point at their log files: their own prints and Qt's
+    category messages (routed through the message handler below) all
     land timestamped, like every other diagnostic surface."""
     sys.stdout = TimestampedStream(sys.stdout)
     sys.stderr = TimestampedStream(sys.stderr)
+
+
+def qt_message_handler(_type, _context, message):
+    """Qt's message-handler sink (#953): the category messages (qt.qpa.*)
+    ride the process's timestamped stderr like every other line, so the
+    surface log carries them stamped instead of bare. One implementation
+    for every GUI child (#964): the tray, the monitor and the pill all
+    install it through install_qt_message_handler. The diagnostics master
+    switch mutes it like every other diagnostic line (#965)."""
+    if not _enabled:
+        return
+    sys.stderr.write(f"{message}\n")
+
+
+def install_qt_message_handler():
+    """Route this process's Qt category messages into the log family
+    (#953, #964). The PySide import is deferred to the call: this module
+    stays stdlib-only at import time, so the core never couples to the
+    gui extra — only the GUI surfaces call this, and only where PySide6
+    exists. Each GUI child's main() runs it before the window builds,
+    like the tray's has since #953."""
+    from PySide6.QtCore import qInstallMessageHandler
+
+    qInstallMessageHandler(qt_message_handler)
