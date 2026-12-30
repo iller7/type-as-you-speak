@@ -128,24 +128,88 @@ def test_action_rows_share_one_chrome_table(monkeypatch):
     QApplication.instance() or QApplication([])
     monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: False)
 
-    # The table covers every kind, and styling one button sets glyph and
-    # colour role in a single call.
+    # The table covers every kind, and styling one button sets glyph,
+    # colour role AND the register's chrome in a single call (#992).
     t = gui_wave.current_palette()
     for kind, (_glyph, role) in gui_card.ACTION_GLYPHS.items():
         btn = QPushButton()
         gui_card.style_action_button(btn, kind)
         assert not btn.icon().isNull(), kind
-        assert t[role] in btn.styleSheet(), kind
+        sheet = btn.styleSheet()
+        assert t[role] in sheet, kind
+        assert t["panel"] in sheet and t["stroke"] in sheet, kind
+        assert "border-radius: 8px" in sheet and "padding: 6px 14px" in sheet, kind
 
-    # Both card surfaces' chrome goes through the table.
+    # Every surface's chrome goes through the table: the pill's row and
+    # the status panel call it directly; the Monitor delegates to gui_card's
+    # one flip walk — no surface bakes a glyph/colour pair inline.
     for meth in (
         pill.PillWindow._apply_row_chrome,
-        monitor.MonitorWindow._apply_icon_colors,
         gui_status.StatusPanel._apply_button_chrome,
+        gui_card.restyle_action_buttons,
     ):
         src = inspect.getsource(meth)
         assert "style_action_button" in src
         assert 'glyph_icon("' not in src
+    assert "restyle_action_buttons" in inspect.getsource(
+        monitor.MonitorWindow._restyle_action_buttons
+    )
+
+
+def test_the_register_walk_rewears_and_unstyle_clears(monkeypatch):
+    """#992: a styled button remembers its kind, so ONE walk
+    (restyle_action_buttons) re-wears the register on every scheme flip;
+    unstyle_action_button clears glyph, stylesheet AND the memory — the
+    unavailable Toggle's stance (#688): it promises no action, so it
+    wears nothing, and a later walk leaves it be."""
+    import pytest
+
+    try:
+        from PySide6.QtWidgets import QApplication, QHBoxLayout, QPushButton, QWidget
+
+        from type_as_you_speak import gui_card, gui_wave
+    except ImportError as e:  # pragma: no cover - gui extra not installed
+        pytest.skip(f"PySide6 not available: {e}")
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: False)
+
+    host = QWidget()
+    lay = QHBoxLayout(host)
+    role_btn = QPushButton()
+    plain_btn = QPushButton()
+    lay.addWidget(role_btn)
+    lay.addWidget(plain_btn)
+    gui_card.style_action_button(role_btn, "copy")
+    gui_card.style_plain_button(plain_btn)
+
+    # A flip to dark re-wears both from the new palette.
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
+    gui_card.restyle_action_buttons(host)
+    dark = gui_wave.current_palette()
+    assert dark["panel"] in role_btn.styleSheet()
+    assert dark["ink"] in plain_btn.styleSheet()
+
+    # Unstyle clears everything — including the memory the walk reads.
+    gui_card.unstyle_action_button(role_btn)
+    assert role_btn.styleSheet() == ""
+    assert role_btn.icon().isNull()
+    assert role_btn.property(gui_card.ACTION_KIND_PROPERTY) is None
+    gui_card.restyle_action_buttons(host)
+    assert role_btn.styleSheet() == "", "the walk re-wore an unstyled button"
+
+    # The unavailable stance (#688's quiet word, #992's chrome): no
+    # glyph, the muted word, the register's surface — and the walk
+    # re-wears it like any other kind.
+    toggled = QPushButton()
+    lay.addWidget(toggled)
+    gui_card.style_unavailable_button(toggled)
+    assert toggled.icon().isNull()
+    assert dark["muted"] in toggled.styleSheet()
+    assert dark["panel"] in toggled.styleSheet()
+    gui_card.restyle_action_buttons(host)
+    assert dark["panel"] in toggled.styleSheet(), "the walk dropped the Toggle"
 
 
 def test_session_kind_maps_the_word_or_says_nothing():

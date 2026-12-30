@@ -302,6 +302,10 @@ class MonitorWindow(QMainWindow):
         # panel flashing with every word (issue #243). F1 below is the
         # keyboard path NoFocus takes away.
         self._help_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        # #992: the Help toggle is an action control too — the register,
+        # the one language (its checked on-state rides the register's
+        # :checked rule like Pin's).
+        gui_card.style_plain_button(self._help_btn)
         self._status.add_end_widget(self._help_btn)
         self._help = HelpPanel(self)
         self._middle.addWidget(self._help)
@@ -503,6 +507,19 @@ class MonitorWindow(QMainWindow):
         # the global row too — Copy/Clear/Pin in its contextual left group,
         # Show Pill in the always-present right zone (placed in __init__).
         self._update_pill_button()
+        # #992: the row styles itself at build — one call per button sets
+        # glyph, role AND the register's chrome, and leaves the memory the
+        # flip walk re-wears (gui_card.restyle_action_buttons, connected
+        # below). The settings family, the pill and the shared bar style
+        # their own buttons the same way: one implementation, every
+        # surface, no native holdouts.
+        for btn, kind in (
+            (self.copy_btn, "copy"),
+            (self.clear_btn, "clear"),
+            (self.pill_btn, "pill"),
+            (self.pin_btn, "pin"),
+        ):
+            gui_card.style_action_button(btn, kind)
         gui_wave.scheme_changed.connect(self._apply_scheme_chrome)
         self._apply_scheme_chrome()
 
@@ -809,32 +826,31 @@ class MonitorWindow(QMainWindow):
         self.pill_btn.setAccessibleName(word)
 
     def _apply_scheme_chrome(self) -> None:
-        """#677: the Monitor's own chrome — the row's glyph icons and the
-        tab strip — follows the scheme like the card does. The tab strip's
-        stylesheet stops Qt's app-palette propagation at the QTabWidget, so
-        the pane subtree would keep its build-time palette while the chrome
-        around it flips (the light-chrome-over-dark-pane split of the #830
-        report): re-wearing the app palette there resumes propagation
-        below it."""
-        self._apply_icon_colors()
+        """#677: the Monitor's own chrome — the register every styled
+        control wears and the tab strip — follows the scheme like the
+        card does. The tab strip's stylesheet stops Qt's app-palette
+        propagation at the QTabWidget, so the pane subtree would keep
+        its build-time palette while the chrome around it flips (the
+        light-chrome-over-dark-pane split of the #830 report):
+        re-wearing the app palette there resumes propagation below it.
+        The register walk covers the whole window — Live row, global
+        row, settings family, shared bar — so one flip re-wears the one
+        language everywhere."""
+        self._restyle_action_buttons()
         self._apply_tab_style()
         self.tabs.setPalette(gui_wave.app_palette())
 
-    def _apply_icon_colors(self) -> None:
-        """#677/#682/#688: the copy control keeps the card's diamond in
-        the scheme's accent, the row's other glyphs ride the ink like
-        their words, and only Start/Stop carry a state colour — that
-        rides with the shared bar's own buttons. DRY follow-up: the
-        glyphs and colours ride gui_card's one table
-        (style_action_button) — the same calls the pill's row makes, so
-        the two rows cannot drift."""
-        for btn, kind in (
-            (self.copy_btn, "copy"),
-            (self.clear_btn, "clear"),
-            (self.pill_btn, "pill"),
-            (self.pin_btn, "pin"),
-        ):
-            gui_card.style_action_button(btn, kind)
+    def _restyle_action_buttons(self) -> None:
+        """#677/#682/#688/#992: one walk over the whole window re-wears
+        the register from the scheme's tokens — the Live row's glyphs
+        and roles, the global row, the settings family's buttons and the
+        shared bar included. The register itself lives in gui_card (the
+        one table and the one chrome), so no surface bakes a
+        glyph/colour pair inline and the rows cannot drift; the copy
+        diamond keeps the scheme's accent, the row's other glyphs ride
+        the ink like their words, and only Start/Stop carry a state
+        colour (that rides with the shared bar's own buttons)."""
+        gui_card.restyle_action_buttons(self)
 
     def _apply_tab_style(self) -> None:
         """#677: the tab strip in the scheme's tokens. #836: the style

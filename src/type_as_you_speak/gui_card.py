@@ -30,11 +30,12 @@ from PySide6.QtGui import (
     QPixmap,
 )
 from PySide6.QtWidgets import (
+    QAbstractButton,
     QFrame,
     QHBoxLayout,
     QLabel,
     QPlainTextEdit,
-    QPushButton,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -107,23 +108,118 @@ ACTION_GLYPHS = {
     "stop": ("◼", "amber"),
 }
 
+# The dynamic property a styled control remembers its kind under, so ONE
+# walk (restyle_action_buttons) can re-wear the register on a scheme flip.
+# The values are the ACTION_GLYPHS keys plus the two glyph-less stances:
+# "plain" (a raised control with no glyph of its own) and "unavailable"
+# (the disabled Toggle — #688's quiet word, #992's chrome).
+ACTION_KIND_PROPERTY = "taysActionKind"
 
-def style_action_button(btn: QPushButton, kind: str) -> None:
-    """Give one action-row button its glyph and colour role: the glyph
-    as a real centred icon (#688 — Qt centres an icon with the text as
-    one unit), the text colour on the button, and the disabled mute
-    restated so a host card's own disabled rule cannot win over the
-    button's state colour. The word alone stays the text and the
-    accessible name; hosts keep the behaviour (handlers, focus policy,
-    tooltips, help registration)."""
+
+def _register_selector(btn: QAbstractButton) -> str:
+    """The stylesheet's type selector for one control: the raised text
+    controls come in two widget families (the push buttons and History's
+    QToolButtons) and a QSS type selector only matches its own family."""
+    return "QToolButton" if isinstance(btn, QToolButton) else "QPushButton"
+
+
+def _register_qss(selector: str, color: str, t: dict[str, str]) -> str:
+    """The designed register's chrome, every state (#992): the panel
+    step, the stroke border, the radius and the padding, the accent
+    hover/focus affordance, the tinted checked and press (the two
+    checkable controls — Pin and Help — keep their on-state readable:
+    a full stylesheet would otherwise flatten it), and the muted
+    disabled — all from the token table, so both schemes fall out for
+    free. One implementation: the card's row, the settings family and
+    the pill's row wear the same language because there is only this
+    one place that speaks it (the card-scoped copy that made the
+    settings family native by omission is gone)."""
+    return (
+        f"{selector} {{ background: {t['panel']}; color: {color};"
+        f" border: 1px solid {t['stroke']}; border-radius: 8px;"
+        f" padding: 6px 14px; }}"
+        f"{selector}:hover {{ border-color: {t['accent']}; }}"
+        f"{selector}:focus {{ border-color: {t['accent']}; }}"
+        f"{selector}:checked {{ background: {t['tint']};"
+        f" border-color: {t['accent']}; }}"
+        f"{selector}:pressed {{ background: {t['tint']}; }}"
+        f"{selector}:disabled {{ color: {t['muted']}; }}"
+    )
+
+
+def style_action_button(btn: QAbstractButton, kind: str) -> None:
+    """Give one action control its glyph, colour role AND the register's
+    chrome in a single call (#992 — one styling language: the settings
+    family wore native buttons while the card wore this register, and
+    that split was the inconsistency). The glyph is a real centred icon
+    (#688 — Qt centres an icon with the text as one unit); the word
+    alone stays the text and the accessible name; hosts keep the
+    behaviour (handlers, focus policy, tooltips, help registration).
+    The kind rides a dynamic property so the flip walk can re-wear it."""
     glyph, role = ACTION_GLYPHS[kind]
     t = gui_wave.current_palette()
     color = t[role]
     btn.setIcon(glyph_icon(glyph, color))
-    btn.setStyleSheet(
-        f"QPushButton {{ color: {color}; }}"
-        f"QPushButton:disabled {{ color: {t['muted']}; }}"
-    )
+    btn.setProperty(ACTION_KIND_PROPERTY, kind)
+    btn.setStyleSheet(_register_qss(_register_selector(btn), color, t))
+
+
+def style_plain_button(btn: QAbstractButton) -> None:
+    """A raised action control with no glyph of its own (the settings
+    action row, the file rows' Browse/Open in editor, History's raised
+    text controls): the register's chrome with the word on the ink.
+    The same one implementation — same states, same flip walk."""
+    t = gui_wave.current_palette()
+    btn.setProperty(ACTION_KIND_PROPERTY, "plain")
+    btn.setStyleSheet(_register_qss(_register_selector(btn), t["ink"], t))
+
+
+def style_unavailable_button(btn: QAbstractButton) -> None:
+    """The unavailable Toggle (#688's stance, extended by #992): it
+    promises no action, so it carries no glyph and its word rides the
+    muted ink — but it still wears the register's chrome, because its
+    disabled neighbour (Cancel) does, and one bare native button beside
+    a registered one is the split #992 removes. The memory lets the
+    flip walk re-wear it."""
+    t = gui_wave.current_palette()
+    btn.setIcon(QIcon())
+    btn.setProperty(ACTION_KIND_PROPERTY, "unavailable")
+    btn.setStyleSheet(_register_qss(_register_selector(btn), t["muted"], t))
+
+
+def unstyle_action_button(btn: QAbstractButton) -> None:
+    """Clear a control back to bare — glyph, stylesheet AND the memory
+    the flip walk reads. Nothing calls this for a styled row control
+    today; it is the documented exit for a host that takes one back
+    (and the stance the unavailable Toggle used to need before #992
+    gave it chrome)."""
+    btn.setIcon(QIcon())
+    btn.setStyleSheet("")
+    if btn.property(ACTION_KIND_PROPERTY) is not None:
+        # PySide6 has no deleteProperty; setting the value to None is
+        # the documented way to remove a dynamic property.
+        btn.setProperty(ACTION_KIND_PROPERTY, None)
+
+
+def restyle_action_buttons(root: QWidget) -> None:
+    """Re-wear the register on every control that remembers its kind
+    (#992): one walk per scheme flip per surface — the Monitor delegates
+    its whole window here, the standalone settings window walks itself,
+    the pill and the shared bar re-style their rows directly (their
+    buttons sit in layouts the walks also cover; the direct calls keep
+    the session button's state word-to-kind mapping in one place).
+    Controls with no memory — nothing styled, or deliberately bare —
+    are left be."""
+    for btn in root.findChildren(QAbstractButton):
+        kind = btn.property(ACTION_KIND_PROPERTY)
+        if kind is None:
+            continue
+        if kind == "plain":
+            style_plain_button(btn)
+        elif kind == "unavailable":
+            style_unavailable_button(btn)
+        else:
+            style_action_button(btn, kind)
 
 
 def session_kind(word: str, stop_word: str, start_word: str) -> str | None:
@@ -311,18 +407,13 @@ class DictationCard(QWidget):
             f"QPlainTextEdit {{ background: transparent; border: none;"
             f" color: {t['ink']}; }}"
         )
-        # The card's own controls, styled completely (the docs card is a
-        # dark surface in the dark scheme; native light buttons would sit
-        # on it like stickers): push buttons get the panel step. The copy
-        # control carries its own scheme colour on top (#677).
-        self.setStyleSheet(
-            f"QPushButton {{ background: {t['panel']}; color: {t['ink']};"
-            f" border: 1px solid {t['stroke']}; border-radius: 8px;"
-            f" padding: 6px 14px; }}"
-            f"QPushButton:hover {{ border-color: {t['accent']}; }}"
-            f"QPushButton:pressed {{ background: {t['tint']}; }}"
-            f"QPushButton:disabled {{ color: {t['muted']}; }}"
-        )
+        # #992: the buttons' chrome is NOT here any more. Every raised
+        # action control wears the register from its own stylesheet
+        # (style_action_button / style_plain_button /
+        # style_unavailable_button — one implementation, tokens, every
+        # state), so the card cannot drift from the settings family's
+        # language the way the card-scoped copy did. The card's own
+        # surfaces keep their tokens above.
         self._apply_wave_colors()
 
     def _apply_wave_colors(self) -> None:

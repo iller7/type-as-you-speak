@@ -47,7 +47,7 @@ from PySide6.QtCore import (
     Signal,
     Slot,
 )
-from PySide6.QtGui import QGuiApplication, QIcon, QScreen
+from PySide6.QtGui import QGuiApplication, QScreen
 from PySide6.QtWidgets import (
     QApplication,
     QMainWindow,
@@ -375,8 +375,10 @@ class PillWindow(QMainWindow):
             self.stop_btn.text(), self.tr("Stop"), self.tr("Start")
         )
         if kind is None:
-            self.stop_btn.setIcon(QIcon())
-            self.stop_btn.setStyleSheet("")
+            # #992: the unavailable Toggle keeps the register's chrome
+            # (muted word, no glyph) — the same stance the shared bar
+            # takes, so the two rows cannot drift.
+            gui_card.style_unavailable_button(self.stop_btn)
         else:
             gui_card.style_action_button(self.stop_btn, kind)
 

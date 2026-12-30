@@ -654,25 +654,116 @@ def test_every_row_control_carries_an_icon(make_monitor):
 
 
 def test_row_glyphs_ride_the_scheme(make_monitor, monkeypatch):
-    """#688: the copy diamond keeps the scheme's accent; the row's other
-    glyphs (Clear, the pill button, Pin) ride the ink like their words —
-    the pill button's accent comes off. A scheme flip redraws them."""
+    """#688/#992: the copy diamond keeps the scheme's accent; the row's
+    other glyphs (Clear, the pill button, Pin) ride the ink like their
+    words — the pill button's accent comes off ITS WORD. #992: the row
+    wears the full register, so the accent still appears in the hover/
+    focus border — the register's affordance, not the control's identity.
+    A scheme flip redraws every glyph."""
     from type_as_you_speak import gui_wave
 
     mon = make_monitor()
     glyphs = (mon.copy_btn, mon.clear_btn, mon.pill_btn, mon.pin_btn)
     monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: False)
-    mon._apply_icon_colors()
+    mon._restyle_action_buttons()
     assert "a413ec" in mon.copy_btn.styleSheet()
-    assert "a413ec" not in mon.pill_btn.styleSheet()
+    sheet = mon.pill_btn.styleSheet()
+    base, _, affordances = sheet.partition("QPushButton:hover")
+    assert gui_wave.current_palette()["ink"] in base
+    assert "a413ec" not in base, "the pill's word rides the ink, not the accent"
+    assert "a413ec" in affordances, "the register's hover/focus border is the accent"
     light = [b.icon().pixmap(16).toImage() for b in glyphs]
     monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
-    mon._apply_icon_colors()
+    mon._restyle_action_buttons()
     assert "dea6f7" in mon.copy_btn.styleSheet()
     dark = [b.icon().pixmap(16).toImage() for b in glyphs]
     assert all(one != two for one, two in zip(light, dark, strict=True)), (
         "the flip redraws every glyph"
     )
+
+
+def test_every_raised_control_wears_the_register(make_monitor):
+    """#992: one styling language — every raised action control in the
+    window wears the designed register (the panel step, the stroke border,
+    the radius and the padding, every state), no native holdouts. The
+    inline FLAT glyph controls keep their flat inline form in the
+    register's colours (the History rows' ◇/✕, the pager ‹ ›); the
+    dictation-key combo's own clear button is system chrome, not an app
+    action — neither family is a native holdout."""
+    from PySide6.QtWidgets import QApplication, QPushButton
+
+    from type_as_you_speak import gui_wave
+
+    mon = make_monitor()
+    # The session button wears the register once a session state exists —
+    # drive one in (the unavailable Toggle is pinned separately: no glyph,
+    # muted word, register chrome — #688's stance extended by #992, since
+    # its disabled Cancel neighbour wears the register too).
+    mon._status._reader.updated.emit({"running": False})
+    mon.show()
+    QApplication.processEvents()
+    t = gui_wave.current_palette()
+
+    def assert_register(btn):
+        sheet = btn.styleSheet()
+        assert t["panel"] in sheet, f"{btn.text()!r} wears no panel step"
+        assert t["stroke"] in sheet, f"{btn.text()!r} wears no stroke border"
+        assert "border-radius: 8px" in sheet, f"{btn.text()!r} lost the radius"
+        assert "padding: 6px 14px" in sheet, f"{btn.text()!r} lost the padding"
+        for state in (":hover", ":focus", ":checked", ":pressed", ":disabled"):
+            assert state in sheet, f"{btn.text()!r} lacks the {state} state"
+
+    # Every QPushButton in the window is a raised action control.
+    pushed = mon.findChildren(QPushButton)
+    assert pushed, "the walk found no buttons at all"
+    for btn in pushed:
+        assert_register(btn)
+    # The History page's two raised text controls are QToolButtons —
+    # they wear the register like the push buttons do.
+    history_page = mon._settings.page("history")
+    for tb in (history_page.delete_all_btn, history_page.map_button):
+        assert_register(tb)
+
+
+def test_the_register_follows_the_scheme(make_monitor, monkeypatch):
+    """#992: the register rides the scheme — a flip re-wears every
+    control from the new palette (panel, stroke, ink), the settings
+    action row included: one language means one flip path too."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui_wave
+
+    mon = make_monitor()
+    mon._status._reader.updated.emit({"running": False})  # a styled session state
+    mon.show()
+    QApplication.processEvents()
+    settings = mon._settings
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
+    mon._apply_scheme_chrome()
+    QApplication.processEvents()
+    dark = gui_wave.current_palette()
+    for btn in (
+        settings.save_btn,
+        settings.revert_btn,
+        mon.copy_btn,
+        mon._status.session_btn,
+        mon._help_btn,
+    ):
+        sheet = btn.styleSheet()
+        assert dark["panel"] in sheet, f"{btn.text()!r} kept the light panel"
+        assert dark["stroke"] in sheet, f"{btn.text()!r} kept the light stroke"
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: False)
+    mon._apply_scheme_chrome()
+    QApplication.processEvents()
+    light = gui_wave.current_palette()
+    for btn in (
+        settings.save_btn,
+        settings.revert_btn,
+        mon.copy_btn,
+        mon._status.session_btn,
+        mon._help_btn,
+    ):
+        assert light["panel"] in btn.styleSheet(), f"{btn.text()!r} kept the dark panel"
 
 
 def test_pill_button_carries_its_help_tip(make_monitor):

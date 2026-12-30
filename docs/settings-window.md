@@ -48,6 +48,6 @@ Hover any field or its label (or **Tab** to the field) and the **Help** panel ex
 
 ## Saving
 
-**Save** writes your `config.toml` preserving its comments, and writes the hotwords / tails / cleanup files when their contents were edited; **Revert** reloads; **Open config file** opens it in your editor. Changes apply to the next session.
+**Save** writes your `config.toml` preserving its comments, and writes the hotwords / tails / cleanup files when their contents were edited; **Revert** reloads; **Open config file** opens it in your editor. Changes apply to the next session. Every one of them wears the same designed look as the Live row and the pill — one styling language for every raised action control in the window, in both schemes and every state (hover, focus, checked, pressed, disabled); the inline row glyphs keep their flat inline form (#992).
 
 The config file itself — paths, engines and per-run overrides — is documented in [Configuration](configuration.md).

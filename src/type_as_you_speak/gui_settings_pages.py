@@ -54,7 +54,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import gpus, gui_data, gui_system, gui_vendors, gui_wave
+from . import gpus, gui_card, gui_data, gui_system, gui_vendors, gui_wave
 from .config import load_config
 from .gui_pages import spin_box
 
@@ -287,6 +287,9 @@ class ModelPage(_OwnerPage):
         # not fake any. Hidden entirely under whisper (_update_install_btn).
         self.install_label = QLabel(self.tr("Tools:"))
         self.install_btn = QPushButton(self.tr("Install system tools"))
+        # #992: the designed register — the one styling language — on the
+        # model row's raised controls.
+        gui_card.style_plain_button(self.install_btn)
         # the help stream, not a native tooltip: hovering the button must
         # explain WHY the extra is required (walk feedback, issue #274
         # step 5) — and per issue #230 a registered widget's panel is its
@@ -410,6 +413,7 @@ class ModelPage(_OwnerPage):
         self._fields["cohere_model"] = self.cohere_slider
 
         self.dl_btn = QPushButton(self.tr("Download"))
+        gui_card.style_plain_button(self.dl_btn)
         self.dl_btn.setToolTip(
             self.tr(
                 "Download the model at the current notch (stored in the Hugging "
@@ -634,6 +638,7 @@ class CorrectionsPage(_OwnerPage):
         self._register(self.cleanup_model_cb, gui_data.TIPS["cleanup_model"])
         self._fields["cleanup_model"] = self.cleanup_model_cb
         self.cleanup_dl_btn = QPushButton(self.tr("Download"))
+        gui_card.style_plain_button(self.cleanup_dl_btn)
         # the lambda drops the clicked flag for the same reason as the
         # language combo's wiring above (#701).
         self.cleanup_dl_btn.clicked.connect(
@@ -800,6 +805,10 @@ class CorrectionsPage(_OwnerPage):
             self.tr("Open in editor — {file}").format(file=row_title)
         )
         editor.clicked.connect(lambda: self._open_file(w.text()))
+        # #992: the row's raised controls wear the designed register —
+        # the one styling language.
+        gui_card.style_plain_button(browse)
+        gui_card.style_plain_button(editor)
         hf.addWidget(browse)
         hf.addWidget(editor)
         return hf

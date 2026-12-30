@@ -2717,3 +2717,95 @@ def test_save_on_an_unparseable_config_names_the_file_and_offers_an_exit(
     labels = [b.text() for b in box.buttons()]
     assert any("Open the file" in t for t in labels)
     assert any("Reset to defaults" in t for t in labels)
+
+
+# ---- one UI language (#992): the settings family wears the register -------
+
+
+def _assert_register(sheet, what):
+    """The designed register's chrome, every state — the one language
+    every raised action control wears (#992)."""
+    assert "border-radius: 8px" in sheet, f"{what} lost the radius"
+    assert "padding: 6px 14px" in sheet, f"{what} lost the padding"
+    for state in (":hover", ":focus", ":checked", ":pressed", ":disabled"):
+        assert state in sheet, f"{what} lacks the {state} state"
+
+
+def test_the_settings_action_row_wears_the_register(standalone):
+    """#992: Save / Revert / Reset to defaults / Open config file stop
+    being native holdouts — the settings action row wears the designed
+    register (the panel step, the stroke border, the radius and the
+    padding, every state) like the Live row always did."""
+    from type_as_you_speak import gui_wave
+
+    t = gui_wave.current_palette()
+    for btn in (
+        standalone.save_btn,
+        standalone.revert_btn,
+        standalone.reset_btn,
+        standalone.open_btn,
+    ):
+        sheet = btn.styleSheet()
+        assert t["panel"] in sheet, f"{btn.text()!r} wears no panel step"
+        assert t["stroke"] in sheet, f"{btn.text()!r} wears no stroke border"
+        assert t["ink"] in sheet, f"{btn.text()!r}'s word rides the ink"
+        _assert_register(sheet, btn.text())
+
+
+def test_the_settings_page_actions_wear_the_register(standalone):
+    """#992: the rest of the settings family — the bug report, the
+    model row's Install/Download, the cleanup model's Download and the
+    file rows' Browse/Open in editor — wear the register too, or the
+    window still shows two widget languages."""
+    from PySide6.QtWidgets import QPushButton
+
+    from type_as_you_speak import gui_wave
+
+    t = gui_wave.current_palette()
+    system_page = standalone.page("system")
+    model_page = standalone.page("model")
+    corrections_page = standalone.page("corrections")
+    controls = [
+        system_page.bug_report_button,
+        model_page.install_btn,
+        model_page.dl_btn,
+        model_page.cleanup_dl_btn,
+    ]
+    # The file rows' Browse/Open in editor are locals of the row builder —
+    # find them by their words on the corrections page.
+    for word in ("Browse…", "Open in editor"):
+        found = [
+            b for b in corrections_page.findChildren(QPushButton) if b.text() == word
+        ]
+        assert found, f"the corrections page has no {word!r} button"
+        controls.extend(found)
+    for btn in controls:
+        sheet = btn.styleSheet()
+        assert t["panel"] in sheet, f"{btn.text()!r} wears no panel step"
+        assert t["stroke"] in sheet, f"{btn.text()!r} wears no stroke border"
+        _assert_register(sheet, btn.text())
+
+
+def test_the_settings_flip_rewears_the_register(standalone, monkeypatch):
+    """#992: the standalone window owns its flip (the embedded window's
+    host walks its subtree instead) — a scheme flip re-wears the whole
+    register from the new palette, the action row and the pages alike."""
+    from type_as_you_speak import gui_wave
+
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
+    gui_wave.scheme_changed.emit(None)
+    dark = gui_wave.current_palette()
+    for btn in (
+        standalone.save_btn,
+        standalone.revert_btn,
+        standalone.reset_btn,
+        standalone.open_btn,
+        standalone.page("model").install_btn,
+    ):
+        sheet = btn.styleSheet()
+        assert dark["panel"] in sheet, f"{btn.text()!r} kept the light panel"
+        assert dark["stroke"] in sheet, f"{btn.text()!r} kept the light stroke"
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: False)
+    gui_wave.scheme_changed.emit(None)
+    light = gui_wave.current_palette()
+    assert light["panel"] in standalone.save_btn.styleSheet()

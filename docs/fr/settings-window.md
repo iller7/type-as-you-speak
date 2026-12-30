@@ -49,6 +49,6 @@ Survolez n'importe quel champ ou son étiquette (ou allez au champ avec **Tab**)
 
 ## Enregistrement
 
-**Save** écrit votre `config.toml` en préservant ses commentaires, et écrit les fichiers de hotwords / tails / nettoyage quand leur contenu a été modifié ; **Revert** recharge ; **Open config file** l'ouvre dans votre éditeur. Les modifications s'appliquent à la session suivante.
+**Save** écrit votre `config.toml` en préservant ses commentaires, et écrit les fichiers de hotwords / tails / nettoyage quand leur contenu a été modifié ; **Revert** recharge ; **Open config file** l'ouvre dans votre éditeur. Les modifications s'appliquent à la session suivante. Chacune d'elles porte la même apparence conçue que la ligne Live et la pastille — un seul langage visuel pour toute commande d'action en relief de la fenêtre, dans les deux schémas et tous les états (survol, focus, coché, enfoncé, désactivé) ; les glyphes inline de la ligne conservent leur forme inline plate (#992).
 
 Le fichier de configuration lui-même — chemins, moteurs et remplacements par exécution — est documenté dans [Configuration](configuration.md).
