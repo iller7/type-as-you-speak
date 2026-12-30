@@ -302,6 +302,14 @@ class SettingsWindow(QMainWindow):
             gui_data.TIPS["bug_report"],
             title=system_page.bug_report_button.text(),
         )
+        # #989: the input-fix button is an action like the bug report —
+        # registered here, not in page.fields; the Help panel is the help
+        # surface (#970), so the button carries no native tooltip.
+        self._register(
+            system_page.input_fix_btn,
+            gui_data.TIPS["input_fix"],
+            title=system_page.input_fix_btn.text(),
+        )
         # #830: picking an appearance is a preview, not a commitment — the
         # choice applies the moment it is selected (Save persists it,
         # Revert restores the saved one), so the list never feels dead.

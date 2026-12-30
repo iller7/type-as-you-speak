@@ -397,6 +397,17 @@ TIPS = {
         "diagnostics are product-generated facts - states and counts, "
         "never dictated text, audio or hotwords."
     ),
+    "input_fix": (
+        "Checks what the first dictation needs - mic capture, audio tools, "
+        "the typing input stack (ydotool's client and daemon, the scoped "
+        "/dev/uinput permissions), clipboard fallback and notifications - "
+        "the same report tays setup prints. When the typing stack is "
+        "incomplete, the guided fix runs from here: every command is shown "
+        "before it runs, and nothing is applied without your approval. "
+        "Steps that change the system run with sudo and may ask for your "
+        "password. Declining leaves the system exactly as it was, with "
+        "dictation on its clipboard fallback."
+    ),
     "strict_offline": (
         "Block direct Internet access during dictation and "
         "require models you already downloaded. Model downloads "

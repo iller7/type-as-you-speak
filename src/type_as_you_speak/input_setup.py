@@ -14,6 +14,10 @@ implementation and no drift:
 - ``tays doctor`` stays read-only and points here.
 - ``install.sh`` delegates its input-completion step here (``--no-packages``:
   the installer already offered the packages in the same run).
+- The settings window offers the same guided fix (issue #989): the System
+  tab reports the stack, an approval dialog shows every command, and
+  ``apply_steps`` runs exactly what was approved — the consent decision
+  lives in the caller, the applying in here.
 
 One consent covers the whole path, and nothing is ever applied silently:
 
@@ -41,6 +45,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -385,22 +390,41 @@ def _runs(step: Step) -> bool:
     return step.argv is not None or step.write is not None
 
 
+def consent_items(steps: list[Step]) -> list[tuple[str, str | None]]:
+    """The consent display as data (#989): one entry per planned step —
+    (what it does, the exact command or file write, None for a guidance-only
+    step). Every command is shown before it runs on both surfaces: the CLI
+    prints these, the settings window's approval dialog shows them. One
+    source, so what is approved and what is shown cannot drift."""
+    return [
+        (step.what, _command_preview(step) if _runs(step) else None) for step in steps
+    ]
+
+
 def _print_plan_step(step: Step) -> None:
     """One planned step before consent: what it does, and the exact command
     (or file write) it will run — every command is printed before it runs."""
+    what, preview = consent_items([step])[0]
     if console.color_enabled():
-        glyph = console.paint("→", "cyan") if _runs(step) else console.paint("·", "dim")
-        print(f"  {glyph} {step.what}")
-        if _runs(step):
-            print(f"    {console.paint(_command_preview(step), 'dim')}")
+        glyph = (
+            console.paint("→", "cyan")
+            if preview is not None
+            else console.paint("·", "dim")
+        )
+        print(f"  {glyph} {what}")
+        if preview is not None:
+            print(f"    {console.paint(preview, 'dim')}")
     else:
-        print(f"  [{'i' if not _runs(step) else '$'}] {step.what}")
-        if _runs(step):
-            print(f"       {_command_preview(step)}")
+        print(f"  [{'i' if preview is None else '$'}] {what}")
+        if preview is not None:
+            print(f"       {preview}")
 
 
-def _run_step(step: Step) -> bool:
-    """Run one planned step. Returns False on failure (the plan stops)."""
+def _run_step(step: Step, *, emit: Callable[[str], None] = print) -> bool:
+    """Run one planned step. Returns False on failure (the plan stops).
+    Status lines go to ``emit`` — print by default (the CLI), a collector
+    in the settings window's fix path (#989) — so both surfaces see the
+    same words as the fix runs."""
     if step.write is not None:
         path, content = step.write
         try:
@@ -409,7 +433,7 @@ def _run_step(step: Step) -> bool:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 fh.write(content)
         except OSError as e:
-            print(console.fail_note(f"could not write {path}: {e}"))
+            emit(console.fail_note(f"could not write {path}: {e}"))
             return False
         return True
     assert step.argv is not None
@@ -418,9 +442,9 @@ def _run_step(step: Step) -> bool:
         argv = ["sudo", *argv]
     preview = _command_preview(step)
     if console.color_enabled():
-        print(f"      {console.paint('$ ' + preview, 'dim')}")
+        emit(f"      {console.paint('$ ' + preview, 'dim')}")
     else:
-        print(f"  $ {preview}")
+        emit(f"  $ {preview}")
     try:
         result = subprocess.run(
             argv,
@@ -430,15 +454,51 @@ def _run_step(step: Step) -> bool:
             timeout=600,
         )
     except (OSError, subprocess.TimeoutExpired) as e:
-        print(console.fail_note(f"could not run: {e}"))
+        emit(console.fail_note(f"could not run: {e}"))
         return False
     if result.returncode != 0:
-        print(console.fail_note(f"exited with {result.returncode}"))
+        emit(console.fail_note(f"exited with {result.returncode}"))
         err = result.stderr.decode(errors="replace").strip()
         if err:
-            print(f"    {console.paint(err.splitlines()[0], 'dim')}")
+            emit(f"    {console.paint(err.splitlines()[0], 'dim')}")
         return False
     return True
+
+
+def apply_steps(steps: list[Step], emit: Callable[[str], None]) -> bool:
+    """Apply the approved plan in order — the one implementation both fix
+    paths go through (#989): the CLI's consent prompt and the settings
+    window's approval dialog each make the decision, then hand the steps
+    here. Every status line goes to ``emit`` (the CLI prints; the GUI
+    collects), so both surfaces show the same words as the fix runs.
+    Guidance steps are shown, never run; the plan stops at the first
+    failure. Returns True when every step ran."""
+    for step in steps:
+        runs = _runs(step)
+        if console.color_enabled():
+            glyph = console.paint("→" if runs else "·", "cyan" if runs else "dim")
+            emit(f"  {glyph} {step.what}")
+        else:
+            emit(f"  ->   {step.what}" if runs else f"  [i]  {step.what}")
+        if runs and not _run_step(step, emit=emit):
+            return False
+    return True
+
+
+def start_daemon_last_resort(state: InputState) -> None:
+    """Last resort, exactly the app's own behaviour: with the permissions in
+    place, start ydotoold detached if the socket is still down, then wait
+    briefly for it. One implementation for both fix paths (#989): the CLI's
+    ensure_input and the settings window's guided fix."""
+    if not input_tools.daemon_reachable() and not state.custom_socket:
+        if uinput_state() == "ok":
+            from . import system  # local: keeps the fixer import-light
+
+            system._ensure_ydotool_daemon()
+            for _ in range(10):
+                if input_tools.daemon_reachable():
+                    break
+                time.sleep(0.25)
 
 
 def ensure_input(*, assume_yes: bool = False, include_packages: bool = True) -> int:
@@ -489,38 +549,17 @@ def ensure_input(*, assume_yes: bool = False, include_packages: bool = True) -> 
 
     print()
     print(console.section("Applying the fix:"))
-    for step in steps:
-        if not _runs(step):
-            if console.color_enabled():
-                print(f"  {console.paint('·', 'dim')} {step.what}")
-            else:
-                print(f"  [i]  {step.what}")
-            continue
-        if console.color_enabled():
-            print(f"  {console.paint('→', 'cyan')} {step.what}")
-        else:
-            print(f"  ->   {step.what}")
-        if not _run_step(step):
-            print()
-            print(
-                console.fail_note(
-                    "the fix stopped here — steps above this one already applied; "
-                    "rerun `tays setup` after fixing the error above"
-                )
+    if not apply_steps(steps, emit=print):
+        print()
+        print(
+            console.fail_note(
+                "the fix stopped here — steps above this one already applied; "
+                "rerun `tays setup` after fixing the error above"
             )
-            return 1
+        )
+        return 1
 
-    # Last resort, exactly the app's own behaviour: with the permissions in
-    # place, start ydotoold detached if the socket is still down.
-    if not input_tools.daemon_reachable() and not state.custom_socket:
-        if uinput_state() == "ok":
-            from . import system  # local: keeps the fixer import-light
-
-            system._ensure_ydotool_daemon()
-            for _ in range(10):
-                if input_tools.daemon_reachable():
-                    break
-                time.sleep(0.25)
+    start_daemon_last_resort(state)
 
     final = detect(include_packages=False)
     print()

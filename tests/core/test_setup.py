@@ -256,6 +256,50 @@ def test_setup_reports_when_the_daemon_is_not_running(monkeypatch, tmp_path, cap
     assert "[MISS] ydotool daemon socket" in out
 
 
+def test_runtime_checks_are_the_rows_both_surfaces_report(monkeypatch, tmp_path):
+    """#989: one implementation of the requirements report — `tays setup`
+    prints these rows, the settings window's System tab renders them. The
+    facts (name, ok, hint) cannot drift between the two surfaces."""
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    rows = setup.runtime_checks()
+    assert all(ok for _name, ok, _hint in rows), "a satisfied install has no misses"
+    names = [name for name, _ok, _hint in rows]
+    # The requirements the first-run journey needs: mic capture, audio
+    # tools, typing client and daemon, clipboard fallback, notifications.
+    for needle in (
+        "ffmpeg",
+        "PulseAudio",
+        "ydotool client",
+        "daemon socket",
+        "clipboard",
+        "notify-send",
+    ):
+        assert any(needle in n for n in names), f"no row for {needle}: {names}"
+
+
+def test_runtime_checks_name_the_misses_and_their_hints(monkeypatch, tmp_path):
+    _env(monkeypatch, tmp_path, "x11", {"ffmpeg", "pactl", "notify-send"})
+    rows = {name: (ok, hint) for name, ok, hint in setup.runtime_checks()}
+    client = [(n, v) for n, v in rows.items() if "ydotool client" in n][0]
+    assert client[1][0] is False
+    assert client[1][1], "a miss must carry its hint"
+    # An X11 session names xclip as the clipboard fallback.
+    assert any("xclip" in n for n in rows)
+
+
+def test_cmd_setup_prints_the_runtime_check_rows(monkeypatch, tmp_path, capsys):
+    """The printed check list IS runtime_checks() — the CLI and the GUI
+    render one report, so the rows cannot drift (#989)."""
+    from type_as_you_speak import input_setup
+
+    _env(monkeypatch, tmp_path, "wayland", _satisfied_tools())
+    monkeypatch.setattr(input_setup, "ensure_input", lambda **kw: 0)
+    setup.cmd_setup(SimpleNamespace(download_model=False, fix_input=False))
+    out = capsys.readouterr().out
+    for name, _ok, _hint in setup.runtime_checks():
+        assert name in out, f"the printed report must carry every runtime row: {name}"
+
+
 def test_setup_offers_the_input_fix_when_the_stack_is_incomplete(
     monkeypatch, tmp_path, capsys
 ):

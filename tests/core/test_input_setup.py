@@ -673,6 +673,111 @@ def test_the_final_report_describes_what_is_left(
     assert expected in capsys.readouterr().out
 
 
+# ---- the seams the GUI fix path shares (#989) --------------------------------
+#
+# The settings window applies the same plan through the same code: one
+# implementation of the facts (consent_items), of the applying (apply_steps)
+# and of the last-resort daemon start (start_daemon_last_resort). The CLI
+# keeps its consent prompt; the GUI keeps its approval dialog — the
+# decision lives in the caller either way.
+
+
+def test_consent_items_are_the_facts_both_surfaces_show():
+    steps = [
+        input_setup.Step(
+            what="install the missing packages (ydotool)",
+            argv=["dnf", "install", "-y", "ydotool"],
+            sudo=True,
+        ),
+        input_setup.Step(
+            what="enable and start the daemon unit",
+            argv=["systemctl", "--user", "enable", "--now", "ydotoold.service"],
+        ),
+        input_setup.Step(what="ydotoold is missing — guidance only"),
+    ]
+    items = input_setup.consent_items(steps)
+    assert items[0] == (
+        "install the missing packages (ydotool)",
+        "sudo dnf install -y ydotool",
+    )
+    assert items[1] == (
+        "enable and start the daemon unit",
+        "systemctl --user enable --now ydotoold.service",
+    )
+    # A guidance step carries no command — it is shown, never run.
+    assert items[2] == ("ydotoold is missing — guidance only", None)
+
+
+def test_apply_steps_emit_the_words_and_the_commands(monkeypatch):
+    monkeypatch.setattr(
+        input_setup.subprocess,
+        "run",
+        lambda argv, **kw: subprocess.CompletedProcess(argv, 0, b"", b""),
+    )
+    steps = [
+        input_setup.Step(what="one", argv=["true"]),
+        input_setup.Step(what="two", argv=["false"], sudo=True),
+        input_setup.Step(what="guidance"),
+    ]
+    lines: list[str] = []
+    assert input_setup.apply_steps(steps, emit=lines.append) is True
+    joined = "\n".join(lines)
+    assert "one" in joined and "two" in joined and "guidance" in joined
+    # The exact command rides the sink — every command before it runs.
+    assert "true" in joined
+    assert "sudo false" in joined
+
+
+def test_apply_steps_stop_at_the_first_failure(monkeypatch):
+    calls: list[list[str]] = []
+
+    def fail_second(argv, **kw):
+        calls.append(list(argv))
+        code = 1 if "second" in argv else 0
+        return subprocess.CompletedProcess(argv, code, b"", b"boom\n")
+
+    monkeypatch.setattr(input_setup.subprocess, "run", fail_second)
+    steps = [
+        input_setup.Step(what="first", argv=["first"]),
+        input_setup.Step(what="second", argv=["second"]),
+        input_setup.Step(what="never", argv=["never"]),
+    ]
+    lines: list[str] = []
+    assert input_setup.apply_steps(steps, emit=lines.append) is False
+    # The plan stopped: the third command never ran, and the failure is
+    # visible in the sink (the CLI prints the same lines).
+    assert calls == [["first"], ["second"]]
+    assert "boom" in "\n".join(lines)
+
+
+def test_last_resort_starts_the_daemon_when_permissions_are_in_place(monkeypatch):
+    from type_as_you_speak import system
+
+    reachable = iter([False, True])
+    spawned: list[bool] = []
+    monkeypatch.setattr(
+        input_setup.input_tools, "daemon_reachable", lambda: next(reachable)
+    )
+    monkeypatch.setattr(input_setup, "uinput_state", lambda: "ok")
+    monkeypatch.setattr(system, "_ensure_ydotool_daemon", lambda: spawned.append(True))
+    input_setup.start_daemon_last_resort(_state(socket_ok=False))
+    assert spawned == [True], "the detached daemon did not start"
+
+
+def test_last_resort_respects_a_custom_socket_and_an_absent_node(monkeypatch):
+    from type_as_you_speak import system
+
+    spawned: list[bool] = []
+    monkeypatch.setattr(input_setup.input_tools, "daemon_reachable", lambda: False)
+    monkeypatch.setattr(system, "_ensure_ydotool_daemon", lambda: spawned.append(True))
+    # A socket the user manages themselves is never ours to start.
+    input_setup.start_daemon_last_resort(_state(socket_ok=False, custom_socket=True))
+    # Nor is a node we cannot open — permissions come first.
+    monkeypatch.setattr(input_setup, "uinput_state", lambda: "missing")
+    input_setup.start_daemon_last_resort(_state(socket_ok=False))
+    assert spawned == []
+
+
 # ---- the module entry point install.sh delegates to --------------------------
 
 
