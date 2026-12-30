@@ -168,7 +168,9 @@ def build_model(
                     "NVIDIA driver and that CUDA torch is installed in the "
                     f"[{name}] extra's environment."
                 ) from error
-            session_log.log(f"{name}: GPU unavailable ({type(error).__name__}) — cpu")
+            session_log.log(
+                f"{name}: GPU unavailable ({engines.crash_fingerprint(error)}) — cpu"
+            )
             # The log is not the only surface (#909): the session the user
             # watches must say out loud that it runs on CPU, once.
             system._notify_cpu_fallback(detail)

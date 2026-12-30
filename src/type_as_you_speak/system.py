@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 
 from . import config as _config
+from . import engines
 from . import gpus
 from . import privacy as _privacy
 from . import session_log
@@ -189,7 +190,7 @@ def _ensure_ydotool_daemon() -> None:
             time.sleep(0.1)
         _log_line("started ydotoold; socket not up yet — will retry on next run")
     except Exception as e:
-        _log_line(f"could not start ydotoold daemon: {type(e).__name__}")
+        _log_line(f"could not start ydotoold daemon: {engines.crash_fingerprint(e)}")
 
 
 # ---- audio output ducking (keep background audible but quiet while mic is live)

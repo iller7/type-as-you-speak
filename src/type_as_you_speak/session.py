@@ -444,7 +444,9 @@ def _record_transcript_history(committed):
     try:
         history.append(committed, retention=runtime.HISTORY_RETENTION)
     except OSError as exc:
-        session_log.log(f"history: store write failed ({type(exc).__name__})")
+        session_log.log(
+            f"history: store write failed ({engines.crash_fingerprint(exc)})"
+        )
 
 
 class _Stream:
@@ -674,7 +676,9 @@ def _engage_adapter_fallback(stream, prepared, reason):
         runtime.CFG["device"] = "cpu"
         built = provider.build()
     except Exception as e:
-        session_log.log(f"{reason} — local fallback unavailable ({type(e).__name__})")
+        session_log.log(
+            f"{reason} — local fallback unavailable ({engines.crash_fingerprint(e)})"
+        )
         return None
     finally:
         if prev_device is None:
@@ -811,7 +815,11 @@ def _round_whisper(stream, prepared, commit_lag, now, force_commit=False):
         segs, _ = _transcribe_whisper(stream, model, segment, prompt)
         segs = list(segs)
     except Exception as e:
-        session_log.log(f"transcribe error: {type(e).__name__}")
+        # #957: the cause identifier rides every mid-session failure line —
+        # engines.crash_fingerprint: the exception type plus the code
+        # positions of its frames, identifiers only, never the message or
+        # any content (the privacy contract).
+        session_log.log(f"transcribe error: {engines.crash_fingerprint(e)}")
         stream.last_round_at = now
         return
     # Hotword prompt leak: whisper can re-emit the hotword prompt itself
@@ -913,7 +921,9 @@ def _round_whisper(stream, prepared, commit_lag, now, force_commit=False):
                 )
             except Exception as e:
                 segs2 = []
-                session_log.log(f"tail transcribe error: {type(e).__name__}")
+                session_log.log(
+                    f"tail transcribe error: {engines.crash_fingerprint(e)}"
+                )
             tw = text.guard_trailing(
                 [w for s in segs2 for w in (s.words or [])], tail, vad
             )
@@ -1050,10 +1060,10 @@ def _round_words(stream, prepared, commit_lag, now, force_commit=False):
         # before.
         stream.last_round_at = now
         fb = _engage_adapter_fallback(
-            stream, prepared, f"transcribe error ({type(e).__name__})"
+            stream, prepared, f"transcribe error ({engines.crash_fingerprint(e)})"
         )
         if fb is None or fb is model:
-            session_log.log(f"transcribe error: {type(e).__name__}")
+            session_log.log(f"transcribe error: {engines.crash_fingerprint(e)}")
             return
         try:
             if getattr(fb, "resident", False):
@@ -1061,7 +1071,7 @@ def _round_words(stream, prepared, commit_lag, now, force_commit=False):
             else:
                 words = provider.transcribe_words(fb, segment, None)
         except Exception as e2:
-            session_log.log(f"transcribe error: {type(e2).__name__}")
+            session_log.log(f"transcribe error: {engines.crash_fingerprint(e2)}")
             return
     stream.last_round_at = now
     if not words:
@@ -1173,10 +1183,10 @@ def _round_blob(stream, prepared, commit_lag, now, force_commit=False):
         # before.
         stream.last_round_at = now
         fb = _engage_adapter_fallback(
-            stream, prepared, f"transcribe error ({type(e).__name__})"
+            stream, prepared, f"transcribe error ({engines.crash_fingerprint(e)})"
         )
         if fb is None or fb is model:
-            session_log.log(f"transcribe error: {type(e).__name__}")
+            session_log.log(f"transcribe error: {engines.crash_fingerprint(e)}")
             return
         try:
             if getattr(fb, "resident", False):
@@ -1184,7 +1194,7 @@ def _round_blob(stream, prepared, commit_lag, now, force_commit=False):
             else:
                 raw = provider.transcribe(fb, segment, prompt)
         except Exception as e2:
-            session_log.log(f"transcribe error: {type(e2).__name__}")
+            session_log.log(f"transcribe error: {engines.crash_fingerprint(e2)}")
             return
     stream.last_round_at = now
     # Leak guard for engines that inject hotwords only — an engine without

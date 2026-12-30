@@ -414,8 +414,9 @@ def test_session_end_history_records_the_final_text(session, monkeypatch):
 
 
 def test_session_end_history_failure_never_fails_the_session(session, monkeypatch):
-    # The store write is best-effort (#409): a failed write is logged — the
-    # exception type only, never content — and the session still completes.
+    # The store write is best-effort (#409): a failed write is logged with
+    # the cause identifier (#957: the type plus the frame positions, never
+    # content), and the session still completes.
     logs = []
     monkeypatch.setattr(engine.session_log, "log", lambda msg: logs.append(msg))
 
@@ -426,7 +427,7 @@ def test_session_end_history_failure_never_fails_the_session(session, monkeypatc
     monkeypatch.setattr(engine.runtime, "TRANSCRIPT_HISTORY", True)
     assert session.run() == 0
     assert session.typed == ["Hello world."]
-    assert any("history: store write failed (OSError)" in m for m in logs)
+    assert any("history: store write failed (OSError @" in m for m in logs)
 
 
 def test_a_cancelled_session_never_reaches_the_history_store(session, monkeypatch):
@@ -1480,6 +1481,30 @@ def test_round_survives_a_failure_that_outlives_the_fallback(
     assert session.run(decode=fail) == 3
     assert session.typed == []
     assert "transcribe error: OSError" in capsys.readouterr().err
+
+
+def test_transcribe_failure_logs_the_cause_identifier_not_the_message(
+    session, monkeypatch, capsys
+):
+    # #957: the mid-session failure lines carry the cause identifier (the
+    # type plus the frame positions, engines.crash_fingerprint) — the
+    # 2026-12-28 burst left only the class name, so the cause was
+    # undiagnosable from the log. The privacy contract holds: the
+    # exception's message content never rides the log line.
+    def fail(*_):
+        raise RuntimeError("round failure")
+
+    def broken_model(*a, **kw):
+        raise RuntimeError("SECRET-TOKEN must not reach the log")
+
+    monkeypatch.setitem(
+        sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=broken_model)
+    )
+    assert session.run(decode=fail) == 3
+    err = capsys.readouterr().err
+    line = next(m for m in err.splitlines() if "transcribe error:" in m)
+    assert "RuntimeError @" in line
+    assert "SECRET-TOKEN" not in err
 
 
 def test_onset_head_logs_the_trim_decision():

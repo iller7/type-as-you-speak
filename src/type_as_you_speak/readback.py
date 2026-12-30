@@ -39,7 +39,7 @@ import shutil
 import subprocess
 from typing import IO, cast
 
-from . import runtime, session_log, system
+from . import engines, runtime, session_log, system
 
 _pending: str | None = None
 
@@ -90,7 +90,7 @@ def fire() -> None:
             start_new_session=True,
         )
     except Exception as e:
-        session_log.log(f"readback launch failed: {type(e).__name__}")
+        session_log.log(f"readback launch failed: {engines.crash_fingerprint(e)}")
         return
     try:
         # stdin=PIPE guarantees the pipe; typeshed still types Popen.stdin
@@ -99,6 +99,6 @@ def fire() -> None:
         stdin.write(payload + "\n")
         stdin.close()
     except Exception as e:
-        session_log.log(f"readback handoff failed: {type(e).__name__}")
+        session_log.log(f"readback handoff failed: {engines.crash_fingerprint(e)}")
         return
     session_log.log(f"readback handed off ({len(text)} chars)")

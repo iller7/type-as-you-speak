@@ -192,7 +192,7 @@ def test_schedule_restore_without_a_fallback_is_a_no_op(wayland, monkeypatch):
     typing.schedule_clipboard_restore()
 
 
-def test_restore_helper_launch_failure_logs_the_type_only(wayland, monkeypatch):
+def test_restore_helper_launch_failure_logs_the_cause_identifier(wayland, monkeypatch):
     type_text = typing.make_type()
     type_text(DICTATED)  # the fallback delivered: state for the handoff
     logged: list = []
@@ -203,17 +203,20 @@ def test_restore_helper_launch_failure_logs_the_type_only(wayland, monkeypatch):
 
     monkeypatch.setattr(typing.subprocess, "Popen", explode)
     # A launch failure never fails the session: it is logged with the
-    # exception type only (never the message), and the handoff state is
-    # consumed anyway — best-effort and idempotent, never retried.
+    # cause identifier (#957: the type plus the frame positions, never
+    # the message), and the handoff state is consumed anyway — best-effort
+    # and idempotent, never retried.
     typing.schedule_clipboard_restore()
-    assert logged == ["clipboard restore helper launch failed: OSError"]
+    assert len(logged) == 1
+    assert logged[0].startswith("clipboard restore helper launch failed: OSError @")
+    assert "synthetic launch detail" not in logged[0]
     assert typing._clip_saved is None
     assert typing._clip_last is None
     typing.schedule_clipboard_restore()  # nothing left to hand off
-    assert logged == ["clipboard restore helper launch failed: OSError"]
+    assert len(logged) == 1
 
 
-def test_restore_helper_handoff_failure_logs_the_type_only(wayland, monkeypatch):
+def test_restore_helper_handoff_failure_logs_the_cause_identifier(wayland, monkeypatch):
     type_text = typing.make_type()
     type_text(DICTATED)
     logged: list = []
@@ -229,10 +232,13 @@ def test_restore_helper_handoff_failure_logs_the_type_only(wayland, monkeypatch)
     child = SimpleNamespace(stdin=_BrokenStdin())
     monkeypatch.setattr(typing.subprocess, "Popen", lambda args, **kw: child)
     # The child launched but the stdin handoff broke: logged with the
-    # exception type only, the session continues, and the consumed
-    # state is not retried.
+    # cause identifier (#957: the type plus the frame positions, never
+    # the message), the session continues, and the consumed state is not
+    # retried.
     typing.schedule_clipboard_restore()
-    assert logged == ["clipboard restore helper handoff failed: OSError"]
+    assert len(logged) == 1
+    assert logged[0].startswith("clipboard restore helper handoff failed: OSError @")
+    assert "synthetic pipe detail" not in logged[0]
     assert typing._clip_saved is None
     assert typing._clip_last is None
 

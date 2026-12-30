@@ -298,7 +298,7 @@ def test_build_auto_falls_back_to_cpu(monkeypatch):
     assert record["model"][1]["device_map"] == "cpu"
     assert record["model"][1]["dtype"] == "float32"
     assert granite_asr.runtime.RUNTIME["device"] == "cpu"
-    assert any("GPU unavailable (RuntimeError)" in line for line in term)
+    assert any("GPU unavailable (RuntimeError @" in line for line in term)
     assert any("GPU failure: device unavailable" in line for line in lines)
 
 
