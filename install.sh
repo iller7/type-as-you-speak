@@ -377,6 +377,33 @@ uv_status() {
   if [ "$maj" -eq 0 ] && [ "$min" -lt 9 ]; then echo old; else echo ok; fi
 }
 
+# Does this machine's apt archive actually package uv? Empirical, never
+# hardcoded (issue #1006): Ubuntu's LTS archives have no uv while 26.10
+# does, and an archive gaining the package must not need a code change.
+# apt-cache show exits 0 when the archive knows the name and 100 when it
+# does not (verified on Ubuntu 26.10, 2026-12-30); a missing apt-cache or
+# any other failure counts as "not packaged" — the fallback route works.
+apt_has_uv() {
+  have apt-cache && apt-cache show uv >/dev/null 2>&1
+}
+
+# Runs the uv offer's chosen command (issue #1006) — one place, so the
+# consent paths and the PATH refresh cannot drift. A fallback install
+# (pipx, the standalone installer) lands uv in ~/.local/bin, which may not
+# be on this script's PATH: prepend it so the post-offer re-check and
+# install-source.py see the new uv (the #994 resolver reads the same
+# directory on the GUI side).
+uv_attempt_install() {
+  if "${uv_argv[@]}"; then
+    case ":$PATH:" in
+      *":$HOME/.local/bin:"*) : ;;
+      *) PATH="$HOME/.local/bin:$PATH" ;;
+    esac
+  else
+    warn "uv install failed — rerun it yourself: $uv_display"
+  fi
+}
+
 for exe in ffmpeg pactl ydotool; do
   if have "$exe"; then ok "$exe"
   else fail "$exe missing"; record_missing_dep "$exe"; fi
@@ -447,36 +474,52 @@ if [ "${#MISSING_EXES[@]}" -gt 0 ]; then
 fi
 
 # uv itself gets the same consent-based offer (issue #997): the exact command
-# is printed before anything runs; --install-deps consents.
+# is printed before anything runs; --install-deps consents. The route is
+# distro-aware (issue #1006): Fedora packages uv, so the package-manager
+# command works there — but Ubuntu's LTS archives do not (26.10 does), so an
+# apt-based system checks the archive empirically and, when it has no uv,
+# offers the routes that work: pipx where it exists, otherwise uv's official
+# standalone installer. Both fallbacks land uv in ~/.local/bin, which the
+# attempt helper puts on PATH so the re-check and the locked build see it.
 if [ -n "$UV_NEED" ]; then
+  uv_route=""
   uv_argv=()
-  if [ -n "$PM" ]; then
+  uv_display=""
+  if [ -n "$PM" ] && { [ "$PM" != apt-get ] || apt_has_uv; }; then
+    uv_route="pm"
     if [ "$(id -u)" -ne 0 ]; then uv_argv+=(sudo); fi
     uv_argv+=("$PM" install -y uv)
-  else
+  elif have pipx; then
+    uv_route="pipx"
     uv_argv+=(pipx install uv)
+  else
+    uv_route="standalone"
+    # A pipeline, so the display keeps the exact command uv's docs publish
+    # and the run goes through sh -c.
+    uv_display="curl -LsSf https://astral.sh/uv/install.sh | sh"
+    uv_argv=(sh -c "$uv_display")
   fi
+  [ -n "$uv_display" ] || uv_display="${uv_argv[*]}"
   if [ "$INSTALL_DEPS" -eq 1 ]; then
-    say "Installing uv with --install-deps: ${uv_argv[*]}"
-    "${uv_argv[@]}" || warn "uv install failed — rerun it yourself: ${uv_argv[*]}"
+    say "Installing uv with --install-deps: $uv_display"
+    uv_attempt_install
   elif [ -t 0 ] && [ -t 1 ]; then
     if [ "$UV_NEED" = "old" ]; then
       echo "uv is older than 0.9 — reinstall a current uv now?"
     else
       echo "Install uv 0.9 or later now?"
     fi
-    echo "  ${uv_argv[*]}"
+    echo "  $uv_display"
     reply=""
     read -r -p "Install? [y/N] " reply || reply=""
     case "$reply" in
-      [yY] | [yY][eE][sS])
-        "${uv_argv[@]}" || warn "uv install failed — rerun it yourself: ${uv_argv[*]}" ;;
-      *) say "Skipped — install uv later with: ${uv_argv[*]}" ;;
+      [yY] | [yY][eE][sS]) uv_attempt_install ;;
+      *) say "Skipped — install uv later with: $uv_display" ;;
     esac
   else
     uv_hint=""
-    if [ -n "$PM" ]; then uv_hint=" (pipx install uv also works)"; fi
-    warn "Install uv with: ${uv_argv[*]}${uv_hint}"
+    if [ "$uv_route" = pm ]; then uv_hint=" (pipx install uv also works)"; fi
+    warn "Install uv with: $uv_display$uv_hint"
   fi
   # uv is a hard build requirement: re-check, and stop if it is still unusable.
   case "$(uv_status || true)" in
