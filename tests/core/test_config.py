@@ -696,3 +696,36 @@ def test_the_flatten_has_one_owner():
     # owner; a second inline copy must not reappear.
     src = Path(config.__file__).read_text(encoding="utf-8")
     assert src.count("flat.update(v)") == 1
+
+
+def test_corrections_warnings_missing_file_says_missing_and_still_checks_inline(
+    tmp_path, monkeypatch
+):
+    # #958: a configured-but-missing file is a valid state — setup seeds
+    # every corrections file and Settings creates a missing list on Save —
+    # so the warning says "missing" ("unreadable" stays reserved for a file
+    # that exists but cannot be read), and the inline entries are still
+    # checked exactly as the no-file-configured path checks them: the
+    # runtime loads a missing file's list from inline alone, so the doctor
+    # surface must see what the session sees.
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    cfg_dir = tmp_path / "type-as-you-speak"
+    cfg_dir.mkdir(parents=True)
+    (cfg_dir / "config.toml").write_text(
+        f'cleanup_rules_file = "{tmp_path}/not-created.txt"\n'
+        'cleanup_rules = ["bogus sentinel-line"]\n',
+        encoding="utf-8",
+    )
+
+    warnings = config.corrections_warnings()
+
+    path = f"{tmp_path}/not-created.txt"
+    assert f"cleanup rules file {path} missing" in warnings, warnings
+    assert not any("unreadable" in w for w in warnings), warnings
+    # The inline grammar is checked for a missing file too: the malformed
+    # sentinel line is counted (content never rides the line).
+    assert f"cleanup rules file {path}: 1 malformed line(s) skipped" in warnings, (
+        warnings
+    )

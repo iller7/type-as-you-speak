@@ -814,9 +814,10 @@ def corrections_warnings() -> list[str]:
     count reported per label — counts only, never line content. Files
     without a grammar (hotwords, tails, fillers: every non-empty line is a
     valid entry) have nothing to count; the inline entries are checked
-    exactly as the session's loader sees them; an unreadable file — a
-    missing one included, like the runtime's read warning — is reported
-    by exception type only."""
+    exactly as the session's loader sees them; a missing file is reported
+    as missing — a valid state (#958) whose inline entries are still
+    checked — and an unreadable file, one that exists but cannot be read,
+    is reported by exception type only."""
     from . import commands
 
     cfg = load_config()
@@ -846,6 +847,12 @@ def corrections_warnings() -> list[str]:
         path = Path(raw).expanduser()
         try:
             text = read_corrections(path)
+        except FileNotFoundError:
+            # #958: a missing file is a valid state — the inline entries
+            # are the whole list, exactly as with no file configured —
+            # but the signal stays: a typo'd path is still reported.
+            warnings.append(f"{label} file {path} missing")
+            text = ""
         except (OSError, UnicodeError, RuntimeError) as exc:
             warnings.append(f"{label} file {path} unreadable ({type(exc).__name__})")
             continue

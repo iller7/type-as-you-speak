@@ -54,3 +54,31 @@ def test_malformed_line_count_wording_per_parser(tmp_path, capsys):
         "voice commands: 1 malformed line(s) skipped",
     ):
         assert line in err, line
+
+
+def test_missing_file_is_worded_missing_not_unreadable(tmp_path, capsys):
+    # #958: a configured-but-missing corrections file is a valid state
+    # (setup seeds it, Settings creates it on Save) — the warning says
+    # "missing" and names the fallback that survives; "unreadable" stays
+    # reserved for a file that exists but cannot be read. The signal is
+    # kept: a typo'd path is still reported, just honestly.
+    path = str(tmp_path / "not-created.txt")
+
+    runtime.load_hotwords("", path)
+    runtime.load_tail_lines([], path)
+    runtime._load_corrections([], path, "cleanup-fillers")
+    runtime.load_cleanup_rules([], path)
+    runtime.load_replacements([], path)
+    runtime.load_voice_commands([], path)
+
+    err = capsys.readouterr().err
+    for line in (
+        "hotwords file missing — inline list only",
+        "hallucination-tails file missing — inline list only",
+        "cleanup-fillers file missing — inline list only",
+        "cleanup rules file missing — inline rules only",
+        "replacements file missing — inline list only",
+        "voice-commands file missing — built-ins only",
+    ):
+        assert line in err, line
+    assert "unreadable" not in err

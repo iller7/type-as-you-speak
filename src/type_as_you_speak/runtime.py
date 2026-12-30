@@ -38,12 +38,17 @@ _stop = {"flag": False, "cancel": False}
 
 def _read_corrections_text(path, label, fallback):
     """One read-and-warn owner for every corrections file (#872): the file's
-    text, or empty with a type-only warning naming what survives when the
-    file is unreadable. Line content never rides the log."""
+    text, or empty with a warning naming what survives. A missing file is a
+    valid state (#958 — setup seeds it, Settings creates it on Save), so it
+    is worded "missing"; "unreadable" stays reserved for a file that exists
+    but cannot be read, with the exception type. Line content never rides
+    the log either way."""
     if not path:
         return ""
     try:
         return _cfgmod.read_corrections(Path(path).expanduser())
+    except FileNotFoundError:
+        session_log.log(f"{label} file missing — {fallback} only")
     except (OSError, UnicodeError, RuntimeError) as exc:
         session_log.log(
             f"{label} file unreadable ({type(exc).__name__}) — {fallback} only"
