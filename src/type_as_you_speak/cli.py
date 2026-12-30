@@ -526,8 +526,8 @@ def build_parser() -> argparse.ArgumentParser:
         "examples:\n"
         + "".join(f"  {cmd:<{pad}}{desc}\n" for cmd, desc in examples)
         + (
-            "\nRun 'tays <command> --help' for a command's options. Exit codes and\n"
-            "full details are documented in the manual: man 1 tays."
+            "\nRun 'tays <command> --help' for a command's options. Exit codes "
+            "and full details are documented in the manual: man 1 tays."
         )
     )
     p = argparse.ArgumentParser(
