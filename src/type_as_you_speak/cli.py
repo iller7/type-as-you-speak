@@ -46,7 +46,7 @@ import sys
 import shutil  # noqa: F401  (re-exported for cli.shutil)
 import time  # noqa: F401  (re-exported for cli.time)
 
-from . import __version__
+from . import TAGLINE, __version__
 from . import config as _config
 from . import privacy as _privacy
 
@@ -532,7 +532,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p = argparse.ArgumentParser(
         prog="tays",
-        description="tays Dictation - Mac-like dictation for Linux (Wayland & X11).",
+        description=TAGLINE,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=epilog,
     )

@@ -1,13 +1,13 @@
 # Maintainer: Faizal Sahebdin <2151114+iller7@users.noreply.github.com>
 #
-# type-as-you-speak — Mac-like, real-time dictation for Linux (Wayland & X11).
+# AI voice dictation - privacy-first local dictation for Linux (Wayland & X11).
 # 100% local: faster-whisper runs on your machine, your audio never leaves it,
 # and it works offline after the first model download (~484 MB, small.en).
 
 pkgname=type-as-you-speak
 pkgver=0.13.0  # x-release-please-version
 pkgrel=1
-pkgdesc="tays Dictation - Mac-like dictation for Linux (Wayland & X11) — 100% local"
+pkgdesc="AI voice dictation - privacy-first local dictation for Linux (Wayland & X11)"
 arch=(x86_64)
 url="https://github.com/iller7/type-as-you-speak"
 license=(AGPL-3.0-only)
