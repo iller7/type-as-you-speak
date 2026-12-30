@@ -230,11 +230,17 @@ def test_every_link_mark_exists_and_renders(qapp):
         uri = gui_vendors.link_badge_uri(name, gui_vendors.LINK_HEIGHT)
         assert uri is not None and uri.startswith("data:image/png;base64,"), name
         img = QImage.fromData(base64.b64decode(uri.split(",", 1)[1]))
-        # Supersampled for rich text (the RICH_SCALE path), square marks.
-        assert (img.width(), img.height()) == (
-            gui_vendors.LINK_HEIGHT * gui_vendors.RICH_SCALE,
-            gui_vendors.LINK_HEIGHT * gui_vendors.RICH_SCALE,
-        ), name
+        # Supersampled for rich text (the RICH_SCALE path). The square
+        # marks raster square; the Ko-fi symbol's 241×194 viewBox keeps
+        # its proportions (#945).
+        if name == "kofi":
+            assert img.height() == gui_vendors.LINK_HEIGHT * gui_vendors.RICH_SCALE
+            assert img.width() > img.height(), name
+        else:
+            assert (img.width(), img.height()) == (
+                gui_vendors.LINK_HEIGHT * gui_vendors.RICH_SCALE,
+                gui_vendors.LINK_HEIGHT * gui_vendors.RICH_SCALE,
+            ), name
 
 
 def test_link_badges_render_in_the_scheme_ink(qapp):
@@ -256,26 +262,26 @@ def test_link_badges_render_in_the_scheme_ink(qapp):
         )
 
 
-# The donation pair's muted brand hues (#933): the hue angle is the brand's
-# own, verified from its published CSS rather than memory (#930) — Ko-fi red
-# in ko-fi.com's homepage stylesheet, Sponsors pink in GitHub's production
-# asset bundle — desaturated to S=0.45 and lightness walked down until the
-# tone clears the product's control-colour contract (>= 3:1 against both
-# PALETTE_LIGHT and PALETTE_DARK faces). The vivid brand saturation (100% /
-# 79%) read as an alarm on the desktop walk.
-_LINK_BRAND_HUES = {"kofi": "#C66A69", "sponsor": "#C4639D"}
+# The donation pair carries the brands' own art (#945): the Sponsors
+# heart solid in the muted pink that clears the product's control-colour
+# contract (>= 3:1 against both PALETTE_LIGHT and PALETTE_DARK faces —
+# #933's register; the shape was the defect, the hue contract stands),
+# and the Ko-fi symbol exactly as Ko-fi's brand-asset kit publishes it:
+# white cup, #FF5A16 heart, outline in the scheme's ink.
+_LINK_BRAND_ART = {"sponsor": "#C4639D", "kofi": "#FF5A16"}
 
 
-def test_the_donation_marks_bake_their_brand_hues(qapp):
-    """#930/#933: Ko-fi and Sponsor carry their muted brand hues instead of
-    the scheme ink; github and issues keep the ink. The hue lives in the
-    file, so the render-time swap never touches it."""
-    for name, hue in _LINK_BRAND_HUES.items():
+def test_the_donation_marks_carry_their_brand_art(qapp):
+    """#945: Ko-fi and Sponsor carry the brands' own marks instead of
+    monochrome hue smears; github and issues keep the ink. Each mark's
+    brand hue lives in the file and paints; the Sponsors heart is solid
+    and scheme-invariant (no ink token), while the Ko-fi symbol's outline
+    rides the ink token so its cup and heart never shift with the scheme."""
+    for name, hue in _LINK_BRAND_ART.items():
         text = (gui_vendors.ICONS_DIR / gui_vendors.LINK_MARKS[name]).read_text(
             encoding="utf-8"
         )
         assert hue.upper() in text.upper(), name
-        assert gui_vendors.INK_TOKEN not in text, name
         uri = gui_vendors.link_badge_uri(name, gui_vendors.LINK_HEIGHT)
         img = QImage.fromData(base64.b64decode(uri.split(",", 1)[1]))
         painted = [
@@ -285,12 +291,22 @@ def test_the_donation_marks_bake_their_brand_hues(qapp):
             if img.pixelColor(x, y).alpha() > 32
         ]
         assert len(painted) >= 50, f"{name}: the badge rendered nothing"
-        # Tol 6, not the ink test's 3: a bright hue's antialiased fringe
-        # shifts a few counts through the PNG round-trip (measured worst
-        # 4), and the hue — not the fringe — is the claim.
-        assert all(_close(c, QColor(hue).getRgb()[:3], 6) for c in painted), (
-            f"{name}: badge colours outside the brand hue"
+        # Tol 6, not the ink test's 3: a hue's antialiased fringe shifts a
+        # few counts through the PNG round-trip (measured worst 4), and
+        # the hue — not the fringe — is the claim.
+        assert any(_close(c, QColor(hue).getRgb()[:3], 6) for c in painted), (
+            f"{name}: the brand hue {hue} does not paint"
         )
+    # The Sponsors heart is scheme-invariant; the Ko-fi symbol's outline
+    # follows the scheme.
+    sponsor = (gui_vendors.ICONS_DIR / gui_vendors.LINK_MARKS["sponsor"]).read_text(
+        encoding="utf-8"
+    )
+    assert gui_vendors.INK_TOKEN not in sponsor
+    kofi = (gui_vendors.ICONS_DIR / gui_vendors.LINK_MARKS["kofi"]).read_text(
+        encoding="utf-8"
+    )
+    assert gui_vendors.INK_TOKEN in kofi
     # The scheme-aware pair is the complement: the ink token, no brand hue.
     for name in ("github", "issues"):
         text = (gui_vendors.ICONS_DIR / gui_vendors.LINK_MARKS[name]).read_text(
@@ -299,15 +315,27 @@ def test_the_donation_marks_bake_their_brand_hues(qapp):
         assert gui_vendors.INK_TOKEN in text, name
 
 
-def test_the_brand_hues_do_not_follow_the_scheme(qapp, monkeypatch):
-    """The fixed hues are scheme-invariant: the ink swap is a no-op for
-    them, so both schemes render the identical badge (the cache still keys
-    the scheme, exactly as the vendor marks')."""
+def test_the_sponsors_heart_does_not_follow_the_scheme(qapp, monkeypatch):
+    """The muted pink is scheme-invariant: the ink swap is a no-op for
+    the heart, so both schemes render the identical badge (the cache still
+    keys the scheme, exactly as the vendor marks')."""
+    light = gui_vendors.link_badge_uri("sponsor", gui_vendors.LINK_HEIGHT)
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
+    monkeypatch.setattr(gui_wave, "current_palette", lambda: {"ink": "#f5f5f5"})
+    dark = gui_vendors.link_badge_uri("sponsor", gui_vendors.LINK_HEIGHT)
+    assert dark is not None and dark == light
+
+
+def test_the_kofi_outline_follows_the_scheme(qapp, monkeypatch):
+    """#945: the Ko-fi symbol's outline rides the ink token — the light
+    face gets the kit's dark outline, the dark face its white variant —
+    so the two schemes render different badges (the cache keys the
+    scheme, exactly as the vendor marks')."""
     light = gui_vendors.link_badge_uri("kofi", gui_vendors.LINK_HEIGHT)
     monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
     monkeypatch.setattr(gui_wave, "current_palette", lambda: {"ink": "#f5f5f5"})
     dark = gui_vendors.link_badge_uri("kofi", gui_vendors.LINK_HEIGHT)
-    assert dark is not None and dark == light
+    assert dark is not None and dark != light
 
 
 def test_link_badges_follow_the_scheme(qapp, monkeypatch):

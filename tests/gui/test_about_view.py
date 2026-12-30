@@ -222,9 +222,34 @@ def test_the_link_badges_paint(about_env):
             f"the badge did not paint in the About page ({painted} px)"
         )
     donate = rows[2].grab().toImage()
-    for hue in ("#C4639D", "#C66A69"):  # Sponsors pink, Ko-fi red, muted (#933)
+    # #945: the donation pair ships the brands' own marks, not monochrome
+    # hue smears — the Sponsors heart solid in its muted register (#933)
+    # and the Ko-fi symbol's orange heart on its white cup, exactly as
+    # Ko-fi's brand-asset kit publishes them.
+    for hue in ("#C4639D", "#FF5A16", "#FFFFFF"):
         painted = _count_near(donate, QColor(hue).getRgb()[:3])
         assert painted >= 20, f"{hue}: the donation badge did not paint ({painted} px)"
+
+
+def test_the_donation_badges_keep_their_proportions(about_env):
+    """#945: the Ko-fi symbol is not square (viewBox 241×194) and the row's
+    <img> slot must carry each mark's own proportions — a square slot
+    squeezes the cup — while the square marks keep their 24 px slot."""
+    import re
+
+    from PySide6.QtWidgets import QLabel
+
+    from type_as_you_speak import gui_help
+
+    about = gui_help.AboutView()
+    rows = [label for label in about.findChildren(QLabel) if "<img" in label.text()]
+    donate = next(
+        label for label in rows if 'href="https://ko-fi.com/dictation"' in label.text()
+    )
+    # The row leads with the Sponsors heart (square), then the Ko-fi symbol.
+    assert re.findall(r'width="(\d+)"', donate.text()) == ["24", "30"]
+    repo = rows[0]
+    assert re.findall(r'width="(\d+)"', repo.text()) == ["24"]
 
 
 def test_the_badges_centre_with_their_words(about_env):
