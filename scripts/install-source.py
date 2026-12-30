@@ -242,9 +242,15 @@ exec "$environment/bin/python" -I -m type_as_you_speak "$@"
 def install_man_page(project):
     """Ship the manual page with the source install too (issue #248):
     ~/.local/share/man is on man-db's default search path, so `man tays`
-    works after install.sh. Deliberately outside install(): the environment
-    is the function, the page is documentation - a copy failure warns and
-    moves on instead of rolling back a working install."""
+    works after install.sh. Staged as a symlink to the checkout's page
+    (issue #983), so the manual tracks a rolling checkout instead of
+    freezing a copy that drifts on every pull. The curl bootstrap runs
+    from an mktemp tree it deletes on exit, so TAYS_BOOTSTRAP=1 keeps the
+    plain copy - a symlink there would dangle. A checkout moved after
+    install leaves a dangling entry man-db skips. Deliberately outside
+    install(): the environment is the function, the page is documentation
+    - a staging failure warns and moves on instead of rolling back a
+    working install."""
     source = Path(project) / "man" / "tays.1"
     if not source.is_file():
         return
@@ -255,9 +261,16 @@ def install_man_page(project):
     if not xdg.startswith("/"):
         xdg = str(Path.home() / ".local" / "share")
     target = Path(xdg) / "man" / "man1" / "tays.1"
+    transient_source = os.environ.get("TAYS_BOOTSTRAP", "").strip() == "1"
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, target)
+        # An earlier install may have staged a plain copy (pre-#983);
+        # re-staging replaces it so the route's semantics always win.
+        target.unlink(missing_ok=True)
+        if transient_source:
+            shutil.copyfile(source, target)
+        else:
+            os.symlink(source.resolve(), target)
     except OSError as e:
         print(
             f"Warning: could not install the manual page ({target}): {e}",
