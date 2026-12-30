@@ -71,7 +71,11 @@ def provenance_notice(executable: str | None = None) -> str | None:
     if stable is None:
         return None
     target = stable.resolve()
-    invoking = Path(os.path.realpath(executable or sys.executable))
+    # The invoking interpreter's own environment is the venv/install path as
+    # reported (sys.executable), NOT its realpath: a venv python is a symlink
+    # to the base interpreter, so realpath would escape the venv to the base
+    # and read the SAME install as a cross-install mismatch (#1000).
+    invoking = Path(executable or sys.executable)
     if target.parent == invoking.parent:
         return None
     return (
