@@ -119,9 +119,17 @@ class SystemPage(QWidget):
         )
         form.addRow(self.tr("Fade time (ms):"), self.fields["duck_ramp_ms"])
 
+        # #965: the diagnostics master switch — the log family's on/off.
+        # Its own group: it governs the whole process, not one surface.
+        diagnostics = QGroupBox(self.tr("Diagnostics"))
+        dform = QFormLayout(diagnostics)
+        self.fields["diagnostics"] = QCheckBox(self.tr("Write diagnostic logs"))
+        dform.addRow(self.fields["diagnostics"])
+
         layout = QVBoxLayout(self)
         layout.addWidget(desktop)
         layout.addWidget(audio)
+        layout.addWidget(diagnostics)
         layout.addStretch(1)
 
 

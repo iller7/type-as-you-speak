@@ -117,3 +117,50 @@ def test_the_system_lifecycle_lines_share_the_stream_format(monkeypatch, tmp_pat
     line = target.read_text()
     stamp = time.strftime(session_log.STAMP_FORMAT)
     assert line == f"{stamp} lifecycle line\n"
+
+
+def test_disabled_diagnostics_write_no_line(capsys):
+    """#965: the master switch mutes the diagnostic family — with it
+    off, session_log.log writes nothing (for a detached session that
+    stderr is the bounded live.log, so the file stays empty too). The
+    switch is process-wide state: restored here so no other test sees
+    it off."""
+    session_log.set_enabled(False)
+    try:
+        session_log.log("a diagnostic line")
+        assert capsys.readouterr().err == ""
+        assert session_log.is_enabled() is False
+    finally:
+        session_log.set_enabled(True)
+    session_log.log("switch back on")
+    assert "[live] switch back on" in capsys.readouterr().err
+
+
+def test_disabled_diagnostics_write_no_lifecycle_line(monkeypatch, tmp_path):
+    """#965: system._log_line rides the same switch — off, the bounded
+    file gets no lifecycle line at all."""
+    from type_as_you_speak import system
+
+    target = tmp_path / "live.log"
+    monkeypatch.setattr(system, "_logfile", lambda: str(target))
+    session_log.set_enabled(False)
+    try:
+        system._log_line("lifecycle line")
+        assert not target.exists()
+    finally:
+        session_log.set_enabled(True)
+
+
+def test_disabled_diagnostics_mute_the_qt_category_messages(monkeypatch):
+    """#965: the tray child's Qt category sink rides the switch too —
+    off, qt.* noise lands nowhere (the #953 stamping applies when on)."""
+    from type_as_you_speak import tray
+
+    err = StringIO()
+    monkeypatch.setattr(sys, "stderr", err)
+    session_log.set_enabled(False)
+    try:
+        tray._qt_message_handler(0, None, "qt.qpa.services: registration failed")
+    finally:
+        session_log.set_enabled(True)
+    assert err.getvalue() == ""

@@ -113,6 +113,20 @@ def test_pill_placement_caveat_lives_in_both_languages():
         assert "X11" in line and "Wayland" in line
 
 
+def test_diagnostics_section_lives_in_both_languages():
+    """#965: the diagnostics master switch is documented in both
+    languages — the fr mirror carries the same key, the same per-run
+    override and the same trade (diagnosability for zero output, never
+    sold as a privacy feature)."""
+    en = (ROOT / "docs" / "configuration.md").read_text(encoding="utf-8")
+    fr = (ROOT / "docs" / "fr" / "configuration.md").read_text(encoding="utf-8")
+    assert "## Diagnostic logs" in en
+    assert "## Journaux de diagnostic" in fr
+    for doc in (en, fr):
+        assert "`diagnostics`" in doc
+        assert "DICTATE_DIAGNOSTICS" in doc
+
+
 def test_local_docs_build_needs_no_release_credentials(tmp_path):
     result = run_script("prepare-docs.py", "--output-dir", tmp_path)
     assert result.returncode == 0, result.stderr

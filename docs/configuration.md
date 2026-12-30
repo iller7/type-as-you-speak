@@ -129,6 +129,14 @@ The route is the desktop's speech-dispatcher stack — `spd-say` in pipe mode, t
 
 Strict offline does not refuse this feature — the deliberate deviation from the text hook (the #441 decision): the hook runs arbitrary user code whose network behaviour is unverifiable, while the readback runs a fixed local toolchain whose network sockets the inherited process guard denies, leaving local speech-dispatcher IPC. This is a TOML-only knob (no settings-window control in this first release). Per-run override: `DICTATE_SPEECH_READBACK`. See [privacy](privacy.md#speech-readback) for the full disclosure.
 
+## Diagnostic logs
+
+On by default. The product writes one diagnostic line family — the session's `[live]` lines, the system lifecycle lines, the tray/monitor/pill children's stamped output, Qt's category messages and the model download's outcome lines — into the bounded log files under the state directory (`tays logs` reads them). The content contract is the same in every mode: diagnostics name keys and states, never values — no speech, hotwords, credentials or file contents.
+
+The state directory also holds the session state protocol — `live.json`, `level.json`, `transcript.json` — which is not diagnostics: `transcript.json` carries the current session's committed transcript so the Monitor, the pill and `tays status` can render it. It is owner-only (0600 in the 0700 state dir) and bounded to the most recent session — a new session clears it, and Monitor removes it once it is an hour stale, on access (not secure erasure); the [privacy](privacy.md) disclosure covers the retention. Dictated text reaches those display surfaces by design; it never rides the diagnostic log family this switch governs — the sole exception is the opt-in `log_decoded_text` below.
+
+The **System** tab's **Write diagnostic logs** checkbox (config key `diagnostics`) is the master switch. Off, no diagnostic line is written anywhere: the files stay empty and a problem then leaves no trace to diagnose — that is the trade, not a privacy gain, since the contract above already keeps the logs content-free; the switch trades diagnosability for zero output. Notifications, the pill, the tray and the Monitor window are unaffected. Each process reads the switch at startup: save, then stop/restart dictation (and the tray or monitor) to apply. The diagnostic keys (`debug_head`, `log_decoded_text`) ride the same family — they need this switch on to show anything. Per-run override: `DICTATE_DIAGNOSTICS`.
+
 ## Engine
 
 <img src="{{ '/assets/generated/vendor-openai.svg' | relative_url }}" width="20" height="20" alt="OpenAI logo"> Whisper — the default engine — is OpenAI's model.

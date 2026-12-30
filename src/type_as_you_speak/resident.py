@@ -118,6 +118,10 @@ def serve() -> int:
     if not supported():
         return 0
     cfg = config.load_config()
+    # The holder is its own process entry (python -m type_as_you_speak.resident),
+    # outside the CLI import chain that sets the flag in runtime — so the
+    # diagnostics bootstrap happens here too (#965).
+    session_log.set_enabled(bool(cfg["diagnostics"]))
     if not cfg.get("resident_engine"):
         return 0
     if cfg.get("strict_offline"):

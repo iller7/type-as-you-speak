@@ -103,6 +103,15 @@ DEFAULTS = {
     # ("Cl- Cl- Cl-") and re-emitted phrases. These two suppress that at the source.
     "no_repeat_ngram_size": 2,  # 0 = off; block repeated N-grams (kills the repetition loops)
     "condition_on_previous_text": False,  # don't let whisper re-emit earlier segments in a call
+    # Diagnostic logging master switch (default on, #965): the whole
+    # diagnostic family rides it — session lines, system lifecycle lines,
+    # the tray/monitor/pill children's stamped output, Qt category messages
+    # and the model download's outcome lines. Off: no diagnostic output
+    # anywhere (notifications and on-screen surfaces are unaffected; the
+    # content contract — states and counts, never dictated text — holds
+    # either way). The diagnostic keys below need it on to show anything.
+    # Settings: System tab -> "Write diagnostic logs".
+    "diagnostics": True,
     # Diagnostic (default off): log the head-trim's exact decision each round —
     # first VAD-speech frame, noise floor/threshold, onset boundary, and the RMS
     # profile of the lead-in it keeps. For diagnosing first-word drops: it tells
@@ -448,6 +457,7 @@ _ENV_MAP: dict[str, tuple[str, Callable[[str], object]]] = {
     "DICTATE_TEXT_HOOK_TIMEOUT_S": ("text_hook_timeout_s", float),
     "DICTATE_DUCK_VOLUME_PCT": ("duck_volume_pct", int),
     "DICTATE_DUCK_RAMP_MS": ("duck_ramp_ms", int),
+    "DICTATE_DIAGNOSTICS": ("diagnostics", _env_bool),
     "DICTATE_DEBUG_HEAD": ("debug_head", _env_bool),
     "DICTATE_LOG_DECODED_TEXT": ("log_decoded_text", _env_bool),
     "DICTATE_TRANSCRIPT_HISTORY": ("transcript_history", _env_bool),

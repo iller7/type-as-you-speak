@@ -2111,6 +2111,7 @@ def test_system_and_typing_pages_can_be_built_without_a_window(gui_env, monkeypa
             "resident_engine",
             "pill_mode",
             "appearance",
+            "diagnostics",  # #965: the log family's master switch
         }
         assert system.dictation_edit.maximumSequenceLength() == 1
         assert typing.fields["type_ms"].minimum() == 1
@@ -2127,7 +2128,9 @@ def test_system_and_typing_pages_can_be_built_without_a_window(gui_env, monkeypa
 
 def test_system_page_puts_desktop_above_background_audio(gui_env):
     """#851: the maintainer's order — the Desktop section on top, the
-    Background audio section below it."""
+    Background audio section below it. #965 appended a third section
+    (Diagnostics — the log family's master switch governs the whole
+    process, not one surface); the order between the first two holds."""
     from PySide6.QtWidgets import QGroupBox
 
     from type_as_you_speak import gui_pages
@@ -2141,7 +2144,11 @@ def test_system_page_puts_desktop_above_background_audio(gui_env):
             if layout.itemAt(i).widget() is not None
         ]
         titles = [s.title() for s in sections if isinstance(s, QGroupBox)]
-        assert titles == ["Desktop", "Background audio while dictating"]
+        assert titles == [
+            "Desktop",
+            "Background audio while dictating",
+            "Diagnostics",
+        ]
     finally:
         page.deleteLater()
 

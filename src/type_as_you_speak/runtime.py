@@ -152,6 +152,11 @@ DEBUG_HEAD = bool(CFG["debug_head"])  # log the head-trim's decision (diagnostic
 LOG_DECODED_TEXT = bool(
     CFG["log_decoded_text"]
 )  # log decoded text per decode path (diagnostic, #470)
+# The diagnostics master switch (#965): every CLI process reaches runtime
+# through the import chain (cli -> engines -> runtime), so this one call is
+# the bootstrap for the whole family — the resident holder sets the same
+# flag from its own entry (resident.serve), outside this chain.
+session_log.set_enabled(bool(CFG["diagnostics"]))
 HOTWORDS = load_hotwords(
     str(CFG["hotwords"]).strip(), str(CFG.get("hotwords_file")).strip()
 )

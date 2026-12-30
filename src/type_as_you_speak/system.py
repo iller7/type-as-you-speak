@@ -104,6 +104,8 @@ def _bounded_log(path: Path) -> None:
 
 
 def _log_line(msg: str) -> None:
+    if not session_log.is_enabled():
+        return  # the diagnostics master switch mutes the family (#965)
     try:
         with open(_logfile(), "a", encoding="utf-8") as f:
             f.write(f"{time.strftime(session_log.STAMP_FORMAT)} {msg}\n")

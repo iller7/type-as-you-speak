@@ -179,6 +179,16 @@ no_repeat_ngram_size = 2
 # segments). true = older Whisper behaviour.
 condition_on_previous_text = false
 
+# Diagnostic logging master switch (default on, #965): the whole diagnostic
+# family rides it — session lines, system lifecycle lines, the tray /
+# monitor / pill children's stamped output, Qt category messages and the
+# model download's outcome lines. Off: no diagnostic output anywhere
+# (notifications and on-screen surfaces are unaffected; the content
+# contract — states and counts, never dictated text — holds either way).
+# The diagnostic keys below need this on to show anything. Settings:
+# System tab -> "Write diagnostic logs". Per-run: DICTATE_DIAGNOSTICS.
+diagnostics = true
+
 # Diagnostic (default off): log the head-trim's exact decision each round —
 # first VAD-speech frame, noise floor/threshold, onset boundary, and the RMS
 # profile of the lead-in it keeps. For diagnosing first-word drops: it tells

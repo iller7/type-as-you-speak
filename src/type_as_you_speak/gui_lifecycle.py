@@ -31,7 +31,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QThreadPool, QObject, Signal
 
-from . import devices, gui_data, gui_system, privacy, system, toolchain
+from . import devices, gui_data, gui_system, privacy, session_log, system, toolchain
 from .config import ENGINE_SCOPE, commit_lag_floor_for, load_config, user_set_keys
 from .gui_download import OUTCOMES, CleanupModelDownload, ToolchainProbe
 
@@ -711,6 +711,8 @@ class SettingsLifecycleController(QObject):
         code, which is why the FIFO regression test may call it unbound
         (``SettingsWindow._log_download(None, ...)`` routes through the
         window's adapter; #701 keeps that call shape working)."""
+        if not session_log.is_enabled():
+            return  # the diagnostics master switch mutes the family (#965)
         import datetime
         import stat
 
