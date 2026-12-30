@@ -753,6 +753,14 @@ def test_native_tools_are_discovered_without_importing_or_changing_whisper(
     assert granite_asr.missing_deps() == ["torch", "transformers", "torchaudio"]
 
 
+def test_tools_hint_native_route_points_at_the_button(monkeypatch, tmp_path):
+    """#994: the native route no longer asks the user to install uv first —
+    Install system tools provides what it needs, so the hint is the button."""
+    monkeypatch.setattr(sys, "prefix", sys.base_prefix)
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    assert granite_asr.tools_hint() == "Choose Install system tools in Settings."
+
+
 def test_native_worker_finds_private_tools_without_running_site_hooks(
     monkeypatch, tmp_path
 ):

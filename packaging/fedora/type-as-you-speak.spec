@@ -33,6 +33,7 @@ Requires:       ydotool
 Requires:       wl-clipboard
 Requires:       xclip
 Requires:       libseccomp
+Requires:       uv
 Requires:       ffmpeg-free
 Requires:       pulseaudio-utils
 Requires:       libnotify

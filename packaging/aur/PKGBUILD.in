@@ -30,6 +30,7 @@ depends=(
   wl-clipboard   # clipboard fallback on Wayland
   xclip          # clipboard fallback on X11
   ffmpeg         # mic capture (pulse input)
+  uv             # engine toolchain installs through it (issue #994)
   libpulse
   libnotify
   libseccomp

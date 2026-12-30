@@ -308,18 +308,31 @@ def _takes_cpu_index(device: str) -> bool:
     return _nvidia_card_absent()
 
 
+class UvUnavailable(RuntimeError):
+    """The route needs uv but it cannot be resolved (#994). The window
+    turns this into a guided step with the exact install command — the
+    button must never dead-end on a missing uv, and must never build a
+    command the child cannot launch."""
+
+
 def install_tools_command(
     device: str = "auto", *, force_torch: bool = False
 ) -> tuple[list[str], dict]:
     """Use a private target with distro Python and the app's own environment in a venv."""
-    from .model_cache import native_tools_dir
+    from .model_cache import native_tools_dir, resolve_uv
 
     privacy.configure_environment()
     target = native_tools_dir()
     use_uv = target is not None or importlib.util.find_spec("pip") is None
     if use_uv:
+        # #994: resolve beyond PATH (a desktop launcher misses ~/.local/bin)
+        # — and when uv is genuinely absent, say so instead of building a
+        # command that fails at launch with a bare "uv" refusal.
+        uv_path = resolve_uv()
+        if uv_path is None:
+            raise UvUnavailable
         command = [
-            "uv",
+            uv_path,
             "pip",
             "install",
             "--no-config",
@@ -399,9 +412,16 @@ class ToolInstall(_SetupProcess):
 
     def start(self, device: str = "auto", *, force_torch: bool = False) -> None:
         if not self.running:
-            self.command, environment = install_tools_command(
-                device, force_torch=force_torch
-            )
+            try:
+                self.command, environment = install_tools_command(
+                    device, force_torch=force_torch
+                )
+            except UvUnavailable:
+                # #994: no dead-end — route the window to its guided step
+                # (the exact install command), through the same finished
+                # signal a real run uses.
+                self.finished.emit("uv-missing", -1)
+                return
             self._launch(self.command, environment)
 
 

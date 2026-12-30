@@ -88,7 +88,9 @@ class GraniteToolsMissing(engines.ModelSetupError):
 
 def tools_hint() -> str:
     if native_tools_dir() is not None:
-        return "Install uv, then choose Install system tools in Settings."
+        # #994: the button owns uv now — it resolves it beyond PATH and the
+        # published packages provide it; no user prerequisite to install first.
+        return "Choose Install system tools in Settings."
     return "Choose Install system tools in Settings or run pip install tays[granite] in a pip virtual environment."
 
 

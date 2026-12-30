@@ -684,10 +684,35 @@ class SettingsLifecycleController(QObject):
                         "Tools installed. Select Download / verify to check the model."
                     )
                 )
-        elif outcome == "launch-failed" and command[:1] == ["uv"]:
+        elif outcome == "uv-missing":
+            # #994: no dead-end on a missing uv — a guided step with the
+            # exact install command, not a refusal.
             self.install_status.setText(
                 self.tr(
-                    "Install uv or add it to your desktop PATH, then retry Install system tools."
+                    "uv is missing — Install system tools installs the engine "
+                    "chain through uv. Install uv (sudo apt install uv, "
+                    "sudo dnf install uv, sudo pacman -S uv, or pipx install "
+                    "uv), then retry Install system tools."
+                )
+            )
+            self._host._say(
+                self.tr(
+                    "Install system tools needs uv - the status area shows "
+                    "how to install it."
+                )
+            )
+        elif (
+            outcome == "launch-failed"
+            and command[:1]
+            and os.path.basename(command[0]) == "uv"
+        ):
+            # uv resolved but could not start (#994) — same guidance family,
+            # for the rare broken-install case.
+            self.install_status.setText(
+                self.tr(
+                    "uv could not be started — Install uv again (sudo apt "
+                    "install uv, sudo dnf install uv, or pipx install uv), "
+                    "then retry Install system tools."
                 )
             )
         else:

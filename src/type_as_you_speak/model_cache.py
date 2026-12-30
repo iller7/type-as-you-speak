@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sys
 import threading
 import time
@@ -151,6 +152,23 @@ def native_tools_dir() -> Path | None:
     if not legacy.exists():
         return base / "tools" / sys.implementation.cache_tag
     return legacy
+
+
+def resolve_uv() -> str | None:
+    """Absolute path to uv, or None (#994). PATH first, then the well-known
+    user locations a desktop launcher's PATH misses: pipx and the Astral
+    installer both land in ~/.local/bin or ~/.cargo/bin, and the desktop
+    session does not put them on PATH. A surface that must run uv (the
+    tool-install button, the GPU fixer) resolves here first — it must not
+    dead-end on a uv the machine has but cannot see."""
+    found = shutil.which("uv")
+    if found:
+        return found
+    for directory in (".local/bin", ".cargo/bin"):
+        candidate = Path.home() / directory / "uv"
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return None
 
 
 def model_repository(name: str) -> tuple[str, bool]:
