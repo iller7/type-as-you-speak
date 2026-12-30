@@ -11,7 +11,7 @@ of its own to speak through).
 
 import pytest
 
-from conftest import wait_until
+from gui_support import wait_until
 from type_as_you_speak import toolchain
 
 

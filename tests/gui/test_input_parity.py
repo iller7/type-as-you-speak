@@ -16,7 +16,7 @@ open, no package manager is ever touched. The seams themselves are pinned in
 the core tests (tests/core/test_input_setup.py, tests/core/test_setup.py).
 """
 
-from conftest import wait_until
+from gui_support import wait_until
 
 
 def _isolated_page(monkeypatch, tmp_path):

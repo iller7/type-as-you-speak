@@ -25,7 +25,7 @@ import sys
 
 import pytest
 
-from conftest import wait_until
+from gui_support import wait_until
 
 
 # ---- fixtures ----------------------------------------------------------------

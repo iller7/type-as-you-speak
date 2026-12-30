@@ -15,7 +15,7 @@ pinned in the core bug-report tests; here ``submit_bundle`` is stubbed, so no
 clipboard / browser is ever touched.
 """
 
-from conftest import wait_until
+from gui_support import wait_until
 
 
 def _isolated_page(monkeypatch, tmp_path):
