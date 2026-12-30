@@ -23,6 +23,7 @@ values — no speech, hotwords, credentials or file contents (the privacy
 contract; ``tays logs``' docstring states the same for the file).
 """
 
+import os
 import sys
 import threading
 import time
@@ -117,14 +118,29 @@ def install_timestamped_streams():
     sys.stderr = TimestampedStream(sys.stderr)
 
 
+# Benign font-coverage noise (#998): Qt's font backend probes the system
+# font's OpenType script coverage and warns per missing script ("OpenType
+# support missing for \"Noto Sans\", script 12"). On a clean install that
+# is cosmetic — every surface renders — and nothing the user can act on,
+# so it stays off the default surface. The filter is deliberately narrow:
+# a real font failure is a diagnostic and still surfaces.
+_BENIGN_QT_PATTERNS = ("OpenType support missing",)
+
+
 def qt_message_handler(_type, _context, message):
     """Qt's message-handler sink (#953): the category messages (qt.qpa.*)
     ride the process's timestamped stderr like every other line, so the
     surface log carries them stamped instead of bare. One implementation
     for every GUI child (#964): the tray, the monitor and the pill all
     install it through install_qt_message_handler. The diagnostics master
-    switch mutes it like every other diagnostic line (#965)."""
+    switch mutes it like every other diagnostic line (#965). The known
+    benign font-coverage probe is filtered from the default surface;
+    TAYS_QT_VERBOSE=1 puts it back for font debugging (#998)."""
     if not _enabled:
+        return
+    if os.environ.get("TAYS_QT_VERBOSE") != "1" and any(
+        pattern in message for pattern in _BENIGN_QT_PATTERNS
+    ):
         return
     sys.stderr.write(f"{message}\n")
 
