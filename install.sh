@@ -279,10 +279,6 @@ if [ "$ENABLE_GNOME_EXT" = 1 ] && [ -e "$EXT_DST" ] && [ ! -f "$EXT_DST/metadata
   fail "Unexpected existing GNOME extension path at $EXT_DST. Check its contents before installing."
   exit 1
 fi
-if ! have uv; then
-  fail "uv 0.9 or later is required — see the source install docs (docs/install-source.md) for setup"
-  exit 1
-fi
 PYVER="$("$PY" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null || echo 0)"
 PYNUM="$(echo "$PYVER" | awk -F. '{print $1*100+$2}')"
 if [ "${PYNUM:-0}" -ge 311 ] && [ "${PYNUM:-0}" -lt 315 ]; then
@@ -365,6 +361,22 @@ record_missing_dep() {
   if [ -n "$pkg" ]; then MISSING_PACKAGES+=("$pkg"); fi
 }
 
+# uv reports a version ("uv X.Y.Z"); the source install needs 0.9 or later.
+# Prints one of: missing / old / ok / unknown. A uv that cannot report a
+# version is not rejected — the locked build exercises it (issue #997).
+uv_status() {
+  have uv || { echo missing; return; }
+  local ver maj min
+  ver="$(uv --version 2>/dev/null | awk '{print $2}' || true)"
+  [ -n "$ver" ] || { echo unknown; return; }
+  maj="${ver%%.*}"
+  min="${ver#*.}"
+  min="${min%%.*}"
+  case "$maj" in '' | *[!0-9]*) echo unknown; return ;; esac
+  case "$min" in '' | *[!0-9]*) min=0 ;; esac
+  if [ "$maj" -eq 0 ] && [ "$min" -lt 9 ]; then echo old; else echo ok; fi
+}
+
 for exe in ffmpeg pactl ydotool; do
   if have "$exe"; then ok "$exe"
   else fail "$exe missing"; record_missing_dep "$exe"; fi
@@ -374,6 +386,23 @@ if have "$CLIP_EXE"; then ok "$CLIP_EXE (clipboard fallback)"
 else warn "$CLIP_EXE missing — clipboard fallback won't work"; record_missing_dep "$CLIP_EXE"; fi
 if have notify-send; then ok "notify-send (notifications)"
 else warn "notify-send missing — you just won't get notifications"; fi
+
+# uv is a build prerequisite with a version floor (issue #997): report it
+# like every other tool, and let the consent offer below fix a missing/old one.
+UV_NEED=""
+UV_VER="$(uv --version 2>/dev/null | awk '{print $2}' || true)"
+UV_STATE="$(uv_status || true)"
+case "$UV_STATE" in
+  ok) ok "uv $UV_VER" ;;
+  unknown) ok "uv (present; version not reported)" ;;
+  old)
+    fail "uv $UV_VER is too old — the source install needs uv 0.9 or later"
+    UV_NEED="old" ;;
+  missing)
+    fail "uv missing — the source install needs uv 0.9 or later"
+    UV_NEED="missing" ;;
+  *) UV_NEED="" ;;
+esac
 
 # Offer the missing OS packages to the distro package manager — with consent.
 # Never installs unprompted: --install-deps is explicit consent for unattended
@@ -415,6 +444,47 @@ if [ "${#MISSING_EXES[@]}" -gt 0 ]; then
       done
     fi
   fi
+fi
+
+# uv itself gets the same consent-based offer (issue #997): the exact command
+# is printed before anything runs; --install-deps consents.
+if [ -n "$UV_NEED" ]; then
+  uv_argv=()
+  if [ -n "$PM" ]; then
+    if [ "$(id -u)" -ne 0 ]; then uv_argv+=(sudo); fi
+    uv_argv+=("$PM" install -y uv)
+  else
+    uv_argv+=(pipx install uv)
+  fi
+  if [ "$INSTALL_DEPS" -eq 1 ]; then
+    say "Installing uv with --install-deps: ${uv_argv[*]}"
+    "${uv_argv[@]}" || warn "uv install failed — rerun it yourself: ${uv_argv[*]}"
+  elif [ -t 0 ] && [ -t 1 ]; then
+    if [ "$UV_NEED" = "old" ]; then
+      echo "uv is older than 0.9 — reinstall a current uv now?"
+    else
+      echo "Install uv 0.9 or later now?"
+    fi
+    echo "  ${uv_argv[*]}"
+    reply=""
+    read -r -p "Install? [y/N] " reply || reply=""
+    case "$reply" in
+      [yY] | [yY][eE][sS])
+        "${uv_argv[@]}" || warn "uv install failed — rerun it yourself: ${uv_argv[*]}" ;;
+      *) say "Skipped — install uv later with: ${uv_argv[*]}" ;;
+    esac
+  else
+    uv_hint=""
+    if [ -n "$PM" ]; then uv_hint=" (pipx install uv also works)"; fi
+    warn "Install uv with: ${uv_argv[*]}${uv_hint}"
+  fi
+  # uv is a hard build requirement: re-check, and stop if it is still unusable.
+  case "$(uv_status || true)" in
+    ok | unknown) : ;;
+    *)
+      fail "uv 0.9 or later is still required — install it, then re-run ./install.sh"
+      exit 1 ;;
+  esac
 fi
 
 # ---- 2. locked environment + installed snapshot -------------------------------
