@@ -11,6 +11,11 @@ category or product-authored facts — never raw backend text, paths or inputs
 (#784/#378); the open Monitor window is guided like every refused-or-dead
 surface (#288 walk); a dry run never notifies (#794); and the prep helper's
 contract is untouched (its own file pins it).
+
+#970 adds the failure-time offer on top: the session-failure surfaces carry
+a product-authored pointer line naming both report submission surfaces — the
+GUI button and the CLI command — under the same no-raw-text contract (the
+pointer is copy, not diagnosis).
 """
 
 from types import SimpleNamespace
@@ -43,9 +48,21 @@ def test_session_failed_helper_notifies_and_guides(sinks):
     assert len(notified) == 1
     summary, body = notified[0]
     assert summary
-    assert body == "Dictation interrupted: backend failure."
+    # #970: the diagnosis rides first, then the product-authored pointer —
+    # a broken session still offers the report flow.
+    assert body == (
+        "Dictation interrupted: backend failure.\n\n" + engine.typing.BUG_REPORT_POINTER
+    )
     # The dying session guides the open window like every dead surface (#288).
     assert guided == [True]
+
+
+def test_bug_report_pointer_names_both_submission_surfaces():
+    # #970: the pointer is product-authored copy — it names the GUI button
+    # and the CLI command and carries no raw text: copy, not diagnosis.
+    pointer = engine.typing.BUG_REPORT_POINTER
+    assert "Submit bug report" in pointer
+    assert "tays bug-report" in pointer
 
 
 def test_round_failures_helper_notifies_with_product_facts_only(sinks):
@@ -60,6 +77,9 @@ def test_round_failures_helper_notifies_with_product_facts_only(sinks):
     assert summary == engine.typing.ROUND_FAILURES_SUMMARY
     assert "3 consecutive rounds" in body
     assert "session log" in body
+    # #970: the failure-time offer rides the streak stop too — a session
+    # that lives while failing every round is a broken session.
+    assert body.endswith(engine.typing.BUG_REPORT_POINTER)
     assert guided == [True]
 
 
@@ -139,6 +159,7 @@ def test_guard_failure_notifies_with_the_authored_refusal(sinks, monkeypatch):
     _summary, body = notified[0]
     # The guard's own product-authored refusal rides verbatim — it is the
     # diagnosis (the ModelSetupError pattern, #858): system facts, never
-    # inputs.
-    assert body == str(refusal)
+    # inputs. #970: the bug-report pointer is appended under it.
+    assert body.startswith(str(refusal))
+    assert body.endswith(engine.typing.BUG_REPORT_POINTER)
     assert any("Strict offline protection unavailable" in line for line in logs)

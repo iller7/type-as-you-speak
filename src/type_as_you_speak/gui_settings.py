@@ -286,6 +286,17 @@ class SettingsWindow(QMainWindow):
             for key, widget in page.fields.items():
                 self._fields[key] = widget
                 self._register(widget, gui_data.TIPS[key])
+        # #970: the bug-report button is an action, not a settings field, so
+        # it is not in page.fields — it is registered here like the other
+        # non-field surfaces (the dictation key, the history filter). The
+        # Help panel is the help surface, so hovering or tabbing to it
+        # streams its TIPS entry instead of the button carrying a native
+        # tooltip; its heading is the button's own label.
+        self._register(
+            system_page.bug_report_button,
+            gui_data.TIPS["bug_report"],
+            title=system_page.bug_report_button.text(),
+        )
         # #830: picking an appearance is a preview, not a commitment — the
         # choice applies the moment it is selected (Save persists it,
         # Revert restores the saved one), so the list never feels dead.

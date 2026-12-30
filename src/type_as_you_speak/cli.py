@@ -31,6 +31,7 @@ This module is now a thin facade over the focused submodules:
   keybind   — `tays keybind` desktop steps
   doctor    — `tays doctor`, the read-only readiness report
   debug     — `tays debug`, the read-only full diagnostic dataset (#867)
+  bug-report — `tays bug-report`, saves the bundle and opens GitHub's prefilled bug form (#970)
   wiring    — `tays use-checkout` / `use-snapshot`, source-first wiring (#469)
   uninstall — `tays uninstall`, route-aware consented removal (#555)
 
@@ -124,6 +125,7 @@ from .setup import (
 from .devices import cmd_devices
 from .doctor import cmd_doctor
 from .debug import cmd_debug
+from .bug_report import cmd_bug_report
 from .wiring import cmd_use_checkout, cmd_use_snapshot
 from .keybind import (
     _DE_ALIASES,
@@ -220,6 +222,8 @@ __all__ = [
     # doctor (read-only readiness report)
     "cmd_doctor",
     "cmd_debug",
+    # bug-report (save the bundle, open GitHub's prefilled bug form)
+    "cmd_bug_report",
     # wiring (source-first wiring: use-checkout / use-snapshot)
     "cmd_use_checkout",
     "cmd_use_snapshot",
@@ -692,6 +696,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="run the real-path decode (model load + throwaway decode on the configured engine/device); never runs without it",
     )
     dbg.set_defaults(func=cmd_debug)
+    br = sub.add_parser(
+        "bug-report",
+        help="save your diagnostics and open GitHub's bug report form, prefilled with your environment",
+    )
+    br.add_argument(
+        "--output",
+        metavar="PATH",
+        help="where to save the diagnostics file (default: a timestamped tays-bug-report-*.txt in the working directory)",
+    )
+    br.set_defaults(func=cmd_bug_report)
     gp = sub.add_parser(
         "gui",
         help="alias: open the Monitor window on the Settings tab (optional 'gui' extra)",

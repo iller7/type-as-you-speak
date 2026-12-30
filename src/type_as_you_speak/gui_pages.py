@@ -5,7 +5,7 @@
 import time
 from datetime import date, datetime, timedelta
 
-from PySide6.QtCore import QEvent, QTimer, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QThreadPool, QTimer, Qt, Signal
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -18,13 +18,14 @@ from PySide6.QtWidgets import (
     QKeySequenceEdit,
     QLabel,
     QLineEdit,
+    QPushButton,
     QSpinBox,
     QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
-from . import gui_data, gui_history_map, gui_wave, history
+from . import bug_report, gui_data, gui_history_map, gui_wave, history
 from .config import load_config
 
 
@@ -39,6 +40,15 @@ def spin_box(key: str) -> QSpinBox | QDoubleSpinBox:
     field.setRange(lo, hi)
     field.setSingleStep(step)
     return field
+
+
+class _BugReportResult(QObject):
+    """Carrier for the off-thread bug-report submission (#970): the worker
+    emits the result dict, and it lands back on the GUI thread through this
+    signal. Parenting to the page means a late result lands nowhere once the
+    page is gone — the same contract as the tray launch."""
+
+    done = Signal(object)
 
 
 class SystemPage(QWidget):
@@ -125,12 +135,89 @@ class SystemPage(QWidget):
         dform = QFormLayout(diagnostics)
         self.fields["diagnostics"] = QCheckBox(self.tr("Write diagnostic logs"))
         dform.addRow(self.fields["diagnostics"])
+        # #970: the one-click bug report lives with the diagnostics story — it
+        # packages the same log family the switch above governs. The button is
+        # an action, not a settings field, so it is not in self.fields; its
+        # explanation is a TIPS entry registered by SettingsWindow (the Help
+        # panel is the help surface), so the button carries no native tooltip.
+        self.bug_report_button = QPushButton(self.tr("Submit bug report"))
+        dform.addRow(self.bug_report_button)
+        self.bug_report_status = QLabel("")
+        self.bug_report_status.setWordWrap(True)
+        self.bug_report_status.setObjectName("bug_report_status")
+        self.bug_report_status.setStyleSheet(
+            f"color: {gui_wave.current_palette()['muted']};"
+        )
+        self.bug_report_status.hide()  # appears only once there is a result
+        dform.addRow(self.bug_report_status)
+        self.bug_report_button.clicked.connect(self._submit_bug_report)
 
         layout = QVBoxLayout(self)
         layout.addWidget(desktop)
         layout.addWidget(audio)
         layout.addWidget(diagnostics)
         layout.addStretch(1)
+
+    def _submit_bug_report(self) -> None:
+        """File a bug report from the GUI (#970): save the diagnostic bundle,
+        copy it to the clipboard, and open the repo's bug form prefilled with
+        the title and environment. The reporter then describes the problem in
+        the form and pastes the diagnostics (already on the clipboard) into
+        its diagnostics field before submitting. The work blocks on subprocess
+        / clipboard / browser, so it runs on the QThreadPool and the result
+        lands back through a signal: a widget is never touched from the worker
+        thread (the python-desktop contract)."""
+        self.bug_report_button.setEnabled(False)
+        self.bug_report_status.show()
+        self.bug_report_status.setText(self.tr("Packaging your diagnostics…"))
+        result = _BugReportResult(self)
+        result.done.connect(self._bug_report_done)
+
+        def work() -> None:
+            try:
+                res = bug_report.submit_bundle()
+            except Exception as e:  # a worker failure must surface, not vanish
+                res = {
+                    "route": "error",
+                    "url": None,
+                    "path": None,
+                    "clipboard": False,
+                    "browser_opened": False,
+                    "detail": str(e),
+                }
+            result.done.emit(res)
+
+        QThreadPool.globalInstance().start(work)
+
+    def _bug_report_done(self, res: dict) -> None:
+        """Render the submission result on the GUI thread — the worker only
+        emits; it never touches a widget. The next-steps copy comes from
+        :func:`bug_report.next_steps`, the same source the CLI prints, so the
+        two surfaces cannot drift."""
+        self.bug_report_button.setEnabled(True)
+        if res["route"] == "web":
+            if res["browser_opened"]:
+                self.bug_report_status.setText(
+                    self.tr(
+                        "The bug report form is open, with your environment prefilled."
+                    )
+                    + "\n\n"
+                    + bug_report.next_steps(res)
+                )
+            else:
+                self.bug_report_status.setText(
+                    self.tr(
+                        "No browser opened — your diagnostics are saved at "
+                        "{path}. Open this repository's bug report form on "
+                        "GitHub manually to finish."
+                    ).format(path=res["path"])
+                )
+        else:
+            self.bug_report_status.setText(
+                self.tr("Could not submit the bug report: {detail}").format(
+                    detail=res["detail"]
+                )
+            )
 
 
 class TypingPage(QWidget):
