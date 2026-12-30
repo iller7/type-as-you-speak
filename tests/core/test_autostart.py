@@ -64,6 +64,25 @@ def test_no_notice_when_the_stable_launcher_is_the_invoking_environment(
     )
 
 
+def test_no_notice_when_a_venv_python_symlinks_to_its_base(monkeypatch, tmp_path):
+    # #1000: uv/pipx/venv interpreters are symlinks to the base interpreter,
+    # so realpath(sys.executable) escapes the venv to the base. The launcher
+    # and the invoking interpreter are the SAME install here (both inside the
+    # venv), so no disclosure — comparing realpath'd bin dirs misreads the
+    # escape as a cross-install mismatch.
+    _home(monkeypatch, tmp_path)
+    base_bin = tmp_path / "uv-python" / "bin"
+    base_bin.mkdir(parents=True)
+    base_python = base_bin / "python3.14"
+    base_python.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    base_python.chmod(0o755)
+    venv_bin = tmp_path / "checkout" / ".venv" / "bin"
+    _link(tmp_path, venv_bin / "tays")
+    venv_python = venv_bin / "python"
+    venv_python.symlink_to(base_python)
+    assert autostart.provenance_notice(str(venv_python)) is None
+
+
 def test_notice_names_both_installs_when_they_differ(monkeypatch, tmp_path):
     _home(monkeypatch, tmp_path)
     target = tmp_path / "snapshot" / "bin" / "tays"
