@@ -123,30 +123,29 @@ def test_ink_mark_follows_the_scheme(qapp, monkeypatch):
     assert gui_vendors.logo_pixmap("whisper", 18) is dark
 
 
-def test_rich_raster_supersamples_the_mark_for_the_panel(qapp):
-    """QTextDocument draws inline images at fractional positions and
-    resamples them, so a 1:1 raster comes out soft-jagged in the Help
-    panel's HTML (#750, maintainer's review). The rich-text path therefore
-    gets the mark at RICH_SCALE times the logical size — the HTML's
-    width/height still carry the logical geometry, and the radios keep the
-    crisp 1:1 raster."""
+def test_rich_rasters_ship_at_device_resolution(qapp):
+    """#947: QTextDocument resamples <img> rasters with point sampling —
+    proven with a synthetic 3:1 pattern that comes back as binary
+    alternation, never greyed — so a supersampled raster grains every thin
+    edge that misses its grid, while a raster equal to the slot's
+    device-pixel geometry blits pixel-identical (verified offscreen, bare
+    and inside a valign="middle" row). The rich-text marks therefore ship
+    at device resolution — logical x round(dpr), 1:1 at the offscreen dpr
+    — and the HTML's width/height still carry the logical geometry. The
+    #750-era supersample ("headroom to soften into") is what #947 removes:
+    it guaranteed a mismatch, so every badge was point-sampled."""
     ibm = gui_vendors.logo_rich_pixmap("granite", 18)
-    assert (ibm.width(), ibm.height()) == (
-        40 * gui_vendors.RICH_SCALE,
-        15 * gui_vendors.RICH_SCALE,
-    )
+    assert (ibm.width(), ibm.height()) == (40, 15)
     sq = gui_vendors.logo_rich_pixmap("whisper", 18)
-    assert (sq.width(), sq.height()) == (
-        18 * gui_vendors.RICH_SCALE,
-        18 * gui_vendors.RICH_SCALE,
-    )
+    assert (sq.width(), sq.height()) == (18, 18)
     # Same scheme and size: cached, not re-rendered.
     assert gui_vendors.logo_rich_pixmap("granite", 18) is ibm
 
 
 def test_help_panel_img_carries_the_logical_geometry(qapp):
-    """The supersampled resource must not leak into the layout: the HTML's
-    width/height stay at the logical size, exactly as the radios show it."""
+    """The device-resolution resource must not leak into the layout: the
+    HTML's width/height stay at the logical size, exactly as the radios
+    show it (#947 keeps the slot logical; the blit is 1:1)."""
     from type_as_you_speak.gui_help import HelpPanel
 
     panel = HelpPanel()
@@ -230,17 +229,14 @@ def test_every_link_mark_exists_and_renders(qapp):
         uri = gui_vendors.link_badge_uri(name, gui_vendors.LINK_HEIGHT)
         assert uri is not None and uri.startswith("data:image/png;base64,"), name
         img = QImage.fromData(base64.b64decode(uri.split(",", 1)[1]))
-        # Supersampled for rich text (the RICH_SCALE path). The square
-        # marks raster square; the Ko-fi symbol's 241×194 viewBox keeps
-        # its proportions (#945).
-        if name == "kofi":
-            assert img.height() == gui_vendors.LINK_HEIGHT * gui_vendors.RICH_SCALE
-            assert img.width() > img.height(), name
-        else:
-            assert (img.width(), img.height()) == (
-                gui_vendors.LINK_HEIGHT * gui_vendors.RICH_SCALE,
-                gui_vendors.LINK_HEIGHT * gui_vendors.RICH_SCALE,
-            ), name
+        # Device resolution (#947): the raster equals the <img> slot's
+        # device-pixel geometry — logical x round(dpr), 1:1 at the
+        # offscreen dpr — so QTextDocument blits it pixel-identical
+        # instead of point-sampling it into speckle. The slot carries the
+        # mark's own proportions (#945), the Ko-fi symbol among them.
+        scale = gui_vendors.device_scale()
+        geom = gui_vendors.link_badge_geometry(name, gui_vendors.LINK_HEIGHT)
+        assert (img.width(), img.height()) == (geom[0] * scale, geom[1] * scale), name
 
 
 def test_link_badges_render_in_the_scheme_ink(qapp):

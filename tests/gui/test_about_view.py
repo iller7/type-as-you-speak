@@ -319,7 +319,7 @@ def test_hovering_a_link_populates_the_help_surface(about_env):
 def test_a_link_tip_leads_with_its_mark_in_the_help_panel(about_env):
     """#937: one surface, one treatment — the panel's link tips lead with
     the link's badge exactly as engine tips lead with the vendor logo,
-    through the same supersampled rich-text path. The whole flow is the
+    through the same device-resolution rich-text path. The whole flow is the
     product's own: AboutView's hover -> `reference` -> panel.show_tip."""
     from PySide6.QtWidgets import QLabel
 

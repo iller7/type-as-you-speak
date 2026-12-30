@@ -284,9 +284,9 @@ class AboutView(QWidget):
                 geom = gui_vendors.link_badge_geometry(mark, gui_vendors.LINK_HEIGHT)
                 if uri is not None and geom is not None:
                     # The badge carries its own proportions (#945): the
-                    # supersampled raster shrinks to the mark's viewBox
-                    # aspect, so the Ko-fi symbol keeps its width instead
-                    # of being squeezed into a square slot.
+                    # device-resolution raster blits 1:1 at the mark's
+                    # viewBox aspect, so the Ko-fi symbol keeps its width
+                    # instead of being squeezed into a square slot (#947).
                     # valign="middle" centres the badge with the words — an
                     # inline <img> defaults to the text baseline, which parks
                     # a 24px mark well above a ~13px line and reads as
@@ -432,7 +432,7 @@ class HelpPanel(QWidget):
         cannot disagree about who made an engine or under what licence.
 
         A link's tip (#937) leads with the link's badge instead — ``mark``
-        names it in gui_vendors.LINK_MARKS — at the same supersampled
+        names it in gui_vendors.LINK_MARKS — at the same device-resolution
         quality, the words on the same line; a missing badge degrades to
         the words alone, the vendor block's own contract. Commands and the
         removal anchor carry no mark and stay plain words."""
@@ -468,12 +468,13 @@ class HelpPanel(QWidget):
         )
 
     def _embed_mark(self, pixmap, key: str) -> str:
-        """The <img> opening for a supersampled mark: the raster enters the
-        document as a resource (gui_vendors.RICH_SCALE) so QTextDocument's
-        resampling has headroom to soften into, the geometry stays logical —
+        """The <img> opening for a device-resolution mark: the raster enters
+        the document as a resource at logical x device_scale
+        (gui_vendors), so QTextDocument blits it 1:1 instead of
+        point-sampling it into speckle (#947); the geometry stays logical —
         the radios' pattern (#750). The vendor and link paths share it so
         they cannot drift apart (#937)."""
-        scale = gui_vendors.RICH_SCALE
+        scale = gui_vendors.device_scale()
         document = self._body.document()
         document.addResource(
             QTextDocument.ResourceType.ImageResource, QUrl(key), pixmap
