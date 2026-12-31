@@ -209,7 +209,10 @@ def test_late_write_error_restores_originals_or_removes_new_files(
 
     settings.save()
     assert _cfg()["strict_offline"] is False
-    assert settings._launched == [1]
+    # #1061: this unrelated save leaves the tray where it was, so nothing
+    # launches — the tray is applied only when its checkbox moves (the
+    # every-save re-apply that used to launch here is gone; the silence is
+    # pinned in test_gui_settings.py).
     assert not list(root.glob("*.bak"))
 
 

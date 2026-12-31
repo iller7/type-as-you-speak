@@ -995,6 +995,11 @@ class SettingsWindow(QMainWindow):
         # state the debounce compares against, the label says so, and any
         # signal the reload itself fired is settled (it lands no change).
         self._saved_snapshot = self._config_snapshot()
+        # #1061: the tray baseline is the state the file just loaded — the
+        # running tray mirrors the config, so the first save after opening
+        # (or after an external reload) does not re-apply and re-announce a
+        # tray nobody moved.
+        self._tray_applied_visible = bool(self._fields["tray_visible"].isChecked())
         self._autosave_timer.stop()
         self._set_save_state(self.tr("All changes saved"), True)
         self._say(self._corrections_error or self.tr("Settings reloaded from config."))
@@ -1455,10 +1460,20 @@ class SettingsWindow(QMainWindow):
         checkbox right away (start or stop the icon + the login autostart
         entry) instead of waiting for a next session. A failure here never
         undoes the config write — the saved value is the source of truth and
-        the next save (or `tays tray`) retries the effect."""
+        the next save (or `tays tray`) retries the effect. The tray is
+        applied only when it actually moves (#1061): the save path calls
+        this on every settle, and without a change guard every unrelated
+        save re-applied the tray and announced it."""
         from . import autostart, lifecycle
 
         visible = bool(self._fields["tray_visible"].isChecked())
+        # #1061: applied and announced only on a real move — the baseline
+        # is the last applied state (initialised at reload to the loaded
+        # value), the same shape as the dictation key's _dictation_saved
+        # guard. An unchanged save stays silent and side-effect-free: no
+        # autostart write, no tray subprocess, no "Tray icon" line.
+        if visible == self._tray_applied_visible:
+            return
         try:
             if visible:
                 autostart.enable(sys.executable)
@@ -1476,6 +1491,10 @@ class SettingsWindow(QMainWindow):
                 ).format(e=e),
             )
             return
+        # The apply landed: the baseline is the state now on the tray, so
+        # the next unchanged save stays silent. A failed apply returns with
+        # the baseline behind, so the next save retries the effect.
+        self._tray_applied_visible = visible
         # Name the visible effect, not just the state (#925): a maintainer
         # watching the tray for the icon missed a bare "on"/"off" line, so the
         # two-save walk could not tell what each save did to the icon.
