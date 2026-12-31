@@ -1,0 +1,66 @@
+{% comment %}
+Site shadow of just-the-docs' components/mermaid.html (#1109).
+
+The theme calls mermaid.run once, at module evaluation, with no retry. On
+this site the load-time render loses a race with the theme's load-time DOM
+pass: measured over plain reloads the blocks stayed raw source most of the
+time while the same call, delayed past that pass, always rendered. This
+shadow keeps the theme's init and adds a re-run after window load for any
+block that is still raw (no <svg> inside), plus one pass once the render
+has had time to settle. Blocks the first run already rendered are never
+touched again.
+{% endcomment %}
+
+{% if site.mermaid.version %}
+  {% assign mermaid_major_version = site.mermaid.version | split: "." | first | plus: 0 %}
+{% else %}
+  {% assign mermaid_major_version = 9 %}
+{% endif %}
+
+{% if mermaid_major_version > 9 %}
+
+<script type="module">
+  {% if site.mermaid.path %}
+  import mermaid from '{{ site.mermaid.path | relative_url }}';
+  {% else %}
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@{{ site.mermaid.version }}/dist/mermaid.esm.min.mjs';
+  {% endif %}
+
+  var config = {% include mermaid_config.js %};
+  mermaid.initialize(config);
+
+  const rawBlocks = () =>
+    Array.from(document.querySelectorAll('.language-mermaid')).filter(
+      (block) => !block.querySelector('svg'),
+    );
+  const rerunRaw = () => {
+    const nodes = rawBlocks();
+    if (nodes.length) {
+      mermaid.run({ nodes });
+    }
+  };
+
+  mermaid.run({
+    querySelector: '.language-mermaid',
+  });
+  addEventListener('load', () => {
+    rerunRaw();
+    setTimeout(rerunRaw, 250);
+  });
+</script>
+
+{% else %}
+
+{% if site.mermaid.path %}
+  <script src="{{ site.mermaid.path | relative_url }}"></script>
+{% else %}
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@{{ site.mermaid.version }}/dist/mermaid.min.js"></script>
+{% endif %}
+
+<script>
+  var config = {% include mermaid_config.js %};
+  mermaid.initialize(config);
+  window.mermaid.init(undefined, document.querySelectorAll('.language-mermaid'));
+</script>
+
+{% endif %}
