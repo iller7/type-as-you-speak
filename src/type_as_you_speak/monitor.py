@@ -133,6 +133,16 @@ def _on_wayland() -> bool:
     return QGuiApplication.platformName() == "wayland"
 
 
+def _on_kde() -> bool:
+    """True on KDE Plasma (#1029): keep-above is the desktop's job there —
+    the title-bar menu item and the persistent window rule — so the
+    Monitor's pin button leaves the row and the settings checkbox carries
+    the choice and the steps instead. Detection is keybind's, the same
+    env-var seam the Wayland advice reads; tests pin it through the env
+    vars, the way the guidance tests do."""
+    return keybind._detect_de() == "kde"
+
+
 def _pin_advice() -> str:
     """Desktop-specific keep-above guidance for Wayland sessions (issue
     #267): the compositor owns stacking there, so the answer lives with the
@@ -288,8 +298,9 @@ class MonitorWindow(QMainWindow):
         global_row.addWidget(self._settings_actions)
         # #993: the Live tab's contextual controls join the left (built in
         # _build_monitor_tab, which ran above); _tab_changed toggles them
-        # with the tab.
-        for btn in (self.copy_btn, self.clear_btn, self.pin_btn):
+        # with the tab. #1029: the list is the shared one — on KDE it
+        # carries Copy/Clear only, the pin being the desktop's job there.
+        for btn in self._live_context_btns:
             global_row.addWidget(btn)
         # #991 reverses #682's placement: Start/Cancel ride the global row's
         # right end (gui_card's one placement helper) so the control is
@@ -342,6 +353,10 @@ class MonitorWindow(QMainWindow):
         self._help_f1 = QShortcut(QKeySequence(Qt.Key_F1), self)
         self._help_f1.activated.connect(self._help_f1_toggled)
         self._settings.help_tip.connect(self._help.show_tip)
+        # #1029: the KDE keep-above checkbox is a choice — checking it
+        # opens this Help panel with the desktop-side steps; the
+        # settings window's reload guard keeps restores silent.
+        self._settings.keep_above_changed.connect(self._on_keep_above_choice)
         # #1025: the shared bar's session buttons belong to the panel —
         # their tips stream through the same surface (the Monitor
         # relocates them onto the global bottom row, #991, so the
@@ -522,19 +537,32 @@ class MonitorWindow(QMainWindow):
             self.pill_btn, gui_data.TIPS["pill_toggle"], self.tr("Pill")
         )
         self.pin_btn = QPushButton(self.tr("Pin on top"))
-        if _on_wayland():
-            # xdg-shell has no keep-above request: the flag would be ignored,
-            # and changing window flags re-shows the window, which the
-            # compositor then re-centres (issue #267). The button stays live
-            # — so its help still works — but explains the desktop-side
-            # alternative instead of touching flags.
-            self.pin_btn.clicked.connect(self._pin_unavailable)
-            pin_tip = gui_data.TIPS["pin_wayland"] + " " + _pin_advice()
-        else:
-            self.pin_btn.setCheckable(True)
-            self.pin_btn.toggled.connect(self._pin_toggled)
-            pin_tip = gui_data.TIPS["pin"]
-        self._help_register(self.pin_btn, pin_tip, self.tr("Pin on top"))
+        # #1029: the Live row's contextual group is decided here, once —
+        # on KDE the pin is the desktop's job (the title-bar menu item,
+        # the persistent window rule) and the settings checkbox carries
+        # the choice and the steps, so the button is built but never
+        # placed, never help-registered and never wired. Both consumers
+        # of the group read this one list: the placement loop in
+        # __init__, and _tab_changed's visibility walk — an unplaced
+        # button the walk re-shows would come back as a stray top-level
+        # window.
+        self._live_context_btns = [self.copy_btn, self.clear_btn]
+        if not _on_kde():
+            self._live_context_btns.append(self.pin_btn)
+            if _on_wayland():
+                # xdg-shell has no keep-above request: the flag would be
+                # ignored, and changing window flags re-shows the window,
+                # which the compositor then re-centres (issue #267). The
+                # button stays live — so its help still works — but
+                # explains the desktop-side alternative instead of
+                # touching flags.
+                self.pin_btn.clicked.connect(self._pin_unavailable)
+                pin_tip = gui_data.TIPS["pin_wayland"] + " " + _pin_advice()
+            else:
+                self.pin_btn.setCheckable(True)
+                self.pin_btn.toggled.connect(self._pin_toggled)
+                pin_tip = gui_data.TIPS["pin"]
+            self._help_register(self.pin_btn, pin_tip, self.tr("Pin on top"))
         # #686/#703/#991: the session controls moved out of the Live row —
         # they ride the global bottom row on every tab — reversing #682's
         # placement; the double-click affordance on display-only surfaces
@@ -626,12 +654,15 @@ class MonitorWindow(QMainWindow):
         """Two groups on the global bottom row follow the tab (#993): the
         settings action row (a child of the row) belongs to the settings
         pages — shown on the settings-family tabs only — and the Live tab's
-        contextual controls (Copy/Clear/Pin) belong to Live. The row itself
+        contextual controls (Copy/Clear, plus Pin off KDE — #1029) belong
+        to Live. The row itself
         and its always-present zone (Show Pill, session controls) are
         present on every tab (#991)."""
         self._settings_actions.setVisible(index in self._SETTINGS_TABS)
         live = index == TAB_INDEX["monitor"]
-        for btn in (self.copy_btn, self.clear_btn, self.pin_btn):
+        # #1029: the shared row list — on KDE it never carries the unplaced
+        # pin, so the walk cannot show it as a stray top-level window.
+        for btn in self._live_context_btns:
             btn.setVisible(live)
         if index == _HISTORY_TAB_INDEX:
             # The entry list is a live view of the store, not configuration:
@@ -999,6 +1030,19 @@ class MonitorWindow(QMainWindow):
         self.statusBar().showMessage(
             self.tr("Pinning is up to the desktop on Wayland. ") + _pin_advice(), 5000
         )
+
+    def _on_keep_above_choice(self, checked: bool) -> None:
+        """#1029: checking the KDE keep-above checkbox is the choice that
+        opens the Help panel — the desktop-side steps (the title-bar menu
+        item, the persistent window rule) stream like every other control
+        (#688). Unchecking just persists off: no panel, no noise. The
+        settings window's reload guard keeps restores off this path."""
+        if checked:
+            self._help.show_tip(
+                self.tr("Keep the window above others"),
+                gui_data.TIPS["keep_above"],
+            )
+            self._set_help_open(True)
 
     def closeEvent(self, event) -> None:
         self._save_help_state()  # persist the panel's last width

@@ -2142,6 +2142,7 @@ def test_system_and_typing_pages_can_be_built_without_a_window(gui_env, monkeypa
             "tray_visible",
             "resident_engine",
             "pill_mode",
+            "keep_above",  # #1029: KDE-only pin preference
             "appearance",
             "diagnostics",  # #965: the log family's master switch
         }
@@ -2836,3 +2837,29 @@ def test_the_settings_flip_rewears_the_register(standalone, monkeypatch):
     gui_wave.scheme_changed.emit(None)
     light = gui_wave.current_palette()
     assert light["panel"] in standalone.reset_btn.styleSheet()
+
+
+# ---- the KDE pin checkbox (#1029) -----------------------------------------------
+
+
+def test_the_keep_above_checkbox_is_kde_only(gui_env, destroy_window, monkeypatch):
+    """#1029: the checkbox carries the pin preference on KDE — where the
+    Monitor's button is hidden — and is not there on any other desktop,
+    where the button carries the preference unchanged. The visibility is
+    a build-time decision (the desktop does not change mid-session), so
+    each window is built under its own pinned env."""
+    from type_as_you_speak import gui_settings
+
+    for desktop, kde in (("KDE", True), ("GNOME", False)):
+        monkeypatch.setenv("XDG_CURRENT_DESKTOP", desktop)
+        monkeypatch.delenv("DESKTOP_SESSION", raising=False)
+        win = gui_settings.SettingsWindow()
+        try:
+            win._timer.stop()
+            check = win._fields["keep_above"]
+            if kde:
+                assert not check.isHidden(), f"KDE must carry the checkbox ({desktop})"
+            else:
+                assert check.isHidden(), f"non-KDE must not ({desktop})"
+        finally:
+            destroy_window(win)

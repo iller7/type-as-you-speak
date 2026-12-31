@@ -153,6 +153,13 @@ DEFAULTS = {
     # dictations. Default off — the pill is a new surface, not a
     # replacement for the window.
     "pill_mode": False,
+    # #1029: KDE carries the Monitor's keep-above through the desktop
+    # itself (the title-bar menu item, the persistent window rule) — the
+    # app cannot force it there, and does not try. The settings
+    # checkbox on KDE records the choice and streams the steps into the
+    # Help panel; the key is inert everywhere else, where the Monitor's
+    # Pin button carries the preference unchanged.
+    "keep_above": False,
     # Appearance (#830): the app's palette choice, independent of the
     # desktop. "system" (default) follows the desktop colour scheme; any
     # other value names a theme in gui_wave.THEMES (light, dark, dracula,

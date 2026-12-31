@@ -400,13 +400,15 @@ def test_pin_button_explains_on_wayland_instead_of_toggling(make_monitor, monkey
     keep-above request, and changing window flags re-shows the window so it
     flashes and jumps back to the centre. There the button must not touch
     window flags at all - it explains the desktop-side alternative instead,
-    and stays live so its context help still reaches the panel."""
+    and stays live so its context help still reaches the panel. #1029: this
+    covers the non-KDE Wayland desktops - on KDE the button is gone from the
+    row and the settings checkbox carries the path instead."""
     from PySide6.QtCore import Qt
 
     from type_as_you_speak import monitor as m
 
     monkeypatch.setattr(m, "_on_wayland", lambda: True)
-    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "GNOME")
     monkeypatch.delenv("DESKTOP_SESSION", raising=False)
     mon = make_monitor()
     on_top = Qt.WindowType.WindowStaysOnTopHint
@@ -420,14 +422,18 @@ def test_pin_button_explains_on_wayland_instead_of_toggling(make_monitor, monkey
     assert "desktop" in msg.lower()
 
 
-def test_copy_and_pin_buttons_stream_help_to_the_panel(make_monitor):
+def test_copy_and_pin_buttons_stream_help_to_the_panel(make_monitor, monkeypatch):
     """Issue #267: the Monitor tab's two buttons carry the same context help
-    as its views - hover or Tab explains them in the Help panel."""
+    as its views - hover or Tab explains them in the Help panel. The help
+    contract is desktop-independent, so the desktop is pinned: #1029 hides
+    the pin on KDE, where the button is no longer an interactive control."""
     from PySide6.QtCore import QEvent
     from PySide6.QtWidgets import QApplication
 
     from type_as_you_speak import gui_data
 
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "GNOME")
+    monkeypatch.delenv("DESKTOP_SESSION", raising=False)
     mon = make_monitor()
     # both buttons are registered for help, carrying the shared TIPS text ...
     assert mon._help_targets[mon.copy_btn] == ("Copy", gui_data.TIPS["copy"])
@@ -457,7 +463,7 @@ def test_copy_control_is_the_diamond_icon(make_monitor):
     assert not mon.copy_btn.icon().isNull()
 
 
-def test_shared_bar_keeps_status_and_help_only(make_monitor):
+def test_shared_bar_keeps_status_and_help_only(make_monitor, monkeypatch):
     """#682/#991/#993/#1031: the shared bar keeps the status line and the
     Help toggle. #991 moved Start/Cancel to the global bottom row's right
     end on every tab; #993 completes the move — the Live card's contextual
@@ -466,7 +472,11 @@ def test_shared_bar_keeps_status_and_help_only(make_monitor):
     row of its own (#671 drift accepted: the card and the pill no longer
     mirror each other's full look — the window's UI language wins). #1031
     unbusies the row: Cancel left it entirely — the panel carries no Cancel
-    button at all, and discard lives on the pill's row and `tays cancel`."""
+    button at all, and discard lives on the pill's row and `tays cancel`.
+    The row's shape is desktop-independent, so the desktop is pinned:
+    #1029 hides the pin on KDE, where this contract no longer holds."""
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "GNOME")
+    monkeypatch.delenv("DESKTOP_SESSION", raising=False)
     mon = make_monitor()
     bar = mon._status.layout()
     bar_widgets = [bar.itemAt(i).widget() for i in range(bar.count())]
@@ -516,13 +526,17 @@ def test_the_session_controls_are_reachable_on_every_tab(make_monitor):
         assert not mon._status.session_btn.isHidden(), f"Start hidden on tab {index}"
 
 
-def test_the_global_row_toggles_contextual_controls_per_tab(make_monitor):
+def test_the_global_row_toggles_contextual_controls_per_tab(make_monitor, monkeypatch):
     """#993: the global row's left group is contextual — Copy/Clear/Pin
     show on the Live tab (index 0) only. The right zone never changes:
     Show Pill rides the row on every tab, including the sparse ones
-    (History, About), so no tab holds a single lonely button."""
+    (History, About), so no tab holds a single lonely button. The toggling
+    is desktop-independent, so the desktop is pinned (#1029's KDE row
+    carries no pin at all)."""
     from PySide6.QtWidgets import QApplication
 
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "GNOME")
+    monkeypatch.delenv("DESKTOP_SESSION", raising=False)
     mon = make_monitor(initial_tab=0)
     mon.show()
     QApplication.processEvents()
@@ -542,11 +556,15 @@ def test_the_global_row_fits_at_the_default_window_width(make_monitor, monkeypat
     """#993: offscreen-verified at the shipped window width (620px, the
     ``resize`` default) in both schemes — every control on the global row
     stays visible and inside the row: nothing clips at the right end when
-    the contextual group and the always-present zone share the row."""
+    the contextual group and the always-present zone share the row. The
+    fit is for the general trio, so the desktop is pinned (#1029's KDE
+    row carries no pin — and fits all the easier)."""
     from PySide6.QtWidgets import QApplication
 
     from type_as_you_speak import gui_wave
 
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "GNOME")
+    monkeypatch.delenv("DESKTOP_SESSION", raising=False)
     mon = make_monitor(initial_tab=0)
     mon.resize(620, 480)
     mon.show()
@@ -660,9 +678,13 @@ def test_row_glyphs_ride_the_scheme(make_monitor, monkeypatch):
     words — the pill button's accent comes off ITS WORD. #992: the row
     wears the full register, so the accent still appears in the hover/
     focus border — the register's affordance, not the control's identity.
-    A scheme flip redraws every glyph."""
+    A scheme flip redraws every glyph. The glyph set is the general trio
+    plus the pill, so the desktop is pinned (#1029's KDE row carries no
+    pin)."""
     from type_as_you_speak import gui_wave
 
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "GNOME")
+    monkeypatch.delenv("DESKTOP_SESSION", raising=False)
     mon = make_monitor()
     glyphs = (mon.copy_btn, mon.clear_btn, mon.pill_btn, mon.pin_btn)
     monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: False)
@@ -839,31 +861,34 @@ def test_status_line_and_waveform_note_the_double_click(make_monitor):
 
 def test_wayland_pin_button_carries_the_wayland_tip(make_monitor, monkeypatch):
     """The Wayland variant explains why the button can't pin, then points at
-    the detected desktop's own control (issue #267)."""
+    the detected desktop's own control (issue #267). #1029: KDE is no longer
+    here - on KDE the button is gone from the row and the settings checkbox
+    carries the desktop-side steps; this covers the desktops that keep the
+    button."""
     from type_as_you_speak import gui_data, monitor as m
 
     monkeypatch.setattr(m, "_on_wayland", lambda: True)
-    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "GNOME")
     monkeypatch.delenv("DESKTOP_SESSION", raising=False)
     mon = make_monitor()
     tip = mon._help_targets[mon.pin_btn][1]
     assert tip.startswith(gui_data.TIPS["pin_wayland"])
-    assert "Keep Above Others" in tip
+    assert "Window on Top" in tip
 
 
 @pytest.mark.parametrize(
     ("desktop", "expected"),
     [
-        ("KDE", "Keep Above Others"),
         ("GNOME", "Window on Top"),
         ("X-Cinnamon", "window controls"),
     ],
-    ids=["kde", "gnome", "generic-fallback"],
+    ids=["gnome", "generic-fallback"],
 )
 def test_pin_guidance_is_desktop_aware(make_monitor, monkeypatch, desktop, expected):
     """The Wayland explanation follows the detected desktop (issue #267):
-    KDE has a built-in keep-above menu item, GNOME needs an extension, and
-    everything else gets the generic pointer."""
+    GNOME needs an extension, and everything else gets the generic pointer.
+    #1029: KDE left this walk - on KDE the pin button is gone from the row
+    and the settings checkbox carries the desktop-side steps instead."""
     from type_as_you_speak import monitor as m
 
     monkeypatch.setattr(m, "_on_wayland", lambda: True)
@@ -2843,4 +2868,108 @@ def test_tool_install_success_moves_the_callout_to_download(make_monitor, monkey
     assert "choose Download" in body, (
         "the step guide kept the stale install language after the tools "
         "were installed (#1028)"
+    )
+
+
+# ---- the KDE pin shape (#1029) --------------------------------------------------
+
+
+def _pin_to_kde(monkeypatch):
+    """Pin DE detection to KDE: the detector reads the standard env vars,
+    so the vars are the hermetic seam — the pattern the Wayland guidance
+    tests already use."""
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
+    monkeypatch.delenv("DESKTOP_SESSION", raising=False)
+
+
+@pytest.mark.parametrize("wayland", [False, True], ids=["x11", "wayland"])
+def test_kde_hides_the_pin_button_from_the_row(make_monitor, monkeypatch, wayland):
+    """#1029: on KDE the Monitor's Pin on top button leaves the bottom row
+    — the compositor-side path (the title-bar menu item, the persistent
+    window rule) is carried by the settings checkbox and the Help panel
+    instead. The hide covers both session types: the menu and the rule
+    work on X11 and Wayland alike, and one shape for every KDE session
+    beats two. The row keeps its other controls."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import monitor as m
+
+    _pin_to_kde(monkeypatch)
+    monkeypatch.setattr(m, "_on_wayland", lambda: wayland)
+    mon = make_monitor()
+    mon.show()
+    QApplication.processEvents()
+    # The button is never placed in the row: a shown parentless widget
+    # would BE a stray top-level.
+    assert mon.pin_btn.parent() is None, "the KDE row must not carry the pin"
+    assert not mon.pin_btn.isVisible()
+    assert mon.copy_btn.isVisible(), "the row's other controls stay"
+    # ... so the tab walk must not resurrect it: _tab_changed's visibility
+    # pass reads the shared row list, which never carries the unplaced pin.
+    from type_as_you_speak.monitor import TAB_INDEX
+
+    mon.tabs.setCurrentIndex(TAB_INDEX["history"])
+    QApplication.processEvents()
+    mon.tabs.setCurrentIndex(TAB_INDEX["monitor"])
+    QApplication.processEvents()
+    assert mon.pin_btn.parent() is None, "the tab walk resurrected the pin"
+    assert not mon.pin_btn.isVisible(), "the tab walk showed the unplaced pin"
+    assert mon.copy_btn.isVisible()
+
+
+def test_kde_checkbox_check_opens_the_panel_with_the_steps(make_monitor, monkeypatch):
+    """#1029: when a KDE user opts in, the Help panel carries the
+    KDE-specific steps — the verified compositor-side path (the title-bar
+    menu item, the persistent window rule). Checking the checkbox is the
+    choice that earns the panel (#990's balance)."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui_data
+
+    _pin_to_kde(monkeypatch)
+    mon = make_monitor()
+    mon.show()
+    QApplication.processEvents()
+    check = mon._settings._fields["keep_above"]
+    check.setChecked(True)
+    QApplication.processEvents()
+    assert mon._help.isVisible(), "checking the box must open the Help panel"
+    assert mon._help._body.toPlainText() == gui_data.TIPS["keep_above"]
+    assert mon._help._heading.text() == "Keep the window above others"
+
+
+def test_kde_reload_restores_the_checkbox_silently(make_monitor, monkeypatch):
+    """#1029's reload boundary (#1028's lesson): a restore reads the
+    stored state, it is not a choice — the panel stays shut across a
+    reload of a stored opt-in, even when the widget had drifted off it."""
+    from PySide6.QtWidgets import QApplication
+
+    _pin_to_kde(monkeypatch)
+    mon = make_monitor()
+    mon.show()
+    QApplication.processEvents()
+    settings = mon._settings
+    check = settings._fields["keep_above"]
+    monkeypatch.setattr(settings, "_launch_tray", lambda: None)
+    monkeypatch.setattr(settings, "_apply_dictation_key", lambda: None)
+    # The real check is the choice that opens the panel ...
+    check.setChecked(True)
+    QApplication.processEvents()
+    assert mon._help.isVisible(), "the choice opens the panel"
+    # ... the user closes it again, and the choice saves.
+    mon._set_help_open(False)
+    settings.save()
+    QApplication.processEvents()
+    # The widget drifts off the stored value (an uncheck is no choice to
+    # re-open anything), then a reload — the file watcher, a manual
+    # refresh — restores the stored state under the guard.
+    check.setChecked(False)
+    QApplication.processEvents()
+    assert not mon._help.isVisible()
+    settings.reload()
+    QApplication.processEvents()
+    assert check.isChecked(), "the stored opt-in must come back"
+    assert not mon._help.isVisible(), (
+        "a reload must not re-open the panel — the restore is no choice "
+        "(#1028's programmatic-set lesson, #1029)"
     )
