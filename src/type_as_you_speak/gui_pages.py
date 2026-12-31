@@ -161,16 +161,22 @@ class SystemPage(QWidget):
         # #1017/#992: the default entry names the designed look it ships
         # with — "Dictation Default". The prose changed, the vocabulary
         # did not: the data stays "system" (the entry follows the
-        # desktop's scheme — no behaviour change), and it has no palette
-        # of its own, so it stays text-only.
-        self.fields["appearance"].addItem(self.tr("Dictation Default"), "system")
+        # desktop's scheme — no behaviour change). #1074: it wears the
+        # theme rows' colour chip too — the same ink/face/accent bands,
+        # built from the palette the entry resolves to (the identity
+        # palette the desktop's scheme selects), so the combo reads as
+        # one swatch family instead of half marked.
+        self.fields["appearance"].addItem(
+            QIcon(gui_wave.system_swatch()),
+            self.tr("Dictation Default"),
+            "system",
+        )
         # #851: the identity pair holds rows 2-3 (Light, Dark); every other
         # theme in the table follows, alphabetical by its prose name. The
         # table's own declaration order is not a display contract. #938:
-        # each theme row carries its colour chip beside the prose — the
-        # default entry follows the desktop and has no palette of its own,
-        # so it stays text-only; a missing chip degrades to no icon (the
-        # tray's pattern), the row never drops.
+        # each theme row carries its colour chip beside the prose; a
+        # missing chip degrades to no icon (the tray's pattern), the row
+        # never drops.
         ordered = ("light", "dark") + tuple(
             sorted(
                 (s for s in gui_wave.THEMES if s not in ("light", "dark")),

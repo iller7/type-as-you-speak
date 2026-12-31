@@ -991,11 +991,13 @@ def test_picking_a_theme_applies_without_saving(standalone):
 
 
 def test_theme_entries_carry_their_swatch(standalone):
-    """#938: every theme entry shows its colour chip beside the prose, the
-    way the model rows show their vendor marks; the System entry follows
-    the desktop and has no palette of its own, so it stays text-only."""
+    """#938/#1074: every appearance entry shows a mark beside the prose,
+    the way the model rows show their vendor marks — the theme rows their
+    colour chip, and the Dictation Default entry the same chip built from
+    the palette it resolves to, so the combo reads as one swatch family
+    instead of half marked."""
     combo = standalone._fields["appearance"]
-    assert combo.itemIcon(0).isNull()
+    assert not combo.itemIcon(0).isNull()
     for index in range(1, combo.count()):
         assert not combo.itemIcon(index).isNull(), combo.itemText(index)
 
@@ -1626,10 +1628,18 @@ def test_cohere_slider_moves_and_saves_the_notch(standalone):
     assert standalone._cohere_selected() == "2.0-nano"
 
 
-def test_cohere_custom_repo_shows_the_note_until_the_slider_moves(standalone):
+def test_cohere_custom_repo_shows_the_note_until_the_slider_moves(
+    standalone, monkeypatch
+):
     """The whisper slider's custom-value stance (#690): an off-slider
     repo id stays visible as a note — never silently shown as the first
-    notch; moving the slider switches back to the standard weights."""
+    notch; moving the slider switches back to the standard weights.
+    #1079: the note wears the callout family's treatment — consistent
+    with the other guidance rows — and names what Download does with the
+    name, so a typo's consequence is visible before the failed download;
+    it stays informational, never alarm."""
+    from type_as_you_speak import gui_card, gui_wave
+
     standalone._set_engine("cohere")
     standalone._set_widget("cohere_model", standalone.cohere_slider, "example/asr")
     assert standalone._cohere_selected() == "example/asr"
@@ -1637,11 +1647,43 @@ def test_cohere_custom_repo_shows_the_note_until_the_slider_moves(standalone):
     label = standalone.model_label.text()
     assert "Currently set to" in label
     assert "example/asr" in label
+    # The download consequence is on the row.
+    assert "Download uses this name as-is" in label
+    # The callout family's treatment, not the error's: guidance, not alarm.
+    sheet = standalone.model_label.styleSheet()
+    t = gui_wave.current_palette()
+    assert t["tint"] in sheet and t["accent"] in sheet
+    assert standalone.model_label.property(gui_card.ERROR_INK_PROPERTY) is not True
+    # The treatment bakes the scheme's tokens: a flip re-derives it.
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
+    gui_wave.scheme_changed.emit(None)
+    assert gui_wave.current_palette()["tint"] in standalone.model_label.styleSheet()
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: False)
+    gui_wave.scheme_changed.emit(None)
+    # The slider moves back to the standard models: the note and its
+    # treatment both stand down.
     standalone.cohere_slider.setValue(1)  # fires _cohere_slider_moved
     assert standalone._cohere_repo is None
     assert standalone._cohere_selected() == "2.0"
     standalone._refresh_model_label()
     assert "Currently set to" not in standalone.model_label.text()
+    assert t["tint"] not in standalone.model_label.styleSheet()
+
+
+def test_a_syntactically_broken_model_name_rises_the_callout(standalone):
+    """#1079's other half: an unquoted model_name line is a parse
+    failure — the #1072 callout beside the Model size row rises and names
+    the problem. The two guidance surfaces stay split by cause: broken
+    syntax calls out, an off-slider but valid name informs (#1079)."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("model_name = smallew.en\n", encoding="utf-8")
+    standalone.reload()
+    callout = standalone._problem_callouts["model_name"]
+    assert not callout.isHidden()
+    assert "smallew.en" in callout.text()
 
 
 def test_download_dispatches_the_engine_and_the_selected_model(standalone, monkeypatch):
@@ -2361,15 +2403,16 @@ def test_the_end_of_session_group_is_named_for_the_moment(standalone):
 # ---- text cleanup controls (#454) ------------------------------------------------
 
 
-def test_cleanup_controls_exist_off_by_default_with_tips(standalone):
+def test_cleanup_controls_exist_on_by_default_with_tips(standalone):
     from type_as_you_speak import gui_data
 
     standalone.reload()
-    # The master switch is opt-in: off until the user asks for cleanup.
-    assert standalone._fields["cleanup_text"].isChecked() is False
+    # The master switch is on by default (#1078): fillers and self-
+    # corrections are tidied unless the user turns the pass off.
+    assert standalone._fields["cleanup_text"].isChecked() is True
     # The fillers area shows the conservative defaults; the rules area
     # shows the worked sample lines the same way (#865) — active values,
-    # inert until cleanup is enabled.
+    # active now that cleanup is on by default.
     assert standalone.fillers_area.toPlainText() == "um\nuh\nerm"
     assert standalone.rules_area.toPlainText() == (
         "drop-after: oops\nkeep-after: I mean\nkeep-after: no wait"
@@ -2725,6 +2768,78 @@ def test_every_greyed_control_declares_its_registry_key(standalone):
     )
     for key, widget in standalone._scope_widgets:
         assert widget is not None, key
+
+
+def test_every_file_row_stacks_the_field_above_the_buttons(standalone):
+    """#1077: each corrections file row keeps its path field on its own
+    full-width line with Browse / Open in editor below it — a vertical
+    stack, not the old horizontal squeeze that chopped the path. All six
+    rows ride the one _file_row builder, so the shape is pinned per row."""
+    from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout
+
+    corrections = standalone.page("corrections")
+
+    def all_layouts(lay):
+        yield lay
+        for i in range(lay.count()):
+            item = lay.itemAt(i)
+            if item is None:
+                continue
+            sub = item.layout()
+            if sub is not None:
+                yield from all_layouts(sub)
+            child = item.widget()
+            if child is not None and child.layout() is not None:
+                yield from all_layouts(child.layout())
+
+    def row_of(field):
+        for lay in all_layouts(corrections.layout()):
+            for i in range(lay.count()):
+                item = lay.itemAt(i)
+                if item is not None and item.widget() is field:
+                    return lay
+        return None
+
+    for key in (
+        "hotwords_file",
+        "hallucination_tails_file",
+        "cleanup_fillers_file",
+        "cleanup_rules_file",
+        "replacements_file",
+        "voice_commands_file",
+    ):
+        field = standalone._fields[key]
+        row = row_of(field)
+        assert row is not None, f"{key}: no containing row layout"
+        assert isinstance(row, QVBoxLayout), f"{key}: the row must stack vertically"
+        assert row.itemAt(0).widget() is field, f"{key}: the field is the first line"
+        btns = row.itemAt(1).layout()
+        assert isinstance(btns, QHBoxLayout), f"{key}: the buttons form the second line"
+        buttons = [
+            btns.itemAt(i).widget()
+            for i in range(btns.count())
+            if btns.itemAt(i).widget() is not None
+        ]
+        assert len(buttons) == 2, f"{key}: Browse + Open in editor below the field"
+
+
+def test_the_hotwords_file_row_greys_its_nested_buttons(standalone):
+    """#1077: the row's buttons nest a level below the field, but the #752
+    scope registry reaches them — under granite they grey out with the
+    field, not the field alone."""
+    from PySide6.QtWidgets import QPushButton
+
+    hotwords_file = [
+        w for key, w in standalone._scope_widgets if key == "hotwords_file"
+    ]
+    assert len(hotwords_file) == 3, "the field and both buttons are registered"
+    assert sum(isinstance(w, QPushButton) for w in hotwords_file) == 2
+    standalone._eng_btns["granite"].setChecked(True)
+    try:
+        for w in hotwords_file:
+            assert not w.isEnabled()
+    finally:
+        standalone._eng_btns["whisper"].setChecked(True)
 
 
 def test_cadence_spin_follows_the_engine_default(standalone, monkeypatch, tmp_path):

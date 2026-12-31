@@ -85,10 +85,15 @@ def test_rank_of_accepts_both_language_variants_and_rejects_unknowns():
     assert _rank_of("no-such-model") is None
 
 
-def test_model_name_at_flips_to_the_twin_for_non_english():
-    assert _model_name_at(0, "auto") == "tiny.en"
+def test_model_name_at_picks_the_twin_except_for_explicit_english():
+    """#1081's settled decision: "Auto-detect" must pick a model that can
+    actually detect — the .en variants cannot detect anything but English
+    — so auto (and unset) pick the multilingual twin, and only an explicit
+    English picks the English-only variant."""
+    assert _model_name_at(0, "auto") == "tiny"  # the detecting twin
+    assert _model_name_at(0, "") == "tiny"  # unset follows auto
     assert _model_name_at(0, "en") == "tiny.en"
-    assert _model_name_at(0, "de") == "tiny"  # multilingual twin
+    assert _model_name_at(0, "de") == "tiny"
     assert _model_name_at(4, "de") == "large-v3-turbo"  # no .en twin
 
 

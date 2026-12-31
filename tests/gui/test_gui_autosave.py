@@ -21,6 +21,9 @@ from gui_support import wait_until
 def settings(idle_status, monkeypatch, tmp_path, destroy_window):
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    # The state dir stays in this session's tmp dir too: the own-write
+    # record (#1069) lives there, and no test may write the real one.
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.delenv("DICTATE_STRICT_OFFLINE", raising=False)
     from PySide6.QtWidgets import QApplication
     from type_as_you_speak import gpus, gui
@@ -116,20 +119,27 @@ def _spin_field(settings):
     raise AssertionError("no spin field with headroom to drive")
 
 
-def _rewrite_key_in_file(key: str, value: int) -> None:
-    """An external edit of one integer key in the saved config file."""
-    path = _cfg_path()
-    text = path.read_text(encoding="utf-8")
-    # The replacement keeps the key and its separator and swaps the value
-    # (referencing only the separator group would drop the key itself —
-    # the line would become a bare " = 7" and the file unparseable).
+def _rewritten_key(key: str, value: int, text: str) -> str:
+    """The config text with one integer key's value swapped. The
+    replacement keeps the key and its separator (referencing only the
+    separator group would drop the key itself — the line would become a
+    bare " = 7" and the file unparseable)."""
     rewritten = re.sub(
         rf"(?m)^{re.escape(key)}(\s*=\s*)\d+",
         lambda m: f"{key}{m.group(1)}{value}",
         text,
     )
     assert rewritten != text, f"{key} is not an integer line in the file"
-    path.write_text(rewritten, encoding="utf-8")
+    return rewritten
+
+
+def _rewrite_key_in_file(key: str, value: int) -> None:
+    """An external edit of one integer key in the saved config file."""
+    path = _cfg_path()
+    path.write_text(
+        _rewritten_key(key, value, path.read_text(encoding="utf-8")),
+        encoding="utf-8",
+    )
 
 
 def test_the_row_has_no_save_or_revert_button(settings):
@@ -282,6 +292,46 @@ def test_the_window_s_own_write_never_asks(settings):
         QApplication.processEvents()
         time.sleep(0.01)
     assert not [d for d in settings._dialogs if d[0] == "question"]
+
+
+def test_another_app_instance_s_write_never_asks(settings):
+    """#1069: the restart-overlap race — an old window's settle lands
+    while this window holds a pending edit. The write is the app's own
+    (the same save path the CLI and the pill ride), not an external
+    change: no question, and the pending edit stays pending — its own
+    settle lands next. A real external edit still asks (the tests
+    above)."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import settings_store
+
+    key, spin = _spin_field(settings)
+    settings.save()  # seed the file (the window's own write)
+    original = spin.value()
+    spin.setValue(original + 1)  # pending: the debounce is running
+    # The other instance settles its own write through the app's own
+    # save path — the store sees it; this window's in-memory guard
+    # cannot, which is why the record exists.
+    path = _cfg_path()
+    settings_store.save_settings(
+        [
+            (
+                "config",
+                path,
+                _rewritten_key(key, original + 5, path.read_text(encoding="utf-8")),
+            )
+        ],
+        path.parent,
+    )
+    # Let the watcher event and the pending settle land.
+    wait_until(lambda: _file_value(key) == original + 1)
+    deadline = time.monotonic() + 0.5
+    while time.monotonic() < deadline:
+        QApplication.processEvents()
+        time.sleep(0.01)
+    assert not [d for d in settings._dialogs if d[0] == "question"], (
+        "the app's own write must never read as an external conflict"
+    )
 
 
 def test_quiet_save_skips_the_status_line(settings, monkeypatch):

@@ -240,6 +240,10 @@ class SettingsLifecycleController(QObject):
         for label in (self.model_label, self.model_status, self.install_status):
             if label.property(gui_card.ERROR_INK_PROPERTY):
                 gui_card.style_error_label(label, True)
+        # The off-slider note's callout treatment bakes the scheme's
+        # tokens too (#1079): the flip re-derives it while the note shows.
+        if self._custom_model_name() is not None:
+            gui_card.style_callout_label(self.model_label)
 
     # ---- model accessors: what the current selection means -------------------
     def _selected_model(self) -> str:
@@ -337,6 +341,10 @@ class SettingsLifecycleController(QObject):
         if self._download is not None and self._download.running:
             self.model_label.setText(self._inflight_model_text())
             return
+        custom = self._custom_model_name()
+        if custom is not None:
+            self._set_off_slider_note(custom)
+            return
         engine = self._engine_value()
         if engine in ("granite", "parakeet", "cohere"):
             name = self._torch_engine_selected()
@@ -355,35 +363,43 @@ class SettingsLifecycleController(QObject):
             else:
                 from . import cohere_asr
 
-                if self._cohere_repo is not None:
-                    # The same custom-value note the whisper slider carries:
-                    # an off-slider repo id stays visible, not silently
-                    # shown as the first notch (#690).
-                    self.model_label.setText(
-                        self.tr(
-                            "Currently set to '{m}' (not on this slider - moving the slider "
-                            "switches to the standard models)."
-                        ).format(m=self._cohere_repo)
-                    )
-                    return
                 base = cohere_asr.model_label({"cohere_model": name})
                 size = gui_data._cohere_size(name)
                 cached = gui_system._cohere_available(name)
             self.model_label.setText(self._model_summary(base, size, cached))
-            return
-        if self.model_custom is not None:
-            self.model_label.setText(
-                self.tr(
-                    "Currently set to '{m}' (not on this slider - moving the slider "
-                    "switches to the standard models)."
-                ).format(m=self.model_custom)
-            )
             return
         name = gui_data._model_name_at(self.model_slider.value(), self._selected_lang())
         self.model_label.setText(
             self._model_summary(
                 name, gui_data._model_size(name), gui_system._model_available(name)
             )
+        )
+
+    def _custom_model_name(self) -> str | None:
+        """The off-slider custom model value in force (#690), if any: a
+        Cohere repo id or the whisper slider's custom notch. One
+        declaration the label refresh and the scheme flip ride (#1079),
+        so the note and its treatment cannot disagree."""
+        if self._engine_value() == "cohere" and self._cohere_repo is not None:
+            return self._cohere_repo
+        if self.model_custom is not None:
+            return self.model_custom
+        return None
+
+    def _set_off_slider_note(self, name: str) -> None:
+        """The row's guidance for an off-slider custom value (#690):
+        informational, never alarm — custom names are legitimate — but it
+        wears the callout family's treatment, so the row's guidance is
+        consistent with the other callout rows (#1079), and it names what
+        Download does with the name, so a typo's consequence is visible
+        before the failed download (#1079)."""
+        gui_card.style_callout_label(self.model_label)
+        self.model_label.setText(
+            self.tr(
+                "Currently set to '{m}' (not on this slider - moving the slider "
+                "switches to the standard models). Download uses this name "
+                "as-is."
+            ).format(m=name)
         )
 
     def _model_summary(self, name: str, size: str, cached: bool) -> str:
@@ -1562,7 +1578,12 @@ class SettingsLifecycleController(QObject):
         - a ready selection that is NOT the model the completion was earned
           on stands the row down — the new model is ready, so there is no
           blocker to point at and no earned claim to show;
-        - a ready selection that IS the earned model keeps the completion.
+        - a ready selection that IS the earned model keeps the completion;
+        - a ready selection at Step 1 with no claim yet advances to Step 2
+          and earns the panel back (#1084): the user's own choice resolved
+          the blocker without a download, so the goal is met. The row stays
+          stood down and the completion language stays earned by a
+          download or a verify run; the guide's Step 2 text carries it.
 
         This is the #1028 install-outcome re-point's rule applied to every
         selection surface: the guidance rule (guidance_target) decides, the
@@ -1580,6 +1601,16 @@ class SettingsLifecycleController(QObject):
                 step_changed = True
             self._journey_advance_verified = False
             self._journey_validated_model = None
+        elif self._journey_step == 1:
+            # #1084: the user's own choice resolved the blocker — the
+            # selection is ready without a download — so the goal is met
+            # and the step advances to Step 2, earning the panel back
+            # through the refocus below. The row stays #1083's: no
+            # target, no row — the completion language (row and status
+            # echo) stays earned by a download or a verify run, and the
+            # guide's Step 2 text carries the pick path's words.
+            self._journey_step = 2
+            step_changed = True
         self._retire_stale_completion(btn)
         self.refresh_callouts()
         if step_changed:
@@ -1615,7 +1646,9 @@ class SettingsLifecycleController(QObject):
         done! Press Start …", the maintainer's polished wording). A
         verify-only advance wears the verified variant (#1083 QA walk:
         "Download done!" for a run that downloaded nothing is the same
-        stale-language defect #1084 owns, answered here for Verify)."""
+        stale-language defect #1084 owns, answered here for Verify). The
+        pick-advance (#1084) earns no completion claim at all: the row
+        stays stood down, and the guide's Step 2 text carries its words."""
         if verified:
             return self.tr(
                 "Model verified — press Start to dictate — or set up "

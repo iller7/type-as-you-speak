@@ -249,15 +249,15 @@ def test_commit_lag_floor_and_model_keys_are_config_owned():
 # ---- text cleanup (tier 1, #454) ------------------------------------------------
 
 
-def test_cleanup_defaults_are_off_and_conservative(tmp_path, monkeypatch):
+def test_cleanup_defaults_are_on_and_conservative(tmp_path, monkeypatch):
     for name in config._ENV_MAP:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     cfg = config.load_config()
-    assert cfg["cleanup_text"] is False, "cleanup must be opt-in"
+    assert cfg["cleanup_text"] is True, "cleanup is on by default (#1078)"
     assert cfg["cleanup_fillers"] == ["um", "uh", "erm"]
-    # #865: the defaults carry worked sample lines — active values, inert
-    # until cleanup is enabled (opt-in above). Validity is pinned below.
+    # #865: the defaults carry worked sample lines — active values, active
+    # now that cleanup is on by default. Validity is pinned below.
     assert cfg["cleanup_rules"] == [
         "drop-after: oops",
         "keep-after: I mean",
@@ -330,6 +330,19 @@ def test_explicit_empty_cleanup_rules_stays_empty(tmp_path, monkeypatch):
     cfg_path.write_text("cleanup_rules = []\n", encoding="utf-8")
     cfg = config.load_config()
     assert cfg["cleanup_rules"] == []
+
+
+def test_cleanup_text_false_in_a_user_config_stays_off(tmp_path, monkeypatch):
+    """#1078 compat: the on-by-default reaches fresh installs and users who
+    remove the key; a file that already says false stays off (the user file
+    overrides DEFAULTS, so the breaking-change boundary holds)."""
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    cfg_path = tmp_path / "type-as-you-speak" / "config.toml"
+    cfg_path.parent.mkdir(parents=True)
+    cfg_path.write_text("cleanup_text = false\n", encoding="utf-8")
+    assert config.load_config()["cleanup_text"] is False
 
 
 def test_cleanup_model_defaults_off_and_env_overrides(tmp_path, monkeypatch):

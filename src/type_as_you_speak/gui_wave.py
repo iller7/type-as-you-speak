@@ -330,13 +330,10 @@ SWATCH_BANDS = 3
 SWATCH_HEIGHT = 16
 
 
-def theme_swatch(slug: str, height: int = SWATCH_HEIGHT) -> QPixmap | None:
-    """The appearance combo's chip for one theme: ink, face and accent
-    bands. None for an unknown slug — the table's degrades-to-nothing
-    pattern, so a row never drops over its chip."""
-    tokens = THEMES.get(slug)
-    if tokens is None:
-        return None
+def _swatch_bands(tokens: dict[str, str], height: int) -> QPixmap:
+    """One band each for ink, face and accent — the combo chip family's
+    single implementation, so every entry reads as its colours the same
+    way."""
     pixmap = QPixmap(SWATCH_BANDS * height, height)
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
@@ -344,6 +341,25 @@ def theme_swatch(slug: str, height: int = SWATCH_HEIGHT) -> QPixmap | None:
         painter.fillRect(band * height, 0, height, height, QColor(tokens[key]))
     painter.end()
     return pixmap
+
+
+def theme_swatch(slug: str, height: int = SWATCH_HEIGHT) -> QPixmap | None:
+    """The appearance combo's chip for one theme: its palette's ink, face
+    and accent bands. None for an unknown slug — the table's
+    degrades-to-nothing pattern, so a row never drops over its chip."""
+    tokens = THEMES.get(slug)
+    if tokens is None:
+        return None
+    return _swatch_bands(tokens, height)
+
+
+def system_swatch(height: int = SWATCH_HEIGHT) -> QPixmap:
+    """The Dictation Default entry's chip (#1074): the same ink/face/
+    accent bands as every theme row, built from the palette the entry
+    resolves to — the identity palette the desktop's current scheme
+    selects. The entry has no theme of its own, so it reads as the
+    colours it actually applies, the way the theme rows read as theirs."""
+    return _swatch_bands(current_palette(), height)
 
 
 # The history map's data-visualisation hues (#736, joined to the token

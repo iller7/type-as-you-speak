@@ -255,6 +255,28 @@ def test_every_theme_swatch_shows_its_own_colours(monkeypatch, tmp_path):
     assert gui_wave.theme_swatch("no-such-theme") is None
 
 
+def test_the_system_swatch_shows_the_resolved_palette(monkeypatch, tmp_path):
+    """#1074: the Dictation Default entry has no theme of its own, so its
+    chip is built from the palette the entry resolves to — the identity
+    palette the desktop's current scheme selects. The same ink/face/
+    accent bands as every theme row, so the combo reads as one swatch
+    family instead of half marked."""
+    _isolated_app(monkeypatch, tmp_path)
+    from PySide6.QtGui import QColor
+
+    from type_as_you_speak import gui_wave
+
+    tokens = gui_wave.current_palette()
+    img = gui_wave.system_swatch().toImage()
+    for key in ("ink", "face", "accent"):
+        rgb = QColor(tokens[key]).getRgb()[:3]
+        assert any(
+            img.pixelColor(x, y).getRgb()[:3] == rgb
+            for x in range(img.width())
+            for y in range(img.height())
+        ), f"the {key} band is missing from the system swatch"
+
+
 def test_the_appearance_combo_orders_identity_then_alphabetical(monkeypatch, tmp_path):
     """The combo's data values are the config's appearance vocabulary (#851):
     "system" first, the identity pair Light/Dark in rows 2-3, then every
