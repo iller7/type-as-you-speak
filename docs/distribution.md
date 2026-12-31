@@ -15,11 +15,11 @@ GitHub Releases is the current publication source. The publisher assembles verif
 
 | Target | Current repository behaviour | Remaining boundary |
 | --- | --- | --- |
-| Python wheel and sdist | Build, validate and attach to GitHub Releases | PyPI ownership/trusted-publisher setup and publication are tracked in [#15](https://github.com/iller7/type-as-you-speak/issues/15) / [#16](https://github.com/iller7/type-as-you-speak/issues/16) |
+| Python wheel and sdist | Build, validate and attach to GitHub Releases | PyPI ownership/trusted-publisher setup and publication are tracked in [#15](https://github.com/iller7/type-as-you-speak/issues/15) / [#327](https://github.com/iller7/type-as-you-speak/issues/327) |
 | Debian 12/13 and Ubuntu 24.04/26.04 | Publish four distro-specific x86-64 DEBs with matching Python ABIs | Desktop, input and migration acceptance remains separate from container package qualification |
 | Fedora 45 | Publish x86-64 binary RPMs and source RPMs with Fedora 45's native ONNX provider profile | [Copr qualification](https://github.com/iller7/type-as-you-speak/issues/326) separately rebuilds one source-only recipe on Fedora 44 and 45. It publishes no packages. |
 | Arch/AUR | Offline non-root recipe and metadata build, pacman installation and runtime checks | [Build guide](install-arch.md) covers the test dependencies. AUR submission remains in #15. |
-| Flatpak/Flathub | Experimental local manifest and dependency-generation tooling | Excluded from tagged publication; sandbox, desktop/runtime and human-authored submission requirements remain [#25](https://github.com/iller7/type-as-you-speak/issues/25) |
+| Flatpak/Flathub | Experimental local manifest and dependency-generation tooling | Excluded from tagged publication; sandbox, desktop/runtime and human-authored submission requirements remain [#25](https://github.com/iller7/type-as-you-speak/issues/25) / [#328](https://github.com/iller7/type-as-you-speak/issues/328) |
 
 The maintainer approved GitHub Releases, PyPI, AUR, Copr and Flathub as destinations in #16. Approval does not skip channel ownership, registry rules or installed-artifact qualification. The Flathub research in #25 also records its human-authorship/submission policy; this guide does not supply a submission manifest or automate one.
 
@@ -52,7 +52,7 @@ gh attestation verify ./EXACT_ASSET_FILENAME --repo iller7/type-as-you-speak --s
 
 `sha256sum` is available on the Linux verification host; use an equivalent SHA-256 checker on other hosts. Replace placeholders with an actual stable release and asset. Check the attestation's source SHA/tag as well as the workflow name; an attestation from another commit is not the desired release. The [automated public verifier](releases.md#recover-a-failed-run) adds exact source identity, full asset membership and installed-wheel checks, and avoids leaving release downloads in the checkout.
 
-Future channel automation must consume the verified immutable release inputs, retain per-channel receipts/hashes and permit independent retries. It must not rebuild unidentified bytes and present them as the verified upstream asset. Follow #15/#16 for channel status and [#10](https://github.com/iller7/type-as-you-speak/issues/10) for component rights/source/notices; do not infer those approvals from a green package job.
+Future channel automation must consume the verified immutable release inputs, retain per-channel receipts/hashes and permit independent retries. It must not rebuild unidentified bytes and present them as the verified upstream asset. Follow #15 for channel status (the [install guide](install.md) lists each channel's tracking issue) and [#10](https://github.com/iller7/type-as-you-speak/issues/10) for component rights/source/notices; do not infer those approvals from a green package job.
 
 ## Cleanup model artifact
 
