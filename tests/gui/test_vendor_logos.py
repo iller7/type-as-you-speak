@@ -202,15 +202,18 @@ def test_model_radios_carry_their_vendor_logo(history_env):
         assert rb.iconSize() == pixmap.size(), engine
 
 
-def test_device_marks_resolve_to_the_vendor_svgs(qapp):
-    """#1058: the Device row's GPU options wear the same vendor silhouettes
-    the engines do — cuda the NVIDIA mark, rocm the AMD mark — through the
-    one mark table, so the row reads like the Engine row. Both marks are
-    square single-colour silhouettes, rendered like the engines' square
-    marks. auto and cpu are not vendors and wear nothing."""
+def test_device_marks_cover_every_option(qapp):
+    """#1058/#1066: the Device row's options all wear marks — cuda the
+    NVIDIA silhouette, rocm the AMD one, and the two vendor-less options
+    the generic originals (#1066): a processor chip for cpu, a wand for
+    auto. Every mark is a square single-colour silhouette rendered like
+    the engines' square marks; the generic pair takes the scheme's ink
+    like the vendor silhouettes do."""
     assert gui_vendors.DEVICE_MARKS == {
+        "auto": "device-auto.svg",
         "cuda": "vendor-nvidia.svg",
         "rocm": "vendor-amd.svg",
+        "cpu": "device-cpu.svg",
     }
     for device, svg in gui_vendors.DEVICE_MARKS.items():
         assert (gui_vendors.ICONS_DIR / svg).is_file(), device
@@ -220,25 +223,35 @@ def test_device_marks_resolve_to_the_vendor_svgs(qapp):
             gui_vendors.LOGO_HEIGHT,
             gui_vendors.LOGO_HEIGHT,
         ), device
+    # The generic pair are ink marks: their painted pixels are the
+    # palette's ink, the vendor silhouettes' contract.
+    expected = QColor(gui_wave.current_palette()["ink"]).getRgb()[:3]
     for device in ("auto", "cpu"):
-        assert gui_vendors.logo_pixmap(device, gui_vendors.LOGO_HEIGHT) is None
+        img = gui_vendors.logo_pixmap(device, gui_vendors.LOGO_HEIGHT).toImage()
+        painted = [
+            img.pixelColor(x, y).getRgb()[:3]
+            for y in range(img.height())
+            for x in range(img.width())
+            if img.pixelColor(x, y).alpha() > 32
+        ]
+        assert len(painted) >= 30, f"{device}: the mark rendered nothing"
+        assert all(_close(c, expected, 3) for c in painted), (
+            f"{device}: mark colours outside the palette ink"
+        )
 
 
 def test_device_radios_carry_their_vendor_logo(history_env):
-    """#1058: the CUDA and ROCm radios wear the vendor marks exactly as the
+    """#1058/#1066: every device radio wears its mark exactly as the
     engine radios do — the icon rides at the mark's own size. A disabled
     radio (no detected card) still wears its mark: the mark identifies the
     option, the disabled state is the radio's own dimming and its tip."""
     window = history_env
     page = window._pages["model"]
-    for device in ("cuda", "rocm"):
+    for device in ("auto", "cuda", "rocm", "cpu"):
         rb = page._dev_btns[device]
         assert not rb.icon().isNull(), device
         pixmap = gui_vendors.logo_pixmap(device, gui_vendors.LOGO_HEIGHT)
         assert rb.iconSize() == pixmap.size(), device
-    # The vendor-less options stay icon-less: there is no mark to wear.
-    for device in ("auto", "cpu"):
-        assert page._dev_btns[device].icon().isNull(), device
 
 
 def test_device_logos_re_wear_on_a_scheme_flip(history_env):
