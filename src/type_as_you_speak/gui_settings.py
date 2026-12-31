@@ -915,16 +915,12 @@ class SettingsWindow(QMainWindow):
     def _set_widget(self, key: str, widget: QWidget, value) -> None:
         if key == "granite_model":
             name = str(value).strip()
-            self._lifecycle._granite_repo = (
-                name if gui_data._model_picker_is_repo(name) else None
-            )
+            self._granite_repo = name if gui_data._model_picker_is_repo(name) else None
             widget.setText(self._granite_selected())
             return
         if key == "parakeet_model":
             name = str(value).strip()
-            self._lifecycle._parakeet_repo = (
-                name if gui_data._model_picker_is_repo(name) else None
-            )
+            self._parakeet_repo = name if gui_data._model_picker_is_repo(name) else None
             widget.setText(self._parakeet_selected())
             return
         if key == "cohere_model":
@@ -934,9 +930,7 @@ class SettingsWindow(QMainWindow):
             # set AFTER setValue: the valueChanged handler clears
             # _cohere_repo, so a custom id would be wiped immediately
             # otherwise (the whisper slider's ordering lesson, #690)
-            self._lifecycle._cohere_repo = (
-                name if gui_data._model_picker_is_repo(name) else None
-            )
+            self._cohere_repo = name if gui_data._model_picker_is_repo(name) else None
             return
         if key == "history_retention":
             index = widget.findData(str(value).strip())
@@ -1468,13 +1462,14 @@ class SettingsWindow(QMainWindow):
 
     def _widget_value_problem(self, key: str, widget: QWidget, value) -> dict | None:
         """What the loaded value means to this widget — the one shared layer
-        per widget family. Model sliders and labels carry an OPEN vocabulary
-        (a legitimate future weight is indistinguishable from a typo), so
-        they are never called out here; the Download/Verify path surfaces a
-        model that does not exist. One family exception (#1083 QA walk #3):
-        the pickers whose bare-name vocabulary the product itself closes
-        (cohere's two weights, granite's and parakeet's one) check it the
-        way every closed set does — the owner/repo escape stays open."""
+        per widget family: a spinner checks its own range, a closed-set combo
+        its own option set, and a model picker the bare-name vocabulary the
+        product itself publishes (#1088 — cohere's two weights, granite's and
+        parakeet's one; the owner/repo escape stays open, and the callout
+        names both). Whisper's model_name is NOT in that family: any
+        faster-whisper Hub name is legitimate, so the Download/Verify path
+        surfaces one that does not exist instead. Every raiser returns
+        through gui_data._value_problem, so the dict shape cannot drift."""
         if isinstance(widget, (QSpinBox, QDoubleSpinBox)):
             return self._spin_range_problem(key, value)
         if isinstance(widget, QComboBox) and not widget.isEditable():
@@ -1496,15 +1491,14 @@ class SettingsWindow(QMainWindow):
             gui_data._model_picker_notch(key, text) >= 0
         ):
             return None
-        return {
-            "key": key,
-            "line": config._line_of_key(config.user_config_path(), key),
-            "fragment": text,
-            "reason": "unknown-value",
-            "valid": self.tr(
-                "the valid values are {v} (or a full owner/repo Hub id)"
-            ).format(v=", ".join(gui_data._model_picker_sizes(key) or [])),
-        }
+        return gui_data._value_problem(
+            key,
+            text,
+            "unknown-value",
+            self.tr("the valid values are {v} (or a full owner/repo Hub id)").format(
+                v=", ".join(gui_data._model_picker_sizes(key) or [])
+            ),
+        )
 
     def _spin_range_problem(self, key: str, value) -> dict | None:
         """The spinner's range is the valid set, and its one home is
@@ -1526,15 +1520,14 @@ class SettingsWindow(QMainWindow):
         low, high = bounds[0], bounds[1]
         if low <= number <= high:
             return None
-        return {
-            "key": key,
-            "line": config._line_of_key(config.user_config_path(), key),
-            "fragment": str(value),
-            "reason": "out-of-range",
-            "valid": self.tr("the valid range is {lo} to {hi}").format(
+        return gui_data._value_problem(
+            key,
+            str(value),
+            "out-of-range",
+            self.tr("the valid range is {lo} to {hi}").format(
                 lo=self._spin_bound(low), hi=self._spin_bound(high)
             ),
-        }
+        )
 
     @staticmethod
     def _spin_bound(bound) -> str:
@@ -1561,15 +1554,12 @@ class SettingsWindow(QMainWindow):
             option = widget.itemText(i) if data is None else data
             if str(option).strip().lower() == lowered:
                 return None
-        return {
-            "key": key,
-            "line": config._line_of_key(config.user_config_path(), key),
-            "fragment": text,
-            "reason": "unknown-value",
-            "valid": self.tr("the valid values are {v}").format(
-                v=self._combo_options(widget)
-            ),
-        }
+        return gui_data._value_problem(
+            key,
+            text,
+            "unknown-value",
+            self.tr("the valid values are {v}").format(v=self._combo_options(widget)),
+        )
 
     @staticmethod
     def _combo_options(widget: QComboBox) -> str:
@@ -2207,8 +2197,9 @@ def _lifecycle_state(name: str):
 for _name in SettingsLifecycleController.HOST_FACING:
     setattr(SettingsWindow, _name, _lifecycle_delegate(_name))
 # The in-flight jobs and the repo bookkeeping keep their historical
-# names on the window — the monitor and the tests reach them under
-# these names; the controller owns the values (#701).
+# names on the window — the window's own load path, the monitor and
+# the tests reach them under these names; the controller owns the
+# values (#701).
 for _name in (
     "_download",
     "_install",

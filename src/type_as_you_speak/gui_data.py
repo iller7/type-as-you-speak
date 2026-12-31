@@ -7,7 +7,7 @@ these through this module so tests can patch ``gui.gui_data.<name>``."""
 
 import re
 
-from . import setup
+from . import config, setup
 
 # Spin-box ranges (key -> (min, max, single-step)).
 _SPIN_INT = {
@@ -164,6 +164,27 @@ def _model_picker_is_repo(name: str) -> bool:
     """The family's open escape (#1088): a full owner/repo Hub id is
     legitimate for every member, so it is never a fallback."""
     return "/" in name
+
+
+def _value_problem(
+    key: str, fragment: str, reason: str, valid: str, line_key: str | None = None
+) -> dict:
+    """The one problem dict the GUI callout renderer reads, from either
+    feed — the validation layer's and the late raisers' alike: which row,
+    the config line the value was read from, what the file said, why it
+    cannot be honoured, and what could be instead. Every raiser builds
+    through here, so the shape the renderer reads cannot drift per raiser
+    (#1080's one-layer rule). ``line_key`` separates the row's name from
+    the key the value was read from — the language row is a per-engine
+    view (whisper's value lives under ``language``, cohere's under
+    ``cohere_language``)."""
+    return {
+        "key": key,
+        "line": config._line_of_key(config.user_config_path(), line_key or key),
+        "fragment": fragment,
+        "reason": reason,
+        "valid": valid,
+    }
 
 
 # Language picker entries: (code stored in config, native name, flag).

@@ -45,10 +45,8 @@ from . import (
 from .config import (
     DEFAULTS,
     ENGINE_SCOPE,
-    _line_of_key,
     commit_lag_floor_for,
     load_config,
-    user_config_path,
     user_set_keys,
 )
 from .gui_download import OUTCOMES, CleanupModelDownload, ToolchainProbe
@@ -451,13 +449,13 @@ class SettingsLifecycleController(QObject):
         owner_key = "cohere_language" if engine == "cohere" else "language"
         self._host._set_runtime_problem(
             "language",
-            {
-                "key": "language",
-                "line": _line_of_key(user_config_path(), owner_key),
-                "fragment": want,
-                "reason": "unknown-value",
-                "valid": self.tr("the valid values are {v}").format(v=", ".join(codes)),
-            },
+            gui_data._value_problem(
+                "language",
+                want,
+                "unknown-value",
+                self.tr("the valid values are {v}").format(v=", ".join(codes)),
+                line_key=owner_key,
+            ),
         )
 
     def _model_lang_sync(self) -> None:
@@ -1357,15 +1355,14 @@ class SettingsLifecycleController(QObject):
             return
         self._host._set_runtime_problem(
             "input_device",
-            {
-                "key": "input_device",
-                "line": _line_of_key(user_config_path(), "input_device"),
-                "fragment": current,
-                "reason": "unknown-value",
-                "valid": self.tr("the capture sources are {v}").format(
+            gui_data._value_problem(
+                "input_device",
+                current,
+                "unknown-value",
+                self.tr("the capture sources are {v}").format(
                     v=", ".join(["default", *sources])
                 ),
-            },
+            ),
         )
 
     # ---- engine state (issue #274 step 5) ------------------------------------
