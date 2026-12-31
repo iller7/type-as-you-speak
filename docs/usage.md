@@ -11,6 +11,8 @@ Download your selected model first with `tays download`, `tays setup --download-
 
 {% include page-outline.md %}
 
+![The Monitor's Live tab — the rounded-bar waveform of a completed session and the transcript it committed, with the global action row beneath](assets/monitor-live.png)
+
 ## Commands
 
 ```bash

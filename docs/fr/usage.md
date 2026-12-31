@@ -12,6 +12,8 @@ Téléchargez d'abord votre modèle choisi avec `tays download`, `tays setup --d
 
 {% include page-outline.md %}
 
+![L'onglet Live du Monitor — la forme d'onde à barres arrondies d'une session terminée et la transcription qu'elle a validée, avec la ligne d'actions globale en dessous](../assets/monitor-live.png)
+
 ## Commandes
 
 ```bash

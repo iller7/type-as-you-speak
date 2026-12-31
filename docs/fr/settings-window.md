@@ -15,7 +15,8 @@ tays monitor    # la fenêtre, sur l'onglet Live
 tays gui        # alias : la même fenêtre, ouverte sur les pages de paramètres
 ```
 
-Si une fenêtre est déjà ouverte, l'une ou l'autre commande la met au premier plan et bascule vers l'onglet demandé.
+
+![La fenêtre de paramètres sur l'onglet Model & device — boutons radio des moteurs avec leurs emblèmes fournisseurs, langue, taille du modèle et état de téléchargement, la rangée de puces d'appareil, périphérique d'entrée, threads CPU et dictation strictement hors ligne — sous la barre d'état partagée et au-dessus de la ligne d'actions globale](../assets/settings-window.png)
 
 Les paquets publiés et l'installateur de sources par défaut incluent l'interface de paramètres. Pour une installation pipx/pip, incluez l'extra GUI comme indiqué dans [Installer depuis les sources](install-source.md).
 
