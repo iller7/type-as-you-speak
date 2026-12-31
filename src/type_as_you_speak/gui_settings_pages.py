@@ -638,9 +638,27 @@ class ModelPage(_OwnerPage):
 
         # The switch wiring comes last: _apply_engine_state also touches
         # fields built on the other pages, and reload() (run from __init__
-        # after every builder) applies the initial state.
+        # after every builder) applies the initial state. The radios carry
+        # their own hook (#1028): the applicability pass AND the journey's
+        # engine-choice note — a config reload runs the pass alone, and a
+        # reload is not a blocking event the user chose (#990).
+        # The slot goes through a lambda, never as the page's bound method
+        # directly: connecting an _OwnerPage-local bound method as a slot
+        # corrupts the window's later signal connections during
+        # construction (observed and reproduced — the history row's help
+        # stream fails to connect; lambdas and the owner's delegates are
+        # immune, which is the pattern every other wiring here follows).
         for rb in self._eng_btns.values():
-            rb.toggled.connect(lambda _checked: self._apply_engine_state())
+            rb.toggled.connect(lambda _checked: self._engine_radio())
+
+    def _engine_radio(self, _checked: bool = False) -> None:
+        """The engine radios' toggled hook (#1028): apply the engine's
+        state, then let the controller note the choice — an engine switch
+        that leaves the user blocked begins the journey when none is
+        active. Both halves route through the owner relay; the rule lives
+        on the controller, the rule's data owner (#803)."""
+        self._apply_engine_state()
+        self.journey_note_engine_choice()
 
     def _on_scheme_page(self) -> None:
         """The watcher's hook (#922): re-bake the vendor logos with the

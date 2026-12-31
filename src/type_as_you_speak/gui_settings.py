@@ -238,6 +238,12 @@ class SettingsWindow(QMainWindow):
     # the global Start in place and says the same words as the step guide.
     model_validated = Signal()
 
+    # The journey's guidance content moved while the user watches (#1028):
+    # a newly-chosen blocked engine began it, or a successful tool install
+    # re-pointed the callout — the monitor re-pushes the step guide (the
+    # panel is the monitor's surface; the window never reaches into it).
+    journey_refocused = Signal()
+
     def __init__(self, embedded: bool = False) -> None:
         super().__init__()
         self._embedded = embedded

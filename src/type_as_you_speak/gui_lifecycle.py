@@ -108,6 +108,7 @@ class SettingsLifecycleController(QObject):
         "_engine_value",
         "_set_engine",
         "_apply_engine_state",
+        "journey_note_engine_choice",
         "_selected_download",
         "_model_cached",
     )
@@ -181,6 +182,11 @@ class SettingsLifecycleController(QObject):
         self.callout_install = host.callout_install
         self._journey_active = False
         self._journey_step = 0
+        # #1028: the flag distinguishes a programmatic engine set
+        # (_set_engine — the first construction and every reload) from a
+        # user's radio choice; the journey's begin listens to the choice
+        # only, never to the set.
+        self._applying_engine = False
         # The callout's treatment bakes the scheme's tokens (#990): a
         # flip re-derives it through the row's one refresh. A bound
         # method, not a lambda — the #922 contract (the closure would
@@ -730,6 +736,14 @@ class SettingsLifecycleController(QObject):
                 self._host._say(
                     self.tr("Tools installed. Select Verify to check the model.")
                 )
+                # #1028: the journey's language must not go stale — the
+                # guidance rule now points at Download (the tools are
+                # there), so the callout re-points in the non-whisper
+                # language and the step guide re-pushes. The journey
+                # itself does not advance: the model is not there yet.
+                self.refresh_callouts()
+                if self._journey_active:
+                    self._host.journey_refocused.emit()
         elif outcome == "uv-missing":
             # #994: no dead-end on a missing uv — a guided step with the
             # exact install command, not a refusal. No apt command: the
@@ -1152,9 +1166,16 @@ class SettingsLifecycleController(QObject):
     def _set_engine(self, value: str) -> None:
         """Select the engine radio; an unknown value falls back to whisper
         (the same fallback load_config() applies, so the radios can never
-        show an engine the session wouldn't run)."""
+        show an engine the session wouldn't run). The set is programmatic:
+        #1028's flag tells the radios' hook this is not a user choice, so
+        the journey does not begin on a reload or the first construction —
+        the applicability pass still runs through toggled, as before."""
         btn = self._eng_btns.get(str(value).strip().lower())
-        (btn if btn is not None else self._eng_btns["whisper"]).setChecked(True)
+        self._applying_engine = True
+        try:
+            (btn if btn is not None else self._eng_btns["whisper"]).setChecked(True)
+        finally:
+            self._applying_engine = False
 
     def _apply_engine_state(self) -> None:
         """Show/hide and grey according to the selected engine: the model
@@ -1280,6 +1301,28 @@ class SettingsLifecycleController(QObject):
         self._journey_active = False
         self._journey_step = 0
         self.refresh_callouts()
+
+    def journey_note_engine_choice(self) -> None:
+        """#1028: the engine radios' own hook — an engine switch that
+        leaves the user blocked begins the journey when no journey is
+        active. The ready previous engine used to mask the newly-blocked
+        one: the maintainer picked Cohere and got no guide at all. The
+        conduct (the Help panel's step guide) is the monitor's half,
+        reached through the host signal — the #803 relay shape, never
+        the monitor's privates. The rule lives HERE and not in the
+        applicability pass: a config reload runs that pass too, and a
+        reload is not a blocking event the user chose (#990's dismissal
+        stays respected across reloads) — the programmatic set raises
+        #1028's flag, so the hook stays silent for it. An active journey
+        keeps its step — the switch only re-points the row (refresh_callouts,
+        the radios' own hook)."""
+        if self._applying_engine or self._journey_active:
+            return
+        btn, _what = self.guidance_target()
+        if btn is None:
+            return
+        self.journey_begin()
+        self._host.journey_refocused.emit()
 
     def _journey_completion_text(self) -> str:
         """The journey's completion language — one implementation, both

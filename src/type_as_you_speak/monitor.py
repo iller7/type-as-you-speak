@@ -214,6 +214,11 @@ class MonitorWindow(QMainWindow):
         # is active flashes the GLOBAL Start in place — the completion
         # words themselves travel through the controller's status line.
         self._settings.model_validated.connect(self._model_validated_guidance)
+        # #1028's conduct: the journey's guidance moved (a newly-chosen
+        # blocked engine began it, or a tool install re-pointed the
+        # callout) — re-push the step guide; the panel opens with it, the
+        # #990 balance (a journey event earns the panel back).
+        self._settings.journey_refocused.connect(self._show_step_guide)
         # Keep the status bar from sitting blank on load (issue #224): a quiet
         # placeholder stating the idle state. Real session feedback replaces it
         # while it lasts, and a finished session shows the same words again.
