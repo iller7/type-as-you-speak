@@ -234,12 +234,13 @@ def test_model_radios_carry_their_vendor_logo(history_env):
 
 
 def test_device_marks_cover_every_option(qapp):
-    """#1058/#1066: the Device row's options all wear marks — cuda the
+    """#1058/#1066/#1073: the Device row's options all wear marks — cuda the
     NVIDIA silhouette, rocm the AMD one, and the two vendor-less options
-    the generic originals (#1066): a processor chip for cpu, a wand for
-    auto. Every mark is a square single-colour silhouette rendered like
-    the engines' square marks; the generic pair takes the scheme's ink
-    like the vendor silhouettes do."""
+    the generic originals: a processor chip for cpu, a processor chip with
+    a sparkle die for auto (#1073 replaced the wand so the row reads
+    processor-family). Every mark is a square single-colour silhouette
+    rendered like the engines' square marks; the generic pair takes the
+    scheme's ink like the vendor silhouettes do."""
     assert gui_vendors.DEVICE_MARKS == {
         "auto": "device-auto.svg",
         "cuda": "vendor-nvidia.svg",
@@ -269,6 +270,25 @@ def test_device_marks_cover_every_option(qapp):
         assert all(_close(c, expected, 3) for c in painted), (
             f"{device}: mark colours outside the palette ink"
         )
+
+
+def test_auto_and_cpu_marks_are_distinguishable(qapp):
+    """#1073: Auto and CPU share the processor-chip family (same body and
+    pins), but the row must stay legible at a glance — the sparkle die vs
+    the plain square die. The two rendered marks are therefore not the
+    same pixels; a future edit that converges them fails here."""
+    auto = gui_vendors.logo_pixmap("auto", gui_vendors.LOGO_HEIGHT).toImage()
+    cpu = gui_vendors.logo_pixmap("cpu", gui_vendors.LOGO_HEIGHT).toImage()
+    assert auto.size() == cpu.size()
+    differing = sum(
+        1
+        for y in range(auto.height())
+        for x in range(auto.width())
+        if auto.pixelColor(x, y) != cpu.pixelColor(x, y)
+    )
+    assert differing > 0, (
+        "Auto and CPU marks are identical — the row loses its at-a-glance distinction"
+    )
 
 
 def test_cpu_marks_list_the_vendor_icons(qapp):

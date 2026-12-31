@@ -17,10 +17,11 @@ file's header comment records the mark's source and licence. The marks are
 decorative identifiers of the engines' vendors — the words carry the facts,
 and no endorsement is implied.
 
-The device options wear the same marks (#1058, #1066, #1068): DEVICE_MARKS
-resolves cuda and rocm to the NVIDIA and AMD silhouettes and auto and cpu
-to generic original marks (a wand, a processor chip), through the one mark
-table, so the Device row reads like the Engine row — fully marked. The CPU
+The device options wear the same marks (#1058, #1066, #1068, #1073):
+DEVICE_MARKS resolves cuda and rocm to the NVIDIA and AMD silhouettes and
+auto and cpu to generic original marks (a processor chip with a sparkle die
+for auto, a processor chip for cpu), through the one mark table, so the
+Device row reads like the Engine row — fully marked. The CPU
 option's mark is vendor-aware (#1068): CPU_MARKS lists the processor
 vendors' marks and cpu_mark_name() picks the detected one, the generic
 chip standing in when the vendor is unknown.
@@ -100,14 +101,16 @@ VENDORS: dict[str, Vendor] = {
     ),
 }
 
-# The device options' marks (#1058, completed by #1066): the Device row's
-# GPU options wear the same vendor silhouettes the engines do — cuda the
-# NVIDIA mark, rocm the AMD mark — and the maintainer's review pass asked
-# for the row to read fully marked, so auto and cpu wear generic original
-# marks too: a wand for auto (the option that lets the app choose), a
-# processor chip for cpu. Every mark is a single-colour ink silhouette;
-# the generic pair is the app's own work, the AMD mark's path data is from
-# simple-icons (CC0-1.0) — the file headers record the sources.
+# The device options' marks (#1058, completed by #1066, auto reshaped by
+# #1073): the Device row's GPU options wear the same vendor silhouettes
+# the engines do — cuda the NVIDIA mark, rocm the AMD mark — and the
+# maintainer's review pass asked for the row to read fully marked, so auto
+# and cpu wear generic original marks too: a processor chip with a
+# sparkle die for auto (the option that lets the app choose; #1073 replaced
+# the wand so the whole row reads processor-family), a processor chip for
+# cpu. Every mark is a single-colour ink silhouette; the generic pair is
+# the app's own work, the AMD mark's path data is from simple-icons
+# (CC0-1.0) — the file headers record the sources.
 DEVICE_MARKS: dict[str, str] = {
     "auto": "device-auto.svg",
     "cuda": "vendor-nvidia.svg",

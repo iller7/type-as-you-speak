@@ -633,10 +633,11 @@ class ModelPage(_OwnerPage):
             self._dev_group.addButton(rb)
             self._dev_btns[key] = rb
             if key in gui_vendors.DEVICE_MARKS:
-                # The device options' marks (#1058, #1066, #1068): the
-                # Device row reads like the Engine row — the GPU options
-                # wear their vendors' silhouettes, auto the wand. The
-                # CPU option's mark is vendor-aware: the detected
+                # The device options' marks (#1058, #1066, #1068, #1073):
+                # the Device row reads like the Engine row — the GPU
+                # options wear their vendors' silhouettes, auto a processor
+                # chip with a sparkle die. The CPU option's mark is
+                # vendor-aware: the detected
                 # vendor's entry from the CPU list, else the generic
                 # chip. A disabled radio still wears its mark — the mark
                 # identifies the option, the disabled state is the
