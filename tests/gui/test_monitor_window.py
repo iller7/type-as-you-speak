@@ -2614,3 +2614,233 @@ def test_reshowing_the_live_tab_requests_a_waveform_repaint(make_monitor):
     assert root.property("repaintRequest") > before, (
         "re-showing the Live tab did not request a waveform repaint — #1024"
     )
+
+
+# ---- the guided path for a newly-chosen engine (#1028) ---------------------------
+
+
+def _stub_engine_state(monkeypatch, mon, state):
+    """The mutable engine-state stub (#1028 family): the radios' state, the
+    tools check and the cache check read one dict, so a test can switch the
+    engine mid-test the way the radios do."""
+    lc = mon._settings._lifecycle
+    monkeypatch.setattr(lc, "_engine_value", lambda: state["engine"])
+    monkeypatch.setattr(
+        lc, "_tools_missing", lambda: ["torch"] if state["tools_missing"] else []
+    )
+    monkeypatch.setattr(lc, "_gpu_tools_gap", lambda: False)
+    monkeypatch.setattr(lc, "_model_cached", lambda name: state["model_cached"])
+
+
+def test_choosing_a_blocked_engine_with_no_journey_begins_it(make_monitor, monkeypatch):
+    """#1028: the maintainer picked Cohere and got no guide at all — the
+    ready previous engine masked the newly-blocked one. A whisper model
+    already cached means the first open finds the engine READY (no
+    guidance, no journey); switching to a tooling engine whose tools are
+    missing leaves the user blocked — and THAT begins the journey: the
+    callout rises beside Install system tools in the tooling language."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    state = {"engine": "whisper", "tools_missing": False, "model_cached": True}
+    _stub_engine_state(monkeypatch, mon, state)
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    s = mon._settings
+    assert s.journey_state() == (False, 0), "a ready engine must not begin the journey"
+    # The engine radios live on the Model tab — the user is there when
+    # they choose; the ready first open above never switched.
+    from type_as_you_speak.monitor import _MODEL_TAB_INDEX
+
+    mon.tabs.setCurrentIndex(_MODEL_TAB_INDEX)
+    # The user picks granite: the tools are missing — blocked.
+    state["engine"] = "granite"
+    state["tools_missing"] = True
+    mon._settings._lifecycle.journey_note_engine_choice()
+    QApplication.processEvents()
+    assert s.journey_state() == (True, 1), (
+        "an engine switch that leaves the user blocked must begin the "
+        "journey — the newly-blocked engine used to be masked by the "
+        "ready previous one (#1028)"
+    )
+    assert s.callout_install.isVisible(), "the callout did not rise beside Install"
+    assert not s.callout_download.isVisible()
+    assert "Granite needs its system tools" in s.callout_install.text()
+
+
+def test_the_engine_switch_conducts_the_step_guide(make_monitor, monkeypatch):
+    """#1028's guided shape, the whisper journey's own (#990): the begin
+    conducts — the Help panel opens with the step guide naming where the
+    user is (Step 1) in the tooling language. The conduct is the
+    monitor's half of the host relay, never a re-derivation."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    state = {"engine": "whisper", "tools_missing": False, "model_cached": True}
+    _stub_engine_state(monkeypatch, mon, state)
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    assert mon._settings.journey_state() == (False, 0)
+    # The engine radios live on the Model tab — the user is there when
+    # they choose.
+    from type_as_you_speak.monitor import _MODEL_TAB_INDEX
+
+    mon.tabs.setCurrentIndex(_MODEL_TAB_INDEX)
+    state["engine"] = "cohere"
+    state["tools_missing"] = True
+    mon._settings._lifecycle.journey_note_engine_choice()
+    QApplication.processEvents()
+    assert mon._help.isVisible(), "the journey's begin must open the Help panel"
+    assert mon._help._heading.text() == "Step 1 of 3 — Get your model"
+    body = mon._help._body.toPlainText()
+    assert body == mon._settings.callout_install.text(), (
+        "the guide and the row must not disagree about step 1"
+    )
+    assert "Cohere needs its system tools" in body
+
+
+def test_dismissal_then_a_blocked_engine_switch_begins_again(make_monitor, monkeypatch):
+    """#1028 meets #990's dismissal rule: the ✕ ends the journey, but a
+    LATER blocking event the user chose — an engine switch into a blocked
+    engine — begins it again, exactly like a refused Start (the
+    precedent test pins that half)."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    state = {"engine": "whisper", "tools_missing": False, "model_cached": False}
+    _stub_engine_state(monkeypatch, mon, state)
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    s = mon._settings
+    assert s.journey_state() == (True, 1)
+    mon._help.closeRequested.emit()
+    QApplication.processEvents()
+    assert s.journey_state() == (False, 0), "the ✕ ends the journey (#990)"
+    # A later blocking event the user chose begins it again (#990's
+    # refused-Start precedent, carried by the engine switch).
+    state["engine"] = "parakeet"
+    state["tools_missing"] = True
+    mon._settings._lifecycle.journey_note_engine_choice()
+    QApplication.processEvents()
+    assert s.journey_state() == (True, 1), (
+        "a chosen blocking event must begin the journey again (#1028)"
+    )
+    assert s.callout_install.isVisible()
+
+
+def test_a_config_reload_does_not_begin_the_journey(make_monitor, monkeypatch):
+    """#1028's boundary with #990: a config reload sets the engine
+    programmatically (_set_engine → the radio's toggled), and a reload is
+    not a blocking event the user chose — #1028's flag keeps the journey's
+    begin silent for the programmatic set. Dismissal stays respected
+    across reloads."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    state = {"engine": "whisper", "tools_missing": False, "model_cached": False}
+    _stub_engine_state(monkeypatch, mon, state)
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    s = mon._settings
+    mon._help.closeRequested.emit()
+    QApplication.processEvents()
+    assert s.journey_state() == (False, 0)
+    # The reload path runs as reload() runs it: the programmatic set
+    # fires the radios' toggled with the engine blocked — the journey
+    # must NOT begin; the set carries no choice.
+    state["engine"] = "granite"
+    state["tools_missing"] = True
+    mon._settings._lifecycle._set_engine("granite")
+    QApplication.processEvents()
+    assert s.journey_state() == (False, 0), (
+        "a config reload must not re-pop the journey (#990's dismissal "
+        "rule — the programmatic set is no user choice, #1028)"
+    )
+
+
+def test_a_real_radio_click_begins_the_journey_end_to_end(make_monitor, monkeypatch):
+    """#1028's wiring, end to end: the user clicks the engine radio — the
+    toggled hook (the lambda wiring: an _OwnerPage bound method as a slot
+    corrupts the window's later connections during construction) runs the
+    applicability pass AND the note, and the blocked choice begins the
+    journey with the callout beside Install. Pins the wiring itself — the
+    rule tests above call the hook directly."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    state = {"engine": "whisper", "tools_missing": False, "model_cached": True}
+    _stub_engine_state(monkeypatch, mon, state)
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    s = mon._settings
+    assert s.journey_state() == (False, 0)
+    # The engine radios live on the Model tab — the user is there when
+    # they click; the ready first open above never switched.
+    from type_as_you_speak.monitor import _MODEL_TAB_INDEX
+
+    mon.tabs.setCurrentIndex(_MODEL_TAB_INDEX)
+    # Pin the radios to whisper so the click under test is a real move
+    # (the window opens on the configured engine; the stub keeps the
+    # pre-set silent — a ready engine begins nothing).
+    s._eng_btns["whisper"].setChecked(True)
+    QApplication.processEvents()
+    # The user clicks granite: the tools are missing — blocked.
+    state["engine"] = "granite"
+    state["tools_missing"] = True
+    s._eng_btns["granite"].click()
+    QApplication.processEvents()
+    assert s.journey_state() == (True, 1), (
+        "a real radio click that leaves the user blocked must begin the "
+        "journey — the wiring end to end (#1028)"
+    )
+    assert s.callout_install.isVisible()
+    assert not s.callout_download.isVisible()
+
+
+def test_tool_install_success_moves_the_callout_to_download(make_monitor, monkeypatch):
+    """#1028's stall: a successful tool install left the journey's
+    language stale — the callout kept saying "Choose Install system
+    tools first" after the tools were installed. The success must move
+    the callout to Download in the non-whisper language and re-push the
+    step guide (the journey stays at Step 1 — the model is not there
+    yet; the move it names has changed)."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    state = {"engine": "granite", "tools_missing": True, "model_cached": False}
+    _stub_engine_state(monkeypatch, mon, state)
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    s = mon._settings
+    assert s.journey_state() == (True, 1)
+    assert s.callout_install.isVisible()
+    # The install succeeds: the tools are present now.
+    state["tools_missing"] = False
+    mon._settings._lifecycle._install_finished("installed", 0)
+    QApplication.processEvents()
+    assert s.journey_state() == (True, 1), "the install does not advance the journey"
+    assert s.callout_download.isVisible(), (
+        "the callout did not follow the guidance rule to Download"
+    )
+    assert not s.callout_install.isVisible()
+    assert s.callout_download.text() == (
+        "Granite is chosen — choose Download to fetch your first "
+        "model; it stays on this machine."
+    )
+    body = mon._help._body.toPlainText()
+    assert "choose Download" in body, (
+        "the step guide kept the stale install language after the tools "
+        "were installed (#1028)"
+    )
