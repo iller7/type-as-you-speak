@@ -38,7 +38,7 @@ Before your first strict-offline session, select the engine and model in Setting
 | Result | What to do |
 | --- | --- |
 | Validated | The model loaded locally on CPU. Start dictation to check your chosen device. |
-| Model files downloaded, file check only | Choose **Install system tools**, then **Verify**. See [tool installation by package type](engines-and-devices.md#granite-speech) if uv is missing. |
+| Model files downloaded, file check only | Choose **Install system tools**, then **Verify**. See [tool installation by package type](engine.md#granite-speech) if uv is missing. |
 | Engine tools could not load | Repair the optional dependencies in the environment running the app, then retry verification. Downloading the weights again will not repair a broken runtime. |
 
 The GUI offers **Cancel download** while a transfer or validation is running; closing settings also stops its child. Normal retries let the Hub resume compatible partial files after cancellation or interruption; force repair can restart the full transfer. GUI downloads time out after one hour, and failures leave dictation offline. 

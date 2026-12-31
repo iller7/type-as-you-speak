@@ -39,7 +39,7 @@ Avant votre première session strictement hors ligne, sélectionnez le moteur et
 | Résultat | Que faire |
 | --- | --- |
 | Validé | Le modèle s'est chargé localement sur CPU. Démarrez la dictation pour vérifier votre appareil choisi. |
-| Fichiers du modèle téléchargés, vérification des fichiers seulement | Choisissez **Install system tools**, puis **Verify**. Voir [l'installation des outils par type de paquet](engines-and-devices.md#granite-speech) si uv est manquant. |
+| Fichiers du modèle téléchargés, vérification des fichiers seulement | Choisissez **Install system tools**, puis **Verify**. Voir [l'installation des outils par type de paquet](engine.md#granite-speech) si uv est manquant. |
 | Les outils du moteur n'ont pas pu se charger | Réparez les dépendances optionnelles dans l'environnement qui exécute l'application, puis relancez la vérification. Retélécharger les poids ne répare pas un runtime cassé. |
 
 L'interface offre **Cancel download** pendant qu'un transfert ou une validation s'exécute ; fermer les paramètres arrête aussi son processus enfant. Les reprises ordinaires laissent le Hub reprendre les fichiers partiels compatibles après une annulation ou une interruption ; la réparation forcée peut redémarrer le transfert complet. Les téléchargements de l'interface expirent après une heure, et les échecs laissent la dictation hors ligne. 
