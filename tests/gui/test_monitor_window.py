@@ -1498,6 +1498,102 @@ def test_choosing_a_tooling_engine_switches_the_callout_language(
     assert "Granite needs its system tools" in s.callout_install.text()
 
 
+def test_the_model_row_follows_the_slider_selection(make_monitor, monkeypatch):
+    """#1080 walk: the row follows the selection, it does not linger —
+    picking an uncached notch begins the journey and raises the row,
+    moving to the cached model stands it down. The slider's own hook
+    runs the same single implementations the engine radios use; the
+    maintainer's walk found the row frozen on the stale choice."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    lc = mon._settings._lifecycle
+    monkeypatch.setattr(lc, "_model_cached", lambda name: name == "small.en")
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    s = mon._settings
+    # The row lives on the Model & device tab — found by its title, the
+    # tab order is the monitor's, not this test's assumption.
+    model_tab = next(
+        i for i in range(mon.tabs.count()) if "Model" in mon.tabs.tabText(i)
+    )
+    mon.tabs.setCurrentIndex(model_tab)
+    QApplication.processEvents()
+    slider = s._fields["model_name"]
+    default_pos = slider.value()  # the everyday balance the walk starts from
+    # A blocked pick begins the journey and raises the row.
+    slider.setValue(slider.maximum())
+    QApplication.processEvents()
+    assert s.journey_state()[0], "the blocked pick did not begin the journey"
+    assert s.callout_download.isVisible(), "the row did not rise on the pick"
+    # Moving back to the cached model stands it down.
+    slider.setValue(default_pos)
+    QApplication.processEvents()
+    assert not s.callout_download.isVisible(), "the row lingered on the stale pick"
+
+
+def test_a_reload_does_not_begin_the_journey_on_the_model_slider(
+    make_monitor, monkeypatch
+):
+    """#1028's lesson on the model row: a reload's programmatic set is
+    not a user choice — the journey stays dismissed across a reload even
+    with an uncached model selected. The non-default model matters: the
+    reload's restore MOVES the slider, so its valueChanged fires under
+    the guard and the guard is what holds."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import config, gui_data
+
+    mon = make_monitor()
+    lc = mon._settings._lifecycle
+    monkeypatch.setattr(lc, "_model_cached", lambda name: False)
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    s = mon._settings
+    s.journey_end()  # the dismissal is respected
+    # A model the slider moves to: the last notch's name.
+    last = gui_data._model_name_at(
+        len(gui_data.MODEL_RANKS) - 1, gui_data.LANGUAGES[1][0]
+    )
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f'model_name = "{last}"\n', encoding="utf-8")
+    s.reload()  # the programmatic slider set runs under the reload guard
+    QApplication.processEvents()
+    assert s.journey_state() == (False, 0), "a reload began the journey"
+    assert s.callout_download.isHidden()
+
+
+def test_a_problem_callout_is_visible_on_the_tab_holding_its_control(make_monitor):
+    """#1080: the callout rises beside its control — on the tab that
+    holds it. The maintainer's walk read "no callout" while on another
+    tab; the row exists on the control's page, and this pin holds both
+    hosts' contract: shown window + the control's tab = visible row."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("cpu_threads = 80\n", encoding="utf-8")
+    mon = make_monitor()
+    mon.show()
+    QApplication.processEvents()
+    # The tab holding the control, found by its title (the order is the
+    # monitor's, not this test's assumption).
+    model_tab = next(
+        i for i in range(mon.tabs.count()) if "Model" in mon.tabs.tabText(i)
+    )
+    mon.tabs.setCurrentIndex(model_tab)
+    QApplication.processEvents()
+    s = mon._settings
+    callout = s._problem_callouts.get("cpu_threads")
+    assert callout is not None, "no callout for the out-of-range spinner"
+    assert callout.isVisible(), "the callout is not visible on its own tab"
+
+
 def test_the_callout_flips_to_completion_and_the_global_start_flashes(
     make_monitor, monkeypatch
 ):
@@ -2715,7 +2811,7 @@ def test_choosing_a_blocked_engine_with_no_journey_begins_it(make_monitor, monke
     # The user picks granite: the tools are missing — blocked.
     state["engine"] = "granite"
     state["tools_missing"] = True
-    mon._settings._lifecycle.journey_note_engine_choice()
+    mon._settings._lifecycle.journey_note_user_choice()
     QApplication.processEvents()
     assert s.journey_state() == (True, 1), (
         "an engine switch that leaves the user blocked must begin the "
@@ -2749,7 +2845,7 @@ def test_the_engine_switch_conducts_the_step_guide(make_monitor, monkeypatch):
     mon.tabs.setCurrentIndex(_MODEL_TAB_INDEX)
     state["engine"] = "cohere"
     state["tools_missing"] = True
-    mon._settings._lifecycle.journey_note_engine_choice()
+    mon._settings._lifecycle.journey_note_user_choice()
     QApplication.processEvents()
     assert mon._help.isVisible(), "the journey's begin must open the Help panel"
     assert mon._help._heading.text() == "Step 1 of 3 — Get your model"
@@ -2783,7 +2879,7 @@ def test_dismissal_then_a_blocked_engine_switch_begins_again(make_monitor, monke
     # refused-Start precedent, carried by the engine switch).
     state["engine"] = "parakeet"
     state["tools_missing"] = True
-    mon._settings._lifecycle.journey_note_engine_choice()
+    mon._settings._lifecycle.journey_note_user_choice()
     QApplication.processEvents()
     assert s.journey_state() == (True, 1), (
         "a chosen blocking event must begin the journey again (#1028)"

@@ -45,8 +45,10 @@ from . import (
 from .config import (
     DEFAULTS,
     ENGINE_SCOPE,
+    _line_of_key,
     commit_lag_floor_for,
     load_config,
+    user_config_path,
     user_set_keys,
 )
 from .gui_download import OUTCOMES, CleanupModelDownload, ToolchainProbe
@@ -114,7 +116,7 @@ class SettingsLifecycleController(QObject):
         "_engine_value",
         "_set_engine",
         "_apply_engine_state",
-        "journey_note_engine_choice",
+        "journey_note_user_choice",
         "_selected_download",
         "_model_cached",
     )
@@ -178,6 +180,10 @@ class SettingsLifecycleController(QObject):
         self._install_lines: list[str] = []
         self._cleanup_lines: list[str] = []
         self._devices_result = None
+        # The last finished listing's source names — the input row's
+        # value-vs-listing check judges against these (#1080); None until
+        # a listing lands (its probe failing judges nothing).
+        self._input_sources: list[str] | None = None
         # #990's first-run journey: the callout slots (the page hosts
         # them, the controller drives them — it owns the guidance rule's
         # data) and the journey state itself: active from the first
@@ -198,6 +204,10 @@ class SettingsLifecycleController(QObject):
         # method, not a lambda — the #922 contract (the closure would
         # outlive the window and the bridge would hold it forever).
         gui_wave.scheme_changed.connect(self._callout_scheme_flip)
+        # The picker's own edits re-run the listing check (#1080): a real
+        # pick of a source stands the row down, a typed unlisted name
+        # raises it. Bound method, per the same #922 contract.
+        self.input_combo.currentTextChanged.connect(self._note_input_device_listing)
 
     def _callout_scheme_flip(self, _scheme: object) -> None:
         """The scheme flip's callout pass: re-derive the row (tokens,
@@ -257,6 +267,7 @@ class SettingsLifecycleController(QObject):
         self.model_custom = None
         self._refresh_model_label()
         self._update_download_btn()
+        self._note_user_choice()
 
     def _cohere_slider_moved(self, _value: int) -> None:
         """A cohere notch was picked: it is one of the standard weights
@@ -264,6 +275,21 @@ class SettingsLifecycleController(QObject):
         self._cohere_repo = None
         self._refresh_model_label()
         self._update_download_btn()
+        self._note_user_choice()
+
+    def _note_user_choice(self) -> None:
+        """A model notch moved under the user's hand — the model row is a
+        choice surface exactly like the engine radios (#1080's walk found
+        the journey row frozen on the stale choice: the slider's own hook
+        used to refresh the label and the button but never the callout
+        row). The row follows the selection through the one refresh, and
+        a blocked pick begins the journey when none is active. A reload's
+        programmatic set is no choice (#1029's guard — the restore pass
+        raises it, and the slider's valueChanged fires under it)."""
+        if self._host._applying_config:
+            return
+        self.refresh_callouts()
+        self.journey_note_user_choice()
 
     def _refresh_model_label(self) -> None:
         """The line under the model picker: the model for the current
@@ -359,6 +385,39 @@ class SettingsLifecycleController(QObject):
         want = self._lang_values.get(engine, "auto")
         combo.setCurrentIndex(codes.index(want) if want in codes else 0)
         combo.blockSignals(False)
+        self._note_lang_membership()
+
+    def _note_lang_membership(self) -> None:
+        """The language row's value-vs-matrix check — the row is the
+        ACTIVE engine's view and the combo's items are that engine's
+        matrix, so a stored value outside them is the combo family's
+        unknown-value problem (#1080): the rebuild's silent fallback to
+        auto-detect is exactly what the callout surfaces, and the per-engine
+        storage keeps one engine's value from being judged by another's
+        matrix. One implementation for the rebuild (a load, an engine
+        switch) and the user's own edit; the raiser is the late-feed
+        channel, the renderer stays the window's single home."""
+        engine = self._engine_value()
+        want = self._lang_values.get(engine, "auto")
+        combo = self.lang_combo
+        codes = [gui_data._lang_code(combo.itemText(i)) for i in range(combo.count())]
+        if want in codes:
+            self._host._set_runtime_problem("language", None)
+            return
+        # The value's home config key: whisper's is `language`, cohere's
+        # `cohere_language` — the callout names the row and the line the
+        # value was read from.
+        owner_key = "cohere_language" if engine == "cohere" else "language"
+        self._host._set_runtime_problem(
+            "language",
+            {
+                "key": "language",
+                "line": _line_of_key(user_config_path(), owner_key),
+                "fragment": want,
+                "reason": "unknown-value",
+                "valid": self.tr("the valid values are {v}").format(v=", ".join(codes)),
+            },
+        )
 
     def _model_lang_sync(self) -> None:
         """The combo changed: store the value under the ACTIVE engine (the
@@ -368,6 +427,13 @@ class SettingsLifecycleController(QObject):
         lang = self._selected_lang()
         engine = self._engine_value()
         self._lang_values[engine] = lang
+        # The user's own pick re-runs the membership check (#1080): a code
+        # in the matrix stands the row down, a typed name outside it
+        # raises it. A reload's widget pass is no choice — its set runs
+        # under the restore guard, and the rebuild re-checks after the
+        # view swap anyway.
+        if not self._host._applying_config:
+            self._note_lang_membership()
         if engine != "whisper":
             # Under a torch-chain engine nothing else moves: the model
             # family and the download target do not depend on the language
@@ -1150,17 +1216,54 @@ class SettingsLifecycleController(QObject):
         """Rebuild the picker from a finished listing, keeping the current
         selection. An unlisted saved value stays visible so the user can
         fix it — the session-start validator warns about it and falls back,
-        but dropping it here would be silent."""
+        but dropping it here would be silent. The listing is also when the
+        row's value-vs-listing check can first judge (#1080): the callout
+        is the user-facing signal the log warning alone never was."""
         current = self.input_combo.currentText().strip() or "default"
         self.input_combo.clear()
         self.input_combo.addItem("default")
+        names: list[str] = []
         for name in sources or []:
             name = str(name).strip()
             if name and name != "default" and self.input_combo.findText(name) < 0:
                 self.input_combo.addItem(name)
+                names.append(name)
         if current != "default" and self.input_combo.findText(current) < 0:
             self.input_combo.addItem(current)
         self.input_combo.setCurrentText(current)
+        # The probe failing (None) judges nothing — the row stands down
+        # until a listing actually lands.
+        self._input_sources = names if sources is not None else None
+        self._note_input_device_listing()
+
+    def _note_input_device_listing(self, _text: object = None) -> None:
+        """The input row's value-vs-listing check — one implementation
+        for the listing's arrival and the user's own pick (#1080): a
+        saved name that is no capture source falls back to default at
+        session start (#431), and the callout names the real sources and
+        the fallback beside the picker. Connected to the picker's own
+        change signal, so picking a source stands the row down without
+        a reload; the optional argument absorbs the signal's text."""
+        sources = self._input_sources
+        if sources is None:
+            self._host._set_runtime_problem("input_device", None)
+            return
+        current = self.input_combo.currentText().strip() or "default"
+        if current == "default" or current in sources:
+            self._host._set_runtime_problem("input_device", None)
+            return
+        self._host._set_runtime_problem(
+            "input_device",
+            {
+                "key": "input_device",
+                "line": _line_of_key(user_config_path(), "input_device"),
+                "fragment": current,
+                "reason": "unknown-value",
+                "valid": self.tr("the capture sources are {v}").format(
+                    v=", ".join(["default", *sources])
+                ),
+            },
+        )
 
     # ---- engine state (issue #274 step 5) ------------------------------------
     def _engine_value(self) -> str:
@@ -1308,20 +1411,22 @@ class SettingsLifecycleController(QObject):
         self._journey_step = 0
         self.refresh_callouts()
 
-    def journey_note_engine_choice(self) -> None:
-        """#1028: the engine radios' own hook — an engine switch that
-        leaves the user blocked begins the journey when no journey is
-        active. The ready previous engine used to mask the newly-blocked
-        one: the maintainer picked Cohere and got no guide at all. The
-        conduct (the Help panel's step guide) is the monitor's half,
-        reached through the host signal — the #803 relay shape, never
-        the monitor's privates. The rule lives HERE and not in the
+    def journey_note_user_choice(self) -> None:
+        """#1028: the user's own choice hook — an engine radio or a model
+        slider notch that leaves them blocked begins the journey when no
+        journey is active. The ready previous engine used to mask the
+        newly-blocked one: the maintainer picked Cohere and got no guide
+        at all; #1080's walk found the same stale row frozen on the model
+        slider. The conduct (the Help panel's step guide) is the monitor's
+        half, reached through the host signal — the #803 relay shape,
+        never the monitor's privates. The rule lives HERE and not in the
         applicability pass: a config reload runs that pass too, and a
         reload is not a blocking event the user chose (#990's dismissal
         stays respected across reloads) — the programmatic set raises
-        #1028's flag, so the hook stays silent for it. An active journey
-        keeps its step — the switch only re-points the row (refresh_callouts,
-        the radios' own hook)."""
+        #1028's flag (and the restore guard for the sliders), so the hook
+        stays silent for it. An active journey keeps its step — the
+        switch only re-points the row (refresh_callouts, the choice's own
+        hook)."""
         if self._applying_engine or self._journey_active:
             return
         btn, _what = self.guidance_target()

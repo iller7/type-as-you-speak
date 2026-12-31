@@ -381,6 +381,46 @@ class SettingsWindow(QMainWindow):
             "history": history_page,
         }
 
+        # #1072: the broken-file state — the episode flag for the
+        # backup-before-overwrite (one backup per broken episode, reset
+        # when the file parses cleanly again), and the callout labels:
+        # one row per broken setting, created on demand beside the
+        # affected control, plus the landing page's top row for what the
+        # salvage cannot attribute. Both ride the page into whichever
+        # host composes it. This state precedes the lifecycle section
+        # below on purpose: the engine selection applied there fires the
+        # radios' toggled wiring, and the language row's membership check
+        # (#1080) raises or stands down its late-feed problem mid-pass —
+        # the renderer must find every store it reads already there.
+        self._broken_file_backed_up = False
+        self._problem_callouts: dict[str, QLabel] = {}
+        self._problem_top_callouts: dict[QWidget, QLabel] = {}
+        # #1080: the one setting-validation layer every control shares. The
+        # GUI-side problems (a loaded value the widget cannot represent — a
+        # spinner outside its own range, a combo holding a value outside its
+        # option set) ride the SAME feed and the SAME per-setting callout as
+        # the config layer's, keyed on widget type — no setting grows its own
+        # handler. `_unrepresentable` remembers the loaded values the widget
+        # clamped / fell back from, so a save never writes the clamped display
+        # back over the user's value (the #874 floating-cadence precedent); a
+        # real user edit of such a control lifts the key's skip.
+        self._widget_problems: list[dict] = []
+        self._unrepresentable: dict[str, object] = {}
+        self._unrep_edit_wired: set[int] = set()
+        # #1080: the late feeds — problems a source OUTSIDE the validation
+        # pass discovered (the input-device listing landing off-thread,
+        # the language row's per-engine rebuild). One channel into the one
+        # callout renderer; reload's validation pass resets its own feeds
+        # and never these — the raisers re-raise or stand them down from
+        # their own source, so a repaired file or a picked source leaves
+        # no stale row behind.
+        self._runtime_problems: dict[str, dict] = {}
+        # The callout's treatment bakes the scheme's tokens, so the flip
+        # re-derives the rows through the one refresh — a bound method,
+        # per the #922 contract. Connected for both hosts: the pages
+        # travel with the monitor.
+        gui_wave.scheme_changed.connect(self._refresh_problem_callouts)
+
         # ---- lifecycle controller (#701: composition, not inheritance) ----
         # Built once every page exists: it captures each widget reference
         # it drives, so a widget renamed away in a builder fails HERE —
@@ -481,21 +521,6 @@ class SettingsWindow(QMainWindow):
         # #1026: auto-save machinery first — reload() below settles the
         # initial state against it.
         self._last_written_content: str | None = None
-        # #1072: the broken-file state — the episode flag for the
-        # backup-before-overwrite (one backup per broken episode, reset
-        # when the file parses cleanly again), and the callout labels:
-        # one row per broken setting, created on demand beside the
-        # affected control, plus the landing page's top row for what the
-        # salvage cannot attribute. Both ride the page into whichever
-        # host composes it.
-        self._broken_file_backed_up = False
-        self._problem_callouts: dict[str, QLabel] = {}
-        self._problem_top_callouts: dict[QWidget, QLabel] = {}
-        # The callout's treatment bakes the scheme's tokens, so the flip
-        # re-derives the rows through the one refresh — a bound method,
-        # per the #922 contract. Connected for both hosts: the pages
-        # travel with the monitor.
-        gui_wave.scheme_changed.connect(self._refresh_problem_callouts)
         self._autosave_timer = QTimer(self)
         self._autosave_timer.setSingleShot(True)
         self._autosave_timer.timeout.connect(self._autosave)
@@ -1018,6 +1043,10 @@ class SettingsWindow(QMainWindow):
         self._tray_applied_visible = bool(self._fields["tray_visible"].isChecked())
         self._autosave_timer.stop()
         self._set_save_state(self.tr("All changes saved"), True)
+        # #1080: the shared validation pass runs over the values the widget
+        # pass just loaded — a spinner clamped or a combo fallen-back-from
+        # rises beside its control. It feeds the one callout below.
+        self._validate_loaded_values(cfg)
         # #1072: the callout mirrors whatever the file just loaded — a
         # broken file's problems rise here, a fixed file stands them down.
         self._refresh_problem_callouts()
@@ -1173,6 +1202,14 @@ class SettingsWindow(QMainWindow):
                     and widget.value() == default_cadence
                 ):
                     floating_cadence = True
+                    continue
+                if key in self._unrepresentable:
+                    # #1080: the widget could not represent the loaded value
+                    # (it clamped the spinner or fell the combo back). Writing
+                    # that display value would clobber the user's value in
+                    # silence — the callout is the signal, and the file keeps
+                    # the user's value. A real user edit lifts the key from the
+                    # set (#1080's edit hook), and that choice saves as one.
                     continue
                 doc[key] = self._value_for(key, widget)
             if floating_cadence and not path.is_file() and "transcribe_every_s" in doc:
@@ -1399,19 +1436,181 @@ class SettingsWindow(QMainWindow):
         else:
             self._set_save_state(self.tr("Unsaved changes"), False)
 
+    # ---- the one setting-validation layer (#1080) ----------------------------
+
+    def _validate_loaded_values(self, cfg: dict) -> None:
+        """One validation pass over the loaded config: for every field, ask
+        what the loaded value means to the widget that represents it. The
+        dispatch is on the widget TYPE — a spinner checks its own range, a
+        closed-set combo checks its own option set — so the layer is a library
+        each family shares and no setting grows its own handler (the drift
+        the maintainer ruled out). The problems ride the same feed and the
+        same callout as the config layer's (#1072). A key whose value the
+        widget clamped / fell back from is remembered in ``_unrepresentable``
+        so the save path leaves the user's value in the file instead of
+        writing the display back over it."""
+        self._widget_problems = []
+        self._unrepresentable = {}
+        for key, widget in self._fields.items():
+            # Every _fields key is a config key (the page registers each
+            # one's help tip by it), so the loaded config always carries it.
+            problem = self._widget_value_problem(key, widget, cfg[key])
+            if problem is None:
+                continue
+            self._widget_problems.append(problem)
+            self._unrepresentable[key] = cfg[key]
+            self._wire_unrepresentable_edit(key, widget)
+
+    def _widget_value_problem(self, key: str, widget: QWidget, value) -> dict | None:
+        """What the loaded value means to this widget — the one shared layer
+        per widget family. Model sliders and labels carry an OPEN vocabulary
+        (a legitimate future weight is indistinguishable from a typo), so
+        they are never called out here; the Download/Verify path surfaces a
+        model that does not exist."""
+        if isinstance(widget, (QSpinBox, QDoubleSpinBox)):
+            return self._spin_range_problem(key, value)
+        if isinstance(widget, QComboBox) and not widget.isEditable():
+            return self._combo_membership_problem(key, widget, value)
+        return None
+
+    def _spin_range_problem(self, key: str, value) -> dict | None:
+        """The spinner's range is the valid set, and its one home is
+        gui_data._SPIN_INT/_SPIN_FLOAT (the table spin_box builds from) —
+        the same source the issue names. A value outside it is clamped by Qt
+        in silence today; the callout names the range and the config's value
+        instead. The widget's OWN bounds are not read: the commit-lag spin
+        obeys its engine's floor (#288), which moves the minimum on purpose,
+        and a floating default sitting below that floor is the session's
+        clamp to surface — not this layer's. The table lookup cannot miss:
+        spin_box builds every spinner from these two tables (a key in
+        neither fails there first), so membership is guaranteed by
+        construction."""
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return None  # not a number — a type error is the config layer's
+        bounds = gui_data._SPIN_INT.get(key) or gui_data._SPIN_FLOAT.get(key)
+        low, high = bounds[0], bounds[1]
+        if low <= number <= high:
+            return None
+        return {
+            "key": key,
+            "line": config._line_of_key(config.user_config_path(), key),
+            "fragment": str(value),
+            "reason": "out-of-range",
+            "valid": self.tr("the valid range is {lo} to {hi}").format(
+                lo=self._spin_bound(low), hi=self._spin_bound(high)
+            ),
+        }
+
+    @staticmethod
+    def _spin_bound(bound) -> str:
+        """A range bound as it reads in the callout — a whole number plain,
+        a float spinner's decimal bound kept."""
+        return str(int(bound)) if float(bound).is_integer() else str(bound)
+
+    def _combo_membership_problem(
+        self, key: str, widget: QComboBox, value
+    ) -> dict | None:
+        """The combo's own option set is the valid set. The display text is
+        prose; the stored value is the item's data (the appearance /
+        history pattern), falling back to the item text for a text-only
+        combo. An unknown value falls back to the first entry in silence
+        today; the callout names the option set and the config's value.
+        Matching is case-insensitive, so a value the load path WOULD honour
+        (the appearance row lower-cases) is never called out."""
+        text = str(value).strip()
+        if not text:
+            return None
+        lowered = text.lower()
+        for i in range(widget.count()):
+            data = widget.itemData(i)
+            option = widget.itemText(i) if data is None else data
+            if str(option).strip().lower() == lowered:
+                return None
+        return {
+            "key": key,
+            "line": config._line_of_key(config.user_config_path(), key),
+            "fragment": text,
+            "reason": "unknown-value",
+            "valid": self.tr("the valid values are {v}").format(
+                v=self._combo_options(widget)
+            ),
+        }
+
+    @staticmethod
+    def _combo_options(widget: QComboBox) -> str:
+        """The combo's option set as the callout lists it — the stored
+        values (item data, else the item text), the same one home the
+        membership check reads, so the listed set and the checked set cannot
+        drift."""
+        options = []
+        for i in range(widget.count()):
+            data = widget.itemData(i)
+            options.append(str(widget.itemText(i) if data is None else data))
+        return ", ".join(options)
+
+    def _wire_unrepresentable_edit(self, key: str, widget: QWidget) -> None:
+        """A real edit of a control holding an un-honourable value is the
+        user choosing one the widget CAN represent — the save-path skip
+        lifts. The connection is made once per widget; a reload's own
+        programmatic set stays silent under the #1029 guard."""
+        if id(widget) in self._unrep_edit_wired:
+            return
+        self._unrep_edit_wired.add(id(widget))
+        if isinstance(widget, (QSpinBox, QDoubleSpinBox)):
+            widget.valueChanged.connect(lambda *_a, k=key: self._on_unrep_edited(k))
+        elif isinstance(widget, QComboBox):
+            widget.currentTextChanged.connect(
+                lambda *_a, k=key: self._on_unrep_edited(k)
+            )
+
+    def _on_unrep_edited(self, key: str) -> None:
+        """The user moved a control the config could not supply: their
+        choice stands and the save writes it (the skip lifts). A reload's
+        programmatic set runs under the guard and is not a choice (#1029's
+        lesson)."""
+        if self._applying_config:
+            return
+        self._unrepresentable.pop(key, None)
+
+    def _set_runtime_problem(self, key: str, problem: dict | None) -> None:
+        """A problem a LATE feed discovered — the device listing landing
+        off-thread (#431's unlisted source), the language row's per-engine
+        rebuild falling back from a code outside the matrix — after the
+        validation pass ran. One channel into the one callout renderer:
+        the raiser names what is valid and where, the renderer stays the
+        single home of the row, and ``None`` stands it down. The problems
+        live in their own slot: a reload resets the validation feeds and
+        the raisers re-derive from their own source, so the row can never
+        outlive the defect that raised it."""
+        if problem is None:
+            self._runtime_problems.pop(key, None)
+        else:
+            self._runtime_problems[key] = problem
+        self._refresh_problem_callouts()
+
     # ---- the broken file's callout (#1072) ----------------------------------
 
     def _refresh_problem_callouts(self) -> None:
-        """#1072: the callout for a config file that could not be parsed
-        whole — one row per setting that could not be read, rising beside
-        the affected control (the journey callout's treatment, #990's
-        label mechanism), naming what the config specifies, what is valid
-        and where. Lines the salvage cannot attribute to a setting rise at
-        the landing page's top. The pages travel with the monitor, so both
-        hosts wear it; the fragment stays on the user's screen —
-        config_warnings keeps its redaction contract for everything that
-        leaves the machine."""
-        problems = config.config_problems()
+        """The one per-setting callout — one row per setting the app could
+        not honour, rising beside the affected control (the journey
+        callout's treatment, #990's label mechanism), naming what the
+        config specifies, what is valid and where. Three feeds merge into
+        it: the config layer's (#1072 — a file that could not be parsed
+        whole, an unknown engine/device), the GUI validation layer's
+        (#1080 — a value the widget clamped or fell back from) and the
+        late feeds' (#1080 — a source the validation pass cannot see yet:
+        the device listing, the language row's per-engine matrix). Lines
+        no feed can attribute to a setting rise at the landing page's top. The pages
+        travel with the monitor, so both hosts wear it; the fragment stays
+        on the user's screen — config_warnings keeps its redaction contract
+        for everything that leaves the machine."""
+        problems = (
+            config.config_problems()
+            + self._widget_problems
+            + list(self._runtime_problems.values())
+        )
         live: set[str] = set()
         top_lines: list[str] = []
         for problem in problems:
@@ -1593,7 +1792,13 @@ class SettingsWindow(QMainWindow):
             return self.tr("Line {n} could not be read and was skipped.").format(
                 n=problem["line"]
             )
-        if key == "engine":
+        valid = problem.get("valid")
+        if valid is not None:
+            # #1080: the validation layer names the valid set itself — the
+            # spinner's own range, the combo's own option set — so the wording
+            # comes from the one home that owns it, not a per-setting branch.
+            expect = valid
+        elif key == "engine":
             expect = self.tr("valid values are {v}").format(
                 v=", ".join(_engines.names())
             )
@@ -1612,8 +1817,15 @@ class SettingsWindow(QMainWindow):
             if fragment
             else self.tr("your config leaves it empty")
         )
+        line = problem.get("line")
+        if line is None:
+            # The value did not come from a readable file line (env / a
+            # default) — there is no "where" to name.
+            return self.tr("{key}: {expect} — {specifies}.").format(
+                key=key, expect=expect, specifies=specifies
+            )
         return self.tr("{key}: {expect} — {specifies} (line {n}).").format(
-            key=key, expect=expect, specifies=specifies, n=problem["line"]
+            key=key, expect=expect, specifies=specifies, n=line
         )
 
     def _launch_tray(self) -> None:

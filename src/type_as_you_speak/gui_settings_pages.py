@@ -684,7 +684,7 @@ class ModelPage(_OwnerPage):
         # fields built on the other pages, and reload() (run from __init__
         # after every builder) applies the initial state. The radios carry
         # their own hook (#1028): the applicability pass AND the journey's
-        # engine-choice note — a config reload runs the pass alone, and a
+        # user-choice note — a config reload runs the pass alone, and a
         # reload is not a blocking event the user chose (#990).
         # The slot goes through a lambda, never as the page's bound method
         # directly: connecting an _OwnerPage-local bound method as a slot
@@ -702,7 +702,7 @@ class ModelPage(_OwnerPage):
         active. Both halves route through the owner relay; the rule lives
         on the controller, the rule's data owner (#803)."""
         self._apply_engine_state()
-        self.journey_note_engine_choice()
+        self.journey_note_user_choice()
 
     def _on_scheme_page(self) -> None:
         """The watcher's hook (#922): re-bake the vendor logos with the

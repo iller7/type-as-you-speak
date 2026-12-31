@@ -2895,6 +2895,132 @@ def test_an_unknown_engine_value_rises_a_callout_on_a_clean_file(standalone):
     assert eng_callout.isHidden()
 
 
+# ---- one setting-validation layer every control shares (#1080) --------------
+
+
+def test_an_out_of_range_spinner_rises_a_callout_naming_the_range(standalone):
+    """#1080: cpu_threads = 80 sits outside the spinner's 1-32 range. The
+    display clamps to 32 in silence today — the callout says what the valid
+    range is and what the config specifies, beside the control (the #1072
+    mechanism + placement). One shared layer keyed on widget type: the
+    spinner checks its own range, no per-setting handler."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("cpu_threads = 80\n", encoding="utf-8")
+    standalone.reload()
+    callout = standalone._problem_callouts.get("cpu_threads")
+    assert callout is not None, "no cpu_threads callout on an out-of-range value"
+    assert not callout.isHidden()
+    text = callout.text()
+    assert "cpu_threads" in text
+    # The valid range and the config's value are both named.
+    assert "1" in text and "32" in text
+    assert "80" in text
+    assert "(line 1)" in text
+    # A value inside the range stands the row down.
+    path.write_text("cpu_threads = 8\n", encoding="utf-8")
+    standalone.reload()
+    assert callout.isHidden()
+
+
+def test_an_unknown_appearance_theme_rises_a_callout_naming_the_themes(standalone):
+    """#1080: appearance = "ayu-lightd" names no theme. The combo falls back
+    to Dictation Default in silence today — the callout names the valid
+    themes and what the config specifies. The combo library checks the
+    option set the combo itself carries (its item data)."""
+    from type_as_you_speak import config, gui_wave
+
+    assert "ayu-lightd" not in gui_wave.THEMES  # the premise of the report
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('appearance = "ayu-lightd"\n', encoding="utf-8")
+    try:
+        standalone.reload()
+        callout = standalone._problem_callouts.get("appearance")
+        assert callout is not None, "no appearance callout on an unknown theme"
+        assert not callout.isHidden()
+        text = callout.text()
+        assert "appearance" in text
+        assert "ayu-lightd" in text  # what the config specifies
+        # A real theme is named among the valid values.
+        assert "dracula" in text
+        assert "(line 1)" in text
+        # A theme the app can honour stands the row down.
+        path.write_text('appearance = "dracula"\n', encoding="utf-8")
+        standalone.reload()
+        assert callout.isHidden()
+    finally:
+        # The reload applied the theme in-process (#830): leave no cache
+        # behind for other tests (this file's convention).
+        gui_wave.set_appearance(None)
+
+
+def test_a_clean_file_rises_no_widget_validation_callout(standalone):
+    """#1080: the shared layer is silent when every value is representable —
+    the callout exists for the defect, not as standing chrome."""
+    from type_as_you_speak import config, gui_wave
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('cpu_threads = 8\nappearance = "dracula"\n', encoding="utf-8")
+    try:
+        standalone.reload()
+        assert "cpu_threads" not in standalone._problem_callouts
+        assert "appearance" not in standalone._problem_callouts
+    finally:
+        gui_wave.set_appearance(None)  # leave no cache behind for other tests
+
+
+def test_the_validation_library_stays_in_its_lane(standalone):
+    """#1080: the one library per widget family stays in its lane. A value
+    that is not a number is the config layer's type salvage (#1072), an
+    empty combo value is an absent value (the default applies, nothing is
+    mis-specified), and edit-lifting is wired once per widget — a second
+    reload on the same bad value (the file watcher's path) does not
+    double-wire the control."""
+    from type_as_you_speak import config, gui_wave
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    spin = standalone._fields["cpu_threads"]
+    combo = standalone._fields["appearance"]
+    assert standalone._widget_value_problem("cpu_threads", spin, "lots") is None
+    assert standalone._widget_value_problem("appearance", combo, "") is None
+    assert standalone._widget_value_problem("appearance", combo, "  ") is None
+    path.write_text('appearance = "ayu-lightd"\n', encoding="utf-8")
+    try:
+        standalone.reload()
+        standalone.reload()  # the watcher's path: same value, second pass
+        assert len(standalone._unrep_edit_wired) == 1  # wired once, not twice
+        assert not standalone._problem_callouts["appearance"].isHidden()
+    finally:
+        gui_wave.set_appearance(None)
+
+
+def test_an_unknown_language_code_rises_a_callout_naming_the_matrix(standalone):
+    """#1080: language = "enf" names no language in the engine's matrix.
+    The row is editable, but its items are the vocabulary — the active
+    engine's matrix, swapped per engine — so a loaded value outside them
+    is the same defect family: the callout names the codes and what the
+    config specifies, and a code in the matrix stands the row down."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('language = "enf"\n', encoding="utf-8")
+    standalone.reload()
+    callout = standalone._problem_callouts.get("language")
+    assert callout is not None, "no language callout on an unknown code"
+    assert not callout.isHidden()
+    assert "enf" in callout.text()
+    assert "(line 1)" in callout.text()
+    path.write_text('language = "af"\n', encoding="utf-8")
+    standalone.reload()
+    assert callout.isHidden()
+
+
 # ---- one UI language (#992): the settings family wears the register -------
 
 
