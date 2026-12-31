@@ -127,6 +127,12 @@ def _build_recognizer(
     # the same sink-mocking contract: recognition measures recognition,
     # the desktop never hears from these checks.
     monkeypatch.setattr(engine.typing, "notify_session_failed", lambda body: None)
+    # #1030: copy-on-end is ON by default — the clipboard is a desktop
+    # surface too: the session's end-of-session copy must not reach a real
+    # clipboard from a recognition check (this harness blocks subprocess
+    # for exactly that reason). Same sink-mocking contract as the notify
+    # mocks above; False keeps the honest "the desktop carries nothing".
+    monkeypatch.setattr(engine.typing, "copy_for_end", lambda text: False)
     settings = dict(
         SR=16000,
         CHUNK_S=0.3,
