@@ -2065,12 +2065,45 @@ def test_cancel_button_runs_only_while_a_session_is_live(standalone, monkeypatch
     panel.stop()
 
 
+def test_an_unchanged_save_does_not_announce_the_tray(standalone, monkeypatch):
+    """#1061: the save path applies the tray on every settle, so without a
+    change guard every unrelated save — the pill walk's immediate writes
+    (#1046) included — re-applied the tray and popped "Tray icon: on/off", a
+    notice the maintainer never asked for. The tray is applied and announced
+    only when the checkbox actually moves (the dictation key's
+    _dictation_saved guard), and the baseline is the state reload loaded, so
+    the first save after opening stays silent too."""
+    from type_as_you_speak import autostart, gui_settings, lifecycle
+
+    launched = []
+    applied = []
+    monkeypatch.setattr(
+        gui_settings.SettingsWindow, "_launch_tray", lambda self: launched.append(1)
+    )
+    monkeypatch.setattr(autostart, "enable", lambda exe: applied.append("enable"))
+    monkeypatch.setattr(autostart, "disable", lambda: applied.append("disable"))
+    monkeypatch.setattr(lifecycle, "stop_tray", lambda: None)
+    monkeypatch.setattr(standalone, "_apply_dictation_key", lambda: None)
+
+    # The loaded tray is on by default; nothing about it changed.
+    standalone.save()
+
+    assert "tray icon" not in standalone.statusBar().currentMessage().lower(), (
+        "an unchanged save announced the tray - #1061"
+    )
+    assert applied == [], f"an unchanged save re-applied the tray ({applied}) - #1061"
+    assert launched == [], f"an unchanged save spawned the tray ({launched}) - #1061"
+
+
 def test_save_discloses_a_stable_launcher_from_another_install(
     standalone, monkeypatch, tmp_path
 ):
     # #581: the GUI login toggle writes through the stable launcher too —
     # when it resolves into another install, the save reports that
-    # instead of silently rewiring the entry.
+    # instead of silently rewiring the entry. #1061: the tray is applied
+    # only when it moves, so the toggle walks off and back on — the save
+    # that turns it back on rewrites the autostart entry and carries the
+    # disclosure (the every-save re-apply that used to carry it is gone).
     target = tmp_path / "snapshot" / "bin" / "tays"
     target.parent.mkdir(parents=True)
     target.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
@@ -2078,13 +2111,42 @@ def test_save_discloses_a_stable_launcher_from_another_install(
     stable = tmp_path / ".local" / "bin" / "tays"
     stable.parent.mkdir(parents=True)
     stable.symlink_to(target)
-    standalone._fields["tray_visible"].setChecked(True)
     monkeypatch.setattr(standalone, "_launch_tray", lambda: None)
     monkeypatch.setattr(standalone, "_apply_dictation_key", lambda: None)
+    # The reload baseline is on (the default); off-then-on is a real move,
+    # and the on-save is the one that rewrites the entry.
+    standalone._fields["tray_visible"].setChecked(False)
+    standalone.save()
+    standalone._fields["tray_visible"].setChecked(True)
     standalone.save()
     message = standalone.statusBar().currentMessage()
     assert "points at" in message
     assert str(target) in message
+
+
+def test_changing_the_tray_applies_it_and_says_so(standalone, monkeypatch):
+    """#1061's guard must not silence a real move: flipping the tray
+    checkbox applies the tray and names the visible effect (#925)."""
+    from type_as_you_speak import autostart, gui_settings, lifecycle
+
+    launched = []
+    monkeypatch.setattr(
+        gui_settings.SettingsWindow, "_launch_tray", lambda self: launched.append(1)
+    )
+    monkeypatch.setattr(autostart, "enable", lambda exe: None)
+    monkeypatch.setattr(autostart, "disable", lambda: None)
+    monkeypatch.setattr(lifecycle, "stop_tray", lambda: None)
+    monkeypatch.setattr(standalone, "_apply_dictation_key", lambda: None)
+
+    # The loaded tray is on; turning it off is a real move.
+    standalone._fields["tray_visible"].setChecked(False)
+    standalone.save()
+
+    message = standalone.statusBar().currentMessage().lower()
+    assert "tray icon" in message and "off" in message, (
+        f"a real tray move must say so (#925): {message!r}"
+    )
+    assert launched == [], "turning the tray off stops it; it must not launch"
 
 
 def test_slow_child_does_not_block_the_event_loop(standalone, monkeypatch):
@@ -2441,14 +2503,19 @@ def test_save_names_the_stable_launcher_in_the_autostart_entry(
 ):
     # #565 at the real caller: saving with the tray visible writes the
     # autostart entry through autostart.enable, which must prefer the
-    # stable ~/.local/bin/tays over the running interpreter.
+    # stable ~/.local/bin/tays over the running interpreter. #1061: the
+    # tray is applied only when it moves, so the toggle walks off and back
+    # on — the on-save is the one that writes the entry.
     launcher = tmp_path / ".local" / "bin" / "tays"
     launcher.parent.mkdir(parents=True)
     launcher.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     launcher.chmod(0o755)
-    standalone._fields["tray_visible"].setChecked(True)
     monkeypatch.setattr(standalone, "_launch_tray", lambda: None)
     monkeypatch.setattr(standalone, "_apply_dictation_key", lambda: None)
+    # The reload baseline is on (the default); off-then-on is a real move.
+    standalone._fields["tray_visible"].setChecked(False)
+    standalone.save()
+    standalone._fields["tray_visible"].setChecked(True)
     standalone.save()
     entry = (tmp_path / "autostart" / "type-as-you-speak-tray.desktop").read_text(
         encoding="utf-8"

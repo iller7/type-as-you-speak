@@ -520,6 +520,12 @@ def test_tray_checkbox_defaults_on(settings):
 def test_save_enables_tray_autostart_and_launches(settings, tmp_path):
     from type_as_you_speak import config
 
+    # #1061: the tray is applied only when it moves, so "enabling" is a
+    # real move — the checkbox walks off and back on, and the on-save is
+    # the one that writes the autostart entry and (re)starts the icon.
+    settings._fields["tray_visible"].setChecked(False)
+    settings.save()
+    settings._fields["tray_visible"].setChecked(True)
     settings.save()
     entry = tmp_path / "autostart" / "type-as-you-speak-tray.desktop"
     assert entry.is_file(), "enabling the icon must write the autostart entry"
@@ -581,6 +587,13 @@ def test_tray_launch_failure_keeps_the_saved_value(settings, monkeypatch):
         raise RuntimeError("no tray available")
 
     settings._launch_tray = boom
+    # #1061: the apply rides a real move — the checkbox walks off and back
+    # on, and the on-save reaches the failing _launch_tray. The config
+    # write lands before the tray apply, so it survives the failure and
+    # the saved value stays the source of truth.
+    settings._fields["tray_visible"].setChecked(False)
+    settings.save()
+    settings._fields["tray_visible"].setChecked(True)
     settings.save()
     from type_as_you_speak import config
 
@@ -600,6 +613,11 @@ def _capture_say(settings, monkeypatch):
 
 def test_save_feedback_names_the_tray_effect_when_on(settings, monkeypatch):
     said = _capture_say(settings, monkeypatch)
+    # #1061: the tray is applied only when it moves — walk off then on;
+    # the on-save is the one that names the visible effect (#925).
+    settings._fields["tray_visible"].setChecked(False)
+    settings.save()
+    said.clear()  # the off-move's line is not what this test is about
     settings._fields["tray_visible"].setChecked(True)
     settings.save()
     tray_line = next(m for m in said if "Tray icon" in m)
