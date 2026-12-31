@@ -12,6 +12,18 @@ has_toc: false
 
 Comment un segment validé est rangé, réécrit et livré — nettoyage, substitutions, commandes vocales, hook texte, remplacement et copie en fin de session, et recours au presse-papiers.
 
+```mermaid
+flowchart TD
+    S[Segment validé] --> G[Gardes : recollage des césures, capitalisation, queues d'hallucination]
+    G --> C[Règles de nettoyage]
+    C --> R[Substitutions]
+    R --> V[Commandes vocales]
+    V --> H[Hook texte]
+    H --> O{Injection ?}
+    O -- oui --> T[Frappe au curseur]
+    O -- non --> F[Repli presse-papiers]
+```
+
 Le comportement de chaque étape, une page chacune :
 
 - [Nettoyage du texte](text-cleanup.md) — la passe sans modèle qui évite les mots de remplissage et résout les autocomrections évidentes avant la frappe.

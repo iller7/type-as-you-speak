@@ -75,6 +75,16 @@ Cohere detects 14 languages (English, French, German, Italian, Spanish, Portugue
 
 Off by default. With `resident_engine = true`, a separate long-lived holder process keeps the engine's model warm between sessions: it loads the model once — including the throwaway warmup decode — and serves each session's decode requests over a Unix-domain socket in the owner-only state directory. A session that finds the holder warm connects to it instead of loading the model locally; the socket only appears once the load and warmup are done, so a warm connect never waits on a half-loaded model. A cold holder never costs you a session: it loads locally exactly as before and, best-effort, spawns a holder for the next session. A holder that dies mid-session is always surfaced to the session, but what happens to the words in flight is engine-dependent: whisper re-decodes on its in-process CPU fallback, the same path a GPU failure takes; granite, parakeet and cohere recover through the same shape of ladder (#812) — the affected round probes for a respawned holder first, and with none, rebuilds the same engine's model locally on CPU. The rebuild is cache-only: a machine without the cached weights degrades to reporting that nothing was delivered, never claiming success. The ladder runs whether or not the holder feature is on — a plain decode failure recovers the same way — and it is not free: rounds stall for the seconds the model load takes, and the session keeps the CPU model in RAM for its lifetime.
 
+```mermaid
+flowchart TD
+    Start[Session starts] --> W{Holder warm?}
+    W -- yes --> Conn[Connect over the owner-only Unix socket]
+    W -- no --> Local[Load the model locally, as before]
+    Local --> Spawn[Best-effort: spawn a holder for the next session]
+    Conn --> Die{Holder dies mid-session?}
+    Die -- yes --> L[Re-decode ladder: probe a respawned holder, else rebuild on CPU]
+```
+
 The holder exits after `holder_idle_s` (300 seconds by default) with no open session connection and no request in flight, releasing RAM and VRAM completely — process exit, not merely dropping the model. A running session holds one persistent connection for its lifetime, so the timer can never fire mid-session; the connection drop at session end starts the countdown. A value that is not a positive finite number falls back to the default — the `text_hook_timeout_s` pattern; there is deliberately no "0 means forever" sentinel, because a forgotten holder pinning memory forever is a footgun. `tays stop` does not stop the holder: keeping it warm between sessions is the feature.
 
 The cost is disclosed, never hidden. While warm, the holder keeps the whole model resident, and `tays status` reports whether the feature is on, the holder's pid, its measured RSS from `/proc` (never an estimate) and the idle bound. On GPU the resident weights can contend with other GPU tenants — users who need that VRAM back keep the default (off) or shorten the idle bound. The first session after the holder starts (or after an idle unload) still pays the cold load; the holder removes the load cost from subsequent sessions inside the window.

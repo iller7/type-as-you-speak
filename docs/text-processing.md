@@ -11,6 +11,18 @@ has_toc: false
 
 How a committed segment is tidied, rewritten and delivered — cleanup, replacements, voice commands, the text hook, end-of-session replace and copy, and the clipboard fallback.
 
+```mermaid
+flowchart TD
+    S[Committed segment] --> G[Guards: hyphen re-joining, capitalisation, hallucination tails]
+    G --> C[Cleanup rules]
+    C --> R[Replacements]
+    R --> V[Voice commands]
+    V --> H[Text hook]
+    H --> O{Injection?}
+    O -- works --> T[Type at the cursor]
+    O -- fails --> F[Clipboard fallback]
+```
+
 How each stage behaves, one page each:
 
 - [Text cleanup](text-cleanup.md) — the rules-only pass that drops fillers and resolves unambiguous self-corrections before typing.
