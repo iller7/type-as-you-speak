@@ -181,6 +181,11 @@ class StatusPanel(QWidget):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         self.status_label = QLabel()
+        # #1035: the save state's slot — status information lives in the
+        # status bar, so the settings window feeds this slot through
+        # :meth:`adopt_save_state`. The panel stays generic: it does not
+        # know the words, the host adopts a state source into it.
+        self.state_label = QLabel("")
         self.session_btn = QPushButton(self.tr("Toggle"))
         self.session_btn.setEnabled(False)
         self._feedback = None
@@ -221,6 +226,13 @@ class StatusPanel(QWidget):
                 gui_data.TIPS["session_cancel"],
                 self.tr("Cancel"),
             )
+        # #1035: the save-state slot streams its explanation too — the
+        # label's #1025 registration moved here with it.
+        self._help_register(
+            self.state_label,
+            gui_data.TIPS["save_state"],
+            self.tr("Save state"),
+        )
         # #688: the glyphs ride as real button icons — Qt centres an icon
         # with its text as one unit, fixing the inline glyphs' baseline
         # offset — and the state's colour rides with them. A scheme flip
@@ -228,6 +240,7 @@ class StatusPanel(QWidget):
         gui_wave.scheme_changed.connect(self._apply_button_chrome)
         self._apply_button_chrome()
         lay.addWidget(self.status_label, 1)
+        lay.addWidget(self.state_label)
         if session_controls:
             lay.addWidget(self.session_btn)
             if self.cancel_btn is not None:
@@ -271,6 +284,19 @@ class StatusPanel(QWidget):
 
     def stop(self) -> None:
         self._timer.stop()
+
+    def set_save_state(self, text: str) -> None:
+        """#1035: the host feeds the save state into the bar's slot."""
+        self.state_label.setText(text)
+
+    def adopt_save_state(self, source) -> None:
+        """#1035: one implementation, both hosts — connect a state source
+        (the settings window: ``save_state_changed`` + ``save_state_text``)
+        to the slot, and sync the initial state: the source's construction
+        emit predates this connection, so the sync is what puts the first
+        words on the bar."""
+        source.save_state_changed.connect(self.set_save_state)
+        self.set_save_state(source.save_state_text())
 
     def _help_register(self, w: QWidget, tip: str, title: str) -> None:
         """#1025: one of the bar's buttons joins the context-help stream

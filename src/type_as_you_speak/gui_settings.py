@@ -227,6 +227,12 @@ class SettingsWindow(QMainWindow):
     # and listens; the standalone window has no panel (native tooltips only).
     help_tip = Signal(str, str)
 
+    # #1035: the save state is status information — the shared bar carries
+    # it, the window owns it. The bar feeds from this signal plus an
+    # initial sync (``StatusPanel.adopt_save_state``), so one implementation
+    # serves both hosts.
+    save_state_changed = Signal(str)
+
     # The first-run journey's advance (#990): the download child reported a
     # validated success while the journey was active — the monitor flashes
     # the global Start in place and says the same words as the step guide.
@@ -247,6 +253,9 @@ class SettingsWindow(QMainWindow):
         root = QVBoxLayout(central)
 
         # ---- shared session bar (status line + Start/Stop) ------------------
+        # #1035: the window owns the save state's words; the bar carries
+        # them. Set before the panel exists so the initial sync has words.
+        self._save_state = self.tr("All changes saved")
         # The one StatusPanel implementation, shared with the combined window.
         # When this window is embedded as a tab, the parent already shows that
         # bar above every tab, so we don't build a second one here (no duplicate
@@ -254,6 +263,7 @@ class SettingsWindow(QMainWindow):
         self._status = None if embedded else StatusPanel(self, central)
         if self._status is not None:
             self._status.sessionFeedback.connect(self.statusBar().showMessage)
+            self._status.adopt_save_state(self)
             root.addWidget(self._status)
 
         # ---- pages (built once; the hosts compose them) ------------------------
@@ -375,10 +385,9 @@ class SettingsWindow(QMainWindow):
         # #1026: the row unbusies — auto-save replaces Save (a field edit
         # settles, validates and writes on its own), and Revert's job
         # (restoring the disk state) belongs to the config-file watcher
-        # and Reset now. The state label beside the buttons is the visible
-        # answer to "did it save?": All changes saved / Unsaved changes /
-        # Not saved.
-        self.save_state_label = QLabel(self.tr("All changes saved"))
+        # and Reset now. #1035: the state label left the row — status
+        # information lives in the status bar (the window owns the words,
+        # the bar carries them), so the row is actions only.
         self.reset_btn = QPushButton(self.tr("Reset to defaults…"))
         self.reset_btn.clicked.connect(self.reset_to_defaults)
         self.open_btn = QPushButton(self.tr("Open config file"))
@@ -392,19 +401,14 @@ class SettingsWindow(QMainWindow):
         for b in (self.reset_btn, self.open_btn):
             gui_card.style_plain_button(b)
         actions.addStretch(1)
-        actions.addWidget(self.save_state_label)
         actions.addWidget(self.reset_btn)
         actions.addWidget(self.open_btn)
         av.addLayout(actions)
-        # #1025: the row streams like every control — the label names
-        # the three states, the buttons explain what they do (the Reset
-        # tip answers the old "Reset vs Revert" question in the words of
-        # the row that exists now: Revert left with auto-save, #1026).
-        self._register(
-            self.save_state_label,
-            gui_data.TIPS["save_state"],
-            title=self.tr("Save state"),
-        )
+        # #1025: the row streams like every control — the buttons explain
+        # what they do (the Reset tip answers the old "Reset vs Revert"
+        # question in the words of the row that exists now: Revert left
+        # with auto-save, #1026). The save state's own help entry moved
+        # with the label to the shared bar (#1035).
         self._register(
             self.reset_btn,
             gui_data.TIPS["reset_defaults"],
@@ -954,7 +958,7 @@ class SettingsWindow(QMainWindow):
         # signal the reload itself fired is settled (it lands no change).
         self._saved_snapshot = self._config_snapshot()
         self._autosave_timer.stop()
-        self.save_state_label.setText(self.tr("All changes saved"))
+        self._set_save_state(self.tr("All changes saved"))
         self._say(self._corrections_error or self.tr("Settings reloaded from config."))
 
     # ---- save / auto-save / open ------------------------------------------------
@@ -1154,35 +1158,47 @@ class SettingsWindow(QMainWindow):
         snap["__dictation_key__"] = self._dictation_edit.keySequence().toString()
         return snap
 
+    def save_state_text(self) -> str:
+        """#1035: the window's save state — the shared bar carries the
+        same words through ``save_state_changed``."""
+        return self._save_state
+
+    def _set_save_state(self, text: str) -> None:
+        """One door for the state: the words update and the bar follows
+        (#1035 — the five former label writes all come through here)."""
+        self._save_state = text
+        self.save_state_changed.emit(text)
+
     def _note_activity(self, *_args) -> None:
-        """A config widget moved: the label says so, and the debounce
-        settles the write (#1026)."""
-        self.save_state_label.setText(self.tr("Unsaved changes"))
+        """A config widget moved: the state says so, and the debounce
+        settles the write (#1026; the words ride the shared bar, #1035)."""
+        self._set_save_state(self.tr("Unsaved changes"))
         self._autosave_timer.start(self._AUTOSAVE_DEBOUNCE_MS)
 
     def _autosave(self) -> None:
         """The debounce fired. The snapshot comparison is the single
         source of truth: churn that lands no real change writes nothing
-        and the label comes home. Validation runs fresh before the write
+        and the state comes home. Validation runs fresh before the write
         (never latched): a corrections file that cannot be read gates the
-        write — the label says Not saved and the reason rides the status
+        write — the state says Not saved and the reason rides the status
         line, and the auto-save path never modals (an explicit save()
         still does). Fixing the path clears the gate on the next settle.
+        The words ride the shared bar (#1035).
         """
         if self._config_snapshot() == self._saved_snapshot:
-            self.save_state_label.setText(self.tr("All changes saved"))
+            self._set_save_state(self.tr("All changes saved"))
             return
         if not self._check_corrections_readable():
-            self.save_state_label.setText(self.tr("Not saved"))
+            self._set_save_state(self.tr("Not saved"))
             self._say(self._corrections_error)
             return
         self.save(quiet=True)
         # save() updates the snapshot when the write lands; a modal
-        # failure path leaves it behind, and the label says the truth.
+        # failure path leaves it behind, and the state says the truth.
         if self._config_snapshot() == self._saved_snapshot:
-            self.save_state_label.setText(self.tr("All changes saved"))
+            self._set_save_state(self.tr("All changes saved"))
         else:
-            self.save_state_label.setText(self.tr("Unsaved changes"))
+            self._set_save_state(self.tr("Unsaved changes"))
 
     def _check_corrections_readable(self) -> bool:
         """#1026: the auto-save path validates before it writes — every
@@ -1259,9 +1275,9 @@ class SettingsWindow(QMainWindow):
             return
         self.save(quiet=True)
         if self._config_snapshot() == self._saved_snapshot:
-            self.save_state_label.setText(self.tr("All changes saved"))
+            self._set_save_state(self.tr("All changes saved"))
         else:
-            self.save_state_label.setText(self.tr("Unsaved changes"))
+            self._set_save_state(self.tr("Unsaved changes"))
 
     def _config_parse_failed(
         self, path: Path, exc: Exception, quiet: bool = False
