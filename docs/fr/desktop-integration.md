@@ -1,7 +1,8 @@
 ---
 lang: fr
 title: "Intégration bureau"
-nav_order: 4
+parent: Utilisation de la dictation
+nav_order: 2
 translated_from: desktop-integration.md
 ---
 

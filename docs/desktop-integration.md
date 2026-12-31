@@ -1,7 +1,8 @@
 ---
 lang: en
 title: "Desktop integration"
-nav_order: 4
+parent: Using dictation
+nav_order: 2
 ---
 
 # Desktop integration

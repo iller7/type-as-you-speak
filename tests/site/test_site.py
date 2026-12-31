@@ -95,7 +95,7 @@ def test_cleanup_section_points_nowhere_hidden():
     the Settings window's Corrections tab — the very row the section says
     is hidden while the pass is disabled (#490 descope). The pointer is
     gone in both languages; the fetch path that remains is the command."""
-    for guide in ("docs/configuration.md", "docs/fr/configuration.md"):
+    for guide in ("docs/text-processing.md", "docs/fr/text-processing.md"):
         text = (ROOT / guide).read_text(encoding="utf-8")
         assert "the cleanup model's **Download**" not in text, guide
         assert "bouton **Download** du modèle de nettoyage" not in text, guide
@@ -193,8 +193,8 @@ def test_voice_commands_doc_states_the_leading_hash_contract():
     only lines starting with `#` and keeps a mid-line `#` as phrase
     content. The docs must state the leading-`#` contract, the convention
     the corrections lists already document."""
-    en = (ROOT / "docs" / "configuration.md").read_text(encoding="utf-8")
-    fr = (ROOT / "docs" / "fr" / "configuration.md").read_text(encoding="utf-8")
+    en = (ROOT / "docs" / "text-processing.md").read_text(encoding="utf-8")
+    fr = (ROOT / "docs" / "fr" / "text-processing.md").read_text(encoding="utf-8")
     en_para = next(
         line
         for line in en.splitlines()

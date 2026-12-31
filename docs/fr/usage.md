@@ -2,6 +2,7 @@
 lang: fr
 title: "Utilisation de la dictation"
 nav_order: 2
+has_children: true
 translated_from: usage.md
 ---
 
