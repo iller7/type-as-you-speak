@@ -54,7 +54,17 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import gpus, gui_card, gui_data, gui_system, gui_vendors, gui_wave, status
+from . import (
+    cleanup_model,
+    gpus,
+    gui_card,
+    gui_data,
+    gui_system,
+    gui_spacing,
+    gui_vendors,
+    gui_wave,
+    status,
+)
 from .config import load_config
 from .gui_pages import spin_box
 
@@ -160,6 +170,8 @@ class ModelPage(_OwnerPage):
     def __init__(self, owner, parent: QWidget | None = None) -> None:
         super().__init__(owner, parent)
         mf = QFormLayout(self)
+        gui_spacing.space_margins(mf)
+        gui_spacing.space_form(mf)
         self._model_rows(mf)
 
     def _model_rows(self, f: QFormLayout) -> None:
@@ -579,7 +591,7 @@ class ModelPage(_OwnerPage):
             ("rocm", self.tr("GPU - ROCm (AMD)"), rocm_tip, rocm_ok),
             ("cpu", cpu_name or self.tr("CPU"), gui_data.TIPS["device"], True),
         ]
-        dev_row = QHBoxLayout()
+        dev_row = QVBoxLayout()
         for key, label, tip, ok in options:
             rb = QRadioButton(label)
             rb.setEnabled(ok)
@@ -716,12 +728,15 @@ class CorrectionsPage(_OwnerPage):
     def __init__(self, owner, parent: QWidget | None = None) -> None:
         super().__init__(owner, parent)
         cl = QVBoxLayout(self)
+        gui_spacing.space_margins(cl)
+        gui_spacing.space_groups(cl)
         cl.addWidget(self._corrections_group())
         cl.addStretch(1)
 
     def _corrections_group(self) -> QGroupBox:
         g = QGroupBox(self.tr("Corrections"))
         f = QFormLayout(g)
+        gui_spacing.space_group(g)
 
         # Cleanup model (#455, GUI #480): the optional session-end ML
         # rewrite, at the top of the tab - it is the feature-level toggle
@@ -736,11 +751,12 @@ class CorrectionsPage(_OwnerPage):
         # the model is downloaded and verified. The download never checks
         # it, and the pass fails safe while the model is missing.
         self.cleanup_model_cb = QCheckBox(
-            self.tr("Rewrite the transcript once more at session end (cleanup model)")
+            self.tr("Rewrite the transcript once more at session end (cleanup model)"),
+            self,
         )
         self._register(self.cleanup_model_cb, gui_data.TIPS["cleanup_model"])
         self._fields["cleanup_model"] = self.cleanup_model_cb
-        self.cleanup_dl_btn = QPushButton(self.tr("Download"))
+        self.cleanup_dl_btn = QPushButton(self.tr("Download"), self)
         gui_card.style_plain_button(self.cleanup_dl_btn)
         # #1025: the help stream, not a native tooltip — the state-driven
         # tooltips the lifecycle used to set (#688 parity) become one
@@ -758,16 +774,14 @@ class CorrectionsPage(_OwnerPage):
         crow = QHBoxLayout()
         crow.addWidget(self.cleanup_model_cb, 1)
         crow.addWidget(self.cleanup_dl_btn)
-        f.addRow(crow)
-        self.cleanup_model_status = QLabel("")
+        self.cleanup_model_status = QLabel("", self)
         self.cleanup_model_status.setTextFormat(Qt.TextFormat.PlainText)
         self.cleanup_model_status.setWordWrap(True)
-        f.addRow("", self.cleanup_model_status)
         # the download's output area: the same lifecycle as the engine
         # download's - fixed three lines, Ignored width, no idle waste.
         # The child's piped output flows into it while a download runs;
         # success and cancel close it, failure keeps it.
-        self.cleanup_output = QLabel("")
+        self.cleanup_output = QLabel("", self)
         self.cleanup_output.setTextFormat(Qt.TextFormat.PlainText)
         self.cleanup_output.setWordWrap(True)
         # the failure texts must stay copyable, like the engine area's
@@ -782,7 +796,19 @@ class CorrectionsPage(_OwnerPage):
         self.cleanup_output.setVisible(False)
         # (The cleanup tail's state lives on the lifecycle controller,
         # which owns it — #701.)
-        f.addRow("", self.cleanup_output)
+        # #1056 review pass: while the pass is off (#490) the rows never
+        # join the form — hidden rows leave their spacing behind (Qt skips
+        # hidden widgets for size, not for spacing), and the first visible
+        # row rode ~20 px of phantom gap under the header (the maintainer's
+        # crop of "Corrections"). FEATURE_ENABLED is a build-time constant,
+        # so the build-time skip is the whole decision (#1029's precedent);
+        # a build that re-enables the pass adds the rows back exactly as
+        # before. The widgets are parented at construction either way —
+        # parentless widgets crash the Qt 6.12 shutdown walk.
+        if cleanup_model.FEATURE_ENABLED:
+            f.addRow(crow)
+            f.addRow("", self.cleanup_model_status)
+            f.addRow("", self.cleanup_output)
 
         self.hw_area = self._listarea(self.tr("One word or phrase per line…"))
         self._register(self.hw_area, gui_data.TIPS["hotwords"])

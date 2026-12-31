@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import __version__, cli, gui_vendors, gui_wave, wiring
+from . import __version__, cli, gui_spacing, gui_vendors, gui_wave, wiring
 
 
 def _bold_label(label: QLabel, size_pt: float | None = None) -> None:
@@ -76,6 +76,14 @@ class AboutView(QWidget):
     def __init__(self, parent: QWidget | None = None, detail_box: bool = True) -> None:
         super().__init__(parent)
         v = QVBoxLayout(self)
+        # The page has no section of its own (#1056 review): it wears
+        # the page-root margins, so its content starts where the other
+        # tabs' first section starts and its sides align with the group
+        # boxes. The row rhythm rides the scale too — the platform
+        # default read cramped, the same complaint the form surfaces
+        # carried.
+        gui_spacing.space_margins(v)
+        v.setSpacing(gui_spacing.SPACE_ROW)
         # The header is the window title's string, version included: the
         # version does not get a line of its own (issue #224 follow-up).
         name = QLabel(self.tr("tays Dictation ({v})").format(v=__version__))
@@ -158,6 +166,12 @@ class AboutView(QWidget):
         # decision): the page is reference, not a task surface. Removal
         # guidance lives in the docs (docs/remove.md); the command table
         # below still lists `tays uninstall` from the parser.
+        # #1056 review (maintainer): the command table's frame ends and
+        # the License line follows — a block edge, not another row of
+        # text, and the plain row gap read tight against it. The gap to
+        # the License row totals the group step: the layout's row
+        # spacing plus this insertion.
+        v.insertSpacing(v.count(), gui_spacing.SPACE_GROUP - gui_spacing.SPACE_ROW)
         license_lbl = QLabel(self.tr("License: AGPL-3.0-only"))
         v.addWidget(license_lbl)
         # The maintainer's walk asked for the page to name who keeps the
@@ -352,8 +366,21 @@ class AboutView(QWidget):
 
     def _on_scheme_changed(self, _scheme: object) -> None:
         """The bridge carries the new scheme; the badges read the palette
-        at render time, so all this row needs is the repaint."""
+        at render time, so all this row needs is the repaint. The words
+        are re-set too: a rich-text label keeps its laid-out document, and
+        the anchor colour resolved at layout time would otherwise stay
+        the old scheme's while the palette moves on — the "the link
+        colour is not changing when I'm changing the thing" of #1056's
+        review pass. Re-setting re-lays the row out against the new
+        palette."""
         self._render_links()
+        for label in self._link_labels:
+            # clear-then-set: a rich-text label re-lays its document out
+            # against the new palette only when the text changes — the
+            # anchor colour re-resolves at layout.
+            words = label.text()
+            label.setText("")
+            label.setText(words)
 
     def _on_link_hovered(self, url: str) -> None:
         """The cursor crossed a link (#930): its explanation joins the help
@@ -524,6 +551,12 @@ class HelpPanel(QWidget):
         header.addWidget(self._close_btn, 0, Qt.AlignTop)
         self._body = QTextBrowser()
         self._body.setReadOnly(True)
+        # The padding rides the scale INSIDE the panel (#1056 review,
+        # maintainer: inside, not outside — the panel's own margins
+        # stay where they were): the document margin is the text's
+        # distance from the body's edge, and the Qt default (4) read
+        # cramped against the panel's words.
+        self._body.document().setDocumentMargin(gui_spacing.SPACE_ROW)
         v.addLayout(header)
         v.addWidget(self._body, 1)
         # The last tip shown, for the scheme-change re-render (#750): the

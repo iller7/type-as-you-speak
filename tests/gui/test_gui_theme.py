@@ -30,6 +30,24 @@ def _qcolor(value):
     return QColor(value)
 
 
+def _luminance(color):
+    """WCAG relative luminance of a QColor — the contrast contract's one
+    implementation, shared by the selection, the themes and the link pins."""
+
+    def channel(v):
+        v = v / 255.0
+        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+
+    r, g, b = color.red(), color.green(), color.blue()
+    return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+
+
+def _contrast(a, b):
+    la, lb = _luminance(a), _luminance(b)
+    hi, lo = max(la, lb), min(la, lb)
+    return (hi + 0.05) / (lo + 0.05)
+
+
 def test_app_palette_maps_the_tokens_to_roles(monkeypatch, tmp_path):
     """The palette IS the token table in QPalette clothing, both schemes:
     Window→face, Base→panel, text→ink, secondary→muted, Highlight→accent,
@@ -53,10 +71,11 @@ def test_app_palette_maps_the_tokens_to_roles(monkeypatch, tmp_path):
             assert pal.color(QPalette.ColorRole.ButtonText) == _qcolor(t["ink"])
             assert pal.color(QPalette.ColorRole.PlaceholderText) == _qcolor(t["muted"])
             assert pal.color(QPalette.ColorRole.Highlight) == _qcolor(t["accent"])
+            # #1056 review pass 3: the links wear the theme's own colour —
+            # the accent — unconditionally; the review's "always pink /
+            # always blue" reports were the live-flip defect (the rich-text
+            # document kept its old resolved ink), pinned in test_about_view.
             assert pal.color(QPalette.ColorRole.Link) == _qcolor(t["accent"])
-            # #1059: the visited link role rides the same accent — it was
-            # the one link ink the token table never set, falling through
-            # to a platform-default pink on every scheme.
             assert pal.color(QPalette.ColorRole.LinkVisited) == _qcolor(t["accent"])
             assert pal.color(QPalette.ColorRole.Mid) == _qcolor(t["stroke"])
         finally:
@@ -67,20 +86,6 @@ def test_highlighted_text_contrasts_with_the_accent(monkeypatch, tmp_path):
     """Selection text on the accent must stay readable in both schemes
     (WCAG AA, 4.5:1) — the palette picks white on the light accent and the
     dark face on the light dark-accent."""
-
-    def luminance(color):
-        def channel(v):
-            v = v / 255.0
-            return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
-
-        r, g, b = color.red(), color.green(), color.blue()
-        return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
-
-    def contrast(a, b):
-        la, lb = luminance(a), luminance(b)
-        hi, lo = max(la, lb), min(la, lb)
-        return (hi + 0.05) / (lo + 0.05)
-
     try:
         from PySide6.QtGui import QPalette
     except ImportError as e:  # pragma: no cover - gui extra not installed
@@ -92,7 +97,7 @@ def test_highlighted_text_contrasts_with_the_accent(monkeypatch, tmp_path):
         gui_wave.set_appearance(scheme)
         try:
             pal = gui_wave.app_palette()
-            ratio = contrast(
+            ratio = _contrast(
                 pal.color(QPalette.ColorRole.HighlightedText),
                 pal.color(QPalette.ColorRole.Highlight),
             )
@@ -202,20 +207,6 @@ def test_every_theme_meets_the_contrast_contract():
     """The curation contract: body text (ink, muted) >= 4.5:1 against the
     face, control colours (accent, danger, amber) >= 3:1, and the panel /
     stroke steps visibly separate from the face (>= 1.2:1)."""
-
-    def luminance(color):
-        def channel(v):
-            v = v / 255.0
-            return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
-
-        r, g, b = color.red(), color.green(), color.blue()
-        return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
-
-    def contrast(a, b):
-        la, lb = luminance(_qcolor(a)), luminance(_qcolor(b))
-        hi, lo = max(la, lb), min(la, lb)
-        return (hi + 0.05) / (lo + 0.05)
-
     try:
         from type_as_you_speak import gui_wave
     except ImportError as e:  # pragma: no cover - gui extra not installed
@@ -226,12 +217,18 @@ def test_every_theme_meets_the_contrast_contract():
     for slug, t in {
         k: v for k, v in gui_wave.THEMES.items() if k not in ("light", "dark")
     }.items():
-        assert contrast(t["ink"], t["face"]) >= 4.5, f"{slug}: ink"
-        assert contrast(t["muted"], t["face"]) >= 4.5, f"{slug}: muted"
+        assert _contrast(_qcolor(t["ink"]), _qcolor(t["face"])) >= 4.5, f"{slug}: ink"
+        assert _contrast(_qcolor(t["muted"]), _qcolor(t["face"])) >= 4.5, (
+            f"{slug}: muted"
+        )
         for role in ("accent", "danger", "amber"):
-            assert contrast(t[role], t["face"]) >= 3.0, f"{slug}: {role}"
+            assert _contrast(_qcolor(t[role]), _qcolor(t["face"])) >= 3.0, (
+                f"{slug}: {role}"
+            )
         for role in ("panel", "stroke"):
-            assert contrast(t[role], t["face"]) >= 1.2, f"{slug}: {role} separation"
+            assert _contrast(_qcolor(t[role]), _qcolor(t["face"])) >= 1.2, (
+                f"{slug}: {role} separation"
+            )
 
 
 def test_every_theme_swatch_shows_its_own_colours(monkeypatch, tmp_path):

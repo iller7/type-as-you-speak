@@ -33,6 +33,7 @@ from . import (
     gui_card,
     gui_data,
     gui_history_map,
+    gui_spacing,
     gui_wave,
     history,
     input_setup,
@@ -115,6 +116,7 @@ class SystemPage(QWidget):
         # below it.
         desktop = QGroupBox(self.tr("Desktop"))
         form = QFormLayout(desktop)
+        gui_spacing.space_group(desktop)
         form.addRow(self.fields["tray_visible"])
         self.fields["resident_engine"] = QCheckBox(
             self.tr("Keep the engine warm between sessions")
@@ -193,6 +195,7 @@ class SystemPage(QWidget):
 
         audio = QGroupBox(self.tr("Background audio while dictating"))
         form = QFormLayout(audio)
+        gui_spacing.space_group(audio)
         form.addRow(
             self.tr("Reduce background volume to (% - 0 = mute):"),
             self.fields["duck_volume_pct"],
@@ -208,6 +211,7 @@ class SystemPage(QWidget):
         # button offers the plan — every command shown before it runs.
         input_group = QGroupBox(self.tr("Typing input"))
         iform = QFormLayout(input_group)
+        gui_spacing.space_group(input_group)
         self.input_status = QLabel("")
         self.input_status.setWordWrap(True)
         self.input_status.setObjectName("input_status")
@@ -241,6 +245,7 @@ class SystemPage(QWidget):
         # Its own group: it governs the whole process, not one surface.
         diagnostics = QGroupBox(self.tr("Diagnostics"))
         dform = QFormLayout(diagnostics)
+        gui_spacing.space_group(diagnostics)
         self.fields["diagnostics"] = QCheckBox(self.tr("Write diagnostic logs"))
         dform.addRow(self.fields["diagnostics"])
         # #970: the one-click bug report lives with the diagnostics story — it
@@ -270,6 +275,8 @@ class SystemPage(QWidget):
         gui_wave.scheme_changed.connect(self._bug_report_scheme_flip)
 
         layout = QVBoxLayout(self)
+        gui_spacing.space_margins(layout)
+        gui_spacing.space_groups(layout)
         layout.addWidget(desktop)
         layout.addWidget(audio)
         layout.addWidget(input_group)
@@ -574,6 +581,7 @@ class TypingPage(QWidget):
         super().__init__(parent)
         timing = QGroupBox(self.tr("Typing && pacing"))
         form = QFormLayout(timing)
+        gui_spacing.space_group(timing)
         self.fields = {}
         for key, label in (
             ("type_ms", self.tr("Type speed (ms/key):")),
@@ -590,6 +598,7 @@ class TypingPage(QWidget):
         # it, not the plumbing — moment, not mechanism.
         delivery = QGroupBox(self.tr("When dictation ends"))
         form = QFormLayout(delivery)
+        gui_spacing.space_group(delivery)
         replace = QCheckBox(
             self.tr("Replace the typed text with the final version when dictation ends")
         )
@@ -605,6 +614,7 @@ class TypingPage(QWidget):
 
         decode = QGroupBox(self.tr("Decode stability"))
         form = QFormLayout(decode)
+        gui_spacing.space_group(decode)
         ngram = spin_box("no_repeat_ngram_size")
         context = QCheckBox(self.tr("Condition on previous text"))
         form.addRow(self.tr("No-repeat N-gram size (0 = off):"), ngram)
@@ -622,6 +632,8 @@ class TypingPage(QWidget):
         )
 
         layout = QVBoxLayout(self)
+        gui_spacing.space_margins(layout)
+        gui_spacing.space_groups(layout)
         layout.addWidget(timing)
         layout.addWidget(delivery)
         layout.addWidget(decode)
@@ -742,11 +754,13 @@ class HistoryPage(QWidget):
 
         controls = QGroupBox(self.tr("History"))
         form = QFormLayout(controls)
+        gui_spacing.space_group(controls)
         form.addRow(self.fields["transcript_history"])
         form.addRow(self.tr("Automatically delete entries older than:"), retention)
 
         self.entries_box = QGroupBox(self.tr("Saved entries"))
         ev = QVBoxLayout(self.entries_box)
+        gui_spacing.space_group(self.entries_box)
         # The store is the user's plain-text file as much as the app's:
         # the page says where it lives.
         self.location_label = QLabel("")
@@ -809,6 +823,8 @@ class HistoryPage(QWidget):
         ev.addLayout(all_row)
 
         layout = QVBoxLayout(self)
+        gui_spacing.space_margins(layout)
+        gui_spacing.space_groups(layout)
         layout.addWidget(controls)
         layout.addWidget(self.entries_box)
         layout.addStretch(1)

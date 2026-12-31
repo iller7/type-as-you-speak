@@ -522,9 +522,9 @@ def app_palette() -> QPalette:
     surfaces that read the table directly. One source, two renderers.
 
     The mapping: window → face, sunken surfaces (inputs) → panel, text →
-    ink, secondary text → muted, frames → stroke, selection/link/visited
-    link → accent (#1059: the visited role was the theme's one unset link
-    ink, a platform-default pink on every scheme).
+    ink, secondary text → muted, frames → stroke, selection and links →
+    the accent (the theme's own colour; #1056 review pass 3 confirmed the
+    mapping and fixed the live re-render instead).
     HighlightedText takes the readable on-accent colour per scheme: white
     on the light accent (~5.4:1) and the dark face on the dark scheme's
     light accent (~8.9:1) — both above WCAG AA's 4.5:1."""
@@ -544,11 +544,13 @@ def app_palette() -> QPalette:
         QColor(t["face"]) if scheme_is_dark() else QColor(Qt.GlobalColor.white),
     )
     pal.setColor(QPalette.ColorRole.Link, QColor(t["accent"]))
-    # #1059: the visited role rides the same accent. It was the one palette
-    # role the token table never set, so it fell through to the platform
-    # default — a fixed pink on every scheme, the one ink on the About page
-    # that ignored the theme. Both link roles come from one token now, so no
-    # anchor can fall back to a platform colour in either scheme.
+    # #1056 review pass 3: the links wear the theme's own colour — the
+    # accent — unconditionally. The review's "always pink / always blue"
+    # reports were the live-flip defect, not this mapping: a rich-text
+    # label kept its laid-out document, so the anchor never re-rendered
+    # when the theme moved (fixed in gui_help's scheme handler). Both
+    # link roles come from one token, so no anchor falls back to a
+    # platform colour in either scheme (#1059).
     pal.setColor(QPalette.ColorRole.LinkVisited, QColor(t["accent"]))
     pal.setColor(QPalette.ColorRole.ToolTipBase, QColor(t["panel"]))
     pal.setColor(QPalette.ColorRole.ToolTipText, QColor(t["ink"]))
