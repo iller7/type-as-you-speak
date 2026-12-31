@@ -109,6 +109,25 @@ def _muted_label(text: str) -> QLabel:
     return _MutedLabel(text)
 
 
+def _layout_widgets(layout) -> list[QWidget]:
+    """Every widget in a layout tree, descending into nested sub-layouts.
+    The file row's buttons sit one level below the path field (#1077), so a
+    scope walk has to follow them through the sub-layout instead of stopping
+    at the top-level items."""
+    out: list[QWidget] = []
+    for i in range(layout.count()):
+        item = layout.itemAt(i)
+        if item is None:
+            continue
+        widget = item.widget()
+        if widget is not None:
+            out.append(widget)
+        sub = item.layout()
+        if sub is not None:
+            out.extend(_layout_widgets(sub))
+    return out
+
+
 class _OwnerPage(QWidget):
     """A page that builds itself against a window owner (see module docstring).
 
@@ -826,10 +845,10 @@ class CorrectionsPage(_OwnerPage):
         # under them: declared in the window's scope registry (#752, issue
         # #274 step 5, #288), greyed from config.ENGINE_SCOPE.
         self._scope_widgets.append(("hotwords", self.hw_area))
-        for i in range(hw_row.count()):
-            row_widget = hw_row.itemAt(i).widget()
-            if row_widget is not None:
-                self._scope_widgets.append(("hotwords_file", row_widget))
+        # The row's field and its two buttons — #1077 nests the buttons a
+        # level down — all grey under granite/parakeet, so walk the tree.
+        for row_widget in _layout_widgets(hw_row):
+            self._scope_widgets.append(("hotwords_file", row_widget))
 
         self.tails_area = self._listarea(self.tr("One phrase per line…"))
         self._register(self.tails_area, gui_data.TIPS["hallucination_tails"])
@@ -925,17 +944,20 @@ class CorrectionsPage(_OwnerPage):
         )
         return g
 
-    def _file_row(self, key: str, browse_title: str, row_title: str) -> QHBoxLayout:
-        """[path] [Browse…] [Open in editor] — where the list is kept.
-        ``row_title`` names the row for the Help panel heading (the field
-        sits in a sub-layout, so its form label can't be found by walking)."""
+    def _file_row(self, key: str, browse_title: str, row_title: str) -> QVBoxLayout:
+        """The path field on its own line, Browse / Open in editor below it
+        — where the list is kept. The buttons move under the field (#1077):
+        side by side they squeezed the path — the one part of the row that
+        carries information — down to an unreadable fragment. ``row_title``
+        names the row for the Help panel heading (the field sits in a
+        sub-layout, so its form label can't be found by walking)."""
         cfg = str(load_config().get(key, "")).strip() or self._default_file_for(key)
         w = QLineEdit(cfg)
         w.setAccessibleName(row_title)
         self._register(w, gui_data.TIPS[key], title=row_title)
         self._fields[key] = w
-        hf = QHBoxLayout()
-        hf.addWidget(w, 1)
+        vf = QVBoxLayout()
+        vf.addWidget(w)
         browse = QPushButton(self.tr("Browse…"))
         browse_name = self.tr("Browse for {file}").format(file=row_title)
         browse.setAccessibleName(browse_name)
@@ -967,9 +989,12 @@ class CorrectionsPage(_OwnerPage):
         # the one styling language.
         gui_card.style_plain_button(browse)
         gui_card.style_plain_button(editor)
-        hf.addWidget(browse)
-        hf.addWidget(editor)
-        return hf
+        btns = QHBoxLayout()
+        btns.addWidget(browse)
+        btns.addWidget(editor)
+        btns.addStretch(1)
+        vf.addLayout(btns)
+        return vf
 
     # ---- widget builders ------------------------------------------------------
     def _listarea(self, placeholder: str) -> QPlainTextEdit:

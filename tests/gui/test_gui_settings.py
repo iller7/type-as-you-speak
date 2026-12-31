@@ -2728,6 +2728,78 @@ def test_every_greyed_control_declares_its_registry_key(standalone):
         assert widget is not None, key
 
 
+def test_every_file_row_stacks_the_field_above_the_buttons(standalone):
+    """#1077: each corrections file row keeps its path field on its own
+    full-width line with Browse / Open in editor below it — a vertical
+    stack, not the old horizontal squeeze that chopped the path. All six
+    rows ride the one _file_row builder, so the shape is pinned per row."""
+    from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout
+
+    corrections = standalone.page("corrections")
+
+    def all_layouts(lay):
+        yield lay
+        for i in range(lay.count()):
+            item = lay.itemAt(i)
+            if item is None:
+                continue
+            sub = item.layout()
+            if sub is not None:
+                yield from all_layouts(sub)
+            child = item.widget()
+            if child is not None and child.layout() is not None:
+                yield from all_layouts(child.layout())
+
+    def row_of(field):
+        for lay in all_layouts(corrections.layout()):
+            for i in range(lay.count()):
+                item = lay.itemAt(i)
+                if item is not None and item.widget() is field:
+                    return lay
+        return None
+
+    for key in (
+        "hotwords_file",
+        "hallucination_tails_file",
+        "cleanup_fillers_file",
+        "cleanup_rules_file",
+        "replacements_file",
+        "voice_commands_file",
+    ):
+        field = standalone._fields[key]
+        row = row_of(field)
+        assert row is not None, f"{key}: no containing row layout"
+        assert isinstance(row, QVBoxLayout), f"{key}: the row must stack vertically"
+        assert row.itemAt(0).widget() is field, f"{key}: the field is the first line"
+        btns = row.itemAt(1).layout()
+        assert isinstance(btns, QHBoxLayout), f"{key}: the buttons form the second line"
+        buttons = [
+            btns.itemAt(i).widget()
+            for i in range(btns.count())
+            if btns.itemAt(i).widget() is not None
+        ]
+        assert len(buttons) == 2, f"{key}: Browse + Open in editor below the field"
+
+
+def test_the_hotwords_file_row_greys_its_nested_buttons(standalone):
+    """#1077: the row's buttons nest a level below the field, but the #752
+    scope registry reaches them — under granite they grey out with the
+    field, not the field alone."""
+    from PySide6.QtWidgets import QPushButton
+
+    hotwords_file = [
+        w for key, w in standalone._scope_widgets if key == "hotwords_file"
+    ]
+    assert len(hotwords_file) == 3, "the field and both buttons are registered"
+    assert sum(isinstance(w, QPushButton) for w in hotwords_file) == 2
+    standalone._eng_btns["granite"].setChecked(True)
+    try:
+        for w in hotwords_file:
+            assert not w.isEnabled()
+    finally:
+        standalone._eng_btns["whisper"].setChecked(True)
+
+
 def test_cadence_spin_follows_the_engine_default(standalone, monkeypatch, tmp_path):
     """#752: with no explicit user key, the cadence spin shows the selected
     engine's default — cohere's provisional bundle spaces its costlier
