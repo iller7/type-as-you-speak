@@ -129,6 +129,24 @@ def _cohere_size(name: str) -> str:
     return info[0] if info else ""
 
 
+def _model_picker_sizes(key: str) -> list[str] | None:
+    """The model-picker family's closed bare-name vocabulary (#1083 QA walk
+    #3): the engines that ship official weights users choose between —
+    cohere's two, granite's and parakeet's one — close the bare-name set;
+    the owner/repo escape stays open for all three. Whisper's model_name is
+    NOT in the family: any faster-whisper Hub name is legitimate, so the
+    Download/Verify path surfaces one that does not exist instead. One home
+    for the fact the picker branches and the validation layer read, so the
+    checked set and the loaded set cannot drift."""
+    getters = {
+        "cohere_model": _cohere_sizes,
+        "granite_model": _granite_sizes,
+        "parakeet_model": _parakeet_sizes,
+    }
+    getter = getters.get(key)
+    return list(getter()) if getter is not None else None
+
+
 # Language picker entries: (code stored in config, native name, flag).
 # All 99 languages the Whisper models support: "auto" first, then English,
 # then the remaining 98 in alphabetical order by code. The code is what the

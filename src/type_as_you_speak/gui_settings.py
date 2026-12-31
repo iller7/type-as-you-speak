@@ -1466,12 +1466,39 @@ class SettingsWindow(QMainWindow):
         per widget family. Model sliders and labels carry an OPEN vocabulary
         (a legitimate future weight is indistinguishable from a typo), so
         they are never called out here; the Download/Verify path surfaces a
-        model that does not exist."""
+        model that does not exist. One family exception (#1083 QA walk #3):
+        the pickers whose bare-name vocabulary the product itself closes
+        (cohere's two weights, granite's and parakeet's one) check it the
+        way every closed set does — the owner/repo escape stays open."""
         if isinstance(widget, (QSpinBox, QDoubleSpinBox)):
             return self._spin_range_problem(key, value)
         if isinstance(widget, QComboBox) and not widget.isEditable():
             return self._combo_membership_problem(key, widget, value)
+        vocab = gui_data._model_picker_sizes(key)
+        if vocab is not None:
+            return self._model_picker_problem(key, value, vocab)
         return None
+
+    def _model_picker_problem(self, key: str, value, vocab: list[str]) -> dict | None:
+        """The picker's bare-name set is the product's own — one home,
+        gui_data._model_picker_sizes — and a full owner/repo Hub id is the
+        open escape every member documents, so it is never called out.
+        Matching is case-insensitive: the load path lower-cases the bare
+        name, so a value it WOULD honour is never called out."""
+        text = str(value).strip()
+        if not text:
+            return None
+        if "/" in text or text.lower() in [v.lower() for v in vocab]:
+            return None
+        return {
+            "key": key,
+            "line": config._line_of_key(config.user_config_path(), key),
+            "fragment": text,
+            "reason": "unknown-value",
+            "valid": self.tr(
+                "the valid values are {v} (or a full owner/repo Hub id)"
+            ).format(v=", ".join(vocab)),
+        }
 
     def _spin_range_problem(self, key: str, value) -> dict | None:
         """The spinner's range is the valid set, and its one home is
@@ -1558,7 +1585,7 @@ class SettingsWindow(QMainWindow):
         if id(widget) in self._unrep_edit_wired:
             return
         self._unrep_edit_wired.add(id(widget))
-        if isinstance(widget, (QSpinBox, QDoubleSpinBox)):
+        if isinstance(widget, (QSpinBox, QDoubleSpinBox, QSlider)):
             widget.valueChanged.connect(lambda *_a, k=key: self._on_unrep_edited(k))
         elif isinstance(widget, QComboBox):
             widget.currentTextChanged.connect(
@@ -1567,12 +1594,26 @@ class SettingsWindow(QMainWindow):
 
     def _on_unrep_edited(self, key: str) -> None:
         """The user moved a control the config could not supply: their
-        choice stands and the save writes it (the skip lifts). A reload's
+        choice stands and the save writes it (the skip lifts), and the row
+        re-derives from the choice — a resolved defect stands its callout
+        down instead of outliving the edit that fixed it (#1083 QA walk #4:
+        "when i switched to something from the dropdown the callout
+        doesn't disappear"). The re-derivation is the validation layer's
+        own check against the widget's new value, so every family stands
+        down exactly when its value is representable again. A reload's
         programmatic set runs under the guard and is not a choice (#1029's
         lesson)."""
         if self._applying_config:
             return
         self._unrepresentable.pop(key, None)
+        widget = self._fields.get(key)
+        if widget is None:
+            return
+        self._widget_problems = [p for p in self._widget_problems if p["key"] != key]
+        problem = self._widget_value_problem(key, widget, self._value_for(key, widget))
+        if problem is not None:
+            self._widget_problems.append(problem)
+        self._refresh_problem_callouts()
 
     def _set_runtime_problem(self, key: str, problem: dict | None) -> None:
         """A problem a LATE feed discovered — the device listing landing

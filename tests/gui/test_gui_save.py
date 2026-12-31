@@ -540,6 +540,37 @@ def test_save_records_a_user_fixed_spinner(settings):
     assert config.load_config()["cpu_threads"] == 8
 
 
+def test_save_does_not_write_back_an_unknown_cohere_model(settings):
+    """#1083 QA walk #3: cohere_model = "2.0-nsano" falls the slider back to
+    the first notch; saving must not write that notch back over the user's
+    value — the callout (test_gui_settings) is the signal, and the picker
+    family joins the write-back skip the spinner and the combo already
+    carried."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('engine = "cohere"\ncohere_model = "2.0-nsano"\n', encoding="utf-8")
+    settings.reload()
+    assert settings._fields["cohere_model"].value() == 0  # the fallback display
+    settings.save()
+    assert config.load_config()["cohere_model"] == "2.0-nsano"  # survives
+
+
+def test_save_records_a_user_fixed_cohere_model(settings):
+    """#1083 QA walk #3: moving the fallback slider is a real edit — the
+    user's choice saves as one (the skip lifts), the slider's own path."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('engine = "cohere"\ncohere_model = "2.0-nsano"\n', encoding="utf-8")
+    settings.reload()
+    settings._fields["cohere_model"].setValue(1)  # the user's fix
+    settings.save()
+    assert config.load_config()["cohere_model"] == "2.0"
+
+
 def test_save_does_not_write_back_an_unknown_appearance(settings):
     """#1080: appearance = "ayu-lightd" falls back to Dictation Default;
     saving must not write the default back over the user's value."""

@@ -2976,6 +2976,105 @@ def test_an_out_of_range_spinner_rises_a_callout_naming_the_range(standalone):
     assert callout.isHidden()
 
 
+def test_a_cohere_model_outside_the_family_vocabulary_rises_a_callout(standalone):
+    """#1083 QA walk #3: cohere_model = "2.0-nsano" fell back to the first
+    notch in silence — the slider's open-vocabulary exemption was written
+    for whisper (any faster-whisper Hub name is legitimate), but cohere's
+    bare-name set is the product's own two weights plus the owner/repo
+    escape. The callout names the valid values, the escape and the line,
+    beside the picker; a known size or a full owner/repo id stands it
+    down."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('engine = "cohere"\ncohere_model = "2.0-nsano"\n', encoding="utf-8")
+    standalone.reload()
+    callout = standalone._problem_callouts.get("cohere_model")
+    assert callout is not None, "no cohere_model callout on an unknown size"
+    assert not callout.isHidden()
+    text = callout.text()
+    assert "cohere_model" in text
+    assert "2.0-nano" in text and "2.0" in text  # the family's valid set
+    assert "owner/repo" in text  # the open escape is named too
+    assert "2.0-nsano" in text  # what the config specifies
+    assert "(line 2)" in text
+    # A size the load path WOULD honour stands the row down.
+    path.write_text('engine = "cohere"\ncohere_model = "2.0"\n', encoding="utf-8")
+    standalone.reload()
+    assert callout.isHidden()
+    # So does a full owner/repo Hub id (the family's documented escape).
+    path.write_text(
+        'engine = "cohere"\ncohere_model = "someone/cohere-model"\n', encoding="utf-8"
+    )
+    standalone.reload()
+    assert callout.isHidden()
+
+
+def test_the_model_picker_family_checks_every_member(standalone):
+    """#1083 QA walk #3: one implementation for the family — granite's
+    single weight closes its bare-name set the same way cohere's does, so
+    the callout and the valid set come from the one home the picker and
+    the validation layer both read."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('engine = "granite"\ngranite_model = "470x"\n', encoding="utf-8")
+    standalone.reload()
+    callout = standalone._problem_callouts.get("granite_model")
+    assert callout is not None, "no granite_model callout on an unknown size"
+    assert not callout.isHidden()
+    text = callout.text()
+    assert "granite_model" in text
+    assert "470m" in text and "owner/repo" in text
+    assert "470x" in text
+    assert "(line 2)" in text
+
+
+def test_an_off_slider_whisper_name_stays_exempt_from_the_validation_layer(
+    standalone,
+):
+    """#1083 QA walk #3: whisper's model_name is NOT in the picker family —
+    any faster-whisper Hub name is legitimate, so a name the Hub does not
+    carry is the Download/Verify path's to surface (the maintainer's
+    "error as expected"), never this layer's callout."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('model_name = "medium2.en"\n', encoding="utf-8")
+    standalone.reload()
+    assert standalone._problem_callouts.get("model_name") is None
+
+
+def test_the_user_s_edit_stands_the_widget_callout_down(standalone):
+    """#1083 QA walk #4: "when i switched to something from the dropdown
+    the callout doesn't disappear" — the row outlived the edit that
+    resolved it. The edit hook re-derives through the validation layer's
+    own check: a resolved defect stands its callout down at once, the one
+    hook for every widget family (the dropdown's option set, the
+    spinner's range)."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('appearance = "ayu-lightd"\ncpu_threads = 80\n', encoding="utf-8")
+    standalone.reload()
+    combo = standalone._fields["appearance"]
+    callout = standalone._problem_callouts.get("appearance")
+    assert callout is not None and not callout.isHidden()
+    idx = next(i for i in range(combo.count()) if combo.itemData(i) == "dark")
+    combo.setCurrentIndex(idx)
+    assert callout.isHidden(), "the callout outlived the edit that resolved it"
+    # The same hook for the spinner family: a value inside the range
+    # resolves the range problem at once.
+    spin_callout = standalone._problem_callouts.get("cpu_threads")
+    assert spin_callout is not None and not spin_callout.isHidden()
+    standalone._fields["cpu_threads"].setValue(8)
+    assert spin_callout.isHidden()
+
+
 def test_an_unknown_appearance_theme_rises_a_callout_naming_the_themes(standalone):
     """#1080: appearance = "ayu-lightd" names no theme. The combo falls back
     to Dictation Default in silence today — the callout names the valid
