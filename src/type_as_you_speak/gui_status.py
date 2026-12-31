@@ -13,7 +13,15 @@ from queue import SimpleQueue
 from threading import Thread
 from time import monotonic
 
-from PySide6.QtCore import QObject, QEvent, QThreadPool, QTimer, Signal, Slot
+from PySide6.QtCore import (
+    QObject,
+    QEvent,
+    QPropertyAnimation,
+    QThreadPool,
+    QTimer,
+    Signal,
+    Slot,
+)
 
 from PySide6.QtGui import Qt
 from PySide6.QtWidgets import (
@@ -21,6 +29,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMessageBox,
     QPushButton,
+    QGraphicsOpacityEffect,
     QWidget,
 )
 
@@ -167,6 +176,16 @@ class StatusPanel(QWidget):
     # tips; the host connects this to its help surface.
     help_tip = Signal(str, str)
 
+    # #1049: the settled save state has a lifetime — it appears, holds its
+    # few seconds, then fades out gradually; the pending/failed states stay
+    # visible (they are the signals the bar exists to carry). Class
+    # constants so tests tune them short. The fade follows the
+    # _flash_button precedent: an effect animation, not a stylesheet
+    # blink — theme-agnostic, and the #288-verified cleanup (the effect
+    # dies with setGraphicsEffect(None), no deleteLater on it).
+    SAVE_STATE_HOLD_MS = 3000
+    SAVE_STATE_FADE_MS = 500
+
     def __init__(
         self,
         owner,
@@ -247,6 +266,13 @@ class StatusPanel(QWidget):
                 lay.addWidget(self.cancel_btn)
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
+        # #1049: the settled state's hold — a single shot that starts the
+        # fade when the hold expires; the running animation, if any, is
+        # tracked for cancellation (a state change cancels it).
+        self._save_settle_hold = QTimer(self)
+        self._save_settle_hold.setSingleShot(True)
+        self._save_settle_hold.timeout.connect(self._start_save_state_fade)
+        self._save_fade_anim = None
         self._reader = StatusReader(self)
         self._reader.updated.connect(self._show_status)
         self._timer.timeout.connect(self._reader.refresh)
@@ -285,18 +311,53 @@ class StatusPanel(QWidget):
     def stop(self) -> None:
         self._timer.stop()
 
-    def set_save_state(self, text: str) -> None:
-        """#1035: the host feeds the save state into the bar's slot."""
+    def set_save_state(self, text: str, settled: bool = True) -> None:
+        """#1035: the host feeds the save state into the bar's slot.
+        #1049: settled-ness rides along — the settled words hold their
+        few seconds and then fade out gradually; the pending/failed
+        words stay visible (they are the signals the bar exists to
+        carry). A state change cancels any running hold/fade and resets
+        opacity before the new words land."""
+        self._save_settle_hold.stop()
+        if self._save_fade_anim is not None:
+            self._save_fade_anim.stop()
+            self._save_fade_anim.deleteLater()
+            self._save_fade_anim = None
+        # The previous fade's effect, if any, goes with the state change:
+        # setGraphicsEffect(None) destroys it outright (the #288-verified
+        # cleanup), so the new words land at full opacity. The effect
+        # never touched the layout — the label keeps its space.
+        if self.state_label.graphicsEffect() is not None:
+            self.state_label.setGraphicsEffect(None)
         self.state_label.setText(text)
+        if settled:
+            self._save_settle_hold.start(self.SAVE_STATE_HOLD_MS)
+
+    def _start_save_state_fade(self) -> None:
+        """#1049: the hold expired — fade the settled words out gradually.
+        The effect stays parented at opacity 0: removing it would bring
+        the label back, and "disappears" means invisible while the label
+        keeps its layout space. The next state change cleans up (the
+        slot's setGraphicsEffect(None)); the animation object goes with
+        the cancellation."""
+        fx = QGraphicsOpacityEffect(self.state_label)
+        self.state_label.setGraphicsEffect(fx)
+        anim = QPropertyAnimation(fx, b"opacity", self.state_label)
+        anim.setDuration(self.SAVE_STATE_FADE_MS)
+        anim.setStartValue(1.0)
+        anim.setEndValue(0.0)
+        anim.start()
+        self._save_fade_anim = anim
 
     def adopt_save_state(self, source) -> None:
         """#1035: one implementation, both hosts — connect a state source
         (the settings window: ``save_state_changed`` + ``save_state_text``)
         to the slot, and sync the initial state: the source's construction
         emit predates this connection, so the sync is what puts the first
-        words on the bar."""
+        words on the bar. #1049: the initial sync's settled-ness reads
+        ``save_state_settled()`` — the first settled words fade too."""
         source.save_state_changed.connect(self.set_save_state)
-        self.set_save_state(source.save_state_text())
+        self.set_save_state(source.save_state_text(), source.save_state_settled())
 
     def _help_register(self, w: QWidget, tip: str, title: str) -> None:
         """#1025: one of the bar's buttons joins the context-help stream

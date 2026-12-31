@@ -144,3 +144,107 @@ def test_the_bar_label_streams_help(settings):
     title, tip = panel._help_tips[label]
     assert title == "Save state"
     assert tip == gui_data.TIPS["save_state"]
+
+
+def test_the_settled_state_fades_after_its_hold(settings, monkeypatch):
+    """#1049: the settled state has a lifetime — "All changes saved"
+    appears, holds its few seconds, then fades out gradually. The
+    pending state stays visible: it is the signal the bar exists to
+    carry. Driven through the real feed (the edit unsettles, the
+    debounce settles, the hold expires, the fade runs) with the
+    constants tuned short — the words stay the single source of truth,
+    and "disappears" means invisible, not removed from the layout."""
+    from type_as_you_speak.gui_status import StatusPanel
+
+    monkeypatch.setattr(StatusPanel, "SAVE_STATE_HOLD_MS", 60)
+    monkeypatch.setattr(StatusPanel, "SAVE_STATE_FADE_MS", 60)
+    panel = settings._status
+    label = panel.state_label
+
+    spin = _spin_field(settings)
+    spin.setValue(spin.value() + 1)
+    wait_until(lambda: settings.save_state_text() == "Unsaved changes")
+    assert label.graphicsEffect() is None, (
+        "the pending state must not fade — it is the signal the bar exists to carry"
+    )
+
+    wait_until(lambda: settings.save_state_text() == "All changes saved")
+    wait_until(lambda: label.graphicsEffect() is not None, timeout=2.0)
+    wait_until(lambda: label.graphicsEffect().opacity() <= 0.01, timeout=2.0)
+    assert label.text() == "All changes saved", (
+        "the fade hides the words, it does not remove them"
+    )
+    assert not label.isHidden(), "the label keeps its layout space"
+
+
+def test_a_new_state_cancels_the_fade_and_restores_the_label(settings, monkeypatch):
+    """#1049: a state change cancels any running hold/fade and resets
+    opacity before the new words land — the pending word lands fully
+    visible and schedules no fade of its own."""
+    from type_as_you_speak.gui_status import StatusPanel
+
+    monkeypatch.setattr(StatusPanel, "SAVE_STATE_HOLD_MS", 60)
+    monkeypatch.setattr(StatusPanel, "SAVE_STATE_FADE_MS", 60)
+    panel = settings._status
+    label = panel.state_label
+
+    panel.set_save_state("All changes saved", True)
+    wait_until(lambda: label.graphicsEffect() is not None)
+    # The new state lands mid-fade (the hold just expired, the animation
+    # is running or done either way — the door must clean up both).
+    panel.set_save_state("Not saved", False)
+    assert label.graphicsEffect() is None, (
+        "the cancelled fade must leave the label fully visible"
+    )
+    assert label.text() == "Not saved"
+    assert not panel._save_settle_hold.isActive(), "the pending state schedules no fade"
+
+
+def test_the_window_reports_settledness_alongside_its_words(settings):
+    """#1049: settled-ness rides the signal — the panel does not know
+    the words, so the window's door carries an explicit settled flag at
+    each call site (translation-safe: two states could share a
+    translation, so the words are never compared). The state machine
+    itself is untouched: ``save_state_text()`` stays the single source
+    of truth."""
+    seen: list[tuple[str, bool]] = []
+    settings.save_state_changed.connect(
+        lambda text, settled: seen.append((text, settled))
+    )
+    assert settings.save_state_settled() is True, "the initial state is the settled one"
+
+    spin = _spin_field(settings)
+    spin.setValue(spin.value() + 1)
+    wait_until(lambda: settings.save_state_text() == "Unsaved changes")
+    assert (settings.save_state_text(), settings.save_state_settled()) == (
+        "Unsaved changes",
+        False,
+    )
+
+    wait_until(lambda: settings.save_state_text() == "All changes saved")
+    assert (settings.save_state_text(), settings.save_state_settled()) == (
+        "All changes saved",
+        True,
+    )
+    assert seen[0] == ("Unsaved changes", False)
+    assert seen[-1] == ("All changes saved", True)
+
+
+def test_the_initial_sync_fades_too(make_monitor, monkeypatch):
+    """#1049: the initial sync gets the same treatment — the first
+    "All changes saved" also fades after its hold. Its settled-ness
+    arrives through ``save_state_settled()`` (the source's construction
+    emit predates the connection), through the Monitor's adoption of the
+    embedded window's state."""
+    from type_as_you_speak.gui_status import StatusPanel
+
+    monkeypatch.setattr(StatusPanel, "SAVE_STATE_HOLD_MS", 60)
+    monkeypatch.setattr(StatusPanel, "SAVE_STATE_FADE_MS", 60)
+    mon = make_monitor()
+    label = mon._status.state_label
+    assert label.text() == "All changes saved"
+    wait_until(lambda: label.graphicsEffect() is not None, timeout=2.0)
+    wait_until(lambda: label.graphicsEffect().opacity() <= 0.01, timeout=2.0)
+    assert label.text() == "All changes saved", (
+        "the fade hides the words, it does not remove them"
+    )
