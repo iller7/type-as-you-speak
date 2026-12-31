@@ -81,11 +81,12 @@ def _on_signal(signum, frame):
 
 
 def _copy_on_end(committed):
-    """Copy-on-end (#920): the opt-in end-of-session copy — the final
-    transcript to the clipboard, where the user asked for it. The gate is
-    the config key alone (empty text is the mechanism's own no-op); the
-    promise is that the text stays, so no #429 snapshot/restore rides this
-    path. Returns whether the clipboard now carries the final transcript."""
+    """Copy-on-end (#920, on by default since #1030): the end-of-session
+    copy — the final transcript to the clipboard unless the user opted
+    out. The gate is the config key alone (empty text is the mechanism's
+    own no-op); the promise is that the text stays, so no #429
+    snapshot/restore rides this path. Returns whether the clipboard now
+    carries the final transcript."""
     if not runtime.COPY_ON_END:
         return False
     return typing.copy_for_end(committed)

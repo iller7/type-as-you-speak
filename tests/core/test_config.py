@@ -49,6 +49,33 @@ def test_replace_at_end_default_and_env(tmp_path, monkeypatch):
     assert config.load_config()["replace_at_end"] is False
 
 
+def test_copy_on_end_default_and_env(tmp_path, monkeypatch):
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    # Default ON (#1030): the final transcript reaches the clipboard at
+    # session end unless the user opts out — the maintainer's QA pass
+    # ("it is not automatically added to the copy buffer") turned the
+    # opt-in's discoverability into the default.
+    assert config.load_config()["copy_on_end"] is True
+    monkeypatch.setenv("DICTATE_COPY_ON_END", "0")
+    assert config.load_config()["copy_on_end"] is False
+
+
+def test_copy_on_end_shipped_samples_agree_with_the_default():
+    """#1030 x #580: the value lives in the runtime default AND both
+    shipped samples (config/ and the package data) — a sample still
+    saying false seeds a user's first config with the old behaviour."""
+    assert config.DEFAULTS["copy_on_end"] is True
+    root = Path(__file__).resolve().parents[2]
+    for path in (
+        root / "config" / "default.toml",
+        Path(config.__file__).parent / "data" / "default.toml",
+    ):
+        sample = tomllib.loads(path.read_text(encoding="utf-8"))
+        assert sample["copy_on_end"] is True, f"{path} still seeds the opt-in"
+
+
 def test_diagnostics_default_and_env(tmp_path, monkeypatch):
     for name in config._ENV_MAP:
         monkeypatch.delenv(name, raising=False)

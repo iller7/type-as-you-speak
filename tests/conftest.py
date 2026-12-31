@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 from types import SimpleNamespace
 
@@ -22,7 +23,11 @@ def hermetic_config_and_state(monkeypatch, tmp_path):
     store lives there, and un-isolated session tests wrote synthetic
     entries into the developer's real history. notify-send is guarded at
     the subprocess layer (#641): tests that run the real session loop
-    must never pop notifications on the developer's desktop.
+    must never pop notifications on the developer's desktop. The
+    clipboard tools are guarded for the same reason, extended by #1030:
+    copy_on_end defaults ON, so every session-loop test now reaches
+    copy_for_end — synthetic fixture text must never ride the
+    developer's real clipboard.
     Tests that patch subprocess.run or shutil.which themselves still
     exercise system._notify — their patches run after this fixture."""
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
@@ -30,9 +35,17 @@ def hermetic_config_and_state(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     _real_run = subprocess.run
 
+    _GUARDED_TOOLS = ("notify-send", "wl-copy", "xclip")
+
     def _guarded_run(cmd, *args, **kwargs):
-        if isinstance(cmd, (list, tuple)) and cmd and cmd[0] == "notify-send":
-            return SimpleNamespace(returncode=0)
+        if isinstance(cmd, (list, tuple)) and cmd and cmd[0] in _GUARDED_TOOLS:
+            # Only guard the REAL tool: a test that replaced the
+            # executable with a fake (tmp_path on PATH) exercises the
+            # real subprocess pipes on purpose — the canary contract
+            # (#1030) — and must reach it.
+            resolved = shutil.which(cmd[0])
+            if resolved is None or str(tmp_path) not in resolved:
+                return SimpleNamespace(returncode=0)
         return _real_run(cmd, *args, **kwargs)
 
     monkeypatch.setattr(subprocess, "run", _guarded_run)

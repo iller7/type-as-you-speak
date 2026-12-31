@@ -1781,7 +1781,11 @@ def test_copied_fallback_commits_as_copied_not_typed(session, monkeypatch, capsy
 def test_copied_session_hands_the_clipboard_to_the_restore_helper(session, monkeypatch):
     # #429: a session that delivered via the clipboard fallback must end
     # with the handoff — the detached helper restores the previous
-    # clipboard after the session process exits.
+    # clipboard after the session process exits. Copy-on-end stays off so
+    # the handoff is the surface under test; its interaction with the
+    # end-of-session copy is pinned by
+    # test_copy_on_end_delivery_cancels_the_restore (#920).
+    monkeypatch.setattr(engine.runtime, "COPY_ON_END", False)
     monkeypatch.setattr(engine.typing, "make_type", lambda: lambda t: "copied")
     scheduled = []
     monkeypatch.setattr(
@@ -1816,7 +1820,9 @@ def test_copy_on_end_copies_the_final_transcript(session, monkeypatch):
 
 
 def test_copy_on_end_off_never_copies(session, monkeypatch):
-    # Off by default: nothing is copied automatically — Copy stays explicit.
+    # Opted out (#1030 — the default is ON): nothing is copied
+    # automatically; the clipboard keeps whatever the user had.
+    monkeypatch.setattr(engine.runtime, "COPY_ON_END", False)
     copied = []
     monkeypatch.setattr(
         engine.typing, "copy_for_end", lambda t: copied.append(t) or True
@@ -1838,6 +1844,41 @@ def test_copy_on_end_delivery_cancels_the_restore(session, monkeypatch):
     )
     assert session.run() == 0
     assert scheduled == []
+
+
+def test_copy_on_end_off_names_the_switch_at_session_end(monkeypatch):
+    # #1030: at the moment of loss — the session ended and the text did
+    # not reach the clipboard — the notification names the one switch
+    # that answers the expectation ("it is not automatically added to
+    # the copy buffer"). The on-default case's body is unchanged: the
+    # text is on the clipboard anyway.
+    import subprocess
+
+    from type_as_you_speak import runtime, system, typing
+
+    # The fallback's global rides module state: a copied-session test
+    # earlier in the file sets it through the real code path, and this
+    # test asserts the body — pin the precondition (the session fixture's
+    # own philosophy: the suite must not depend on what ran before it).
+    monkeypatch.setattr(typing, "_clip_last", None)
+    monkeypatch.delenv("DICTATE_DRY_RUN", raising=False)
+    monkeypatch.setattr(system.shutil, "which", lambda name: f"/usr/bin/{name}")
+    calls = []
+    monkeypatch.setattr(
+        subprocess, "run", lambda cmd, **kw: calls.append(cmd) or SimpleNamespace()
+    )
+
+    monkeypatch.setattr(runtime, "COPY_ON_END", False)
+    typing.notify_done()
+    body = calls[0][6]
+    assert "Copy the final text to the clipboard when dictation ends" in body, (
+        "the loss moment does not name the switch — #1030"
+    )
+    assert "Typing/Stability" in body, "the notification does not say where"
+
+    monkeypatch.setattr(runtime, "COPY_ON_END", True)
+    typing.notify_done()
+    assert calls[1][6] == "Dictation finished."
 
 
 def test_warn_output_tools_names_both_missing_tools(monkeypatch):

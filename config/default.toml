@@ -111,9 +111,10 @@ replace_at_end = true
 
 # Copy-on-end: when dictation ends, copy the final transcript to the
 # clipboard — the text stays there (no clipboard restore rides this path).
-# Off by default: nothing is copied automatically. With it off, a session
-# that could not place its text shows the pill with the transcript instead.
-copy_on_end = false
+# On by default: the clipboard carries the final transcript unless you
+# opt out. With it off, a session that could not place its text shows the
+# pill with the transcript instead.
+copy_on_end = true
 
 # ---- streaming (Mac-like) behaviour -------------------------------------------
 # Audio chunk size (loop pacing). Leave at 0.3.

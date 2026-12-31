@@ -76,11 +76,12 @@ DEFAULTS = {
     # tells the user where the final text is). Off = words stay exactly as
     # typed live.
     "replace_at_end": True,
-    # Copy-on-end (#920): at session end, copy the final transcript to the
-    # clipboard — the text stays (no #429 restore rides this path). Off by
-    # default: nothing is copied automatically. With it off, a session that
-    # could not place its text shows the pill with the transcript instead.
-    "copy_on_end": False,
+    # Copy-on-end (#920, #1030): at session end, copy the final transcript
+    # to the clipboard — the text stays (no #429 restore rides this path).
+    # On by default (#1030): the clipboard carries the final transcript
+    # unless the user opts out. With it off, a session that could not
+    # place its text shows the pill with the transcript instead.
+    "copy_on_end": True,
     # streaming (Mac-like) behaviour
     "chunk_s": 0.3,  # audio chunk size (loop pacing)
     "vad_threshold": 0.5,  # mean Silero probability that counts as speech

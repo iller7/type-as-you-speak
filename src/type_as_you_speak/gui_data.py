@@ -477,12 +477,13 @@ TIPS = {
     "copy_on_end": (
         "When dictation ends, copy the final text to the "
         "clipboard as well - and it stays there; it is never "
-        "restored afterwards. Useful when nothing could be "
-        "typed because no text box had focus; with this off, "
-        "the pill opens with the transcript instead, so the "
-        "text is never silently nowhere. Off by default: "
-        "nothing is copied automatically and the clipboard "
-        "keeps whatever you had."
+        "restored afterwards. On by default: the clipboard "
+        "carries the final transcript at session end, even "
+        "when no text box had focus. With this off, the "
+        "pill opens with the transcript instead, so the "
+        "text is never silently nowhere. The switch lives "
+        "in Settings, Typing/Stability tab, in the When "
+        "dictation ends group."
     ),
     "condition_on_previous_text": (
         "Let the model use your earlier words as "

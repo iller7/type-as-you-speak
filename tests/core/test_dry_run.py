@@ -30,6 +30,11 @@ def test_notify_done_is_silent_in_dry_run(monkeypatch):
 def test_notify_done_still_notifies_when_not_dry(monkeypatch):
     # The shared helper keeps the notification itself — including the
     # clipboard-fallback body (#429) — for real runs.
+    # The fallback's global rides module state and an alphabetically
+    # earlier test may have set it through the real code path (the
+    # canary test's fallback leg) — pin the precondition so the suite
+    # is order-independent (#1030).
+    monkeypatch.setattr(typing, "_clip_last", None)
     monkeypatch.delenv("DICTATE_DRY_RUN", raising=False)
     monkeypatch.setattr(system.shutil, "which", lambda name: f"/usr/bin/{name}")
     calls = []
