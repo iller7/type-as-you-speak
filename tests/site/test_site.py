@@ -105,8 +105,8 @@ def test_pill_placement_caveat_lives_in_both_languages():
     """#875: the French pill paragraph dropped the X11/Wayland placement
     caveat the English carries (#847) — on Wayland the compositor places
     the window and no placement is stored. Both languages must carry it."""
-    en = (ROOT / "docs" / "desktop-integration.md").read_text(encoding="utf-8")
-    fr = (ROOT / "docs" / "fr" / "desktop-integration.md").read_text(encoding="utf-8")
+    en = (ROOT / "docs" / "floating-pill.md").read_text(encoding="utf-8")
+    fr = (ROOT / "docs" / "fr" / "floating-pill.md").read_text(encoding="utf-8")
     en_line = next(line for line in en.splitlines() if "snaps the pill" in line)
     fr_line = next(line for line in fr.splitlines() if "s'accroche au bord" in line)
     for line in (en_line, fr_line):
@@ -193,8 +193,8 @@ def test_voice_commands_doc_states_the_leading_hash_contract():
     only lines starting with `#` and keeps a mid-line `#` as phrase
     content. The docs must state the leading-`#` contract, the convention
     the corrections lists already document."""
-    en = (ROOT / "docs" / "text-processing.md").read_text(encoding="utf-8")
-    fr = (ROOT / "docs" / "fr" / "text-processing.md").read_text(encoding="utf-8")
+    en = (ROOT / "docs" / "voice-commands.md").read_text(encoding="utf-8")
+    fr = (ROOT / "docs" / "fr" / "voice-commands.md").read_text(encoding="utf-8")
     en_para = next(
         line
         for line in en.splitlines()
