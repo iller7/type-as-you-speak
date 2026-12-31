@@ -713,6 +713,19 @@ TIPS = {
         "decides which window stays on top, so this button can't "
         "do it here."
     ),
+    "keep_above": (
+        "KDE keeps this window on top itself - the app cannot force it "
+        "there, and does not try. Checking this box records that you "
+        "want the Monitor above your other windows; two desktop-side "
+        "paths do the pinning, on X11 and Wayland alike: - right-click "
+        "the window's title bar and choose 'Keep Above Others' "
+        "(current Plasma puts it in the window's menu itself; older "
+        "releases hide it under 'More Actions' or 'Window menu'); - to "
+        "keep it on top across sessions, open System Settings, Window "
+        "Management, Window Rules, choose 'New...', then 'Detect Window "
+        "Properties' and click this window, and under 'Arrangement & "
+        "Access' set 'Keep above other windows' to 'Force' and 'Yes'."
+    ),
     "first_run_guidance": (
         "The highlighted row is your first-run guide: it names the "
         "one thing to do next — install the engine's system tools, "
@@ -788,10 +801,10 @@ TIPS = {
 # desktop's own control. keybind._detect_de() picks the fragment (standard
 # env vars); unknown desktops get the generic one. The fragment completes
 # both the help tip (TIPS["pin_wayland"]) and the status-line message.
+# #1029: KDE left this dictionary - on KDE the pin button is gone from the
+# row, and the settings checkbox (TIPS["keep_above"]) carries the
+# desktop-side steps instead.
 PIN_WAYLAND_ADVICE = {
-    "kde": (
-        "On KDE, right-click the window's title bar and choose 'Keep Above Others'."
-    ),
     "gnome": (
         "GNOME has no built-in keep-above control - the Window on Top "
         "extension adds an 'Always on Top' item to your window's menu."

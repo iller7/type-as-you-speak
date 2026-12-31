@@ -227,6 +227,11 @@ class SettingsWindow(QMainWindow):
     # and listens; the standalone window has no panel (native tooltips only).
     help_tip = Signal(str, str)
 
+    # #1029: the KDE keep-above checkbox is a choice, not a restore — a
+    # real check travels to the host (the Monitor opens its Help panel
+    # with the desktop-side steps); programmatic restores stay silent.
+    keep_above_changed = Signal(bool)
+
     # #1035: the save state is status information — the shared bar carries
     # it, the window owns it. The bar feeds from this signal plus an
     # initial sync (``StatusPanel.adopt_save_state``), so one implementation
@@ -349,6 +354,10 @@ class SettingsWindow(QMainWindow):
         self._fields["appearance"].currentIndexChanged.connect(
             lambda _index: self._apply_appearance()
         )
+        # #1029: the keep-above checkbox is a choice when the user flips
+        # it — the slot stays silent under the reload guard, so only a
+        # real click reaches the host (the Monitor opens its Help panel).
+        self._fields["keep_above"].toggled.connect(self._on_keep_above_toggled)
         self._scope_widgets.extend(typing_page.scope_widgets)
 
         # The settings pages, keyed. The standalone window tabs them (plus
@@ -468,6 +477,11 @@ class SettingsWindow(QMainWindow):
         self._config_watcher = QFileSystemWatcher(self)
         self._config_watcher.fileChanged.connect(self._config_file_changed)
         self._watch_config_path()
+        # #1029: the restore guard's state — set while reload's widget pass
+        # runs, so a programmatic keep-above set stays silent (the
+        # checkbox's connection above is live by now; the first programmatic
+        # set is the reload below).
+        self._applying_config = False
         self.reload()
         # The pages exist now, so each field's form-row label can join the
         # hover stream (issue #244) - see _wire_row_labels.
@@ -918,14 +932,23 @@ class SettingsWindow(QMainWindow):
         """Refresh every widget from the current config (file + defaults)."""
         cfg = load_config()
         file_keys = frozenset(spec.key for spec in _CORRECTIONS)
-        for key, widget in self._fields.items():
-            if key in cfg:
-                value = cfg[key]
-                if key in file_keys and not str(value).strip():
-                    # keep the sensible default entry (next to the settings)
-                    # rather than showing an empty path
-                    value = self._default_file_for(key)
-                self._set_widget(key, widget, value)
+        # #1029: the widget pass restores stored state — it is no choice.
+        # The keep-above checkbox's programmatic set stays silent; only a
+        # real user check reaches the host (#1028's lesson). The rest of
+        # reload touches no choice-shaped surface, so the guard covers
+        # just this loop.
+        self._applying_config = True
+        try:
+            for key, widget in self._fields.items():
+                if key in cfg:
+                    value = cfg[key]
+                    if key in file_keys and not str(value).strip():
+                        # keep the sensible default entry (next to the settings)
+                        # rather than showing an empty path
+                        value = self._default_file_for(key)
+                    self._set_widget(key, widget, value)
+        finally:
+            self._applying_config = False
         # The language values are refreshed after the widget pass, not
         # before: _set_widget for `language` writes the whisper display
         # into the combo, and the combo's sync handler would otherwise
@@ -966,6 +989,16 @@ class SettingsWindow(QMainWindow):
         self._autosave_timer.stop()
         self._set_save_state(self.tr("All changes saved"))
         self._say(self._corrections_error or self.tr("Settings reloaded from config."))
+
+    def _on_keep_above_toggled(self, checked: bool) -> None:
+        """#1029: the checkbox is a choice only when the user flips it —
+        a reload's programmatic set runs under the guard and stays
+        silent. A real check travels to the host: the Monitor opens its
+        Help panel with the desktop-side steps. Unchecking just persists
+        off — no panel, no noise."""
+        if self._applying_config:
+            return
+        self.keep_above_changed.emit(checked)
 
     # ---- save / auto-save / open ------------------------------------------------
     def save(self, quiet: bool = False) -> None:

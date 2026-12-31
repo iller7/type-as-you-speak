@@ -36,6 +36,7 @@ from . import (
     gui_wave,
     history,
     input_setup,
+    keybind,
     setup,
 )
 from .config import load_config
@@ -136,6 +137,18 @@ class SystemPage(QWidget):
         pill_hint.setObjectName("pill_hint")
         pill_hint.setStyleSheet(f"color: {gui_wave.current_palette()['muted']};")
         form.addRow(pill_hint)
+        # #1029: KDE-only. On KDE the Monitor's "Pin on top" button is
+        # gone from the row — the desktop does the pinning itself (the
+        # title-bar menu item, the persistent window rule), and this
+        # checkbox carries the choice: checking it streams the steps
+        # into the Help panel (TIPS["keep_above"]). Every other desktop
+        # keeps the button, so the field stays hidden there. The desktop
+        # does not change mid-session, so build-time visibility is the
+        # whole decision.
+        self.fields["keep_above"] = QCheckBox(self.tr("Keep the window above others"))
+        form.addRow(self.fields["keep_above"])
+        if keybind._detect_de() != "kde":
+            self.fields["keep_above"].hide()
         # Appearance (#830): the app's own light/dark choice, independent of
         # the desktop. The combo's text is prose; the stored value is the
         # item's data ("system" | theme slug), like history_retention.

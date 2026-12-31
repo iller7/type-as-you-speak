@@ -398,6 +398,14 @@ tray_visible = true
 # rule if you want it pinned.
 pill_mode = false
 
+# KDE keep-above (#1029): on KDE the Monitor's "Pin on top" button is
+# hidden — the desktop does the pinning itself (the title-bar menu item,
+# the persistent window rule), so the System tab's Desktop section
+# carries a checkbox there instead: checking it records the choice and
+# streams the steps into the Help panel. Inert on every other desktop,
+# where the button carries the preference unchanged.
+keep_above = false
+
 # Appearance (#830): the app's palette choice, independent of the desktop.
 # "system" (the default) follows the desktop colour scheme; "light" and
 # "dark" are the product's identity palettes, and the curated themes
