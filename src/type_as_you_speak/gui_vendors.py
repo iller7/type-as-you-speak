@@ -177,7 +177,7 @@ _TIP_INDEX: dict[str, Vendor] = {
 
 # (engine, size, dark, scale) → pixmap: the marks re-render only when the
 # scheme, the size or the scale changes.
-_CACHE: dict[tuple[str, int, bool, int], QPixmap | None] = {}
+_CACHE: dict[tuple[str, int, str | None, int], QPixmap | None] = {}
 
 
 def for_tip(tip: str) -> Vendor | None:
@@ -236,17 +236,22 @@ def _mark(
     return pixmap
 
 
-def _cached_mark(name: str, size: int, dark: bool, scale: int) -> QPixmap | None:
+def _cached_mark(name: str, size: int, scale: int) -> QPixmap | None:
     """The cached mark, with the file check per call: a broken install
     (mark gone) must degrade on every call — the cache never masks the
-    missing file."""
+    missing file. The key carries the ink the render will actually use
+    (#1082): the mark follows the palette (#1058), and two themes of the
+    same darkness differ in ink (Dracula's #f8f8f2 vs the dark
+    palette's #cdcdf4) — a key on the binary darkness flag served one
+    theme's mark under the other's."""
     spec = _mark_spec(name)
     if spec is None:
         return None
     svg, ink, max_width = spec
     if not (ICONS_DIR / svg).is_file():
         return None
-    key = (name, size, dark, scale)
+    ink_hex = gui_wave.current_palette()["ink"] if ink else None
+    key = (name, size, ink_hex, scale)
     if key not in _CACHE:
         _CACHE[key] = _mark(svg, ink, max_width, size, scale)
     return _CACHE[key]
@@ -259,7 +264,7 @@ def logo_pixmap(name: str, size: int) -> QPixmap | None:
     for the device-resolution path.
     None when the mark's file is missing — a broken install degrades to an
     icon-less surface (the tray's icon pattern), it never crashes the host."""
-    return _cached_mark(name, size, gui_wave.scheme_is_dark(), 1)
+    return _cached_mark(name, size, 1)
 
 
 def mark_pixmap(name: str, size: int) -> QPixmap | None:
@@ -269,7 +274,7 @@ def mark_pixmap(name: str, size: int) -> QPixmap | None:
     resampling it into speckle (#947): the Help panel embeds it as a
     document resource, the About rows blit it as a widget pixmap (the
     radios' pattern). None degrades like logo_pixmap."""
-    return _cached_mark(name, size, gui_wave.scheme_is_dark(), device_scale())
+    return _cached_mark(name, size, device_scale())
 
 
 def device_scale() -> int:
@@ -293,7 +298,7 @@ def link_badge_geometry(name: str, height: int) -> tuple[int, int] | None:
     viewBox proportions, so a non-square mark (the Ko-fi symbol, 241×194)
     keeps its shape in the row's <img> slot instead of being squeezed into
     a square (#945). None degrades like the rest — the words alone."""
-    pixmap = _cached_mark(name, height, gui_wave.scheme_is_dark(), 1)
+    pixmap = _cached_mark(name, height, 1)
     if pixmap is None:
         return None
     return pixmap.width(), pixmap.height()
