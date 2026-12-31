@@ -129,6 +129,110 @@ def test_worker_exception_surfaces_as_an_error_result(monkeypatch, tmp_path):
     assert page.bug_report_button.isEnabled()
 
 
+# ------------------------------------------------------------- the callout (#1036)
+
+
+def test_the_web_result_rises_as_a_callout(monkeypatch, tmp_path):
+    """#1036: the finish steps — whose crux is the paste — rose out of the
+    page as plain paragraph text ("it's lost in all the ui"); the
+    maintainer's pass put them in the callout treatment (#990's one
+    mechanism): tint, accent border, the row that can't be missed."""
+    from type_as_you_speak import bug_report, gui_wave
+
+    page = _isolated_page(monkeypatch, tmp_path)
+    monkeypatch.setattr(
+        bug_report,
+        "submit_bundle",
+        lambda **kwargs: {
+            "route": "web",
+            "url": "https://github.com/x",
+            "path": tmp_path / "b.txt",
+            "clipboard": True,
+            "browser_opened": True,
+            "detail": "",
+        },
+    )
+    page.bug_report_button.click()
+    wait_until(lambda: "Submit new issue" in page.bug_report_status.text())
+    accent = gui_wave.current_palette()["accent"]
+    assert accent in page.bug_report_status.styleSheet(), (
+        "the finish steps are not a callout — #1036"
+    )
+
+
+def test_the_other_branches_stay_plain(monkeypatch, tmp_path):
+    """The callout treatment is the web route's finish steps; the
+    no-browser and error branches keep the muted register — and a plain
+    result after a callout clears it (the flag resets, not latches)."""
+    from type_as_you_speak import bug_report, gui_wave
+
+    page = _isolated_page(monkeypatch, tmp_path)
+    accent = gui_wave.current_palette()["accent"]
+
+    def stub(**kwargs):
+        return {
+            "route": "web",
+            "url": "https://github.com/x",
+            "path": tmp_path / "b.txt",
+            "clipboard": True,
+            "browser_opened": True,
+            "detail": "",
+        }
+
+    # First a callout result, so the reset is the one under test.
+    monkeypatch.setattr(bug_report, "submit_bundle", stub)
+    page.bug_report_button.click()
+    wait_until(lambda: "Submit new issue" in page.bug_report_status.text())
+    assert accent in page.bug_report_status.styleSheet()
+
+    plain_results = (
+        ({"browser_opened": False}, "No browser opened"),
+        ({"route": "error", "detail": "boom"}, "Could not submit"),
+    )
+    for overrides, needle in plain_results:
+        result = stub()
+        result.update(overrides)
+        monkeypatch.setattr(bug_report, "submit_bundle", lambda _r=result, **kw: _r)
+        page.bug_report_button.click()
+        wait_until(lambda n=needle: n in page.bug_report_status.text())
+        assert accent not in page.bug_report_status.styleSheet(), (
+            f"the {needle!r} branch kept the callout — #1036"
+        )
+
+
+def test_the_callout_re_derives_on_a_scheme_flip(monkeypatch, tmp_path):
+    """The callout's treatment bakes the scheme's tokens (#990's
+    precedent, the lifecycle's callout pass): a flip re-derives it while
+    the finish steps are up — stale hex is not the register."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import bug_report, gui_wave
+
+    page = _isolated_page(monkeypatch, tmp_path)
+    monkeypatch.setattr(
+        bug_report,
+        "submit_bundle",
+        lambda **kwargs: {
+            "route": "web",
+            "url": "https://github.com/x",
+            "path": tmp_path / "b.txt",
+            "clipboard": True,
+            "browser_opened": True,
+            "detail": "",
+        },
+    )
+    page.bug_report_button.click()
+    wait_until(lambda: "Submit new issue" in page.bug_report_status.text())
+    light_style = page.bug_report_status.styleSheet()
+    assert gui_wave.current_palette()["accent"] in light_style
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
+    gui_wave.scheme_changed.emit(None)
+    QApplication.processEvents()
+    dark_style = page.bug_report_status.styleSheet()
+    assert gui_wave.current_palette()["accent"] in dark_style
+    assert dark_style != light_style, "the callout kept the stale scheme's tokens"
+
+
 # ------------------------------------------------------------- help surface
 
 
