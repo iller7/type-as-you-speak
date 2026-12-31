@@ -1759,6 +1759,9 @@ def test_verify_reports_on_the_model_tab_and_advances_in_its_own_words(
     s.journey_begin()
     assert s.journey_state() == (True, 1)
     s._download_clicked()  # the cached model: a verify-only run
+    # The in-flight text claims no download that is not happening — the
+    # same ruling as the outcome wording (#1085).
+    assert lc.model_label.text() == "Verifying model files…", lc.model_label.text()
     lc._download_finished("ready", 0)
     QApplication.processEvents()
     assert s.journey_state() == (True, 2), "the advance did not fire"
@@ -1816,6 +1819,54 @@ def test_a_download_failure_wears_the_error_ink_not_the_callout(
     lc._download_finished("ready", 0)
     QApplication.processEvents()
     assert lc.model_label.property(gui_card.ERROR_INK_PROPERTY) is not True
+
+
+def test_a_rerun_after_a_failure_starts_clean(make_monitor, monkeypatch):
+    """#1083 QA walk, self-review: the previous failure's ink goes with
+    the text it described — a re-run's in-flight text wears no error ink,
+    and it claims no download that is not happening. The click path
+    overwrites the label; the ink must not bleed into the new run."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui_card, gui_settings as gs
+
+    mon = make_monitor()
+    lc = mon._settings._lifecycle
+    monkeypatch.setattr(lc, "_model_cached", lambda name: False)
+
+    class FakeJob:
+        running = False
+
+        def __init__(self, parent=None):
+            self.finished = type("Sig", (), {"connect": lambda self, fn: None})()
+            self.phase = type("Sig", (), {"connect": lambda self, fn: None})()
+
+        def start(self, engine, model, *, force=False):
+            self.running = True
+
+        def deleteLater(self):
+            pass
+
+        def shutdown(self):
+            pass
+
+    monkeypatch.setattr(gs, "ModelDownload", FakeJob)
+    mon.show()
+    QApplication.processEvents()
+    s = mon._settings
+    # A failure: the ink rises.
+    lc._download_finished("unavailable", 3)
+    QApplication.processEvents()
+    assert lc.model_label.property(gui_card.ERROR_INK_PROPERTY) is True
+    # The re-run: the in-flight text wears no ink — the previous
+    # failure's ink went with the text it described.
+    s._download_clicked()
+    QApplication.processEvents()
+    assert lc.model_label.property(gui_card.ERROR_INK_PROPERTY) is not True, (
+        "a run in flight after a failure still wears error ink"
+    )
+    # The download path's in-flight text claims the download it does.
+    assert lc.model_label.text() == "Downloading and validating model…"
 
 
 def test_a_problem_callout_is_visible_on_the_tab_holding_its_control(make_monitor):

@@ -305,6 +305,16 @@ class SettingsLifecycleController(QObject):
         self.refresh_callouts()
         self.journey_note_user_choice()
 
+    def _inflight_model_text(self) -> str:
+        """The model label's in-flight text — ONE implementation for the
+        click and the running refresh: a verify-only run verifies, a
+        download run downloads-and-validates. The text claims no download
+        that is not happening (#1083 QA walk, the #1085 ruling — the
+        flash a Verify click produces is the user's first information)."""
+        if self._verify_only:
+            return self.tr("Verifying model files…")
+        return self.tr("Downloading and validating model…")
+
     def _refresh_model_label(self) -> None:
         """The line under the model picker: the model for the current
         selection (engine-aware, issue #274 step 5) plus its download
@@ -313,7 +323,7 @@ class SettingsLifecycleController(QObject):
         # (#1083 QA walk) goes with it.
         gui_card.style_error_label(self.model_label, False)
         if self._download is not None and self._download.running:
-            self.model_label.setText(self.tr("Downloading and validating model…"))
+            self.model_label.setText(self._inflight_model_text())
             return
         engine = self._engine_value()
         if engine in ("granite", "parakeet", "cohere"):
@@ -525,7 +535,14 @@ class SettingsLifecycleController(QObject):
         job.phase.connect(self._download_phase)
         self.model_status.setText("")
         self._model_lines = []
-        self.model_label.setText(self.tr("Downloading and validating model…"))
+        # A run starts clean: the previous failure's ink goes with the
+        # text it described — a re-run's in-flight text wears no error
+        # ink (#1083 QA walk, self-review).
+        gui_card.style_error_label(self.model_label, False)
+        gui_card.style_error_label(self.model_status, False)
+        # The in-flight text claims no download that is not happening —
+        # a verify-only run verifies (#1083 QA walk, the #1085 ruling).
+        self.model_label.setText(self._inflight_model_text())
         self.dl_btn.setText(self.tr("Cancel download"))
         # engine + model cross into the download child via argv — it only
         # ever sees saved config on disk, never unsaved window state.
@@ -806,6 +823,10 @@ class SettingsLifecycleController(QObject):
         if self._install is not None and self._install.running:
             return
         self.install_status.setText("")
+        # A retry starts clean: the previous failure's ink goes with the
+        # text it described — the pip tail of a running retry wears no
+        # error ink (#1083 QA walk, self-review).
+        gui_card.style_error_label(self.install_status, False)
         self._proof_text = ""
         self._install_lines = []
         job = job_class(self._host)

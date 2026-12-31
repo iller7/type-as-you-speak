@@ -1201,6 +1201,9 @@ def test_an_install_failure_wears_the_error_ink(standalone, monkeypatch):
     # The still-missing verdict keeps the ink (an error state until the
     # proof passes).
     standalone._install_clicked()
+    # A retry starts clean: the previous failure's ink went with the text
+    # it described — the running retry wears no ink until its own verdict.
+    assert standalone.install_status.property(gui_card.ERROR_INK_PROPERTY) is not True
     standalone._install_finished("installed", 0)
     assert "still missing" in standalone.install_status.text()
     assert standalone.install_status.property(gui_card.ERROR_INK_PROPERTY) is True
