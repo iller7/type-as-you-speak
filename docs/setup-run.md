@@ -7,7 +7,7 @@ nav_order: 3
 
 # Run the app on Linux
 
-Follow the [system requirements](install-source.md#requirements) for ffmpeg, `pactl`, compatible ydotool/client-daemon input access, clipboard tools, notifications and libseccomp. `tays setup` diagnoses tools and creates sample configuration; with your consent it can install the missing system packages (input stack, GPU runtime, docs toolchain), but it does not grant device permissions.
+Follow the [system requirements](requirements.md) for ffmpeg, `pactl`, compatible ydotool/client-daemon input access, clipboard tools, notifications and libseccomp. `tays setup` diagnoses tools and creates sample configuration; with your consent it can install the missing system packages (input stack, GPU runtime, docs toolchain), but it does not grant device permissions.
 
 ```sh
 uv run --locked tays setup

@@ -4,6 +4,8 @@ title: "Installer depuis les sources"
 parent: Installation
 nav_order: 4
 translated_from: install-source.md
+has_children: true
+has_toc: false
 ---
 
 # Installer depuis les sources
@@ -19,133 +21,33 @@ Trois voies partagent cette page ; choisissez celle qui correspond à ce que vou
 | Exécuter la dernière release stable | la voie en une étape `curl … \| bash` ci-dessous | le tag de la dernière release publiée — aucun checkout nécessaire |
 
 **Le même script, deux sources.** `install.sh` installe ce qui se trouve à côté de lui : lancé depuis un checkout, il installe les sources de ce checkout ; passé à Bash depuis l'URL ci-dessous (sans checkout), il télécharge et installe la dernière release publiée. L'URL nomme la release précisément pour cette raison.
-
-{% include page-outline.md %}
-
-## Prérequis
-
-| Quoi                                                | Pourquoi                                           | Installer                                               |
-| --------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------- |
-| **Wayland ou X11** (KDE, GNOME, Niri, Hyprland, …)  | les frappes sont injectées dans la fenêtre au focus | votre compositeur / gestionnaire de fenêtres — les deux fonctionnent |
-| **GPU NVIDIA** _(optionnel, recommandé)_            | transcription rapide, faible empreinte CPU         | votre pilote — sinon elle tourne sur CPU (plus lent)    |
-| **Python**                                          | le moteur                                          | Un interprèteur Python 3.11–3.14 existant               |
-| **ffmpeg**                                          | capture du micro                                   | `apt install ffmpeg` / `dnf install ffmpeg-free`        |
-| **PulseAudio/PipeWire** (`pactl`)                   | atténuer le volume de la sortie pendant que le micro est actif | `apt install pulseaudio-utils` / `dnf install pulseaudio-utils` |
-| **ydotool compatible** + son démon                  | taper dans la fenêtre au focus                     | `dnf install ydotool` sur Fedora ; sur Debian/Ubuntu, voir la vérification de compatibilité ci-dessous |
-| **Presse-papiers** (`wl-copy` sur Wayland, `xclip` sur X11) | repli presse-papiers si la frappe échoue   | `apt install wl-clipboard` / `apt install xclip`        |
-| **libnotify** (`notify-send`)                       | notifications bureau                               | généralement présent                                    |
-
-Exécutez `tays setup` pour vérifier le client de saisie et le démon séparément. Le client doit annoncer `--file`, `--escape`, `--key-delay` et `--key-hold`. La dictation fait passer la parole par stdin avec des barres obliques littérales.
-
-La vérification du démon se connecte à `YDOTOOL_SOCKET` ou au socket par défaut de la session sans envoyer de frappes. Un socket accessible ne prouve pas que la frappe fonctionne dans votre session bureau.
-
-[Le client de Debian 12](https://packages.debian.org/bookworm/ydotool) est trop ancien. Debian 13 propose [ydotool dans trixie-backports](https://packages.debian.org/trixie-backports/ydotool). [Les paquets Debian et Ubuntu](install-deb.md) incluent des outils de saisie privés. Sur les autres distributions, vérifiez le client et le démon disponibles avant d'activer un service utilisateur. Après avoir installé ces outils sur une nouvelle distribution, exécutez `tays setup` pour les vérifier. La configuration propose aussi le correctif sous consentement pour le reste de la pile de saisie — la règle udev `/dev/uinput` à portée étroite et le démon utilisateur — en affichant chaque commande d'abord et sans rien changer que vous refusiez.
-
-## Installation en une étape
-
-```bash
-curl -fsSL https://github.com/iller7/type-as-you-speak/releases/latest/download/install.sh | bash
-```
-
-Avec le programme d’installation mis à jour, la commande ci-dessus installe toujours la dernière version publiée, même depuis un dépôt local. Pour installer vos modifications locales, lancez `./install.sh` depuis le dépôt. La commande télécharge et exécute du code depuis GitHub sans vérifier elle-même l’attestation de la version.
-
-## Installer avec l'installeur source
-
-```bash
-git clone https://github.com/iller7/type-as-you-speak.git
-cd type-as-you-speak
-./install.sh
-```
-
-L'installeur utilise votre Python 3.11–3.14 existant et ne remplace jamais le Python système ni ne télécharge un autre interprèteur. L'installeur vérifie les prérequis système, y compris uv 0.9 ou plus (affiché avec sa version) ; lorsqu'un outil manque ou est trop ancien, il affiche la commande exacte et propose de l'installer — sur un terminal, vous répondez y/N (par défaut non), et `--install-deps` donne votre consentement pour les exécutions sans surveillance. Les outils système utilisent la commande du gestionnaire de paquets de votre distribution. L'offre pour uv tient compte de la distribution : les distributions qui empaquettent uv reçoivent la commande du gestionnaire de paquets, mais les archives LTS d'Ubuntu ne l'empackettent pas — sur ces systèmes, on propose `pipx install uv` lorsque pipx existe, ou l'installation autonome officielle d'uv sinon ; les deux replis déposent uv dans `~/.local/bin`, et l'installeur ajoute ce répertoire à son propre PATH pour que l'étape de construction le voie. sudo ne pilote le gestionnaire de paquets que pour les paquets que vous approuvez, et une exécution non interactive se contente d'afficher la commande. Arrêtez la dictation avant d'installer ou de mettre à jour.
-
-L'installation ordinaire utilise `uv.lock` et installe un instantané de l'application avec son GUI dans un nouvel environnement privé. La construction, la cohérence des dépendances et les vérifications CLI doivent réussir avant que l'environnement actif ne change. Éditer ou faire pull le checkout laisse alors l'instantané installé inchangé. Les contributeurs qui veulent du code éditable doivent utiliser `make setup` ; voir [CONTRIBUTING.md](https://github.com/iller7/type-as-you-speak/blob/master/CONTRIBUTING.md).
-
-Le profil par défaut détecte un pilote NVIDIA et sélectionne les bibliothèques d'exécution CUDA 12/cuDNN 9 verrouillées sur Linux x86-64 ; les autres machines utilisent les dépendances CPU. Choisissez `./install.sh --cpu` pour ignorer ces gros téléchargements ou `./install.sh --cuda` pour les demander explicitement.
-
-Le lanceur fournit leurs chemins de bibliothèques avant de démarrer Python, comme [faster-whisper l'exige](https://github.com/SYSTRAN/faster-whisper#gpu). Installer les roues d'exécution n'est pas une certification matérielle : une carte détectée ne prouve rien tant que l'inférence réelle n'est pas mesurée sur cette machine. Les premières exécutions CPU et NVIDIA consignées se trouvent dans [#8](https://github.com/iller7/type-as-you-speak/issues/8), désormais fermé ; [Preuves de tests](test-evidence.md) décrit ce qui a été mesuré et quelles lacunes matérielles subsistent. Aucun modèle n'est téléchargé automatiquement.
-
-Utilisez `--no-daemon` pour laisser la configuration du démon à vos soins, `--install-deps` pour installer les paquets système manquants sans invite, et `--applet` / `--gnome-extension` pour forcer un addon de panneau précis. L'installeur installe par défaut l'addon du bureau détecté (le widget KDE sous Plasma, l'extension GNOME Shell sous GNOME) — la même étape que `tays setup` ; `tays setup --no-addons` s'en dispense. Quand le socket du démon est inaccessible, l'installeur propose le même correctif de saisie sous consentement (moins l'étape des paquets déjà proposée), en affichant chaque commande avant de demander.
-
-L’installation depuis les sources réserve `~/.local/bin/tays`. Si un autre programme occupe cet emplacement, l’installation s’arrête avant de modifier l’environnement actif. Vérifiez le chemin avec `ls -ld ~/.local/bin/tays` et résolvez le conflit avant de réessayer. Si vous personnalisez `TAYS_HOME`, utilisez le même chemin absolu à chaque exécution.
-
-Le programme d’installation utilise `XDG_CONFIG_HOME` et `XDG_DATA_HOME` pour les réglages et les entrées du bureau. Par défaut, l’icône de la barre système apparaît à la connexion. Avec `tray_visible = false`, la mise à jour désactive aussi une entrée de démarrage existante. Le menu des applications ouvre toujours le moniteur. Avec pipx ou pip, exécutez `tays setup` pour créer ces entrées.
-
-La configuration déjà présente est préservée ; la nouvelle configuration d'exemple est privée. [Les voies de paquets publiés](install.md) ont leurs propres chemins de build vérifié et de cycle de vie. L'installation depuis les sources Fedora 45 avec Python 3.15 reste hors de ce profil ; utilisez son RPM natif.
-
-### Outils optionnels du moteur
-
-L'installeur source crée un environnement privé sans pip. **Install system tools** utilise `uv pip install` avec l'interprèteur et la version exacts de l'application. L'application résout `uv` au-delà du PATH du bureau — y compris `~/.local/bin`, où pipx et l'installeur d'Astral le placent — donc un `uv` installé mais invisible fonctionne ; si `uv` manque vraiment, le bouton affiche la commande d'installation exacte au lieu d'un cul-de-sac. Évitez `sudo` et le Python système.
-
-Les outils optionnels (Granite, Parakeet et Cohere partagent une même chaîne) sont installés à la demande, en dehors de la synchronisation verrouillée initiale. Une mise à niveau depuis les sources crée un environnement frais, vérifiez donc à nouveau **Install system tools** après la mise à niveau. Le [cache de modèles](install-first-run.md) est séparé.
-
-Une `uv sync` explicite ultérieure qui omet ces extras retire la chaîne installée de l'environnement (la synchronisation précise d'uv élimine les paquets hors du lock et des extras demandés) ; réinstallez-les avec **Install system tools** ou `uv sync --locked --extra gui --extra granite` (de même `--extra parakeet` / `--extra cohere`).
-
-## Alternative : pipx ou pip
-
-```bash
-pipx install "tays[gui] @ git+https://github.com/iller7/type-as-you-speak.git"
-# ou, dans votre propre venv :
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install "tays[gui] @ git+https://github.com/iller7/type-as-you-speak.git"
-```
-
-Ces exemples incluent l'extra de l'interface de paramètres. La voie venv exige d'activer cet environnement dans chaque nouveau terminal pour utiliser `tays`. Vous avez encore besoin des prérequis système ci-dessus (surtout **ydotool + son démon**) — `pip` ne peut pas les mettre en place, mais `tays setup` propose ensuite le correctif de saisie sous consentement ; la vérification de l'installation/mise à jour depuis les sources reste dans [#18](https://github.com/iller7/type-as-you-speak/issues/18).
-
 ## Premier lancement
-
 Poursuivez avec [Premier lancement et modèles](install-first-run.md) pour la configuration, les permissions de saisie et le téléchargement explicite du modèle.
-
-<a id="source-first-wiring"></a>
-
-## Câblage source-first
-
-Un checkout source n'a pas besoin de retoucher manuellement les liens du bureau pour devenir l'installation faisant autorité. `tays use-checkout <path>` pointe chaque surface vers le checkout — l'entrée de démarrage automatique de la barre système, l'entrée du menu des applications, le lien `tays` de votre PATH et, sur une installation à instantané gérée, le lien d'environnement que le lanceur de l'instantané traverse — et `tays use-snapshot` revient sur le même câblage. Les deux commandes tout valident avant de changer quoi que ce soit : un répertoire venv hérité, une installation gérée incomplète ou un lanceur étranger qui bloque le chemin est refusé plutôt que déplacé.
-
-Chaque surface indique où vit l'installation et vers quel checkout le câblage pointe : `tays status` affiche le chemin d'installation et le câblage (son instantané `--json` porte les mêmes clés pour l'applet, l'extension GNOME et la barre système), l'info-bulle de la barre système et le panneau À propos des Paramètres affichent le chemin d'installation, et le coin de l'applet KDE ajoute une étiquette source-first — en couleur d'avertissement lorsque le câblage contredit l'installation en cours. La dérive est visible avant qu'une session ne se comporte mal.
-
-L'installeur prend le relais d'un câblage actif en l'annonçant explicitement : `./install.sh` affiche `replacing source-first wiring at <path>`, restaure les liens enregistrés et câble l'instantané frais — sans refus, sans reprise en main silencieuse. `--prune` et `--rollback` refusent par-dessus un câblage actif ; exécutez d'abord `tays use-snapshot`.
-
-## Mise à jour et retour en arrière
-
-Pour une installation source ordinaire, arrêtez la dictation et mettez à jour le checkout et l'instantané installé ensemble :
-
-```bash
-cd type-as-you-speak
-git pull
-./install.sh --cpu  # ou conservez votre profil auto/CUDA d'origine
-```
-
-Un téléchargement de dépendance, une divergence de lock, une erreur de build ou de validation CLI laisse l'environnement actif en place. Dès qu'une mise à jour réussie a conservé un prédécesseur, `./install.sh --rollback` le restaure sans uv ni accès réseau. Arrêtez d'abord la dictation.
-
-Les configurations et les caches de modèles ne sont pas versionnés ni restaurés ; examinez les conseils de migration avant d'exécuter une application plus ancienne. Un environnement éditable hérité conservé dépend toujours de son checkout d'origine, il ne peut donc pas restaurer du code source historique.
-
-Si l'installeur s'arrête brutalement pendant l'activation, relancez la même commande depuis le checkout. L'installeur vérifie la bascule en attente sous son verrou d'installation avant de commencer une autre mise à jour ou un autre retour en arrière. Si vous faisiez un retour en arrière, relancez `./install.sh --rollback` pour terminer la bascule interrompue. Une fois le retour en arrière terminé, le relancer délibérément échange les deux versions. Une copie autonome de `install.sh` a besoin du réseau pour récupérer d'abord le checkout.
-
-Gardez `.previous-venv.pending` et les répertoires d'environnement intacts pendant la récupération. L'installeur accepte un `TAYS_HOME` symbolique mais attend le répertoire `environments` et ses cibles gérées à l'intérieur de cette racine. Si la récupération signale un état manquant ou ambigu, préservez le répertoire pour inspection. La récupération couvre l'interruption de processus. Elle ne peut pas garantir la récupération après une coupure d'alimentation ou des dégâts système de fichiers.
-
-Pour les contributeurs, `make setup` crée l'environnement de développement éditable. Après avoir pullé des changements, relancez-le pour synchroniser le lock.
-
-## Supprimer les anciens environnements source
-
-Les environnements source vivent sous `${TAYS_HOME:-~/.local/share/type-as-you-speak}/environments`. Arrêtez la dictation, fermez le monitor et quittez la barre système. Depuis le checkout, utilisez le même `TAYS_HOME` que l'installation d'origine. Le nettoyage fonctionne hors ligne sans uv.
-
-```bash
-./install.sh --prune          # prévisualisation seulement
-./install.sh --prune --apply  # revérifier et supprimer définitivement les environnements admissibles
-```
-
-L'installeur conserve les environnements actif et de retour en arrière et exige que les deux liens soient valides. Terminez d'abord toute mise à jour ou tout retour en arrière interrompu. Le nettoyage ignore les sessions d'application en cours, les répertoires montés, les installations héritées et les instantanés créés avant que l'installeur ne commence à les marquer. Il laisse la configuration et le cache de modèles standard intacts.
-
-Gardez vos fichiers personnels hors des répertoires d'environnement. Le nettoyage supprime le répertoire admissible entier, y compris les fichiers que vous avez ajoutés. Fermez d'abord tout shell ou autre outil utilisant ces environnements, car seules les commandes de l'application tiennent le verrou de nettoyage.
 
 <a id="remove-the-installation"></a>
 
 ## Supprimer l'installation
-
 Le contrat de suppression inter-voies vit sur sa propre page : [Supprimer l'installation](remove.md) — `tays uninstall` pour chaque voie, ce qu'elle conserve et ce qu'elle signale, les étapes du gestionnaire de paquets qu'elle affiche, la procédure manuelle de repli et les notes d'après-suppression. La voie source ajoute deux notes : un checkout depuis lequel vous lancez la commande est votre propre code et reste intact, et après la suppression, n'exécutez pas `tays setup` depuis un checkout sauf si vous voulez câbler une nouvelle installation.
 
-## Construire des paquets de distribution
 
-Utilisez les cibles conteneur du [guide de paquetage](https://github.com/iller7/type-as-you-speak/blob/master/packaging/README.md) pour construire le checkout courant pour une distribution correspondante. Elles fournissent les outils de build et évitent de mélanger les ABI Python. Publier dans un canal de gestionnaire de paquets est séparé de la construction de sa recette.
+L'installation elle-même, une étape par page :
+
+- [Prérequis](requirements.md) — le tableau de ce que la route source exige et pourquoi.
+- [Installation en une étape](one-step-install.md) — la commande d'installation en une étape.
+- [Installer avec l'installeur source](source-installer.md) — le déroulé de l'installeur, et les outils de moteur optionnels qu'il couvre.
+- [Alternative : pipx ou pip](pipx-or-pip.md) — l'alternative pipx/pip et ses compromis.
+- [Câblage source-first](source-first-wiring.md) — faire du checkout l'installation autoritaire sans liens bureau édités à la main.
+- [Mise à jour et retour en arrière](update-and-rollback.md) — mettre à jour checkout et instantané ensemble, et revenir en arrière.
+- [Supprimer les anciens environnements source](remove-old-source-envs.md) — nettoyer les environnements laissés sous TAYS_HOME.
+- [Construire des paquets de distribution](build-distro-packages.md) — les cibles conteneur pour les paquets de distribution.
+
+<!-- Redirect stubs: the fragments below moved to the child pages
+listed above; the anchors keep older links resolving to this page. -->
+<a id="prerequis"></a>
+<a id="installation-en-une-etape"></a>
+<a id="alternative-pipx-ou-pip"></a>
+<a id="premier-lancement"></a>
+<a id="mise-a-jour-et-retour-en-arriere"></a>
+<a id="supprimer-les-anciens-environnements-source"></a>
+<a id="supprimer-l-installation"></a>
+<a id="construire-des-paquets-de-distribution"></a>

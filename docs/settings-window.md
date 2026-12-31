@@ -19,7 +19,7 @@ tays gui        # alias: the same window, opened on the settings pages
 
 ![The settings window on the Model & device tab — engine radios with their vendor marks, language, model size and download state, the device chip row, input device, CPU threads and strict offline dictation — under the shared status bar and above the global action row](assets/settings-window.png)
 
-Published packages and the default source installer include the settings UI. For a pipx/pip installation, include the GUI extra as shown in [Install from source](install-source.md#alternative-pipx-or-pip).
+Published packages and the default source installer include the settings UI. For a pipx/pip installation, include the GUI extra as shown in [Install from source](pipx-or-pip.md).
 
 The settings window's surfaces, one page each:
 
