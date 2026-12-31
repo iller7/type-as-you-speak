@@ -273,6 +273,22 @@ def test_the_appearance_combo_orders_identity_then_alphabetical(monkeypatch, tmp
         assert combo.itemText(i).strip(), f"row {i} has no prose"
 
 
+def test_the_default_entry_is_named_for_the_designed_look(monkeypatch, tmp_path):
+    """#1017: the default entry names the designed look it ships with —
+    "Dictation Default" (#992's acceptance criterion, deferred there
+    until the naming decision and settled by the maintainer's pick).
+    The prose changed, the vocabulary did not: the entry keeps the
+    "system" data and still follows the desktop's scheme — no
+    behaviour change."""
+    _isolated_app(monkeypatch, tmp_path)
+    from type_as_you_speak import gui_pages
+
+    page = gui_pages.SystemPage()
+    combo = page.fields["appearance"]
+    assert combo.itemText(0).strip() == "Dictation Default"
+    assert combo.itemData(0) == "system", "the rename changes prose, not the vocabulary"
+
+
 def test_a_theme_drives_the_palette_and_reads_its_own_scheme(monkeypatch, tmp_path):
     """Picking a theme colours every surface (current_palette) and the
     scheme reading follows the theme's own face — a dark theme reads dark
