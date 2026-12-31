@@ -588,10 +588,12 @@ class ModelPage(_OwnerPage):
             self._dev_group.addButton(rb)
             self._dev_btns[key] = rb
             if key in gui_vendors.DEVICE_MARKS:
-                # The GPU vendors' marks (#1058): the Device row reads
-                # like the Engine row. A disabled radio still wears its
-                # mark — the mark identifies the option, the disabled
-                # state is the radio's own dimming and its tip.
+                # The device options' marks (#1058, #1066): the Device
+                # row reads like the Engine row — the GPU options wear
+                # their vendors' silhouettes, auto and cpu the generic
+                # originals. A disabled radio still wears its mark — the
+                # mark identifies the option, the disabled state is the
+                # radio's own dimming and its tip.
                 self._dev_logos.append((rb, key))
             dev_row.addWidget(rb)
         target = (

@@ -424,8 +424,9 @@ def test_one_canonical_icon_set():
     them directly, install.sh --applet copies the status pair into the
     hicolor theme, and every route's menu entry uses the bare name), the
     engines' vendor marks (#750: the logo beside each engine name and in
-    the Help panel's vendor block), the GPU device options' marks (#1058:
-    the Device row's vendor silhouettes) and the About page's link badges
+    the Help panel's vendor block), the device options' marks (#1058: the
+    GPU vendors' silhouettes; #1066: the generic Auto and CPU marks) and
+    the About page's link badges
     (#910: one small mark per project and donation link). data/icons
     keeps only the pre-rendered packaging PNGs; the applet bundles no
     icons of its own."""
@@ -433,6 +434,8 @@ def test_one_canonical_icon_set():
         path.name for path in (ROOT / "src/type_as_you_speak/icons").glob("*.svg")
     )
     assert icons == [
+        "device-auto.svg",
+        "device-cpu.svg",
         "link-github.svg",
         "link-issues.svg",
         "link-kofi.svg",

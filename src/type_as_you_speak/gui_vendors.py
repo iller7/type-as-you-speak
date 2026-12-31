@@ -17,10 +17,10 @@ file's header comment records the mark's source and licence. The marks are
 decorative identifiers of the engines' vendors — the words carry the facts,
 and no endorsement is implied.
 
-The GPU device options wear the same marks (#1058): DEVICE_MARKS resolves
-cuda and rocm to the NVIDIA and AMD silhouettes through the one mark table,
-so the Device row reads like the Engine row; auto and cpu are not vendors
-and wear nothing.
+The device options wear the same marks (#1058, #1066): DEVICE_MARKS
+resolves cuda and rocm to the NVIDIA and AMD silhouettes and auto and cpu
+to generic original marks (a wand, a processor chip), through the one mark
+table, so the Device row reads like the Engine row — fully marked.
 
 The About page's links carry badges of the same contract (icons/link-*.svg,
 #910): one small mark per project and donation link, rendered through the
@@ -97,15 +97,19 @@ VENDORS: dict[str, Vendor] = {
     ),
 }
 
-# The GPU device options' marks (#1058): the Device row's vendor options
-# wear the same vendor silhouettes the engines do — cuda the NVIDIA mark,
-# rocm the AMD mark — so the row reads like the Engine row. Both are
-# single-colour ink marks like the NVIDIA engine mark; auto and cpu are
-# not vendors and wear nothing. The AMD mark's path data is from
-# simple-icons (CC0-1.0); the file header records the source.
+# The device options' marks (#1058, completed by #1066): the Device row's
+# GPU options wear the same vendor silhouettes the engines do — cuda the
+# NVIDIA mark, rocm the AMD mark — and the maintainer's review pass asked
+# for the row to read fully marked, so auto and cpu wear generic original
+# marks too: a wand for auto (the option that lets the app choose), a
+# processor chip for cpu. Every mark is a single-colour ink silhouette;
+# the generic pair is the app's own work, the AMD mark's path data is from
+# simple-icons (CC0-1.0) — the file headers record the sources.
 DEVICE_MARKS: dict[str, str] = {
+    "auto": "device-auto.svg",
     "cuda": "vendor-nvidia.svg",
     "rocm": "vendor-amd.svg",
+    "cpu": "device-cpu.svg",
 }
 
 # The About page's link badges (#910): one small mark per project and
