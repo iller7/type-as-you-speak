@@ -162,7 +162,7 @@ class HistoryMapView(QWidget):
         self._map = history_map.HistoryMap((), 0, 0)
         self._tokens = gui_wave.current_palette()
         self.setMinimumSize(240, 180)
-        # Follow the system colour scheme live, like the card (#671).
+        # Follow the desktop colour scheme live, like the card (#671).
         gui_wave.scheme_changed.connect(self._scheme_changed)
 
     def current_map(self) -> history_map.HistoryMap:

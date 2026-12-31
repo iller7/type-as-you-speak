@@ -895,7 +895,7 @@ class SettingsWindow(QMainWindow):
             return
         if key == "appearance":
             index = widget.findData(str(value).strip().lower())
-            # An unknown saved value shows "Follow the system" (index 0),
+            # An unknown saved value shows "Dictation Default" (index 0),
             # the same safe default the palette resolution takes (#830).
             widget.setCurrentIndex(index if index >= 0 else 0)
             return

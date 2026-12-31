@@ -156,12 +156,17 @@ class SystemPage(QWidget):
         # the desktop. The combo's text is prose; the stored value is the
         # item's data ("system" | theme slug), like history_retention.
         self.fields["appearance"] = QComboBox()
-        self.fields["appearance"].addItem(self.tr("Follow the system"), "system")
+        # #1017/#992: the default entry names the designed look it ships
+        # with — "Dictation Default". The prose changed, the vocabulary
+        # did not: the data stays "system" (the entry follows the
+        # desktop's scheme — no behaviour change), and it has no palette
+        # of its own, so it stays text-only.
+        self.fields["appearance"].addItem(self.tr("Dictation Default"), "system")
         # #851: the identity pair holds rows 2-3 (Light, Dark); every other
         # theme in the table follows, alphabetical by its prose name. The
         # table's own declaration order is not a display contract. #938:
         # each theme row carries its colour chip beside the prose — the
-        # System entry follows the desktop and has no palette of its own,
+        # default entry follows the desktop and has no palette of its own,
         # so it stays text-only; a missing chip degrades to no icon (the
         # tray's pattern), the row never drops.
         ordered = ("light", "dark") + tuple(
