@@ -192,6 +192,10 @@ class MonitorWindow(QMainWindow):
         self._status = gui_settings.StatusPanel(
             self._settings, self, session_controls=False, cancel_button=False
         )
+        # #1035: the bar carries the embedded settings window's save state
+        # (the initial sync matters — the embedded window's construction
+        # emit predates this connection).
+        self._status.adopt_save_state(self._settings)
 
         central = QWidget()
         self.setCentralWidget(central)

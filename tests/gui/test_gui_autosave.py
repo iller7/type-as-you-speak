@@ -152,7 +152,7 @@ def test_the_row_has_no_save_or_revert_button(settings):
     assert not hasattr(settings, "revert_btn")
     assert hasattr(settings, "reset_btn")
     assert hasattr(settings, "open_btn")
-    assert settings.save_state_label.text() == "All changes saved"
+    assert settings.save_state_text() == "All changes saved"
 
 
 def test_editing_a_field_saves_on_its_own(settings):
@@ -162,7 +162,7 @@ def test_editing_a_field_saves_on_its_own(settings):
     new_value = spin.value() + 1
     spin.setValue(new_value)
     wait_until(lambda: _file_value(key) == new_value)
-    assert settings.save_state_label.text() == "All changes saved"
+    assert settings.save_state_text() == "All changes saved"
 
 
 def test_toggling_back_before_the_settle_writes_nothing(settings):
@@ -173,12 +173,12 @@ def test_toggling_back_before_the_settle_writes_nothing(settings):
     key, spin = _spin_field(settings)
     original = spin.value()
     spin.setValue(original + 1)
-    assert settings.save_state_label.text() == "Unsaved changes"
+    assert settings.save_state_text() == "Unsaved changes"
     spin.setValue(original)  # back before the settle
     wait_until(lambda: not settings._autosave_timer.isActive())
     QApplication.processEvents()
     assert not _cfg_path().is_file(), "a net-zero edit must not write"
-    assert settings.save_state_label.text() == "All changes saved"
+    assert settings.save_state_text() == "All changes saved"
 
 
 def test_an_unreadable_corrections_file_gates_the_auto_save(settings, tmp_path):
@@ -201,7 +201,7 @@ def test_an_unreadable_corrections_file_gates_the_auto_save(settings, tmp_path):
     modals_before = sum(1 for d in settings._dialogs if d[0] in ("critical", "warning"))
     key, spin = _spin_field(settings)
     spin.setValue(spin.value() + 1)
-    wait_until(lambda: settings.save_state_label.text() == "Not saved")
+    wait_until(lambda: settings.save_state_text() == "Not saved")
     assert not _cfg_path().is_file(), "the gated auto-save must not write"
     assert settings._corrections_error, "the gate must carry the reason"
     assert "Revert" not in settings._corrections_error, (
@@ -216,8 +216,7 @@ def test_an_unreadable_corrections_file_gates_the_auto_save(settings, tmp_path):
     spin.setValue(spin.value() + 2)
     wait_until(
         lambda: (
-            settings.save_state_label.text() == "All changes saved"
-            and _cfg_path().is_file()
+            settings.save_state_text() == "All changes saved" and _cfg_path().is_file()
         )
     )
     assert not settings._corrections_error
@@ -231,7 +230,7 @@ def test_an_external_change_reloads_when_nothing_is_pending(settings):
     new_value = spin.value() + 3
     _rewrite_key_in_file(key, new_value)
     wait_until(lambda: spin.value() == new_value)
-    assert settings.save_state_label.text() == "All changes saved"
+    assert settings.save_state_text() == "All changes saved"
 
 
 def test_an_external_change_with_pending_edits_asks_and_keep_mine_wins(settings):
@@ -252,7 +251,7 @@ def test_an_external_change_with_pending_edits_asks_and_keep_mine_wins(settings)
     question = next(d for d in settings._dialogs if d[0] == "question")
     assert "Config changed on disk" in str(question[2])
     wait_until(lambda: _file_value(key) == pending)
-    assert settings.save_state_label.text() == "All changes saved"
+    assert settings.save_state_text() == "All changes saved"
 
 
 def test_an_external_change_with_pending_edits_reloads_when_chosen(settings):
@@ -271,7 +270,7 @@ def test_an_external_change_with_pending_edits_reloads_when_chosen(settings):
     wait_until(lambda: any(d[0] == "question" for d in settings._dialogs))
     wait_until(lambda: spin.value() == external)
     assert _file_value(key) == external
-    assert settings.save_state_label.text() == "All changes saved"
+    assert settings.save_state_text() == "All changes saved"
 
 
 def test_the_window_s_own_write_never_asks(settings):
@@ -285,7 +284,7 @@ def test_the_window_s_own_write_never_asks(settings):
     spin.setValue(new_value)
     wait_until(
         lambda: (
-            settings.save_state_label.text() == "All changes saved"
+            settings.save_state_text() == "All changes saved"
             and _file_value(key) == new_value
         )
     )
@@ -331,7 +330,7 @@ def test_recording_a_dictation_combo_saves_on_its_own(settings, monkeypatch):
     settings._dictation_edit.setKeySequence(QKeySequence("Ctrl+M"))
     wait_until(lambda: applied == [("Ctrl+M", "xfce")])
     assert settings._monitor_settings().value("dictation/key", "", str) == "Ctrl+M"
-    assert settings.save_state_label.text() == "All changes saved"
+    assert settings.save_state_text() == "All changes saved"
 
 
 def test_an_unparseable_file_routes_the_dead_end_to_the_line(settings):
@@ -343,7 +342,7 @@ def test_an_unparseable_file_routes_the_dead_end_to_the_line(settings):
     key, spin = _spin_field(settings)
     spin.setValue(spin.value() + 1)
     wait_until(lambda: any(d[0] == "parse_failed" for d in settings._dialogs))
-    assert settings.save_state_label.text() == "Unsaved changes"
+    assert settings.save_state_text() == "Unsaved changes"
     assert not [d for d in settings._dialogs if d[0] in ("critical", "warning")], (
         "the auto-save path never modals"
     )

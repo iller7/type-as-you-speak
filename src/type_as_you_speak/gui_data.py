@@ -720,11 +720,11 @@ TIPS = {
         "steps aside, and the Help panel's step guide keeps your "
         "place."
     ),
-    # #1025: the bottom row's controls, the shared bar's session
-    # buttons and the download family — every control streams, the scan
-    # test pins it. Plain words: the Reset tip answers the maintainer's
-    # "Reset vs Revert" question in the words of the row that exists now
-    # (Revert left with auto-save, #1026).
+    # #1025: the shared bar's save state and session buttons, the bottom
+    # row's controls and the download family — every control streams, the
+    # scan test pins it. Plain words: the Reset tip answers the
+    # maintainer's "Reset vs Revert" question in the words of the row
+    # that exists now (Revert left with auto-save, #1026).
     "save_state": (
         'Where your settings stand: "All changes saved" - everything '
         'is on disk; "Unsaved changes" - an edit is settling and '
