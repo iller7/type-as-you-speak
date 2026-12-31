@@ -17,6 +17,11 @@ file's header comment records the mark's source and licence. The marks are
 decorative identifiers of the engines' vendors — the words carry the facts,
 and no endorsement is implied.
 
+The GPU device options wear the same marks (#1058): DEVICE_MARKS resolves
+cuda and rocm to the NVIDIA and AMD silhouettes through the one mark table,
+so the Device row reads like the Engine row; auto and cpu are not vendors
+and wear nothing.
+
 The About page's links carry badges of the same contract (icons/link-*.svg,
 #910): one small mark per project and donation link, rendered through the
 same machinery and blitted as widget pixmaps at device resolution
@@ -92,6 +97,17 @@ VENDORS: dict[str, Vendor] = {
     ),
 }
 
+# The GPU device options' marks (#1058): the Device row's vendor options
+# wear the same vendor silhouettes the engines do — cuda the NVIDIA mark,
+# rocm the AMD mark — so the row reads like the Engine row. Both are
+# single-colour ink marks like the NVIDIA engine mark; auto and cpu are
+# not vendors and wear nothing. The AMD mark's path data is from
+# simple-icons (CC0-1.0); the file header records the source.
+DEVICE_MARKS: dict[str, str] = {
+    "cuda": "vendor-nvidia.svg",
+    "rocm": "vendor-amd.svg",
+}
+
 # The About page's link badges (#910): one small mark per project and
 # donation link, rendered by the same pipeline as the vendor marks below.
 # Colour classes (#930, re-shaped by #945): github and issues bake the
@@ -142,11 +158,15 @@ def for_tip(tip: str) -> Vendor | None:
 
 
 def _mark_spec(name: str) -> tuple[str, bool, int | None] | None:
-    """The (svg, ink, max-width) behind a mark name — a vendor engine or a
-    link badge (#910) — or None for an unknown name."""
+    """The (svg, ink, max-width) behind a mark name — a vendor engine, a
+    device option (#1058) or a link badge (#910) — or None for an unknown
+    name."""
     vendor = VENDORS.get(name)
     if vendor is not None:
         return vendor.svg, vendor.ink, vendor.max_width
+    svg = DEVICE_MARKS.get(name)
+    if svg is not None:
+        return svg, True, None
     svg = LINK_MARKS.get(name)
     if svg is not None:
         return svg, True, None
@@ -201,13 +221,14 @@ def _cached_mark(name: str, size: int, dark: bool, scale: int) -> QPixmap | None
     return _CACHE[key]
 
 
-def logo_pixmap(engine: str, size: int) -> QPixmap | None:
-    """The engine's vendor mark at its logical size (the width follows the
-    mark's viewBox), rendered for the active colour scheme. The chooser's
-    radios blit it 1:1. See mark_pixmap for the device-resolution path.
+def logo_pixmap(name: str, size: int) -> QPixmap | None:
+    """The mark behind a vendor engine or device option (#1058) at its
+    logical size (the width follows the mark's viewBox), rendered for the
+    active colour scheme. The chooser's radios blit it 1:1. See mark_pixmap
+    for the device-resolution path.
     None when the mark's file is missing — a broken install degrades to an
     icon-less surface (the tray's icon pattern), it never crashes the host."""
-    return _cached_mark(engine, size, gui_wave.scheme_is_dark(), 1)
+    return _cached_mark(name, size, gui_wave.scheme_is_dark(), 1)
 
 
 def mark_pixmap(name: str, size: int) -> QPixmap | None:
