@@ -1983,6 +1983,186 @@ def test_dismissal_ends_the_journey_and_a_refused_start_begins_it_again(
     assert s.callout_download.isVisible()
 
 
+# ---- the #1083 QA walk #2: the journey follows every choice ------------------
+#
+# The maintainer's second walk: "stopped testing. gave up." The journey row and
+# the status messages did not follow his choices — a verified model kept saying
+# "press Start" across an engine he never verified and a pick that blocked it
+# again, and the model-family guidance landed in the status bar instead of the
+# callout flow and went stale. The engine radios, the model slider and the
+# language combo are ONE family (the selection surfaces); the fix is one shared
+# re-derivation layer, pinned per defect below.
+
+
+def _walk2_journey_at_step_two(mon, monkeypatch, cached=("small.en",)):
+    """Bring a fresh monitor to the walk's start: a verified Step 2 on the
+    default (cached) whisper model, on the Model tab. Returns the settings
+    window. The cached set decides which notches block (``None`` caches
+    everything, so no engine or notch blocks)."""
+    from PySide6.QtWidgets import QApplication
+
+    lc = mon._settings._lifecycle
+    monkeypatch.setattr(
+        lc,
+        "_model_cached",
+        (lambda name: True) if cached is None else (lambda name: name in cached),
+    )
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    s = mon._settings
+    model_tab = next(
+        i for i in range(mon.tabs.count()) if "Model" in mon.tabs.tabText(i)
+    )
+    mon.tabs.setCurrentIndex(model_tab)
+    QApplication.processEvents()
+    lc.journey_begin()
+    lc._journey_model_validated(verified=True)
+    QApplication.processEvents()
+    assert s.journey_state() == (True, 2)
+    assert "Model verified" in s.callout_download.text()
+    return s
+
+
+def test_an_engine_switch_does_not_carry_the_verified_claim(make_monitor, monkeypatch):
+    """#1083 QA walk #2: "I never verified Cohere but the msg is still
+    there." The completion claim is scoped to the model it was earned on: at
+    Step 2 on a verified whisper model, switching to a DIFFERENT (ready)
+    engine must not keep claiming the whisper model is verified — and the
+    status line's echo of it goes with the claim. The row stands down (the
+    new engine's model is ready: no blocker to point at, no earned claim to
+    show)."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import torch_backend
+
+    mon = make_monitor()
+    # The torch chain is present and every model cached: both engines ready.
+    monkeypatch.setattr(torch_backend, "missing_deps", lambda: [])
+    s = _walk2_journey_at_step_two(mon, monkeypatch, cached=None)
+    # The maintainer's walk: switch to Cohere, which he never verified.
+    s._eng_btns["cohere"].setChecked(True)
+    QApplication.processEvents()
+    assert not s.callout_download.isVisible(), (
+        "the verified claim carried across the engine switch"
+    )
+    assert "Model verified" not in mon.statusBar().currentMessage(), (
+        "the status line still claims a model that was not verified"
+    )
+
+
+def test_a_reblocked_pick_steps_the_journey_back_down(make_monitor, monkeypatch):
+    """#1083 QA walk #2 (the #1084 step-2 re-block, confirmed live): the row
+    never carries the "verified — press Start" claim over a pick that blocks
+    it again. At Step 2 on a cached model, moving the slider to an uncached
+    notch re-derives the journey to Step 1 — the blocking guidance rises and
+    the stale completion claim (row and status line) goes with it."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    s = _walk2_journey_at_step_two(mon, monkeypatch, cached=("small.en",))
+    # The re-blocked pick: an uncached notch (the default is the only cached
+    # one here, so every other notch blocks).
+    slider = s._fields["model_name"]
+    slider.setValue(slider.maximum())
+    QApplication.processEvents()
+    assert s.journey_state() == (True, 1), "the re-blocked pick kept Step 2"
+    assert "Model verified" not in s.callout_download.text(), (
+        "the stale completion claim survived the re-block"
+    )
+    assert s.callout_download.isVisible(), "the blocking guidance did not rise"
+    assert "Model verified" not in mon.statusBar().currentMessage()
+
+
+def test_a_language_pick_that_blocks_re_derives_the_journey(make_monitor, monkeypatch):
+    """#1083 QA walk #2 (#1076 family): the language combo is a selection
+    surface like the engine radios and the model slider. Picking a language
+    whose multilingual twin is not cached blocks the model — the journey must
+    re-derive to Step 1 and raise the blocking guidance beside the control,
+    not leave a stale row and not drop the guidance to the status bar alone."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui_data
+
+    mon = make_monitor()
+    # small.en cached; its multilingual twin (small) is not.
+    s = _walk2_journey_at_step_two(mon, monkeypatch, cached=("small.en",))
+    # The language pick that blocks: Arabic flips the notch to the
+    # multilingual twin (small), which is not cached.
+    s.lang_combo.setCurrentText(gui_data._lang_display("ar"))
+    QApplication.processEvents()
+    assert s.journey_state() == (True, 1), "the blocking language pick kept Step 2"
+    assert s.callout_download.isVisible(), "the blocking guidance did not rise"
+    assert "Model verified" not in s.callout_download.text()
+
+
+def test_the_twin_note_does_not_go_stale_when_the_language_returns(
+    make_monitor, monkeypatch
+):
+    """#1083 QA walk #2: the model-family note must not linger in the status
+    bar after the language returns to English — the stale line the maintainer
+    hit ("same weird message in the status bar"). The note is re-derived on
+    every language change: it rises for a non-English pick and stands down
+    with the language, never outliving the choice that earned it."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui_data
+
+    mon = make_monitor()
+    lc = mon._settings._lifecycle
+    # Both twins cached: the language pick never blocks, so the journey stays
+    # out and the note is purely informational.
+    monkeypatch.setattr(lc, "_model_cached", lambda name: True)
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    s = mon._settings
+    # A non-English pick raises the model-family note.
+    s.lang_combo.setCurrentText(gui_data._lang_display("ar"))
+    QApplication.processEvents()
+    assert "English-only" in mon.statusBar().currentMessage(), (
+        "the model-family note did not rise"
+    )
+    # Returning to English stands it down — no stale line.
+    s.lang_combo.setCurrentText(gui_data._lang_display("en"))
+    QApplication.processEvents()
+    assert "English-only" not in mon.statusBar().currentMessage(), (
+        "the model-family note went stale after the language returned"
+    )
+
+
+def test_a_blocked_language_pick_begins_the_journey_when_none_is_active(
+    make_monitor, monkeypatch
+):
+    """#1076: a language pick that blocks the model begins the journey when
+    none is active — the same rule the engine radios and the slider follow
+    (#1028). The callout rises beside Download; the guidance is not confined
+    to the status bar."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui_data
+
+    mon = make_monitor()
+    lc = mon._settings._lifecycle
+    monkeypatch.setattr(lc, "_model_cached", lambda name: name == "small.en")
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    s = mon._settings
+    model_tab = next(
+        i for i in range(mon.tabs.count()) if "Model" in mon.tabs.tabText(i)
+    )
+    mon.tabs.setCurrentIndex(model_tab)
+    QApplication.processEvents()
+    assert s.journey_state() == (False, 0), "the walk starts with no journey"
+    # The blocking language pick: Arabic's twin (small) is not cached.
+    s.lang_combo.setCurrentText(gui_data._lang_display("ar"))
+    QApplication.processEvents()
+    assert s.journey_state() == (True, 1), "the blocked pick did not begin the journey"
+    assert s.callout_download.isVisible(), "the callout did not rise on the pick"
+    assert "Model verified" not in s.callout_download.text()
+
+
 def test_the_callout_row_is_registered_for_help(make_monitor):
     """#970's lesson: every surface gets help. The callout row joins
     the hover stream with its own TIPS entry — one entry for the one

@@ -203,6 +203,20 @@ class SettingsLifecycleController(QObject):
         # verify-only re-check — so the row's re-derivations (a scheme
         # flip, a notch move at Step 2) wear the right completion wording.
         self._journey_advance_verified = False
+        # #1083 QA walk #2: the completion claim is scoped to the model it
+        # was earned on — (engine, name) of the selection that validated at
+        # Step 2. The row (and the status line's echo) never claim a model
+        # the user did not validate: an engine switch or a re-blocked pick
+        # stands the claim down instead of carrying it. None until earned.
+        self._journey_validated_model = None
+        # The journey's own status-line message (#1083 QA walk #2: the bar
+        # must follow the choices too). Empty when the journey has no claim
+        # to echo; a reconcile that retires the claim clears the line with it.
+        self._journey_status_msg = ""
+        # The model-family note the language combo last raised (#1076 family,
+        # #1083 QA walk #2). Tracked so a language change that no longer
+        # needs the note stands it down instead of leaving it stale.
+        self._lang_twin_note = ""
         # #1028: the flag distinguishes a programmatic engine set
         # (_set_engine — the first construction and every reload) from a
         # user's radio choice; the journey's begin listens to the choice
@@ -450,7 +464,11 @@ class SettingsLifecycleController(QObject):
         """The combo changed: store the value under the ACTIVE engine (the
         row is a per-engine view — whisper's is config `language`, cohere's
         `cohere_language`), then, for whisper only, say which model family
-        the current notch now stands for."""
+        the current notch now stands for. The language combo is a selection
+        surface (#1083 QA walk #2, #1076 family): the journey re-derives
+        through the same hook the engine radios and the slider use, so a
+        pick whose twin is not cached raises the callout beside the control
+        instead of dropping the guidance to the status bar alone."""
         lang = self._selected_lang()
         engine = self._engine_value()
         self._lang_values[engine] = lang
@@ -461,12 +479,17 @@ class SettingsLifecycleController(QObject):
         # view swap anyway.
         if not self._host._applying_config:
             self._note_lang_membership()
+            # The journey follows the language pick like every other
+            # selection surface: a blocked pick begins it, an active one
+            # re-derives (#1028's rule, #1083 QA walk #2).
+            self.journey_note_user_choice()
         if engine != "whisper":
             # Under a torch-chain engine nothing else moves: the model
             # family and the download target do not depend on the language
             # (granite/parakeet detect; cohere's picker is size-only).
             return
         en, ml = gui_data.MODEL_RANKS[self.model_slider.value()]
+        twin_note = ""
         if self.model_custom is None and lang not in ("auto", "en", "") and en != ml:
             native = next((n for c, n, _f in gui_data.LANGUAGES if c == lang), lang)
             state = (
@@ -474,11 +497,20 @@ class SettingsLifecycleController(QObject):
                 if gui_system._model_available(ml)
                 else self.tr("not downloaded yet - press Download")
             )
-            self._host._say(
-                self.tr("{e} is English-only - using {m} for {n} ({state}).").format(
-                    e=en, m=ml, n=native, state=state
-                )
-            )
+            twin_note = self.tr(
+                "{e} is English-only - using {m} for {n} ({state})."
+            ).format(e=en, m=ml, n=native, state=state)
+        # The model-family note is re-derived on every language change
+        # (#1076 family, #1083 QA walk #2): it rises for a non-English pick
+        # and stands down with the language, never outliving the choice that
+        # earned it. A stale line lingering after the language returns to
+        # English is exactly the defect the walk hit.
+        if twin_note:
+            self._host._say(twin_note)
+            self._lang_twin_note = twin_note
+        elif self._lang_twin_note:
+            self._host._say("")
+            self._lang_twin_note = ""
         self._refresh_model_label()
         self._update_download_btn()
 
@@ -1458,6 +1490,9 @@ class SettingsLifecycleController(QObject):
             self._journey_active = True
             self._journey_step = 1
             self._journey_advance_verified = False
+            # A fresh journey earns no completion claim yet (#1083 QA walk #2).
+            self._journey_validated_model = None
+            self._journey_status_msg = ""
         self.refresh_callouts()
 
     def journey_state(self) -> tuple[bool, int]:
@@ -1482,31 +1517,93 @@ class SettingsLifecycleController(QObject):
         self._journey_active = False
         self._journey_step = 0
         self._journey_advance_verified = False
+        self._journey_validated_model = None
+        self._journey_status_msg = ""
         self.refresh_callouts()
 
     def journey_note_user_choice(self) -> None:
-        """#1028: the user's own choice hook — an engine radio or a model
-        slider notch that leaves them blocked begins the journey when no
-        journey is active. The ready previous engine used to mask the
-        newly-blocked one: the maintainer picked Cohere and got no guide
-        at all; #1080's walk found the same stale row frozen on the model
-        slider. The conduct (the Help panel's step guide) is the monitor's
-        half, reached through the host signal — the #803 relay shape,
-        never the monitor's privates. The rule lives HERE and not in the
-        applicability pass: a config reload runs that pass too, and a
-        reload is not a blocking event the user chose (#990's dismissal
-        stays respected across reloads) — the programmatic set raises
-        #1028's flag (and the restore guard for the sliders), so the hook
-        stays silent for it. An active journey keeps its step — the
-        switch only re-points the row (refresh_callouts, the choice's own
-        hook)."""
-        if self._applying_engine or self._journey_active:
+        """#1028: the user's own choice hook — an engine radio, a model
+        slider notch or a language pick that leaves them blocked begins the
+        journey when no journey is active. The ready previous engine used to
+        mask the newly-blocked one: the maintainer picked Cohere and got no
+        guide at all; #1080's walk found the same stale row frozen on the
+        model slider; #1083 QA walk #2 added the language combo to the same
+        family. The conduct (the Help panel's step guide) is the monitor's
+        half, reached through the host signal — the #803 relay shape, never
+        the monitor's privates. The rule lives HERE and not in the
+        applicability pass: a config reload runs that pass too, and a reload
+        is not a blocking event the user chose (#990's dismissal stays
+        respected across reloads) — the programmatic set raises #1028's flag
+        (and the restore guard for the sliders), so the hook stays silent
+        for it.
+
+        An ACTIVE journey does not keep a step the new selection
+        contradicts (#1083 QA walk #2): it re-derives through
+        _journey_reconcile, so a re-blocked pick steps back down to Step 1
+        and an engine switch retires a completion claim earned on another
+        model. The switch re-points the row either way (refresh_callouts,
+        the choice's own hook)."""
+        if self._applying_engine:
+            return
+        if not self._journey_active:
+            btn, _what = self.guidance_target()
+            if btn is None:
+                return
+            self.journey_begin()
+            self._host.journey_refocused.emit()
+            return
+        self._journey_reconcile()
+
+    def _journey_reconcile(self) -> None:
+        """#1083 QA walk #2: re-derive the journey's step, the callout row
+        and the status line's echo from the CURRENT selection after a user
+        choice moved it (an engine radio, a model notch, a language pick).
+        The journey never carries a claim the selection contradicts:
+
+        - a blocked selection is Step 1 again — the completion claim (row
+          and status line) is retired with it and the step guide re-points;
+        - a ready selection that is NOT the model the completion was earned
+          on stands the row down — the new model is ready, so there is no
+          blocker to point at and no earned claim to show;
+        - a ready selection that IS the earned model keeps the completion.
+
+        This is the #1028 install-outcome re-point's rule applied to every
+        selection surface: the guidance rule (guidance_target) decides, the
+        row and the bar follow, and the Help panel is re-pushed only when the
+        step actually moved (a no-op choice must not steal the user's hover).
+        """
+        if not self._journey_active or self._journey_step >= 3:
             return
         btn, _what = self.guidance_target()
-        if btn is None:
+        step_changed = False
+        if btn is not None:
+            # Blocked: Step 1 again; the earned completion claim is gone.
+            if self._journey_step != 1:
+                self._journey_step = 1
+                step_changed = True
+            self._journey_advance_verified = False
+            self._journey_validated_model = None
+        self._retire_stale_completion(btn)
+        self.refresh_callouts()
+        if step_changed:
+            self._host.journey_refocused.emit()
+
+    def _retire_stale_completion(self, btn) -> None:
+        """The status line's echo of the completion claim (#1083 QA walk
+        #2: "the msg is still there" after the choice moved on). The echo
+        lives only as long as the claim it echoes: once the selection moves
+        off the earned model — or blocks it — the line is cleared with the
+        claim, so the bar follows the choices the way the row does."""
+        if not self._journey_status_msg:
             return
-        self.journey_begin()
-        self._host.journey_refocused.emit()
+        still_earned = (
+            self._journey_step == 2
+            and btn is None
+            and self._journey_validated_model == self._selected_download()
+        )
+        if not still_earned:
+            self._host._say("")
+            self._journey_status_msg = ""
 
     def _journey_completion_text(self, *, verified: bool = False) -> str:
         """The journey's completion language — one implementation, both
@@ -1539,18 +1636,26 @@ class SettingsLifecycleController(QObject):
             return
         self._journey_step = 2
         self._journey_advance_verified = verified
+        # The claim is scoped to the selection that earned it (#1083 QA walk
+        # #2): the row and the status line wear it only while the choice
+        # stays on this model.
+        self._journey_validated_model = self._selected_download()
         self.refresh_callouts()
         # The same words on the status line — the bar and the callout
         # row agree through the one implementation of the text.
-        self._host._say(self._journey_completion_text(verified=verified))
+        self._journey_status_msg = self._journey_completion_text(verified=verified)
+        self._host._say(self._journey_status_msg)
         self._host.model_validated.emit()
 
     def refresh_callouts(self) -> None:
-        """The callout row's one refresh: hidden when the journey is
-        not active or the user is past the blocked states; beside
-        whichever control guidance_target() points at, with the
-        language the journey state and the engine choice call for. The
-        row is a second consumer of the guidance rule (#803) — never a
+        """The callout row's one refresh, re-derived from the CURRENT
+        selection every time (#1083 QA walk #2 — the row follows the
+        choices): hidden when the journey is not active or the user is past
+        the blocked states; the completion language ONLY while the selection
+        is still the model the claim was earned on and stays ready; beside
+        whichever control guidance_target() points at otherwise, with the
+        language the journey state and the engine choice call for. The row
+        is a second consumer of the guidance rule (#803) — never a
         re-derivation of it. The treatment lives in gui_card (one
         implementation, tokens, both schemes)."""
         if not self._journey_active or self._journey_step >= 3:
@@ -1559,12 +1664,17 @@ class SettingsLifecycleController(QObject):
             self.callout_download.setVisible(False)
             self.callout_install.setVisible(False)
             return
-        if self._journey_step == 2:
-            # Validated: the completion language, beside the model row
-            # where the journey happened — the global Start's flash is
-            # the monitor's half (model_validated). The re-derivations
-            # (a scheme flip, a notch move) wear the advance's own mode
-            # (#1083 QA walk).
+        btn, _what = self.guidance_target()
+        if (
+            self._journey_step == 2
+            and btn is None
+            and self._journey_validated_model == self._selected_download()
+        ):
+            # The earned model, still ready: the completion language, beside
+            # the model row where the journey happened — the global Start's
+            # flash is the monitor's half (model_validated). The
+            # re-derivations (a scheme flip, a notch move) wear the advance's
+            # own mode (#1083 QA walk).
             gui_card.style_callout_label(self.callout_download)
             self.callout_download.setText(
                 self._journey_completion_text(verified=self._journey_advance_verified)
@@ -1572,10 +1682,18 @@ class SettingsLifecycleController(QObject):
             self.callout_download.setVisible(True)
             self.callout_install.setVisible(False)
             return
-        # Step 1: blocked — the language follows the engine choice, the
-        # row follows the target. The words are the step guide's own
-        # (_journey_step_one_text): one wording, both surfaces.
-        btn, _what = self.guidance_target()
+        if btn is None:
+            # Ready but no completion claim to make: Step 1 whose model got
+            # cached, or Step 2 on a model other than the earned one (an
+            # engine switch, a notch move, a language pick) — the row stands
+            # down and the step guide carries the next move. No stale claim
+            # survives the choice that retired it (#1083 QA walk #2).
+            self.callout_download.setVisible(False)
+            self.callout_install.setVisible(False)
+            return
+        # Blocked: the step-1 language, beside the pointed-at control. The
+        # words are the step guide's own (_journey_step_one_text): one
+        # wording, both surfaces.
         text = self._journey_step_one_text()
         if btn is self.install_btn:
             gui_card.style_callout_label(self.callout_install)
@@ -1588,8 +1706,6 @@ class SettingsLifecycleController(QObject):
             self.callout_download.setVisible(True)
             self.callout_install.setVisible(False)
         else:
-            # No target (the engine became ready between fires): the row
-            # stands down — the step guide carries the next move.
             self.callout_download.setVisible(False)
             self.callout_install.setVisible(False)
 
