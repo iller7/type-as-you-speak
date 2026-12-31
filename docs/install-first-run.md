@@ -65,7 +65,7 @@ On validated success the row flips to the completion language — a verify-only 
 
 Pressing **Start** before the engine is ready is refused with the reason — no cached model under strict offline, or the engine's optional tools missing — in the status bar (under the app's own name, "Dictation: …") and a desktop notification, before the volume or the microphone is touched; the refusal guides with the same rule, so the warning and the fix arrive together. Download the model or install the tools first, as above. 
 
-CPU inference is available without an NVIDIA GPU. Installing GPU runtime libraries or passing a container build does not establish GPU acceleration; see [explicit hardware verification](test-evidence.md#explicit-gpu-recognition).
+CPU inference is available without an NVIDIA GPU. Installing GPU runtime libraries or passing a container build does not establish GPU acceleration; see [explicit hardware verification](evidence-gpu.md).
 
 ## Next step
 
