@@ -33,7 +33,7 @@ DEFAULTS = {
     "cohere_model": "2.0-nano",  # cohere: transcribe 2 nano (450M, 14 languages, Apache-2.0); "2.0" is the 2B sibling; a full owner/repo id works too
     "language": "en",
     "cohere_language": "auto",  # cohere: one of its 14 ISO 639-1 codes, or "auto" to detect; granite/parakeet accept no hint
-    "device": "auto",  # auto | cuda | rocm | cpu   (auto = GPU if present, else CPU)
+    "device": "auto",  # one of DEVICE_VALUES (auto = GPU if present, else CPU)
     "cpu_threads": 2,  # CTranslate2 CPU-side threads (caps the per-round CPU spike)
     # ---- resident engine (opt-in, #427) ---------------------------------------
     # Keep the ASR model warm between sessions: a separate long-lived holder
@@ -304,6 +304,13 @@ DEFAULTS = {
     # speak; the config warning names the key.
     "speech_readback": False,
 }
+
+# The device row's vocabulary — the one home for the fact (#1080). The
+# GUI's Device radios are built from it and the enum check further down
+# reads it; the DEFAULTS comment points here instead of re-spelling it.
+# The GPU subset that demands a GPU proof is toolchain.GPU_DEVICES' own
+# declaration — a different fact, not a copy of this one.
+DEVICE_VALUES = ("auto", "cuda", "rocm", "cpu")
 
 # Per-engine commit-lag floors (#288 install-tools walk, 2026-12-15): a lag
 # under ~2.5 s commits words before Whisper's first-sentence context forms
@@ -665,6 +672,38 @@ def _flatten(data: dict) -> dict:
 _SALVAGE_CLIP = 60
 _SALVAGE_MAX_CONTINUATION = 20
 
+# Which keys carry a closed vocabulary (#1072). A file value outside the
+# vocabulary names no setting the app can honour — the callout says so
+# instead of the value falling back in silence. Each vocabulary has its
+# one home: the engine's is the registry (engines.names()), the device
+# row's is DEVICE_VALUES beside DEFAULTS.
+_ENUM_KEYS = ("engine", "device")
+
+
+def _enum_value_ok(key: str, value: str) -> bool:
+    """Can the app honour this value? The engine check rides the
+    resolution's normalisation (strip + lower against the registry, so a
+    value the app WOULD honour is never called out); the device check is
+    DEVICE_VALUES' — the row's one vocabulary."""
+    if key == "engine":
+        return value.strip().lower() in _engines.names()
+    return value in DEVICE_VALUES
+
+
+def _line_of_key(path: Path, key: str) -> int | None:
+    """The file's first line naming the key — the callout's "where" for
+    a value that parses but cannot be honoured (tomllib gives no
+    positions, and the salvage walker only runs on a failed parse)."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return None
+    pattern = re.compile(rf'^\s*(?:{re.escape(key)}|"{re.escape(key)}")\s*=')
+    for i, line in enumerate(text.splitlines(), 1):
+        if pattern.match(line):
+            return i
+    return None
+
 
 def _clip_fragment(text: str) -> str:
     """The fragment of a broken line, clipped for the callout. The
@@ -756,6 +795,19 @@ def _salvage_user_config(path: Path) -> tuple[dict, list[dict]]:
                 }
             )
             continue
+        # #1072: the value parses but names nothing the app can honour —
+        # the setting keeps its default like a broken line does, and the
+        # callout names the valid set.
+        if plain_key in _ENUM_KEYS and not _enum_value_ok(plain_key, str(value)):
+            problems.append(
+                {
+                    "key": plain_key,
+                    "line": line_no,
+                    "fragment": _clip_fragment(fragment),
+                    "reason": "unknown-value",
+                }
+            )
+            continue
         recovered[plain_key] = value
     return recovered, problems
 
@@ -763,10 +815,14 @@ def _salvage_user_config(path: Path) -> tuple[dict, list[dict]]:
 def config_problems() -> list[dict]:
     """#1072: the settings the user's file could not supply — the feed
     for the settings window's callout (what the config specifies, what is
-    valid, where). Empty unless the file failed to parse: an odd-but-valid
-    value stays config_warnings' territory. The fragments carry the file's
-    own text — the callout shows them on the user's screen, and this list
-    must never reach logs, doctor output or bug reports."""
+    valid, where). Two ways a setting goes unsupplied: the file failed to
+    parse whole (the salvage records each unreadable line), or the file
+    parses but a value names nothing the app can honour (an unknown
+    engine or device — the resolution would fall back in silence). An
+    odd-but-valid value stays config_warnings' territory. The fragments
+    carry the file's own text — the callout shows them on the user's
+    screen, and this list must never reach logs, doctor output or bug
+    reports."""
     p = user_config_path()
     if not p.is_file():
         return []
@@ -774,10 +830,24 @@ def config_problems() -> list[dict]:
         import tomllib
 
         with open(p, "rb") as f:
-            tomllib.load(f)
+            data = tomllib.load(f)
     except Exception:
         return _salvage_user_config(p)[1]
-    return []
+    problems: list[dict] = []
+    flat = _flatten(data)
+    for key in _ENUM_KEYS:
+        value = flat.get(key)
+        if not isinstance(value, str) or _enum_value_ok(key, value):
+            continue
+        problems.append(
+            {
+                "key": key,
+                "line": _line_of_key(p, key),
+                "fragment": _clip_fragment(value),
+                "reason": "unknown-value",
+            }
+        )
+    return problems
 
 
 def _load_user_config() -> dict:

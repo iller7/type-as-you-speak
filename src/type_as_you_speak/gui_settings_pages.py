@@ -65,7 +65,7 @@ from . import (
     gui_wave,
     status,
 )
-from .config import load_config
+from .config import DEVICE_VALUES, load_config
 from .gui_pages import spin_box
 
 
@@ -580,16 +580,18 @@ class ModelPage(_OwnerPage):
         # fallback order the Help entry describes.
         cpu_name = status._cpu_name()
         cpu_vendor = status._cpu_vendor()
+        # The row's membership and order are config.DEVICE_VALUES' — the
+        # one home for the vocabulary (#1080). This dict carries each
+        # option's prose and availability; a vocabulary entry without one
+        # fails loudly at build time instead of the row silently drifting.
+        device_display: dict[str, tuple[str, str, bool]] = {
+            "auto": (self.tr("Auto (GPU first -> CPU)"), gui_data.TIPS["device"], True),
+            "cuda": (self.tr("GPU - CUDA (NVIDIA)"), cuda_tip, cuda_ok),
+            "rocm": (self.tr("GPU - ROCm (AMD)"), rocm_tip, rocm_ok),
+            "cpu": (cpu_name or self.tr("CPU"), gui_data.TIPS["device"], True),
+        }
         options: list[tuple[str, str, str, bool]] = [
-            (
-                "auto",
-                self.tr("Auto (GPU first -> CPU)"),
-                gui_data.TIPS["device"],
-                True,
-            ),
-            ("cuda", self.tr("GPU - CUDA (NVIDIA)"), cuda_tip, cuda_ok),
-            ("rocm", self.tr("GPU - ROCm (AMD)"), rocm_tip, rocm_ok),
-            ("cpu", cpu_name or self.tr("CPU"), gui_data.TIPS["device"], True),
+            (key, *device_display[key]) for key in DEVICE_VALUES
         ]
         dev_row = QVBoxLayout()
         for key, label, tip, ok in options:

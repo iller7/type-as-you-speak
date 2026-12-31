@@ -9,7 +9,7 @@ import os
 import site
 
 from . import privacy as _privacy
-from . import cuda, runtime, session_log, system
+from . import cuda, runtime, session_log, system, toolchain
 from .engines import (
     FailureKind,
     ModelSetupError,
@@ -170,7 +170,7 @@ def build_model():
     # device in (auto, cuda, rocm): try the GPU, biggest model that fits first.
     # (A CTranslate2 ROCm build presents its AMD GPU as a "cuda" device via
     # HIP, so all GPU paths use the same device string.)
-    gpu_label = device if device in ("cuda", "rocm") else "cuda"
+    gpu_label = device if device in toolchain.GPU_DEVICES else "cuda"
     ladder = fallback_ladder(name)
     last_error = None
     # The terminal error must name every candidate's cause (#765): keeping

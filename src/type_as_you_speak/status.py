@@ -15,7 +15,7 @@ import subprocess
 import time
 
 from . import __version__
-from . import config, gpus, runtime, state_files, system, wiring
+from . import config, gpus, runtime, state_files, system, toolchain, wiring
 from .engines import diagnostic_model
 
 # A level sample older than this is treated as absent (null) — the engine
@@ -207,7 +207,7 @@ def _session_status(cfg: dict) -> tuple[dict, bool]:
     # the version is then the identity). The human line renders the same
     # field, so scripts and people read one contract.
     st["build"] = disclosure["build"]
-    return st, bool(live and st["device"] in ("cuda", "rocm"))
+    return st, bool(live and st["device"] in toolchain.GPU_DEVICES)
 
 
 def _proc_rss_kb(pid: int):

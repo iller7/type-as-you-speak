@@ -1850,6 +1850,19 @@ def test_a_failed_gpu_probe_is_not_called_absence(gui_env, monkeypatch, destroy_
         destroy_window(win)
 
 
+def test_device_radios_are_built_from_the_vocabulary(gui_env, destroy_window):
+    # One home for the device vocabulary (#1080): the row's membership
+    # and order are config.DEVICE_VALUES' — the radios read it instead
+    # of keeping a copy, so vocabulary and row cannot drift apart.
+    from type_as_you_speak import config, gui_settings as gs
+
+    win = gs.SettingsWindow(embedded=True)
+    try:
+        assert list(win._dev_btns.keys()) == list(config.DEVICE_VALUES)
+    finally:
+        destroy_window(win)
+
+
 @pytest.mark.parametrize("cached", [False, True])
 def test_language_switch_tracks_the_multilingual_model(standalone, monkeypatch, cached):
     from type_as_you_speak import gui_system
@@ -2849,6 +2862,37 @@ def test_a_broken_config_rises_a_callout_and_a_fixed_file_stands_it_down(standal
     standalone.reload()
     for label in list(standalone._problem_callouts.values()) + [top]:
         assert label.isHidden()
+
+
+def test_an_unknown_engine_value_rises_a_callout_on_a_clean_file(standalone):
+    """#1072: the file parses, but "coherae" names no engine the app can
+    honour — the resolution would fall back to whisper in silence (the
+    warnings channel's position-only note is the only other signal). The
+    callout says it on screen instead: the valid values, what the config
+    specifies, and where. The maintainer's report: 'i changed the engine
+    to engine = "coherae" but got no callout'."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('engine = "coherae"\n', encoding="utf-8")
+    standalone.reload()
+    # The app runs on the fallback — the callout explains the substitution.
+    eng_callout = standalone._problem_callouts.get("engine")
+    assert eng_callout is not None, "no engine callout on an unknown value"
+    assert not eng_callout.isHidden()
+    text = eng_callout.text()
+    assert "engine: valid values are" in text
+    # The registry's order is registration order, not a contract — pin
+    # the SET, not the sequence.
+    clause = text.split("valid values are ")[1].split(" — your config")[0]
+    assert set(clause.split(", ")) == {"whisper", "granite", "parakeet", "cohere"}
+    assert "coherae" in text  # what the config specifies
+    assert "(line 1)" in text
+    # A value the app can honour stands the row down.
+    path.write_text('engine = "cohere"\n', encoding="utf-8")
+    standalone.reload()
+    assert eng_callout.isHidden()
 
 
 # ---- one UI language (#992): the settings family wears the register -------

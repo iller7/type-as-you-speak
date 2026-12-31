@@ -864,3 +864,98 @@ def test_backup_user_config_copies_the_file_before_it_is_touched(tmp_path, monke
     assert path.read_bytes() == broken  # the backup leaves the original alone
     path.unlink()
     assert config.backup_user_config() is None
+
+
+# ---- #1072: values that parse but the app cannot honour ---------------------
+
+
+def test_an_unknown_engine_value_is_a_problem_on_a_clean_file(tmp_path, monkeypatch):
+    """#1072: the file parses, but "coherae" is not an engine the app can
+    honour — the callout must say the valid values and what the config
+    specifies, not let the value fall back to whisper in silence. The
+    value is NOT recovered: the setting keeps its default like a broken
+    line does."""
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    path = config.user_config_path()
+    path.parent.mkdir()
+    path.write_text('engine = "coherae"\n', encoding="utf-8")
+    loaded = config.load_config()
+    assert loaded["engine"] == config.DEFAULTS["engine"]
+    problems = config.config_problems()
+    assert [p["key"] for p in problems] == ["engine"]
+    assert problems[0]["reason"] == "unknown-value"
+    assert problems[0]["line"] == 1
+    assert problems[0]["fragment"] == "coherae"
+
+
+def test_an_unknown_device_value_is_a_problem(tmp_path, monkeypatch):
+    """#1072: the device vocabulary is the core's own (the DEFAULTS
+    comment states it); a value outside it cannot be honoured and the
+    callout names the valid set."""
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    path = config.user_config_path()
+    path.parent.mkdir()
+    path.write_text('device = "gpu"\n', encoding="utf-8")
+    problems = config.config_problems()
+    assert [p["key"] for p in problems] == ["device"]
+    assert problems[0]["reason"] == "unknown-value"
+    assert problems[0]["fragment"] == "gpu"
+
+
+def test_the_engine_check_normalises_like_the_resolution(tmp_path, monkeypatch):
+    """#1072: the resolution lowercases and strips before comparing —
+    the callout's check rides the same normalisation, so a value the
+    app WOULD honour is never called out."""
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    path = config.user_config_path()
+    path.parent.mkdir()
+    path.write_text('engine = " Whisper "\n', encoding="utf-8")
+    assert config.config_problems() == []
+
+
+def test_an_unknown_value_inside_a_broken_file_is_recorded_too(tmp_path, monkeypatch):
+    """#1072: the salvage path carries the same rule — a line that
+    parses but names no engine the app can honour is a problem, and the
+    setting keeps its default."""
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    path = config.user_config_path()
+    path.parent.mkdir()
+    path.write_text(
+        'engine = "coherae"\ndevice = "auto"\nbroken = = x\nbad [ =\n',
+        encoding="utf-8",
+    )
+    loaded = config.load_config()
+    assert loaded["engine"] == config.DEFAULTS["engine"]
+    assert loaded["device"] == "auto"  # the valid line still recovers
+    problems = config.config_problems()
+    by_key = {p["key"]: p for p in problems}
+    assert by_key["engine"]["reason"] == "unknown-value"
+    assert by_key["engine"]["line"] == 1
+    # The salvage path's other faces still ride along: a line whose value
+    # cannot parse is attributed to its key, a line with no key at all
+    # stays unattributable.
+    assert by_key["broken"]["reason"] == "unreadable"
+    assert any(p["key"] is None for p in problems)
+
+
+def test_odd_but_valid_values_stay_the_warnings_channel(tmp_path, monkeypatch):
+    """#1072's boundary, pinned: a value that parses, fits its type and
+    names a word the app can honour is config_warnings' territory — the
+    callout stays silent for it even on an otherwise clean file."""
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    path = config.user_config_path()
+    path.parent.mkdir()
+    path.write_text(
+        'engine = "whisper"\ncpu_threads = 9999\ndevice = "cpu"\n', encoding="utf-8"
+    )
+    assert config.config_problems() == []
