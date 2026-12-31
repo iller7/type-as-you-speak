@@ -128,7 +128,13 @@ class AboutView(QWidget):
         intro.setWordWrap(True)
         v.addWidget(intro)
         self._commands = list(cli.iter_subcommands())
-        v.addWidget(self._command_table())
+        self._command_table_widget = self._command_table()
+        v.addWidget(self._command_table_widget)
+        # #1048: the rows answer to the cursor — the bridge re-wears the
+        # rule on every appearance change (token-table swap or scheme
+        # move), like style_tab_bar's hosts do.
+        gui_wave.scheme_changed.connect(self._apply_table_hover_style)
+        self._apply_table_hover_style()
         # The in-page reference box is the standalone window's help surface:
         # that host carries no Help panel. The monitor's About tab omits the
         # box and feeds the panel through `reference` — one help surface per
@@ -422,7 +428,8 @@ class AboutView(QWidget):
         table.itemSelectionChanged.connect(self._show_selected_command)
         # Hover previews the reference like every other row in this window
         # (the cursor reveals help, issue #285 walk): selection pins, the
-        # cursor browses.
+        # cursor browses. #1048: the row under the cursor also lights up —
+        # the browse affordance made visible.
         table.cellEntered.connect(lambda row, _col: self._show_command(row))
         # The table shows every row at its natural height: it sits on a page
         # that scrolls as a whole, and a second scrollbar nested inside the
@@ -434,6 +441,22 @@ class AboutView(QWidget):
             table.horizontalHeader().height() + rows + 2 * table.frameWidth()
         )
         return table
+
+    def _apply_table_hover_style(self, _scheme: object = None) -> None:
+        """#1048: the row under the cursor answers with the register's hover
+        step — the browse affordance the detail box already promises. The
+        rule is scoped to ``::item:hover`` and fed from the palette's tint
+        (the checked/pressed family gui_card wears), so both schemes get
+        their own step and no hard-coded colour appears. The rule matches
+        only the hovered cell, so non-hovered rows keep palette-driven
+        painting — the #677/#830 lesson is about widget-level rules
+        stopping propagation below them, and table items are not widgets.
+        Re-worn on every appearance change through the bridge, like
+        ``style_tab_bar``'s hosts do."""
+        t = gui_wave.current_palette()
+        self._command_table_widget.setStyleSheet(
+            f"QTableWidget::item:hover {{ background: {t['tint']}; }}"
+        )
 
     def _show_selected_command(self) -> None:
         self._show_command(self.sender().currentRow())

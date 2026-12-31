@@ -90,6 +90,41 @@ def test_hovering_a_command_previews_its_reference(about_env):
         assert "\x1b" not in text
 
 
+def test_command_table_rows_answer_to_hover(about_env):
+    """#1048: the row under the cursor shows a highlight — the browse
+    affordance the detail box promises ("Hover or select a command …").
+    The rule is scoped to the table and fed from the palette's tint step
+    (the register's checked/pressed family) — no hard-coded colours."""
+    from type_as_you_speak import gui_help, gui_wave
+
+    about = gui_help.AboutView()
+    table = _table(about)
+    sheet = table.styleSheet()
+    assert ":hover" in sheet, "the command table gives no hover feedback"
+    assert gui_wave.current_palette()["tint"] in sheet
+
+
+def test_the_hover_rule_follows_the_appearance(about_env, monkeypatch, tmp_path):
+    """#1048: the rule re-wears on an appearance change — the bridge emits
+    when the resolved token table swaps or the scheme moves, so a
+    same-scheme theme switch gets the new tint too (the style_tab_bar
+    precedent, through AboutView's own connection)."""
+    from type_as_you_speak import gui_help, gui_wave
+
+    gui_wave.set_appearance(None)
+    try:
+        about = gui_help.AboutView()
+        table = _table(about)
+        light_tint = gui_wave.current_palette()["tint"]
+        assert light_tint in table.styleSheet()
+        gui_wave.set_appearance("dracula")
+        dracula_tint = gui_wave.THEMES["dracula"]["tint"]
+        assert dracula_tint in table.styleSheet()
+        assert light_tint not in table.styleSheet()
+    finally:
+        gui_wave.set_appearance(None)
+
+
 def test_the_host_without_a_box_emits_the_reference(about_env):
     """One help surface per host (#230): the monitor's About tab omits the
     in-page box and emits the reference for its Help panel; the standalone
