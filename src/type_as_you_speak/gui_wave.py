@@ -647,6 +647,20 @@ class ScopeView(QQuickWidget):
         super().resizeEvent(event)
         self._fit()
 
+    def showEvent(self, event) -> None:
+        # #1024: re-showing the surface (the Monitor's Live tab round-trip,
+        # the pill's Show/Hide) re-fits the QML root and requests a fresh
+        # paint — a frozen field must not surface a stale render from a
+        # surface the compositor invalidated while hidden. One
+        # implementation for every host of the shared scope.
+        super().showEvent(event)
+        self._fit()
+        root = self.rootObject()
+        if root is not None:
+            count = root.property("repaintRequest")
+            if count is not None:
+                root.setProperty("repaintRequest", int(count) + 1)
+
     def _fit(self) -> None:
         root = self.rootObject()
         if root is not None:

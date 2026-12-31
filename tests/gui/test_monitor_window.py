@@ -2588,3 +2588,29 @@ def test_the_window_geometry_is_stable_across_every_tab_pair(make_monitor):
                 f"changed the geometry: {geometry} -> "
                 f"{(mon.width(), mon.height())}"
             )
+
+
+def test_reshowing_the_live_tab_requests_a_waveform_repaint(make_monitor):
+    """#1024: the Live tab round-trip (dictation stopped, field frozen,
+    navigate away and back) must request a fresh paint of the scope — the
+    surface the compositor showed while hidden can be stale. The wave is a
+    shared ScopeView; its showEvent bumps the QML's repaintRequest."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak.monitor import TAB_INDEX
+
+    mon = make_monitor()
+    mon.show()
+    QApplication.processEvents()
+    mon.tabs.setCurrentIndex(TAB_INDEX["history"])
+    QApplication.processEvents()
+    root = mon.wave.rootObject()
+    assert root is not None and isinstance(root.property("repaintRequest"), int), (
+        "the shared scope has no repaintRequest hook — #1024"
+    )
+    before = root.property("repaintRequest")
+    mon.tabs.setCurrentIndex(TAB_INDEX["monitor"])
+    QApplication.processEvents()
+    assert root.property("repaintRequest") > before, (
+        "re-showing the Live tab did not request a waveform repaint — #1024"
+    )

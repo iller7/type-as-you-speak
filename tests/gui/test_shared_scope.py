@@ -445,3 +445,81 @@ def test_popup_meter_reads_atomic_replacements_and_stops_when_hidden(
     state_files.write_level(0.9, plasma=True)
     reader.read()
     assert samples == [0.35, 0]
+
+
+def test_the_scope_requests_a_repaint_when_the_host_resurfaces(monkeypatch):
+    # #1024: after a dictation stops the field freezes (animating false, the
+    # frame timer off). A hide/re-show of the surface — the Monitor's Live
+    # tab round-trip, the pill's Show/Hide — must present a FRESH paint: a
+    # frozen field must not surface a stale/blank render from a surface the
+    # compositor invalidated while hidden. The host (ScopeView) bumps the
+    # shared `repaintRequest` counter on every show; the QML turns that into
+    # requestPaint. This pins both halves of the contract.
+    import pytest
+
+    pytest.importorskip("PySide6")
+    from PySide6.QtCore import QUrl
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
+
+    from type_as_you_speak.gui_wave import ScopeView
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+    assert app is not None, "a QApplication must exist for the QQuickWidget"
+
+    host = QWidget()
+    lay = QVBoxLayout(host)
+    lay.setContentsMargins(0, 0, 0, 0)
+    view = ScopeView(host)
+    lay.addWidget(view)
+    view.setSource(QUrl.fromLocalFile(str(PACKAGE_SCOPE)))
+    view.resize(220, 60)
+    host.show()
+    QTest.qWait(150)
+    try:
+        root = view.rootObject()
+        assert root is not None, "waveform.qml did not load"
+        assert isinstance(root.property("repaintRequest"), int), (
+            "the shared scope has no repaintRequest hook — #1024"
+        )
+
+        # Feed the frozen-field state the way the monitor does (reassigned
+        # samples), then hide/re-show the surface.
+        import time
+
+        now = time.time()
+        root.setProperty(
+            "samples",
+            [
+                {"ts": now - 0.2, "lvl": 0.3},
+                {"ts": now, "lvl": 0.8},
+                {"ts": now + 0.1, "lvl": 0.5},
+            ],
+        )
+        root.setProperty("animating", False)
+        QTest.qWait(80)
+        before = root.property("repaintRequest")
+        host.hide()
+        QTest.qWait(80)
+        host.show()
+        QTest.qWait(150)
+        after = root.property("repaintRequest")
+        assert after > before, (
+            f"re-showing the surface did not request a repaint "
+            f"({before} -> {after}) — a stale frozen field can surface — #1024"
+        )
+        # And the frozen field itself survives the round-trip (the invariant
+        # the issue's screenshot failed): ink is still on the surface.
+        img = view.grab().toImage()
+        bg = img.pixel(0, 0)
+        ink = sum(
+            1
+            for y in range(0, img.height(), 3)
+            for x in range(0, img.width(), 3)
+            if img.pixel(x, y) != bg
+        )
+        assert ink > 0, "the frozen field vanished across a hide/re-show — #1024"
+    finally:
+        host.deleteLater()
+        QTest.qWait(10)

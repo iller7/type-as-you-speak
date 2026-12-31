@@ -18,6 +18,9 @@
 // {ts, lvl} samples (ts in seconds, lvl 0..1) plus an `animating` flag.
 // The ~60 fps frame Timer runs while animating with >= 2 samples; a host
 // that mutates the bound array without reassigning leaves the timer off.
+// A host that hides and re-shows the surface bumps `repaintRequest`
+// (ScopeView does this on every show) so a frozen field is never presented
+// from a surface the compositor invalidated while hidden (#1024).
 //
 // Colours are properties so hosts can follow the system colour scheme from
 // the shared Python token table (gui_wave.PALETTE_*); the defaults are the
@@ -40,6 +43,13 @@ Item {
     property color faceColor: "#1b1825"
     property color accentColor: "#dea6f7"
     property color tintColor: "#2f263a"
+    // #1024: hosts bump this counter to request an explicit repaint — a
+    // hide/re-show of the surface (the Monitor's Live tab round-trip, the
+    // pill's Show/Hide) must present a fresh paint even when the field is
+    // frozen (no samples landing, frame timer off): the compositor can
+    // surface a stale/blank render from a surface it invalidated while
+    // hidden. ScopeView bumps it on every show.
+    property int repaintRequest: 0
 
     // Paint immediately when a new sample lands (covers the "just went stale —
     // show the final frozen field" case where the frame timer is not running).
@@ -47,6 +57,7 @@ Item {
     onFaceColorChanged: scope.requestPaint()
     onAccentColorChanged: scope.requestPaint()
     onTintColorChanged: scope.requestPaint()
+    onRepaintRequestChanged: scope.requestPaint()
 
     readonly property real waveSeconds: 6.0     // how much history is shown
     readonly property real floor: 0.30          // contrast stretch (quiet near 0)
