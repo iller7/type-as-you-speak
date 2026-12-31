@@ -768,3 +768,99 @@ def test_corrections_warnings_missing_file_says_missing_and_still_checks_inline(
     assert f"cleanup rules file {path}: 1 malformed line(s) skipped" in warnings, (
         warnings
     )
+
+
+# ---- #1072: the broken file still supplies what it can -----------------------
+
+
+def test_salvage_recovers_valid_lines_and_records_the_broken(tmp_path, monkeypatch):
+    """#1072: a file that cannot be parsed whole still supplies what it can —
+    valid key = value lines apply, the broken settings keep their defaults and
+    are recorded with their line and fragment for the on-screen callout."""
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    path = config.user_config_path()
+    path.parent.mkdir()
+    path.write_text(
+        'engine = "whisper"\n'
+        "model_name = \n"
+        'device = "auto"\n'
+        'cpu_threads = "many"\n'
+        "this is not toml at all\n",
+        encoding="utf-8",
+    )
+    loaded = config.load_config()
+    assert loaded["engine"] == "whisper"
+    assert loaded["device"] == "auto"
+    assert loaded["model_name"] == config.DEFAULTS["model_name"]
+    assert loaded["cpu_threads"] == config.DEFAULTS["cpu_threads"]
+    problems = config.config_problems()
+    by_key = {p["key"]: p for p in problems}
+    assert by_key["model_name"]["line"] == 2  # names the line
+    assert by_key["cpu_threads"]["expected"] == "a whole number"  # the type wording
+    assert '"many"' in by_key["cpu_threads"]["fragment"]  # says what was specified
+    assert any(p["key"] is None and p["line"] == 5 for p in problems)
+
+
+def test_salvage_carries_a_multiline_array(tmp_path, monkeypatch):
+    """#1072: an array spanning lines is one value, not two broken lines —
+    the salvage follows the brackets."""
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    path = config.user_config_path()
+    path.parent.mkdir()
+    path.write_text(
+        'engine = "cohere"\n'
+        'cleanup_fillers = ["um",\n'
+        '                 "uh"]\n'
+        "broken = = x\n",
+        encoding="utf-8",
+    )
+    loaded = config.load_config()
+    assert loaded["cleanup_fillers"] == ["um", "uh"]
+    problems = config.config_problems()
+    assert [p["key"] for p in problems] == ["broken"]
+
+
+def test_config_problems_is_empty_for_a_clean_file(tmp_path, monkeypatch):
+    """#1072: the callout's feed speaks only when the file failed to parse —
+    a clean file with an odd-but-valid value stays config_warnings' territory."""
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    path = config.user_config_path()
+    path.parent.mkdir()
+    path.write_text('engine = "whisper"\ncpu_threads = 4\n', encoding="utf-8")
+    assert config.config_problems() == []
+
+
+def test_salvage_ignores_unknown_keys(tmp_path, monkeypatch):
+    """#1072: an unknown key is parsed fine and ignored as always — the
+    warning channel's territory, not the callout's."""
+    for name in config._ENV_MAP:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    path = config.user_config_path()
+    path.parent.mkdir()
+    path.write_text("bogus_key = 1\nbroken = = x\n", encoding="utf-8")
+    problems = config.config_problems()
+    assert [p["key"] for p in problems] == ["broken"]
+    assert "bogus_key" not in config.load_config()
+
+
+def test_backup_user_config_copies_the_file_before_it_is_touched(tmp_path, monkeypatch):
+    """#1072: a save over an unparseable file backs it up first — a byte
+    copy under the same .bak- naming the Reset uses."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    path = config.user_config_path()
+    path.parent.mkdir()
+    broken = b"not = = toml\n"
+    path.write_bytes(broken)
+    backup = config.backup_user_config()
+    assert backup is not None and backup.is_file()
+    assert backup.read_bytes() == broken
+    assert path.read_bytes() == broken  # the backup leaves the original alone
+    path.unlink()
+    assert config.backup_user_config() is None

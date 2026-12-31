@@ -74,6 +74,7 @@ import tomlkit
 
 from . import __version__
 from . import config
+from . import engines as _engines
 from . import privacy, settings_store
 from . import setup
 from .gui_pages import HistoryPage, SystemPage, TypingPage
@@ -480,6 +481,18 @@ class SettingsWindow(QMainWindow):
         # #1026: auto-save machinery first — reload() below settles the
         # initial state against it.
         self._last_written_content: str | None = None
+        # #1072: the broken-file state — the episode flag for the
+        # backup-before-overwrite (one backup per broken episode, reset
+        # when the file parses cleanly again), and the callout labels: one
+        # per page that owns a problem, created on demand, riding the
+        # page into whichever host composes it.
+        self._broken_file_backed_up = False
+        self._problem_callouts: dict[QWidget, QLabel] = {}
+        # The callout's treatment bakes the scheme's tokens, so the flip
+        # re-derives the rows through the one refresh — a bound method,
+        # per the #922 contract. Connected for both hosts: the pages
+        # travel with the monitor.
+        gui_wave.scheme_changed.connect(self._refresh_problem_callouts)
         self._autosave_timer = QTimer(self)
         self._autosave_timer.setSingleShot(True)
         self._autosave_timer.timeout.connect(self._autosave)
@@ -1002,6 +1015,9 @@ class SettingsWindow(QMainWindow):
         self._tray_applied_visible = bool(self._fields["tray_visible"].isChecked())
         self._autosave_timer.stop()
         self._set_save_state(self.tr("All changes saved"), True)
+        # #1072: the callout mirrors whatever the file just loaded — a
+        # broken file's problems rise here, a fixed file stands them down.
+        self._refresh_problem_callouts()
         self._say(self._corrections_error or self.tr("Settings reloaded from config."))
 
     def _on_keep_above_toggled(self, checked: bool) -> None:
@@ -1113,14 +1129,19 @@ class SettingsWindow(QMainWindow):
             if path.is_file():
                 try:
                     doc = tomlkit.parse(path.read_text(encoding="utf-8"))
-                except tomlkit.exceptions.TOMLKitError as exc:
-                    # #896: the generic except below dead-ends without
-                    # saying which file failed or what the exits are —
-                    # the parse gets its own dialog instead. The
-                    # fail-safe is unchanged: nothing is written, and
-                    # the unparseable file is never overwritten.
-                    self._config_parse_failed(path, exc, quiet=quiet)
-                    return
+                except tomlkit.exceptions.TOMLKitError:
+                    # #1072: the file cannot be parsed whole — no popup,
+                    # no dead end: back it up once per episode (the .bak-
+                    # pattern the Reset uses), then take the fresh-file
+                    # path below — seed the sample and write the widgets
+                    # over it. The callout names what the file could not
+                    # supply; the backup keeps the original reversible by
+                    # hand. #896's never-overwrite failsafe is superseded
+                    # by back-up-then-write, the maintainer's call.
+                    if not self._broken_file_backed_up:
+                        config.backup_user_config()
+                        self._broken_file_backed_up = True
+                    doc = tomlkit.parse(setup.bundled_sample_text())
             else:
                 # No file yet: seed the full sample — the bundled commented
                 # file when present, exactly like the reset button and
@@ -1188,6 +1209,11 @@ class SettingsWindow(QMainWindow):
         # change), the snapshot becomes the state the label compares
         # against, and a file this save created starts being watched.
         self._last_written_content = config_text
+        # #1072: the file on disk is what this save wrote — it parses,
+        # the broken episode closed (the next one backs up again), and
+        # the callout stands down.
+        self._broken_file_backed_up = False
+        self._refresh_problem_callouts()
         self._saved_snapshot = self._config_snapshot()
         self._watch_config_path()
         if warnings:
@@ -1370,58 +1396,111 @@ class SettingsWindow(QMainWindow):
         else:
             self._set_save_state(self.tr("Unsaved changes"), False)
 
-    def _config_parse_failed(
-        self, path: Path, exc: Exception, quiet: bool = False
-    ) -> None:
-        """#896: the parse-specific dead-end dialog. The generic
-        "Could not prepare settings." never named the file or offered the
-        exits, while the window itself looked healthy (the load path had
-        recovered to defaults). This one names the file, states that it
-        could not be parsed, and offers the exits: open/repair it by
-        hand, or reset to the first-install defaults — which backs the
-        current file up first. Save never writes over the unparseable
-        file either way. The exception text is tomlkit's, position-only:
-        it never echoes the file's content. #1026: the auto-save path
-        routes the dead-end to the status line instead — the row already
-        carries the exits (Reset to defaults…, Open config file) — so a
-        corrupt file never pops a modal per settle."""
-        if quiet:
-            self._say(
+    # ---- the broken file's callout (#1072) ----------------------------------
+
+    def _refresh_problem_callouts(self) -> None:
+        """#1072: the callout for a config file that could not be parsed
+        whole — one row per page that owns a problem, rising at the page's
+        top in the journey callout's treatment (#990's label mechanism),
+        naming what the config specifies, what is valid and where. The
+        pages travel with the monitor, so both hosts wear it; the
+        fragment stays on the user's screen — config_warnings keeps its
+        redaction contract for everything that leaves the machine."""
+        problems = config.config_problems()
+        pages = set(self._pages.values())
+        by_page: dict[QWidget, list[dict]] = {}
+        for problem in problems:
+            # A line the salvage cannot attribute to a setting lands on
+            # the landing page — the callout must be somewhere visible.
+            page = self._pages["model"]
+            key = problem["key"]
+            if key in ("engine", "device"):
+                # The radio groups are not _fields entries; they live on
+                # the model page by construction.
+                pass
+            elif key is not None and key in self._fields:
+                widget = self._fields[key]
+                while widget is not None and widget not in pages:
+                    widget = widget.parentWidget()
+                if widget is not None:
+                    page = widget
+            by_page.setdefault(page, []).append(problem)
+        for page, label in self._problem_callouts.items():
+            if page not in by_page:
+                label.setVisible(False)
+        for page, entries in by_page.items():
+            label = self._problem_callout(page)
+            lines = [
                 self.tr(
-                    "Your configuration file could not be parsed ({p}): "
-                    "nothing was saved and the file was not touched. "
-                    "Repair it by hand and the next change saves, or use "
-                    "Reset to defaults… — your current file is backed up "
-                    "first."
-                ).format(p=str(path))
+                    "Some settings in config.toml could not be read — "
+                    "they keep their defaults:"
+                )
+            ]
+            lines += [self._problem_line(entry) for entry in entries]
+            lines.append(
+                self.tr(
+                    "Repair the file by hand, or make any change — "
+                    "saving backs it up first and writes over it."
+                )
             )
-            return
-        box = QMessageBox(self.window())
-        box.setIcon(QMessageBox.Icon.Critical)
-        box.setWindowTitle(self.tr("Save failed"))
-        box.setText(self.tr("Your configuration file could not be parsed:"))
-        box.setInformativeText(
-            self.tr(
-                "{p}\n\n{e}\n\n"
-                "Nothing was saved, and the file was not touched. "
-                "Repair it by hand and save again, or reset to the "
-                "first-install defaults — your current file is backed "
-                "up first."
-            ).format(p=str(path), e=exc)
+            label.setText("\n".join(lines))
+            label.setVisible(True)
+
+    def _problem_callout(self, page: QWidget) -> QLabel:
+        """The page's callout row, created on demand at its top — the
+        label rides the page into whichever host composes it. The
+        treatment is re-derived on every pass (the scheme flip's words:
+        #990's tokens bake per scheme)."""
+        label = self._problem_callouts.get(page)
+        if label is None:
+            label = QLabel("")
+            label.setTextFormat(Qt.TextFormat.PlainText)
+            label.setWordWrap(True)
+            layout = page.layout()
+            if isinstance(layout, QFormLayout):
+                # The form's top row: insertRow takes the widget (a
+                # bare insertWidget is a QBoxLayout-only API).
+                layout.insertRow(0, label)
+            else:
+                layout.insertWidget(0, label)
+            self._problem_callouts[page] = label
+        gui_card.style_callout_label(label)
+        return label
+
+    def _problem_line(self, problem: dict) -> str:
+        """One callout line: the setting, what the config specifies, what
+        is valid and where — the maintainer's shape for #1072: "the valid
+        values are x and y, your config specifies z". The enum keys'
+        valid sets are the app's own (the registry's engines, the Device
+        row's options); the rest ride the type wording the config module
+        already carries."""
+        key = problem["key"]
+        if key is None:
+            return self.tr("Line {n} could not be read and was skipped.").format(
+                n=problem["line"]
+            )
+        if key == "engine":
+            expect = self.tr("valid values are {v}").format(
+                v=", ".join(_engines.names())
+            )
+        elif key == "device":
+            # The Device row's own radios carry the option set (#1058's
+            # marks ride the same dict) — the callout reads it rather
+            # than keeping a second copy of the list.
+            expect = self.tr("valid values are {v}").format(v=", ".join(self._dev_btns))
+        else:
+            expect = self.tr("expected {e}").format(
+                e=problem.get("expected") or self.tr("a valid value")
+            )
+        fragment = problem["fragment"]
+        specifies = (
+            self.tr("your config specifies {f}").format(f=repr(fragment))
+            if fragment
+            else self.tr("your config leaves it empty")
         )
-        repair_btn = box.addButton(
-            self.tr("Open the file"), QMessageBox.ButtonRole.ActionRole
+        return self.tr("{key}: {expect} — {specifies} (line {n}).").format(
+            key=key, expect=expect, specifies=specifies, n=problem["line"]
         )
-        reset_btn = box.addButton(
-            self.tr("Reset to defaults…"), QMessageBox.ButtonRole.ActionRole
-        )
-        box.addButton(self.tr("Cancel"), QMessageBox.ButtonRole.RejectRole)
-        box.exec()
-        clicked = box.clickedButton()
-        if clicked is repair_btn:
-            self._open_file(str(path))
-        elif clicked is reset_btn:
-            self.reset_to_defaults()
 
     def _launch_tray(self) -> None:
         """Start the tray icon in the background. A no-op if one is already
@@ -1691,6 +1770,9 @@ class SettingsWindow(QMainWindow):
 
         sample = setup.bundled_sample_text()
         backup = config.reset_to_defaults(sample)
+        # #1072: the file is the parseable sample again — a fresh episode
+        # if it ever breaks once more.
+        self._broken_file_backed_up = False
         self.reload()
         self._say(
             self.tr("Defaults restored. Previous settings backed up to {p}.").format(

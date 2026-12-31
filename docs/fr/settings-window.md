@@ -53,6 +53,8 @@ Les paramètres s'enregistrent tout seuls — il n'y a plus de bouton Save à pr
 
 La fenêtre surveille aussi `config.toml` lui-même : quand une modification a lieu hors de la fenêtre, les champs se rechargent si aucune de vos modifications n'est en attente ; s'il y en a une, c'est un véritable conflit et la fenêtre demande s'il faut garder vos modifications (elles écrasent le fichier) ou recharger depuis le disque (elles sont supprimées). Les écritures de la fenêtre elle-même ne posent jamais cette question.
 
+Un `config.toml` impossible à analyser dans son ensemble n'est pas une impasse : la fenêtre récupère les lignes qu'elle peut lire et les applique, et pour chaque réglage illisible un encadré d'avertissement apparaît en haut de la page concernée, indiquant ce que la configuration spécifie, quelles sont les valeurs valides et à quelle ligne se trouve le problème. Toute modification (ou l'enregistrement) sauvegarde une fois le fichier endommagé puis écrit par-dessus — la sauvegarde permet de récupérer l'original manuellement. L'encadré disparaît lorsque le fichier redevient analysable.
+
 Ce qui reste sur la ligne : **Reset to defaults…** (qui sauvegarde d'abord le fichier actuel) et **Open config file** (qui l'ouvre dans votre éditeur). Les modifications s'appliquent à la session suivante. Tous les deux portent la même apparence conçue que la ligne Live et la pastille — un seul langage visuel pour toute commande d'action en relief de la fenêtre, dans les deux schémas et tous les états (survol, focus, coché, enfoncé, désactivé) ; les glyphes inline de la ligne conservent leur forme inline plate (#992).
 
 Le fichier de configuration lui-même — chemins, moteurs et remplacements par exécution — est documenté dans [Configuration](configuration.md).

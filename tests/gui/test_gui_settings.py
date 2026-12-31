@@ -2763,62 +2763,54 @@ def test_unexpected_save_exception_fails_fast_instead_of_hanging(
     assert "Could not prepare settings." in message  # the dialog's text
 
 
-def test_save_on_an_unparseable_config_names_the_file_and_offers_an_exit(
-    standalone, monkeypatch
-):
-    """#896: an unparseable config.toml dead-ended in the generic
-    "Could not prepare settings." dialog — it never said which file failed
-    to parse, nor what the exits were (repair the file by hand, or reset
-    to defaults with the backup noted), while the window looked healthy on
-    the defaults the load path had silently recovered. The dedicated
-    dialog names the file, states the parse failure, offers the exits —
-    and the fail-safe holds: the unparseable file is never written over."""
-    from PySide6.QtWidgets import QMessageBox
+def test_a_broken_config_rises_a_callout_and_a_fixed_file_stands_it_down(standalone):
+    """#1072: the broken file's callout — no popup: the row rises at the
+    page's top naming what the config specifies, what is valid and where
+    (the maintainer's shape: "the valid values are x and y, your config
+    specifies z"), and a file that parses again stands it down. #896's
+    dialog is superseded by this row plus back-up-then-write (pinned in
+    test_gui_save.py and test_gui_autosave.py)."""
+    from PySide6.QtWidgets import QLabel
 
-    from type_as_you_speak import config, gui_settings
+    from type_as_you_speak import config
 
     path = config.user_config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    broken = "engine = \nbad [ =\n"
-    path.write_text(broken, encoding="utf-8")
-
-    shown = []
-    static_critical = []
-
-    class RecordingBox(QMessageBox):
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
-            shown.append(self)
-
-        def exec(self):
-            # No button clicked: the exits are verified through the button
-            # texts; running one would change the file the fail-safe must
-            # keep untouched.
-            return QMessageBox.StandardButton.Cancel
-
-    monkeypatch.setattr(gui_settings, "QMessageBox", RecordingBox)
-    # The generic path's static call would block the offscreen suite
-    # (#889's trap) — record it instead, so the red run proves the
-    # dead-end fired without hanging.
-    monkeypatch.setattr(
-        QMessageBox, "critical", lambda *args: static_critical.append(args)
+    path.write_text(
+        'engine = \ndevice = cuda\nduck_volume_pct = "loud"\nbad [ =\n',
+        encoding="utf-8",
     )
-
-    standalone.save()
-
-    # The fail-safe: nothing written, the unparseable file untouched.
-    assert path.read_text(encoding="utf-8") == broken
-    # The dedicated dialog fired, not the generic dead-end.
-    assert not static_critical, "the generic dialog must not fire for a parse failure"
-    assert len(shown) == 1
-    box = shown[0]
-    text = box.text() + "\n" + box.informativeText()
-    assert str(path) in text  # names the file
-    assert "could not be parsed" in text  # says what happened
-    # Offers the exits: open/repair the file, reset to defaults, cancel.
-    labels = [b.text() for b in box.buttons()]
-    assert any("Open the file" in t for t in labels)
-    assert any("Reset to defaults" in t for t in labels)
+    standalone.reload()
+    model = standalone._pages["model"]
+    system = standalone._pages["system"]
+    callouts = [
+        w
+        for w in model.findChildren(QLabel)
+        if "config.toml" in w.text() and not w.isHidden()
+    ]
+    assert len(callouts) == 1
+    text = callouts[0].text()
+    assert "engine: valid values are" in text  # the enum's valid set
+    assert "whisper" in text
+    assert "leaves it empty" in text  # the empty value, said plainly
+    assert "(line 1)" in text  # where it is
+    # The device's valid set is the Device row's own option set.
+    assert "device: valid values are auto, cuda, rocm, cpu" in text
+    assert "Line 4 could not be read" in text  # the unattributable line
+    # A setting on another page rises there, not here: the walk from the
+    # field to its page carries the problem to the System page's callout.
+    # (The System page is not the current tab, so the tab stack hides it —
+    # the row is pinned through the window's own registry, not by sight.)
+    system_callout = standalone._problem_callouts.get(system)
+    assert system_callout is not None, "no callout rose on the System page"
+    assert "duck_volume_pct" in system_callout.text()
+    assert "a whole number" in system_callout.text()  # the type wording
+    assert '"loud"' in system_callout.text()  # what the config specifies
+    # A file that parses stands the rows down.
+    path.write_text('engine = "whisper"\n', encoding="utf-8")
+    standalone.reload()
+    assert callouts[0].isHidden()
+    assert system_callout.isHidden()
 
 
 # ---- one UI language (#992): the settings family wears the register -------
