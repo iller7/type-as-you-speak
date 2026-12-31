@@ -571,3 +571,36 @@ def test_no_lambda_connections_on_the_scheme_bridge(about_env):
         if "scheme_changed.connect(lambda" in p.read_text()
     ]
     assert leaks == []
+
+
+def test_the_link_words_follow_a_live_theme_change(about_env):
+    """#1056 review pass 3 (maintainer): "the link colour is not changing
+    when I'm changing the thing" — a rich-text label keeps its laid-out
+    document, and the anchor colour resolved at layout time stayed the
+    old scheme's while the palette moved on. After a live flip the
+    rendered words must wear the new scheme's link ink."""
+    from PySide6.QtGui import QColor
+    from PySide6.QtWidgets import QLabel
+
+    from type_as_you_speak import gui_help, gui_wave
+
+    gui_wave.set_appearance("dark")
+    try:
+        about = gui_help.AboutView()
+        about.show()
+        about_env.processEvents()
+        label = [
+            w
+            for w in about.findChildren(QLabel)
+            if "github.com/iller7" in w.text() and "<a" in w.text()
+        ][0]
+        gui_wave.set_appearance("light")
+        gui_wave.apply_app_palette()
+        about_env.processEvents()
+        rgb = QColor(gui_wave.current_palette()["accent"]).getRgb()[:3]
+        img = label.grab().toImage()
+        assert _count_near(img, rgb) > 20, (
+            "the link words still wear the old scheme's ink"
+        )
+    finally:
+        gui_wave.set_appearance(None)
