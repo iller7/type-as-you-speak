@@ -424,7 +424,8 @@ def test_one_canonical_icon_set():
     them directly, install.sh --applet copies the status pair into the
     hicolor theme, and every route's menu entry uses the bare name), the
     engines' vendor marks (#750: the logo beside each engine name and in
-    the Help panel's vendor block) and the About page's link badges
+    the Help panel's vendor block), the GPU device options' marks (#1058:
+    the Device row's vendor silhouettes) and the About page's link badges
     (#910: one small mark per project and donation link). data/icons
     keeps only the pre-rendered packaging PNGs; the applet bundles no
     icons of its own."""
@@ -439,6 +440,7 @@ def test_one_canonical_icon_set():
         "type-as-you-speak-active.svg",
         "type-as-you-speak-idle.svg",
         "type-as-you-speak.svg",
+        "vendor-amd.svg",
         "vendor-cohere.svg",
         "vendor-ibm.svg",
         "vendor-nvidia.svg",

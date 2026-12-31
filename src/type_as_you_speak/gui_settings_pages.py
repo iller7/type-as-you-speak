@@ -174,8 +174,11 @@ class ModelPage(_OwnerPage):
         self._eng_btns: dict[str, QRadioButton] = {}
         self._eng_group = QButtonGroup(self)
         # (radio, engine) per row: the vendor logo rides the radio's icon
-        # (#750), regenerated when the colour scheme changes.
+        # (#750), regenerated when the colour scheme changes. The device
+        # row's marked options join the same list shape (#1058); it fills
+        # in the device section below, after the engines' first bake.
         self._eng_logos: list[tuple[QRadioButton, str]] = []
+        self._dev_logos: list[tuple[QRadioButton, str]] = []
         # One row per engine: the names differ enough in length that a
         # single horizontal row left ragged gaps between the radios, and
         # each engine's trade-off was hidden in its hover tip. Every row
@@ -584,6 +587,12 @@ class ModelPage(_OwnerPage):
             self._register(rb, note)
             self._dev_group.addButton(rb)
             self._dev_btns[key] = rb
+            if key in gui_vendors.DEVICE_MARKS:
+                # The GPU vendors' marks (#1058): the Device row reads
+                # like the Engine row. A disabled radio still wears its
+                # mark — the mark identifies the option, the disabled
+                # state is the radio's own dimming and its tip.
+                self._dev_logos.append((rb, key))
             dev_row.addWidget(rb)
         target = (
             dev_cfg
@@ -597,6 +606,10 @@ class ModelPage(_OwnerPage):
         # follows every change (issue #274 step 5)
         for rb in self._dev_btns.values():
             rb.toggled.connect(lambda _checked: self._update_install_btn())
+        # The device radios are built after the engine logos' first bake
+        # (#1058): one more pass wears the GPU vendors' marks, and the
+        # scheme watcher's hook (#922) re-bakes both rows together.
+        self._set_vendor_logos()
 
         # input device (#431): WHICH capture source dictation listens to —
         # a different choice from the compute Device row above. The
@@ -666,12 +679,13 @@ class ModelPage(_OwnerPage):
         self._set_vendor_logos()
 
     def _set_vendor_logos(self) -> None:
-        """Each engine radio's vendor logo beside its name (#750): the mark
-        rides the radio's icon at its own aspect — the wide IBM wordmark is
-        width-capped so the row stays even — re-rendered whenever the colour
-        scheme changes."""
-        for rb, engine in self._eng_logos:
-            pixmap = gui_vendors.logo_pixmap(engine, gui_vendors.LOGO_HEIGHT)
+        """Each engine radio's vendor logo beside its name (#750) and the
+        Device row's GPU options the matching vendor marks (#1058): the
+        mark rides the radio's icon at its own aspect — the wide IBM
+        wordmark is width-capped so the row stays even — re-rendered
+        whenever the colour scheme changes."""
+        for rb, name in (*self._eng_logos, *self._dev_logos):
+            pixmap = gui_vendors.logo_pixmap(name, gui_vendors.LOGO_HEIGHT)
             if pixmap is None:
                 continue  # a missing mark leaves the radio icon-less
             rb.setIcon(QIcon(pixmap))

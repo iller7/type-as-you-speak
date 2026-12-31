@@ -202,6 +202,81 @@ def test_model_radios_carry_their_vendor_logo(history_env):
         assert rb.iconSize() == pixmap.size(), engine
 
 
+def test_device_marks_resolve_to_the_vendor_svgs(qapp):
+    """#1058: the Device row's GPU options wear the same vendor silhouettes
+    the engines do — cuda the NVIDIA mark, rocm the AMD mark — through the
+    one mark table, so the row reads like the Engine row. Both marks are
+    square single-colour silhouettes, rendered like the engines' square
+    marks. auto and cpu are not vendors and wear nothing."""
+    assert gui_vendors.DEVICE_MARKS == {
+        "cuda": "vendor-nvidia.svg",
+        "rocm": "vendor-amd.svg",
+    }
+    for device, svg in gui_vendors.DEVICE_MARKS.items():
+        assert (gui_vendors.ICONS_DIR / svg).is_file(), device
+        pixmap = gui_vendors.logo_pixmap(device, gui_vendors.LOGO_HEIGHT)
+        assert pixmap is not None, device
+        assert (pixmap.width(), pixmap.height()) == (
+            gui_vendors.LOGO_HEIGHT,
+            gui_vendors.LOGO_HEIGHT,
+        ), device
+    for device in ("auto", "cpu"):
+        assert gui_vendors.logo_pixmap(device, gui_vendors.LOGO_HEIGHT) is None
+
+
+def test_device_radios_carry_their_vendor_logo(history_env):
+    """#1058: the CUDA and ROCm radios wear the vendor marks exactly as the
+    engine radios do — the icon rides at the mark's own size. A disabled
+    radio (no detected card) still wears its mark: the mark identifies the
+    option, the disabled state is the radio's own dimming and its tip."""
+    window = history_env
+    page = window._pages["model"]
+    for device in ("cuda", "rocm"):
+        rb = page._dev_btns[device]
+        assert not rb.icon().isNull(), device
+        pixmap = gui_vendors.logo_pixmap(device, gui_vendors.LOGO_HEIGHT)
+        assert rb.iconSize() == pixmap.size(), device
+    # The vendor-less options stay icon-less: there is no mark to wear.
+    for device in ("auto", "cpu"):
+        assert page._dev_btns[device].icon().isNull(), device
+
+
+def test_device_logos_re_wear_on_a_scheme_flip(history_env):
+    """#1058: the scheme change re-bakes the device marks with the new
+    scheme's ink — the engines' contract (#922) extended to the Device row:
+    the mark tracks the palette, it is not baked once."""
+    window = history_env
+    page = window._pages["model"]
+    rb = page._dev_btns["cuda"]
+
+    def first_painted_rgb():
+        img = rb.icon().pixmap(rb.iconSize()).toImage()
+        for y in range(img.height()):
+            for x in range(img.width()):
+                colour = img.pixelColor(x, y)
+                if colour.alpha() > 32:
+                    return colour.getRgb()[:3]
+        return None
+
+    # Pin the starting scheme first: the light→dark walk below is the
+    # guaranteed-visible transition (the offscreen default scheme is the
+    # platform's, not a constant).
+    gui_wave.set_appearance("light")
+    before = first_painted_rgb()
+    gui_wave.set_appearance("dark")
+    try:
+        # The bridge's signal already re-baked through the watcher; the
+        # explicit call is the same hook, idempotent.
+        page._on_scheme_page()
+        after = first_painted_rgb()
+        dark_ink = QColor(gui_wave.current_palette()["ink"]).getRgb()[:3]
+    finally:
+        gui_wave.set_appearance("light")
+    assert before is not None and after is not None
+    assert after != before
+    assert _close(after, dark_ink, 3)
+
+
 def test_a_missing_mark_degrades_instead_of_crashing(qapp, monkeypatch, tmp_path):
     """A broken install (mark file gone) must not brick the surfaces that
     host it: the logo helper returns None, the radio stays icon-less and
