@@ -143,13 +143,18 @@ def history_env(idle_status, monkeypatch, tmp_path, destroy_window):
 
     from PySide6.QtWidgets import QApplication
 
-    from type_as_you_speak import gpus, gui
+    from type_as_you_speak import gpus, gui, status
 
     QApplication.instance() or QApplication([])
     monkeypatch.setattr(
         gpus, "probe_nvidia", lambda: gpus.GpuProbe(gpus.ProbeState.NONE)
     )
     monkeypatch.setattr(gpus, "probe_amd", lambda: gpus.GpuProbe(gpus.ProbeState.NONE))
+    # #1068: the CPU option names the detected processor and wears its
+    # vendor's mark — stubbed so the pins read the same on an Intel and
+    # an AMD runner.
+    monkeypatch.setattr(status, "_cpu_name", lambda: "Test CPU 9000")
+    monkeypatch.setattr(status, "_cpu_vendor", lambda: "amd")
     monkeypatch.setattr(gui.gui_system, "_gpu_count", lambda: 0)
     monkeypatch.setattr(gui.gui_system, "_model_available", lambda name: False)
     monkeypatch.setattr(gui.gui_system, "_granite_available", lambda name: False)

@@ -17,10 +17,13 @@ file's header comment records the mark's source and licence. The marks are
 decorative identifiers of the engines' vendors — the words carry the facts,
 and no endorsement is implied.
 
-The device options wear the same marks (#1058, #1066): DEVICE_MARKS
+The device options wear the same marks (#1058, #1066, #1068): DEVICE_MARKS
 resolves cuda and rocm to the NVIDIA and AMD silhouettes and auto and cpu
 to generic original marks (a wand, a processor chip), through the one mark
-table, so the Device row reads like the Engine row — fully marked.
+table, so the Device row reads like the Engine row — fully marked. The CPU
+option's mark is vendor-aware (#1068): CPU_MARKS lists the processor
+vendors' marks and cpu_mark_name() picks the detected one, the generic
+chip standing in when the vendor is unknown.
 
 The About page's links carry badges of the same contract (icons/link-*.svg,
 #910): one small mark per project and donation link, rendered through the
@@ -112,6 +115,27 @@ DEVICE_MARKS: dict[str, str] = {
     "cpu": "device-cpu.svg",
 }
 
+# The CPU option's icon list (#1068): the processor's vendor wears its
+# mark — the same simple-icons sources as the GPU options' — and an
+# unknown vendor (or a machine reporting no vendor_id) keeps the generic
+# chip from DEVICE_MARKS. The list is the menu cpu_mark_name() picks
+# from; the AMD mark's path data is from simple-icons (CC0-1.0), the
+# Intel mark's likewise — the file headers record the sources.
+CPU_MARKS: dict[str, str] = {
+    "amd": "vendor-amd.svg",
+    "intel": "vendor-intel.svg",
+}
+
+
+def cpu_mark_name(vendor: str | None) -> str:
+    """The mark name for the CPU option (#1068): the detected vendor's
+    entry from CPU_MARKS when the vendor is known, else "cpu" — the
+    generic processor chip."""
+    if vendor is not None and vendor in CPU_MARKS:
+        return vendor
+    return "cpu"
+
+
 # The About page's link badges (#910): one small mark per project and
 # donation link, rendered by the same pipeline as the vendor marks below.
 # Colour classes (#930, re-shaped by #945): github and issues bake the
@@ -163,12 +187,15 @@ def for_tip(tip: str) -> Vendor | None:
 
 def _mark_spec(name: str) -> tuple[str, bool, int | None] | None:
     """The (svg, ink, max-width) behind a mark name — a vendor engine, a
-    device option (#1058) or a link badge (#910) — or None for an unknown
-    name."""
+    device option (#1058), a CPU vendor mark (#1068) or a link badge
+    (#910) — or None for an unknown name."""
     vendor = VENDORS.get(name)
     if vendor is not None:
         return vendor.svg, vendor.ink, vendor.max_width
     svg = DEVICE_MARKS.get(name)
+    if svg is not None:
+        return svg, True, None
+    svg = CPU_MARKS.get(name)
     if svg is not None:
         return svg, True, None
     svg = LINK_MARKS.get(name)

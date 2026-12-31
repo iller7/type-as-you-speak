@@ -58,6 +58,42 @@ def _cpu_name() -> str | None:
     return None
 
 
+# The vendor keys the Device row's CPU option can wear a mark for (#1068):
+# the /proc/cpuinfo vendor_id strings mapped to the CPU_MARKS list.
+_CPU_VENDORS = {
+    "AuthenticAMD": "amd",
+    "GenuineIntel": "intel",
+}
+
+
+def _cpu_vendor() -> str | None:
+    """The processor's vendor key (#1068) — the Device row's CPU option
+    wears the vendor's mark when it is known. Mirrors _cpu_name()'s
+    sources: /proc/cpuinfo's vendor_id first, lscpu's Vendor ID as the
+    fallback. An unlisted vendor — or a machine that reports none
+    (aarch64 boards have no vendor_id line) — reads None: the caller
+    falls back to the generic chip, never a wrong vendor's mark."""
+    try:
+        with open("/proc/cpuinfo", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if line.lower().startswith("vendor_id"):
+                    vendor = line.split(":", 1)[1].strip()
+                    return _CPU_VENDORS.get(vendor)
+    except OSError:
+        pass
+    try:
+        out = subprocess.run(
+            ["lscpu"], capture_output=True, text=True, timeout=5
+        ).stdout
+        for line in out.splitlines():
+            if line.lower().startswith("vendor id"):
+                vendor = line.split(":", 1)[1].strip()
+                return _CPU_VENDORS.get(vendor)
+    except Exception:
+        pass
+    return None
+
+
 def _read_live_state(pid: int | None) -> dict | None:
     """What the running session actually loaded (model/device) — the session
     publishes it (``state_files.write_live_state``); only trusted when its pid
