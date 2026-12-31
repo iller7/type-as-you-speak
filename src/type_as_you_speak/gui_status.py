@@ -46,8 +46,10 @@ class _Result(QObject):
 class _SessionResult(QObject):
     """Carrier for one Start/Stop/Cancel subprocess (#582): the child runs
     on the QThreadPool and reports back here, so a slow `tays` never blocks
-    the UI thread. Parenting to the panel lets a late result land nowhere
-    once the panel is gone."""
+    the UI thread. Unparented like _Result (#1105): it outlives the closed
+    view until the worker finishes, and Qt disconnects the deleted receiver,
+    so a late result lands nowhere — a parented carrier is deleted with the
+    window and its queued emit raises on the deleted source."""
 
     done = Signal(
         str, object
@@ -444,7 +446,7 @@ class StatusPanel(QWidget):
         self.session_btn.setEnabled(False)
         if self.cancel_btn is not None:
             self.cancel_btn.setEnabled(False)
-        result = _SessionResult(self)
+        result = _SessionResult()
         result.done.connect(self._session_action_done)
         owner = self._owner
 

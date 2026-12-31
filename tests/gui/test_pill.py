@@ -8,7 +8,7 @@ import threading
 import time
 
 import pytest
-from PySide6.QtCore import QEvent, QPoint, QTimer, Qt
+from PySide6.QtCore import QEvent, QPoint, QThreadPool, QTimer, Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication
 
@@ -158,6 +158,34 @@ def test_pill_action_runs_off_the_ui_thread(pill, monkeypatch):
     pill.stop_btn.click()
     wait_until(lambda: not pill._action_in_flight)
     assert idents and idents[0] != threading.get_ident()
+
+
+def test_pill_close_during_action_leaks_no_worker_exception(pill, monkeypatch, capfd):
+    # #1105: the action carrier must outlive the closed pill. Parented, it
+    # is deleted with the window and the queued subprocess result then
+    # emits on a deleted source — the uncaught pool-task exception that
+    # landed in pill.log.
+    started, release = threading.Event(), threading.Event()
+
+    def fake_run(*args, **kwargs):
+        started.set()
+        assert release.wait(5)
+        return subprocess.CompletedProcess(args, 0, "stopped\n")
+
+    monkeypatch.setattr("type_as_you_speak.pill.subprocess.run", fake_run)
+    try:
+        pill._run_action("toggle")
+        wait_until(lambda: started.is_set())
+        from shiboken6 import delete
+
+        delete(pill)
+        # The window is already deleted: the fixture teardown's close()
+        # must not call into C++ again.
+        pill.close = lambda: None
+    finally:
+        release.set()
+    assert QThreadPool.globalInstance().waitForDone(3000)
+    assert "Signal source has been deleted" not in capfd.readouterr().err
 
 
 def test_pill_snaps_to_the_nearest_edge_and_persists(pill, monkeypatch, tmp_path):
