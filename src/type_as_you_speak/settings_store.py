@@ -2,12 +2,17 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Save settings and corrections together, with recovery for ordinary I/O failures."""
 
+import hashlib
 import os
 import stat
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
+
+from . import state_files
+from .config import user_config_path
+from .system import ensure_state_dir
 
 
 class SaveError(Exception):
@@ -138,4 +143,37 @@ def save_settings(files: list[tuple[str, Path, str]], directory: Path) -> list[s
     finally:
         for target in targets:
             target.finish(warnings)
+    _remember_config(targets)
     return warnings
+
+
+def _remember_config(targets: list[_Target]) -> None:
+    """#1069: publish a digest of what the app last wrote to the user
+    config, so any window knows its own family's write: a settle landing
+    on another instance — a restart overlap, the CLI, the pill — is the
+    app's own and must never read as an external conflict. The record
+    carries the SHA-256 digest, never the content: the config can hold
+    inline hotwords, and no second copy of user data is made outside
+    config.toml. Best effort: a failed record degrades the guard to the
+    in-window one, it never fails the save."""
+    for target in targets:
+        if target.path != user_config_path().resolve():
+            continue
+        try:
+            ensure_state_dir()
+            state_files.config_last_written_file().write_text(
+                hashlib.sha256(target.content).hexdigest(), encoding="utf-8"
+            )
+        except OSError:
+            pass
+
+
+def remembered_config_digest() -> str | None:
+    """#1069: the digest of what the app last wrote to the user config,
+    any instance (:func:`_remember_config`'s record) — None when the
+    record is absent or unreadable: the settings window's guard degrades
+    to its in-window one."""
+    try:
+        return state_files.config_last_written_file().read_text(encoding="utf-8")
+    except OSError:
+        return None

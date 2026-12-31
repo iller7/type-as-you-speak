@@ -29,6 +29,7 @@ body). Every patch target — QMessageBox, load_config, ModelDownload,
 ToolInstall, the job click handlers — stays in this module.
 """
 
+import hashlib
 import os
 import re
 import subprocess
@@ -1388,9 +1389,11 @@ class SettingsWindow(QMainWindow):
     def _config_file_changed(self, *_args) -> None:
         """The config file moved under the window (#1026). The window's
         own write echoing back is not an external change — the content
-        guard says so. An external edit reloads when nothing real is
-        pending; with one pending it is a genuine conflict, and the
-        window asks which side wins."""
+        guard says so — nor is a write by the app's own family on
+        another instance (#1069: the record settings_store keeps; a
+        restart overlap's settle is the app's own). An external edit
+        reloads when nothing real is pending; with one pending it is a
+        genuine conflict, and the window asks which side wins."""
         path = user_config_path()
         try:
             content = path.read_text(encoding="utf-8")
@@ -1398,6 +1401,12 @@ class SettingsWindow(QMainWindow):
             content = None  # deleted or unreadable: an external event
         if content is not None and content == self._last_written_content:
             return
+        if (
+            content is not None
+            and hashlib.sha256(content.encode("utf-8")).hexdigest()
+            == settings_store.remembered_config_digest()
+        ):
+            return  # #1069: the app's own family wrote this — not external
         # Pending means the widgets differ from the last saved state —
         # whether a debounce is running or the last write was gated
         # (the label says Not saved). Either way an external edit is a

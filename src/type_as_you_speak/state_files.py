@@ -75,6 +75,16 @@ def pid_file() -> Path:
     return state_dir() / "live.pid"
 
 
+def config_last_written_file() -> Path:
+    """The digest of the config the app last wrote, any instance (#1069):
+    the cross-instance own-write record the settings window's conflict
+    guard consults — a settle landing on another window is the app's own,
+    never an external change. A digest, not the content: the config can
+    hold inline hotwords, and no second copy of user data is made. The
+    writer is settings_store."""
+    return state_dir() / "config-last-written"
+
+
 def read_live_state() -> dict | None:
     """The published runtime-state snapshot (what the session actually
     loaded: engine, device, phase...), or None when absent, unreadable or
