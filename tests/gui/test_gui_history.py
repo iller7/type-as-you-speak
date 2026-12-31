@@ -77,6 +77,29 @@ def test_history_lists_entries_with_delete_controls(history_env):
     assert page.entry_texts() == ["first dictation"]
 
 
+def test_history_rows_lead_with_the_date(history_env):
+    """#1060 (maintainer): the first column is the date, then the
+    contents — the row's widget order leads with the fixed-width day
+    word, and the content label carries the stretch after it."""
+    from type_as_you_speak import history
+
+    history.append("first dictation", now=1000.0)
+    page = history_env.page("history")
+    page.refresh()
+    row = page.delete_buttons[0].parentWidget()
+    lay = row.layout()
+    assert lay is not None
+    widgets = [lay.itemAt(i).widget() for i in range(lay.count())]
+    lead = widgets[0]
+    assert lead.minimumWidth() == lead.maximumWidth() and lead.minimumWidth() > 0, (
+        f"the row leads with {type(lead).__name__} (min {lead.minimumWidth()}, "
+        f"max {lead.maximumWidth()}), not the fixed-width date column — #1060"
+    )
+    assert widgets[1].text() == "first dictation", (
+        "the contents no longer follow the date column — #1060"
+    )
+
+
 def test_history_filter_and_copy(history_env):
     from PySide6.QtGui import QGuiApplication
 
@@ -429,8 +452,9 @@ def _row_widgets(row):
 
 
 def test_history_rows_have_three_columns(history_env):
-    """#702/#734: each row is three columns — the content, then the date,
-    then the two icon controls (copy, delete) — in that order."""
+    """#702/#734's three columns, #1060's order: the date leads (the
+    maintainer reads it as the first column), then the content, then the
+    two icon controls (copy, delete)."""
     from type_as_you_speak import history
 
     history.append("the first note", now=1000.0)
@@ -445,11 +469,11 @@ def test_history_rows_have_three_columns(history_env):
         assert row is date_label.parent(), "date and content share the row"
         widgets = _row_widgets(row)
         assert widgets == [
-            content,
             date_label,
+            content,
             page.copy_buttons[i],
             page.delete_buttons[i],
-        ], f"row {i} must read content, date, copy, delete"
+        ], f"row {i} must read date, content, copy, delete"
 
 
 def test_history_date_column_shows_relative_days(history_env):
