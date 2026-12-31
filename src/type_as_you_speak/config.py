@@ -190,11 +190,12 @@ DEFAULTS = {
     # inline list still applies).
     "hallucination_tails_file": "",
     # ---- text cleanup (tier 1: local rules — no model, no network) ----------
-    # Opt-in pass over recognized text before it is typed: spoken fillers are
+    # Pass over recognized text before it is typed: spoken fillers are
     # dropped and unambiguous self-corrections are resolved ("X — I mean Y"
     # keeps Y; "never mind ..." drops the retraction). Rules only, engine-
-    # agnostic, off by default — words appear as you speak unless you ask.
-    "cleanup_text": False,
+    # agnostic, on by default (#1078) — fillers are tidied unless you turn
+    # the pass off.
+    "cleanup_text": True,
     # Filler words/phrases dropped when they stand alone (word-boundary
     # matched, so "uh-oh" and "dumb" are safe). Editable like hotwords:
     # inline list + optional file; a missing file is skipped with a warning.
@@ -205,8 +206,8 @@ DEFAULTS = {
     #   keep-after: <phrase>   — keep only what follows the phrase
     # '#' comments and blank lines ignored; malformed lines are counted and
     # skipped. The built-in rules ("I mean", "never mind") always apply.
-    # The defaults ship worked sample lines (#865) — active values, inert
-    # because cleanup is opt-in; each is pinned by a before→after test.
+    # The defaults ship worked sample lines (#865) — active values, active
+    # because cleanup is on by default; each is pinned by a before→after test.
     # An explicit empty list in a user config stays empty.
     "cleanup_rules": [
         "drop-after: oops",

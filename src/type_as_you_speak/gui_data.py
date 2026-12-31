@@ -595,7 +595,7 @@ TIPS = {
         "it's typed: drops filler words ('um', 'uh') and fixes "
         "clear self-corrections ('the red one - I mean the blue "
         "one', 'never mind that'). Rules only - no model, no "
-        "network - and it works with every engine. Off by "
+        "network - and it works with every engine. On by "
         "default."
     ),
     "cleanup_fillers": (

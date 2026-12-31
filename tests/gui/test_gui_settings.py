@@ -2361,15 +2361,16 @@ def test_the_end_of_session_group_is_named_for_the_moment(standalone):
 # ---- text cleanup controls (#454) ------------------------------------------------
 
 
-def test_cleanup_controls_exist_off_by_default_with_tips(standalone):
+def test_cleanup_controls_exist_on_by_default_with_tips(standalone):
     from type_as_you_speak import gui_data
 
     standalone.reload()
-    # The master switch is opt-in: off until the user asks for cleanup.
-    assert standalone._fields["cleanup_text"].isChecked() is False
+    # The master switch is on by default (#1078): fillers and self-
+    # corrections are tidied unless the user turns the pass off.
+    assert standalone._fields["cleanup_text"].isChecked() is True
     # The fillers area shows the conservative defaults; the rules area
     # shows the worked sample lines the same way (#865) — active values,
-    # inert until cleanup is enabled.
+    # active now that cleanup is on by default.
     assert standalone.fillers_area.toPlainText() == "um\nuh\nerm"
     assert standalone.rules_area.toPlainText() == (
         "drop-after: oops\nkeep-after: I mean\nkeep-after: no wait"

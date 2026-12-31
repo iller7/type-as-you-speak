@@ -243,11 +243,12 @@ hallucination_tails = [
 hallucination_tails_file = ""
 
 # ---- text cleanup (tier 1: local rules — no model, no network) ----------------
-# Opt-in tidy-up pass over recognized text before it is typed: spoken fillers
+# Tidy-up pass over recognized text before it is typed: spoken fillers
 # are dropped and unambiguous self-corrections are resolved ("X — I mean Y"
 # keeps Y; "never mind ..." drops the retraction). Rules only — no model, no
-# network — and engine-agnostic. Off by default: words appear as you speak.
-cleanup_text = false
+# network — and engine-agnostic. On by default: fillers are tidied unless
+# you turn the pass off.
+cleanup_text = true
 
 # Filler words/phrases dropped when they stand alone (word-boundary matched,
 # so "uh-oh" and "dumb" are safe). Combined with the optional file below.
