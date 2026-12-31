@@ -2485,3 +2485,106 @@ def test_the_pane_subtree_follows_the_palette_across_a_flip(make_monitor):
         assert pane.palette().color(W) == QColor(gui_wave.PALETTE_LIGHT["face"])
     finally:
         gui_wave.set_appearance(None)
+
+
+# ---- the fixed window floor (#1023/#1037) ---------------------------------------
+
+
+def test_the_window_carries_a_fixed_floor(make_monitor):
+    """#1037: the Monitor window never shrinks below a fixed minimum.
+    Before the fix the window carried no minimum at all — the effective
+    floor followed the current tab, which is the #1023 jitter."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    QApplication.processEvents()
+    assert mon.minimumSize().width() > 0, (
+        "the window carries no fixed minimum size — #1037"
+    )
+
+
+def test_the_floor_does_not_follow_the_current_tab(make_monitor):
+    """#1023: switching tabs no longer moves the window's floor — the
+    jitter was the minimum following the current page."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    QApplication.processEvents()
+    floors = []
+    for i in range(mon.tabs.count()):
+        mon.tabs.setCurrentIndex(i)
+        QApplication.processEvents()
+        floors.append(mon.minimumSize().width())
+    assert all(floors), f"the floor is zero on some tab: {floors}"
+    assert len(set(floors)) == 1, f"the floor follows the tab: {floors}"
+
+
+def test_the_floor_covers_the_widest_page_with_the_help_panel_open(make_monitor):
+    """#1037's derivation criterion: the floor comes from the widget
+    minimums — the widest page's need plus the Help panel's own minimum —
+    not from eyeballing a screenshot. The screenshot's state is Help
+    open, so the floor must cover that state."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak.gui_help import HelpPanel
+
+    mon = make_monitor()
+    QApplication.processEvents()
+    widest = max(
+        mon.tabs.widget(i).minimumSize().width() for i in range(mon.tabs.count())
+    )
+    floor = mon.minimumSize().width()
+    assert floor >= widest + HelpPanel.MIN_WIDTH, (
+        f"floor {floor} does not cover the widest page ({widest}) plus the "
+        f"Help panel ({HelpPanel.MIN_WIDTH})"
+    )
+
+
+def test_at_the_floor_no_page_gets_a_horizontal_scrollbar(make_monitor):
+    """#224's contract survives the floor: at the floor width every tab's
+    page fits — help open or shut — the scroll areas never need a
+    horizontal scrollbar."""
+    from PySide6.QtWidgets import QApplication, QScrollArea
+
+    mon = make_monitor()
+    QApplication.processEvents()
+    mon.resize(mon.minimumSize().width(), 480)
+    QApplication.processEvents()
+    for help_open in (False, True):
+        mon._help.setVisible(help_open)
+        QApplication.processEvents()
+        for i in range(mon.tabs.count()):
+            mon.tabs.setCurrentIndex(i)
+            QApplication.processEvents()
+            area = mon.tabs.widget(i)
+            if isinstance(area, QScrollArea):
+                assert area.widget().minimumSize().width() <= area.viewport().width(), (
+                    f"{mon.tabs.tabText(i)} scrolls horizontally at the floor "
+                    f"(help_open={help_open})"
+                )
+
+
+def test_the_window_geometry_is_stable_across_every_tab_pair(make_monitor):
+    """#1023's regression contract, walked as the issue asks: every tab
+    pair — at the floor width, switching tabs never changes the window's
+    geometry. The stability test above pins the mechanism (the minimum);
+    this one pins the observation (the size)."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    QApplication.processEvents()
+    floor = mon.minimumSize().width()
+    assert floor > 0, "no floor to hold the geometry at — #1037"
+    for i in range(mon.tabs.count()):
+        mon.tabs.setCurrentIndex(i)
+        mon.resize(floor, 480)
+        QApplication.processEvents()
+        geometry = (mon.width(), mon.height())
+        for j in range(mon.tabs.count()):
+            mon.tabs.setCurrentIndex(j)
+            QApplication.processEvents()
+            assert (mon.width(), mon.height()) == geometry, (
+                f"switching {mon.tabs.tabText(i)} -> {mon.tabs.tabText(j)} "
+                f"changed the geometry: {geometry} -> "
+                f"{(mon.width(), mon.height())}"
+            )
