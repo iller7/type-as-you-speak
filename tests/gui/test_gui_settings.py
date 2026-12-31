@@ -1164,6 +1164,54 @@ def test_install_click_runs_the_child_and_a_failure_shows_the_manual_command(
     assert standalone.install_status.isHidden()
 
 
+def test_an_install_failure_wears_the_error_ink(standalone, monkeypatch):
+    """#1083 QA walk's ruling, the install row's twin: the failure text
+    wears the scheme's danger ink — never the callout treatment — and a
+    successful install clears it. The still-missing verdict is an error
+    state too, so it keeps the ink until the proof passes."""
+    from type_as_you_speak import gui_card, gui_settings as gs, gui_wave, torch_backend
+
+    monkeypatch.setattr(torch_backend, "missing_deps", lambda: ["torch"])
+
+    class FakeTool:
+        running = False
+
+        def __init__(self, parent=None):
+            self.command = []
+            self.finished = type("Sig", (), {"connect": lambda self, fn: None})()
+            self.phase = type("Sig", (), {"connect": lambda self, fn: None})()
+
+        def start(self, device="auto", *, force_torch=False):
+            self.command = ["pip", "install", "tays[granite]"]
+            self.running = True
+
+        def deleteLater(self):
+            pass
+
+        def shutdown(self):
+            pass
+
+    monkeypatch.setattr(gs, "ToolInstall", FakeTool)
+    standalone._eng_btns["granite"].setChecked(True)
+    standalone._install_clicked()
+    standalone._install_finished("install-failed", 1)
+    assert standalone.install_status.property(gui_card.ERROR_INK_PROPERTY) is True
+    danger = gui_wave.current_palette()["danger"]
+    assert danger in standalone.install_status.styleSheet()
+    # The still-missing verdict keeps the ink (an error state until the
+    # proof passes).
+    standalone._install_clicked()
+    standalone._install_finished("installed", 0)
+    assert "still missing" in standalone.install_status.text()
+    assert standalone.install_status.property(gui_card.ERROR_INK_PROPERTY) is True
+    # The proof passes: success clears the ink.
+    monkeypatch.setattr(torch_backend, "missing_deps", lambda: [])
+    standalone._install_clicked()
+    standalone._install_finished("installed", 0)
+    assert standalone.install_status.text() == ""
+    assert standalone.install_status.property(gui_card.ERROR_INK_PROPERTY) is not True
+
+
 def test_install_button_offers_the_gpu_switch_when_torch_is_cpu_only(
     standalone, monkeypatch, _fake_toolchain_probe
 ):

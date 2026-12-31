@@ -173,6 +173,11 @@ class SettingsLifecycleController(QObject):
         self._proof_text = ""
         self._repair_model: tuple[str, str] | None = None
         self._download_target: tuple[str, str] | None = None
+        # #1083 QA walk: a run over an already-cached model (Verify's
+        # standing re-check, no repair) downloads nothing — its success
+        # reports "verified", never "downloaded". Set at the click,
+        # consumed at the finish.
+        self._verify_only = False
         self._granite_repo: str | None = None
         self._parakeet_repo: str | None = None
         self._cohere_repo: str | None = None
@@ -194,6 +199,10 @@ class SettingsLifecycleController(QObject):
         self.callout_install = host.callout_install
         self._journey_active = False
         self._journey_step = 0
+        # #1083 QA walk: which advance earned Step 2 — a download or a
+        # verify-only re-check — so the row's re-derivations (a scheme
+        # flip, a notch move at Step 2) wear the right completion wording.
+        self._journey_advance_verified = False
         # #1028: the flag distinguishes a programmatic engine set
         # (_set_engine — the first construction and every reload) from a
         # user's radio choice; the journey's begin listens to the choice
@@ -212,8 +221,13 @@ class SettingsLifecycleController(QObject):
     def _callout_scheme_flip(self, _scheme: object) -> None:
         """The scheme flip's callout pass: re-derive the row (tokens,
         language, visibility) — the same one refresh every transition
-        uses. Bound method, per the #922 contract."""
+        uses — and re-derive the error ink's token (#1083 QA walk: the
+        labels that remember an error state wear the new scheme's danger).
+        Bound method, per the #922 contract."""
         self.refresh_callouts()
+        for label in (self.model_label, self.model_status, self.install_status):
+            if label.property(gui_card.ERROR_INK_PROPERTY):
+                gui_card.style_error_label(label, True)
 
     # ---- model accessors: what the current selection means -------------------
     def _selected_model(self) -> str:
@@ -295,6 +309,9 @@ class SettingsLifecycleController(QObject):
         """The line under the model picker: the model for the current
         selection (engine-aware, issue #274 step 5) plus its download
         state."""
+        # The refresh overwrites the label's text — a failure's error ink
+        # (#1083 QA walk) goes with it.
+        gui_card.style_error_label(self.model_label, False)
         if self._download is not None and self._download.running:
             self.model_label.setText(self.tr("Downloading and validating model…"))
             return
@@ -495,6 +512,12 @@ class SettingsLifecycleController(QObject):
         if not name:
             return
         force = self._repair_model == (engine, name) and not Path(name).is_dir()
+        # #1083 QA walk: a run over an already-cached model (Verify's
+        # standing re-check) downloads nothing — the success must report
+        # "verified", never "downloaded". The cache before the child
+        # starts is the only honest discriminator: the exit codes carry
+        # no mode (#481's contract is unchanged).
+        self._verify_only = self._model_cached(name) and not force
         self._download_target = (engine, name)
         job = job_class(self._host)
         self._download = job
@@ -535,16 +558,29 @@ class SettingsLifecycleController(QObject):
             self._repair_model = None
             self._model_lines = []
             self.model_status.setText("")
-            self._refresh_model_label()
-            self._host._say(
-                self.tr(
-                    "Model files downloaded. Select Install system tools, then Verify to check the model."
+            gui_card.style_error_label(self.model_status, False)
+            verify_only = self._verify_only
+            self._verify_only = False
+            if verify_only and outcome == "ready":
+                # The standing re-check's own report (#1083 QA walk —
+                # Verify left the user with a flash and nothing legible):
+                # the label beside the button and the status line say
+                # verified, for a run that downloaded nothing.
+                feedback = self.tr("Verified — model files complete and valid.")
+                self._host._say(feedback)
+                gui_card.style_error_label(self.model_label, False)
+                self.model_label.setText(feedback)
+            else:
+                self._refresh_model_label()
+                self._host._say(
+                    self.tr(
+                        "Model files downloaded. Select Install system tools, then Verify to check the model."
+                    )
+                    if outcome == "prefetched"
+                    else self.tr("Model downloaded and validated for offline use.")
                 )
-                if outcome == "prefetched"
-                else self.tr("Model downloaded and validated for offline use.")
-            )
             if outcome == "ready":
-                self._journey_model_validated()
+                self._journey_model_validated(verified=verify_only)
         else:
             if outcome == "validation-failed":
                 self._repair_model = self._download_target
@@ -582,6 +618,12 @@ class SettingsLifecycleController(QObject):
                     ),
                 )
             )
+            # #1083 QA walk's ruling: errors wear the theme's error ink,
+            # never the callout treatment — the callout row says an action
+            # is needed (#990), this says something went wrong. A
+            # cancellation is benign and wears no ink.
+            gui_card.style_error_label(self.model_label, outcome != "cancelled")
+            gui_card.style_error_label(self.model_status, outcome != "cancelled")
         self._update_model_status()
         self._update_download_btn()
 
@@ -803,8 +845,13 @@ class SettingsLifecycleController(QObject):
                         "Required tools are still missing for this device. Retry Install system tools."
                     )
                 )
+                # #1083 QA walk's ruling: an error state wears the
+                # theme's error ink — still-missing included, until the
+                # proof passes.
+                gui_card.style_error_label(self.install_status, True)
             else:
                 self.install_status.setText("")
+                gui_card.style_error_label(self.install_status, False)
                 self._host._say(
                     self.tr("Tools installed. Select Verify to check the model.")
                 )
@@ -822,6 +869,7 @@ class SettingsLifecycleController(QObject):
             # Ubuntu archives do not package uv (verified noble + resolute,
             # 2026-12-30) — pipx and the official installer are the routes
             # that work there; dnf/pacman package it.
+            gui_card.style_error_label(self.install_status, True)
             self.install_status.setText(
                 self.tr(
                     "uv is missing — Install system tools installs the engine "
@@ -845,6 +893,7 @@ class SettingsLifecycleController(QObject):
         ):
             # uv resolved but could not start (#994) — same guidance family,
             # for the rare broken-install case.
+            gui_card.style_error_label(self.install_status, True)
             self.install_status.setText(
                 self.tr(
                     "uv could not be started — install a working uv again "
@@ -855,6 +904,7 @@ class SettingsLifecycleController(QObject):
             )
         else:
             quoted = " ".join(shlex.quote(part) for part in command)
+            gui_card.style_error_label(self.install_status, True)
             self.install_status.setText(
                 self.tr("Install failed ({o}, exit {c}). Run it manually: {q}").format(
                     o=outcome, c=exit_code, q=quoted
@@ -1386,6 +1436,7 @@ class SettingsLifecycleController(QObject):
         if not self._journey_active:
             self._journey_active = True
             self._journey_step = 1
+            self._journey_advance_verified = False
         self.refresh_callouts()
 
     def journey_state(self) -> tuple[bool, int]:
@@ -1409,6 +1460,7 @@ class SettingsLifecycleController(QObject):
         (#990: dismissal never re-pops on its own)."""
         self._journey_active = False
         self._journey_step = 0
+        self._journey_advance_verified = False
         self.refresh_callouts()
 
     def journey_note_user_choice(self) -> None:
@@ -1435,30 +1487,41 @@ class SettingsLifecycleController(QObject):
         self.journey_begin()
         self._host.journey_refocused.emit()
 
-    def _journey_completion_text(self) -> str:
+    def _journey_completion_text(self, *, verified: bool = False) -> str:
         """The journey's completion language — one implementation, both
         the callout row and the status line read it (#990: "Download
-        done! Press Start …", the maintainer's polished wording)."""
+        done! Press Start …", the maintainer's polished wording). A
+        verify-only advance wears the verified variant (#1083 QA walk:
+        "Download done!" for a run that downloaded nothing is the same
+        stale-language defect #1084 owns, answered here for Verify)."""
+        if verified:
+            return self.tr(
+                "Model verified — press Start to dictate — or set up "
+                "your key binding to dictate from anywhere."
+            )
         return self.tr(
             "Download done! Press Start to dictate — or set up "
             "your key binding to dictate from anywhere."
         )
 
-    def _journey_model_validated(self) -> None:
+    def _journey_model_validated(self, *, verified: bool = False) -> None:
         """The download child reported a validated success (#990's
         advance): while the journey is at Step 1, the step guide
         advances to Step 2 (press Start), the callout flips to the
         completion language, and the host's public signal lets the
         monitor flash the GLOBAL Start in place — no tab switch. The
         automatic validation pipeline is untouched: this only reads the
-        outcome the pipeline already reported."""
+        outcome the pipeline already reported. ``verified`` marks a
+        verify-only advance so the completion wording stays honest
+        (#1083 QA walk)."""
         if not (self._journey_active and self._journey_step == 1):
             return
         self._journey_step = 2
+        self._journey_advance_verified = verified
         self.refresh_callouts()
         # The same words on the status line — the bar and the callout
         # row agree through the one implementation of the text.
-        self._host._say(self._journey_completion_text())
+        self._host._say(self._journey_completion_text(verified=verified))
         self._host.model_validated.emit()
 
     def refresh_callouts(self) -> None:
@@ -1478,9 +1541,13 @@ class SettingsLifecycleController(QObject):
         if self._journey_step == 2:
             # Validated: the completion language, beside the model row
             # where the journey happened — the global Start's flash is
-            # the monitor's half (model_validated).
+            # the monitor's half (model_validated). The re-derivations
+            # (a scheme flip, a notch move) wear the advance's own mode
+            # (#1083 QA walk).
             gui_card.style_callout_label(self.callout_download)
-            self.callout_download.setText(self._journey_completion_text())
+            self.callout_download.setText(
+                self._journey_completion_text(verified=self._journey_advance_verified)
+            )
             self.callout_download.setVisible(True)
             self.callout_install.setVisible(False)
             return
@@ -1509,9 +1576,14 @@ class SettingsLifecycleController(QObject):
         """Step 1's language — ONE implementation for the callout row
         and the Help panel's step guide (#990: the guide mirrors the
         row, the two surfaces never disagree). The target the guidance
-        rule picks and the engine choice decide it: the first-model
-        call-out for whisper (naming the selected model), the harness
-        step for a tooling engine blocked on its tools."""
+        rule picks and the engine choice decide it: the harness step for
+        a tooling engine blocked on its tools; for a model download the
+        machine's cache decides the register (#1083 QA walk — the
+        teaching language catered to first-run users even for an
+        existing one): an existing user (any model cached) reads the
+        plain, actionable line — the model named, the action named —
+        and a first-run user reads #990's teaching language, the pitch
+        clause the selected model's own note (gui_data._model_note)."""
         btn, _what = self.guidance_target()
         engine = self._engine_value()
         if btn is self.install_btn:
@@ -1519,14 +1591,20 @@ class SettingsLifecycleController(QObject):
                 "{engine} needs its system tools before the model can "
                 "run. Choose Install system tools first, then Download."
             ).format(engine=engine.capitalize())
-        if engine == "whisper":
-            name = self._selected_download()[1]
+        name = self._selected_download()[1]
+        if gui_system._any_model_cached():
             return self.tr(
-                "Whisper is chosen by default ({model} — a good everyday "
-                "balance, and it needs nothing extra). Choose Download to "
-                "fetch it; it stays on this machine. You may pick another "
-                "engine instead."
+                "{model} is not on this machine yet — choose Download to "
+                "fetch it; it stays on this machine."
             ).format(model=name)
+        if engine == "whisper":
+            note = gui_data._model_note(name)
+            pitch = f"{name} — {note}" if note else name
+            return self.tr(
+                "Whisper is chosen by default ({pitch}; it needs nothing "
+                "extra). Choose Download to fetch it; it stays on this "
+                "machine. You may pick another engine instead."
+            ).format(pitch=pitch)
         return self.tr(
             "{engine} is chosen — choose Download to fetch your first "
             "model; it stays on this machine."

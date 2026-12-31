@@ -66,6 +66,23 @@ def _model_size(name: str) -> str:
     return ""
 
 
+def _model_note(name: str) -> str:
+    """The model's own short note (setup.MODELS' third column — the fact's
+    home, the same list _model_size reads), "" when unknown. The journey
+    row's pitch clause reads this instead of a hardcoded pitch (#1083 QA
+    walk: large-v3 was pitched with small.en's "everyday balance"). The
+    multilingual twins share the .en note — the family's quality story."""
+    for n, _size, note in setup.MODELS:
+        if n == name:
+            return note
+    twin = next((en for en, ml in MODEL_RANKS if ml == name), None)
+    if twin:
+        for n, _size, note in setup.MODELS:
+            if n == twin:
+                return note
+    return ""
+
+
 # ---- granite + parakeet + cohere (issue #274 step 5, #288, #690): the
 # engine modules own the truth; these helpers read it lazily so the window
 # builds the engine rows without the extra's heavy deps ever loading (all

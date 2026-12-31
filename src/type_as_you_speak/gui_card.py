@@ -124,6 +124,11 @@ ACTION_GLYPHS = {
 # (the disabled Toggle — #688's quiet word, #992's chrome).
 ACTION_KIND_PROPERTY = "taysActionKind"
 
+# The dynamic property an output label remembers its error state under
+# (#1083 QA walk), so the scheme flip's pass can re-derive the ink from
+# the new tokens — the same memory shape the register uses above.
+ERROR_INK_PROPERTY = "taysErrorInk"
+
 
 def _register_selector(btn: QAbstractButton) -> str:
     """The stylesheet's type selector for one control: the raised text
@@ -224,6 +229,20 @@ def style_callout_label(label: QLabel) -> None:
         f" border: 1px solid {t['accent']}; border-radius: 8px;"
         f" padding: 6px 14px; }}"
     )
+
+
+def style_error_label(label: QLabel, error: bool) -> None:
+    """Error ink on an output label (#1083 QA walk's ruling): the scheme's
+    danger token for error text, plain ink otherwise — one treatment,
+    token-driven, both schemes. The callout row says an action is needed
+    (#990); this says something went wrong — the maintainer's split:
+    errors never wear the callout treatment. The dynamic property marks
+    the state so the flip's pass re-derives it through the same token."""
+    label.setProperty(ERROR_INK_PROPERTY, error)
+    if error:
+        label.setStyleSheet(f"color: {gui_wave.current_palette()['danger']};")
+    else:
+        label.setStyleSheet("")
 
 
 def restyle_action_buttons(root: QWidget) -> None:

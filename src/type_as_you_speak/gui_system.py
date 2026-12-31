@@ -54,6 +54,26 @@ def _cohere_available(name: str) -> bool:
     return cohere_asr.cached_cohere(name) is not None
 
 
+def _any_model_cached() -> bool:
+    """Any engine's weights in the local cache — the journey's first-run
+    signal (#1083 QA walk): a user who already has models on the machine
+    is not a first-run user, and the step-one language follows the
+    distinction. Composed from the four availability checks above (the
+    patchable surface), over every standard weight — the multilingual
+    twins are separate cache entries. Short-circuits on the first hit."""
+    from . import gui_data
+
+    names = [en for en, _ml in gui_data.MODEL_RANKS]
+    names += [ml for _en, ml in gui_data.MODEL_RANKS if ml not in names]
+    if any(_model_available(name) for name in names):
+        return True
+    if any(_cohere_available(name) for name in gui_data._cohere_sizes()):
+        return True
+    if any(_granite_available(name) for name in gui_data._granite_sizes()):
+        return True
+    return any(_parakeet_available(name) for name in gui_data._parakeet_sizes())
+
+
 def _gpu_count() -> int | None:
     """GPUs the INSTALLED CTranslate2 build can actually use (via the HIP
     layer this covers ROCm too). 0 = no usable GPU with this build (CPU-only
