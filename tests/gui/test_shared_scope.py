@@ -523,3 +523,28 @@ def test_the_scope_requests_a_repaint_when_the_host_resurfaces(monkeypatch):
     finally:
         host.deleteLater()
         QTest.qWait(10)
+
+
+def test_the_frozen_field_anchors_its_render_clock_to_the_data():
+    # #1051: "hold the trace" must mean the held field keeps its place at
+    # the next repaint — not that it slides out of a window anchored to
+    # the wall clock. The maintainer's round-trip (dictation stops,
+    # another tab, back) is exactly that repaint (#1024's bump), and a
+    # field frozen ten seconds ago presented an empty field with the
+    # right-edge extrapolation dot alone: every bar was older than the
+    # window at the paint. The render clock is the data's clock once the
+    # field is frozen — pinned here as a source invariant, like this
+    # file's other scope contracts (the byte-identical lockstep test
+    # carries it to the applet's copy). The paint itself is NOT
+    # pixel-verifiable offscreen in this environment — probed, not
+    # assumed: Canvas bars never paint offscreen even with fresh samples
+    # and the software Quick backend (the #1024 resurface ink count is
+    # satisfied by the radial tint alone), so the desktop round-trip
+    # stays the maintainer's visual verdict.
+    text = PACKAGE_SCOPE.read_text()
+    assert (
+        "const now = root.animating ? Date.now() / 1000 : S[S.length - 1].ts;" in text
+    ), (
+        "the frozen field's render clock is not anchored to the data — the "
+        "held trace slides out of its window at the next repaint (#1051)"
+    )

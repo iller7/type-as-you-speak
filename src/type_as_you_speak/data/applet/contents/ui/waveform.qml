@@ -20,7 +20,10 @@
 // that mutates the bound array without reassigning leaves the timer off.
 // A host that hides and re-shows the surface bumps `repaintRequest`
 // (ScopeView does this on every show) so a frozen field is never presented
-// from a surface the compositor invalidated while hidden (#1024).
+// from a surface the compositor invalidated while hidden (#1024). A frozen
+// field keeps its place: once `animating` is off the render clock is the
+// last sample's own time, so the held field survives the next repaint
+// instead of sliding out of its window (#1051).
 //
 // Colours are properties so hosts can follow the system colour scheme from
 // the shared Python token table (gui_wave.PALETTE_*); the defaults are the
@@ -100,7 +103,15 @@ Item {
 
             const S = root.samples;
             if (!S || S.length < 1) return;
-            const now = Date.now() / 1000;
+            // #1051: the render clock is the data's clock once the field
+            // is frozen — "hold the trace" must mean the held field keeps
+            // its place at the next repaint (the tab round-trip's repaint
+            // included), not that it slides out of a window anchored to the
+            // wall clock. While data flows the field glides with the clock
+            // as before; frozen, it stands at the last sample's own time,
+            // so the bars — and the extrapolation dot, which sits at that
+            // same slice — stay put.
+            const now = root.animating ? Date.now() / 1000 : S[S.length - 1].ts;
             const pad = root.barPad;
             const area = Math.max(10, w - pad * 2);
             const slot = root.barWidth + root.barGap;
