@@ -81,7 +81,10 @@ _DEFAULT_EDGE = "top"
 
 
 class _ActionDone(QObject):
-    """Carrier for one toggle/cancel subprocess (#582 pattern)."""
+    """Carrier for one toggle/cancel subprocess (#582 pattern). Unparented
+    like _Result (#1105): it outlives the closed pill until the worker
+    finishes, so a late result lands nowhere instead of raising on a
+    deleted source."""
 
     done = Signal(str, object)
 
@@ -414,7 +417,7 @@ class PillWindow(QMainWindow):
         self._action_in_flight = True
         self.stop_btn.setEnabled(False)
         self.cancel_btn.setEnabled(False)
-        carrier = _ActionDone(self)
+        carrier = _ActionDone()
         carrier.done.connect(self._action_done)
 
         def work() -> None:

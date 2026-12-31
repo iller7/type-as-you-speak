@@ -173,3 +173,32 @@ def test_close_during_read_discards_result(app, monkeypatch, destroy_window):
     assert QThreadPool.globalInstance().waitForDone(3000)
     app.processEvents()
     assert not seen
+
+
+def test_close_during_session_action_leaks_no_worker_exception(
+    app, monkeypatch, destroy_window, capfd
+):
+    # #1105: the session-action carrier must outlive the closed window.
+    # Parented, it is deleted with it and the queued result then emits on
+    # a deleted source — the uncaught pool-task exception in the logs.
+    from PySide6.QtCore import QThreadPool
+
+    started, release = threading.Event(), threading.Event()
+
+    class Owner:
+        def tays(self, kind):
+            started.set()
+            assert release.wait(5)
+            return None
+
+    panel = gui_status.StatusPanel(Owner())
+    panel._timer.stop()
+    try:
+        panel._run_session_action("toggle")
+        until(app, started.is_set)
+        destroy_window(panel)
+    finally:
+        release.set()
+    assert QThreadPool.globalInstance().waitForDone(3000)
+    app.processEvents()
+    assert "Signal source has been deleted" not in capfd.readouterr().err
