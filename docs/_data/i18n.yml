@@ -52,7 +52,6 @@ strings:
     footer_code_of_conduct: Code of conduct
     back_to_top: Back to top
     nav_footer_linux: Linux available
-    nav_footer_ports: macOS & Windows ports paused
     latest_release: Latest release
     menu: Menu
     main_nav: Main
@@ -77,7 +76,6 @@ strings:
     footer_code_of_conduct: Code de conduite
     back_to_top: Retour en haut
     nav_footer_linux: Linux disponible
-    nav_footer_ports: Ports macOS et Windows en pause
     latest_release: Dernière version
     menu: Menu
     main_nav: Principal
@@ -102,7 +100,6 @@ strings:
     footer_code_of_conduct: Verhaltenskodex
     back_to_top: Nach oben
     nav_footer_linux: Unter Linux verfügbar
-    nav_footer_ports: macOS- und Windows-Ports pausiert
     latest_release: Neueste Version
     menu: Menü
     main_nav: Hauptnavigation
@@ -127,7 +124,6 @@ strings:
     footer_code_of_conduct: Código de conducta
     back_to_top: Volver arriba
     nav_footer_linux: Disponible en Linux
-    nav_footer_ports: Puertos macOS y Windows en pausa
     latest_release: Última versión
     menu: Menú
     main_nav: Principal
