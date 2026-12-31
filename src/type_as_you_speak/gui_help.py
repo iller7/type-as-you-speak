@@ -68,7 +68,8 @@ class AboutView(QWidget):
     # per host, issue #230). The standalone window carries no panel and
     # shows the in-page box instead, so nothing is lost in either host.
     # Since #937 the third field carries the link's mark ("" for commands
-    # and the removal anchor): the panel leads a link tip with its badge
+    # — the removal anchor that also carried none left the page in #1027):
+    # the panel leads a link tip with its badge
     # exactly as an engine tip leads with its vendor logo.
     reference = Signal(str, str, str)
 
@@ -146,32 +147,11 @@ class AboutView(QWidget):
                 Qt.TextInteractionFlag.TextSelectableByMouse
             )
             v.addWidget(self._command_detail)
-        # Uninstall is deliberately terminal-only (issue #632, shape 3):
-        # uninstall() asks for consent in a terminal and must run after
-        # dictation, this window and the tray have stopped, so a button
-        # here would silently do nothing. Say so, and point at the docs.
-        remove_head = QLabel(self.tr("Remove this installation"))
-        _bold_label(remove_head)
-        v.addWidget(remove_head)
-        remove_note = QLabel(
-            self.tr(
-                "Uninstalling is a terminal action: stop dictation, close "
-                "the Monitor and quit the tray, then run `tays uninstall` "
-                "in a terminal. It detects your install route, prints the "
-                "exact plan and applies only what you approve."
-            )
-        )
-        remove_note.setWordWrap(True)
-        v.addWidget(remove_note)
-        # The removal anchor is a link like any other (#934): it joins the
-        # hover stream below, words and all.
-        remove_url = (
-            "https://github.com/iller7/type-as-you-speak/blob/master/docs/remove.md"
-        )
-        remove_link = QLabel(f'<a href="{remove_url}">Remove the installation</a>')
-        remove_link.setOpenExternalLinks(True)
-        remove_link.linkHovered.connect(self._on_link_hovered)
-        v.addWidget(remove_link)
+        # Uninstall is deliberately terminal-only (issue #632) — and the
+        # About tab carries no section for it (#1027, maintainer
+        # decision): the page is reference, not a task surface. Removal
+        # guidance lives in the docs (docs/remove.md); the command table
+        # below still lists `tays uninstall` from the parser.
         license_lbl = QLabel(self.tr("License: AGPL-3.0-only"))
         v.addWidget(license_lbl)
         # The maintainer's walk asked for the page to name who keeps the
@@ -236,27 +216,6 @@ class AboutView(QWidget):
                     "stop, cancel and inspect dictation without opening "
                     "it. The table is generated from the parser, so it "
                     "never drifts from tays --help."
-                ),
-            ),
-            (
-                remove_head,
-                self.tr("Remove this installation"),
-                self.tr(
-                    "Uninstalling is deliberately a terminal action, not "
-                    "a button here: it asks for consent in a terminal and "
-                    "must run after dictation, this window and the tray "
-                    "have stopped — a button in a live window could not "
-                    "do that safely."
-                ),
-            ),
-            (
-                remove_note,
-                self.tr("Remove this installation"),
-                self.tr(
-                    "tays uninstall detects your install route, prints "
-                    "the exact plan and applies only what you approve. "
-                    "The link below opens the full walkthrough in the "
-                    "docs."
                 ),
             ),
             (
@@ -349,21 +308,6 @@ class AboutView(QWidget):
         for _segments in self._link_rows:
             for _mark, _text, _url in _segments:
                 self._link_hover[_url] = (_text, self._link_help[_mark], _mark)
-        # The removal anchor (#934): the uninstall flow, in the words the
-        # page already prints next to it — the hover contract covers every
-        # anchor, not just the badge rows.
-        self._link_hover[remove_url] = (
-            self.tr("Remove the installation"),
-            self.tr(
-                "The uninstall walkthrough in the docs: stop dictation, "
-                "close the Monitor, quit the tray, then run `tays "
-                "uninstall` — it detects your install route, prints the "
-                "exact plan and applies only what you approve."
-            ),
-            # No badge rides this anchor (#934), so its tip leads with no
-            # mark either (#937) — the words alone, like its page shape.
-            "",
-        )
         self._link_row_widgets: list[QWidget] = []
         self._link_labels: list[QLabel] = []
         self._link_marks: list[_MarkLabel] = []
@@ -593,8 +537,8 @@ class HelpPanel(QWidget):
         A link's tip (#937) leads with the link's badge instead — ``mark``
         names it in gui_vendors.LINK_MARKS — at the same device-resolution
         quality, the words on the same line; a missing badge degrades to
-        the words alone, the vendor block's own contract. Commands and the
-        removal anchor carry no mark and stay plain words."""
+        the words alone, the vendor block's own contract. Commands carry
+        no mark and stay plain words."""
         if not tip:
             return
         self._last = (title, tip, mark)

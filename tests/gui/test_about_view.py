@@ -166,11 +166,14 @@ def test_the_text_rows_cover_the_whole_page(about_env):
         )
 
 
-def test_about_page_explains_uninstall_is_terminal_only(about_env):
-    """Issue #632 (shape 3): the command table lists `tays uninstall`, but
-    uninstall() is tty-consent-gated and must run after dictation, the
-    Monitor and the tray stop — so the About page must say so explicitly
-    (terminal, stop first, docs link) rather than imply a GUI action."""
+def test_about_page_carries_no_removal_section(about_env):
+    """#1027 (maintainer decision, superseding #632's shape-3 compromise):
+    the About tab is reference, not a task surface — the "Remove this
+    installation" section (head, note, docs link) is gone. Removal
+    guidance stays reachable through the docs (docs/remove.md, en/fr),
+    and the command table still lists `tays uninstall` — the table is
+    generated from the parser, so the CLI's terminal-only contract keeps
+    its row without the page carrying a section for it."""
     from PySide6.QtWidgets import QLabel
 
     from type_as_you_speak import gui_help
@@ -178,10 +181,17 @@ def test_about_page_explains_uninstall_is_terminal_only(about_env):
     about = gui_help.AboutView()
     texts = [label.text() for label in about.findChildren(QLabel)]
     joined = " ".join(texts)
-    assert "tays uninstall" in joined
-    assert "terminal" in joined.lower()
-    assert "stop" in joined.lower()
-    assert any("docs/remove.md" in text for text in texts)
+    assert "Remove this installation" not in joined
+    assert not any("docs/remove.md" in text for text in texts)
+    # The CLI parity #632 protected survives the section: the command
+    # table (generated from the parser, exactly one on the page) still
+    # carries uninstall's own row.
+    from PySide6.QtWidgets import QTableWidget
+
+    tables = about.findChildren(QTableWidget)
+    assert len(tables) == 1, "the CLI surface is exactly one table"
+    commands = {tables[0].item(row, 0).text() for row in range(tables[0].rowCount())}
+    assert "tays uninstall" in commands
 
 
 def test_the_about_page_discloses_the_install_path(about_env, tmp_path):
@@ -371,14 +381,13 @@ def test_hovering_a_link_populates_the_help_surface(about_env):
         label for label in about.findChildren(QLabel) if "<a href" in label.text()
     ]
     # #937: the stream carries each link's mark so the panel can lead with
-    # it, exactly as an engine tip carries the vendor logo; the removal
-    # anchor has no badge and carries none.
+    # it, exactly as an engine tip carries the vendor logo. (#1027 took the
+    # removal anchor off the page — the badge rows are the whole stream.)
     marks = {
         "https://github.com/iller7/type-as-you-speak": "github",
         "https://github.com/iller7/type-as-you-speak/issues": "issues",
         "https://github.com/sponsors/iller7": "sponsor",
         "https://ko-fi.com/dictation": "kofi",
-        ("https://github.com/iller7/type-as-you-speak/blob/master/docs/remove.md"): "",
     }
     assert len(about._link_hover) == len(marks)
     for url, mark in marks.items():
@@ -459,7 +468,7 @@ def test_the_link_explanations_are_distinct_and_ground_the_facts(about_env):
     # The entry shape is part of the hover contract (#937): the words, the
     # explanation and the mark the stream carries to the panel.
     tips = [tip for _title, tip, _mark in about._link_hover.values()]
-    assert len(tips) == len(set(tips)) == 5
+    assert len(tips) == len(set(tips)) == 4
     repo = about._link_hover["https://github.com/iller7/type-as-you-speak"][1]
     assert "AGPL" in repo
 
