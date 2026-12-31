@@ -2096,6 +2096,55 @@ def test_a_language_pick_that_blocks_re_derives_the_journey(make_monitor, monkey
     assert "Model verified" not in s.callout_download.text()
 
 
+def test_a_pick_that_resolves_the_blocker_advances_the_journey(
+    make_monitor, monkeypatch
+):
+    """#1084: the user's own choice resolving the blocker — moving the
+    model slider to an already-cached model — stood the row down but left
+    the journey at Step 1 forever, the Help panel's guide stale on "choose
+    Download". The goal (a ready model) is met without a download, so the
+    step advances to 2 and the guide follows it. The row half stays
+    #1083's (no target, no row) and the completion language stays earned
+    by a download or a verify run — the guide's Step 2 text carries the
+    pick path's words."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    # The default notch (small.en) does not cache: the journey begins at
+    # Step 1 blocked; the tiny notch does.
+    monkeypatch.setattr(
+        mon._settings._lifecycle,
+        "_model_cached",
+        lambda name: name in ("tiny.en", "tiny"),
+    )
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    s = mon._settings
+    model_tab = next(
+        i for i in range(mon.tabs.count()) if "Model" in mon.tabs.tabText(i)
+    )
+    mon.tabs.setCurrentIndex(model_tab)
+    QApplication.processEvents()
+    lc = mon._settings._lifecycle
+    lc.journey_begin()
+    assert s.journey_state() == (True, 1)
+    # The pick that resolves: move to the cached notch.
+    slider = s._fields["model_name"]
+    slider.setValue(0)
+    QApplication.processEvents()
+    assert s.journey_state() == (True, 2), (
+        "the pick that resolved the blocker left the journey at Step 1"
+    )
+    # The row stays stood down (#1083): no target, no row; and no
+    # completion claim for a run that downloaded nothing.
+    assert not s.callout_download.isVisible()
+    assert "Download done" not in mon.statusBar().currentMessage()
+    guide = s.journey_step_guide()
+    assert guide is not None and "Step 2 of 3" in guide[0]
+    assert "Press Start" in guide[0]
+
+
 def test_the_twin_note_does_not_go_stale_when_the_language_returns(
     make_monitor, monkeypatch
 ):

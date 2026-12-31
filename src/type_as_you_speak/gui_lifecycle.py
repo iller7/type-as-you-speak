@@ -1578,7 +1578,12 @@ class SettingsLifecycleController(QObject):
         - a ready selection that is NOT the model the completion was earned
           on stands the row down — the new model is ready, so there is no
           blocker to point at and no earned claim to show;
-        - a ready selection that IS the earned model keeps the completion.
+        - a ready selection that IS the earned model keeps the completion;
+        - a ready selection at Step 1 with no claim yet advances to Step 2
+          and earns the panel back (#1084): the user's own choice resolved
+          the blocker without a download, so the goal is met. The row stays
+          stood down and the completion language stays earned by a
+          download or a verify run; the guide's Step 2 text carries it.
 
         This is the #1028 install-outcome re-point's rule applied to every
         selection surface: the guidance rule (guidance_target) decides, the
@@ -1596,6 +1601,16 @@ class SettingsLifecycleController(QObject):
                 step_changed = True
             self._journey_advance_verified = False
             self._journey_validated_model = None
+        elif self._journey_step == 1:
+            # #1084: the user's own choice resolved the blocker — the
+            # selection is ready without a download — so the goal is met
+            # and the step advances to Step 2, earning the panel back
+            # through the refocus below. The row stays #1083's: no
+            # target, no row — the completion language (row and status
+            # echo) stays earned by a download or a verify run, and the
+            # guide's Step 2 text carries the pick path's words.
+            self._journey_step = 2
+            step_changed = True
         self._retire_stale_completion(btn)
         self.refresh_callouts()
         if step_changed:
@@ -1631,7 +1646,9 @@ class SettingsLifecycleController(QObject):
         done! Press Start …", the maintainer's polished wording). A
         verify-only advance wears the verified variant (#1083 QA walk:
         "Download done!" for a run that downloaded nothing is the same
-        stale-language defect #1084 owns, answered here for Verify)."""
+        stale-language defect #1084 owns, answered here for Verify). The
+        pick-advance (#1084) earns no completion claim at all: the row
+        stays stood down, and the guide's Step 2 text carries its words."""
         if verified:
             return self.tr(
                 "Model verified — press Start to dictate — or set up "
