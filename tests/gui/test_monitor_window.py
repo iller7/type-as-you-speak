@@ -47,6 +47,9 @@ def gui_env(idle_status, monkeypatch, tmp_path):
     monkeypatch.setattr(gpus, "probe_amd", lambda: gpus.GpuProbe(gpus.ProbeState.NONE))
     monkeypatch.setattr(gui.gui_system, "_gpu_count", lambda: 0)
     monkeypatch.setattr(gui.gui_system, "_model_available", lambda name: False)
+    # The first-run signal matches the cache stub above: nothing cached,
+    # the teaching language (#1083 QA walk) — pins override per state.
+    monkeypatch.setattr(gui.gui_system, "_any_model_cached", lambda: False)
     yield app
     assert app is not None
 
@@ -1434,10 +1437,10 @@ def test_a_blocked_first_open_begins_the_journey_and_raises_the_callout(
     assert s.callout_download.isVisible(), "the callout did not rise"
     assert not s.callout_install.isVisible()
     assert s.callout_download.text() == (
-        "Whisper is chosen by default (small.en — a good everyday "
-        "balance, and it needs nothing extra). Choose Download to fetch "
-        "it; it stays on this machine. You may pick another engine "
-        "instead."
+        "Whisper is chosen by default (small.en — good everyday balance "
+        "- the default for most people; it needs nothing extra). Choose "
+        "Download to fetch it; it stays on this machine. You may pick "
+        "another engine instead."
     )
 
 
@@ -1496,6 +1499,402 @@ def test_choosing_a_tooling_engine_switches_the_callout_language(
     assert s.callout_install.isVisible(), "the callout did not follow the engine"
     assert not s.callout_download.isVisible()
     assert "Granite needs its system tools" in s.callout_install.text()
+
+
+def test_the_model_row_follows_the_slider_selection(make_monitor, monkeypatch):
+    """#1080 walk: the row follows the selection, it does not linger —
+    picking an uncached notch begins the journey and raises the row,
+    moving to the cached model stands it down. The slider's own hook
+    runs the same single implementations the engine radios use; the
+    maintainer's walk found the row frozen on the stale choice."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    lc = mon._settings._lifecycle
+    monkeypatch.setattr(lc, "_model_cached", lambda name: name == "small.en")
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    s = mon._settings
+    # The row lives on the Model & device tab — found by its title, the
+    # tab order is the monitor's, not this test's assumption.
+    model_tab = next(
+        i for i in range(mon.tabs.count()) if "Model" in mon.tabs.tabText(i)
+    )
+    mon.tabs.setCurrentIndex(model_tab)
+    QApplication.processEvents()
+    slider = s._fields["model_name"]
+    default_pos = slider.value()  # the everyday balance the walk starts from
+    # A blocked pick begins the journey and raises the row.
+    slider.setValue(slider.maximum())
+    QApplication.processEvents()
+    assert s.journey_state()[0], "the blocked pick did not begin the journey"
+    assert s.callout_download.isVisible(), "the row did not rise on the pick"
+    # Moving back to the cached model stands it down.
+    slider.setValue(default_pos)
+    QApplication.processEvents()
+    assert not s.callout_download.isVisible(), "the row lingered on the stale pick"
+
+
+def test_a_reload_does_not_begin_the_journey_on_the_model_slider(
+    make_monitor, monkeypatch
+):
+    """#1028's lesson on the model row: a reload's programmatic set is
+    not a user choice — the journey stays dismissed across a reload even
+    with an uncached model selected. The non-default model matters: the
+    reload's restore MOVES the slider, so its valueChanged fires under
+    the guard and the guard is what holds."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import config, gui_data
+
+    mon = make_monitor()
+    lc = mon._settings._lifecycle
+    monkeypatch.setattr(lc, "_model_cached", lambda name: False)
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    s = mon._settings
+    s.journey_end()  # the dismissal is respected
+    # A model the slider moves to: the last notch's name.
+    last = gui_data._model_name_at(
+        len(gui_data.MODEL_RANKS) - 1, gui_data.LANGUAGES[1][0]
+    )
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f'model_name = "{last}"\n', encoding="utf-8")
+    s.reload()  # the programmatic slider set runs under the reload guard
+    QApplication.processEvents()
+    assert s.journey_state() == (False, 0), "a reload began the journey"
+    assert s.callout_download.isHidden()
+
+
+# ---- the #1083 QA walk: wording, verify, error ink, two-switch tracking ----
+
+
+def test_the_step_one_wording_differentiates_an_existing_user_from_a_first_run(
+    make_monitor, monkeypatch
+):
+    """#1083 QA walk: the step-1 language catered to first-run users even
+    for an existing one — "fetch your first model" for a maintainer who
+    already had models on the machine. The signal is the machine's cache:
+    any model cached means the plain, actionable language (the model
+    named, the action named — no engine lecture, no "first"); nothing
+    cached keeps #990's teaching language."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui_system
+
+    mon = make_monitor()
+    lc = mon._settings._lifecycle
+    state = {"any_cached": True}
+    monkeypatch.setattr(lc, "_model_cached", lambda name: False)
+    monkeypatch.setattr(gui_system, "_any_model_cached", lambda: state["any_cached"])
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    s = mon._settings
+    slider = s._fields["model_name"]
+    # The blocked pick begins the journey and raises the row.
+    slider.setValue(slider.maximum())
+    QApplication.processEvents()
+    assert s.journey_state() == (True, 1)
+    text = s.callout_download.text()
+    assert text.startswith("large-v3 is not on this machine yet"), text
+    assert "choose Download to fetch it" in text
+    assert "first model" not in text
+    assert "by default" not in text
+    # The first-run half: nothing cached keeps the teaching language.
+    state["any_cached"] = False
+    lc.refresh_callouts()
+    QApplication.processEvents()
+    text = s.callout_download.text()
+    assert "by default" in text
+    assert "not on this machine" not in text
+
+
+def test_the_step_one_pitch_reads_the_models_own_note(make_monitor, monkeypatch):
+    """#1083 QA walk: large-v3 was pitched with small.en's "everyday
+    balance" — the pitch clause reads the selected model's own note
+    (setup.MODELS' third column, the fact's home) instead of a hardcoded
+    one. The teaching language stays for the first-run user."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    lc = mon._settings._lifecycle
+    monkeypatch.setattr(lc, "_model_cached", lambda name: False)
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    s = mon._settings
+    slider = s._fields["model_name"]
+    default_pos = slider.value()  # small.en — the everyday balance
+    slider.setValue(slider.maximum())  # large-v3 — the heaviest
+    QApplication.processEvents()
+    text = s.callout_download.text()
+    assert "large-v3 — highest accuracy" in text, text
+    assert "everyday balance" not in text
+    slider.setValue(default_pos)
+    QApplication.processEvents()
+    text = s.callout_download.text()
+    assert "small.en — good everyday balance" in text, text
+
+
+def test_a_custom_model_names_itself_without_a_pitch(make_monitor, monkeypatch):
+    """#1083 QA walk (the config edit): the maintainer's config carried an
+    off-slider model name ("smalla.en") — the teaching language names it
+    as-is; the pitch clause is the model's own note, and an unknown name
+    has none, so the row never invents a pitch for it."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import config
+
+    mon = make_monitor()
+    lc = mon._settings._lifecycle
+    monkeypatch.setattr(lc, "_model_cached", lambda name: False)
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('model_name = "smalla.en"\n', encoding="utf-8")
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    mon._settings.reload()  # the off-slider name lands as the custom model
+    QApplication.processEvents()
+    mon._first_run_guidance()  # the blocked open begins the journey
+    QApplication.processEvents()
+    s = mon._settings
+    assert s.journey_state() == (True, 1)
+    text = s.callout_download.text()
+    assert "(smalla.en; it needs nothing extra)" in text, text
+
+
+def test_the_row_follows_two_model_switches_in_both_directions(
+    make_monitor, monkeypatch
+):
+    """#1083 QA walk's "switch twice" finding, pinned both ways: the row's
+    tracking is the choice's own — uncached to uncached keeps it (re-pointed
+    at the new model), the cached model stands it down, and a later uncached
+    pick raises it again. Nothing here is a stale row: every rise and
+    stand-down follows the selection through the one refresh."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    lc = mon._settings._lifecycle
+    monkeypatch.setattr(lc, "_model_cached", lambda name: name == "small.en")
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    s = mon._settings
+    # The row lives on the Model & device tab — found by its title.
+    model_tab = next(
+        i for i in range(mon.tabs.count()) if "Model" in mon.tabs.tabText(i)
+    )
+    mon.tabs.setCurrentIndex(model_tab)
+    QApplication.processEvents()
+    slider = s._fields["model_name"]
+    default_pos = slider.value()  # small.en — the cached model
+    # First switch: uncached — the journey begins, the row rises.
+    slider.setValue(slider.maximum())
+    QApplication.processEvents()
+    assert s.journey_state()[0], "the blocked pick did not begin the journey"
+    assert s.callout_download.isVisible()
+    assert "large-v3" in s.callout_download.text()
+    # Second switch: still uncached — the row stays, re-pointed.
+    slider.setValue(slider.maximum() - 1)
+    QApplication.processEvents()
+    assert s.callout_download.isVisible(), (
+        "the row vanished on the second uncached switch"
+    )
+    assert "large-v3-turbo" in s.callout_download.text()
+    # The cached model: the row stands down.
+    slider.setValue(default_pos)
+    QApplication.processEvents()
+    assert not s.callout_download.isVisible(), "the row lingered on the cached pick"
+    # A later uncached pick: the row rises again.
+    slider.setValue(default_pos + 1)  # medium.en
+    QApplication.processEvents()
+    assert s.callout_download.isVisible(), "the row did not rise again"
+    assert "medium.en" in s.callout_download.text()
+
+
+def test_verify_reports_on_the_model_tab_and_advances_in_its_own_words(
+    make_monitor, monkeypatch
+):
+    """#1083 QA walk: Verify left the user with nothing — a flash, a
+    status-line message that said "downloaded" for a run that downloaded
+    nothing. A verify-only run (the model already cached, no repair)
+    reports where the button is: the label says Verified, the status line
+    agrees, and the journey's advance wears the verified wording."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui_settings as gs
+
+    mon = make_monitor()
+    lc = mon._settings._lifecycle
+    monkeypatch.setattr(lc, "_model_cached", lambda name: True)
+
+    class FakeJob:
+        running = False
+
+        def __init__(self, parent=None):
+            self.finished = type("Sig", (), {"connect": lambda self, fn: None})()
+            self.phase = type("Sig", (), {"connect": lambda self, fn: None})()
+
+        def start(self, engine, model, *, force=False):
+            self.running = True
+
+        def deleteLater(self):
+            pass
+
+        def shutdown(self):
+            pass
+
+    monkeypatch.setattr(gs, "ModelDownload", FakeJob)
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    s = mon._settings
+    # The #1084 stuck state the walk hit: the journey is active at Step 1
+    # while the selected model is cached.
+    s.journey_begin()
+    assert s.journey_state() == (True, 1)
+    s._download_clicked()  # the cached model: a verify-only run
+    # The in-flight text claims no download that is not happening — the
+    # same ruling as the outcome wording (#1085).
+    assert lc.model_label.text() == "Verifying model files…", lc.model_label.text()
+    lc._download_finished("ready", 0)
+    QApplication.processEvents()
+    assert s.journey_state() == (True, 2), "the advance did not fire"
+    assert lc.model_label.text() == "Verified — model files complete and valid."
+    # The status line carries the advance's own words — the row and the
+    # bar agree through the one implementation.
+    assert "press Start" in mon.statusBar().currentMessage()
+    assert s.callout_download.text() == (
+        "Model verified — press Start to dictate — or set up your key "
+        "binding to dictate from anywhere."
+    )
+    assert "Download done" not in s.callout_download.text()
+
+
+def test_a_download_failure_wears_the_error_ink_not_the_callout(
+    make_monitor, monkeypatch
+):
+    """#1083 QA walk's ruling: "I don't want a callout for this — callouts
+    tell the user an action is needed; use the theme color for error." The
+    failure text wears the scheme's danger ink on the model row's labels —
+    never the callout treatment — and success, cancel and the label's own
+    refresh clear it. A scheme flip re-derives the ink through the
+    existing flip path."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui_card, gui_wave
+
+    mon = make_monitor()
+    lc = mon._settings._lifecycle
+    monkeypatch.setattr(lc, "_model_cached", lambda name: True)
+    mon.show()
+    QApplication.processEvents()
+    # A failure: the ink rises on the label.
+    lc._download_finished("unavailable", 3)
+    QApplication.processEvents()
+    assert lc.model_label.property(gui_card.ERROR_INK_PROPERTY) is True
+    danger = gui_wave.current_palette()["danger"]
+    assert danger in lc.model_label.styleSheet()
+    # Cancel is benign — no ink, the message still reads.
+    lc._download_finished("cancelled", -1)
+    QApplication.processEvents()
+    assert lc.model_label.property(gui_card.ERROR_INK_PROPERTY) is not True
+    assert "cancelled" in lc.model_label.text()
+    # A failure again, then a scheme flip: the ink re-derives.
+    lc._download_finished("unavailable", 3)
+    try:
+        gui_wave.set_appearance("ayu-mirage")
+        QApplication.processEvents()
+        assert lc.model_label.property(gui_card.ERROR_INK_PROPERTY) is True
+        assert gui_wave.current_palette()["danger"] in lc.model_label.styleSheet()
+    finally:
+        gui_wave.set_appearance(None)
+        QApplication.processEvents()
+    # Success clears the ink.
+    lc._download_finished("ready", 0)
+    QApplication.processEvents()
+    assert lc.model_label.property(gui_card.ERROR_INK_PROPERTY) is not True
+
+
+def test_a_rerun_after_a_failure_starts_clean(make_monitor, monkeypatch):
+    """#1083 QA walk, self-review: the previous failure's ink goes with
+    the text it described — a re-run's in-flight text wears no error ink,
+    and it claims no download that is not happening. The click path
+    overwrites the label; the ink must not bleed into the new run."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui_card, gui_settings as gs
+
+    mon = make_monitor()
+    lc = mon._settings._lifecycle
+    monkeypatch.setattr(lc, "_model_cached", lambda name: False)
+
+    class FakeJob:
+        running = False
+
+        def __init__(self, parent=None):
+            self.finished = type("Sig", (), {"connect": lambda self, fn: None})()
+            self.phase = type("Sig", (), {"connect": lambda self, fn: None})()
+
+        def start(self, engine, model, *, force=False):
+            self.running = True
+
+        def deleteLater(self):
+            pass
+
+        def shutdown(self):
+            pass
+
+    monkeypatch.setattr(gs, "ModelDownload", FakeJob)
+    mon.show()
+    QApplication.processEvents()
+    s = mon._settings
+    # A failure: the ink rises.
+    lc._download_finished("unavailable", 3)
+    QApplication.processEvents()
+    assert lc.model_label.property(gui_card.ERROR_INK_PROPERTY) is True
+    # The re-run: the in-flight text wears no ink — the previous
+    # failure's ink went with the text it described.
+    s._download_clicked()
+    QApplication.processEvents()
+    assert lc.model_label.property(gui_card.ERROR_INK_PROPERTY) is not True, (
+        "a run in flight after a failure still wears error ink"
+    )
+    # The download path's in-flight text claims the download it does.
+    assert lc.model_label.text() == "Downloading and validating model…"
+
+
+def test_a_problem_callout_is_visible_on_the_tab_holding_its_control(make_monitor):
+    """#1080: the callout rises beside its control — on the tab that
+    holds it. The maintainer's walk read "no callout" while on another
+    tab; the row exists on the control's page, and this pin holds both
+    hosts' contract: shown window + the control's tab = visible row."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("cpu_threads = 80\n", encoding="utf-8")
+    mon = make_monitor()
+    mon.show()
+    QApplication.processEvents()
+    # The tab holding the control, found by its title (the order is the
+    # monitor's, not this test's assumption).
+    model_tab = next(
+        i for i in range(mon.tabs.count()) if "Model" in mon.tabs.tabText(i)
+    )
+    mon.tabs.setCurrentIndex(model_tab)
+    QApplication.processEvents()
+    s = mon._settings
+    callout = s._problem_callouts.get("cpu_threads")
+    assert callout is not None, "no callout for the out-of-range spinner"
+    assert callout.isVisible(), "the callout is not visible on its own tab"
 
 
 def test_the_callout_flips_to_completion_and_the_global_start_flashes(
@@ -1582,6 +1981,186 @@ def test_dismissal_ends_the_journey_and_a_refused_start_begins_it_again(
     mon._first_run_guidance()
     assert s.journey_state() == (True, 1)
     assert s.callout_download.isVisible()
+
+
+# ---- the #1083 QA walk #2: the journey follows every choice ------------------
+#
+# The maintainer's second walk: "stopped testing. gave up." The journey row and
+# the status messages did not follow his choices — a verified model kept saying
+# "press Start" across an engine he never verified and a pick that blocked it
+# again, and the model-family guidance landed in the status bar instead of the
+# callout flow and went stale. The engine radios, the model slider and the
+# language combo are ONE family (the selection surfaces); the fix is one shared
+# re-derivation layer, pinned per defect below.
+
+
+def _walk2_journey_at_step_two(mon, monkeypatch, cached=("small.en",)):
+    """Bring a fresh monitor to the walk's start: a verified Step 2 on the
+    default (cached) whisper model, on the Model tab. Returns the settings
+    window. The cached set decides which notches block (``None`` caches
+    everything, so no engine or notch blocks)."""
+    from PySide6.QtWidgets import QApplication
+
+    lc = mon._settings._lifecycle
+    monkeypatch.setattr(
+        lc,
+        "_model_cached",
+        (lambda name: True) if cached is None else (lambda name: name in cached),
+    )
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    s = mon._settings
+    model_tab = next(
+        i for i in range(mon.tabs.count()) if "Model" in mon.tabs.tabText(i)
+    )
+    mon.tabs.setCurrentIndex(model_tab)
+    QApplication.processEvents()
+    lc.journey_begin()
+    lc._journey_model_validated(verified=True)
+    QApplication.processEvents()
+    assert s.journey_state() == (True, 2)
+    assert "Model verified" in s.callout_download.text()
+    return s
+
+
+def test_an_engine_switch_does_not_carry_the_verified_claim(make_monitor, monkeypatch):
+    """#1083 QA walk #2: "I never verified Cohere but the msg is still
+    there." The completion claim is scoped to the model it was earned on: at
+    Step 2 on a verified whisper model, switching to a DIFFERENT (ready)
+    engine must not keep claiming the whisper model is verified — and the
+    status line's echo of it goes with the claim. The row stands down (the
+    new engine's model is ready: no blocker to point at, no earned claim to
+    show)."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import torch_backend
+
+    mon = make_monitor()
+    # The torch chain is present and every model cached: both engines ready.
+    monkeypatch.setattr(torch_backend, "missing_deps", lambda: [])
+    s = _walk2_journey_at_step_two(mon, monkeypatch, cached=None)
+    # The maintainer's walk: switch to Cohere, which he never verified.
+    s._eng_btns["cohere"].setChecked(True)
+    QApplication.processEvents()
+    assert not s.callout_download.isVisible(), (
+        "the verified claim carried across the engine switch"
+    )
+    assert "Model verified" not in mon.statusBar().currentMessage(), (
+        "the status line still claims a model that was not verified"
+    )
+
+
+def test_a_reblocked_pick_steps_the_journey_back_down(make_monitor, monkeypatch):
+    """#1083 QA walk #2 (the #1084 step-2 re-block, confirmed live): the row
+    never carries the "verified — press Start" claim over a pick that blocks
+    it again. At Step 2 on a cached model, moving the slider to an uncached
+    notch re-derives the journey to Step 1 — the blocking guidance rises and
+    the stale completion claim (row and status line) goes with it."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    s = _walk2_journey_at_step_two(mon, monkeypatch, cached=("small.en",))
+    # The re-blocked pick: an uncached notch (the default is the only cached
+    # one here, so every other notch blocks).
+    slider = s._fields["model_name"]
+    slider.setValue(slider.maximum())
+    QApplication.processEvents()
+    assert s.journey_state() == (True, 1), "the re-blocked pick kept Step 2"
+    assert "Model verified" not in s.callout_download.text(), (
+        "the stale completion claim survived the re-block"
+    )
+    assert s.callout_download.isVisible(), "the blocking guidance did not rise"
+    assert "Model verified" not in mon.statusBar().currentMessage()
+
+
+def test_a_language_pick_that_blocks_re_derives_the_journey(make_monitor, monkeypatch):
+    """#1083 QA walk #2 (#1076 family): the language combo is a selection
+    surface like the engine radios and the model slider. Picking a language
+    whose multilingual twin is not cached blocks the model — the journey must
+    re-derive to Step 1 and raise the blocking guidance beside the control,
+    not leave a stale row and not drop the guidance to the status bar alone."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui_data
+
+    mon = make_monitor()
+    # small.en cached; its multilingual twin (small) is not.
+    s = _walk2_journey_at_step_two(mon, monkeypatch, cached=("small.en",))
+    # The language pick that blocks: Arabic flips the notch to the
+    # multilingual twin (small), which is not cached.
+    s.lang_combo.setCurrentText(gui_data._lang_display("ar"))
+    QApplication.processEvents()
+    assert s.journey_state() == (True, 1), "the blocking language pick kept Step 2"
+    assert s.callout_download.isVisible(), "the blocking guidance did not rise"
+    assert "Model verified" not in s.callout_download.text()
+
+
+def test_the_twin_note_does_not_go_stale_when_the_language_returns(
+    make_monitor, monkeypatch
+):
+    """#1083 QA walk #2: the model-family note must not linger in the status
+    bar after the language returns to English — the stale line the maintainer
+    hit ("same weird message in the status bar"). The note is re-derived on
+    every language change: it rises for a non-English pick and stands down
+    with the language, never outliving the choice that earned it."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui_data
+
+    mon = make_monitor()
+    lc = mon._settings._lifecycle
+    # Both twins cached: the language pick never blocks, so the journey stays
+    # out and the note is purely informational.
+    monkeypatch.setattr(lc, "_model_cached", lambda name: True)
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    s = mon._settings
+    # A non-English pick raises the model-family note.
+    s.lang_combo.setCurrentText(gui_data._lang_display("ar"))
+    QApplication.processEvents()
+    assert "English-only" in mon.statusBar().currentMessage(), (
+        "the model-family note did not rise"
+    )
+    # Returning to English stands it down — no stale line.
+    s.lang_combo.setCurrentText(gui_data._lang_display("en"))
+    QApplication.processEvents()
+    assert "English-only" not in mon.statusBar().currentMessage(), (
+        "the model-family note went stale after the language returned"
+    )
+
+
+def test_a_blocked_language_pick_begins_the_journey_when_none_is_active(
+    make_monitor, monkeypatch
+):
+    """#1076: a language pick that blocks the model begins the journey when
+    none is active — the same rule the engine radios and the slider follow
+    (#1028). The callout rises beside Download; the guidance is not confined
+    to the status bar."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui_data
+
+    mon = make_monitor()
+    lc = mon._settings._lifecycle
+    monkeypatch.setattr(lc, "_model_cached", lambda name: name == "small.en")
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    s = mon._settings
+    model_tab = next(
+        i for i in range(mon.tabs.count()) if "Model" in mon.tabs.tabText(i)
+    )
+    mon.tabs.setCurrentIndex(model_tab)
+    QApplication.processEvents()
+    assert s.journey_state() == (False, 0), "the walk starts with no journey"
+    # The blocking language pick: Arabic's twin (small) is not cached.
+    s.lang_combo.setCurrentText(gui_data._lang_display("ar"))
+    QApplication.processEvents()
+    assert s.journey_state() == (True, 1), "the blocked pick did not begin the journey"
+    assert s.callout_download.isVisible(), "the callout did not rise on the pick"
+    assert "Model verified" not in s.callout_download.text()
 
 
 def test_the_callout_row_is_registered_for_help(make_monitor):
@@ -2715,7 +3294,7 @@ def test_choosing_a_blocked_engine_with_no_journey_begins_it(make_monitor, monke
     # The user picks granite: the tools are missing — blocked.
     state["engine"] = "granite"
     state["tools_missing"] = True
-    mon._settings._lifecycle.journey_note_engine_choice()
+    mon._settings._lifecycle.journey_note_user_choice()
     QApplication.processEvents()
     assert s.journey_state() == (True, 1), (
         "an engine switch that leaves the user blocked must begin the "
@@ -2749,7 +3328,7 @@ def test_the_engine_switch_conducts_the_step_guide(make_monitor, monkeypatch):
     mon.tabs.setCurrentIndex(_MODEL_TAB_INDEX)
     state["engine"] = "cohere"
     state["tools_missing"] = True
-    mon._settings._lifecycle.journey_note_engine_choice()
+    mon._settings._lifecycle.journey_note_user_choice()
     QApplication.processEvents()
     assert mon._help.isVisible(), "the journey's begin must open the Help panel"
     assert mon._help._heading.text() == "Step 1 of 3 — Get your model"
@@ -2783,7 +3362,7 @@ def test_dismissal_then_a_blocked_engine_switch_begins_again(make_monitor, monke
     # refused-Start precedent, carried by the engine switch).
     state["engine"] = "parakeet"
     state["tools_missing"] = True
-    mon._settings._lifecycle.journey_note_engine_choice()
+    mon._settings._lifecycle.journey_note_user_choice()
     QApplication.processEvents()
     assert s.journey_state() == (True, 1), (
         "a chosen blocking event must begin the journey again (#1028)"

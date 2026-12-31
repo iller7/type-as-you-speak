@@ -12,6 +12,7 @@ from type_as_you_speak.gui_data import (
     _lang_code,
     _lang_display,
     _model_name_at,
+    _model_note,
     _model_size,
     _rank_of,
 )
@@ -95,6 +96,18 @@ def test_model_size_finds_direct_and_twin_names():
     assert _model_size("tiny.en") != ""  # direct table hit
     assert _model_size("tiny").startswith("≈")  # the twin gets the sibling size
     assert _model_size("no-such-model") == ""
+
+
+def test_model_note_reads_the_models_own_note():
+    """#1083 QA walk: the journey row's pitch clause reads the model's own
+    note (setup.MODELS' third column) instead of a hardcoded one — large-v3
+    was pitched with small.en's "everyday balance". The multilingual twin
+    shares the .en note (the family's quality story); an unknown name has
+    none, so the row never invents a pitch."""
+    assert "everyday balance" in _model_note("small.en")  # direct table hit
+    assert _model_note("small") == _model_note("small.en")  # the twin's note
+    assert "highest accuracy" in _model_note("large-v3")
+    assert _model_note("smalla.en") == ""  # an off-slider name has no note
 
 
 def test_hotwords_tip_states_the_separator_contract():

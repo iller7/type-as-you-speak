@@ -94,6 +94,44 @@ def test_cohere_available_checks_the_cache(monkeypatch):
     assert gui_system._cohere_available("2.0") is False
 
 
+def test_any_model_cached_reads_every_engine(monkeypatch):
+    """#1083 QA walk: the journey's first-run signal is the machine's
+    cache, composed from the four availability checks — any engine's
+    weights count (the multilingual twins are separate cache entries),
+    and a machine with nothing cached reports first-run."""
+    from type_as_you_speak import cohere_asr, granite_asr, gui_data, parakeet_asr
+
+    cached: dict[str, set[str]] = {
+        "whisper": set(),
+        "granite": set(),
+        "parakeet": set(),
+        "cohere": set(),
+    }
+
+    def _stub(engine):
+        return lambda name: f"/cache/{name}" if name in cached[engine] else None
+
+    monkeypatch.setattr(model_cache, "cached_model_path", _stub("whisper"))
+    monkeypatch.setattr(granite_asr, "cached_granite", _stub("granite"))
+    monkeypatch.setattr(parakeet_asr, "cached_parakeet", _stub("parakeet"))
+    monkeypatch.setattr(cohere_asr, "cached_cohere", _stub("cohere"))
+
+    assert gui_system._any_model_cached() is False  # nothing cached anywhere
+    cached["whisper"].add("small")  # the multilingual twin counts
+    assert gui_system._any_model_cached() is True
+    cached["whisper"].clear()
+    cached["cohere"].add("2.0-nano")
+    assert gui_system._any_model_cached() is True
+    cached["cohere"].clear()
+    # The torch engines' standard weights come from the engine modules'
+    # own lists — the signal follows the truth, not a hardcoded name.
+    cached["granite"].add(next(iter(gui_data._granite_sizes())))
+    assert gui_system._any_model_cached() is True
+    cached["granite"].clear()
+    cached["parakeet"].add(next(iter(gui_data._parakeet_sizes())))
+    assert gui_system._any_model_cached() is True
+
+
 def test_gpu_count_reads_the_installed_ctranslate2(monkeypatch):
     import sys
 

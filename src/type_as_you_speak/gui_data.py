@@ -7,7 +7,7 @@ these through this module so tests can patch ``gui.gui_data.<name>``."""
 
 import re
 
-from . import setup
+from . import config, setup
 
 # Spin-box ranges (key -> (min, max, single-step)).
 _SPIN_INT = {
@@ -66,6 +66,23 @@ def _model_size(name: str) -> str:
     return ""
 
 
+def _model_note(name: str) -> str:
+    """The model's own short note (setup.MODELS' third column — the fact's
+    home, the same list _model_size reads), "" when unknown. The journey
+    row's pitch clause reads this instead of a hardcoded pitch (#1083 QA
+    walk: large-v3 was pitched with small.en's "everyday balance"). The
+    multilingual twins share the .en note — the family's quality story."""
+    for n, _size, note in setup.MODELS:
+        if n == name:
+            return note
+    twin = next((en for en, ml in MODEL_RANKS if ml == name), None)
+    if twin:
+        for n, _size, note in setup.MODELS:
+            if n == twin:
+                return note
+    return ""
+
+
 # ---- granite + parakeet + cohere (issue #274 step 5, #288, #690): the
 # engine modules own the truth; these helpers read it lazily so the window
 # builds the engine rows without the extra's heavy deps ever loading (all
@@ -110,6 +127,64 @@ def _cohere_size(name: str) -> str:
 
     info = cohere_asr.COHERE_INFO.get(str(name).strip().lower())
     return info[0] if info else ""
+
+
+def _model_picker_sizes(key: str) -> list[str] | None:
+    """The model-picker family's closed bare-name vocabulary (#1083 QA walk
+    #3): the engines that ship official weights users choose between —
+    cohere's two, granite's and parakeet's one — close the bare-name set;
+    the owner/repo escape stays open for all three. Whisper's model_name is
+    NOT in the family: any faster-whisper Hub name is legitimate, so the
+    Download/Verify path surfaces one that does not exist instead. One home
+    for the fact the picker branches and the validation layer read, so the
+    checked set and the loaded set cannot drift."""
+    getters = {
+        "cohere_model": _cohere_sizes,
+        "granite_model": _granite_sizes,
+        "parakeet_model": _parakeet_sizes,
+    }
+    getter = getters.get(key)
+    return list(getter()) if getter is not None else None
+
+
+def _model_picker_notch(key: str, name: str) -> int:
+    """The picker's notch for a loaded name: the family vocabulary's index
+    (case-insensitive — the load path lower-cases the bare name), -1 when
+    the bare name sits outside it (#1088). The one membership test the
+    picker branches and the validation layer's family check share, so the
+    honoured set and the called-out set cannot drift."""
+    vocab = _model_picker_sizes(key)
+    if vocab is None:
+        return -1
+    lowered = name.strip().lower()
+    return vocab.index(lowered) if lowered in vocab else -1
+
+
+def _model_picker_is_repo(name: str) -> bool:
+    """The family's open escape (#1088): a full owner/repo Hub id is
+    legitimate for every member, so it is never a fallback."""
+    return "/" in name
+
+
+def _value_problem(
+    key: str, fragment: str, reason: str, valid: str, line_key: str | None = None
+) -> dict:
+    """The one problem dict the GUI callout renderer reads, from either
+    feed — the validation layer's and the late raisers' alike: which row,
+    the config line the value was read from, what the file said, why it
+    cannot be honoured, and what could be instead. Every raiser builds
+    through here, so the shape the renderer reads cannot drift per raiser
+    (#1080's one-layer rule). ``line_key`` separates the row's name from
+    the key the value was read from — the language row is a per-engine
+    view (whisper's value lives under ``language``, cohere's under
+    ``cohere_language``)."""
+    return {
+        "key": key,
+        "line": config._line_of_key(config.user_config_path(), line_key or key),
+        "fragment": fragment,
+        "reason": reason,
+        "valid": valid,
+    }
 
 
 # Language picker entries: (code stored in config, native name, flag).

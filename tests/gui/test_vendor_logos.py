@@ -121,6 +121,37 @@ def test_ink_mark_follows_the_scheme(qapp, monkeypatch):
     assert gui_vendors.logo_pixmap("whisper", 18) is dark
 
 
+def test_two_dark_themes_mark_distinctly(qapp):
+    """#1082: the mark follows the palette (#1058) — so two themes of the
+    same darkness mark distinctly: Dracula's ink is #f8f8f2, the dark
+    palette's #cdcdf4, and a cache keyed on the binary darkness flag
+    served one theme's mark under the other's (found by #1080's theme
+    write-back test: a Dracula bake answered a Dark re-bake). The key
+    carries the fact that determines the render — the resolved ink."""
+
+    def first_painted_rgb(name):
+        img = gui_vendors.logo_pixmap(name, 18).toImage()
+        for y in range(img.height()):
+            for x in range(img.width()):
+                colour = img.pixelColor(x, y)
+                if colour.alpha() > 32:
+                    return colour.getRgb()[:3]
+        return None
+
+    gui_wave.set_appearance("dracula")
+    try:
+        dracula_px = first_painted_rgb("cuda")
+        dracula_ink = QColor(gui_wave.current_palette()["ink"]).getRgb()[:3]
+        gui_wave.set_appearance("dark")
+        dark_px = first_painted_rgb("cuda")
+        dark_ink = QColor(gui_wave.current_palette()["ink"]).getRgb()[:3]
+    finally:
+        gui_wave.set_appearance(None)  # leave no cache behind for other tests
+    assert dracula_px is not None and dark_px is not None
+    assert _close(dracula_px, dracula_ink, 3)
+    assert _close(dark_px, dark_ink, 3)
+
+
 def test_rich_rasters_ship_at_device_resolution(qapp):
     """#947: QTextDocument resamples <img> rasters with point sampling —
     proven with a synthetic 3:1 pattern that comes back as binary
@@ -358,6 +389,16 @@ def test_a_missing_mark_degrades_instead_of_crashing(qapp, monkeypatch, tmp_path
     panel.show_tip("Whisper", gui_data.TIPS["engine_whisper"])
     assert "<img" not in panel._body.toHtml()
     assert "default engine" in panel._body.toHtml()
+
+
+def test_an_unknown_mark_name_degrades_instead_of_crashing(qapp):
+    """The mark tables are read by name (#1082's cache walks them): an
+    unknown name is not an error but a degradation — every helper returns
+    None and the hosting surface stays word-only, the same contract as the
+    missing-file path above."""
+    assert gui_vendors.logo_pixmap("no-such-mark", 18) is None
+    assert gui_vendors.mark_pixmap("no-such-mark", 18) is None
+    assert gui_vendors.link_badge_geometry("no-such-mark", 12) is None
 
 
 # --- The About page's link badges (#910) ----------------------------------

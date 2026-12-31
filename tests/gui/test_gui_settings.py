@@ -1164,6 +1164,57 @@ def test_install_click_runs_the_child_and_a_failure_shows_the_manual_command(
     assert standalone.install_status.isHidden()
 
 
+def test_an_install_failure_wears_the_error_ink(standalone, monkeypatch):
+    """#1083 QA walk's ruling, the install row's twin: the failure text
+    wears the scheme's danger ink — never the callout treatment — and a
+    successful install clears it. The still-missing verdict is an error
+    state too, so it keeps the ink until the proof passes."""
+    from type_as_you_speak import gui_card, gui_settings as gs, gui_wave, torch_backend
+
+    monkeypatch.setattr(torch_backend, "missing_deps", lambda: ["torch"])
+
+    class FakeTool:
+        running = False
+
+        def __init__(self, parent=None):
+            self.command = []
+            self.finished = type("Sig", (), {"connect": lambda self, fn: None})()
+            self.phase = type("Sig", (), {"connect": lambda self, fn: None})()
+
+        def start(self, device="auto", *, force_torch=False):
+            self.command = ["pip", "install", "tays[granite]"]
+            self.running = True
+
+        def deleteLater(self):
+            pass
+
+        def shutdown(self):
+            pass
+
+    monkeypatch.setattr(gs, "ToolInstall", FakeTool)
+    standalone._eng_btns["granite"].setChecked(True)
+    standalone._install_clicked()
+    standalone._install_finished("install-failed", 1)
+    assert standalone.install_status.property(gui_card.ERROR_INK_PROPERTY) is True
+    danger = gui_wave.current_palette()["danger"]
+    assert danger in standalone.install_status.styleSheet()
+    # The still-missing verdict keeps the ink (an error state until the
+    # proof passes).
+    standalone._install_clicked()
+    # A retry starts clean: the previous failure's ink went with the text
+    # it described — the running retry wears no ink until its own verdict.
+    assert standalone.install_status.property(gui_card.ERROR_INK_PROPERTY) is not True
+    standalone._install_finished("installed", 0)
+    assert "still missing" in standalone.install_status.text()
+    assert standalone.install_status.property(gui_card.ERROR_INK_PROPERTY) is True
+    # The proof passes: success clears the ink.
+    monkeypatch.setattr(torch_backend, "missing_deps", lambda: [])
+    standalone._install_clicked()
+    standalone._install_finished("installed", 0)
+    assert standalone.install_status.text() == ""
+    assert standalone.install_status.property(gui_card.ERROR_INK_PROPERTY) is not True
+
+
 def test_install_button_offers_the_gpu_switch_when_torch_is_cpu_only(
     standalone, monkeypatch, _fake_toolchain_probe
 ):
@@ -2893,6 +2944,231 @@ def test_an_unknown_engine_value_rises_a_callout_on_a_clean_file(standalone):
     path.write_text('engine = "cohere"\n', encoding="utf-8")
     standalone.reload()
     assert eng_callout.isHidden()
+
+
+# ---- one setting-validation layer every control shares (#1080) --------------
+
+
+def test_an_out_of_range_spinner_rises_a_callout_naming_the_range(standalone):
+    """#1080: cpu_threads = 80 sits outside the spinner's 1-32 range. The
+    display clamps to 32 in silence today — the callout says what the valid
+    range is and what the config specifies, beside the control (the #1072
+    mechanism + placement). One shared layer keyed on widget type: the
+    spinner checks its own range, no per-setting handler."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("cpu_threads = 80\n", encoding="utf-8")
+    standalone.reload()
+    callout = standalone._problem_callouts.get("cpu_threads")
+    assert callout is not None, "no cpu_threads callout on an out-of-range value"
+    assert not callout.isHidden()
+    text = callout.text()
+    assert "cpu_threads" in text
+    # The valid range and the config's value are both named.
+    assert "1" in text and "32" in text
+    assert "80" in text
+    assert "(line 1)" in text
+    # A value inside the range stands the row down.
+    path.write_text("cpu_threads = 8\n", encoding="utf-8")
+    standalone.reload()
+    assert callout.isHidden()
+
+
+def test_a_cohere_model_outside_the_family_vocabulary_rises_a_callout(standalone):
+    """#1083 QA walk #3: cohere_model = "2.0-nsano" fell back to the first
+    notch in silence — the slider's open-vocabulary exemption was written
+    for whisper (any faster-whisper Hub name is legitimate), but cohere's
+    bare-name set is the product's own two weights plus the owner/repo
+    escape. The callout names the valid values, the escape and the line,
+    beside the picker; a known size or a full owner/repo id stands it
+    down."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('engine = "cohere"\ncohere_model = "2.0-nsano"\n', encoding="utf-8")
+    standalone.reload()
+    callout = standalone._problem_callouts.get("cohere_model")
+    assert callout is not None, "no cohere_model callout on an unknown size"
+    assert not callout.isHidden()
+    text = callout.text()
+    assert "cohere_model" in text
+    assert "2.0-nano" in text and "2.0" in text  # the family's valid set
+    assert "owner/repo" in text  # the open escape is named too
+    assert "2.0-nsano" in text  # what the config specifies
+    assert "(line 2)" in text
+    # A size the load path WOULD honour stands the row down.
+    path.write_text('engine = "cohere"\ncohere_model = "2.0"\n', encoding="utf-8")
+    standalone.reload()
+    assert callout.isHidden()
+    # So does a full owner/repo Hub id (the family's documented escape).
+    path.write_text(
+        'engine = "cohere"\ncohere_model = "someone/cohere-model"\n', encoding="utf-8"
+    )
+    standalone.reload()
+    assert callout.isHidden()
+
+
+def test_the_model_picker_family_checks_every_member(standalone):
+    """#1083 QA walk #3: one implementation for the family — granite's
+    single weight closes its bare-name set the same way cohere's does, so
+    the callout and the valid set come from the one home the picker and
+    the validation layer both read."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('engine = "granite"\ngranite_model = "470x"\n', encoding="utf-8")
+    standalone.reload()
+    callout = standalone._problem_callouts.get("granite_model")
+    assert callout is not None, "no granite_model callout on an unknown size"
+    assert not callout.isHidden()
+    text = callout.text()
+    assert "granite_model" in text
+    assert "470m" in text and "owner/repo" in text
+    assert "470x" in text
+    assert "(line 2)" in text
+
+
+def test_an_off_slider_whisper_name_stays_exempt_from_the_validation_layer(
+    standalone,
+):
+    """#1083 QA walk #3: whisper's model_name is NOT in the picker family —
+    any faster-whisper Hub name is legitimate, so a name the Hub does not
+    carry is the Download/Verify path's to surface (the maintainer's
+    "error as expected"), never this layer's callout."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('model_name = "medium2.en"\n', encoding="utf-8")
+    standalone.reload()
+    assert standalone._problem_callouts.get("model_name") is None
+
+
+def test_the_user_s_edit_stands_the_widget_callout_down(standalone):
+    """#1083 QA walk #4: "when i switched to something from the dropdown
+    the callout doesn't disappear" — the row outlived the edit that
+    resolved it. The edit hook re-derives through the validation layer's
+    own check: a resolved defect stands its callout down at once, the one
+    hook for every widget family (the dropdown's option set, the
+    spinner's range)."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('appearance = "ayu-lightd"\ncpu_threads = 80\n', encoding="utf-8")
+    standalone.reload()
+    combo = standalone._fields["appearance"]
+    callout = standalone._problem_callouts.get("appearance")
+    assert callout is not None and not callout.isHidden()
+    idx = next(i for i in range(combo.count()) if combo.itemData(i) == "dark")
+    combo.setCurrentIndex(idx)
+    assert callout.isHidden(), "the callout outlived the edit that resolved it"
+    # The same hook for the spinner family: a value inside the range
+    # resolves the range problem at once.
+    spin_callout = standalone._problem_callouts.get("cpu_threads")
+    assert spin_callout is not None and not spin_callout.isHidden()
+    standalone._fields["cpu_threads"].setValue(8)
+    assert spin_callout.isHidden()
+
+
+def test_an_unknown_appearance_theme_rises_a_callout_naming_the_themes(standalone):
+    """#1080: appearance = "ayu-lightd" names no theme. The combo falls back
+    to Dictation Default in silence today — the callout names the valid
+    themes and what the config specifies. The combo library checks the
+    option set the combo itself carries (its item data)."""
+    from type_as_you_speak import config, gui_wave
+
+    assert "ayu-lightd" not in gui_wave.THEMES  # the premise of the report
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('appearance = "ayu-lightd"\n', encoding="utf-8")
+    try:
+        standalone.reload()
+        callout = standalone._problem_callouts.get("appearance")
+        assert callout is not None, "no appearance callout on an unknown theme"
+        assert not callout.isHidden()
+        text = callout.text()
+        assert "appearance" in text
+        assert "ayu-lightd" in text  # what the config specifies
+        # A real theme is named among the valid values.
+        assert "dracula" in text
+        assert "(line 1)" in text
+        # A theme the app can honour stands the row down.
+        path.write_text('appearance = "dracula"\n', encoding="utf-8")
+        standalone.reload()
+        assert callout.isHidden()
+    finally:
+        # The reload applied the theme in-process (#830): leave no cache
+        # behind for other tests (this file's convention).
+        gui_wave.set_appearance(None)
+
+
+def test_a_clean_file_rises_no_widget_validation_callout(standalone):
+    """#1080: the shared layer is silent when every value is representable —
+    the callout exists for the defect, not as standing chrome."""
+    from type_as_you_speak import config, gui_wave
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('cpu_threads = 8\nappearance = "dracula"\n', encoding="utf-8")
+    try:
+        standalone.reload()
+        assert "cpu_threads" not in standalone._problem_callouts
+        assert "appearance" not in standalone._problem_callouts
+    finally:
+        gui_wave.set_appearance(None)  # leave no cache behind for other tests
+
+
+def test_the_validation_library_stays_in_its_lane(standalone):
+    """#1080: the one library per widget family stays in its lane. A value
+    that is not a number is the config layer's type salvage (#1072), an
+    empty combo value is an absent value (the default applies, nothing is
+    mis-specified), and edit-lifting is wired once per widget — a second
+    reload on the same bad value (the file watcher's path) does not
+    double-wire the control."""
+    from type_as_you_speak import config, gui_wave
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    spin = standalone._fields["cpu_threads"]
+    combo = standalone._fields["appearance"]
+    assert standalone._widget_value_problem("cpu_threads", spin, "lots") is None
+    assert standalone._widget_value_problem("appearance", combo, "") is None
+    assert standalone._widget_value_problem("appearance", combo, "  ") is None
+    path.write_text('appearance = "ayu-lightd"\n', encoding="utf-8")
+    try:
+        standalone.reload()
+        standalone.reload()  # the watcher's path: same value, second pass
+        assert len(standalone._unrep_edit_wired) == 1  # wired once, not twice
+        assert not standalone._problem_callouts["appearance"].isHidden()
+    finally:
+        gui_wave.set_appearance(None)
+
+
+def test_an_unknown_language_code_rises_a_callout_naming_the_matrix(standalone):
+    """#1080: language = "enf" names no language in the engine's matrix.
+    The row is editable, but its items are the vocabulary — the active
+    engine's matrix, swapped per engine — so a loaded value outside them
+    is the same defect family: the callout names the codes and what the
+    config specifies, and a code in the matrix stands the row down."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('language = "enf"\n', encoding="utf-8")
+    standalone.reload()
+    callout = standalone._problem_callouts.get("language")
+    assert callout is not None, "no language callout on an unknown code"
+    assert not callout.isHidden()
+    assert "enf" in callout.text()
+    assert "(line 1)" in callout.text()
+    path.write_text('language = "af"\n', encoding="utf-8")
+    standalone.reload()
+    assert callout.isHidden()
 
 
 # ---- one UI language (#992): the settings family wears the register -------

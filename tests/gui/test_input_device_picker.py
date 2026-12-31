@@ -97,6 +97,32 @@ def test_a_saved_device_the_listing_does_not_know_stays_visible(
         destroy_window(win)
 
 
+def test_an_unlisted_input_name_rises_a_callout_not_only_a_log_line(
+    picker_env, destroy_window, tmp_path
+):
+    """#1080: "Ghost.Mic" is not a capture source — the session falls back
+    to default and warns in the log only. The callout is the user-facing
+    signal: it rises when the listing lands, names the real sources and
+    the fallback, and stands down once the selection names one."""
+    app, _tmp = picker_env
+    _write_config(tmp_path, 'input_device = "Ghost.Mic"\n')
+    win = _window()
+    try:
+        _settle(app, lambda: win.input_combo.findText("SyntheticMic") >= 0)
+        callout = win._problem_callouts.get("input_device")
+        assert callout is not None, "no callout for an unlisted input name"
+        assert not callout.isHidden()
+        text = callout.text()
+        assert "Ghost.Mic" in text
+        assert "SyntheticMic" in text and "default" in text
+        # Picking a real source stands the row down.
+        win.input_combo.setCurrentText("WebcamMic")
+        app.processEvents()
+        assert callout.isHidden()
+    finally:
+        destroy_window(win)
+
+
 def test_selection_saves_and_survives_a_restart(picker_env, destroy_window, tmp_path):
     from type_as_you_speak import config
 

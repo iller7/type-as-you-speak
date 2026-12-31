@@ -510,6 +510,99 @@ def test_save_records_a_user_edited_cadence(settings):
     assert "transcribe_every_s" in config.user_set_keys()
 
 
+def test_save_does_not_write_back_a_clamped_spinner(settings):
+    """#1080: cpu_threads = 80 sits outside the 1-32 range; the spinner
+    clamps the DISPLAY to 32. Saving must not write that clamped 32 back
+    over the user's 80 — the callout (test_gui_settings) is the signal, and
+    the user's value survives the save untouched."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("cpu_threads = 80\n", encoding="utf-8")
+    settings.reload()
+    assert settings._fields["cpu_threads"].value() == 32  # the clamped display
+    settings.save()
+    assert config.load_config()["cpu_threads"] == 80  # the user's value survives
+
+
+def test_save_records_a_user_fixed_spinner(settings):
+    """#1080: once the user moves the clamped spinner to a representable
+    value, that edit is a choice and saves as one (the skip lifts)."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("cpu_threads = 80\n", encoding="utf-8")
+    settings.reload()
+    settings._fields["cpu_threads"].setValue(8)  # the user's fix
+    settings.save()
+    assert config.load_config()["cpu_threads"] == 8
+
+
+def test_save_does_not_write_back_an_unknown_cohere_model(settings):
+    """#1083 QA walk #3: cohere_model = "2.0-nsano" falls the slider back to
+    the first notch; saving must not write that notch back over the user's
+    value — the callout (test_gui_settings) is the signal, and the picker
+    family joins the write-back skip the spinner and the combo already
+    carried."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('engine = "cohere"\ncohere_model = "2.0-nsano"\n', encoding="utf-8")
+    settings.reload()
+    assert settings._fields["cohere_model"].value() == 0  # the fallback display
+    settings.save()
+    assert config.load_config()["cohere_model"] == "2.0-nsano"  # survives
+
+
+def test_save_records_a_user_fixed_cohere_model(settings):
+    """#1083 QA walk #3: moving the fallback slider is a real edit — the
+    user's choice saves as one (the skip lifts), the slider's own path."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('engine = "cohere"\ncohere_model = "2.0-nsano"\n', encoding="utf-8")
+    settings.reload()
+    settings._fields["cohere_model"].setValue(1)  # the user's fix
+    settings.save()
+    assert config.load_config()["cohere_model"] == "2.0"
+
+
+def test_save_does_not_write_back_an_unknown_appearance(settings):
+    """#1080: appearance = "ayu-lightd" falls back to Dictation Default;
+    saving must not write the default back over the user's value."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('appearance = "ayu-lightd"\n', encoding="utf-8")
+    settings.reload()
+    settings.save()
+    assert config.load_config()["appearance"] == "ayu-lightd"  # survives
+
+
+def test_save_records_a_user_picked_theme(settings):
+    """#1080: a theme the user picks from the combo is a choice and saves."""
+    from type_as_you_speak import config, gui_wave
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('appearance = "ayu-lightd"\n', encoding="utf-8")
+    settings.reload()
+    combo = settings._fields["appearance"]
+    try:
+        combo.setCurrentIndex(combo.findData("dracula"))
+        settings.save()
+        assert config.load_config()["appearance"] == "dracula"
+    finally:
+        # The pick applied the theme in-process (#830): leave no cache
+        # behind for other tests (the suite's convention).
+        gui_wave.set_appearance(None)
+
+
 def test_cohere_repository_survives_unrelated_save(settings):
     """The granite/parakeet repository twin (#690): a full owner/repo id
     in the config stays the selection (the slider carries the whisper

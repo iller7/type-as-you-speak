@@ -159,6 +159,10 @@ def history_env(idle_status, monkeypatch, tmp_path, destroy_window):
     monkeypatch.setattr(gui.gui_system, "_model_available", lambda name: False)
     monkeypatch.setattr(gui.gui_system, "_granite_available", lambda name: False)
     monkeypatch.setattr(gui.gui_system, "_parakeet_available", lambda name: False)
+    # The first-run signal's world matches the cache stubs above: nothing
+    # cached, so the journey's step-one language is the teaching one
+    # (#1083 QA walk) — pins that need the other half override it.
+    monkeypatch.setattr(gui.gui_system, "_any_model_cached", lambda: False)
     monkeypatch.setattr(gui.QMessageBox, "critical", lambda *args: None)
     monkeypatch.setattr(gui.QMessageBox, "warning", lambda *args: None)
     monkeypatch.setattr(gui.QMessageBox, "information", lambda *args: None)
