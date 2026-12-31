@@ -33,7 +33,7 @@ DEFAULTS = {
     "cohere_model": "2.0-nano",  # cohere: transcribe 2 nano (450M, 14 languages, Apache-2.0); "2.0" is the 2B sibling; a full owner/repo id works too
     "language": "en",
     "cohere_language": "auto",  # cohere: one of its 14 ISO 639-1 codes, or "auto" to detect; granite/parakeet accept no hint
-    "device": "auto",  # auto | cuda | rocm | cpu   (auto = GPU if present, else CPU)
+    "device": "auto",  # one of DEVICE_VALUES (auto = GPU if present, else CPU)
     "cpu_threads": 2,  # CTranslate2 CPU-side threads (caps the per-round CPU spike)
     # ---- resident engine (opt-in, #427) ---------------------------------------
     # Keep the ASR model warm between sessions: a separate long-lived holder
@@ -304,6 +304,13 @@ DEFAULTS = {
     # speak; the config warning names the key.
     "speech_readback": False,
 }
+
+# The device row's vocabulary — the one home for the fact (#1080). The
+# GUI's Device radios are built from it and the enum check further down
+# reads it; the DEFAULTS comment points here instead of re-spelling it.
+# The GPU subset that demands a GPU proof is toolchain.GPU_DEVICES' own
+# declaration — a different fact, not a copy of this one.
+DEVICE_VALUES = ("auto", "cuda", "rocm", "cpu")
 
 # Per-engine commit-lag floors (#288 install-tools walk, 2026-12-15): a lag
 # under ~2.5 s commits words before Whisper's first-sentence context forms
@@ -609,19 +616,36 @@ def monitor_conf_path() -> Path:
     return user_config_path().parent / "monitor.conf"
 
 
+def backup_user_config() -> Path | None:
+    """#1072: a byte copy of the current config file under the .bak-
+    naming — what the save path does before it writes over a file that
+    could not be parsed. Returns None when there was no file to back up.
+    The backup is a plain byte copy, so an overwrite is always reversible
+    by hand."""
+    import time
+
+    path = user_config_path()
+    if not path.is_file():
+        return None
+    base = path.name + ".bak-" + time.strftime("%Y%m%d-%H%M%S")
+    backup = path.with_name(base)
+    # Two episodes inside one second must not lose the earlier backup:
+    # a taken name steps to -1, -2, …
+    step = 1
+    while backup.exists():
+        backup = path.with_name(f"{base}-{step}")
+        step += 1
+    shutil.copy2(path, backup)
+    return backup
+
+
 def reset_to_defaults(sample_text: str) -> Path | None:
     """Overwrite the user config with the shipped sample, backing up the
     current file first. Returns the backup path, or None when there was
     no config to back up. The backup is a plain byte copy, so a reset is
     always reversible by hand."""
-    import shutil
-    import time
-
+    backup = backup_user_config()
     path = user_config_path()
-    backup = None
-    if path.is_file():
-        backup = path.with_name(path.name + ".bak-" + time.strftime("%Y%m%d-%H%M%S"))
-        shutil.copy2(path, backup)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     path.write_text(sample_text, encoding="utf-8")
     return backup
@@ -641,6 +665,191 @@ def _flatten(data: dict) -> dict:
     return flat
 
 
+# The on-screen fragment's clip (#1072) — long enough to recognise the
+# line in the callout, short enough to read there; and the ceiling on the
+# lines an array continuation may span before the fragment is called
+# broken.
+_SALVAGE_CLIP = 60
+_SALVAGE_MAX_CONTINUATION = 20
+
+# Which keys carry a closed vocabulary (#1072). A file value outside the
+# vocabulary names no setting the app can honour — the callout says so
+# instead of the value falling back in silence. Each vocabulary has its
+# one home: the engine's is the registry (engines.names()), the device
+# row's is DEVICE_VALUES beside DEFAULTS.
+_ENUM_KEYS = ("engine", "device")
+
+
+def _enum_value_ok(key: str, value: str) -> bool:
+    """Can the app honour this value? The engine check rides the
+    resolution's normalisation (strip + lower against the registry, so a
+    value the app WOULD honour is never called out); the device check is
+    DEVICE_VALUES' — the row's one vocabulary."""
+    if key == "engine":
+        return value.strip().lower() in _engines.names()
+    return value in DEVICE_VALUES
+
+
+def _line_of_key(path: Path, key: str) -> int | None:
+    """The file's first line naming the key — the callout's "where" for
+    a value that parses but cannot be honoured (tomllib gives no
+    positions, and the salvage walker only runs on a failed parse)."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return None
+    pattern = re.compile(rf'^\s*(?:{re.escape(key)}|"{re.escape(key)}")\s*=')
+    for i, line in enumerate(text.splitlines(), 1):
+        if pattern.match(line):
+            return i
+    return None
+
+
+def _clip_fragment(text: str) -> str:
+    """The fragment of a broken line, clipped for the callout. The
+    fragment carries the file's own text and stays on the user's screen —
+    config_warnings keeps its redaction contract for everything that
+    leaves the machine."""
+    flat = " ".join(text.split())
+    return flat if len(flat) <= _SALVAGE_CLIP else flat[: _SALVAGE_CLIP - 1] + "…"
+
+
+def _salvage_user_config(path: Path) -> tuple[dict, list[dict]]:
+    """#1072: recover what a file that cannot be parsed whole still
+    supplies. The config is flat — top-level ``key = value`` lines with
+    comments — so the salvage walks the lines: a valid pair parses with
+    tomllib and type-checks against DEFAULTS (a recovered value keeps its
+    type), an unreadable line is recorded with its number and clipped
+    fragment for the callout, and a bracket-spanning array is followed to
+    its close. Unknown keys are ignored as always (the warnings'
+    territory); a file with nothing recoverable returns the empty dict
+    the all-or-nothing path returned before."""
+    recovered: dict = {}
+    problems: list[dict] = []
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return recovered, problems
+    import tomllib
+
+    lines = text.splitlines()
+    index = 0
+    while index < len(lines):
+        raw = lines[index]
+        line_no = index + 1
+        index += 1
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        match = re.match(r'^([A-Za-z0-9_-]+|"[^"]+")\s*=', stripped)
+        if match is None:
+            problems.append(
+                {
+                    "key": None,
+                    "line": line_no,
+                    "fragment": _clip_fragment(stripped),
+                    "reason": "unreadable",
+                }
+            )
+            continue
+        key = match.group(1)
+        plain_key = key.strip('"')
+        fragment = stripped[match.end() :].strip()
+        # An array spanning lines is one value: follow the brackets.
+        consumed = 0
+        while (
+            (
+                fragment.count("[") > fragment.count("]")
+                or fragment.count("{") > fragment.count("}")
+            )
+            and index < len(lines)
+            and consumed < _SALVAGE_MAX_CONTINUATION
+        ):
+            fragment += " " + lines[index].strip()
+            index += 1
+            consumed += 1
+        try:
+            parsed = tomllib.loads(f"{key} = {fragment}")
+        except Exception:
+            problems.append(
+                {
+                    "key": plain_key,
+                    "line": line_no,
+                    "fragment": _clip_fragment(fragment),
+                    "reason": "unreadable",
+                }
+            )
+            continue
+        value = parsed[plain_key]
+        if plain_key not in DEFAULTS:
+            continue  # the warnings' territory, ignored as always
+        expectation = _type_expectation(value, DEFAULTS[plain_key])
+        if expectation is not None:
+            problems.append(
+                {
+                    "key": plain_key,
+                    "line": line_no,
+                    "fragment": _clip_fragment(fragment),
+                    "reason": "wrong-type",
+                    "expected": expectation,
+                }
+            )
+            continue
+        # #1072: the value parses but names nothing the app can honour —
+        # the setting keeps its default like a broken line does, and the
+        # callout names the valid set.
+        if plain_key in _ENUM_KEYS and not _enum_value_ok(plain_key, str(value)):
+            problems.append(
+                {
+                    "key": plain_key,
+                    "line": line_no,
+                    "fragment": _clip_fragment(fragment),
+                    "reason": "unknown-value",
+                }
+            )
+            continue
+        recovered[plain_key] = value
+    return recovered, problems
+
+
+def config_problems() -> list[dict]:
+    """#1072: the settings the user's file could not supply — the feed
+    for the settings window's callout (what the config specifies, what is
+    valid, where). Two ways a setting goes unsupplied: the file failed to
+    parse whole (the salvage records each unreadable line), or the file
+    parses but a value names nothing the app can honour (an unknown
+    engine or device — the resolution would fall back in silence). An
+    odd-but-valid value stays config_warnings' territory. The fragments
+    carry the file's own text — the callout shows them on the user's
+    screen, and this list must never reach logs, doctor output or bug
+    reports."""
+    p = user_config_path()
+    if not p.is_file():
+        return []
+    try:
+        import tomllib
+
+        with open(p, "rb") as f:
+            data = tomllib.load(f)
+    except Exception:
+        return _salvage_user_config(p)[1]
+    problems: list[dict] = []
+    flat = _flatten(data)
+    for key in _ENUM_KEYS:
+        value = flat.get(key)
+        if not isinstance(value, str) or _enum_value_ok(key, value):
+            continue
+        problems.append(
+            {
+                "key": key,
+                "line": _line_of_key(p, key),
+                "fragment": _clip_fragment(value),
+                "reason": "unknown-value",
+            }
+        )
+    return problems
+
+
 def _load_user_config() -> dict:
     p = user_config_path()
     if not p.is_file():
@@ -651,7 +860,9 @@ def _load_user_config() -> dict:
         with open(p, "rb") as f:
             data = tomllib.load(f)
     except Exception:
-        return {}
+        # #1072: the file failed whole — recover the lines that parse
+        # rather than falling back to bare defaults.
+        return _salvage_user_config(p)[0]
     return _flatten(data)
 
 

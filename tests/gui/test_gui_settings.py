@@ -1850,6 +1850,19 @@ def test_a_failed_gpu_probe_is_not_called_absence(gui_env, monkeypatch, destroy_
         destroy_window(win)
 
 
+def test_device_radios_are_built_from_the_vocabulary(gui_env, destroy_window):
+    # One home for the device vocabulary (#1080): the row's membership
+    # and order are config.DEVICE_VALUES' — the radios read it instead
+    # of keeping a copy, so vocabulary and row cannot drift apart.
+    from type_as_you_speak import config, gui_settings as gs
+
+    win = gs.SettingsWindow(embedded=True)
+    try:
+        assert list(win._dev_btns.keys()) == list(config.DEVICE_VALUES)
+    finally:
+        destroy_window(win)
+
+
 @pytest.mark.parametrize("cached", [False, True])
 def test_language_switch_tracks_the_multilingual_model(standalone, monkeypatch, cached):
     from type_as_you_speak import gui_system
@@ -2763,62 +2776,123 @@ def test_unexpected_save_exception_fails_fast_instead_of_hanging(
     assert "Could not prepare settings." in message  # the dialog's text
 
 
-def test_save_on_an_unparseable_config_names_the_file_and_offers_an_exit(
-    standalone, monkeypatch
-):
-    """#896: an unparseable config.toml dead-ended in the generic
-    "Could not prepare settings." dialog — it never said which file failed
-    to parse, nor what the exits were (repair the file by hand, or reset
-    to defaults with the backup noted), while the window looked healthy on
-    the defaults the load path had silently recovered. The dedicated
-    dialog names the file, states the parse failure, offers the exits —
-    and the fail-safe holds: the unparseable file is never written over."""
-    from PySide6.QtWidgets import QMessageBox
-
-    from type_as_you_speak import config, gui_settings
+def test_a_broken_config_rises_a_callout_and_a_fixed_file_stands_it_down(standalone):
+    """#1072: the broken file's callouts — no popup: one row per setting
+    that could not be read, rising beside the affected control and naming
+    what the config specifies, what is valid and where (the maintainer's
+    shape: "the valid values are x and y, your config specifies z"; the
+    row sits with its control, not at the page's top), and a file that
+    parses again stands them down. #896's dialog is superseded by these
+    rows plus back-up-then-write (pinned in test_gui_save.py and
+    test_gui_autosave.py)."""
+    from type_as_you_speak import config
 
     path = config.user_config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    broken = "engine = \nbad [ =\n"
-    path.write_text(broken, encoding="utf-8")
-
-    shown = []
-    static_critical = []
-
-    class RecordingBox(QMessageBox):
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
-            shown.append(self)
-
-        def exec(self):
-            # No button clicked: the exits are verified through the button
-            # texts; running one would change the file the fail-safe must
-            # keep untouched.
-            return QMessageBox.StandardButton.Cancel
-
-    monkeypatch.setattr(gui_settings, "QMessageBox", RecordingBox)
-    # The generic path's static call would block the offscreen suite
-    # (#889's trap) — record it instead, so the red run proves the
-    # dead-end fired without hanging.
-    monkeypatch.setattr(
-        QMessageBox, "critical", lambda *args: static_critical.append(args)
+    path.write_text(
+        'engine = \ndevice = cuda\nduck_volume_pct = "loud"\nbad [ =\n',
+        encoding="utf-8",
     )
+    standalone.reload()
+    model = standalone._pages["model"]
+    # The engine's row: the registry's valid set, the empty value said
+    # plainly, the line named.
+    eng = standalone._problem_callouts["engine"]
+    assert not eng.isHidden()
+    text = eng.text()
+    assert "engine: valid values are" in text
+    assert "whisper" in text
+    assert "leaves it empty" in text
+    assert "(line 1)" in text
+    # Placement: below the WHOLE engine row, as a form row right after
+    # it — beside the affected control, not at the page's top and not
+    # inside one of the column's rows.
+    form = model.layout()
 
-    standalone.save()
+    def holds_widget(lay, target):
+        for j in range(lay.count()):
+            it = lay.itemAt(j)
+            if it is None:
+                continue
+            wd = it.widget()
+            if wd is not None and wd is target:
+                return True
+            sub = it.layout()
+            if sub is not None and holds_widget(sub, target):
+                return True
+        return False
 
-    # The fail-safe: nothing written, the unparseable file untouched.
-    assert path.read_text(encoding="utf-8") == broken
-    # The dedicated dialog fired, not the generic dead-end.
-    assert not static_critical, "the generic dialog must not fire for a parse failure"
-    assert len(shown) == 1
-    box = shown[0]
-    text = box.text() + "\n" + box.informativeText()
-    assert str(path) in text  # names the file
-    assert "could not be parsed" in text  # says what happened
-    # Offers the exits: open/repair the file, reset to defaults, cancel.
-    labels = [b.text() for b in box.buttons()]
-    assert any("Open the file" in t for t in labels)
-    assert any("Reset to defaults" in t for t in labels)
+    last_eng = list(standalone._eng_btns.values())[-1]
+    eng_item = None
+    for i in range(form.count()):
+        sub = form.itemAt(i).layout()
+        if sub is not None and holds_widget(sub, last_eng):
+            eng_item = i
+            break
+    assert eng_item is not None, "no engine column found on the model page"
+    callout_item = None
+    for i in range(form.count()):
+        if form.itemAt(i).widget() is eng:
+            callout_item = i
+            break
+    assert callout_item is not None, "the engine callout is not a form row"
+    assert (
+        form.getItemPosition(callout_item)[0] == form.getItemPosition(eng_item)[0] + 1
+    )
+    # The device's row: the Device row's own option set, the missing
+    # quotes named.
+    dev = standalone._problem_callouts["device"]
+    assert "device: valid values are auto, cuda, rocm, cpu" in dev.text()
+    assert "(line 2)" in dev.text()
+    # A setting on another page rises beside its own control: the duck
+    # row's callout shares the field's parent (the Desktop group box),
+    # not the page.
+    duck = standalone._problem_callouts["duck_volume_pct"]
+    assert "duck_volume_pct: expected a whole number" in duck.text()
+    assert '"loud"' in duck.text()
+    assert "(line 3)" in duck.text()
+    assert duck.parentWidget() is standalone._fields["duck_volume_pct"].parentWidget()
+    assert duck.parentWidget() is not model
+    # The unattributable line: the landing page's top row.
+    top = standalone._problem_top_callouts[model]
+    assert "Line 4 could not be read" in top.text()
+    assert not top.isHidden()
+    # A file that parses stands the rows down.
+    path.write_text('engine = "whisper"\n', encoding="utf-8")
+    standalone.reload()
+    for label in list(standalone._problem_callouts.values()) + [top]:
+        assert label.isHidden()
+
+
+def test_an_unknown_engine_value_rises_a_callout_on_a_clean_file(standalone):
+    """#1072: the file parses, but "coherae" names no engine the app can
+    honour — the resolution would fall back to whisper in silence (the
+    warnings channel's position-only note is the only other signal). The
+    callout says it on screen instead: the valid values, what the config
+    specifies, and where. The maintainer's report: 'i changed the engine
+    to engine = "coherae" but got no callout'."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('engine = "coherae"\n', encoding="utf-8")
+    standalone.reload()
+    # The app runs on the fallback — the callout explains the substitution.
+    eng_callout = standalone._problem_callouts.get("engine")
+    assert eng_callout is not None, "no engine callout on an unknown value"
+    assert not eng_callout.isHidden()
+    text = eng_callout.text()
+    assert "engine: valid values are" in text
+    # The registry's order is registration order, not a contract — pin
+    # the SET, not the sequence.
+    clause = text.split("valid values are ")[1].split(" — your config")[0]
+    assert set(clause.split(", ")) == {"whisper", "granite", "parakeet", "cohere"}
+    assert "coherae" in text  # what the config specifies
+    assert "(line 1)" in text
+    # A value the app can honour stands the row down.
+    path.write_text('engine = "cohere"\n', encoding="utf-8")
+    standalone.reload()
+    assert eng_callout.isHidden()
 
 
 # ---- one UI language (#992): the settings family wears the register -------

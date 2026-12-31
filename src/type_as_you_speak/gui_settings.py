@@ -74,6 +74,7 @@ import tomlkit
 
 from . import __version__
 from . import config
+from . import engines as _engines
 from . import privacy, settings_store
 from . import setup
 from .gui_pages import HistoryPage, SystemPage, TypingPage
@@ -480,6 +481,21 @@ class SettingsWindow(QMainWindow):
         # #1026: auto-save machinery first — reload() below settles the
         # initial state against it.
         self._last_written_content: str | None = None
+        # #1072: the broken-file state — the episode flag for the
+        # backup-before-overwrite (one backup per broken episode, reset
+        # when the file parses cleanly again), and the callout labels:
+        # one row per broken setting, created on demand beside the
+        # affected control, plus the landing page's top row for what the
+        # salvage cannot attribute. Both ride the page into whichever
+        # host composes it.
+        self._broken_file_backed_up = False
+        self._problem_callouts: dict[str, QLabel] = {}
+        self._problem_top_callouts: dict[QWidget, QLabel] = {}
+        # The callout's treatment bakes the scheme's tokens, so the flip
+        # re-derives the rows through the one refresh — a bound method,
+        # per the #922 contract. Connected for both hosts: the pages
+        # travel with the monitor.
+        gui_wave.scheme_changed.connect(self._refresh_problem_callouts)
         self._autosave_timer = QTimer(self)
         self._autosave_timer.setSingleShot(True)
         self._autosave_timer.timeout.connect(self._autosave)
@@ -1002,6 +1018,9 @@ class SettingsWindow(QMainWindow):
         self._tray_applied_visible = bool(self._fields["tray_visible"].isChecked())
         self._autosave_timer.stop()
         self._set_save_state(self.tr("All changes saved"), True)
+        # #1072: the callout mirrors whatever the file just loaded — a
+        # broken file's problems rise here, a fixed file stands them down.
+        self._refresh_problem_callouts()
         self._say(self._corrections_error or self.tr("Settings reloaded from config."))
 
     def _on_keep_above_toggled(self, checked: bool) -> None:
@@ -1113,14 +1132,19 @@ class SettingsWindow(QMainWindow):
             if path.is_file():
                 try:
                     doc = tomlkit.parse(path.read_text(encoding="utf-8"))
-                except tomlkit.exceptions.TOMLKitError as exc:
-                    # #896: the generic except below dead-ends without
-                    # saying which file failed or what the exits are —
-                    # the parse gets its own dialog instead. The
-                    # fail-safe is unchanged: nothing is written, and
-                    # the unparseable file is never overwritten.
-                    self._config_parse_failed(path, exc, quiet=quiet)
-                    return
+                except tomlkit.exceptions.TOMLKitError:
+                    # #1072: the file cannot be parsed whole — no popup,
+                    # no dead end: back it up once per episode (the .bak-
+                    # pattern the Reset uses), then take the fresh-file
+                    # path below — seed the sample and write the widgets
+                    # over it. The callout names what the file could not
+                    # supply; the backup keeps the original reversible by
+                    # hand. #896's never-overwrite failsafe is superseded
+                    # by back-up-then-write, the maintainer's call.
+                    if not self._broken_file_backed_up:
+                        config.backup_user_config()
+                        self._broken_file_backed_up = True
+                    doc = tomlkit.parse(setup.bundled_sample_text())
             else:
                 # No file yet: seed the full sample — the bundled commented
                 # file when present, exactly like the reset button and
@@ -1188,6 +1212,11 @@ class SettingsWindow(QMainWindow):
         # change), the snapshot becomes the state the label compares
         # against, and a file this save created starts being watched.
         self._last_written_content = config_text
+        # #1072: the file on disk is what this save wrote — it parses,
+        # the broken episode closed (the next one backs up again), and
+        # the callout stands down.
+        self._broken_file_backed_up = False
+        self._refresh_problem_callouts()
         self._saved_snapshot = self._config_snapshot()
         self._watch_config_path()
         if warnings:
@@ -1370,58 +1399,222 @@ class SettingsWindow(QMainWindow):
         else:
             self._set_save_state(self.tr("Unsaved changes"), False)
 
-    def _config_parse_failed(
-        self, path: Path, exc: Exception, quiet: bool = False
-    ) -> None:
-        """#896: the parse-specific dead-end dialog. The generic
-        "Could not prepare settings." never named the file or offered the
-        exits, while the window itself looked healthy (the load path had
-        recovered to defaults). This one names the file, states that it
-        could not be parsed, and offers the exits: open/repair it by
-        hand, or reset to the first-install defaults — which backs the
-        current file up first. Save never writes over the unparseable
-        file either way. The exception text is tomlkit's, position-only:
-        it never echoes the file's content. #1026: the auto-save path
-        routes the dead-end to the status line instead — the row already
-        carries the exits (Reset to defaults…, Open config file) — so a
-        corrupt file never pops a modal per settle."""
-        if quiet:
-            self._say(
-                self.tr(
-                    "Your configuration file could not be parsed ({p}): "
-                    "nothing was saved and the file was not touched. "
-                    "Repair it by hand and the next change saves, or use "
-                    "Reset to defaults… — your current file is backed up "
-                    "first."
-                ).format(p=str(path))
-            )
+    # ---- the broken file's callout (#1072) ----------------------------------
+
+    def _refresh_problem_callouts(self) -> None:
+        """#1072: the callout for a config file that could not be parsed
+        whole — one row per setting that could not be read, rising beside
+        the affected control (the journey callout's treatment, #990's
+        label mechanism), naming what the config specifies, what is valid
+        and where. Lines the salvage cannot attribute to a setting rise at
+        the landing page's top. The pages travel with the monitor, so both
+        hosts wear it; the fragment stays on the user's screen —
+        config_warnings keeps its redaction contract for everything that
+        leaves the machine."""
+        problems = config.config_problems()
+        live: set[str] = set()
+        top_lines: list[str] = []
+        for problem in problems:
+            key = problem["key"]
+            if key is None:
+                top_lines.append(self._problem_line(problem))
+                continue
+            live.add(key)
+            label = self._setting_problem_callout(key)
+            if label is None:
+                # Nothing holds the control: the line rides the landing
+                # page's top row — it must be somewhere visible.
+                top_lines.append(self._problem_line(problem))
+                continue
+            label.setText(self._problem_line(problem))
+            gui_card.style_callout_label(label)
+            label.setVisible(True)
+        # A setting whose problem went away (the file was repaired)
+        # stands its row down.
+        for key, label in self._problem_callouts.items():
+            if key not in live:
+                label.setVisible(False)
+        self._refresh_top_problem_callout(top_lines)
+
+    def _setting_problem_callout(self, key: str) -> QLabel | None:
+        """The setting's own callout row, created at the affected
+        control's place the first time the setting breaks: the row rises
+        directly below the field's row — for the radio groups, below the
+        group's own column. Per-setting guidance, not one row per page
+        (the maintainer's shape, #1072). Returns None when nothing holds
+        the control; the caller falls back to the top row."""
+        label = self._problem_callouts.get(key)
+        if label is not None:
+            return label
+        anchor = self._problem_anchor(key)
+        if anchor is None:
+            return None
+        parent = anchor.parentWidget()
+        layout = parent.layout() if parent is not None else None
+        if layout is None:
+            return None
+        slot = self._find_slot(anchor, layout)
+        if slot is None:
+            return None
+        holder, index = slot
+        label = self._new_callout_label()
+        if isinstance(holder, QFormLayout):
+            # The form's rows: insertRow takes the widget (a bare
+            # insertWidget is a QBoxLayout-only API).
+            holder.insertRow(index, label)
+        else:
+            holder.insertWidget(index, label)
+        self._problem_callouts[key] = label
+        return label
+
+    def _problem_anchor(self, key: str) -> QWidget | None:
+        """The widget the setting's callout rises beside: the field
+        itself, or — for the two radio groups, which are not _fields
+        entries — the group's last radio, so the row rises below the
+        group."""
+        if key == "engine" and self._eng_btns:
+            return list(self._eng_btns.values())[-1]
+        if key == "device" and self._dev_btns:
+            return list(self._dev_btns.values())[-1]
+        return self._fields.get(key)
+
+    def _find_slot(self, widget: QWidget, layout) -> tuple[object, int] | None:
+        """(layout, index) — where a callout rises below the widget's
+        row: the layout holding the widget (following sublayouts, like
+        the engine radios' column), and the insertion index just after
+        its row. A widget nested inside a container column rises below
+        the WHOLE row, as a row of the outer layout — the callout reads
+        as guidance beside the group, not inside one of its rows."""
+        deepest = self._find_item(widget, layout)
+        if deepest is None:
+            return None
+        holder, idx = deepest
+        if holder is layout:
+            # A direct item of the starting layout.
+            if isinstance(layout, QFormLayout):
+                pos = layout.getItemPosition(idx)
+                if pos is None:
+                    return None
+                return layout, pos[0] + 1
+            return layout, idx + 1
+        # Nested: climb to the outermost container that is a direct item
+        # of the starting layout, and rise after that row.
+        for i in range(layout.count()):
+            item = layout.itemAt(i)
+            if item is None:
+                continue
+            sub = item.layout()
+            if sub is not None and self._holds_layout(sub, holder):
+                if isinstance(layout, QFormLayout):
+                    pos = layout.getItemPosition(i)
+                    if pos is None:
+                        return None
+                    return layout, pos[0] + 1
+                return layout, i + 1
+        return None
+
+    def _find_item(self, widget: QWidget, layout) -> tuple[object, int] | None:
+        """(holder layout, item index) — the deepest layout holding the
+        widget directly, following sublayouts."""
+        for i in range(layout.count()):
+            item = layout.itemAt(i)
+            if item is None:
+                continue
+            sub = item.layout()
+            if sub is not None:
+                found = self._find_item(widget, sub)
+                if found is not None:
+                    return found
+                continue
+            if item.widget() is widget:
+                return layout, i
+        return None
+
+    def _holds_layout(self, layout, holder) -> bool:
+        """Is the layout the holder itself, or nested inside it?"""
+        if layout is holder:
+            return True
+        for i in range(layout.count()):
+            item = layout.itemAt(i)
+            if item is None:
+                continue
+            sub = item.layout()
+            if sub is holder or (sub is not None and self._holds_layout(sub, holder)):
+                return True
+        return False
+
+    def _refresh_top_problem_callout(self, lines: list[str]) -> None:
+        """The landing page's top row for what the salvage cannot
+        attribute to a setting — plus the save path's guidance, which the
+        per-setting rows (one line each) leave to the docs."""
+        page = self._pages["model"]
+        label = self._problem_top_callouts.get(page)
+        if not lines:
+            if label is not None:
+                label.setVisible(False)
             return
-        box = QMessageBox(self.window())
-        box.setIcon(QMessageBox.Icon.Critical)
-        box.setWindowTitle(self.tr("Save failed"))
-        box.setText(self.tr("Your configuration file could not be parsed:"))
-        box.setInformativeText(
-            self.tr(
-                "{p}\n\n{e}\n\n"
-                "Nothing was saved, and the file was not touched. "
-                "Repair it by hand and save again, or reset to the "
-                "first-install defaults — your current file is backed "
-                "up first."
-            ).format(p=str(path), e=exc)
+        if label is None:
+            label = self._new_callout_label()
+            layout = page.layout()
+            if isinstance(layout, QFormLayout):
+                layout.insertRow(0, label)
+            else:
+                layout.insertWidget(0, label)
+            self._problem_top_callouts[page] = label
+        text = self.tr(
+            "Some settings in config.toml could not be read — they keep their defaults:"
         )
-        repair_btn = box.addButton(
-            self.tr("Open the file"), QMessageBox.ButtonRole.ActionRole
+        text += "\n" + "\n".join(lines)
+        text += "\n" + self.tr(
+            "Repair the file by hand, or make any change — saving backs "
+            "it up first and writes over it."
         )
-        reset_btn = box.addButton(
-            self.tr("Reset to defaults…"), QMessageBox.ButtonRole.ActionRole
+        label.setText(text)
+        gui_card.style_callout_label(label)
+        label.setVisible(True)
+
+    def _new_callout_label(self) -> QLabel:
+        """A callout row in the journey's language (#990): the treatment
+        bakes the scheme's tokens, so every pass re-derives it."""
+        label = QLabel("")
+        label.setTextFormat(Qt.TextFormat.PlainText)
+        label.setWordWrap(True)
+        return label
+
+    def _problem_line(self, problem: dict) -> str:
+        """One callout line: the setting, what the config specifies, what
+        is valid and where — the maintainer's shape for #1072: "the valid
+        values are x and y, your config specifies z". The enum keys'
+        valid sets are the app's own (the registry's engines, the Device
+        row's options); the rest ride the type wording the config module
+        already carries."""
+        key = problem["key"]
+        if key is None:
+            return self.tr("Line {n} could not be read and was skipped.").format(
+                n=problem["line"]
+            )
+        if key == "engine":
+            expect = self.tr("valid values are {v}").format(
+                v=", ".join(_engines.names())
+            )
+        elif key == "device":
+            # The Device row's own radios carry the option set (#1058's
+            # marks ride the same dict) — the callout reads it rather
+            # than keeping a second copy of the list.
+            expect = self.tr("valid values are {v}").format(v=", ".join(self._dev_btns))
+        else:
+            expect = self.tr("expected {e}").format(
+                e=problem.get("expected") or self.tr("a valid value")
+            )
+        fragment = problem["fragment"]
+        specifies = (
+            self.tr("your config specifies {f}").format(f=repr(fragment))
+            if fragment
+            else self.tr("your config leaves it empty")
         )
-        box.addButton(self.tr("Cancel"), QMessageBox.ButtonRole.RejectRole)
-        box.exec()
-        clicked = box.clickedButton()
-        if clicked is repair_btn:
-            self._open_file(str(path))
-        elif clicked is reset_btn:
-            self.reset_to_defaults()
+        return self.tr("{key}: {expect} — {specifies} (line {n}).").format(
+            key=key, expect=expect, specifies=specifies, n=problem["line"]
+        )
 
     def _launch_tray(self) -> None:
         """Start the tray icon in the background. A no-op if one is already
@@ -1691,6 +1884,9 @@ class SettingsWindow(QMainWindow):
 
         sample = setup.bundled_sample_text()
         backup = config.reset_to_defaults(sample)
+        # #1072: the file is the parseable sample again — a fresh episode
+        # if it ever breaks once more.
+        self._broken_file_backed_up = False
         self.reload()
         self._say(
             self.tr("Defaults restored. Previous settings backed up to {p}.").format(

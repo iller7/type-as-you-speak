@@ -725,44 +725,38 @@ def test_save_preserves_links_modes_and_creates_private_files(settings, tmp_path
     assert not list(path.parent.glob("*.bak"))
 
 
-def test_invalid_config_leaves_corrections_alone(settings, monkeypatch):
-    """#896: an unparseable config.toml gets the dedicated parse dialog —
-    it names the file and offers the exits — instead of the generic
-    "Could not prepare settings." The fail-safe this test pins is the
-    unchanged half of the ruling: nothing else is written, the broken
-    file stays byte-identical, no tray launch."""
-    from PySide6.QtWidgets import QMessageBox
+def test_invalid_config_is_backed_up_and_the_save_completes(settings):
+    """#1072: an unparseable config.toml no longer dead-ends the save —
+    the file is backed up byte-identical under the .bak- naming, the
+    save completes over it (the sample seed + the widgets' values, the
+    inline corrections list included), and nothing modals. #896's
+    never-overwrite failsafe is superseded by back-up-then-write, the
+    maintainer's call; the dialog it pinned is gone — the callout names
+    the problems (pinned in test_gui_settings.py)."""
+    import tomllib
 
-    from type_as_you_speak import config, gui_settings
+    from type_as_you_speak import config
 
     path = config.user_config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b"broken = [\n")
+    # Keep the list inline: reload resolves the path field to the default
+    # file home, and a file target would move the content out of the
+    # config — this pin is about the config file.
+    settings._fields["hotwords_file"].setText("")
     settings.hw_area.setPlainText("alpha")
 
-    # The dedicated dialog is instance-based (it carries exit buttons), so
-    # the fixture's static-method recorders do not see it: record it here
-    # instead of running the modal loop offscreen.
-    shown = []
-
-    class RecordingBox(gui_settings.QMessageBox):
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
-            shown.append(self)
-
-        def exec(self):
-            # No button clicked: the exits are #896's test's subject, not
-            # the fail-safe this test pins — running one would touch the
-            # file.
-            return QMessageBox.StandardButton.Cancel
-
-    monkeypatch.setattr(gui_settings, "QMessageBox", RecordingBox)
     settings.save()
-    assert list(path.parent.iterdir()) == [path]
-    assert path.read_bytes() == b"broken = [\n"
-    assert len(shown) == 1
-    assert shown[0].windowTitle() == "Save failed"
-    assert str(path) in shown[0].informativeText()  # names the file
+    assert not settings._dialogs, "the parse path never modals"
+    # The broken file is backed up byte-identical...
+    backups = sorted(path.parent.glob("config.toml.bak-*"))
+    assert len(backups) == 1
+    assert backups[0].read_bytes() == b"broken = [\n"
+    # ...and the save completed: the file parses, carrying the widgets'
+    # values — the inline corrections list included.
+    written = path.read_text(encoding="utf-8")
+    cfg = tomllib.loads(written)
+    assert "alpha" in cfg["hotwords"]
     assert not settings._launched
 
 

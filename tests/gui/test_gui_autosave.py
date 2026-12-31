@@ -61,22 +61,10 @@ def settings(idle_status, monkeypatch, tmp_path, destroy_window):
         return answers.pop(0) if answers else QMessageBox.StandardButton.NoButton
 
     monkeypatch.setattr(gui.QMessageBox, "question", question)
-    # Hang guard: the unparseable-file dialog (#896) runs its own modal
-    # exec() on the explicit path — offscreen with nobody to click it
-    # would block the suite forever. Record it, and delegate to the real
-    # handler so the quiet path's status-line behaviour (#1026) is the
-    # one under test.
-    from type_as_you_speak import gui_settings
-
-    real_parse_failed = gui_settings.SettingsWindow._config_parse_failed
-
-    def parse_failed(self, path, exc, quiet=False):
-        dialogs.append(("parse_failed", str(path), str(exc)))
-        real_parse_failed(self, path, exc, quiet=quiet)
-
-    monkeypatch.setattr(
-        gui_settings.SettingsWindow, "_config_parse_failed", parse_failed
-    )
+    # #1072: the parse path no longer modals at all — a broken file is
+    # backed up and written over, and the callout names the problems.
+    # The conflict question above stays the only modal the auto-save
+    # path can raise, and it is recorded.
     # Save applies the tray checkbox immediately (issue #207): record
     # instead of spawning a real tray process in the test environment.
     launched = []
@@ -333,17 +321,48 @@ def test_recording_a_dictation_combo_saves_on_its_own(settings, monkeypatch):
     assert settings.save_state_text() == "All changes saved"
 
 
-def test_an_unparseable_file_routes_the_dead_end_to_the_line(settings):
-    """#1026/#905: the auto-save path never modals — a config file that
-    cannot be parsed routes the dead-end (and the exits, which the row
-    already carries) to the status line, and nothing is written over it."""
+def test_an_unparseable_file_is_backed_up_and_written_over(settings):
+    """#1072: no popup — the auto-save path over an unparseable file
+    backs it up once per episode and writes over it (the sample seed +
+    the widget values), the file parses after, the state settles, and
+    nothing modals. The callout that names the problems is pinned in
+    test_gui_settings.py."""
     _cfg_path().parent.mkdir(parents=True, exist_ok=True)
     _cfg_path().write_text("not = = valid toml\n", encoding="utf-8")
     key, spin = _spin_field(settings)
     spin.setValue(spin.value() + 1)
-    wait_until(lambda: any(d[0] == "parse_failed" for d in settings._dialogs))
-    assert settings.save_state_text() == "Unsaved changes"
-    assert not [d for d in settings._dialogs if d[0] in ("critical", "warning")], (
-        "the auto-save path never modals"
-    )
-    assert "could not be parsed" in settings.statusBar().currentMessage()
+    wait_until(lambda: settings.save_state_text() == "Unsaved changes")
+    wait_until(lambda: settings.save_state_text() == "All changes saved")
+    assert not [
+        d for d in settings._dialogs if d[0] in ("critical", "warning", "question")
+    ], "the parse path never modals"
+    # The broken file is backed up byte-identical under the .bak- naming.
+    backups = sorted(_cfg_path().parent.glob("config.toml.bak-*"))
+    assert len(backups) == 1
+    assert backups[0].read_text(encoding="utf-8") == "not = = valid toml\n"
+    # The written file parses and carries the widget's value.
+    import tomllib
+
+    with open(_cfg_path(), "rb") as f:
+        data = tomllib.load(f)
+    assert data[key] == spin.value()
+
+
+def test_a_second_episode_backs_up_again(settings):
+    """#1072: the backup is per episode — the file written over parses,
+    so a later breakage is a new episode and backs up again."""
+    _cfg_path().parent.mkdir(parents=True, exist_ok=True)
+    _cfg_path().write_text("not = = valid toml\n", encoding="utf-8")
+    key, spin = _spin_field(settings)
+    spin.setValue(spin.value() + 1)
+    wait_until(lambda: settings.save_state_text() == "Unsaved changes")
+    wait_until(lambda: settings.save_state_text() == "All changes saved")
+    # A fresh breakage: a new episode, a second backup.
+    _cfg_path().write_text("also = = broken\n", encoding="utf-8")
+    spin.setValue(spin.value() + 1)
+    wait_until(lambda: settings.save_state_text() == "Unsaved changes")
+    wait_until(lambda: settings.save_state_text() == "All changes saved")
+    backups = sorted(_cfg_path().parent.glob("config.toml.bak-*"))
+    assert len(backups) == 2
+    contents = {p.read_text(encoding="utf-8") for p in backups}
+    assert contents == {"not = = valid toml\n", "also = = broken\n"}

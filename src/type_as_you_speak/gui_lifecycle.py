@@ -42,7 +42,13 @@ from . import (
     system,
     toolchain,
 )
-from .config import ENGINE_SCOPE, commit_lag_floor_for, load_config, user_set_keys
+from .config import (
+    DEFAULTS,
+    ENGINE_SCOPE,
+    commit_lag_floor_for,
+    load_config,
+    user_set_keys,
+)
 from .gui_download import OUTCOMES, CleanupModelDownload, ToolchainProbe
 
 
@@ -1112,13 +1118,13 @@ class SettingsLifecycleController(QObject):
         for key, btn in self._dev_btns.items():
             if btn.isChecked():
                 return key
-        return "auto"
+        return DEFAULTS["device"]
 
     def _set_device(self, value: str) -> None:
         if value in self._dev_btns and self._dev_btns[value].isEnabled():
             self._dev_btns[value].setChecked(True)
         else:
-            self._dev_btns["auto"].setChecked(True)
+            self._dev_btns[DEFAULTS["device"]].setChecked(True)
 
     # ---- input-device picker (#431) -------------------------------------------
     def _load_input_devices(self) -> None:
