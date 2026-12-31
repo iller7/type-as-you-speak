@@ -4,82 +4,30 @@ title: "Traitement du texte"
 parent: Configuration
 nav_order: 1
 translated_from: text-processing.md
+has_children: true
+has_toc: false
 ---
 
 # Traitement du texte
 
 Comment un segment validé est rangé, réécrit et livré — nettoyage, substitutions, commandes vocales, hook texte, remplacement et copie en fin de session, et recours au presse-papiers.
 
-{% include page-outline.md %}
+Le comportement de chaque étape, une page chacune :
 
-## Nettoyage du texte
+- [Nettoyage du texte](text-cleanup.md) — la passe sans modèle qui évite les mots de remplissage et résout les autocomrections évidentes avant la frappe.
+- [Substitutions](replacements.md) — la liste de => qui réécrit mots et phrases, en inline ou dans un fichier.
+- [Commandes vocales](voice-commands.md) — le correspondeur opt-in qui transforme des phrases parlées en actions au lieu de texte.
+- [Hook texte](text-hook.md) — le contrat stdin/stdout qui confie un segment confirmé à votre propre programme.
+- [Remplacement en fin de session](replace-at-end.md) — remplacer le texte tapé par la version finale nettoyée à la fin de la session.
+- [Copie en fin de session](copy-on-end.md) — copier le texte final dans le presse-papiers à la fin de la session.
+- [Recours au presse-papiers](clipboard-fallback.md) — ce qui arrive à votre presse-papiers quand la frappe échoue : sauvegarde, repli collage, restauration.
 
-`cleanup_text` active une passe locale optionnelle qui range le texte reconnu avant qu'il ne soit tapé. Les mots de remplissage parlés (`cleanup_fillers`, par défaut « um », « uh », « erm ») sont supprimés, et les autocomrections sans ambiguïté sont résolues : « the red one — I mean the blue one » garde the blue one, et « never mind ... » supprime la rétraction. Une reprise marquée par une virgule (« never mind, let's do Y instead ») est conservée — dans le doute, les deux moitiés survivent. La passe est faite de règles uniquement : ni modèle, ni réseau, et elle fonctionne avec tous les moteurs. Elle est activée par défaut : les mots de remplissage parlés (« um », « uh », « erm ») et les autocomrections sans ambiguïté sont rangés avant la frappe, sauf si vous désactivez la passe.
-
-Les règles supplémentaires se trouvent dans `cleanup_rules` (inline) et `cleanup_rules_file`, une par ligne : `drop-after: <phrase>` supprime la phrase et tout ce qui suit, `keep-after: <phrase>` ne garde que ce qui la suit. Par exemple, `drop-after: the bold` transforme « let's go the bold part » en « let's go », et `keep-after: I mean` transforme « the red one, I mean the blue » en « the blue ». Les lignes commençant par `#` et les lignes vides sont ignorées ; les lignes malformées sont sautées avec un comptage, jamais leur contenu. La correspondance des remplissages est basée sur les limites de mots, donc « uh-oh » et « dumb » sont épargnés. Les corrections intégrées sont en anglais ; la liste de remplissages est à votre guise pour toute langue. Les deux agissent par segment validé. Les valeurs par défaut incluent des lignes d'exemple fonctionnelles (`drop-after: oops`, `keep-after: I mean`, `keep-after: no wait`) — des valeurs actives qui s'appliquent tant que le nettoyage est activé ; modifiez-les ou effacez-les à volonté.
-
-La fenêtre de paramètres expose les mêmes options dans **Corrections**. Remplacements par exécution : `DICTATE_CLEANUP`, `DICTATE_CLEANUP_FILLERS`, `DICTATE_CLEANUP_RULES` (et les variantes `_FILE`). La règle par exécution `DICTATE_CLEANUP_RULES` reprend le format du fichier « une règle par ligne » (entrées séparées par des sauts de ligne) — une phrase contenant une virgule reste donc entière ; `DICTATE_CLEANUP_FILLERS` demeure une liste séparée par des virgules. Le nettoyage ne change rien à la journalisation : le journal de session reste limité aux comptages de caractères, et un segment vidé complètement par le nettoyage n'est journalisé que comme fait.
-
-### Modèle de nettoyage (fin de session)
-
-**Sortie de périmètre.** La passe de nettoyage par modèle est hors du périmètre du projet — la décision est consignée dans les issues du projet. La validation a confirmé le blocage : la réécriture dépend de l'application cible qui expose son texte via le bus d'accessibilité et, sur un bureau standard, la passe ne peut pas livrer le résultat dans le champ où vous avez dicté. Le réglage `cleanup_model` et le remplacement par exécution `DICTATE_CLEANUP_MODEL` sont ignorés, et la fenêtre de paramètres masque entièrement la ligne. L'implémentation reste dans la base de code.
-
-La passe est un étage optionnel supplémentaire : à la fin d'une session, un petit modèle local réécrit une dernière fois la transcription validée — grammaire, ponctuation, capitalisation, jamais le contenu — et le remplacement en fin de session livre le texte réécrit. La frappe en direct reste inchangée : la passe s'exécute après le dernier commit. Le modèle n'est pas inclus ; il serait récupéré une fois — avec `tays download --cleanup`. Quand le projet héberge une copie préconvertie du modèle sur le Hub, le téléchargement la prend directement et saute la conversion ; sinon — et chaque fois que la copie hébergée n'est pas disponible — il récupère les poids sources (environ 1 Go) et les convertit ponctuellement vers le format d'inférence locale, ce qui nécessite la chaîne d'outils torch. Dans les deux cas, une courte passe de calibration valide le modèle sur cette machine avant son utilisation. La recette de conversion et le contenu de l'artefact hébergé sont documentés dans [Distribution](distribution.md#cleanup-model-artifact). L'inférence est entièrement locale et s'exécute dans le processus de dictée restreint ; le journal de session ne porte que des comptages de caractères et des catégories de rejet, jamais le contenu de la transcription. Anglais uniquement pour l'instant.
-
-La passe est conservatrice par conception et sa sortie est soumise à un contrôle : une réécriture n'est adoptée que si elle passe la validation (sanité de la longueur, pas de commentaire méta du modèle, pas de phrases répétées) — sinon la transcription finalisée reste intacte. Le modèle sous-jacent peut encore omettre ou modifier un fait dans de rares cas ; quand l'exactitude compte, considérez la dictée comme un brouillon.
-
-## Substitutions
-
-Les hotwords orientent la reconnaissance — transcrire correctement un terme — tandis que `replacements` rectifie le texte après coup : chaque occurrence d'une phrase est écrite comme vous le préférez (orthographe, formulations préférées, jargon, noms). La table est purement locale et indépendante du moteur (comme le nettoyage, elle agit sur le texte validé), et une table vide est désactivée — aucun commutateur séparé n'est nécessaire. Chaque entrée est une substitution `de => vers` : dans la liste inline `replacements` ou dans `replacements_file`, le premier « => » sépare, les commentaires `#` et les lignes vides sont ignorés, et les lignes malformées sont sautées avec un comptage, jamais leur contenu. Par exemple, `teh => the` transforme « I saw teh cat » en « I saw the cat ». Une droite vide supprime la phrase.
-
-La correspondance est conservatrice : insensible à la casse (la casse du texte dicte est peu fiable), basée sur les limites de mots — le même motif que les remplissages, donc « doc » ne correspond jamais à « doctor » — et la source la plus longue s'applique en premier. La sortie d'une substitution n'est jamais re-substituée : une cible contenant la source d'une autre règle (« Node.js » contenant « js ») reste telle qu'écrite. La fenêtre de paramètres expose les mêmes options dans **Corrections**.
-
-Le pipeline texte complet, dans l'ordre : gardes (recollage des mots césurés, capitalisation, queues d'hallucination) → règles de nettoyage → substitutions → commandes vocales → hook texte → commit. Remplacements par exécution : `DICTATE_REPLACEMENTS`, `DICTATE_REPLACEMENTS_FILE`. Le remplacement par exécution `DICTATE_REPLACEMENTS` reprend le format du fichier « une substitution par ligne » (entrées séparées par des sauts de ligne) — une phrase contenant une virgule reste donc entière. Les substitutions ne changent rien à la journalisation : le journal de session reste limité aux comptages de caractères, et un segment vidé complètement par les substitutions n'est journalisé que comme fait.
-
-## Commandes vocales
-
-Certains énoncés ne sont pas de la dictée — ce sont des commandes d'édition. Dites « paste » ou « undo that » en tant qu'énoncé complet et l'application envoie les frappes correspondantes via le même backend d'injection au lieu de taper les mots. La table intégrée couvre les commandes courantes : new paragraph, new line, select all, copy that, cut that, paste, undo that, redo that, delete that, delete word, bold that, italic that, go to start, go to end.
-
-La correspondance est intégrale par conception (la décision #430) : le segment reconnu doit être exactement égal à une phrase de commande — après normalisation de la casse, de la ponctuation et des espaces — donc une phrase de commande incrustée dans un énoncé ne se déclenche jamais : « I said delete that file » reste de la dictée, tout comme « please paste this into the doc ». La fonctionnalité est opt-in : `voice_commands` est faux par défaut — la tranche #430 était livrée activée dans la v0.12.0 et la v0.13.0, mais l'évaluation sur bureau a jugé la correspondance de phrase exacte pénible : le commutateur sert à l'activer. Les commandes agissent sur le texte validé après le nettoyage et les substitutions et avant l'injection — indépendantes du moteur comme le reste des corrections.
-
-Vos propres commandes vivent dans `voice_commands_file` : une ligne `phrase => touche` par ligne. Les lignes commençant par `#` et les lignes vides sont ignorées ; un `#` ailleurs dans la ligne fait partie de la phrase. `+` relie un modificateur et la touche (« ctrl+shift+v »), `,` sépare plusieurs combinaisons envoyées dans l'ordre. Les entrées s'ajoutent à la table intégrée ou remplacent une entrée intégrée de la même phrase. Les lignes malformées sont sautées avec un comptage, jamais leur contenu. Le vocabulaire intégré est fixe ; le commutateur active ou désactive toute la fonctionnalité.
-
-La correspondance est purement locale : aucune parole, aucun texte dicté et aucun contenu de commande ne quitte le processus, et le mode strictement hors ligne n'est pas affecté. Une commande ne valide aucun texte : elle n'atteint jamais le modèle comme invite de décodage, n'apparaît jamais dans le panneau de capture, et le journal de session ne contient que des comptages (« voice command (+4 key events) »), jamais la phrase. Si les frappes ne peuvent pas être livrées, la session conserve l'audio et réessaie — la phrase n'est jamais tapée comme texte en recours.
-
-La fenêtre de paramètres expose le commutateur et l'entrée fichier sous **Corrections**. Remplacements par exécution : `DICTATE_VOICE_COMMANDS`, `DICTATE_VOICE_COMMANDS_FILE`.
-
-## Hook texte
-
-Pour tout ce que les corrections intégrées ne peuvent pas exprimer — vos propres conventions de mise en forme, un passage de glossaire, un outil externe auquel vous faites déjà confiance — il existe un **hook texte** facultatif : votre propre exécutable, réglé via `text_hook = "/chemin/vers/votre/script"`. Il est désactivé par défaut (`text_hook = ""`) et n'a pas de contrôle dans la fenêtre de paramètres dans cette première version : c'est un réglage TOML uniquement, remplacements par exécution `DICTATE_TEXT_HOOK` et `DICTATE_TEXT_HOOK_TIMEOUT_S`.
-
-Le contrat est volontairement minimal. Pour chaque segment validé — le texte final de dictée, après les gardes, le nettoyage, les substitutions et la correspondance aux commandes vocales — l'application exécute votre exécutable comme processus enfant, écrit le texte sur son **stdin** et lit le texte réécrit sur son **stdout** (une finale de ligne est ignorée). Le chemin est le seul argument ; le texte de dictée lui-même ne voyage jamais dans les arguments, comme variable d'environnement ni dans un fichier. Le code de sortie, la durée d'exécution et la sortie de votre script sont les vôtres : un dépassement de délai, une sortie non nulle, une réponse trop volumineuse (> 64 Kio), des octets indécodables ou une réponse vide injectent tous le texte **original** — un hook cassé ne vous coûte jamais la dictée, et le segment en échec n'est jamais relancé : un script qui a expiré ne réussira pas à une nouvelle tentative, donc le segment suivant relance simplement le hook. La borne de délai est `text_hook_timeout_s` — les secondes accordées par segment validé, 30 par défaut ; une valeur qui n'est pas un nombre positif garde la valeur par défaut, car la borne ne disparaît jamais (un hook bloqué ne doit jamais bloquer l'injection). Ce que l'enfant voit : le texte sur stdin, plus une liste d'autorisation d'environnement minimale et documentée — `PATH`, `HOME`, `LANG`, toute variable de locale `LC_*` et les propres remplacements `DICTATE_TEXT_HOOK*` du hook ; le reste de l'environnement de l'application reste à l'application. Il n'est pas lancé via un shell, donc aucun profil de shell ne s'applique ; utilisez des chemins absolus pour tout ce que le script appelle lui-même.
-
-Deux garde-fous s'appliquent. Le chemin est validé à la configuration : il doit exister et porter le bit exécutable, sinon `tays` émet un avertissement au début de session (l'avertissement nomme la clé, jamais le chemin — les chemins peuvent être privés). Et le **mode strictement hors ligne refuse le hook** (la décision #456) : le comportement réseau d'un script utilisateur est invérifiable, donc en mode strict le hook n'est jamais exécuté et le texte original est tapé. Désactiver le mode strictement hors ligne est votre choix explicite — l'application ne livre non plus aucun service cloud dans les deux cas.
-
-Le hook voit votre texte de dictée : c'est tout l'objet, et c'est pourquoi la déclaration compte. Il s'exécute hors du processus de dictée, comme processus enfant éphémère — la même forme que l'assistant de restauration du presse-papiers — et la porte de lancement se ferme sous clé : en mode strict, la garde est déjà installée et le hook est refusé avant même de pouvoir être lancé. Rien n'est journalisé en dehors des faits : types d'exceptions, codes de sortie et comptages — jamais le texte dicté, la sortie du script ni le chemin configuré. Voir la [confidentialité](privacy.md#hook-texte-utilisateur) pour la déclaration complète.
-
-## Remplacement en fin de session
-
-Les mots sont tapés au fil de votre parole. Quand la dictée se termine, l'application peut remplacer silencieusement le texte dicté par la version finale — celle avec la ponctuation et le nettoyage appliqués. Aucune fenêtre ne s'ouvre et aucune étape supplémentaire n'est ajoutée : le remplacement se fait là où se trouve votre curseur, et le texte déjà présent dans le document n'est jamais touché — seul le segment tapé par cette session est remplacé.
-
-L'application enregistre exactement ce qu'elle a tapé et le compare à la transcription finale. Quand les deux correspondent — le cas courant — rien ne se passe. Quand ils diffèrent, elle sélectionne le segment enregistré, relit le champ, et ne tape le texte final que si la sélection a atterri là où elle était attendue ; une relecture après la frappe confirme le résultat. Si la vérification ne peut pas s'exécuter — le champ n'est pas lisible, le segment est absent ou ambigu, ou l'application cible n'expose pas son texte à l'interface d'accessibilité du bureau (AT-SPI) — rien ne change et le texte final reste dans le panneau de capture, avec une notification.
-
-Le mécanisme est une sélection vérifiée plus des frappe simple, via l'interface d'accessibilité du bureau sur un socket Unix local : ni réseau, ni presse-papiers sur ce chemin, et le même comportement sur Wayland et X11 — aucun outil réservé à X11 n'est nécessaire. Les applications qui gardent leur texte privé de l'interface d'accessibilité conservent les mots tels que tapés. Commutateur : `replace_at_end` (activé par défaut), visible dans la fenêtre de paramètres sous **Typing** (When dictation ends). Remplacement par exécution : `DICTATE_REPLACE_AT_END`.
-
-## Copie en fin de session
-
-Activé par défaut : la transcription finale est copiée dans le presse-papiers à la fin de la session — et elle y reste : l'assistant de restauration du presse-papiers ne s'applique pas à ce trajet, parce que vous avez demandé le texte. La copie utilise le même outil de presse-papiers du bureau que le recours, et le texte circule par un pipe — jamais dans les arguments, l'environnement, un fichier ou les journaux (comptes de caractères uniquement). Le mode strict hors ligne n'est pas affecté.
-
-C'est la réponse de la session qui n'a rien placé : quand aucune zone de texte n'avait le focus, les mots tapés n'avaient nulle part où aller. Avec `copy_on_end` activé, le presse-papiers porte la transcription finale et la notification d'un placement raté la nomme. Avec le réglage off, la pastille s'ouvre plutôt avec la transcription — le chemin manuel (#917), pour que la suppression de la pastille automatique par le Monitor (#834) ne l'avale pas — et le texte reste accessible depuis, jamais silencieusement absent ; la notification de fin de session nomme alors l'interrupteur, pour que la réponse arrive au moment même où l'attente se présente. Le recours est la surface de livraison, pas la pastille de dictée : il ne s'ouvre qu'au placement raté, et le fermer suit les règles de fermeture habituelles de la pastille.
-
-Visible dans la fenêtre de paramètres sous **Typing** (When dictation ends) — le groupe nommé d'après le moment où le comportement a lieu. Remplacement par exécution : `DICTATE_COPY_ON_END`.
-
-## Recours au presse-papiers
-
-Quand ydotool ne parvient pas à injecter dans la fenêtre active, le recours livre le texte dicté sur le presse-papiers : chaque bloc validé est copié et vous le collez vous-même. La notification de fin signale que le texte se trouve sur le presse-papiers. Écraser le presse-papiers touche à la confidentialité — les gestionnaires de presse-papiers en conservent un historique et d'autres applications peuvent le lire — le recours préserve donc le presse-papiers précédent :
-
-- Avant le premier écrasement de la session, le presse-papiers courant est lu une seule fois et conservé en mémoire — uniquement lorsqu'une restauration est planifiée, et seulement pour la durée de la session.
-- À la fin de la session, un assistant détaché éphémère restaure cette copie — mais uniquement tant que le presse-papiers contient encore le texte dicté. Tout ce que vous (ou une autre application) avez copié entre-temps prime, et le presse-papiers est laissé tel quel.
-- `clipboard_restore_s` règle le nombre de secondes après la fin de session auxquelles l'assistant se déclenche : `30.0` par défaut — assez longtemps pour coller le dernier bloc, assez court pour ne pas trainer. `0` ne restaure jamais : le presse-papiers conserve le texte dicté (le comportement précédent). La copie est remise à l'assistant par un pipe — jamais dans les arguments, l'environnement, un fichier ou les journaux.
-
-Ce réglage est en TOML uniquement (pas de contrôle dans la fenêtre de paramètres). Remplacement par exécution : `DICTATE_CLIPBOARD_RESTORE_S`. Voir la [confidentialité](privacy.md#recours-au-presse-papiers) pour la déclaration complète.
+<!-- Redirect stubs: the fragments below moved to the child pages
+listed above; the anchors keep older links resolving to this page. -->
+<a id="nettoyage-du-texte"></a>
+<a id="substitutions"></a>
+<a id="commandes-vocales"></a>
+<a id="hook-texte"></a>
+<a id="remplacement-en-fin-de-session"></a>
+<a id="copie-en-fin-de-session"></a>
+<a id="recours-au-presse-papiers"></a>
