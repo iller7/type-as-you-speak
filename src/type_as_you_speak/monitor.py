@@ -349,6 +349,9 @@ class MonitorWindow(QMainWindow):
         self._restore_help_state()
 
         self.resize(620, 480)
+        # #1023/#1037: the fixed floor — measured from the layout's own
+        # minimums, set once, never following the current tab.
+        self._apply_fixed_floor()
 
         # The Live page owns both fast timers. Window requests stay active on every tab.
         self._t_wave = QTimer(self)
@@ -726,6 +729,36 @@ class MonitorWindow(QMainWindow):
         # the saved state decides, in both directions
         self._help.setVisible(self._help_open)
         self._help_btn.setChecked(self._help_open)
+
+    def _apply_fixed_floor(self) -> None:
+        """#1023/#1037: the window's fixed minimum width.
+
+        The per-tab floors (#224's no-horizontal-scroll contract — each
+        wrapped page's scroll area is floored at that page's own
+        minimum) made the window's effective minimum follow the current
+        tab: the jitter of the maintainer's pass. The floor is measured
+        once from the layout's own minimums — the widest tab with the
+        Help panel open, the screenshot's state — so it never follows a
+        tab and no pixel is eyeballed: margins, tab bar, splitter handle
+        and the panel's own minimum all enter through Qt's computation.
+        Signals are blocked while measuring — the tab switches are
+        measurement, not navigation, and must not fire ``_tab_changed``.
+        The explicit hidden flag (not ``isVisible``, which reports the
+        window's inherited state on a window that is not shown yet) is
+        what gets restored: a panel restored open must not come out of
+        the measurement explicitly hidden."""
+        explicitly_hidden = self._help.isHidden()
+        self._help.setVisible(True)
+        self.tabs.blockSignals(True)
+        current = self.tabs.currentIndex()
+        floor = 0
+        for i in range(self.tabs.count()):
+            self.tabs.setCurrentIndex(i)
+            floor = max(floor, self.minimumSizeHint().width())
+        self.tabs.setCurrentIndex(current)
+        self.tabs.blockSignals(False)
+        self._help.setVisible(not explicitly_hidden)
+        self.setMinimumWidth(floor)
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
