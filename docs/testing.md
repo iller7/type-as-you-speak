@@ -49,7 +49,7 @@ The Linux ARM64 workflow checks an experimental Ubuntu 24.04 DEB on a native ARM
 | Pull request containing only recognized static documentation                      | Quality/security lint, CI policy regressions and wheel/source metadata checks; site build/link checks when site inputs change; no platform matrix, recognition downloads or native package builds |
 | Other pull requests, including runtime, dependency, packaging or workflow changes | Full quality, platform/recognition and native-package validation; PRs qualify Ubuntu 26.04, Fedora 45 and Arch. Scheduled, manual and release builds run the full DEB matrix |
 | Default manual and scheduled CI | Full application/package validation and documentation build |
-| Manual CI with `validation=granite`, `validation=parakeet` or `validation=cohere` | Selected [CPU probe](test-evidence.md#granite-parakeet-and-cohere-cpu-probes) only |
+| Manual CI with `validation=granite`, `validation=parakeet` or `validation=cohere` | Selected [CPU probe](evidence-cpu-probes.md) only |
 | Release tag publisher | Full application/package qualification and release verification; Pages has a separate publication trigger |
 | Master pushes | No duplicate application/package CI; relevant toolchain changes refresh shared caches without application qualification; CodeQL, release-please and Pages retain separate triggers |
 
@@ -78,7 +78,7 @@ Automated coverage is not a full platform certification. [#4](https://github.com
 
 ## Where the detail lives
 
-The recognition baselines, probes, hardware checks and lifecycle evidence live in [Test evidence](test-evidence.md); how to run the fast suite locally lives in [Contributor setup](contributor-setup.md#run-the-test-suite).
+The recognition baselines, probes, hardware checks and lifecycle evidence live in [Test evidence](test-evidence.md); how to run the fast suite locally lives in [Contributor setup](setup-tests.md).
 
 <a id="running-the-fast-suite"></a>
 <a id="real-cpu-recognition-baseline"></a>
