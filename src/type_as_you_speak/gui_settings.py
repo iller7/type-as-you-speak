@@ -235,8 +235,10 @@ class SettingsWindow(QMainWindow):
     # #1035: the save state is status information — the shared bar carries
     # it, the window owns it. The bar feeds from this signal plus an
     # initial sync (``StatusPanel.adopt_save_state``), so one implementation
-    # serves both hosts.
-    save_state_changed = Signal(str)
+    # serves both hosts. #1049: settled-ness rides the signal — the bar
+    # fades the settled words after their hold, and it does not know the
+    # words, so the door carries an explicit settled flag.
+    save_state_changed = Signal(str, bool)
 
     # The first-run journey's advance (#990): the download child reported a
     # validated success while the journey was active — the monitor flashes
@@ -266,7 +268,10 @@ class SettingsWindow(QMainWindow):
         # ---- shared session bar (status line + Start/Stop) ------------------
         # #1035: the window owns the save state's words; the bar carries
         # them. Set before the panel exists so the initial sync has words.
+        # #1049: the initial state is the settled one — the bar's first
+        # sync fades it after its hold like every settled state.
         self._save_state = self.tr("All changes saved")
+        self._save_state_settled = True
         # The one StatusPanel implementation, shared with the combined window.
         # When this window is embedded as a tab, the parent already shows that
         # bar above every tab, so we don't build a second one here (no duplicate
@@ -991,7 +996,7 @@ class SettingsWindow(QMainWindow):
         # signal the reload itself fired is settled (it lands no change).
         self._saved_snapshot = self._config_snapshot()
         self._autosave_timer.stop()
-        self._set_save_state(self.tr("All changes saved"))
+        self._set_save_state(self.tr("All changes saved"), True)
         self._say(self._corrections_error or self.tr("Settings reloaded from config."))
 
     def _on_keep_above_toggled(self, checked: bool) -> None:
@@ -1235,16 +1240,25 @@ class SettingsWindow(QMainWindow):
         same words through ``save_state_changed``."""
         return self._save_state
 
-    def _set_save_state(self, text: str) -> None:
+    def save_state_settled(self) -> bool:
+        """#1049: whether the current state is the settled one — the
+        bar's initial sync reads it here (the construction emit predates
+        the connection)."""
+        return self._save_state_settled
+
+    def _set_save_state(self, text: str, settled: bool) -> None:
         """One door for the state: the words update and the bar follows
-        (#1035 — the five former label writes all come through here)."""
+        (#1035 — the five former label writes all come through here).
+        #1049: the settled flag is explicit at every call site — the bar
+        never compares words (two states could share a translation)."""
         self._save_state = text
-        self.save_state_changed.emit(text)
+        self._save_state_settled = settled
+        self.save_state_changed.emit(text, settled)
 
     def _note_activity(self, *_args) -> None:
         """A config widget moved: the state says so, and the debounce
         settles the write (#1026; the words ride the shared bar, #1035)."""
-        self._set_save_state(self.tr("Unsaved changes"))
+        self._set_save_state(self.tr("Unsaved changes"), False)
         self._autosave_timer.start(self._AUTOSAVE_DEBOUNCE_MS)
 
     def _autosave(self) -> None:
@@ -1258,19 +1272,19 @@ class SettingsWindow(QMainWindow):
         The words ride the shared bar (#1035).
         """
         if self._config_snapshot() == self._saved_snapshot:
-            self._set_save_state(self.tr("All changes saved"))
+            self._set_save_state(self.tr("All changes saved"), True)
             return
         if not self._check_corrections_readable():
-            self._set_save_state(self.tr("Not saved"))
+            self._set_save_state(self.tr("Not saved"), False)
             self._say(self._corrections_error)
             return
         self.save(quiet=True)
         # save() updates the snapshot when the write lands; a modal
         # failure path leaves it behind, and the state says the truth.
         if self._config_snapshot() == self._saved_snapshot:
-            self._set_save_state(self.tr("All changes saved"))
+            self._set_save_state(self.tr("All changes saved"), True)
         else:
-            self._set_save_state(self.tr("Unsaved changes"))
+            self._set_save_state(self.tr("Unsaved changes"), False)
 
     def _check_corrections_readable(self) -> bool:
         """#1026: the auto-save path validates before it writes — every
@@ -1347,9 +1361,9 @@ class SettingsWindow(QMainWindow):
             return
         self.save(quiet=True)
         if self._config_snapshot() == self._saved_snapshot:
-            self._set_save_state(self.tr("All changes saved"))
+            self._set_save_state(self.tr("All changes saved"), True)
         else:
-            self._set_save_state(self.tr("Unsaved changes"))
+            self._set_save_state(self.tr("Unsaved changes"), False)
 
     def _config_parse_failed(
         self, path: Path, exc: Exception, quiet: bool = False
