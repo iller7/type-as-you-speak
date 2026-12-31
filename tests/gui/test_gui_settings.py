@@ -1628,10 +1628,18 @@ def test_cohere_slider_moves_and_saves_the_notch(standalone):
     assert standalone._cohere_selected() == "2.0-nano"
 
 
-def test_cohere_custom_repo_shows_the_note_until_the_slider_moves(standalone):
+def test_cohere_custom_repo_shows_the_note_until_the_slider_moves(
+    standalone, monkeypatch
+):
     """The whisper slider's custom-value stance (#690): an off-slider
     repo id stays visible as a note — never silently shown as the first
-    notch; moving the slider switches back to the standard weights."""
+    notch; moving the slider switches back to the standard weights.
+    #1079: the note wears the callout family's treatment — consistent
+    with the other guidance rows — and names what Download does with the
+    name, so a typo's consequence is visible before the failed download;
+    it stays informational, never alarm."""
+    from type_as_you_speak import gui_card, gui_wave
+
     standalone._set_engine("cohere")
     standalone._set_widget("cohere_model", standalone.cohere_slider, "example/asr")
     assert standalone._cohere_selected() == "example/asr"
@@ -1639,11 +1647,43 @@ def test_cohere_custom_repo_shows_the_note_until_the_slider_moves(standalone):
     label = standalone.model_label.text()
     assert "Currently set to" in label
     assert "example/asr" in label
+    # The download consequence is on the row.
+    assert "Download uses this name as-is" in label
+    # The callout family's treatment, not the error's: guidance, not alarm.
+    sheet = standalone.model_label.styleSheet()
+    t = gui_wave.current_palette()
+    assert t["tint"] in sheet and t["accent"] in sheet
+    assert standalone.model_label.property(gui_card.ERROR_INK_PROPERTY) is not True
+    # The treatment bakes the scheme's tokens: a flip re-derives it.
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
+    gui_wave.scheme_changed.emit(None)
+    assert gui_wave.current_palette()["tint"] in standalone.model_label.styleSheet()
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: False)
+    gui_wave.scheme_changed.emit(None)
+    # The slider moves back to the standard models: the note and its
+    # treatment both stand down.
     standalone.cohere_slider.setValue(1)  # fires _cohere_slider_moved
     assert standalone._cohere_repo is None
     assert standalone._cohere_selected() == "2.0"
     standalone._refresh_model_label()
     assert "Currently set to" not in standalone.model_label.text()
+    assert t["tint"] not in standalone.model_label.styleSheet()
+
+
+def test_a_syntactically_broken_model_name_rises_the_callout(standalone):
+    """#1079's other half: an unquoted model_name line is a parse
+    failure — the #1072 callout beside the Model size row rises and names
+    the problem. The two guidance surfaces stay split by cause: broken
+    syntax calls out, an off-slider but valid name informs (#1079)."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("model_name = smallew.en\n", encoding="utf-8")
+    standalone.reload()
+    callout = standalone._problem_callouts["model_name"]
+    assert not callout.isHidden()
+    assert "smallew.en" in callout.text()
 
 
 def test_download_dispatches_the_engine_and_the_selected_model(standalone, monkeypatch):
