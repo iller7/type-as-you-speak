@@ -1596,14 +1596,21 @@ class SettingsLifecycleController(QObject):
         claim, so the bar follows the choices the way the row does."""
         if not self._journey_status_msg:
             return
-        still_earned = (
+        if not self._journey_claim_stands(btn):
+            self._host._say("")
+            self._journey_status_msg = ""
+
+    def _journey_claim_stands(self, btn) -> bool:
+        """The earned completion claim is still this selection's (#1083 QA
+        walk #2): Step 2, nothing blocking, and the selection is still the
+        model the claim was earned on. ONE predicate for every surface that
+        asks — the row's completion branch and the status line's retirement
+        agree by construction, never by copied clauses."""
+        return (
             self._journey_step == 2
             and btn is None
             and self._journey_validated_model == self._selected_download()
         )
-        if not still_earned:
-            self._host._say("")
-            self._journey_status_msg = ""
 
     def _journey_completion_text(self, *, verified: bool = False) -> str:
         """The journey's completion language — one implementation, both
@@ -1665,11 +1672,7 @@ class SettingsLifecycleController(QObject):
             self.callout_install.setVisible(False)
             return
         btn, _what = self.guidance_target()
-        if (
-            self._journey_step == 2
-            and btn is None
-            and self._journey_validated_model == self._selected_download()
-        ):
+        if self._journey_claim_stands(btn):
             # The earned model, still ready: the completion language, beside
             # the model row where the journey happened — the global Start's
             # flash is the monitor's half (model_validated). The

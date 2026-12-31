@@ -147,6 +147,25 @@ def _model_picker_sizes(key: str) -> list[str] | None:
     return list(getter()) if getter is not None else None
 
 
+def _model_picker_notch(key: str, name: str) -> int:
+    """The picker's notch for a loaded name: the family vocabulary's index
+    (case-insensitive — the load path lower-cases the bare name), -1 when
+    the bare name sits outside it (#1088). The one membership test the
+    picker branches and the validation layer's family check share, so the
+    honoured set and the called-out set cannot drift."""
+    vocab = _model_picker_sizes(key)
+    if vocab is None:
+        return -1
+    lowered = name.strip().lower()
+    return vocab.index(lowered) if lowered in vocab else -1
+
+
+def _model_picker_is_repo(name: str) -> bool:
+    """The family's open escape (#1088): a full owner/repo Hub id is
+    legitimate for every member, so it is never a fallback."""
+    return "/" in name
+
+
 # Language picker entries: (code stored in config, native name, flag).
 # All 99 languages the Whisper models support: "auto" first, then English,
 # then the remaining 98 in alphabetical order by code. The code is what the

@@ -915,23 +915,28 @@ class SettingsWindow(QMainWindow):
     def _set_widget(self, key: str, widget: QWidget, value) -> None:
         if key == "granite_model":
             name = str(value).strip()
-            self._lifecycle._granite_repo = name if "/" in name else None
+            self._lifecycle._granite_repo = (
+                name if gui_data._model_picker_is_repo(name) else None
+            )
             widget.setText(self._granite_selected())
             return
         if key == "parakeet_model":
             name = str(value).strip()
-            self._lifecycle._parakeet_repo = name if "/" in name else None
+            self._lifecycle._parakeet_repo = (
+                name if gui_data._model_picker_is_repo(name) else None
+            )
             widget.setText(self._parakeet_selected())
             return
         if key == "cohere_model":
             name = str(value).strip()
-            names = list(gui_data._cohere_sizes())
-            lower = name.lower()
-            widget.setValue(names.index(lower) if lower in names else 0)
+            notch = gui_data._model_picker_notch(key, name)
+            widget.setValue(notch if notch >= 0 else 0)
             # set AFTER setValue: the valueChanged handler clears
             # _cohere_repo, so a custom id would be wiped immediately
             # otherwise (the whisper slider's ordering lesson, #690)
-            self._lifecycle._cohere_repo = name if "/" in name else None
+            self._lifecycle._cohere_repo = (
+                name if gui_data._model_picker_is_repo(name) else None
+            )
             return
         if key == "history_retention":
             index = widget.findData(str(value).strip())
@@ -1474,21 +1479,22 @@ class SettingsWindow(QMainWindow):
             return self._spin_range_problem(key, value)
         if isinstance(widget, QComboBox) and not widget.isEditable():
             return self._combo_membership_problem(key, widget, value)
-        vocab = gui_data._model_picker_sizes(key)
-        if vocab is not None:
-            return self._model_picker_problem(key, value, vocab)
+        if gui_data._model_picker_sizes(key) is not None:
+            return self._model_picker_problem(key, value)
         return None
 
-    def _model_picker_problem(self, key: str, value, vocab: list[str]) -> dict | None:
+    def _model_picker_problem(self, key: str, value) -> dict | None:
         """The picker's bare-name set is the product's own — one home,
-        gui_data._model_picker_sizes — and a full owner/repo Hub id is the
-        open escape every member documents, so it is never called out.
-        Matching is case-insensitive: the load path lower-cases the bare
-        name, so a value it WOULD honour is never called out."""
+        gui_data._model_picker_notch — and a full owner/repo Hub id is the
+        open escape every member documents (#1088), so it is never called
+        out. The membership test is the picker branches' own, so a value
+        the load path WOULD honour is never called out."""
         text = str(value).strip()
         if not text:
             return None
-        if "/" in text or text.lower() in [v.lower() for v in vocab]:
+        if gui_data._model_picker_is_repo(text) or (
+            gui_data._model_picker_notch(key, text) >= 0
+        ):
             return None
         return {
             "key": key,
@@ -1497,7 +1503,7 @@ class SettingsWindow(QMainWindow):
             "reason": "unknown-value",
             "valid": self.tr(
                 "the valid values are {v} (or a full owner/repo Hub id)"
-            ).format(v=", ".join(vocab)),
+            ).format(v=", ".join(gui_data._model_picker_sizes(key) or [])),
         }
 
     def _spin_range_problem(self, key: str, value) -> dict | None:
