@@ -483,11 +483,14 @@ class SettingsWindow(QMainWindow):
         self._last_written_content: str | None = None
         # #1072: the broken-file state — the episode flag for the
         # backup-before-overwrite (one backup per broken episode, reset
-        # when the file parses cleanly again), and the callout labels: one
-        # per page that owns a problem, created on demand, riding the
-        # page into whichever host composes it.
+        # when the file parses cleanly again), and the callout labels:
+        # one row per broken setting, created on demand beside the
+        # affected control, plus the landing page's top row for what the
+        # salvage cannot attribute. Both ride the page into whichever
+        # host composes it.
         self._broken_file_backed_up = False
-        self._problem_callouts: dict[QWidget, QLabel] = {}
+        self._problem_callouts: dict[str, QLabel] = {}
+        self._problem_top_callouts: dict[QWidget, QLabel] = {}
         # The callout's treatment bakes the scheme's tokens, so the flip
         # re-derives the rows through the one refresh — a bound method,
         # per the #922 contract. Connected for both hosts: the pages
@@ -1400,71 +1403,182 @@ class SettingsWindow(QMainWindow):
 
     def _refresh_problem_callouts(self) -> None:
         """#1072: the callout for a config file that could not be parsed
-        whole — one row per page that owns a problem, rising at the page's
-        top in the journey callout's treatment (#990's label mechanism),
-        naming what the config specifies, what is valid and where. The
-        pages travel with the monitor, so both hosts wear it; the
-        fragment stays on the user's screen — config_warnings keeps its
-        redaction contract for everything that leaves the machine."""
+        whole — one row per setting that could not be read, rising beside
+        the affected control (the journey callout's treatment, #990's
+        label mechanism), naming what the config specifies, what is valid
+        and where. Lines the salvage cannot attribute to a setting rise at
+        the landing page's top. The pages travel with the monitor, so both
+        hosts wear it; the fragment stays on the user's screen —
+        config_warnings keeps its redaction contract for everything that
+        leaves the machine."""
         problems = config.config_problems()
-        pages = set(self._pages.values())
-        by_page: dict[QWidget, list[dict]] = {}
+        live: set[str] = set()
+        top_lines: list[str] = []
         for problem in problems:
-            # A line the salvage cannot attribute to a setting lands on
-            # the landing page — the callout must be somewhere visible.
-            page = self._pages["model"]
             key = problem["key"]
-            if key in ("engine", "device"):
-                # The radio groups are not _fields entries; they live on
-                # the model page by construction.
-                pass
-            elif key is not None and key in self._fields:
-                widget = self._fields[key]
-                while widget is not None and widget not in pages:
-                    widget = widget.parentWidget()
-                if widget is not None:
-                    page = widget
-            by_page.setdefault(page, []).append(problem)
-        for page, label in self._problem_callouts.items():
-            if page not in by_page:
-                label.setVisible(False)
-        for page, entries in by_page.items():
-            label = self._problem_callout(page)
-            lines = [
-                self.tr(
-                    "Some settings in config.toml could not be read — "
-                    "they keep their defaults:"
-                )
-            ]
-            lines += [self._problem_line(entry) for entry in entries]
-            lines.append(
-                self.tr(
-                    "Repair the file by hand, or make any change — "
-                    "saving backs it up first and writes over it."
-                )
-            )
-            label.setText("\n".join(lines))
+            if key is None:
+                top_lines.append(self._problem_line(problem))
+                continue
+            live.add(key)
+            label = self._setting_problem_callout(key)
+            if label is None:
+                # Nothing holds the control: the line rides the landing
+                # page's top row — it must be somewhere visible.
+                top_lines.append(self._problem_line(problem))
+                continue
+            label.setText(self._problem_line(problem))
+            gui_card.style_callout_label(label)
             label.setVisible(True)
+        # A setting whose problem went away (the file was repaired)
+        # stands its row down.
+        for key, label in self._problem_callouts.items():
+            if key not in live:
+                label.setVisible(False)
+        self._refresh_top_problem_callout(top_lines)
 
-    def _problem_callout(self, page: QWidget) -> QLabel:
-        """The page's callout row, created on demand at its top — the
-        label rides the page into whichever host composes it. The
-        treatment is re-derived on every pass (the scheme flip's words:
-        #990's tokens bake per scheme)."""
-        label = self._problem_callouts.get(page)
+    def _setting_problem_callout(self, key: str) -> QLabel | None:
+        """The setting's own callout row, created at the affected
+        control's place the first time the setting breaks: the row rises
+        directly below the field's row — for the radio groups, below the
+        group's own column. Per-setting guidance, not one row per page
+        (the maintainer's shape, #1072). Returns None when nothing holds
+        the control; the caller falls back to the top row."""
+        label = self._problem_callouts.get(key)
+        if label is not None:
+            return label
+        anchor = self._problem_anchor(key)
+        if anchor is None:
+            return None
+        parent = anchor.parentWidget()
+        layout = parent.layout() if parent is not None else None
+        if layout is None:
+            return None
+        slot = self._find_slot(anchor, layout)
+        if slot is None:
+            return None
+        holder, index = slot
+        label = self._new_callout_label()
+        if isinstance(holder, QFormLayout):
+            # The form's rows: insertRow takes the widget (a bare
+            # insertWidget is a QBoxLayout-only API).
+            holder.insertRow(index, label)
+        else:
+            holder.insertWidget(index, label)
+        self._problem_callouts[key] = label
+        return label
+
+    def _problem_anchor(self, key: str) -> QWidget | None:
+        """The widget the setting's callout rises beside: the field
+        itself, or — for the two radio groups, which are not _fields
+        entries — the group's last radio, so the row rises below the
+        group."""
+        if key == "engine" and self._eng_btns:
+            return list(self._eng_btns.values())[-1]
+        if key == "device" and self._dev_btns:
+            return list(self._dev_btns.values())[-1]
+        return self._fields.get(key)
+
+    def _find_slot(self, widget: QWidget, layout) -> tuple[object, int] | None:
+        """(layout, index) — where a callout rises below the widget's
+        row: the layout holding the widget (following sublayouts, like
+        the engine radios' column), and the insertion index just after
+        its row. A widget nested inside a container column rises below
+        the WHOLE row, as a row of the outer layout — the callout reads
+        as guidance beside the group, not inside one of its rows."""
+        deepest = self._find_item(widget, layout)
+        if deepest is None:
+            return None
+        holder, idx = deepest
+        if holder is layout:
+            # A direct item of the starting layout.
+            if isinstance(layout, QFormLayout):
+                pos = layout.getItemPosition(idx)
+                if pos is None:
+                    return None
+                return layout, pos[0] + 1
+            return layout, idx + 1
+        # Nested: climb to the outermost container that is a direct item
+        # of the starting layout, and rise after that row.
+        for i in range(layout.count()):
+            item = layout.itemAt(i)
+            if item is None:
+                continue
+            sub = item.layout()
+            if sub is not None and self._holds_layout(sub, holder):
+                if isinstance(layout, QFormLayout):
+                    pos = layout.getItemPosition(i)
+                    if pos is None:
+                        return None
+                    return layout, pos[0] + 1
+                return layout, i + 1
+        return None
+
+    def _find_item(self, widget: QWidget, layout) -> tuple[object, int] | None:
+        """(holder layout, item index) — the deepest layout holding the
+        widget directly, following sublayouts."""
+        for i in range(layout.count()):
+            item = layout.itemAt(i)
+            if item is None:
+                continue
+            sub = item.layout()
+            if sub is not None:
+                found = self._find_item(widget, sub)
+                if found is not None:
+                    return found
+                continue
+            if item.widget() is widget:
+                return layout, i
+        return None
+
+    def _holds_layout(self, layout, holder) -> bool:
+        """Is the layout the holder itself, or nested inside it?"""
+        if layout is holder:
+            return True
+        for i in range(layout.count()):
+            item = layout.itemAt(i)
+            if item is None:
+                continue
+            sub = item.layout()
+            if sub is holder or (sub is not None and self._holds_layout(sub, holder)):
+                return True
+        return False
+
+    def _refresh_top_problem_callout(self, lines: list[str]) -> None:
+        """The landing page's top row for what the salvage cannot
+        attribute to a setting — plus the save path's guidance, which the
+        per-setting rows (one line each) leave to the docs."""
+        page = self._pages["model"]
+        label = self._problem_top_callouts.get(page)
+        if not lines:
+            if label is not None:
+                label.setVisible(False)
+            return
         if label is None:
-            label = QLabel("")
-            label.setTextFormat(Qt.TextFormat.PlainText)
-            label.setWordWrap(True)
+            label = self._new_callout_label()
             layout = page.layout()
             if isinstance(layout, QFormLayout):
-                # The form's top row: insertRow takes the widget (a
-                # bare insertWidget is a QBoxLayout-only API).
                 layout.insertRow(0, label)
             else:
                 layout.insertWidget(0, label)
-            self._problem_callouts[page] = label
+            self._problem_top_callouts[page] = label
+        text = self.tr(
+            "Some settings in config.toml could not be read — they keep their defaults:"
+        )
+        text += "\n" + "\n".join(lines)
+        text += "\n" + self.tr(
+            "Repair the file by hand, or make any change — saving backs "
+            "it up first and writes over it."
+        )
+        label.setText(text)
         gui_card.style_callout_label(label)
+        label.setVisible(True)
+
+    def _new_callout_label(self) -> QLabel:
+        """A callout row in the journey's language (#990): the treatment
+        bakes the scheme's tokens, so every pass re-derives it."""
+        label = QLabel("")
+        label.setTextFormat(Qt.TextFormat.PlainText)
+        label.setWordWrap(True)
         return label
 
     def _problem_line(self, problem: dict) -> str:

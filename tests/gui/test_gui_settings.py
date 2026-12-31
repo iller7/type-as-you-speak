@@ -2764,14 +2764,14 @@ def test_unexpected_save_exception_fails_fast_instead_of_hanging(
 
 
 def test_a_broken_config_rises_a_callout_and_a_fixed_file_stands_it_down(standalone):
-    """#1072: the broken file's callout — no popup: the row rises at the
-    page's top naming what the config specifies, what is valid and where
-    (the maintainer's shape: "the valid values are x and y, your config
-    specifies z"), and a file that parses again stands it down. #896's
-    dialog is superseded by this row plus back-up-then-write (pinned in
-    test_gui_save.py and test_gui_autosave.py)."""
-    from PySide6.QtWidgets import QLabel
-
+    """#1072: the broken file's callouts — no popup: one row per setting
+    that could not be read, rising beside the affected control and naming
+    what the config specifies, what is valid and where (the maintainer's
+    shape: "the valid values are x and y, your config specifies z"; the
+    row sits with its control, not at the page's top), and a file that
+    parses again stands them down. #896's dialog is superseded by these
+    rows plus back-up-then-write (pinned in test_gui_save.py and
+    test_gui_autosave.py)."""
     from type_as_you_speak import config
 
     path = config.user_config_path()
@@ -2782,35 +2782,73 @@ def test_a_broken_config_rises_a_callout_and_a_fixed_file_stands_it_down(standal
     )
     standalone.reload()
     model = standalone._pages["model"]
-    system = standalone._pages["system"]
-    callouts = [
-        w
-        for w in model.findChildren(QLabel)
-        if "config.toml" in w.text() and not w.isHidden()
-    ]
-    assert len(callouts) == 1
-    text = callouts[0].text()
-    assert "engine: valid values are" in text  # the enum's valid set
+    # The engine's row: the registry's valid set, the empty value said
+    # plainly, the line named.
+    eng = standalone._problem_callouts["engine"]
+    assert not eng.isHidden()
+    text = eng.text()
+    assert "engine: valid values are" in text
     assert "whisper" in text
-    assert "leaves it empty" in text  # the empty value, said plainly
-    assert "(line 1)" in text  # where it is
-    # The device's valid set is the Device row's own option set.
-    assert "device: valid values are auto, cuda, rocm, cpu" in text
-    assert "Line 4 could not be read" in text  # the unattributable line
-    # A setting on another page rises there, not here: the walk from the
-    # field to its page carries the problem to the System page's callout.
-    # (The System page is not the current tab, so the tab stack hides it —
-    # the row is pinned through the window's own registry, not by sight.)
-    system_callout = standalone._problem_callouts.get(system)
-    assert system_callout is not None, "no callout rose on the System page"
-    assert "duck_volume_pct" in system_callout.text()
-    assert "a whole number" in system_callout.text()  # the type wording
-    assert '"loud"' in system_callout.text()  # what the config specifies
+    assert "leaves it empty" in text
+    assert "(line 1)" in text
+    # Placement: below the WHOLE engine row, as a form row right after
+    # it — beside the affected control, not at the page's top and not
+    # inside one of the column's rows.
+    form = model.layout()
+
+    def holds_widget(lay, target):
+        for j in range(lay.count()):
+            it = lay.itemAt(j)
+            if it is None:
+                continue
+            wd = it.widget()
+            if wd is not None and wd is target:
+                return True
+            sub = it.layout()
+            if sub is not None and holds_widget(sub, target):
+                return True
+        return False
+
+    last_eng = list(standalone._eng_btns.values())[-1]
+    eng_item = None
+    for i in range(form.count()):
+        sub = form.itemAt(i).layout()
+        if sub is not None and holds_widget(sub, last_eng):
+            eng_item = i
+            break
+    assert eng_item is not None, "no engine column found on the model page"
+    callout_item = None
+    for i in range(form.count()):
+        if form.itemAt(i).widget() is eng:
+            callout_item = i
+            break
+    assert callout_item is not None, "the engine callout is not a form row"
+    assert (
+        form.getItemPosition(callout_item)[0] == form.getItemPosition(eng_item)[0] + 1
+    )
+    # The device's row: the Device row's own option set, the missing
+    # quotes named.
+    dev = standalone._problem_callouts["device"]
+    assert "device: valid values are auto, cuda, rocm, cpu" in dev.text()
+    assert "(line 2)" in dev.text()
+    # A setting on another page rises beside its own control: the duck
+    # row's callout shares the field's parent (the Desktop group box),
+    # not the page.
+    duck = standalone._problem_callouts["duck_volume_pct"]
+    assert "duck_volume_pct: expected a whole number" in duck.text()
+    assert '"loud"' in duck.text()
+    assert "(line 3)" in duck.text()
+    assert duck.parentWidget() is standalone._fields["duck_volume_pct"].parentWidget()
+    assert duck.parentWidget() is not model
+    # The unattributable line: the landing page's top row.
+    top = standalone._problem_top_callouts[model]
+    assert "Line 4 could not be read" in top.text()
+    assert not top.isHidden()
     # A file that parses stands the rows down.
     path.write_text('engine = "whisper"\n', encoding="utf-8")
     standalone.reload()
-    assert callouts[0].isHidden()
-    assert system_callout.isHidden()
+    for label in list(standalone._problem_callouts.values()) + [top]:
+        assert label.isHidden()
 
 
 # ---- one UI language (#992): the settings family wears the register -------
