@@ -24,8 +24,8 @@ _SPIN_FLOAT = {
 }
 
 # Model slider: the standard models, smallest → largest, as notches.
-# Column 0 is the English-only name (used when the language is auto/English),
-# column 1 the multilingual name. large-v3-turbo / large-v3 have no .en
+# Column 0 is the English-only name (used only when the language is
+# explicitly English — #1081), column 1 the multilingual name. large-v3-turbo / large-v3 have no .en
 # twin, so both columns agree. Picking a non-English language flips the
 # current notch to its twin automatically — same size class, right language.
 MODEL_RANKS = [
@@ -49,7 +49,11 @@ def _rank_of(model: str) -> int | None:
 
 def _model_name_at(rank: int, lang: str) -> str:
     en, ml = MODEL_RANKS[rank]
-    return en if lang in ("auto", "en", "") else ml
+    # #1081's settled decision: "Auto-detect" must pick a model that can
+    # actually detect — the .en variants detect nothing but English — so
+    # auto (and unset) pick the multilingual twin; only an explicit
+    # English picks the English-only variant.
+    return en if lang == "en" else ml
 
 
 def _model_size(name: str) -> str:
@@ -420,9 +424,10 @@ TIPS = {
     "model_name": (
         "How big (and accurate) the speech-recognition model is. "
         "Slide right for better accuracy - bigger models are slower "
-        "and use more memory. When your language isn't English, the "
-        "notch automatically means the multilingual model of that "
-        "size, so you're covered. Granite Speech and Parakeet "
+        "and use more memory. Auto-detect - and every language but "
+        "English - means the multilingual model of that size, so "
+        "you're covered; choosing English picks the English-only "
+        "variant. Granite Speech and Parakeet "
         "each have a single supported size, shown as text; "
         "Cohere Transcribe slides between its nano and 2B "
         "weights."
