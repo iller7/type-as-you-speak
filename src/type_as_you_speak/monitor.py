@@ -336,7 +336,10 @@ class MonitorWindow(QMainWindow):
         # the one language (its checked on-state rides the register's
         # :checked rule like Pin's). #1025: it streams too — the tip
         # names what the panel is and the F1 path NoFocus takes away.
-        gui_card.style_plain_button(self._help_btn)
+        # #1052: the mark joins the row's glyphs — the help question
+        # from the one table, through the one call, re-worn by the flip
+        # walk like every registered control.
+        gui_card.style_action_button(self._help_btn, "help")
         self._help_register(
             self._help_btn, gui_data.TIPS["help_toggle"], self.tr("Help")
         )
