@@ -50,9 +50,9 @@ These channels are **not yet published**. Use the published packages above today
 
 | Channel | Status | Tracking |
 | --- | --- | --- |
-| PyPI | In progress — name ownership and trusted publishing being set up | [#327](https://github.com/iller7/type-as-you-speak/issues/327) / [#15](https://github.com/iller7/type-as-you-speak/issues/15) |
+| [PyPI](install-pypi.md) | In progress — name ownership and trusted publishing being set up | [#327](https://github.com/iller7/type-as-you-speak/issues/327) / [#15](https://github.com/iller7/type-as-you-speak/issues/15) |
 | Arch / AUR | Planned — [unofficial build guide](install-arch.md); not submitted | [#15](https://github.com/iller7/type-as-you-speak/issues/15) |
-| Fedora / Copr | Planned — SRPM profile and FOSS eligibility review pending | [#326](https://github.com/iller7/type-as-you-speak/issues/326) |
-| Flatpak / Flathub | Experimental — not published; submission to be authored by hand | [#328](https://github.com/iller7/type-as-you-speak/issues/328) / [#25](https://github.com/iller7/type-as-you-speak/issues/25) |
+| [Fedora / Copr](install-copr.md) | Planned — SRPM profile and FOSS eligibility review pending | [#326](https://github.com/iller7/type-as-you-speak/issues/326) |
+| [Flatpak / Flathub](install-flathub.md) | Experimental — not published; submission to be authored by hand | [#328](https://github.com/iller7/type-as-you-speak/issues/328) / [#25](https://github.com/iller7/type-as-you-speak/issues/25) |
 
 See [Distribution](distribution.md) for channel boundaries and package provenance. Windows and macOS native packages are not planned before v1; ARM native packages are not currently published.

@@ -37,9 +37,9 @@ Ces canaux ne sont **pas encore publiés**. Utilisez aujourd'hui les paquets pub
 
 | Canal | Statut | Suivi |
 | --- | --- | --- |
-| PyPI | En cours — propriété du nom et trusted publisher en cours de mise en place | [#327](https://github.com/iller7/type-as-you-speak/issues/327) / [#15](https://github.com/iller7/type-as-you-speak/issues/15) |
+| [PyPI](install-pypi.md) | En cours — propriété du nom et trusted publisher en cours de mise en place | [#327](https://github.com/iller7/type-as-you-speak/issues/327) / [#15](https://github.com/iller7/type-as-you-speak/issues/15) |
 | Arch / AUR | Planifié — [guide de build non officiel](install-arch.md) ; pas soumis | [#15](https://github.com/iller7/type-as-you-speak/issues/15) |
-| Fedora / Copr | Planifié — examen du profil SRPM et de l'éligibilité FOSS en attente | [#326](https://github.com/iller7/type-as-you-speak/issues/326) |
-| Flatpak / Flathub | Expérimental — non publié ; soumission à rédiger à la main | [#328](https://github.com/iller7/type-as-you-speak/issues/328) / [#25](https://github.com/iller7/type-as-you-speak/issues/25) |
+| [Fedora / Copr](install-copr.md) | Planifié — examen du profil SRPM et de l'éligibilité FOSS en attente | [#326](https://github.com/iller7/type-as-you-speak/issues/326) |
+| [Flatpak / Flathub](install-flathub.md) | Expérimental — non publié ; soumission à rédiger à la main | [#328](https://github.com/iller7/type-as-you-speak/issues/328) / [#25](https://github.com/iller7/type-as-you-speak/issues/25) |
 
 Voir [Distribution](distribution.md) pour les frontières des canaux et la provenance des paquets. Les paquets natifs Windows et macOS ne sont pas planifiés avant la v1 ; les paquets natifs ARM ne sont pas publiés actuellement.
