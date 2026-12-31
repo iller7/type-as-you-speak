@@ -113,10 +113,9 @@ THEMES = {
     },
     "one-dark": {  # One Dark — value-for-value from atom/one-dark-syntax's
         # published palette (MIT): face = @syntax-bg hsl(220,13%,18%), ink =
-        # @mono-1, accent = hue-2, danger = hue-5, amber = hue-6-2 (the
-        # GPL-2.0 kitty OneDark conf carries the same famous hexes but is a
-        # different work and is not the source); the theme's bright
-        # foreground leaves no room for a muted step below 4.5:1
+        # @mono-1, accent = hue-2, danger = hue-5, amber = hue-6-2; the
+        # theme's bright foreground leaves no room for a muted step below
+        # 4.5:1
         "face": "#282c34",
         "panel": "#353942",
         "stroke": "#5c626c",
@@ -127,8 +126,8 @@ THEMES = {
         "danger": "#e06c75",
         "amber": "#e5c07b",
     },
-    "gruvbox-dark": {  # Gruvbox Dark — morhetz/gruvbox, MIT (its README's
-        # own MIT/X11 statement, echoed in its kitty conf header)
+    "gruvbox-dark": {  # Gruvbox Dark — the dark palette published in
+        # morhetz/gruvbox (MIT/X11, the README's own statement)
         "face": "#282828",
         "panel": "#3c3a36",
         "stroke": "#76705f",
@@ -139,8 +138,8 @@ THEMES = {
         "danger": "#fb4934",
         "amber": "#fabd2d",
     },
-    "snazzy": {  # Snazzy — Connor Holyday's MIT grant, recorded in its
-        # kitty conf header
+    "snazzy": {  # Snazzy — Connor Holyday's published snazzy theme
+        # (MIT © Connor Holyday, connorholyday/vim-snazzy)
         "face": "#282a36",
         "panel": "#3c3e48",
         "stroke": "#78797e",
@@ -272,7 +271,7 @@ THEMES = {
     },
     "one-light": {  # One Light — atom/one-light-syntax, MIT: re-derived
         # value-for-value from its published palette (the removed entry's
-        # values traced to a headerless kitty conf) — @syntax-bg face,
+        # values traced to a headerless conf copy) — @syntax-bg face,
         # @mono-1 ink, hue-2 accent, hue-5 danger, hue-6-2 amber
         "face": "#fafafa",
         "panel": "#ddddde",
