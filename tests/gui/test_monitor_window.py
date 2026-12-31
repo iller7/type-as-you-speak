@@ -72,6 +72,12 @@ def make_monitor(gui_env, tmp_path, destroy_window, monkeypatch):
         for t in (win._t_wave, win._t_text, win._t_req):
             t.stop()
         win._status.stop()
+        # #1046: a settings save applies the tray right away (#207) —
+        # record the launch instead of spawning a real tray process in
+        # the test environment (the autosave fixture's pattern).
+        tray: list = []
+        monkeypatch.setattr(win._settings, "_launch_tray", lambda: tray.append(1))
+        win._launched_tray = tray
         made.append(win)
         return win
 
@@ -2972,4 +2978,81 @@ def test_kde_reload_restores_the_checkbox_silently(make_monitor, monkeypatch):
     assert not mon._help.isVisible(), (
         "a reload must not re-open the panel — the restore is no choice "
         "(#1028's programmatic-set lesson, #1029)"
+    )
+
+
+# ---- the pill link (#1046) --------------------------------------------------
+
+
+def _seed_pill_mode(value: bool) -> None:
+    """Write pill_mode into the isolated config before the window builds —
+    the construction-time reload is what loads it into the checkbox."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"pill_mode = {'true' if value else 'false'}\n", encoding="utf-8")
+
+
+def test_show_pill_button_checks_the_setting_and_persists(make_monitor, monkeypatch):
+    """#1046: the button and the Desktop checkbox are one switch — Show
+    Pill opens the pill, checks the setting and persists at once. The
+    write must land before the child the click spawns reads the file:
+    the child records the setting open itself, and a stale false read
+    back would echo as a conflict question (#1026's pending-edit path)."""
+    from type_as_you_speak import config, lifecycle
+
+    mon = make_monitor()
+    calls: list = []
+    monkeypatch.setattr(lifecycle, "pill_up", lambda: False)
+    monkeypatch.setattr(lifecycle, "show_pill", lambda: calls.append("show"))
+    monkeypatch.setattr(lifecycle, "stop_pill", lambda: calls.append("stop") or True)
+    check = mon._settings._fields["pill_mode"]
+    assert not check.isChecked()
+    mon.pill_btn.click()
+    assert calls == ["show"]
+    assert check.isChecked(), "the button and the checkbox are one switch"
+    assert config.load_config().get("pill_mode") is True, "the settle is immediate"
+
+
+def test_hide_pill_button_unchecks_the_setting_and_persists(make_monitor, monkeypatch):
+    """#1046: Hide Pill is the switch's other hand — the click ends the
+    pill, clears the setting and persists, however the pill got up."""
+    from type_as_you_speak import config, lifecycle
+
+    _seed_pill_mode(True)
+    mon = make_monitor()
+    calls: list = []
+    monkeypatch.setattr(lifecycle, "pill_up", lambda: True)
+    monkeypatch.setattr(lifecycle, "show_pill", lambda: calls.append("show"))
+    monkeypatch.setattr(lifecycle, "stop_pill", lambda: calls.append("stop") or True)
+    check = mon._settings._fields["pill_mode"]
+    assert check.isChecked(), "the seeded setting loads into the checkbox"
+    mon.pill_btn.click()
+    assert calls == ["stop"]
+    assert not check.isChecked()
+    assert config.load_config().get("pill_mode") is False
+
+
+def test_show_pill_after_a_snooze_keeps_the_setting_on(make_monitor, monkeypatch):
+    """#1046's one deliberate exception: ✕ "Just this time" closes the
+    pill while the setting stays on (the next dictation opens it again).
+    From the button's side that state is a checked setting with the pill
+    down — Show Pill opens it again and the file does not churn."""
+    from type_as_you_speak import config, lifecycle
+
+    _seed_pill_mode(True)
+    mon = make_monitor()
+    calls: list = []
+    monkeypatch.setattr(lifecycle, "pill_up", lambda: False)
+    monkeypatch.setattr(lifecycle, "show_pill", lambda: calls.append("show"))
+    monkeypatch.setattr(lifecycle, "stop_pill", lambda: calls.append("stop") or True)
+    check = mon._settings._fields["pill_mode"]
+    assert check.isChecked()
+    before = config.user_config_path().read_text(encoding="utf-8")
+    mon.pill_btn.click()
+    assert calls == ["show"]
+    assert check.isChecked()
+    assert config.user_config_path().read_text(encoding="utf-8") == before, (
+        "an already-on setting does not churn the file"
     )

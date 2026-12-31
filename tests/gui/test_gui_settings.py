@@ -108,16 +108,20 @@ def test_every_field_carries_a_help_tip(standalone):
 
 
 def test_pill_checkbox_carries_a_visible_contract_hint(standalone):
-    # #925: "Show the floating dictation pill" checked does not mean the pill
-    # is showing now — a dictation opens it, or Show Pill opens it by hand. The
-    # label itself is a #660 contract (the pill's close prompt points at the
-    # exact string), so the contract becomes visible through a hint line under
-    # the checkbox, not a hover and not a reword.
+    # #925/#1046: "Show the floating dictation pill" is the pill's
+    # switch — checked means the pill is up, clearing hides it (the ✕
+    # close's "just this time" is the one deliberate exception: checked
+    # while snoozed). The label itself is a #660 contract (the pill's
+    # close prompt points at the exact string), so the contract becomes
+    # visible through a hint line under the checkbox, not a hover and
+    # not a reword.
     from PySide6.QtWidgets import QLabel
 
     hint = standalone.findChild(QLabel, "pill_hint")
     assert hint is not None, "the pill contract must be visible without hovering"
-    assert "Show Pill" in hint.text(), "the hint must name the manual path"
+    assert "Checked means the pill is up" in hint.text(), (
+        "the hint must state the switch contract"
+    )
 
 
 # ---- the standalone window: one flat strip, the shared action row inside -----
@@ -2837,6 +2841,97 @@ def test_the_settings_flip_rewears_the_register(standalone, monkeypatch):
     gui_wave.scheme_changed.emit(None)
     light = gui_wave.current_palette()
     assert light["panel"] in standalone.reset_btn.styleSheet()
+
+
+# ---- the pill link (#1046) --------------------------------------------------
+
+
+@pytest.fixture
+def make_pill_window(gui_env, destroy_window):
+    """Build a real SettingsWindow on the isolated config, optionally
+    seeded — the seed lands before construction so the reload loads it.
+    The window is destroyed at teardown (the make_monitor pattern)."""
+    made = []
+
+    def factory(seed: str | None = None):
+        from type_as_you_speak import gui_settings
+
+        if seed is not None:
+            path = gui_settings.user_config_path()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(seed, encoding="utf-8")
+        win = gui_settings.SettingsWindow()
+        made.append(win)
+        return win
+
+    yield factory
+    for w in made:
+        destroy_window(w)
+
+
+def test_checking_the_pill_checkbox_opens_the_pill(make_pill_window, monkeypatch):
+    """#1046: the checkbox is the pill's switch — checking opens the pill
+    right away (not only with the next dictation) and the debounce
+    persists the choice."""
+    from type_as_you_speak import config, lifecycle
+
+    calls: list = []
+    monkeypatch.setattr(lifecycle, "show_pill", lambda: calls.append("show"))
+    monkeypatch.setattr(lifecycle, "stop_pill", lambda: calls.append("stop") or True)
+    win = make_pill_window()
+    check = win._fields["pill_mode"]
+    check.setChecked(True)
+    assert calls == ["show"], "checking is the switch — it opens the pill now"
+    wait_until(lambda: config.load_config().get("pill_mode") is True)
+
+
+def test_unchecking_the_pill_checkbox_closes_the_pill(make_pill_window, monkeypatch):
+    """#1046: clearing the checkbox is the switch's other hand — the pill
+    closes right away and the choice persists."""
+    from type_as_you_speak import config, lifecycle
+
+    calls: list = []
+    monkeypatch.setattr(lifecycle, "show_pill", lambda: calls.append("show"))
+    monkeypatch.setattr(lifecycle, "stop_pill", lambda: calls.append("stop") or True)
+    win = make_pill_window("pill_mode = true\n")
+    check = win._fields["pill_mode"]
+    assert check.isChecked(), "the seeded setting loads into the checkbox"
+    check.setChecked(False)
+    assert calls == ["stop"], "clearing is the switch — it closes the pill now"
+    wait_until(lambda: config.load_config().get("pill_mode") is False)
+
+
+def test_reload_never_moves_the_pill(make_pill_window, monkeypatch):
+    """#1046 with #1028/#1029's lesson: a config reload restores the
+    stored state silently — the snoozed pill's checkbox comes back
+    checked, and the pill itself stays put (the restore is no choice)."""
+    from type_as_you_speak import lifecycle
+
+    calls: list = []
+    monkeypatch.setattr(lifecycle, "show_pill", lambda: calls.append("show"))
+    monkeypatch.setattr(lifecycle, "stop_pill", lambda: calls.append("stop") or True)
+    win = make_pill_window("pill_mode = true\n")
+    assert win._fields["pill_mode"].isChecked()
+    win.reload()
+    assert calls == [], "a reload is not a choice — the pill stays put"
+    assert win._fields["pill_mode"].isChecked()
+
+
+def test_apply_pill_state_persists_without_acting(make_pill_window, monkeypatch):
+    """#1046: the Monitor's Show/Hide button mirrors the pill into the
+    setting — the programmatic set carries the guard (no pill action),
+    and the write settles immediately: the child the button spawns must
+    not read a stale false back and echo it."""
+    from type_as_you_speak import config, lifecycle
+
+    calls: list = []
+    monkeypatch.setattr(lifecycle, "show_pill", lambda: calls.append("show"))
+    monkeypatch.setattr(lifecycle, "stop_pill", lambda: calls.append("stop") or True)
+    win = make_pill_window()
+    win.apply_pill_state(True)
+    assert calls == [], "the guard: a programmatic set is not a choice"
+    assert win._fields["pill_mode"].isChecked()
+    assert config.load_config().get("pill_mode") is True, "the settle is immediate"
 
 
 # ---- the KDE pin checkbox (#1029) -----------------------------------------------

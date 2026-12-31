@@ -1707,3 +1707,51 @@ def test_source_environment_lock_detects_a_swapped_marker(monkeypatch, tmp_path)
     monkeypatch.setattr(os.path, "samefile", lambda a, b: False)
     with pytest.raises(OSError, match="changed during startup"):
         cli.lifecycle.source_environment_lock()
+
+
+# ---- the pill link (#1046) --------------------------------------------------
+
+
+@pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
+def test_cmd_pill_records_the_setting_open(tmp_path, monkeypatch):
+    """#1046: the manual actor leaves the setting on — ``tays pill`` opens
+    the pill and records the choice, so the pill's state and the Desktop
+    checkbox never visibly disagree. The write is the comment-preserving
+    path "Turn off" uses, and best-effort: a failed record never blocks
+    the open."""
+    from type_as_you_speak import cli, config
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    config_path = config.user_config_path()
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path.write_text(
+        "# my dictation setup\npill_mode = false\n", encoding="utf-8"
+    )
+    calls: list = []
+    _install_fake_pill(monkeypatch, calls)
+    assert cli.cmd_pill(SimpleNamespace(detach=False)) == 0
+    assert calls == ["pill.main"]
+    text = config_path.read_text(encoding="utf-8")
+    assert "# my dictation setup" in text, "comments survive the write"
+    assert config.load_config().get("pill_mode") is True
+
+
+@pytest.mark.skipif(os.name == "nt", reason="flock is POSIX-only")
+def test_cmd_pill_leaves_an_agreeing_setting_alone(tmp_path, monkeypatch):
+    """#1046: the record skips when the file already agrees — the GUI's
+    own save lands before the child it spawns starts, and a dictation
+    launch always had the setting on; neither is echoed back."""
+    from type_as_you_speak import cli, config
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.system, "_state_dir", lambda: tmp_path)
+    config_path = config.user_config_path()
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path.write_text("# my dictation setup\npill_mode = true\n", encoding="utf-8")
+    before = config_path.read_text(encoding="utf-8")
+    calls: list = []
+    _install_fake_pill(monkeypatch, calls)
+    assert cli.cmd_pill(SimpleNamespace(detach=False)) == 0
+    assert calls == ["pill.main"]
+    assert config_path.read_text(encoding="utf-8") == before, "no echo, no churn"

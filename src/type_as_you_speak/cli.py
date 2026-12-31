@@ -45,6 +45,7 @@ import subprocess
 import sys
 import shutil  # noqa: F401  (re-exported for cli.shutil)
 import time  # noqa: F401  (re-exported for cli.time)
+import tomllib
 
 from . import TAGLINE, __version__
 from . import config as _config
@@ -61,6 +62,7 @@ from . import (
     doctor,
     logs,
     session_log,
+    settings_store,
     wiring,
     uninstall,
 )
@@ -434,6 +436,33 @@ def cmd_tray(_args) -> int:
         lifecycle._release_lock(lock)
 
 
+def _record_pill_open() -> None:
+    """#1046: the pill's state and the setting never visibly disagree —
+    every actor that opens the pill by hand leaves the setting on, so
+    the Desktop checkbox follows the pill up. The record skips when the
+    file already agrees: the GUI's own save lands before the child it
+    spawns starts, and a dictation launch always had the setting on.
+    Best-effort, like the pill's "Turn off" twin: a failed record never
+    blocks the open, and the reason rides stderr."""
+    # Deferred: tomlkit is a gui-extra dependency — the core CLI must
+    # import without it, and this runs only once the pill module (and
+    # with it the extra) has loaded.
+    import tomlkit
+
+    path = _config.user_config_path()
+    try:
+        text = path.read_text(encoding="utf-8") if path.is_file() else ""
+        if text and tomllib.loads(text).get("pill_mode"):
+            return  # the file already agrees — no echo, no churn
+        doc = tomlkit.parse(text)
+        doc["pill_mode"] = True
+        settings_store.save_settings(
+            [("config", path, tomlkit.dumps(doc))], path.parent
+        )
+    except Exception as exc:  # noqa: BLE001 - the open matters more than the record
+        print(f"tays: could not record the pill setting: {exc!r}", file=sys.stderr)
+
+
 def cmd_pill(_args) -> int:
     """Show the floating dictation pill — its own single-instance window
     (#647), independent of the Monitor: session phase, the shared waveform
@@ -491,6 +520,11 @@ def cmd_pill(_args) -> int:
                 file=sys.stderr,
             )
             return 1
+        # #1046: the pill is opening — leave the setting on, however this
+        # process got here (a manual ``tays pill``, the Monitor's button,
+        # the text-delivery fallback). The GUI actors write the setting
+        # themselves; the skip inside keeps their write from echoing.
+        _record_pill_open()
         return pill_module.main()
     finally:
         lifecycle._release_lock(lock)

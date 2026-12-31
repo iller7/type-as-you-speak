@@ -124,14 +124,17 @@ class SystemPage(QWidget):
             self.tr("Show the floating dictation pill")
         )
         form.addRow(self.fields["pill_mode"])
-        # #925: checked does not mean "showing now" — a dictation opens the
-        # pill, or Show Pill (Live tab) opens it by hand. The label itself is a
-        # #660 contract (the pill's close prompt points at the exact string to
-        # walk users back here), so the contract is made visible with a hint
-        # line under the checkbox — not a reword, and not a hover-only tip.
+        # #925/#1046: the checkbox is the pill's switch — checked means
+        # the pill is up, clearing hides it (the ✕ close's "just this
+        # time" is the one deliberate exception: checked while snoozed).
+        # The label itself is a #660 contract (the pill's close prompt
+        # points at the exact string to walk users back here), so the
+        # contract is made visible with a hint line under the checkbox —
+        # not a reword, and not a hover-only tip.
         pill_hint = QLabel(
             self.tr(
-                "Opens when you start dictating — or use Show Pill on the Live tab."
+                "Checked means the pill is up — a dictation opens it "
+                "again; clearing hides it."
             )
         )
         pill_hint.setObjectName("pill_hint")

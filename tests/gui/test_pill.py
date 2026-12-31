@@ -784,3 +784,22 @@ def test_screen_events_schedule_the_deferred_recovery(pill):
     app.primaryScreenChanged.emit(None)
     wait_until(pill.isVisible)
     assert not pill._born_on_placeholder
+
+
+def test_just_this_time_leaves_the_setting_on(pill, monkeypatch):
+    """#660/#1046: the snooze — "Just this time" closes the pill and
+    leaves the setting on (the next dictation opens it again). Under the
+    link it is the one deliberate exception: checked while the pill is
+    down, and the file does not churn."""
+    from type_as_you_speak import pill as pill_module
+    from type_as_you_speak.config import user_config_path
+
+    config_path = user_config_path()
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path.write_text("# my dictation setup\npill_mode = true\n", encoding="utf-8")
+    monkeypatch.setattr(pill_module, "_ask_close_choice", lambda parent: "once")
+    pill.close()
+    assert not pill.isVisible()
+    text = config_path.read_text(encoding="utf-8")
+    assert "# my dictation setup" in text
+    assert "pill_mode = true" in text, "the snooze leaves the setting on"
