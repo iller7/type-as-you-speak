@@ -20,6 +20,9 @@ Every config option sits on one flat tab strip — no tabs within tabs:
   - A filter above the list searches the whole store, not just the current page, and ‹ › page controls appear beneath it when the results span more than one page.
   - The row controls copy (◇) or delete (✕) any entry, or **Delete all entries** (disabled while the store is empty); **Map…** opens a read-only word cloud of your recurring topics.
   - The list and its controls act on the store immediately; the toggle and the retention save on their own like every other setting.
+
+  ![The History tab: the keep-history checkbox, the retention selector on Keep everything, and the saved-entries panel with its filter, Map… and Delete all entries buttons — empty before the first dictation](assets/tab-history.png)
+
 - **Model & device** — the engine radios, the Tools row (one-click install of the shared torch chain), the model size with the two-step **Download** / **Verify** buttons (Verify greyed until the files complete, Download greyed with a done tick after), the device radios, and the input-device picker.
 - **System** —
   - **Desktop** (the system tray icon, the appearance — Dictation Default, the designed look that follows the desktop, or a theme: Light and Dark listed first and the rest alphabetically, each theme entry showing a small colour swatch of its own palette (the default entry follows the desktop and shows the same colour swatch built from the palette it resolves to); selecting an entry applies it right away and the change saves on its own — and the dictation key; on KDE only, **Keep the window above others** (#1029) — there the Monitor's Pin-on-top button is hidden, and checking this records the choice and streams the desktop-side steps into the Help panel (the title-bar menu item, or a persistent window rule); unlike the engine settings it never waits for the next session)
@@ -32,5 +35,11 @@ Every config option sits on one flat tab strip — no tabs within tabs:
   - Each list has **one editor** (the words/phrases that are actually in effect — inline and file combined, one per line) and **one file entry** (where the list is kept; it comes pre-filled with the natural home next to your settings, and saving creates the file if it doesn't exist yet). A save writes the list to exactly one place — the file when a path is set (the inline copy is cleared so the list isn't in two places), or the settings when no path.
   - The cleanup rules and the substitutions are one per line — a comma inside a phrase is content, not a separator.
   - Voice commands also live on this tab: the matcher toggle (off by default — opt-in) and the commands-file entry; user commands live in the file only, there is no inline editor. See [configuration](text-processing.md#voice-commands).
+
+  ![The Corrections tab: the hotwords box and its file field, the hallucination tails list and its file field, the cleanup toggle and the fillers box](assets/tab-corrections.png)
+
 - **Typing/Stability** — Typing & pacing, When dictation ends (replace the typed text with the final version; copy the final text to the clipboard), Decode stability.
+
+  ![The Typing/Stability tab: type speed, commit lag, transcribe cadence and stop-after-silence fields, the replace-at-end and copy-on-end checkboxes, and the decode-stability fields](assets/tab-typing_stability.png)
+
 - **About** — the product name, the app version, a table of every `tays` command and what it does — hover or select a row to read the command's full reference, parameters included — its license (AGPL-3.0-only), and links that open in your browser, each carrying its mark: the repository, the issue tracker, and a donation row (GitHub Sponsors and Ko-fi) — hover a link to read what it is in the Help panel, led by its mark, and hover any of the page's text rows (the version, the install disclosure, the description, the license, the maintainer) to read what it means the same way. No config, no network of its own.
