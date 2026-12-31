@@ -10,7 +10,7 @@ nav_order: 3
 For an always-present mic icon in your panel. The applet is a pure control — it runs inside `plasmashell` (no extra process) and drives `tays status --json` / `tays toggle` / `tays cancel` / `tays monitor` as short-lived commands:
 
 - **Grey mic icon** while stopped, **red** while the session is live.
-- **Left-click** — a compact control: the status (model + where it runs — GPU name, or the CPU name on CPU), Start/Stop plus **Cancel** while the session is live, a **Monitor** button, and a Settings gear (the app version is in the corner — beside a source-first label when a checkout is wired, in warning colour when the wiring disagrees with the running install; see [source-first wiring](install-source.md#source-first-wiring)); if an action fails, the popup says why instead of doing nothing.
+- **Left-click** — a compact control: the status (model + where it runs — GPU name, or the CPU name on CPU), Start/Stop plus **Cancel** while the session is live, a **Monitor** button, and a Settings gear (the app version is in the corner — beside a source-first label when a checkout is wired, in warning colour when the wiring disagrees with the running install; see [source-first wiring](source-first-wiring.md)); if an action fails, the popup says why instead of doing nothing.
 - **Right-click** — Start/Stop (flips with the live state), Cancel dictation (only while a session runs — it discards the session where Stop finalises it), Monitor, Settings.
 
 The status poll is adaptive (#440): every two seconds while a session runs, every fifteen while stopped. An action issued from the applet refreshes the status immediately, so only changes made elsewhere (e.g. a session stopped from another terminal) wait for the next poll.

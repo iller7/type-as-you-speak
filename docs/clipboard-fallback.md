@@ -25,4 +25,4 @@ sequenceDiagram
 - When the session ends, a short-lived detached helper restores that snapshot — but only while the clipboard still holds the dictation text. Anything you (or another application) copied in the meantime wins, and the clipboard is left alone.
 - `clipboard_restore_s` sets how many seconds after the session ends the helper fires: `30.0` by default — long enough to paste the final chunk, short enough not to linger. `0` never restores: the clipboard keeps the dictation text (the previous behaviour). The snapshot is handed to the helper over a pipe — never in arguments, the environment, a file or the logs.
 
-This is a TOML-only knob (no settings-window control). Per-run override: `DICTATE_CLIPBOARD_RESTORE_S`. See [privacy](privacy.md#clipboard-fallback) for the full disclosure.
+This is a TOML-only knob (no settings-window control). Per-run override: `DICTATE_CLIPBOARD_RESTORE_S`. See [privacy](privacy-clipboard-fallback.md) for the full disclosure.

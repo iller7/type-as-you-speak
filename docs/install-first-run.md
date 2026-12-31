@@ -27,7 +27,7 @@ The app carries the same guided path, for the user who chooses the GUI: the sett
 
 Both ends are equivalent guided paths — no first-run step exists on only one side — so the desktop-only journey needs no terminal: open the app, fix the stack there if offered, download the model, press **Start**. Declining leaves the system unchanged and dictation on its clipboard fallback. 
 
-You need a Wayland or X11 desktop, microphone capture through ffmpeg, PulseAudio/PipeWire tools, a compatible ydotool client/daemon, clipboard fallback tools and desktop notifications. Follow the reported steps and [troubleshooting guide](troubleshooting.md) for your desktop. The [source requirements](install-source.md#requirements) list these components individually. Setup also (re)writes the desktop menu entry that opens the Monitor window — the way to start the application when the tray icon is turned off or unavailable.
+You need a Wayland or X11 desktop, microphone capture through ffmpeg, PulseAudio/PipeWire tools, a compatible ydotool client/daemon, clipboard fallback tools and desktop notifications. Follow the reported steps and [troubleshooting guide](troubleshooting.md) for your desktop. The [source requirements](requirements.md) list these components individually. Setup also (re)writes the desktop menu entry that opens the Monitor window — the way to start the application when the tray icon is turned off or unavailable.
 
 Strict offline dictation is enabled by default. Source installations need `libseccomp2` (Debian/Ubuntu) or `libseccomp` (Fedora/Arch); the Linux process guard must be available before microphone capture. Model downloads happen separately; see [privacy controls](privacy.md).
 
@@ -69,6 +69,6 @@ CPU inference is available without an NVIDIA GPU. Installing GPU runtime librari
 
 ## Next step
 
-For installation updates and removal, return to the guide for your [Debian/Ubuntu](install-deb.md#update-or-remove), [Fedora](install-fedora.md#update-or-remove) or [source](install-source.md#update-and-rollback) route.
+For installation updates and removal, return to the guide for your [Debian/Ubuntu](install-deb.md#update-or-remove), [Fedora](install-fedora.md#update-or-remove) or [source](update-and-rollback.md) route.
 
 Your next step: [Using dictation](usage.md) — bind the dictation shortcut and check your focused application's input.
