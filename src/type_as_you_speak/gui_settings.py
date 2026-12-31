@@ -29,7 +29,6 @@ body). Every patch target — QMessageBox, load_config, ModelDownload,
 ToolInstall, the job click handlers — stays in this module.
 """
 
-import hashlib
 import os
 import re
 import subprocess
@@ -1403,7 +1402,7 @@ class SettingsWindow(QMainWindow):
             return
         if (
             content is not None
-            and hashlib.sha256(content.encode("utf-8")).hexdigest()
+            and settings_store.config_digest(content)
             == settings_store.remembered_config_digest()
         ):
             return  # #1069: the app's own family wrote this — not external

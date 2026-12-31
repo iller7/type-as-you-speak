@@ -147,6 +147,17 @@ def save_settings(files: list[tuple[str, Path, str]], directory: Path) -> list[s
     return warnings
 
 
+def config_digest(data: str | bytes) -> str:
+    """#1091: the one digest scheme for the own-write record — the
+    SHA-256 hexdigest of the config content, whether the writer side
+    holds the bytes it wrote or a settings window holds the text it
+    read back. One declaration, so the two sides of the comparison
+    cannot drift apart."""
+    if isinstance(data, str):
+        data = data.encode("utf-8")
+    return hashlib.sha256(data).hexdigest()
+
+
 def _remember_config(targets: list[_Target]) -> None:
     """#1069: publish a digest of what the app last wrote to the user
     config, so any window knows its own family's write: a settle landing
@@ -162,7 +173,7 @@ def _remember_config(targets: list[_Target]) -> None:
         try:
             ensure_state_dir()
             state_files.config_last_written_file().write_text(
-                hashlib.sha256(target.content).hexdigest(), encoding="utf-8"
+                config_digest(target.content), encoding="utf-8"
             )
         except OSError:
             pass
