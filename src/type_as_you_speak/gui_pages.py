@@ -241,6 +241,12 @@ class SystemPage(QWidget):
         self.bug_report_status.hide()  # appears only once there is a result
         dform.addRow(self.bug_report_status)
         self.bug_report_button.clicked.connect(self._submit_bug_report)
+        # #1036: the web route's finish steps rise as a callout — the
+        # paste is the one thing the reporter must do by hand, and plain
+        # paragraph text lost it in the page. The flag drives the
+        # scheme-flip re-derivation below (the treatment bakes tokens).
+        self._bug_report_callout = False
+        gui_wave.scheme_changed.connect(self._bug_report_scheme_flip)
 
         layout = QVBoxLayout(self)
         layout.addWidget(desktop)
@@ -490,7 +496,9 @@ class SystemPage(QWidget):
         """Render the submission result on the GUI thread — the worker only
         emits; it never touches a widget. The next-steps copy comes from
         :func:`bug_report.next_steps`, the same source the CLI prints, so the
-        two surfaces cannot drift."""
+        two surfaces cannot drift. #1036: the web route's finish steps wear
+        the callout treatment — the paste step is the one thing the reporter
+        must do by hand, and it cannot be lost in the page."""
         self.bug_report_button.setEnabled(True)
         if res["route"] == "web":
             if res["browser_opened"]:
@@ -501,6 +509,7 @@ class SystemPage(QWidget):
                     + "\n\n"
                     + bug_report.next_steps(res)
                 )
+                self._style_bug_report_status(callout=True)
             else:
                 self.bug_report_status.setText(
                     self.tr(
@@ -509,12 +518,34 @@ class SystemPage(QWidget):
                         "GitHub manually to finish."
                     ).format(path=res["path"])
                 )
+                self._style_bug_report_status(callout=False)
         else:
             self.bug_report_status.setText(
                 self.tr("Could not submit the bug report: {detail}").format(
                     detail=res["detail"]
                 )
             )
+            self._style_bug_report_status(callout=False)
+
+    def _style_bug_report_status(self, *, callout: bool) -> None:
+        """#1036: one door for the result's treatment — the callout is
+        #990's one mechanism (tint, accent border, radius, padding), the
+        other branches keep the muted register. The flag is the flip
+        handler's memory: a plain result after a callout clears it."""
+        self._bug_report_callout = callout
+        if callout:
+            gui_card.style_callout_label(self.bug_report_status)
+        else:
+            self.bug_report_status.setStyleSheet(
+                f"color: {gui_wave.current_palette()['muted']};"
+            )
+
+    def _bug_report_scheme_flip(self, _scheme) -> None:
+        """#1036: the callout's treatment bakes the scheme's tokens — a
+        flip re-derives it while the finish steps are up (the lifecycle's
+        callout pass, #990's precedent)."""
+        if self._bug_report_callout:
+            gui_card.style_callout_label(self.bug_report_status)
 
 
 class TypingPage(QWidget):
