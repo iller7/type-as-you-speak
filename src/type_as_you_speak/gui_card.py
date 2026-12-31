@@ -90,8 +90,10 @@ def glyph_icon(glyph: str, color: str, px: int = 16) -> QIcon:
 # that renders a card action button calls style_action_button() for it,
 # so the pill's row and the Monitor's Live row cannot drift (#689
 # re-iconed the Live row and left the pill's row behind; the
-# maintainer's walk caught the disconnect). A role is a key of
-# gui_wave.current_palette(). The glyph set is the maintainer's pick
+# maintainer's walk caught the disconnect). #1052 extended the table
+# past the rows: the Help toggle wears its glyph from here too. A role
+# is a key of gui_wave.current_palette(). The glyph set is the
+# maintainer's pick
 # of 2026-12-27 (#714), revised the same day for cross-machine
 # certainty: the bin and eye codepoints render monochrome on some machines and colour emoji
 # on others (the codepoints live in both symbol and colour-emoji
@@ -106,6 +108,13 @@ ACTION_GLYPHS = {
     "pin": ("▲", "ink"),
     "start": ("▶", "accent"),
     "stop": ("◼", "amber"),
+    # #1052: the Help toggle's mark — the universal help question,
+    # DejaVu-safe like the rest of the set (#714's cross-machine
+    # discipline). The ink role rides with the utility toggles'
+    # (Clear, the pill button, Pin): the Help button is a toggle, not a
+    # product verb, so the glyph rides the word's ink and the register's
+    # accent stays the hover/focus affordance.
+    "help": ("?", "ink"),
 }
 
 # The dynamic property a styled control remembers its kind under, so ONE

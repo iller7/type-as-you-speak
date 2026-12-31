@@ -711,6 +711,28 @@ def test_row_glyphs_ride_the_scheme(make_monitor, monkeypatch):
     )
 
 
+def test_the_help_button_carries_its_glyph(make_monitor, monkeypatch):
+    """#1052: the Help toggle is a registered action control like the
+    rest of the window — the help mark rides the one icon mechanism
+    (#688: a real centred icon, Qt centres icon and text as one unit),
+    not a bare word among glyphs. The glyph rides the ink like the
+    utility toggles' (Clear, the pill button, Pin — #714's roles), and
+    the scheme flip redraws it like every registered glyph."""
+    from type_as_you_speak import gui_card, gui_wave
+
+    mon = make_monitor()
+    btn = mon._help_btn
+    assert not btn.icon().isNull(), "the Help button carries no glyph"
+    assert btn.property(gui_card.ACTION_KIND_PROPERTY) == "help"
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: False)
+    mon._restyle_action_buttons()
+    light = btn.icon().pixmap(16).toImage()
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
+    mon._restyle_action_buttons()
+    dark = btn.icon().pixmap(16).toImage()
+    assert light != dark, "the flip redraws the Help glyph"
+
+
 def test_every_raised_control_wears_the_register(make_monitor):
     """#992: one styling language — every raised action control in the
     window wears the designed register (the panel step, the stroke border,
