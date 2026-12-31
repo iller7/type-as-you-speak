@@ -139,6 +139,75 @@ def test_cpu_name_none_when_unavailable(monkeypatch):
     assert cli._cpu_name() is None
 
 
+def test_cpu_vendor_reads_vendor_id_from_cpuinfo(monkeypatch):
+    # #1068: the Device row's CPU option wears the silicon's vendor mark —
+    # the vendor comes from the same file the name does.
+    _patch_cpuinfo(
+        monkeypatch,
+        [
+            "processor\t: 0\n",
+            "vendor_id\t: AuthenticAMD\n",
+            "model name\t: AMD Ryzen 9 9950X\n",
+        ],
+    )
+    assert cli.status._cpu_vendor() == "amd"
+    _patch_cpuinfo(
+        monkeypatch,
+        [
+            "processor\t: 0\n",
+            "vendor_id\t: GenuineIntel\n",
+            "model name\t: Intel(R) Core(TM) i7\n",
+        ],
+    )
+    assert cli.status._cpu_vendor() == "intel"
+
+
+def test_cpu_vendor_unknown_when_the_vendor_is_not_listed(monkeypatch):
+    # An unlisted vendor string reads None outright; a missing vendor_id
+    # line (aarch64 boards have none) falls through to lscpu, stubbed
+    # empty here — both read None, and the caller falls back to the
+    # generic chip, never a wrong vendor's mark.
+    _patch_cpuinfo(monkeypatch, ["processor\t: 0\n", "vendor_id\t: SomeOtherVendor\n"])
+    assert cli.status._cpu_vendor() is None
+    import builtins
+
+    real = builtins.open
+
+    def fake(path, *a, **kw):
+        if str(path).endswith("cpuinfo"):
+            return _FakeFile(["processor\t: 0\n", "model name\t: ARM Cortex-A76\n"])
+        return real(path, *a, **kw)
+
+    monkeypatch.setattr("builtins.open", fake)
+    monkeypatch.setattr(
+        cli.status.subprocess, "run", lambda cmd, **kw: SimpleNamespace(stdout="")
+    )
+    assert cli.status._cpu_vendor() is None
+
+
+def test_cpu_vendor_falls_back_to_lscpu(monkeypatch):
+    import builtins
+
+    real = builtins.open
+
+    def fake(path, *a, **kw):
+        if str(path).endswith("cpuinfo"):
+            raise OSError("no cpuinfo")
+        return real(path, *a, **kw)
+
+    monkeypatch.setattr("builtins.open", fake)
+    monkeypatch.setattr(
+        cli.status.subprocess,
+        "run",
+        lambda cmd, **kw: SimpleNamespace(stdout="Vendor ID:\tAuthenticAMD\n"),
+    )
+    assert cli.status._cpu_vendor() == "amd"
+    monkeypatch.setattr(
+        cli.status.subprocess, "run", lambda cmd, **kw: SimpleNamespace(stdout="")
+    )
+    assert cli.status._cpu_vendor() is None
+
+
 # ---- the GPU-name branch of the status dict ---------------------------------
 
 

@@ -2113,8 +2113,12 @@ def test_window_hide_show_does_not_read_as_closing_the_panel(make_monitor):
 def test_help_state_persists_across_windows(make_monitor):
     from PySide6.QtWidgets import QApplication
 
+    # #1068: the device labels grew — the CPU option names the detected
+    # processor — and the tabs' minimum width grew with them, so the
+    # window is wide enough that the 430 px panel still fits beside the
+    # tabs' minimum on any runner's CPU name.
     first = make_monitor()
-    first.resize(1200, 600)
+    first.resize(1600, 600)
     first.show()
     QApplication.processEvents()
     first._help_btn.click()  # open
@@ -2128,7 +2132,7 @@ def test_help_state_persists_across_windows(make_monitor):
 
     second = make_monitor()
     assert second._help_open and second._help_btn.isChecked()  # restored open
-    second.resize(1200, 600)
+    second.resize(1600, 600)
     second.show()
     # the first layout pass can reset the split, so the saved width is
     # applied once the window is on screen

@@ -54,7 +54,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import gpus, gui_card, gui_data, gui_system, gui_vendors, gui_wave
+from . import gpus, gui_card, gui_data, gui_system, gui_vendors, gui_wave, status
 from .config import load_config
 from .gui_pages import spin_box
 
@@ -561,11 +561,23 @@ class ModelPage(_OwnerPage):
             if amd_probe.state is gpus.ProbeState.UNKNOWN
             else None,
         }
+        # #1068: the CPU option names the detected processor — the model
+        # name as the system reports it (the status surface's lookup, the
+        # same words the status line and tray carry), degrading to the
+        # plain word when detection fails. The Auto label states the
+        # fallback order the Help entry describes.
+        cpu_name = status._cpu_name()
+        cpu_vendor = status._cpu_vendor()
         options: list[tuple[str, str, str, bool]] = [
-            ("auto", self.tr("Auto"), gui_data.TIPS["device"], True),
+            (
+                "auto",
+                self.tr("Auto (GPU first -> CPU)"),
+                gui_data.TIPS["device"],
+                True,
+            ),
             ("cuda", self.tr("GPU - CUDA (NVIDIA)"), cuda_tip, cuda_ok),
             ("rocm", self.tr("GPU - ROCm (AMD)"), rocm_tip, rocm_ok),
-            ("cpu", self.tr("CPU"), gui_data.TIPS["device"], True),
+            ("cpu", cpu_name or self.tr("CPU"), gui_data.TIPS["device"], True),
         ]
         dev_row = QHBoxLayout()
         for key, label, tip, ok in options:
@@ -588,13 +600,16 @@ class ModelPage(_OwnerPage):
             self._dev_group.addButton(rb)
             self._dev_btns[key] = rb
             if key in gui_vendors.DEVICE_MARKS:
-                # The device options' marks (#1058, #1066): the Device
-                # row reads like the Engine row — the GPU options wear
-                # their vendors' silhouettes, auto and cpu the generic
-                # originals. A disabled radio still wears its mark — the
-                # mark identifies the option, the disabled state is the
+                # The device options' marks (#1058, #1066, #1068): the
+                # Device row reads like the Engine row — the GPU options
+                # wear their vendors' silhouettes, auto the wand. The
+                # CPU option's mark is vendor-aware: the detected
+                # vendor's entry from the CPU list, else the generic
+                # chip. A disabled radio still wears its mark — the mark
+                # identifies the option, the disabled state is the
                 # radio's own dimming and its tip.
-                self._dev_logos.append((rb, key))
+                mark = gui_vendors.cpu_mark_name(cpu_vendor) if key == "cpu" else key
+                self._dev_logos.append((rb, mark))
             dev_row.addWidget(rb)
         target = (
             dev_cfg

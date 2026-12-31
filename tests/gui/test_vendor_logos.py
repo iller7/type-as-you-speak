@@ -240,18 +240,72 @@ def test_device_marks_cover_every_option(qapp):
         )
 
 
+def test_cpu_marks_list_the_vendor_icons(qapp):
+    """#1068: the CPU option's icon list — the detected vendor's mark
+    when the vendor is known (the same simple-icons sources as the GPU
+    options'), the generic processor chip when it isn't. The list lives
+    in gui_vendors so the radio's build stays a lookup, and the vendor
+    marks ink like every other mark: painted pixels are the palette's
+    ink."""
+    assert gui_vendors.CPU_MARKS == {
+        "amd": "vendor-amd.svg",
+        "intel": "vendor-intel.svg",
+    }
+    assert gui_vendors.cpu_mark_name("amd") == "amd"
+    assert gui_vendors.cpu_mark_name("intel") == "intel"
+    assert gui_vendors.cpu_mark_name(None) == "cpu"
+    assert gui_vendors.cpu_mark_name("riscv") == "cpu"
+    expected = QColor(gui_wave.current_palette()["ink"]).getRgb()[:3]
+    for name in ("amd", "intel"):
+        assert (gui_vendors.ICONS_DIR / gui_vendors.CPU_MARKS[name]).is_file(), name
+        pixmap = gui_vendors.logo_pixmap(name, gui_vendors.LOGO_HEIGHT)
+        assert pixmap is not None, name
+        img = pixmap.toImage()
+        painted = [
+            img.pixelColor(x, y).getRgb()[:3]
+            for y in range(img.height())
+            for x in range(img.width())
+            if img.pixelColor(x, y).alpha() > 32
+        ]
+        assert len(painted) >= 30, f"{name}: the mark rendered nothing"
+        assert all(_close(c, expected, 3) for c in painted), (
+            f"{name}: mark colours outside the palette ink"
+        )
+
+
 def test_device_radios_carry_their_vendor_logo(history_env):
-    """#1058/#1066: every device radio wears its mark exactly as the
-    engine radios do — the icon rides at the mark's own size. A disabled
-    radio (no detected card) still wears its mark: the mark identifies the
-    option, the disabled state is the radio's own dimming and its tip."""
+    """#1058/#1066/#1068: every device radio wears its mark exactly as
+    the engine radios do — the icon rides at the mark's own size. A
+    disabled radio (no detected card) still wears its mark: the mark
+    identifies the option, the disabled state is the radio's own dimming
+    and its tip. The CPU radio wears the detected vendor's mark from the
+    CPU list (#1068) — the fixture stubs the detection, so the pin reads
+    the same on an Intel and an AMD runner."""
     window = history_env
     page = window._pages["model"]
-    for device in ("auto", "cuda", "rocm", "cpu"):
+    for device in ("auto", "cuda", "rocm"):
         rb = page._dev_btns[device]
         assert not rb.icon().isNull(), device
         pixmap = gui_vendors.logo_pixmap(device, gui_vendors.LOGO_HEIGHT)
         assert rb.iconSize() == pixmap.size(), device
+    rb = page._dev_btns["cpu"]
+    assert not rb.icon().isNull()
+    pixmap = gui_vendors.logo_pixmap("amd", gui_vendors.LOGO_HEIGHT)
+    assert rb.iconSize() == pixmap.size()
+    # The pixels are the vendor's mark, not the generic chip's.
+    generic = gui_vendors.logo_pixmap("cpu", gui_vendors.LOGO_HEIGHT)
+    assert rb.icon().pixmap(rb.iconSize()) != generic
+
+
+def test_the_device_row_names_what_it_does(history_env):
+    """#1068: the Auto label states the fallback order; the CPU label is
+    the processor's own name as the system reports it — the fixture
+    stubs the detection (CI runners differ in vendor), and a failed
+    detection degrades to the plain CPU word (pinned at the lookup)."""
+    window = history_env
+    page = window._pages["model"]
+    assert page._dev_btns["auto"].text() == "Auto (GPU first -> CPU)"
+    assert page._dev_btns["cpu"].text() == "Test CPU 9000"
 
 
 def test_device_logos_re_wear_on_a_scheme_flip(history_env):
