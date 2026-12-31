@@ -280,7 +280,7 @@ DEFAULTS = {
     # number keeps the default: a bound of 0 would mean "no bound", and a
     # hung hook must never block injection.
     "text_hook_timeout_s": 30.0,
-    # ---- transcript history (opt-in local record, #409) -----------------------
+    # ---- transcript history (local record, on by default, #409) -------------
     # When on, the final text of every dictation session is appended to a
     # SQLite database the user owns: $XDG_DATA_HOME/type-as-you-speak/
     # history.db (owner-only permissions). Text only — never audio, never
