@@ -261,9 +261,10 @@ def _cached_mark(name: str, size: int, scale: int) -> QPixmap | None:
 
 
 def logo_pixmap(name: str, size: int) -> QPixmap | None:
-    """The mark behind a vendor engine or device option (#1058) at its
-    logical size (the width follows the mark's viewBox), rendered for the
-    active colour scheme. The chooser's radios blit it 1:1. See mark_pixmap
+    """The mark behind a vendor engine, device option or appearance entry
+    (#1058, #1074) at its logical size (the width follows the mark's
+    viewBox), rendered for the active colour scheme. The chooser's radios
+    blit it 1:1. See mark_pixmap
     for the device-resolution path.
     None when the mark's file is missing — a broken install degrades to an
     icon-less surface (the tray's icon pattern), it never crashes the host."""

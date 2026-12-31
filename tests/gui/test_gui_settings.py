@@ -991,11 +991,13 @@ def test_picking_a_theme_applies_without_saving(standalone):
 
 
 def test_theme_entries_carry_their_swatch(standalone):
-    """#938: every theme entry shows its colour chip beside the prose, the
-    way the model rows show their vendor marks; the System entry follows
-    the desktop and has no palette of its own, so it stays text-only."""
+    """#938/#1074: every appearance entry shows a mark beside the prose,
+    the way the model rows show their vendor marks — the theme rows their
+    colour chip, and the Dictation Default entry the same chip built from
+    the palette it resolves to, so the combo reads as one swatch family
+    instead of half marked."""
     combo = standalone._fields["appearance"]
-    assert combo.itemIcon(0).isNull()
+    assert not combo.itemIcon(0).isNull()
     for index in range(1, combo.count()):
         assert not combo.itemIcon(index).isNull(), combo.itemText(index)
 
