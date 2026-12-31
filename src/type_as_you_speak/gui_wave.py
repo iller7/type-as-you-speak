@@ -522,7 +522,9 @@ def app_palette() -> QPalette:
     surfaces that read the table directly. One source, two renderers.
 
     The mapping: window → face, sunken surfaces (inputs) → panel, text →
-    ink, secondary text → muted, frames → stroke, selection/link → accent.
+    ink, secondary text → muted, frames → stroke, selection/link/visited
+    link → accent (#1059: the visited role was the theme's one unset link
+    ink, a platform-default pink on every scheme).
     HighlightedText takes the readable on-accent colour per scheme: white
     on the light accent (~5.4:1) and the dark face on the dark scheme's
     light accent (~8.9:1) — both above WCAG AA's 4.5:1."""
@@ -542,6 +544,12 @@ def app_palette() -> QPalette:
         QColor(t["face"]) if scheme_is_dark() else QColor(Qt.GlobalColor.white),
     )
     pal.setColor(QPalette.ColorRole.Link, QColor(t["accent"]))
+    # #1059: the visited role rides the same accent. It was the one palette
+    # role the token table never set, so it fell through to the platform
+    # default — a fixed pink on every scheme, the one ink on the About page
+    # that ignored the theme. Both link roles come from one token now, so no
+    # anchor can fall back to a platform colour in either scheme.
+    pal.setColor(QPalette.ColorRole.LinkVisited, QColor(t["accent"]))
     pal.setColor(QPalette.ColorRole.ToolTipBase, QColor(t["panel"]))
     pal.setColor(QPalette.ColorRole.ToolTipText, QColor(t["ink"]))
     for role in (

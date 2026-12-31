@@ -54,6 +54,10 @@ def test_app_palette_maps_the_tokens_to_roles(monkeypatch, tmp_path):
             assert pal.color(QPalette.ColorRole.PlaceholderText) == _qcolor(t["muted"])
             assert pal.color(QPalette.ColorRole.Highlight) == _qcolor(t["accent"])
             assert pal.color(QPalette.ColorRole.Link) == _qcolor(t["accent"])
+            # #1059: the visited link role rides the same accent — it was
+            # the one link ink the token table never set, falling through
+            # to a platform-default pink on every scheme.
+            assert pal.color(QPalette.ColorRole.LinkVisited) == _qcolor(t["accent"])
             assert pal.color(QPalette.ColorRole.Mid) == _qcolor(t["stroke"])
         finally:
             gui_wave.set_appearance(None)
