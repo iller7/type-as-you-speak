@@ -272,13 +272,14 @@ def make_type() -> Callable[[str], str | bool]:
 
 
 def copy_for_end(text: str) -> bool:
-    """The opt-in end-of-session copy (#920): place the finalised transcript
-    on the clipboard, where the user asked for it. The text rides stdin —
-    never argv, the environment or a file, the contract the fallback copy
-    keeps. No #429 snapshot/restore rides this path: the promise is that the
-    text STAYS on the clipboard. Best-effort by contract — a missing tool or
-    a failed copy is logged (exception type only) and never fails the
-    session. Dry run never touches the clipboard; empty text is a no-op."""
+    """The end-of-session copy (#920, on by default since #1030): place the
+    finalised transcript on the clipboard unless the user opted out. The
+    text rides stdin — never argv, the environment or a file, the contract
+    the fallback copy keeps. No #429 snapshot/restore rides this path: the
+    promise is that the text STAYS on the clipboard. Best-effort by
+    contract — a missing tool or a failed copy is logged (exception type
+    only) and never fails the session. Dry run never touches the
+    clipboard; empty text is a no-op."""
     if system._dry() or not text.strip():
         return False
     try:
@@ -471,14 +472,27 @@ def notify_done() -> None:
     """Session-end notification. When this session delivered via the
     clipboard fallback (#429), the body must say so — the text is on the
     clipboard, not in the focused window — and mention that the previous
-    clipboard comes back afterwards. Through the shared helper like
-    notify_ready: a dry run never spawns anything, notifications included
-    (#794 — the hand-rolled copy lost that guard)."""
+    clipboard comes back afterwards. When copy-on-end is off (#1030), the
+    moment of loss — the session ended and the clipboard was never
+    touched — names the switch that answers the expectation. Through the
+    shared helper like notify_ready: a dry run never spawns anything,
+    notifications included (#794 — the hand-rolled copy lost that
+    guard)."""
     body = "Dictation finished."
     if _clip_last:
         body = "The text is on the clipboard — paste it where you need it."
         if runtime.CLIPBOARD_RESTORE_S > 0:
             body += " Your previous clipboard is restored afterwards."
+    elif not runtime.COPY_ON_END:
+        # #1030: name the switch at the moment of loss — the user's
+        # expectation ("it is not automatically added to the copy buffer")
+        # arises right here, and the one-switch answer is the checkbox's
+        # own words plus where it lives.
+        body += (
+            ' The clipboard was not updated — turn on "Copy the final'
+            ' text to the clipboard when dictation ends" (Settings →'
+            " Typing/Stability) to carry the text there at session end."
+        )
     from .cli import _notify
 
     _notify("Dictation", body)

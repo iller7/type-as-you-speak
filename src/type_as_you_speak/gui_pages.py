@@ -565,14 +565,17 @@ class TypingPage(QWidget):
 
         # Delivery (#468): the end-of-session behaviour. Wording describes
         # what happens, never a "review" surface — there is none (#471).
-        delivery = QGroupBox(self.tr("Delivery"))
+        # #1030: the group is named for the moment the user experiences
+        # it, not the plumbing — moment, not mechanism.
+        delivery = QGroupBox(self.tr("When dictation ends"))
         form = QFormLayout(delivery)
         replace = QCheckBox(
             self.tr("Replace the typed text with the final version when dictation ends")
         )
         form.addRow(replace)
         self.fields["replace_at_end"] = replace
-        # Copy-on-end (#920): the opt-in end-of-session clipboard copy.
+        # Copy-on-end (#920, #1030): the end-of-session clipboard copy,
+        # on by default — the group is named for the moment (#1030).
         copy_end = QCheckBox(
             self.tr("Copy the final text to the clipboard when dictation ends")
         )

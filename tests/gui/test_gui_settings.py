@@ -2148,7 +2148,7 @@ def test_system_and_typing_pages_can_be_built_without_a_window(gui_env, monkeypa
         assert system.dictation_edit.maximumSequenceLength() == 1
         assert typing.fields["type_ms"].minimum() == 1
         assert typing.fields["commit_lag_s"].decimals() == 2
-        assert "replace_at_end" in typing.fields  # the Delivery group (#468)
+        assert "replace_at_end" in typing.fields  # the end-of-session group (#468)
         assert typing.scope_widgets == (
             ("no_repeat_ngram_size", typing.fields["no_repeat_ngram_size"]),
             ("condition_on_previous_text", typing.fields["condition_on_previous_text"]),
@@ -2202,15 +2202,29 @@ def test_replace_at_end_control_exists_on_by_default_with_tip(standalone):
     assert standalone._tips.get(replace) == gui_data.TIPS["replace_at_end"]
 
 
-def test_copy_on_end_control_exists_off_by_default_with_tip(standalone):
+def test_copy_on_end_control_exists_on_by_default_with_tip(standalone):
     from type_as_you_speak import gui_data
 
     standalone.reload()
-    # #920: the end-of-session clipboard copy is opt-in — off by default,
-    # nothing is copied automatically.
+    # #1030: the end-of-session clipboard copy is on by default — the
+    # clipboard carries the final transcript unless the user opts out.
     copy_end = standalone._fields["copy_on_end"]
-    assert copy_end.isChecked() is False
+    assert copy_end.isChecked() is True
     assert standalone._tips.get(copy_end) == gui_data.TIPS["copy_on_end"]
+
+
+def test_the_end_of_session_group_is_named_for_the_moment(standalone):
+    """#1030: moment, not mechanism — the group that owns the
+    end-of-session behaviour (replace-at-end and copy-on-end) is named
+    for the moment the user experiences it, not the plumbing."""
+    from PySide6.QtWidgets import QGroupBox
+
+    standalone.reload()
+    page = standalone._pages["typing_stability"]
+    titles = [group.title() for group in page.findChildren(QGroupBox)]
+    assert "When dictation ends" in titles, (
+        f"the end-of-session group is not named for the moment: {titles}"
+    )
 
 
 # ---- text cleanup controls (#454) ------------------------------------------------
