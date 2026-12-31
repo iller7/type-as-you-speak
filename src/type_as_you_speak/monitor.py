@@ -951,14 +951,20 @@ class MonitorWindow(QMainWindow):
         self._transcript.clear()
 
     def _pill_clicked(self) -> None:
-        """#686: Show opens the pill through the dictation start's own
-        race-safe detached launch; Hide signals the pill process, which
-        closes through its normal path — position saved, no confirmation,
-        the button being the explicit choice."""
+        """#686/#1046: Show opens the pill through the dictation start's
+        own race-safe detached launch; Hide signals the pill process,
+        which closes through its normal path — position saved, no
+        confirmation, the button being the explicit choice. The button
+        and the Desktop checkbox are one switch (#1046): the click
+        mirrors the pill's reality into the setting, and the write
+        settles at once so the child this click spawns never reads a
+        stale false back."""
         if lifecycle.pill_up():
             lifecycle.stop_pill()
+            self._settings.apply_pill_state(False)
         else:
             lifecycle.show_pill()
+            self._settings.apply_pill_state(True)
 
     def _update_pill_button(self) -> None:
         """#686: the Live row's pill button mirrors the pill's reality —

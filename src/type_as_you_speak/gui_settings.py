@@ -358,6 +358,10 @@ class SettingsWindow(QMainWindow):
         # it — the slot stays silent under the reload guard, so only a
         # real click reaches the host (the Monitor opens its Help panel).
         self._fields["keep_above"].toggled.connect(self._on_keep_above_toggled)
+        # #1046: the pill's checkbox is the pill's switch — checking
+        # opens the pill, clearing closes it. The slot stays silent
+        # under the same reload guard, so only a real flip acts.
+        self._fields["pill_mode"].toggled.connect(self._on_pill_choice)
         self._scope_widgets.extend(typing_page.scope_widgets)
 
         # The settings pages, keyed. The standalone window tabs them (plus
@@ -478,9 +482,9 @@ class SettingsWindow(QMainWindow):
         self._config_watcher.fileChanged.connect(self._config_file_changed)
         self._watch_config_path()
         # #1029: the restore guard's state — set while reload's widget pass
-        # runs, so a programmatic keep-above set stays silent (the
-        # checkbox's connection above is live by now; the first programmatic
-        # set is the reload below).
+        # runs, so a programmatic keep-above or pill set stays silent (the
+        # checkboxes' connections above are live by now; the first
+        # programmatic set is the reload below).
         self._applying_config = False
         self.reload()
         # The pages exist now, so each field's form-row label can join the
@@ -933,8 +937,8 @@ class SettingsWindow(QMainWindow):
         cfg = load_config()
         file_keys = frozenset(spec.key for spec in _CORRECTIONS)
         # #1029: the widget pass restores stored state — it is no choice.
-        # The keep-above checkbox's programmatic set stays silent; only a
-        # real user check reaches the host (#1028's lesson). The rest of
+        # The keep-above and pill checkboxes' programmatic sets stay
+        # silent; only a real user flip acts (#1028's lesson). The rest of
         # reload touches no choice-shaped surface, so the guard covers
         # just this loop.
         self._applying_config = True
@@ -999,6 +1003,35 @@ class SettingsWindow(QMainWindow):
         if self._applying_config:
             return
         self.keep_above_changed.emit(checked)
+
+    def _on_pill_choice(self, checked: bool) -> None:
+        """#1046: the checkbox is the pill's switch — checking opens the
+        pill right away, clearing closes it. A programmatic set (a
+        reload's restore, the Monitor's button mirroring the pill) runs
+        under the guard and stays silent: the restore is no choice
+        (#1028's lesson, #1029's guard)."""
+        if self._applying_config:
+            return
+        from . import lifecycle  # deferred: the CLI-side control plane
+
+        if checked:
+            lifecycle.show_pill()
+        else:
+            lifecycle.stop_pill()
+
+    def apply_pill_state(self, up: bool) -> None:
+        """#1046: the Monitor's Show/Hide Pill button mirrors the pill's
+        reality into the setting — the checkbox follows the pill. The
+        write settles at once rather than on the debounce: the child the
+        button spawns reads the setting itself (and records it open), so
+        a stale false still on disk would come back as a conflict
+        question (#1026's pending-edit path)."""
+        self._applying_config = True
+        try:
+            self._fields["pill_mode"].setChecked(up)
+        finally:
+            self._applying_config = False
+        self._autosave()
 
     # ---- save / auto-save / open ------------------------------------------------
     def save(self, quiet: bool = False) -> None:
