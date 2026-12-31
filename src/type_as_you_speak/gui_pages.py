@@ -945,10 +945,17 @@ class HistoryPage(QWidget):
             # the text touching the line above and below.
             rv.setContentsMargins(4, 4, 4, 4)
             stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(entry["ts"]))
-            # #702/#734: three columns — the content, then the day's
-            # word, then the two icon controls. The stamp (date and time)
-            # stays whole on the hover help below, so the column loses
-            # no information.
+            # #702/#734: three columns — #1060's review pass put the day's
+            # word first (the maintainer reads the date as the leading
+            # column), then the contents, then the two icon controls. The
+            # stamp (date and time) stays whole on the hover help below,
+            # so the column loses no information.
+            date_label = QLabel(self._date_word(entry["ts"]))
+            date_label.setFixedWidth(date_width)
+            date_label.setAlignment(
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
+            )
+            rv.addWidget(date_label)
             label = _EntryLabel(entry["text"])
             label.setTextInteractionFlags(Qt.TextSelectableByMouse)
             # #683: hovering the row streams that entry's full text and
@@ -956,12 +963,6 @@ class HistoryPage(QWidget):
             label.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
             label.installEventFilter(self)
             rv.addWidget(label, 1)
-            date_label = QLabel(self._date_word(entry["ts"]))
-            date_label.setFixedWidth(date_width)
-            date_label.setAlignment(
-                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
-            )
-            rv.addWidget(date_label)
             # #677: icon controls — the copy diamond and the delete ✕ —
             # carrying the words the text buttons showed as accessible
             # names and tooltips; the scheme styles them (below).
