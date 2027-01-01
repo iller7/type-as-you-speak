@@ -1094,7 +1094,7 @@ class SettingsLifecycleController(QObject):
                 ).format(c=cfg_dev)
             return line
         cpu = st.get("cpu")
-        extra = f" - {cpu}" if cpu and dev in ("cpu", "auto") else ""
+        extra = gui_data.stopped_device_tail(dev, cpu)
         return self.tr("● Stopped - {m} (device: {d}{x})").format(
             m=model, d=dev, x=extra
         )
