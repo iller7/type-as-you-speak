@@ -414,10 +414,10 @@ def _fake_pci(tmp_path, *vendors):
 def test_install_command_takes_the_cpu_index_without_an_nvidia_card(
     monkeypatch, tmp_path
 ):
-    from type_as_you_speak import gui_download
+    from type_as_you_speak import gui_download, toolchain
 
     monkeypatch.setattr(
-        gui_download, "_PCI_DEVICES", str(_fake_pci(tmp_path, "0x1002", "0x8086"))
+        toolchain, "_PCI_DEVICES", str(_fake_pci(tmp_path, "0x1002", "0x8086"))
     )
     command, _ = gui_download.install_tools_command()
     assert command[-2:] == ["--extra-index-url", "https://download.pytorch.org/whl/cpu"]
@@ -426,10 +426,10 @@ def test_install_command_takes_the_cpu_index_without_an_nvidia_card(
 def test_install_command_keeps_the_gpu_default_with_an_nvidia_card(
     monkeypatch, tmp_path
 ):
-    from type_as_you_speak import gui_download
+    from type_as_you_speak import gui_download, toolchain
 
     monkeypatch.setattr(
-        gui_download, "_PCI_DEVICES", str(_fake_pci(tmp_path, "0x1002", "0x10de"))
+        toolchain, "_PCI_DEVICES", str(_fake_pci(tmp_path, "0x1002", "0x10de"))
     )
     command, _ = gui_download.install_tools_command()
     assert "--extra-index-url" not in command
@@ -437,9 +437,9 @@ def test_install_command_keeps_the_gpu_default_with_an_nvidia_card(
 
 def test_install_command_keeps_the_gpu_default_without_sysfs(monkeypatch):
     """No sysfs at all (non-Linux): the default wheel is the right pick."""
-    from type_as_you_speak import gui_download
+    from type_as_you_speak import gui_download, toolchain
 
-    monkeypatch.setattr(gui_download, "_PCI_DEVICES", "/nonexistent/pci")
+    monkeypatch.setattr(toolchain, "_PCI_DEVICES", "/nonexistent/pci")
     command, _ = gui_download.install_tools_command()
     assert "--extra-index-url" not in command
 
@@ -450,12 +450,12 @@ def test_install_command_keeps_the_gpu_default_when_enumeration_fails(
     """Uncertain detection keeps the GPU-capable command: a vendor path
     that cannot be read (here: a directory) must never strand a GPU
     machine on CPU wheels."""
-    from type_as_you_speak import gui_download
+    from type_as_you_speak import gui_download, toolchain
 
     root = tmp_path / "pci" / "0000:01:00.0"
     root.mkdir(parents=True)
     (root / "vendor").mkdir()  # open() on a directory raises OSError
-    monkeypatch.setattr(gui_download, "_PCI_DEVICES", str(tmp_path / "pci"))
+    monkeypatch.setattr(toolchain, "_PCI_DEVICES", str(tmp_path / "pci"))
     command, _ = gui_download.install_tools_command()
     assert "--extra-index-url" not in command
 
@@ -463,11 +463,9 @@ def test_install_command_keeps_the_gpu_default_when_enumeration_fails(
 def test_install_command_cpu_device_takes_the_cpu_index(monkeypatch, tmp_path):
     """Device=cpu is explicit intent: the CPU wheels win even with an
     NVIDIA card present."""
-    from type_as_you_speak import gui_download
+    from type_as_you_speak import gui_download, toolchain
 
-    monkeypatch.setattr(
-        gui_download, "_PCI_DEVICES", str(_fake_pci(tmp_path, "0x10de"))
-    )
+    monkeypatch.setattr(toolchain, "_PCI_DEVICES", str(_fake_pci(tmp_path, "0x10de")))
     command, _ = gui_download.install_tools_command("cpu")
     assert command[-2:] == ["--extra-index-url", "https://download.pytorch.org/whl/cpu"]
 
@@ -475,11 +473,9 @@ def test_install_command_cpu_device_takes_the_cpu_index(monkeypatch, tmp_path):
 def test_install_command_cuda_device_keeps_the_gpu_index(monkeypatch, tmp_path):
     """Device=cuda is explicit intent: the GPU-capable wheels win even
     with no NVIDIA card visible."""
-    from type_as_you_speak import gui_download
+    from type_as_you_speak import gui_download, toolchain
 
-    monkeypatch.setattr(
-        gui_download, "_PCI_DEVICES", str(_fake_pci(tmp_path, "0x1002"))
-    )
+    monkeypatch.setattr(toolchain, "_PCI_DEVICES", str(_fake_pci(tmp_path, "0x1002")))
     command, _ = gui_download.install_tools_command("cuda")
     assert "--extra-index-url" not in command
 
@@ -487,11 +483,9 @@ def test_install_command_cuda_device_keeps_the_gpu_index(monkeypatch, tmp_path):
 def test_install_command_rocm_device_falls_back_to_detection(monkeypatch, tmp_path):
     """Granite has no ROCm torch path: a ROCm choice falls back to PCI
     detection — no NVIDIA card means the CPU chain."""
-    from type_as_you_speak import gui_download
+    from type_as_you_speak import gui_download, toolchain
 
-    monkeypatch.setattr(
-        gui_download, "_PCI_DEVICES", str(_fake_pci(tmp_path, "0x1002"))
-    )
+    monkeypatch.setattr(toolchain, "_PCI_DEVICES", str(_fake_pci(tmp_path, "0x1002")))
     command, _ = gui_download.install_tools_command("rocm")
     assert command[-2:] == ["--extra-index-url", "https://download.pytorch.org/whl/cpu"]
 
@@ -502,11 +496,11 @@ def test_install_command_force_torch_switches_from_the_default_index():
     the default index (a plain install would leave +cpu in place: it
     already satisfies the spec). The range mirrors the extra in
     pyproject.toml."""
-    from type_as_you_speak import gui_download
+    from type_as_you_speak import gui_download, toolchain
 
     command, _ = gui_download.install_tools_command("cuda", force_torch=True)
     assert command[-2:] == ["--force-reinstall", "torch>=2.15,<3"]
-    assert gui_download._GRANITE_SPEC not in command
+    assert toolchain._GRANITE_SPEC not in command
 
 
 def test_install_tools_command_resolves_uv_beyond_path(monkeypatch, tmp_path):
@@ -646,7 +640,7 @@ def test_native_granite_install_is_private_and_matches_the_extra(
     import tomllib
     from pathlib import Path
     from importlib import util
-    from type_as_you_speak import gui_download, model_cache
+    from type_as_you_speak import gui_download, model_cache, toolchain
 
     root = tmp_path / "user data"
     monkeypatch.setenv("XDG_DATA_HOME", str(root))
@@ -663,7 +657,7 @@ def test_native_granite_install_is_private_and_matches_the_extra(
     assert not root.exists()
     assert "--system" not in command and "--break-system-packages" not in command
     assert "--only-binary" in command
-    assert gui_download._GRANITE_SPEC not in command
+    assert toolchain._GRANITE_SPEC not in command
     project = Path(__file__).parents[2] / "pyproject.toml"
     extra = tomllib.loads(project.read_text(encoding="utf-8"))["project"][
         "optional-dependencies"

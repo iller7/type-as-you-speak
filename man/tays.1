@@ -121,7 +121,7 @@ after the bounded log resets. Ctrl-C ends the stream.
 Number of tail lines to show (default: 20).
 .RE
 .TP
-\fBsetup\fR [\-\-download-model] [\-\-fix-input] [\-\-fix-gpu] [\-\-fix-docs] [\-\-no-addons]
+\fBsetup\fR [\-\-download-model] [\-\-fix-input] [\-\-fix-gpu] [\-\-fix-docs] [\-\-fix-tools] [\-\-no-addons]
 Check requirements and the typing daemon socket, write a sample configuration if missing, and install the desktop panel add-on (KDE Plasma applet or GNOME Shell extension) for the detected desktop.
 .RS
 .TP
@@ -153,6 +153,14 @@ command and asks first (default no). Declining leaves the system
 unchanged and the docs build keeps failing with the missing-tool
 message. The check and the offer appear only in a source checkout;
 installed layouts have no docs tree to build.
+.TP
+\-\-fix-tools
+Install the shared torch chain (the optional engine tools for
+Granite, Parakeet and Cohere) into the app's own environment without
+prompting. This is explicit consent for unattended runs; an
+interactive setup prints every command and asks first (default no).
+Declining leaves the system unchanged and the three torch engines
+keep their missing-tools state.
 .TP
 \-\-no-addons
 Skip installing the desktop panel add-on (KDE Plasma applet or GNOME
