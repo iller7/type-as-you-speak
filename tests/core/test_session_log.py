@@ -151,6 +151,65 @@ def test_disabled_diagnostics_write_no_lifecycle_line(monkeypatch, tmp_path):
         session_log.set_enabled(True)
 
 
+def test_the_writer_keeps_one_record_in_every_launch_mode(monkeypatch, tmp_path):
+    """#1133 retention: the bounded file receives the diagnostic line
+    whether the session is attached or detached. Attached — stderr is
+    not the log — the file carries the stamped line and the terminal
+    carries the ``[live]`` mirror. Detached — the launcher points stderr
+    at the log — the mirror stays off, so the file carries the line
+    exactly once, never a duplicate. The registration globals ride
+    monkeypatch so the import-time baseline survives the test."""
+    from type_as_you_speak import system
+
+    target = tmp_path / "live.log"
+    monkeypatch.setattr(system, "_session_log", lambda: target)
+    err = StringIO()
+    monkeypatch.setattr(sys, "stderr", err)
+
+    # Attached: the sink writes the record, the mirror is the view.
+    monkeypatch.setattr(session_log, "_file_sink", system._append_log_file)
+    monkeypatch.setattr(session_log, "_mirror_stderr", True)
+    session_log.log("attached line")
+    system._log_line("lifecycle line")
+    lines = target.read_text().splitlines()
+    assert len(lines) == 2
+    for line in lines:
+        assert _STAMP_RE.match(line)
+    assert lines[0].endswith("attached line")
+    assert lines[1].endswith("lifecycle line")
+    assert "[live] attached line" in err.getvalue()
+
+    # Detached: stderr is the log file, so the mirror is off.
+    err.truncate(0)
+    err.seek(0)
+    monkeypatch.setattr(session_log, "_mirror_stderr", False)
+    session_log.log("detached line")
+    assert "[live]" not in err.getvalue()
+    copies = [
+        line
+        for line in target.read_text().splitlines()
+        if line.endswith("detached line")
+    ]
+    assert len(copies) == 1
+    assert _STAMP_RE.match(copies[0])
+
+
+def test_the_mirror_decision_reads_the_descriptors(monkeypatch, tmp_path):
+    """#1133: the destination decision is made once, where both facts
+    live — a stderr that already is the session log turns the mirror
+    off; any other descriptor keeps it on."""
+    from type_as_you_speak import system
+
+    target = tmp_path / "live.log"
+    target.write_text("")
+    monkeypatch.setattr(system, "_session_log", lambda: target)
+    with open(target, "ab") as logfd:
+        monkeypatch.setattr(sys, "stderr", logfd)
+        assert system._log_writer_mirrors() is False
+    monkeypatch.setattr(sys, "stderr", StringIO())
+    assert system._log_writer_mirrors() is True
+
+
 def test_disabled_diagnostics_mute_the_qt_category_messages(monkeypatch):
     """#965: the Qt category sink rides the switch too — off, qt.* noise
     lands nowhere (the #953 stamping applies when on). #964: the sink is
