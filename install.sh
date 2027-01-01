@@ -629,8 +629,13 @@ fi
 
 # ---- done ---------------------------------------------------------------------
 echo
-say "Done. Try it now:"
+say "Done. Start here:"
 echo
+echo "  Open tays Dictation from your app menu — the window walks you through"
+echo "  the model download and the first session, and your dictation key binds"
+echo "  in Settings once the model is ready."
+echo
+echo "  Or from a terminal:"
 echo "    tays download     # download the selected model before strict offline dictation"
 echo "    tays start        # run a live session (ducks output; Ctrl-C to stop)"
 echo "    tays status       # is it running, on which model?"

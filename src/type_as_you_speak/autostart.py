@@ -1,7 +1,10 @@
 # SPDX-FileCopyrightText: 2026 Faizal Sahebdin
 # SPDX-License-Identifier: AGPL-3.0-only
 """Own the per-user desktop presence: the tray login (autostart) entry, the
-application menu entry, and the icon the menu entry resolves through the theme.
+application menu entry, and the icons they resolve through the theme — the
+menu entry's app icon and the tray's grey/red status pair (the same pair the
+KDE applet installs beside it; the tray resolves its icons through the theme
+so the StatusNotifier wire carries a resolvable IconName, #1146).
 
 The per-user writers defer to a distro package's system entries (#585): when
 the package's autostart or menu entry exists, the matching per-user copy is
@@ -290,6 +293,44 @@ def _install_app_icon() -> Path | None:
     return target
 
 
+# The grey/red status pair the tray resolves through the theme (and the KDE
+# applet installs beside it — one theme location, one pair of files).
+STATUS_ICON_NAMES = ("type-as-you-speak-idle.svg", "type-as-you-speak-active.svg")
+
+
+def status_icon_path(name: str) -> Path:
+    return (
+        xdg_base("XDG_DATA_HOME", ".local", "share")
+        / "icons"
+        / "hicolor"
+        / "scalable"
+        / "apps"
+        / name
+    )
+
+
+def install_status_icons() -> list[Path]:
+    """Copy the status pair into the user's hicolor theme so the tray's
+    themed icons resolve and the StatusNotifier wire carries a resolvable
+    IconName (#1146: hosts that render by theme name showed a placeholder
+    for the nameless file icon). Best effort like the app icon: the tray
+    falls back to the packaged SVGs when a copy is missing."""
+    installed: list[Path] = []
+    for name in STATUS_ICON_NAMES:
+        try:
+            source = Path(__file__).resolve().parent / "icons" / name
+            if not source.is_file():
+                continue
+            target = status_icon_path(name)
+            _publish(target, source.read_bytes())
+        except OSError:
+            continue
+        installed.append(target)
+    if installed:
+        _refresh_icon_cache(installed[0].parents[2])
+    return installed
+
+
 def _refresh_icon_cache(theme_dir: Path) -> None:
     """Refresh the user cache without shadowing the system hicolor theme index."""
     try:
@@ -324,6 +365,10 @@ def write_login_entries() -> tuple[Path | None, Path | None, Path | None, bool]:
     from .config import load_config
 
     hidden = not load_config().get("tray_visible", True)
+    # The status pair lands in the theme for the tray's themed icons (#1146)
+    # — installed even when a system entry owns the menu, because the tray
+    # itself still runs and resolves its icon through the theme.
+    install_status_icons()
     tray = (
         None
         if system_tray_entry() is not None
