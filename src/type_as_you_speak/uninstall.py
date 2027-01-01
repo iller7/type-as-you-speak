@@ -155,9 +155,11 @@ def _disable_extension() -> None:
     exe = shutil.which("gnome-extensions")
     if exe is None:
         print(
-            f"  {console.warn_mark()} gnome-extensions is not available — the "
-            "extension cannot be disabled here; removing its files makes the "
-            "shell treat it as missing."
+            console.warn_line(
+                "gnome-extensions is not available — the "
+                "extension cannot be disabled here; removing its files makes the "
+                "shell treat it as missing."
+            )
         )
         return
     try:
@@ -487,10 +489,7 @@ def uninstall() -> int:
         if sys.stdin.isatty():
             print()
             print(console.section("Session history:"))
-            print(
-                f"  {console.info_mark()} {state.history_file} is inside the "
-                "install tree"
-            )
+            print(console.info_line(f"{state.history_file} is inside the install tree"))
             try:
                 answer = input(
                     console.paint(f"Copy it to {copy_dest} before removal?", "bold")
@@ -514,8 +513,9 @@ def uninstall() -> int:
         print(console.section("Desktop add-on — action required to finish cleaning:"))
         if state.plasmoid is not None:
             print(
-                f"  {console.info_mark()} the app placed the KDE panel applet "
-                f"at {state.plasmoid}"
+                console.info_line(
+                    f"the app placed the KDE panel applet at {state.plasmoid}"
+                )
             )
             if _plasmoid_panel_reference():
                 print(
@@ -530,8 +530,9 @@ def uninstall() -> int:
                 )
         if state.extension is not None:
             print(
-                f"  {console.info_mark()} the app placed the GNOME Shell "
-                f"extension at {state.extension}"
+                console.info_line(
+                    f"the app placed the GNOME Shell extension at {state.extension}"
+                )
             )
             print(
                 f"    removing it disables the extension — the uninstaller "
@@ -554,13 +555,15 @@ def uninstall() -> int:
     routes = _route_lines(state)
     if routes:
         for route in routes:
-            print(f"  {console.info_mark()} {route}")
+            print(console.info_line(route))
     else:
-        print(f"  {console.info_mark()} nothing installed that this command owns")
+        print(console.info_line("nothing installed that this command owns"))
     if state.checkout is not None:
         print(
-            f"  {console.info_mark()} the checkout at {state.checkout} is your own "
-            "code — left untouched; remove it yourself if you want"
+            console.info_line(
+                f"the checkout at {state.checkout} is your own "
+                "code — left untouched; remove it yourself if you want"
+            )
         )
 
     if steps:
@@ -571,37 +574,45 @@ def uninstall() -> int:
 
     print()
     print(console.section("What is kept:"))
-    print(f"  {console.ok_mark()} configuration — {config.user_config_path().parent}")
+    print(console.ok_line(f"configuration — {config.user_config_path().parent}"))
     print(
-        f"  {console.ok_mark()} model cache — the standard Hugging Face cache, "
-        "shared with other tools"
+        console.ok_line(
+            "model cache — the standard Hugging Face cache, shared with other tools"
+        )
     )
     if state.history_file is not None:
         if not state.history_in_tree:
             print(
-                f"  {console.ok_mark()} session history — kept at "
-                f"{state.history_file} (outside the install tree)"
+                console.ok_line(
+                    f"session history — kept at "
+                    f"{state.history_file} (outside the install tree)"
+                )
             )
         elif copy_dest.exists():
             print(
-                f"  {console.ok_mark()} session history — a copy already exists "
-                f"at {copy_dest}"
+                console.ok_line(
+                    f"session history — a copy already exists at {copy_dest}"
+                )
             )
         elif keep_history:
             print(
-                f"  {console.ok_mark()} session history — copied to {copy_dest} "
-                "before the tree goes"
+                console.ok_line(
+                    f"session history — copied to {copy_dest} before the tree goes"
+                )
             )
         elif keep_history is False:
             print(
-                f"  {console.warn_mark()} session history — goes with the tree "
-                "(you declined the copy)"
+                console.warn_line(
+                    "session history — goes with the tree (you declined the copy)"
+                )
             )
         else:
             print(
-                f"  {console.info_mark()} session history — inside the tree; "
-                "this run changes nothing, re-run on a terminal to be offered "
-                "a copy before removal"
+                console.info_line(
+                    "session history — inside the tree; "
+                    "this run changes nothing, re-run on a terminal to be offered "
+                    "a copy before removal"
+                )
             )
 
     if guidance:
@@ -619,8 +630,10 @@ def uninstall() -> int:
         if not guidance:
             print()
             print(
-                f"  {console.ok_mark()} nothing to remove — the install is already "
-                "gone as far as this command is concerned"
+                console.ok_line(
+                    "nothing to remove — the install is already "
+                    "gone as far as this command is concerned"
+                )
             )
         return 0
 
@@ -662,12 +675,13 @@ def uninstall() -> int:
 
     print()
     print(
-        f"  {console.ok_mark()} removed — the menu and icon caches refresh at "
-        "the next login"
+        console.ok_line("removed — the menu and icon caches refresh at the next login")
     )
     if state.managed_root is not None or state.wiring is not None:
         print(
-            f"  {console.warn_mark()} do not run `tays setup` from a checkout "
-            "unless you mean to wire a fresh install"
+            console.warn_line(
+                "do not run `tays setup` from a checkout "
+                "unless you mean to wire a fresh install"
+            )
         )
     return 0

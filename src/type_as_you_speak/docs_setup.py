@@ -257,14 +257,14 @@ def ensure_docs(*, assume_yes: bool = False) -> int:
         return 0
     missing = gaps(state)
     if not missing:
-        print(f"  {console.ok_mark()} docs toolchain is ready — nothing to fix")
+        print(console.ok_line("docs toolchain is ready — nothing to fix"))
         return 0
 
     steps = plan(state)
     print()
     print(console.section("Docs toolchain — what is missing:"))
     for gap in missing:
-        print(f"  {console.miss_mark()} {gap}")
+        print(console.miss_line(gap))
     print()
     print(console.section("The fix — every command is printed before it runs:"))
     for step in steps:
@@ -330,8 +330,10 @@ def ensure_docs(*, assume_yes: bool = False) -> int:
     print(console.section("Docs toolchain after the fix:"))
     if final.ruby_present and final.bundle_present:
         print(
-            f"  {console.ok_mark()} ruby {final.ruby_version or '(version unparsable)'}"
-            f" + bundler {final.bundle_version or '(version unparsable)'} on PATH"
+            console.ok_line(
+                f"ruby {final.ruby_version or '(version unparsable)'}"
+                f" + bundler {final.bundle_version or '(version unparsable)'} on PATH"
+            )
         )
         print(
             console.note(
@@ -340,8 +342,10 @@ def ensure_docs(*, assume_yes: bool = False) -> int:
         )
         return 0
     print(
-        f"  {console.miss_mark()} docs toolchain still missing (declined, "
-        "guidance-only route, or a failed step); `make docs` fails until it "
-        "is available"
+        console.miss_line(
+            "docs toolchain still missing (declined, "
+            "guidance-only route, or a failed step); `make docs` fails until it "
+            "is available"
+        )
     )
     return 1

@@ -166,9 +166,9 @@ def install_for(desktop: str, data_home: Path | None = None) -> AddonResult:
 
 def print_result(result: AddonResult) -> None:
     for path in result.installed:
-        print(f"  {console.ok_mark()} {path}")
+        print(console.ok_line(path))
     if result.enabled is True:
-        print(f"  {console.ok_mark()} enabled {GNOME_EXTENSION_ID}")
+        print(console.ok_line(f"enabled {GNOME_EXTENSION_ID}"))
     if result.note:
         print(console.note(result.note))
 
@@ -196,9 +196,10 @@ def main(argv=None) -> int:
         desktop = detect_desktop()
         if desktop is None:
             print(
-                console.info_mark()
-                + " no KDE Plasma or GNOME desktop detected — skipping"
-                " the panel add-on"
+                console.info_line(
+                    "no KDE Plasma or GNOME desktop detected — skipping"
+                    " the panel add-on"
+                )
             )
             return 0
         targets = [desktop]

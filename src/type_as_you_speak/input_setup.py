@@ -491,20 +491,22 @@ def ensure_input(*, assume_yes: bool = False, include_packages: bool = True) -> 
     state = detect(include_packages=include_packages)
     if state.custom_socket and not state.socket_ok:
         print(
-            f"  {console.miss_mark()} your configured YDOTOOL_SOCKET is unreachable — "
-            "check your own daemon (see SECURITY.md)"
+            console.miss_line(
+                "your configured YDOTOOL_SOCKET is unreachable — "
+                "check your own daemon (see SECURITY.md)"
+            )
         )
         return 1
     missing = gaps(state)
     if not missing:
-        print(f"  {console.ok_mark()} typing input is complete — nothing to fix")
+        print(console.ok_line("typing input is complete — nothing to fix"))
         return 0
 
     steps = plan(state, include_packages=include_packages)
     print()
     print(console.section("Input stack — what is missing:"))
     for gap in missing:
-        print(f"  {console.miss_mark()} {gap}")
+        print(console.miss_line(gap))
     print()
     print(console.section("The fix — every command is printed before it runs:"))
     for step in steps:
@@ -548,29 +550,31 @@ def ensure_input(*, assume_yes: bool = False, include_packages: bool = True) -> 
     print()
     print(console.section("Typing input after the fix:"))
     if final.client_ok:
-        print(f"  {console.ok_mark()} ydotool client")
+        print(console.ok_line("ydotool client"))
     else:
         print(
-            f"  {console.miss_mark()} ydotool client — the package step above was "
-            "declined or failed"
+            console.miss_line(
+                "ydotool client — the package step above was declined or failed"
+            )
         )
     if final.socket_ok:
-        print(f"  {console.ok_mark()} ydotool daemon socket")
+        print(console.ok_line("ydotool daemon socket"))
     elif final.custom_socket:
         detail = "custom YDOTOOL_SOCKET — check your own daemon (SECURITY.md)"
-        if console.color_enabled():
-            print(f"  {console.info_mark()} {detail}")
-        else:
-            print(f"  [i]    {detail}")
+        print(console.info_line(detail))
     elif final.uinput == "ok":
         print(
-            f"  {console.ok_mark()} /dev/uinput writable — ydotoold starts on first "
-            "dictation if it is not running"
+            console.ok_line(
+                "/dev/uinput writable — ydotoold starts on first "
+                "dictation if it is not running"
+            )
         )
     else:
         print(
-            f"  {console.miss_mark()} /dev/uinput {final.uinput} — dictation stays "
-            "on the clipboard fallback"
+            console.miss_line(
+                f"/dev/uinput {final.uinput} — dictation stays "
+                "on the clipboard fallback"
+            )
         )
     return 0 if (final.client_ok and final.socket_ok) else 1
 

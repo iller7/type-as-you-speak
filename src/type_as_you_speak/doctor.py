@@ -398,7 +398,7 @@ def _report() -> dict:
 
 
 def _mark(ok: bool, text: str) -> str:
-    return f"  {console.ok_mark() if ok else console.miss_mark()} {text}"
+    return console.ok_line(text) if ok else console.miss_line(text)
 
 
 def _render(rep: dict) -> str:
@@ -554,15 +554,19 @@ def _render(rep: dict) -> str:
             # never runs them). An AMD card beside the NVIDIA one is not
             # the dictation GPU and stays silent.
             lines.append(
-                f"  {console.info_mark()} AMD card detected ({amd_gpu}) - "
-                "no usable ROCm build; the manual steps (never run here):"
+                console.info_line(
+                    f"AMD card detected ({amd_gpu}) - "
+                    "no usable ROCm build; the manual steps (never run here):"
+                )
             )
             for guidance_line in device["rocm_guidance"]:
                 lines.append(f"    {guidance_line}")
         else:
             lines.append(
-                f"  {console.ok_mark()} AMD card detected ({amd_gpu}) - "
-                "the installed build reports GPU access"
+                console.ok_line(
+                    f"AMD card detected ({amd_gpu}) - "
+                    "the installed build reports GPU access"
+                )
             )
     if device["ladder"]:
         lines.append(f"  fallback order: {' -> '.join(device['ladder'])}")
@@ -612,7 +616,7 @@ def _render(rep: dict) -> str:
         )
     lines += ["", console.section("Configuration")]
     if rep["warnings"]:
-        lines += [f"  {console.warn_mark()} {warning}" for warning in rep["warnings"]]
+        lines += [console.warn_line(warning) for warning in rep["warnings"]]
     else:
         lines.append(_mark(True, "no warnings"))
     return "\n".join(lines)
