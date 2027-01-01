@@ -353,7 +353,7 @@ def theme_swatch(slug: str, height: int = SWATCH_HEIGHT) -> QPixmap | None:
 
 
 def system_swatch(height: int = SWATCH_HEIGHT) -> QPixmap:
-    """The Dictation Default entry's chip (#1074): the same ink/face/
+    """The System Default entry's chip (#1074): the same ink/face/
     accent bands as every theme row, built from the palette the entry
     resolves to — the identity palette the desktop's current scheme
     selects. The entry has no theme of its own, so it reads as the

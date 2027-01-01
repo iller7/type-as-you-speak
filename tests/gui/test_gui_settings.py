@@ -993,7 +993,7 @@ def test_picking_a_theme_applies_without_saving(standalone):
 def test_theme_entries_carry_their_swatch(standalone):
     """#938/#1074: every appearance entry shows a mark beside the prose,
     the way the model rows show their vendor marks — the theme rows their
-    colour chip, and the Dictation Default entry the same chip built from
+    colour chip, and the System Default entry the same chip built from
     the palette it resolves to, so the combo reads as one swatch family
     instead of half marked."""
     combo = standalone._fields["appearance"]
@@ -3192,7 +3192,7 @@ def test_the_user_s_edit_stands_the_widget_callout_down(standalone):
 
 def test_an_unknown_appearance_theme_rises_a_callout_naming_the_themes(standalone):
     """#1080: appearance = "ayu-lightd" names no theme. The combo falls back
-    to Dictation Default in silence today — the callout names the valid
+    to System Default in silence today — the callout names the valid
     themes and what the config specifies. The combo library checks the
     option set the combo itself carries (its item data)."""
     from type_as_you_speak import config, gui_wave
