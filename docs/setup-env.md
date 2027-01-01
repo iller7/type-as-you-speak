@@ -13,6 +13,7 @@ cd type-as-you-speak
 uv sync --locked --python 3.14 --extra gui
 uv run --locked tays --help
 uv run --locked tays --version
+uv run --locked tays setup
 ```
 
 `make setup` runs `uv sync --locked --extra gui` using the selected interpreter. 
