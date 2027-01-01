@@ -2180,6 +2180,46 @@ def test_the_twin_note_does_not_go_stale_when_the_language_returns(
     )
 
 
+def test_the_twin_note_stands_down_when_the_engine_leaves_whisper(
+    make_monitor, monkeypatch
+):
+    """#1160: the model-family note belongs to the ACTIVE engine's
+    language. A note raised under whisper must not survive an engine
+    switch — the stale line the walk hit read "small.en is English-only
+    ..." while the config named a different engine. The note is re-derived
+    on the engine change alike: it stands down under a torch-chain engine
+    and re-rises when whisper returns with its stored language."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui_data
+
+    mon = make_monitor()
+    lc = mon._settings._lifecycle
+    monkeypatch.setattr(lc, "_model_cached", lambda name: True)
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    s = mon._settings
+    # A non-English pick under whisper raises the model-family note.
+    s.lang_combo.setCurrentText(gui_data._lang_display("ar"))
+    QApplication.processEvents()
+    assert "English-only" in mon.statusBar().currentMessage(), (
+        "the model-family note did not rise"
+    )
+    # Switching the engine to granite stands the note down.
+    s._eng_btns["granite"].setChecked(True)
+    QApplication.processEvents()
+    assert "English-only" not in mon.statusBar().currentMessage(), (
+        "the model-family note survived the engine switch"
+    )
+    # Back to whisper it re-derives from the stored language.
+    s._eng_btns["whisper"].setChecked(True)
+    QApplication.processEvents()
+    assert "English-only" in mon.statusBar().currentMessage(), (
+        "the model-family note did not re-rise for whisper"
+    )
+
+
 def test_a_blocked_language_pick_begins_the_journey_when_none_is_active(
     make_monitor, monkeypatch
 ):
