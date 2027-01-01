@@ -131,6 +131,7 @@ def _no_docs_state(**overrides):
         bundle_version="4.1.1",
         ruby_pin="3.3.14",
         bundler_pin="4.1.1",
+        ruby_headers=True,
     )
     base.update(overrides)
     return docs_setup.DocsState(**base)

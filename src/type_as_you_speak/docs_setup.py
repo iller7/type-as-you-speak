@@ -41,6 +41,11 @@ PACKAGE_MAP = {
     ("ruby", "dnf"): "ruby",
     ("bundle", "apt-get"): "ruby-bundler",
     ("bundle", "dnf"): "rubygem-bundler",
+    # The development headers: native gems in the docs build (bigdecimal
+    # via sass-embedded's google-protobuf) compile against ruby.h, which
+    # the runtime packages alone do not carry.
+    ("headers", "apt-get"): "ruby-dev",
+    ("headers", "dnf"): "ruby-devel",
 }
 
 # A source checkout is the only place the docs toolchain is a requirement:
@@ -61,6 +66,7 @@ class DocsState:
     bundle_version: str | None  # the version bundle reports
     ruby_pin: str | None  # docs/.ruby-version, when readable
     bundler_pin: str | None  # Gemfile.lock's BUNDLED WITH, when readable
+    ruby_headers: bool | None  # ruby.h present in ruby's header dir (None: not probed)
 
 
 @dataclass
@@ -101,6 +107,30 @@ def _tool_version(exe: str, pattern: str) -> str | None:
     return match.group(1) if match else None
 
 
+def _ruby_headers() -> bool | None:
+    """Whether ruby's own header directory holds ruby.h — the file mkmf
+    looks for when a native gem compiles. None when ruby is absent or the
+    probe fails: detection degrades instead of raising, and an unparsable
+    probe says nothing about the headers."""
+    if shutil.which("ruby") is None:
+        return None
+    try:
+        result = subprocess.run(
+            ["ruby", "-rrbconfig", "-e", "print RbConfig::CONFIG['rubyhdrdir']"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0:
+        return None
+    hdr = result.stdout.decode(errors="replace").strip()
+    if not hdr:
+        return None
+    return os.path.isfile(os.path.join(hdr, "ruby.h"))
+
+
 def _ruby_pin(docs: Path) -> str | None:
     try:
         text = (docs / ".ruby-version").read_text(encoding="utf-8").strip()
@@ -137,6 +167,7 @@ def detect() -> DocsState:
             bundle_version=None,
             ruby_pin=None,
             bundler_pin=None,
+            ruby_headers=None,
         )
     docs = CHECKOUT_GEMFILE.parent
     pm = _detect_pm()
@@ -151,6 +182,7 @@ def detect() -> DocsState:
         bundle_version=_tool_version("bundle", r"([\d.]+)"),
         ruby_pin=_ruby_pin(docs),
         bundler_pin=_bundler_pin(docs),
+        ruby_headers=_ruby_headers(),
     )
 
 
@@ -166,6 +198,11 @@ def gaps(state: DocsState) -> list[str]:
     if not state.bundle_present:
         pin = f" (Gemfile.lock pins {state.bundler_pin})" if state.bundler_pin else ""
         out.append(f"Bundler (`bundle`) not found on PATH{pin} — docs builds need it")
+    if state.ruby_headers is False:
+        out.append(
+            "Ruby headers not found — the docs build's native gems compile "
+            "against ruby.h and need the development headers"
+        )
     return out
 
 
@@ -175,7 +212,11 @@ def plan(state: DocsState) -> list[Step]:
     if not state.in_checkout:
         return []
     steps: list[Step] = []
-    if not state.ruby_present or not state.bundle_present:
+    if (
+        not state.ruby_present
+        or not state.bundle_present
+        or state.ruby_headers is False
+    ):
         if state.pm:
             packages: list[str] = []
             for exe, present in (
@@ -186,6 +227,10 @@ def plan(state: DocsState) -> list[Step]:
                     pkg = PACKAGE_MAP[(exe, state.pm)]
                     if pkg not in packages:
                         packages.append(pkg)
+            if state.ruby_headers is False:
+                pkg = PACKAGE_MAP[("headers", state.pm)]
+                if pkg not in packages:
+                    packages.append(pkg)
             steps.append(
                 Step(
                     what="install the docs toolchain packages ("
@@ -198,8 +243,9 @@ def plan(state: DocsState) -> list[Step]:
         else:
             steps.append(
                 Step(
-                    what="no known package manager (dnf/apt-get) — install Ruby "
-                    "and Bundler yourself (see docs/contributor-setup.md)",
+                    what="no known package manager (dnf/apt-get) — install Ruby, "
+                    "Bundler and the development headers yourself "
+                    "(see docs/contributor-setup.md)",
                 )
             )
     return steps
@@ -346,7 +392,7 @@ def ensure_docs(*, assume_yes: bool = False) -> int:
     final = detect()
     print()
     print(console.section("Docs toolchain after the fix:"))
-    if final.ruby_present and final.bundle_present:
+    if final.ruby_present and final.bundle_present and final.ruby_headers is not False:
         print(
             console.ok_line(
                 f"ruby {final.ruby_version or '(version unparsable)'}"
