@@ -122,3 +122,13 @@ def test_the_plan_dialect_has_one_home(monkeypatch):
     assert console.plan_line("do it yourself", runs=False) == "  [i] do it yourself"
     assert console.plan_detail("uv pip install x") == "      uv pip install x"
     assert console.command_echo("uv pip install x") == "  $ uv pip install x"
+
+
+def test_the_failure_line_is_the_one_stderr_shape(capsys):
+    # A command's failure rides stderr as `tays: <message>` — the one
+    # shape every failure path uses (#1134). It prints directly: the
+    # stream is the fact, and stdout stays clean for the result.
+    console.fail("cannot open log: OSError")
+    captured = capsys.readouterr()
+    assert captured.err == "tays: cannot open log: OSError\n"
+    assert captured.out == ""

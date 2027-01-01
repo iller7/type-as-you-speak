@@ -21,7 +21,7 @@ from pathlib import Path
 if os.name == "posix":
     import fcntl
 
-from . import readback, runtime, state_files, status, system
+from . import console, readback, runtime, state_files, status, system
 
 
 def source_environment_lock():
@@ -429,10 +429,7 @@ def _reexec_with_overrides(_args) -> int:
     try:
         os.execve(sys.executable, argv, env)
     except OSError as error:
-        print(
-            f"tays: cannot restart with the per-run overrides: {error}",
-            file=sys.stderr,
-        )
+        console.fail(f"cannot restart with the per-run overrides: {error}")
         return 1
     return 1  # unreachable — execve does not return
 
@@ -482,7 +479,7 @@ def cmd_start(_args) -> int:
         engine = cfg.get("engine")
         hint = _start_blocked_hint(engine, cfg.get("model_name"))
         if hint:
-            print(f"tays: {hint}", file=sys.stderr)
+            console.fail(hint)
             return 2
         if cfg.get("pill_mode"):
             # #647: the pill is its own window — launch it here, the one
@@ -564,7 +561,7 @@ def _stop_session(args, pid: int) -> int:
     system._log_line(f"STOP (manual) session_pid={pid}")
     stopped = _stop_owner(system._pidfile(), pid, escalate=True)
     if not stopped and system._is_running() == (True, pid):
-        print("tays: cannot confirm session shutdown", file=sys.stderr)
+        console.fail("cannot confirm session shutdown")
         if as_json:
             print(json.dumps(status._status_dict()))
         return 1
@@ -607,7 +604,7 @@ def _cancel_session(pid: int, as_json: bool) -> int:
     # the signal — a killed session commits nothing either.
     cancelled = _stop_owner(system._pidfile(), pid, escalate=True, sig=signal.SIGUSR1)
     if not cancelled and system._is_running() == (True, pid):
-        print("tays: cannot confirm session shutdown", file=sys.stderr)
+        console.fail("cannot confirm session shutdown")
         if as_json:
             print(json.dumps(status._status_dict()))
         return 1
@@ -665,7 +662,7 @@ def cmd_toggle(_args) -> int:
     try:
         out = open(system._logfile(), "ab")
     except OSError as e:
-        print(f"tays: cannot open log: {type(e).__name__}", file=sys.stderr)
+        console.fail(f"cannot open log: {type(e).__name__}")
         return 1
     if not getattr(_args, "json", False):
         # #771/#774: the flow is preparing -> ready. The body promises the

@@ -45,7 +45,7 @@ from PySide6.QtCore import QObject, QTimer
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from . import gui_wave, privacy, session_log
+from . import console, gui_wave, privacy, session_log
 from .gui_status import StatusReader
 from .gui_wave import PHASE_SHORT
 
@@ -286,20 +286,18 @@ def main() -> int:
     gui_wave.apply_app_palette()
     platform = app.platformName()
     if platform in _HEADLESS_PLATFORMS:
-        print(
-            f"tays: the tray icon needs a desktop session - "
+        console.fail(
+            "the tray icon needs a desktop session - "
             f"the Qt platform '{platform}' is headless, so no icon can "
-            "appear. Start the tray from a desktop session instead.",
-            file=sys.stderr,
+            "appear. Start the tray from a desktop session instead."
         )
         return 1
     icon = TrayIcon()
     icon.tray_icon.show()
     if not icon.tray_available():
-        print(
-            "tays: no system tray is available on this desktop "
-            "(no StatusNotifier host) - use `tays monitor` or bind `tays toggle`.",
-            file=sys.stderr,
+        console.fail(
+            "no system tray is available on this desktop "
+            "(no StatusNotifier host) - use `tays monitor` or bind `tays toggle`."
         )
         icon.tray_icon.hide()
         return 1

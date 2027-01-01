@@ -52,6 +52,7 @@ from . import config as _config
 from . import privacy as _privacy
 
 from . import (
+    console,
     devices,
     engines,
     system,
@@ -325,7 +326,7 @@ def cmd_monitor(_args) -> int:
             )
             return 0
         except Exception as e:
-            print(f"tays: failed to launch window: {e!r}", file=sys.stderr)
+            console.fail(f"failed to launch window: {e!r}")
             return 1
     # The launcher pointed this child's stdout/stderr at monitor.log; stamp
     # every line it writes there (#964, like the tray's #953) — its own
@@ -403,10 +404,7 @@ def cmd_tray(_args) -> int:
             )
             return 0
         except Exception as e:
-            print(
-                f"tays: failed to launch the tray icon: {e!r}",
-                file=sys.stderr,
-            )
+            console.fail(f"failed to launch the tray icon: {e!r}")
             return 1
     # The launcher pointed this child's stdout/stderr at tray.log; stamp
     # every line it writes there (#953) — its own prints and Qt's category
@@ -460,7 +458,7 @@ def _record_pill_open() -> None:
             [("config", path, tomlkit.dumps(doc))], path.parent
         )
     except Exception as exc:  # noqa: BLE001 - the open matters more than the record
-        print(f"tays: could not record the pill setting: {exc!r}", file=sys.stderr)
+        console.fail(f"could not record the pill setting: {exc!r}")
 
 
 def cmd_pill(_args) -> int:
@@ -493,10 +491,7 @@ def cmd_pill(_args) -> int:
             )
             return 0
         except Exception as e:
-            print(
-                f"tays: failed to launch the pill: {e!r}",
-                file=sys.stderr,
-            )
+            console.fail(f"failed to launch the pill: {e!r}")
             return 1
     # The launcher pointed this child's stdout/stderr at pill.log; stamp
     # every line it writes there (#964, like the tray's #953).

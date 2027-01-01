@@ -43,7 +43,6 @@ import os
 import platform
 import shutil
 import subprocess
-import sys
 import webbrowser
 from datetime import datetime, timezone
 from pathlib import Path
@@ -52,6 +51,7 @@ from urllib.parse import urlencode
 from . import (
     __version__,
     config,
+    console,
     debug,
     doctor,
     logs,
@@ -400,7 +400,7 @@ def cmd_bug_report(args) -> int:
     report, never a verdict; exit 1 only when the file could not be written."""
     result = submit_bundle(output=getattr(args, "output", None))
     if result["route"] == "error":
-        print(f"tays: {result['detail']}", file=sys.stderr)
+        console.fail(result["detail"])
         return 1
     print(f"Saved your diagnostic report:\n  {result['path']}")
     if result["browser_opened"]:

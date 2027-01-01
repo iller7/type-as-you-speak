@@ -19,7 +19,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from . import autostart
+from . import autostart, console
 from .xdg import xdg_base
 
 PROJECT_NAME = "type-as-you-speak"
@@ -516,7 +516,7 @@ def cmd_use_checkout(args) -> int:
     try:
         use_checkout(args.path)
     except WiringError as error:
-        print(f"tays: {error}", file=sys.stderr)
+        console.fail(str(error))
         return 1
     return 0
 

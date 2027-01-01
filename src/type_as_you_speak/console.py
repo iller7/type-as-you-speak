@@ -22,7 +22,8 @@ The visual-language convention for the text CLI surfaces (#1134): a report
 or fixer surface (``setup``, ``uninstall``, ``doctor``, the fixers) speaks
 through this module — marks, sections, ``check_lines``, ``note``,
 ``fail_note``, ``kv``, the plan dialect (``plan_line``, ``plan_detail``,
-``command_echo``) — so one kind of fact wears one chrome everywhere.
+``command_echo``) and the stderr failure line (``fail``) — so one kind of
+fact wears one chrome everywhere.
 Raw ``print`` stays for what this module deliberately does not own:
 structural spacing between sections, and verbatim machine-readable output.
 Which stream a command's line rides is a command-output rule, stated in
@@ -129,6 +130,15 @@ def fail_note(text: str) -> str:
     if color_enabled():
         return f"  {miss_mark()} {text}"
     return f"  !! {text}"
+
+
+def fail(message: str) -> None:
+    """The command's failure line: ``tays: <message>`` on stderr — the one
+    shape every failure path rides (#1134's stream rule: a command's result
+    on stdout, its failure here), so logs, scripts and the Monitor's reader
+    see a single prefix. This helper prints directly rather than returning
+    a string: the stream is the fact, and there is nothing to compose."""
+    print(f"tays: {message}", file=sys.stderr)
 
 
 def kv(key: str, value: str) -> str:

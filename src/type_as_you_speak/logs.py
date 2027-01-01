@@ -22,7 +22,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import system
+from . import console, system
 
 # The one-shot tail window; --lines overrides it.
 DEFAULT_TAIL_LINES = 20
@@ -68,15 +68,9 @@ def cmd_logs(args) -> int:
     data = _read_log(path)
     if data is None:
         if path.exists():
-            print(
-                f"tays: cannot read the session log at {path}",
-                file=sys.stderr,
-            )
+            console.fail(f"cannot read the session log at {path}")
         else:
-            print(
-                "tays: no session log yet - run 'tays start' or 'tays toggle' first",
-                file=sys.stderr,
-            )
+            console.fail("no session log yet - run 'tays start' or 'tays toggle' first")
         return 1
     for line in _tail_lines(data, count):
         print(line)
@@ -93,10 +87,7 @@ def _follow_log(path: Path, count: int) -> int:
     data = _read_log(path)
     if data is None:
         if path.exists():
-            print(
-                f"tays: cannot read the session log at {path}",
-                file=sys.stderr,
-            )
+            console.fail(f"cannot read the session log at {path}")
             return 1
         data = b""  # No log yet: the loop waits for it to appear.
     for line in _tail_lines(data, count):
