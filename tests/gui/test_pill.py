@@ -489,6 +489,33 @@ def test_pill_action_row_mirrors_the_live_row(pill):
     assert not pill.copy_btn.icon().isNull()
 
 
+def test_pill_restyls_when_the_appearance_changes(pill, tmp_path):
+    """#1155: the pill lives in its own process, so the settings save's
+    emit never reaches it — its tick re-checks the config's mtime and a
+    moved appearance restyles the card through the bridge, the same path
+    the main window takes. An unchanged file stays quiet."""
+    import os
+
+    from type_as_you_speak import gui_wave
+
+    cfg = tmp_path / "type-as-you-speak"
+    cfg.mkdir()
+    config_file = cfg / "config.toml"
+    config_file.write_text('appearance = "light"\n', encoding="utf-8")
+    os.utime(config_file, ns=(1_000_000_000_000_000_000,) * 2)
+    try:
+        pill._refresh_appearance()
+        assert pill.card._tokens is gui_wave.PALETTE_LIGHT
+        config_file.write_text('appearance = "dracula"\n', encoding="utf-8")
+        os.utime(config_file, ns=(2_000_000_000_000_000_000,) * 2)
+        pill._refresh_appearance()
+        assert pill.card._tokens is gui_wave.THEMES["dracula"]
+        pill._refresh_appearance()  # same mtime — the tick must not re-read
+        assert pill.card._tokens is gui_wave.THEMES["dracula"]
+    finally:
+        gui_wave.set_appearance(None)
+
+
 def test_pill_start_is_pressable_while_idle(pill, monkeypatch):
     # #703: the Live tab's stance carried to the pill — idle Start is
     # enabled and pressing it starts dictation; only an action in flight
