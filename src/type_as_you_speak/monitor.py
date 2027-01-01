@@ -116,6 +116,15 @@ TAB_INDEX = {
 # MonitorWindow.__init__); the first-run guidance switches to it.
 _MODEL_TAB_INDEX = TAB_INDEX["model"]
 
+# The canonical tab name per index, derived from TAB_INDEX (#1154): the
+# Monitor publishes its active tab so the start path's pill guard can tell
+# "the Live tab renders the surface" from "the window is merely open".
+# Aliases (model/settings, advanced/typing_stability) share an index; the
+# first declaration wins, and the guard only ever compares against Live.
+_TAB_NAME: dict[int, str] = {}
+for _name, _index in TAB_INDEX.items():
+    _TAB_NAME.setdefault(_index, _name)
+
 # "History" — the tab added second, next to Live (see the addTab order in
 # MonitorWindow.__init__); opening it refreshes the entry list from the
 # store, so a session that ended since the last visit is reflected.
@@ -174,6 +183,7 @@ class MonitorWindow(QMainWindow):
         self._next_meter_request = 0.0
         self._transcript_file = state_files.transcript_file()
         self._req_file = state_dir / "window.request"
+        self._tab_file = state_files.tab_file()
         self._last_req = None
         self._first_shown = False
         # Live scope (the shared QML file): its path + the ring of samples it draws.
@@ -671,6 +681,21 @@ class MonitorWindow(QMainWindow):
             # The entry list is a live view of the store, not configuration:
             # rebuild it when the tab is opened.
             self._settings.page("history").refresh()
+        self._publish_active_tab()
+
+    def _publish_active_tab(self) -> None:
+        """The active tab, published for the start path's pill guard
+        (#1154): the auto-launched pill skips only while the Live tab
+        actually renders the surface — a Monitor open on another tab must
+        not swallow the pill the checked setting promised. Best effort
+        like the request file: a state-file hiccup never breaks the strip."""
+        try:
+            self._tab_file.write_text(
+                _TAB_NAME.get(self.tabs.currentIndex(), "monitor"),
+                encoding="utf-8",
+            )
+        except OSError:
+            pass
 
     # ---- context help for the Live tab's own views ----------------------------
     def _help_register(self, w: QWidget, tip: str, title: str) -> None:

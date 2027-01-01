@@ -33,7 +33,7 @@ Les modules complémentaires optionnels vivent dans leurs propres lieux : l'appl
 
 ## Procédure manuelle de repli
 
-La procédure manuelle reste la solution de repli — par exemple quand l'application elle-même est cassée — et couvre les mêmes surfaces : l'arbre d'installation, le lien PATH, les entrées bureau et les icônes, la page de manuel mise en scène, les complétions shell et l'état du câblage.
+La procédure manuelle reste la solution de repli — par exemple quand l'application elle-même est cassée — et couvre les mêmes surfaces : l'arbre d'installation, le lien PATH, les entrées bureau et les icônes, la page de manuel mise en scène, les complétions shell, les caches Qt de l'application et l'état du câblage.
 
 ```bash
 # L'arbre d'installation : environnements, lanceur, liens et verrou d'installation.
@@ -56,6 +56,11 @@ rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/type-as-
 rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/man/man1/tays.1"
 rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions/tays"
 rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/zsh/site-functions/_tays"
+
+# Les répertoires de cache Qt de l'application — le nom actuel et l'ancien.
+# Ce sont des résidus régénérables, leur suppression est donc toujours sûre.
+rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/type-as-you-speak" \
+       "${XDG_CACHE_HOME:-$HOME/.cache}/tays"
 
 # L'état du câblage source-first : sans lui, `tays` résout à nouveau vers
 # l'installation instantanée (ou votre PATH) au lieu du checkout.

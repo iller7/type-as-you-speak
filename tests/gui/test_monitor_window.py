@@ -342,6 +342,21 @@ def test_tab_index_matches_the_built_tab_strip(make_monitor):
     assert all(0 <= i < mon.tabs.count() for i in m.TAB_INDEX.values())
 
 
+def test_tab_changes_publish_the_active_tab(make_monitor):
+    # #1154: the start path's pill guard reads the published active tab —
+    # the window opens on Live and every change republishes, so the guard
+    # can tell "the Live tab renders the surface" from "merely open".
+    from type_as_you_speak import monitor as m
+    from type_as_you_speak import state_files
+
+    mon = make_monitor()
+    assert state_files.tab_file().read_text() == "monitor"  # opens on Live
+    mon.tabs.setCurrentIndex(m.TAB_INDEX["system"])
+    assert state_files.tab_file().read_text() == "system"
+    mon.tabs.setCurrentIndex(m.TAB_INDEX["monitor"])
+    assert state_files.tab_file().read_text() == "monitor"
+
+
 def test_poll_request_ignores_an_empty_file_but_consumes_it(make_monitor):
     mon = make_monitor()
     start_tab = mon.tabs.currentIndex()
@@ -1958,6 +1973,45 @@ def test_the_first_start_advances_the_guide_and_stands_the_callout_down(
     assert not s.callout_install.isVisible()
 
 
+def test_a_blocked_engine_switch_at_step_three_steps_back_down(
+    make_monitor, monkeypatch
+):
+    """#1156: Step 3 is not terminal against a new choice — the journey
+    reached it on the first engine, and a switch to a blocked engine
+    (tools missing) steps back down to Step 1: the callout row rises
+    beside Install system tools and the guide re-points, instead of the
+    row staying hidden and the Help panel keeping the stale engine's
+    copy. The whisper reference behaviour, on the torch path."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    state = {"engine": "whisper", "tools_missing": False, "model_cached": False}
+    _stub_engine_state(monkeypatch, mon, state)
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    s = mon._settings
+    lc = s._lifecycle
+    # Resolve the first engine's blocker and press Start — Step 3.
+    state["model_cached"] = True
+    lc._download_finished("ready", 0)
+    QApplication.processEvents()
+    mon._show_phase({"state": "listening"})
+    QApplication.processEvents()
+    assert s.journey_state() == (True, 3)
+    # The user switches to a torch engine whose tools are missing.
+    state["engine"] = "cohere"
+    state["tools_missing"] = True
+    state["model_cached"] = False
+    lc._apply_engine_state()
+    lc.journey_note_user_choice()
+    QApplication.processEvents()
+    assert s.journey_state() == (True, 1), "the step-3 journey swallowed the switch"
+    assert s.callout_install.isVisible(), "the callout did not rise on the switch"
+    assert not s.callout_download.isVisible()
+
+
 def test_dismissal_ends_the_journey_and_a_refused_start_begins_it_again(
     make_monitor,
 ):
@@ -2177,6 +2231,46 @@ def test_the_twin_note_does_not_go_stale_when_the_language_returns(
     QApplication.processEvents()
     assert "English-only" not in mon.statusBar().currentMessage(), (
         "the model-family note went stale after the language returned"
+    )
+
+
+def test_the_twin_note_stands_down_when_the_engine_leaves_whisper(
+    make_monitor, monkeypatch
+):
+    """#1160: the model-family note belongs to the ACTIVE engine's
+    language. A note raised under whisper must not survive an engine
+    switch — the stale line the walk hit read "small.en is English-only
+    ..." while the config named a different engine. The note is re-derived
+    on the engine change alike: it stands down under a torch-chain engine
+    and re-rises when whisper returns with its stored language."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui_data
+
+    mon = make_monitor()
+    lc = mon._settings._lifecycle
+    monkeypatch.setattr(lc, "_model_cached", lambda name: True)
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    s = mon._settings
+    # A non-English pick under whisper raises the model-family note.
+    s.lang_combo.setCurrentText(gui_data._lang_display("ar"))
+    QApplication.processEvents()
+    assert "English-only" in mon.statusBar().currentMessage(), (
+        "the model-family note did not rise"
+    )
+    # Switching the engine to granite stands the note down.
+    s._eng_btns["granite"].setChecked(True)
+    QApplication.processEvents()
+    assert "English-only" not in mon.statusBar().currentMessage(), (
+        "the model-family note survived the engine switch"
+    )
+    # Back to whisper it re-derives from the stored language.
+    s._eng_btns["whisper"].setChecked(True)
+    QApplication.processEvents()
+    assert "English-only" in mon.statusBar().currentMessage(), (
+        "the model-family note did not re-rise for whisper"
     )
 
 
@@ -3528,6 +3622,34 @@ def test_tool_install_success_moves_the_callout_to_download(make_monitor, monkey
     assert "choose Download" in body, (
         "the step guide kept the stale install language after the tools "
         "were installed (#1028)"
+    )
+    # #1156: the status line names the ACTUAL next step — Verify has
+    # nothing to check while the model is not on this machine.
+    assert mon.statusBar().currentMessage() == (
+        "Tools installed. Download the model, then Verify it."
+    )
+
+
+def test_the_install_line_keeps_verify_when_the_model_is_cached(
+    make_monitor, monkeypatch
+):
+    """#1156's other half: with the model cached, the install line's
+    Verify step is the real next one — the conditional wording only
+    moves when the guidance rule actually points at Download."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    state = {"engine": "granite", "tools_missing": True, "model_cached": True}
+    _stub_engine_state(monkeypatch, mon, state)
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    state["tools_missing"] = False
+    mon._settings._lifecycle._install_finished("installed", 0)
+    QApplication.processEvents()
+    assert mon.statusBar().currentMessage() == (
+        "Tools installed. Select Verify to check the model."
     )
 
 

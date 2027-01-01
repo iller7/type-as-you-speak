@@ -105,6 +105,7 @@ def _close_choice_box(parent: QWidget | None) -> tuple[QMessageBox, list]:
             'dictation pill".'
         )
     )
+    gui_wave.style_message_box(box)
     once_btn = box.addButton(
         box.tr("Just this time"), QMessageBox.ButtonRole.AcceptRole
     )

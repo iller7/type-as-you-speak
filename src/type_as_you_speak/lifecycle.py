@@ -299,10 +299,10 @@ def pill_up() -> bool:
 
 def monitor_up() -> bool:
     """True when the Monitor window is open (#834) — the same non-mutating
-    monitor.pid probe the refusal-guide path uses: held means a window is
-    alive to show the live surface. The start path uses it to skip the
-    redundant auto-launched pill, since the Monitor's Live tab already
-    renders the same phase/waveform/transcript card."""
+    monitor.pid probe the refusal-guide path uses. The start path's pill
+    guard pairs it with the published active tab (#1154): a held lock only
+    means a window is alive; the pill skips only while the Live tab
+    actually renders the surface."""
     lock = _acquire_lock("monitor.pid", None)
     if lock is None:
         return True
@@ -348,16 +348,30 @@ def _spawn_pill() -> None:
         pass
 
 
+def _monitor_live_visible() -> bool:
+    """Whether the open Monitor's Live tab is the visible surface (#1154):
+    the Monitor publishes its active tab on every change. A missing file
+    reads as Live — the window opens on the Live tab, so a missing file
+    means the default (or a failed write), and the guard's safe direction
+    is the one that never doubles the surface."""
+    try:
+        return state_files.tab_file().read_text().strip() == "monitor"
+    except OSError:
+        return True
+
+
 def _ensure_pill() -> None:
     """#647: the auto path — starting a dictation launches the pill
-    detached unless one is already up, or the Monitor's Live tab already
+    detached unless one is already up, or the Monitor's Live tab actually
     renders the surface (#834: a duplicate would only re-centre on Wayland
-    and read as a glitch). The manual path is show_pill(). The pill.pid
-    probe keeps a running pill from spawning a second process; the child
-    re-checks the same lock, so any race stays harmless."""
+    and read as a glitch; #1154: a Monitor open on another tab renders
+    nothing, so the pill the checked setting promised still opens). The
+    manual path is show_pill(). The pill.pid probe keeps a running pill
+    from spawning a second process; the child re-checks the same lock, so
+    any race stays harmless."""
     if pill_up():
         return  # a pill is already running — nothing to do
-    if monitor_up():
+    if monitor_up() and _monitor_live_visible():
         return
     _spawn_pill()
 

@@ -158,17 +158,18 @@ class SystemPage(QWidget):
         # the desktop. The combo's text is prose; the stored value is the
         # item's data ("system" | theme slug), like history_retention.
         self.fields["appearance"] = QComboBox()
-        # #1017/#992: the default entry names the designed look it ships
-        # with — "Dictation Default". The prose changed, the vocabulary
-        # did not: the data stays "system" (the entry follows the
-        # desktop's scheme — no behaviour change). #1074: it wears the
+        # #1147: the default entry is "System Default" — the walkthrough
+        # rename that supersedes #1017's "Dictation Default", because the
+        # entry follows the desktop's light/dark setting and the new name
+        # states what it does. The data stays "system" (the entry follows
+        # the desktop's scheme — no behaviour change). #1074: it wears the
         # theme rows' colour chip too — the same ink/face/accent bands,
         # built from the palette the entry resolves to (the identity
         # palette the desktop's scheme selects), so the combo reads as
         # one swatch family instead of half marked.
         self.fields["appearance"].addItem(
             QIcon(gui_wave.system_swatch()),
-            self.tr("Dictation Default"),
+            self.tr("System Default"),
             "system",
         )
         # #851: the identity pair holds rows 2-3 (Light, Dark); every other
@@ -447,6 +448,7 @@ class SystemPage(QWidget):
             self,
         )
         box.setButtonText(QMessageBox.StandardButton.Ok, self.tr("Fix input stack"))
+        gui_wave.style_message_box(box)
         return box.exec() == QMessageBox.StandardButton.Ok
 
     def _apply_input_fix(self, steps: list, state: input_setup.InputState) -> None:
