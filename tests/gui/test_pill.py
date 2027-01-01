@@ -340,6 +340,29 @@ def test_close_prompt_points_to_settings():
     assert box.buttonRole(cancel) == QMessageBox.ButtonRole.RejectRole
 
 
+def test_close_choice_box_wears_the_scheme_tokens():
+    """#1158: the confirmation dialog wears the scheme's tokens directly —
+    surface, body ink and buttons from one palette — because the platform
+    style renders parts of a QMessageBox outside the app palette's reach
+    (the mixed-ink dialog under a dark theme: dark surface, dark body
+    text, light buttons). Both schemes, one implementation."""
+    from type_as_you_speak import gui_wave, pill as pill_module
+
+    try:
+        for scheme, tokens in (
+            ("dark", gui_wave.THEMES["dark"]),
+            ("light", gui_wave.PALETTE_LIGHT),
+        ):
+            gui_wave.set_appearance(scheme)
+            box, _choices = pill_module._close_choice_box(None)
+            style = box.styleSheet()
+            assert f"background: {tokens['face']}" in style, scheme
+            assert f"color: {tokens['ink']}" in style, scheme
+            assert f"background: {tokens['panel']}" in style, scheme
+    finally:
+        gui_wave.set_appearance(None)
+
+
 def test_copy_button_copies_the_full_transcript(pill, monkeypatch, tmp_path):
     # #661: the pill window takes no keyboard focus, so select-all +
     # Ctrl-C can never work there — the Copy button is the

@@ -447,6 +447,7 @@ class SystemPage(QWidget):
             self,
         )
         box.setButtonText(QMessageBox.StandardButton.Ok, self.tr("Fix input stack"))
+        gui_wave.style_message_box(box)
         return box.exec() == QMessageBox.StandardButton.Ok
 
     def _apply_input_fix(self, steps: list, state: input_setup.InputState) -> None:
