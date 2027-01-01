@@ -85,6 +85,15 @@ def config_last_written_file() -> Path:
     return state_dir() / "config-last-written"
 
 
+def tab_file() -> Path:
+    """The Monitor window's active tab name (#1154): the pill guard at a
+    dictation start skips the auto-launched pill only while the Live tab
+    actually renders the surface — a Monitor open on another tab must not
+    swallow the pill the checked setting promised. The writer is the
+    Monitor's tab change; the reader is the start path's pill guard."""
+    return state_dir() / "monitor.tab"
+
+
 def read_live_state() -> dict | None:
     """The published runtime-state snapshot (what the session actually
     loaded: engine, device, phase...), or None when absent, unreadable or
