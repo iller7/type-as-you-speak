@@ -185,6 +185,61 @@ def test_bridge_forwards_the_platform_scheme(monkeypatch, tmp_path):
         gui_wave.set_appearance(None)
 
 
+def test_returning_to_system_restyles_at_once(monkeypatch, tmp_path):
+    """#1148: the save path calls set_appearance() then
+    apply_platform_scheme(). The first runs while styleHints still carries
+    the forced scheme — both of its sides read the old value, so nothing
+    emits — and unsetColorScheme does not raise the platform signal. The
+    lift must therefore re-evaluate and emit itself: back to "system" on a
+    light desktop re-styles immediately, not at the next restart."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QGuiApplication
+
+    _isolated_app(monkeypatch, tmp_path)
+    from type_as_you_speak import gui_wave
+
+    class FakeHints:
+        """The platform side offscreen cannot show: a forced scheme that
+        survives until unset, and no colorSchemeChanged for the unset."""
+
+        def __init__(self):
+            self._forced = None
+
+        def colorScheme(self):
+            return self._forced if self._forced is not None else Qt.ColorScheme.Unknown
+
+        def setColorScheme(self, scheme):
+            self._forced = scheme
+
+        def unsetColorScheme(self):
+            self._forced = None
+
+    hints = FakeHints()
+    monkeypatch.setattr(QGuiApplication, "styleHints", staticmethod(lambda: hints))
+
+    seen = []
+
+    def record(scheme):
+        seen.append(scheme)
+
+    gui_wave.scheme_changed.connect(record)
+    gui_wave.set_appearance(None)
+    try:
+        gui_wave.set_appearance("dark")
+        gui_wave.apply_platform_scheme()  # the override lands on the fake
+        assert hints.colorScheme() == Qt.ColorScheme.Dark
+        seen.clear()
+        # The save path, exactly as gui_settings calls it.
+        gui_wave.set_appearance("system")
+        gui_wave.apply_platform_scheme()
+        assert hints.colorScheme() == Qt.ColorScheme.Unknown  # the lift
+        assert seen == [Qt.ColorScheme.Light]  # re-styled at once
+        assert gui_wave.current_palette() is gui_wave.PALETTE_LIGHT
+    finally:
+        gui_wave.scheme_changed.disconnect(record)
+        gui_wave.set_appearance(None)
+
+
 # ---- curated themes (#830) ---------------------------------------------------
 
 
