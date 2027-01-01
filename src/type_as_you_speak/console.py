@@ -17,6 +17,15 @@ scripts, the installer's delegation and the test suite keep reading the same
 text. Only a terminal gains the glyphs, colour and hint placement. Styling
 never changes content: reports carry the same facts as before, and the JSON
 surfaces do not go through here at all.
+
+The visual-language convention for the text CLI surfaces (#1134): a report
+or fixer surface (``setup``, ``uninstall``, ``doctor``, the fixers) speaks
+through this module — marks, sections, ``check_lines``, ``note``,
+``fail_note``, ``kv`` — so one kind of fact wears one chrome everywhere.
+Raw ``print`` stays for what this module deliberately does not own:
+structural spacing between sections, and verbatim machine-readable output.
+Which stream a command's line rides is a command-output rule, stated in
+CONTRIBUTING's "CLI output" section.
 """
 
 from __future__ import annotations
