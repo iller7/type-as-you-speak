@@ -191,6 +191,16 @@ def _value_problem(
     }
 
 
+def stopped_device_tail(dev: str, cpu: str | None) -> str:
+    """The stopped line's device tail: the CPU model, appended only when
+    the configured device is explicitly cpu. Under auto the resolved
+    device is not known until the session runs, so a tail there would
+    pair the CPU model with a device that may resolve to the GPU (#1149).
+    One declaration for both surfaces that render the stopped line — the
+    Monitor's status bar and the tray's tooltip."""
+    return f" - {cpu}" if cpu and dev == "cpu" else ""
+
+
 # Language picker entries: (code stored in config, native name, flag).
 # All 99 languages the Whisper models support: "auto" first, then English,
 # then the remaining 98 in alphabetical order by code. The code is what the

@@ -202,6 +202,18 @@ def test_tray_icons_fall_back_to_the_packaged_svg(monkeypatch):
             "● Stopped - small.en (device: auto)",
         ),
         (
+            # #1149: under auto the resolved device is not known when
+            # stopped, so the CPU model must not ride along — the walk saw
+            # "device: auto - Ryzen 9" while the sessions ran on cuda.
+            {
+                "running": False,
+                "model": "small.en",
+                "device": "auto",
+                "cpu": "Ryzen 9",
+            },
+            "● Stopped - small.en (device: auto)",
+        ),
+        (
             {"running": False, "model": "base.en", "device": "cpu", "cpu": "Ryzen 9"},
             "● Stopped - base.en (device: cpu - Ryzen 9)",
         ),

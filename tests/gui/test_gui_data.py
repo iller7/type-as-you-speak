@@ -9,6 +9,7 @@ import re
 from type_as_you_speak.gui_data import (
     TIPS,
     LANGUAGES,
+    stopped_device_tail,
     _lang_code,
     _lang_display,
     _model_name_at,
@@ -120,3 +121,16 @@ def test_hotwords_tip_states_the_separator_contract():
     an entry; commas and semicolons separate entries and cannot appear
     inside one. The tip must say so."""
     assert "cannot appear inside one" in TIPS["hotwords"]
+
+
+def test_the_stopped_device_tail_rides_only_an_explicit_cpu():
+    """#1149: the stopped line's CPU tail rides only an explicit cpu
+    device. Under auto the resolved device is not known until the session
+    runs, so a tail there would pair the CPU model with a device that may
+    resolve to the GPU — the walk saw "device: auto - Ryzen 9" while the
+    sessions ran on cuda."""
+    assert stopped_device_tail("cpu", "Ryzen 9") == " - Ryzen 9"
+    assert stopped_device_tail("auto", "Ryzen 9") == ""  # auto resolves; no tail
+    assert stopped_device_tail("cuda", "Ryzen 9") == ""
+    assert stopped_device_tail("cpu", None) == ""  # no model, no tail
+    assert stopped_device_tail("auto", None) == ""

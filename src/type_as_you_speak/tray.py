@@ -45,7 +45,7 @@ from PySide6.QtCore import QObject, QTimer
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from . import console, gui_wave, privacy, session_log
+from . import console, gui_data, gui_wave, privacy, session_log
 from .gui_status import StatusReader
 from .gui_wave import PHASE_SHORT
 
@@ -100,7 +100,7 @@ def _status_text(st: dict) -> str:
         text = f"● {phase} - {model} on {on}"
     else:
         cpu = st.get("cpu")
-        extra = f" - {cpu}" if cpu and dev in ("cpu", "auto") else ""
+        extra = gui_data.stopped_device_tail(dev, cpu)
         text = f"● Stopped - {model} (device: {dev}{extra})"
     wired = st.get("wired_checkout")
     if wired:
