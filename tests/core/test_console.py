@@ -132,3 +132,20 @@ def test_the_failure_line_is_the_one_stderr_shape(capsys):
     captured = capsys.readouterr()
     assert captured.err == "tays: cannot open log: OSError\n"
     assert captured.out == ""
+
+
+def test_the_fact_lines_have_one_home(monkeypatch):
+    # One fact, one chrome: the four fact lines wear the marks' glyphs on a
+    # terminal and the historical plain markers otherwise (#1134).
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    assert console.ok_line("thing") == "  \033[32m✓\033[0m thing"
+    assert console.miss_line("thing") == "  \033[31m✗\033[0m thing"
+    assert console.warn_line("thing") == "  \033[33m!\033[0m thing"
+    assert console.info_line("thing") == "  \033[2m·\033[0m thing"
+    monkeypatch.delenv("FORCE_COLOR")
+    monkeypatch.setenv("TERM", "dumb")
+    assert console.ok_line("thing") == "  [ok  ] thing"
+    assert console.miss_line("thing") == "  [MISS] thing"
+    assert console.warn_line("thing") == "  [warn] thing"
+    assert console.info_line("thing") == "  [--  ] thing"

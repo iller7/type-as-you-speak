@@ -440,22 +440,24 @@ def ensure_gpu(*, assume_yes: bool = False) -> int:
     state = detect()
     missing = gaps(state)
     if not missing:
-        print(f"  {console.ok_mark()} GPU runtime is ready — nothing to fix")
+        print(console.ok_line("GPU runtime is ready — nothing to fix"))
         return 0
 
     steps = plan(state)
     print()
     print(console.section("GPU runtime — what is missing:"))
     for gap in missing:
-        print(f"  {console.miss_mark()} {gap}")
+        print(console.miss_line(gap))
     # #909 deliverable 4: the lesson the live machine taught — a system
     # CUDA install (13 included) neither provides nor replaces the runtime
     # the app loads; it ships with the app's own Python toolchain.
     print(
-        f"  {console.info_mark()} The runtime libraries ship with the app's "
-        "own Python toolchain (the locked wheels, the installer's CUDA "
-        "profile or `--extra cuda`); a system CUDA installation neither "
-        "provides nor replaces them."
+        console.info_line(
+            "The runtime libraries ship with the app's "
+            "own Python toolchain (the locked wheels, the installer's CUDA "
+            "profile or `--extra cuda`); a system CUDA installation neither "
+            "provides nor replaces them."
+        )
     )
     print()
     print(console.section("The fix — every command is printed before it runs:"))
@@ -516,17 +518,21 @@ def ensure_gpu(*, assume_yes: bool = False) -> int:
             if failures:
                 load_failed = True
                 print(
-                    f"  {console.miss_mark()} NVIDIA card — the installed "
-                    "CUDA runtime failed to load; GPU decode will still "
-                    "fail, the CPU fallback keeps working"
+                    console.miss_line(
+                        "NVIDIA card — the installed "
+                        "CUDA runtime failed to load; GPU decode will still "
+                        "fail, the CPU fallback keeps working"
+                    )
                 )
                 for line in failures:
                     print(f"    {console.paint(line, 'dim')}")
             elif loaded:
                 print(
-                    f"  {console.ok_mark()} NVIDIA card — CUDA runtime "
-                    f"installed and loads ({loaded} librar"
-                    f"{'y' if loaded == 1 else 'ies'})"
+                    console.ok_line(
+                        f"NVIDIA card — CUDA runtime "
+                        f"installed and loads ({loaded} librar"
+                        f"{'y' if loaded == 1 else 'ies'})"
+                    )
                 )
             else:
                 # Nothing sits in this environment's site-packages (e.g. a
@@ -534,37 +540,41 @@ def ensure_gpu(*, assume_yes: bool = False) -> int:
                 # re-detect): the file verdict stands, the proof was
                 # skipped — said so, never implied.
                 print(
-                    f"  {console.ok_mark()} NVIDIA card — CUDA runtime "
-                    "libraries resolve (load proof skipped: no wheel "
-                    "libraries in this environment)"
+                    console.ok_line(
+                        "NVIDIA card — CUDA runtime "
+                        "libraries resolve (load proof skipped: no wheel "
+                        "libraries in this environment)"
+                    )
                 )
         else:
             # Nothing was installed on this route: the file verdict.
-            print(f"  {console.ok_mark()} NVIDIA card — CUDA runtime libraries resolve")
+            print(console.ok_line("NVIDIA card — CUDA runtime libraries resolve"))
     elif final.nvidia.found:
         print(
-            f"  {console.miss_mark()} NVIDIA card — CUDA runtime still missing "
-            "(declined, guidance-only route, or a failed step); GPU decode "
-            "fails honestly, the CPU fallback keeps working"
+            console.miss_line(
+                "NVIDIA card — CUDA runtime still missing "
+                "(declined, guidance-only route, or a failed step); GPU decode "
+                "fails honestly, the CPU fallback keeps working"
+            )
         )
     # An AMD card beside the dictation GPU's NVIDIA card stays silent: it
     # is not the dictation GPU and needs no remedy of its own.
     if amd_guidance_needed(final):
         print(
-            f"  {console.info_mark()} AMD card — ROCm is manual; the steps "
-            "above are the remedy (nothing was installed)"
+            console.info_line(
+                "AMD card — ROCm is manual; the steps "
+                "above are the remedy (nothing was installed)"
+            )
         )
     elif final.amd.found and final.amd_usable:
-        print(
-            f"  {console.ok_mark()} AMD card — the installed build reports GPU access"
-        )
+        print(console.ok_line("AMD card — the installed build reports GPU access"))
     # #784: "no GPU detected" is a claim only the probes can earn — both
     # must have run and seen nothing. A failed probe says so instead.
     if (
         final.nvidia.state is gpus.ProbeState.NONE
         and final.amd.state is gpus.ProbeState.NONE
     ):
-        print(f"  {console.ok_mark()} no GPU detected — CPU fallback (device = auto)")
+        print(console.ok_line("no GPU detected — CPU fallback (device = auto)"))
     else:
         unknowns = [
             probe.reason
@@ -573,9 +583,11 @@ def ensure_gpu(*, assume_yes: bool = False) -> int:
         ]
         if unknowns:
             print(
-                f"  {console.info_mark()} GPU detection incomplete "
-                f"({'; '.join(unknowns)}) — presence could not be confirmed; "
-                "the CPU fallback keeps working"
+                console.info_line(
+                    f"GPU detection incomplete "
+                    f"({'; '.join(unknowns)}) — presence could not be confirmed; "
+                    "the CPU fallback keeps working"
+                )
             )
     if load_failed:
         # The files are there but the runtime does not load: an honest

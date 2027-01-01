@@ -135,16 +135,18 @@ def cmd_setup(_args) -> int:
     # state setup leaves behind, not the state it found.
     wiring_outcome = wiring.wire_from_setup()
     if wiring_outcome["outcome"] == "wired":
-        print(f"  {console.ok_mark()} stable launcher -> {wiring_outcome['link']}")
+        print(console.ok_line(f"stable launcher -> {wiring_outcome['link']}"))
     elif wiring_outcome["outcome"] == "already-wired":
-        print(f"  {console.ok_mark()} stable launcher already points at this checkout")
+        print(console.ok_line("stable launcher already points at this checkout"))
     elif wiring_outcome["outcome"] == "snapshot-present":
         print(
-            f"  {console.info_mark()} a source install is present — this"
-            " checkout is not wired; run `tays use-checkout` to switch to it"
+            console.info_line(
+                "a source install is present — this"
+                " checkout is not wired; run `tays use-checkout` to switch to it"
+            )
         )
     elif wiring_outcome["outcome"] in ("foreign-link", "venv-unrunnable"):
-        print(f"  {console.warn_mark()} {wiring_outcome['detail']}")
+        print(console.warn_line(wiring_outcome["detail"]))
 
     checks = runtime_checks()
     # The docs toolchain is a checkout-only requirement (#669): `make docs`
@@ -244,9 +246,9 @@ def cmd_setup(_args) -> int:
         label = granite_asr.model_label(cfg)
         cached = granite_asr.cached_granite(cfg.get("granite_model"))
         if cached is not None:
-            print(f"  {console.ok_mark()} Granite model '{label}' is cached")
+            print(console.ok_line(f"Granite model '{label}' is cached"))
         else:
-            print(f"  {console.info_mark()} Granite model '{label}' not cached yet")
+            print(console.info_line(f"Granite model '{label}' not cached yet"))
             print(console.note("use `tays download` or the GUI Download button"))
     elif engine == "parakeet":
         from . import parakeet_asr
@@ -259,9 +261,9 @@ def cmd_setup(_args) -> int:
         label = parakeet_asr.model_label(cfg)
         cached = parakeet_asr.cached_parakeet(cfg.get("parakeet_model"))
         if cached is not None:
-            print(f"  {console.ok_mark()} Parakeet model '{label}' is cached")
+            print(console.ok_line(f"Parakeet model '{label}' is cached"))
         else:
-            print(f"  {console.info_mark()} Parakeet model '{label}' not cached yet")
+            print(console.info_line(f"Parakeet model '{label}' not cached yet"))
             print(console.note("use `tays download` or the GUI Download button"))
     elif engine == "cohere":
         from . import cohere_asr
@@ -274,18 +276,18 @@ def cmd_setup(_args) -> int:
         label = cohere_asr.model_label(cfg)
         cached = cohere_asr.cached_cohere(cfg.get("cohere_model"))
         if cached is not None:
-            print(f"  {console.ok_mark()} Cohere model '{label}' is cached")
+            print(console.ok_line(f"Cohere model '{label}' is cached"))
         else:
-            print(f"  {console.info_mark()} Cohere model '{label}' not cached yet")
+            print(console.info_line(f"Cohere model '{label}' not cached yet"))
             print(console.note("use `tays download` or the GUI Download button"))
     else:
         model = cfg["model_name"]
         from .model_cache import cached_model_path
 
         if cached_model_path(model) is not None:
-            print(f"  {console.ok_mark()} Whisper model '{model}' is cached")
+            print(console.ok_line(f"Whisper model '{model}' is cached"))
         else:
-            print(f"  {console.info_mark()} Whisper model '{model}' not cached yet")
+            print(console.info_line(f"Whisper model '{model}' not cached yet"))
             print(console.note("use `tays download` or the GUI Download button"))
 
     # Drop a sample config file if the user doesn't have one yet
@@ -296,12 +298,12 @@ def cmd_setup(_args) -> int:
         try:
             ucfg.parent.mkdir(parents=True, exist_ok=True)
             ucfg.write_text(bundled_sample_text(), encoding="utf-8")
-            print(f"  {console.ok_mark()} wrote sample config -> {ucfg}")
+            print(console.ok_line(f"wrote sample config -> {ucfg}"))
             print(console.note("(edit it to change model, device, lag, phrases, …)"))
         except OSError as e:
-            print(f"  {console.warn_mark()} could not write sample config: {e}")
+            print(console.warn_line(f"could not write sample config: {e}"))
     else:
-        print(f"  {console.ok_mark()} config present -> {ucfg}")
+        print(console.ok_line(f"config present -> {ucfg}"))
 
     # Seed every corrections surface with its worked sample (#868, round 2:
     # the maintainer asked six times for samples visible at first run — a
@@ -323,7 +325,7 @@ def cmd_setup(_args) -> int:
         )
         text = _bundled_sample(sample_name)
         if text is None:
-            print("  " + console.warn_mark() + f" could not find the {label} sample")
+            print(console.warn_line(f"could not find the {label} sample"))
             continue
         for target in targets:
             exists = target.is_file()
@@ -336,15 +338,16 @@ def cmd_setup(_args) -> int:
                 written += 1
                 if empty:
                     print(
-                        f"  {console.ok_mark()} refilled empty {label} file"
-                        f" with its sample -> {target}"
+                        console.ok_line(
+                            f"refilled empty {label} file with its sample -> {target}"
+                        )
                     )
                 else:
-                    print(f"  {console.ok_mark()} wrote {label} sample -> {target}")
+                    print(console.ok_line(f"wrote {label} sample -> {target}"))
             except OSError as e:
-                print(f"  {console.warn_mark()} could not write {label} sample: {e}")
+                print(console.warn_line(f"could not write {label} sample: {e}"))
     if written == 0:
-        print(f"  {console.ok_mark()} corrections files in place -> {ucfg.parent}")
+        print(console.ok_line(f"corrections files in place -> {ucfg.parent}"))
     else:
         print(console.note("(worked samples — edit them, then point the matching"))
         print(
@@ -366,10 +369,10 @@ def cmd_setup(_args) -> int:
         # which a core-only install cannot run: writing entries for it
         # would only degrade at login (#590).
         print(
-            "  "
-            + console.info_mark()
-            + " GUI extra not installed — skipping the tray autostart"
-            " and desktop menu entries"
+            console.info_line(
+                "GUI extra not installed — skipping the tray autostart"
+                " and desktop menu entries"
+            )
         )
         print(
             console.note(
@@ -380,19 +383,21 @@ def cmd_setup(_args) -> int:
     else:
         notice = autostart.provenance_notice(sys.executable)
         if notice:
-            print(f"  {console.warn_mark()} {notice}")
+            print(console.warn_line(notice))
 
         try:
             if system._config.load_config().get("tray_visible", True):
                 p = autostart.enable(sys.executable)
                 if p is None:
                     print(
-                        f"  {console.ok_mark()} tray icon autostart: skipped —"
-                        f" the package's system entry"
-                        f" {autostart.system_tray_entry()} owns login"
+                        console.ok_line(
+                            f"tray icon autostart: skipped —"
+                            f" the package's system entry"
+                            f" {autostart.system_tray_entry()} owns login"
+                        )
                     )
                 else:
-                    print(f"  {console.ok_mark()} tray icon autostart -> {p}")
+                    print(console.ok_line(f"tray icon autostart -> {p}"))
                     print(
                         console.note(
                             "(turn it off in the settings window, Settings > Desktop)"
@@ -400,13 +405,9 @@ def cmd_setup(_args) -> int:
                     )
             else:
                 autostart.disable()
-                print(
-                    f"  {console.info_mark()} tray icon disabled (tray_visible = false)"
-                )
+                print(console.info_line("tray icon disabled (tray_visible = false)"))
         except OSError as e:
-            print(
-                f"  {console.warn_mark()} could not write the tray autostart entry: {e}"
-            )
+            print(console.warn_line(f"could not write the tray autostart entry: {e}"))
 
         # The desktop menu entry (issue #269) opens the Monitor window and
         # is independent of the tray icon: users who turn the tray off
@@ -415,12 +416,14 @@ def cmd_setup(_args) -> int:
             entry, icon = autostart.install_app_entry()
             if entry is None:
                 print(
-                    f"  {console.ok_mark()} desktop menu entry: skipped —"
-                    f" the package's system entry"
-                    f" {autostart.system_app_entry()} exists"
+                    console.ok_line(
+                        f"desktop menu entry: skipped —"
+                        f" the package's system entry"
+                        f" {autostart.system_app_entry()} exists"
+                    )
                 )
             else:
-                print(f"  {console.ok_mark()} desktop menu entry -> {entry}")
+                print(console.ok_line(f"desktop menu entry -> {entry}"))
                 if icon is None:
                     print(
                         console.note(
@@ -429,9 +432,7 @@ def cmd_setup(_args) -> int:
                         )
                     )
         except OSError as e:
-            print(
-                f"  {console.warn_mark()} could not write the desktop menu entry: {e}"
-            )
+            print(console.warn_line(f"could not write the desktop menu entry: {e}"))
 
         # The panel add-on for this desktop (#633): KDE gets the Plasma
         # applet, GNOME the Shell extension — both drive the CLI, so they
@@ -441,10 +442,9 @@ def cmd_setup(_args) -> int:
             # The add-on would drive a launcher that does not resolve —
             # installing it would only place a dead surface (#638).
             print(
-                "  "
-                + console.warn_mark()
-                + " skipping the panel add-on — no working `tays` on PATH"
-                " to drive it"
+                console.warn_line(
+                    "skipping the panel add-on — no working `tays` on PATH to drive it"
+                )
             )
         elif not getattr(_args, "no_addons", False):
             from . import addons
@@ -452,18 +452,19 @@ def cmd_setup(_args) -> int:
             desktop = addons.detect_desktop()
             if desktop is None:
                 print(
-                    "  "
-                    + console.info_mark()
-                    + " no KDE Plasma or GNOME desktop detected"
-                    " — skipping the panel add-on"
+                    console.info_line(
+                        "no KDE Plasma or GNOME desktop detected"
+                        " — skipping the panel add-on"
+                    )
                 )
             else:
                 try:
                     addons.print_result(addons.install_for(desktop))
                 except (OSError, ValueError) as e:
                     print(
-                        f"  {console.warn_mark()} could not install the"
-                        f" {desktop} add-on: {e}"
+                        console.warn_line(
+                            f"could not install the {desktop} add-on: {e}"
+                        )
                     )
 
     print()

@@ -20,7 +20,8 @@ surfaces do not go through here at all.
 
 The visual-language convention for the text CLI surfaces (#1134): a report
 or fixer surface (``setup``, ``uninstall``, ``doctor``, the fixers) speaks
-through this module — marks, sections, ``check_lines``, ``note``,
+through this module — marks, sections, ``check_lines``, the fact lines
+(``ok_line``, ``miss_line``, ``warn_line``, ``info_line``), ``note``,
 ``fail_note``, ``kv``, the plan dialect (``plan_line``, ``plan_detail``,
 ``command_echo``) and the stderr failure line (``fail``) — so one kind of
 fact wears one chrome everywhere.
@@ -97,22 +98,41 @@ def warn_mark() -> str:
     return paint("!", "yellow") if color_enabled() else _WARN
 
 
+def ok_line(text: str) -> str:
+    """One ok fact: the ✓ mark on a terminal, ``[ok  ]`` in plain mode,
+    with the text beside it."""
+    return f"  {ok_mark()} {text}"
+
+
+def miss_line(text: str) -> str:
+    """One missed fact: ✗ / ``[MISS]`` with the text beside it."""
+    return f"  {miss_mark()} {text}"
+
+
+def warn_line(text: str) -> str:
+    """One warning fact: ! / ``[warn]`` with the text beside it."""
+    return f"  {warn_mark()} {text}"
+
+
+def info_line(text: str) -> str:
+    """One informational fact: · / ``[--  ]`` with the text beside it."""
+    return f"  {info_mark()} {text}"
+
+
 def check_lines(ok: bool, label: str, hint: str = "") -> list[str]:
     """One check in the shared format. A terminal gets the mark on its own
     line and a failing check's hint on a second dim line, aligned under the
     label — a long remedy never wraps the check. Plain mode keeps the
     historical single inline line (``[MISS] label  -  hint``). A hint never
     rides an ok line: the fact states itself, the fix belongs to a miss."""
-    mark = ok_mark() if ok else miss_mark()
+    headline = ok_line(label) if ok else miss_line(label)
     if color_enabled():
-        lines = [f"  {mark} {label}"]
         if hint and not ok:
-            lines.append(f"    {paint(hint, 'dim')}")
-        return lines
-    line = f"  {mark} {label}"
+            return [headline, f"    {paint(hint, 'dim')}"]
+        return [headline]
     if hint and not ok:
-        line += f"  -  {hint}"
-    return [line]
+        headline += f"  -  {hint}"
+    return [headline]
 
 
 def note(text: str) -> str:
