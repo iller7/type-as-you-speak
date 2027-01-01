@@ -962,6 +962,8 @@ def _gnome_extension_commands(tmp_path):
     recorder.write_text(
         "#!/bin/sh\n"
         'printf "%s\\n" "$*" >> "$GNOME_EXTENSIONS_LOG"\n'
+        'if [ -n "$GNOME_EXTENSIONS_STDERR" ]; then '
+        'printf "%s\\n" "$GNOME_EXTENSIONS_STDERR" >&2; fi\n'
         'exit "${GNOME_EXTENSIONS_STATUS:-0}"\n'
     )
     recorder.chmod(0o755)
@@ -1074,6 +1076,28 @@ def test_gnome_extension_enable_failure_warns_but_install_succeeds(tmp_path):
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "extension installed but not enabled" in result.stdout
+    assert "gnome-extensions enable tays@iller7-github" in result.stdout
+    assert (tmp_path / GNOME_EXT_DST / "metadata.json").is_file()
+
+
+def test_gnome_extension_enable_failure_that_needs_a_relogin_says_so(tmp_path):
+    """#1152: the shell scans extension directories only at login, so a
+    directory placed mid-session is unknown to the running shell and the
+    enable fails with "does not exist". The note must say the extension
+    takes effect at the next login — not hand a command that cannot
+    succeed in this session."""
+    commands = _gnome_extension_commands(tmp_path)
+    log = tmp_path / "gnome-extensions.log"
+    result = _install(
+        tmp_path,
+        commands,
+        "--gnome-extension",
+        GNOME_EXTENSIONS_LOG=str(log),
+        GNOME_EXTENSIONS_STATUS="1",
+        GNOME_EXTENSIONS_STDERR="Extension tays@iller7-github does not exist",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "takes effect at your next login" in result.stdout
     assert "gnome-extensions enable tays@iller7-github" in result.stdout
     assert (tmp_path / GNOME_EXT_DST / "metadata.json").is_file()
 
