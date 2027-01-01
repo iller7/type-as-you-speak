@@ -952,7 +952,7 @@ def main_harness(monkeypatch):
     monkeypatch.setattr(models, "_preload_nvidia", lambda: None)
     # The established pattern (test_session.py): never install real handlers.
     monkeypatch.setattr(engine.signal, "signal", lambda *a: None)
-    monkeypatch.setattr(runtime, "_stop", {"flag": False, "cancel": False})
+    monkeypatch.setattr(runtime, "STOPS", {"flag": False, "cancel": False})
     monkeypatch.setattr(devices, "resolve_input", lambda cfg: "default")
     monkeypatch.setattr(devices, "list_sources", lambda: [])
     monkeypatch.setattr(
@@ -1141,7 +1141,7 @@ def _mini_session_harness(monkeypatch):
         NO_REPEAT_NGRAM_SIZE=2,
         CONDITION_ON_PREVIOUS_TEXT=False,
         SILENCE_TIMEOUT_S=1.0,
-        _stop={"flag": False, "cancel": False},
+        STOPS={"flag": False, "cancel": False},
         RUNTIME={"model": "fake", "device": "cpu"},
     )
     for name, value in settings.items():

@@ -66,7 +66,7 @@ def _fake_session(chunks, timeout_s, monkeypatch, tmp_path):
         NO_REPEAT_NGRAM_SIZE=2,
         CONDITION_ON_PREVIOUS_TEXT=False,
         SILENCE_TIMEOUT_S=timeout_s,
-        _stop={"flag": False},
+        STOPS={"flag": False},
         RUNTIME={"model": "fake", "device": "cpu"},
     )
     for name, value in settings.items():

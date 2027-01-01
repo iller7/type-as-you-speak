@@ -31,9 +31,26 @@ RUNTIME: dict = {}
 # Session stop flags: set by the SIGINT/SIGTERM handler so the read loop can
 # break out cleanly. ``cancel`` is set in addition by SIGUSR1 (``tays cancel``,
 # #458): the loop still breaks, but the session discards its pending audio and
-# held text instead of finalising them, and injects nothing. Reads go through
-# ``.get("cancel")`` so a bare ``{"flag": False}`` (tests) stays compatible.
-_stop = {"flag": False, "cancel": False}
+# held text instead of finalising them, and injects nothing. The store and the
+# three accessors are the declared interface (#1131): writers go through
+# request_stop, readers through stop_requested/cancel_requested, and tests
+# replace the STOPS dict wholesale instead of reaching into the store.
+STOPS: dict = {"flag": False, "cancel": False}
+
+
+def request_stop(*, cancel: bool = False) -> None:
+    """Stop the session; ``cancel`` adds the discard flag (#458)."""
+    STOPS["flag"] = True
+    if cancel:
+        STOPS["cancel"] = True
+
+
+def stop_requested() -> bool:
+    return bool(STOPS.get("flag"))
+
+
+def cancel_requested() -> bool:
+    return bool(STOPS.get("cancel"))
 
 
 def _read_corrections_text(path, label, fallback):
