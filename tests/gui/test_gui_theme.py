@@ -256,7 +256,7 @@ def test_every_theme_swatch_shows_its_own_colours(monkeypatch, tmp_path):
 
 
 def test_the_system_swatch_shows_the_resolved_palette(monkeypatch, tmp_path):
-    """#1074: the Dictation Default entry has no theme of its own, so its
+    """#1074: the System Default entry has no theme of its own, so its
     chip is built from the palette the entry resolves to — the identity
     palette the desktop's current scheme selects. The same ink/face/
     accent bands as every theme row, so the combo reads as one swatch
@@ -296,19 +296,18 @@ def test_the_appearance_combo_orders_identity_then_alphabetical(monkeypatch, tmp
         assert combo.itemText(i).strip(), f"row {i} has no prose"
 
 
-def test_the_default_entry_is_named_for_the_designed_look(monkeypatch, tmp_path):
-    """#1017: the default entry names the designed look it ships with —
-    "Dictation Default" (#992's acceptance criterion, deferred there
-    until the naming decision and settled by the maintainer's pick).
-    The prose changed, the vocabulary did not: the entry keeps the
-    "system" data and still follows the desktop's scheme — no
-    behaviour change."""
+def test_the_default_entry_is_named_system_default(monkeypatch, tmp_path):
+    """#1147: the default entry is "System Default" — the walkthrough
+    rename that supersedes #1017's "Dictation Default", because the entry
+    follows the desktop's light/dark setting and the new name states what
+    it does. The data stays "system" and the entry still follows the
+    desktop's scheme — no behaviour change."""
     _isolated_app(monkeypatch, tmp_path)
     from type_as_you_speak import gui_pages
 
     page = gui_pages.SystemPage()
     combo = page.fields["appearance"]
-    assert combo.itemText(0).strip() == "Dictation Default"
+    assert combo.itemText(0).strip() == "System Default"
     assert combo.itemData(0) == "system", "the rename changes prose, not the vocabulary"
 
 
