@@ -185,6 +185,41 @@ def test_bridge_forwards_the_platform_scheme(monkeypatch, tmp_path):
         gui_wave.set_appearance(None)
 
 
+def test_refresh_appearance_applies_a_config_move(monkeypatch, tmp_path):
+    """#1155: a surface in its own process cannot hear the settings save's
+    emit — refresh_appearance re-reads the config and applies a move
+    through set_appearance's guard, so the bridge carries it like any
+    change; an unchanged config stays quiet."""
+    from PySide6.QtCore import Qt
+
+    _isolated_app(monkeypatch, tmp_path)
+    from type_as_you_speak import gui_wave
+
+    cfg = tmp_path / "type-as-you-speak"
+    cfg.mkdir()
+    config_file = cfg / "config.toml"
+    config_file.write_text('appearance = "light"\n', encoding="utf-8")
+
+    seen = []
+
+    def record(scheme):
+        seen.append(scheme)
+
+    gui_wave.scheme_changed.connect(record)
+    gui_wave.set_appearance(None)
+    try:
+        gui_wave.refresh_appearance()  # warms on "light" — nothing moved
+        assert seen == []
+        config_file.write_text('appearance = "dark"\n', encoding="utf-8")
+        assert gui_wave.refresh_appearance() is True
+        assert seen == [Qt.ColorScheme.Dark]
+        assert gui_wave.refresh_appearance() is False  # unchanged — quiet
+        assert seen == [Qt.ColorScheme.Dark]
+    finally:
+        gui_wave.scheme_changed.disconnect(record)
+        gui_wave.set_appearance(None)
+
+
 def test_returning_to_system_restyles_at_once(monkeypatch, tmp_path):
     """#1148: the save path calls set_appearance() then
     apply_platform_scheme(). The first runs while styleHints still carries

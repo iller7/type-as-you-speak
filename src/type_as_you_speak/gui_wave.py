@@ -427,17 +427,22 @@ _appearance_cache: str | None = None
 _APPEARANCES = ("system",) + tuple(THEMES)
 
 
+def _read_appearance() -> str:
+    """The appearance value the config holds right now, cache untouched."""
+    try:
+        from . import config
+
+        raw = str(config.load_config().get("appearance", "system")).lower()
+    except Exception:
+        raw = "system"
+    return raw.strip() if raw.strip() in _APPEARANCES else "system"
+
+
 def _appearance() -> str:
     """The active appearance choice, read from config once per process."""
     global _appearance_cache
     if _appearance_cache is None:
-        try:
-            from . import config
-
-            raw = str(config.load_config().get("appearance", "system")).lower()
-        except Exception:
-            raw = "system"
-        _appearance_cache = raw.strip() if raw.strip() in _APPEARANCES else "system"
+        _appearance_cache = _read_appearance()
     return _appearance_cache
 
 
@@ -466,6 +471,21 @@ def set_appearance(value: str | None) -> None:
     # alone would swallow them) or the effective scheme itself moved.
     if after_table is not before_table or after != before:
         _bridge.scheme_changed.emit(after)
+
+
+def refresh_appearance() -> bool:
+    """Re-read the config's appearance and apply it if it moved (#1155): a
+    surface living in its own process (the pill) cannot hear the settings
+    save's emit, so its poll re-checks the config's mtime and calls this —
+    set_appearance's own guard decides what emits, and the connected
+    surfaces restyle through the one bridge path. Returns whether the
+    appearance moved, so the caller can re-apply the app palette only when
+    something visible changed."""
+    new = _read_appearance()
+    if new != _appearance():
+        set_appearance(new)
+        return True
+    return False
 
 
 def apply_platform_scheme() -> None:

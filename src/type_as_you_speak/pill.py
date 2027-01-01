@@ -189,6 +189,12 @@ class PillWindow(QMainWindow):
         self.setFixedSize(440, 300)
         self._action_in_flight = False
         self._last_status: dict | None = None
+        # The tray's history-cache pattern (#807) turned on the config's
+        # mtime (#1155): the appearance re-check re-reads the config only
+        # when the file moves — a 1 Hz poll must not re-parse it every
+        # tick. None mtime = no file; the first tick records it without
+        # acting (the cache is already warm from startup).
+        self._config_mtime: int | None = None
         # #682: the decoration's ✕ closes without a button behind it —
         # the confirmation flag decides whether closeEvent proceeds or
         # asks the close-choice question first.
@@ -333,6 +339,7 @@ class PillWindow(QMainWindow):
     @Slot(object)
     def _show_status(self, st: dict | None) -> None:
         self._last_status = st
+        self._refresh_appearance()
         running = bool(st and st.get("running"))
         state = (st or {}).get("state", "stopped")
         # #671: the privacy dot is the card's own label; the phase line
@@ -352,6 +359,25 @@ class PillWindow(QMainWindow):
             # follow the state switch (gui_card's one table).
             self.stop_btn.setText(word)
             self._apply_row_chrome()
+
+    def _refresh_appearance(self) -> None:
+        """#1155: the pill lives in its own process, so the settings save's
+        emit never reaches it — the config's mtime decides when to re-read
+        (the tray's #807 pattern), and a moved appearance restyles through
+        the one bridge path (the card and the row are connected to it) plus
+        the app palette for the native chrome — the same pair the settings
+        save applies."""
+        from .config import user_config_path
+
+        try:
+            mtime: int | None = user_config_path().stat().st_mtime_ns
+        except OSError:
+            mtime = None
+        if mtime == self._config_mtime:
+            return
+        self._config_mtime = mtime
+        if gui_wave.refresh_appearance():
+            gui_wave.apply_app_palette()
 
     def _tick_text(self) -> None:
         # #661: Copy lives or dies with the transcript, every tick —
