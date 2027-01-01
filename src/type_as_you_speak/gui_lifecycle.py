@@ -507,36 +507,52 @@ class SettingsLifecycleController(QObject):
             # selection surface: a blocked pick begins it, an active one
             # re-derives (#1028's rule, #1083 QA walk #2).
             self.journey_note_user_choice()
+        self._refresh_lang_twin_note()
         if engine != "whisper":
             # Under a torch-chain engine nothing else moves: the model
             # family and the download target do not depend on the language
             # (granite/parakeet detect; cohere's picker is size-only).
             return
-        en, ml = gui_data.MODEL_RANKS[self.model_slider.value()]
+        self._refresh_model_label()
+        self._update_download_btn()
+
+    def _refresh_lang_twin_note(self) -> None:
+        """The model-family note for the ACTIVE engine's current language
+        (#1076 family, #1083 QA walk #2, #1160). Whisper's language codes
+        pick the model family, so a non-English pick whose twin is
+        English-only earns the note; English, auto-detect and every other
+        engine stand it down. It is re-derived on the language change AND
+        the engine change alike, so it never outlives the selection that
+        earned it — the stale line the #1160 walk hit survived an engine
+        switch while the config named a different engine."""
         twin_note = ""
-        if self.model_custom is None and lang not in ("auto", "en", "") and en != ml:
-            native = next((n for c, n, _f in gui_data.LANGUAGES if c == lang), lang)
-            state = (
-                self.tr("downloaded")
-                if gui_system._model_available(ml)
-                else self.tr("not downloaded yet - press Download")
-            )
-            twin_note = self.tr(
-                "{e} is English-only - using {m} for {n} ({state})."
-            ).format(e=en, m=ml, n=native, state=state)
-        # The model-family note is re-derived on every language change
-        # (#1076 family, #1083 QA walk #2): it rises for a non-English pick
-        # and stands down with the language, never outliving the choice that
-        # earned it. A stale line lingering after the language returns to
-        # English is exactly the defect the walk hit.
+        if self._engine_value() == "whisper":
+            lang = self._selected_lang()
+            en, ml = gui_data.MODEL_RANKS[self.model_slider.value()]
+            if (
+                self.model_custom is None
+                and lang not in ("auto", "en", "")
+                and en != ml
+            ):
+                native = next((n for c, n, _f in gui_data.LANGUAGES if c == lang), lang)
+                state = (
+                    self.tr("downloaded")
+                    if gui_system._model_available(ml)
+                    else self.tr("not downloaded yet - press Download")
+                )
+                twin_note = self.tr(
+                    "{e} is English-only - using {m} for {n} ({state})."
+                ).format(e=en, m=ml, n=native, state=state)
+        # The note is re-derived on every selection that earns it (#1076
+        # family, #1083 QA walk #2): it rises for a non-English pick and
+        # stands down with the language or the engine, never outliving the
+        # choice that earned it.
         if twin_note:
             self._host._say(twin_note)
             self._lang_twin_note = twin_note
         elif self._lang_twin_note:
             self._host._say("")
             self._lang_twin_note = ""
-        self._refresh_model_label()
-        self._update_download_btn()
 
     # ---- model download: the button, the rolling tail, the outcome ------------
     def _update_download_btn(self) -> None:
@@ -1440,6 +1456,11 @@ class SettingsLifecycleController(QObject):
         # torch engines accept no hint and show only auto-detect. The
         # registry decides whether the combo is live at all.
         self._rebuild_lang_combo(engine)
+        # #1160: the model-family note belongs to the ACTIVE engine's
+        # language — re-derive it (or stand it down under a torch-chain
+        # engine) so an engine switch never leaves the old note in the
+        # status bar.
+        self._refresh_lang_twin_note()
         for key, w in self._scope_widgets:
             allowed = ENGINE_SCOPE.get(key)
             w.setEnabled(allowed is None or engine in allowed)

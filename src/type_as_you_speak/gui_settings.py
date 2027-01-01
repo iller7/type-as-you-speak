@@ -521,11 +521,21 @@ class SettingsWindow(QMainWindow):
         # #1026: auto-save machinery first — reload() below settles the
         # initial state against it.
         self._last_written_content: str | None = None
+        # #1160: the config content the window last loaded — the directory
+        # watch fires for every file in the directory (monitor.conf lives
+        # beside config.toml), so a change reloads only when config.toml
+        # itself differs from this.
+        self._seen_config_content: str | None = None
         self._autosave_timer = QTimer(self)
         self._autosave_timer.setSingleShot(True)
         self._autosave_timer.timeout.connect(self._autosave)
         self._config_watcher = QFileSystemWatcher(self)
         self._config_watcher.fileChanged.connect(self._config_file_changed)
+        # #1160: the file may not exist yet (a fresh install's first run),
+        # and addPath on an absent path is a no-op — watch its directory
+        # too, so the file's creation is detected and the watch moves onto
+        # it. directoryChanged carries that event.
+        self._config_watcher.directoryChanged.connect(self._config_dir_changed)
         self._watch_config_path()
         # #1029: the restore guard's state — set while reload's widget pass
         # runs, so a programmatic keep-above or pill set stays silent (the
@@ -980,6 +990,12 @@ class SettingsWindow(QMainWindow):
     def reload(self) -> None:
         """Refresh every widget from the current config (file + defaults)."""
         cfg = load_config()
+        # #1160: record what the file held — the watcher's directory events
+        # compare against this, so only a real config.toml change reloads.
+        try:
+            self._seen_config_content = user_config_path().read_text(encoding="utf-8")
+        except OSError:
+            self._seen_config_content = None
         file_keys = frozenset(spec.key for spec in _CORRECTIONS)
         # #1029: the widget pass restores stored state — it is no choice.
         # The keep-above and pill checkboxes' programmatic sets stay
@@ -1035,6 +1051,10 @@ class SettingsWindow(QMainWindow):
         # state the debounce compares against, the label says so, and any
         # signal the reload itself fired is settled (it lands no change).
         self._saved_snapshot = self._config_snapshot()
+        # #1160: the watch follows the file — re-run it so a file that
+        # appeared, was recreated or was deleted since the last settle is
+        # watched again (the directory watch covers the absent case).
+        self._watch_config_path()
         # #1061: the tray baseline is the state the file just loaded — the
         # running tray mirrors the config, so the first save after opening
         # (or after an external reload) does not re-apply and re-announce a
@@ -1248,6 +1268,10 @@ class SettingsWindow(QMainWindow):
         # change), the snapshot becomes the state the label compares
         # against, and a file this save created starts being watched.
         self._last_written_content = config_text
+        # #1160: the file now holds what this save wrote — the seen
+        # content follows, so the watcher's echo and any directory event
+        # from the write compare against the current state.
+        self._seen_config_content = config_text
         # #1072: the file on disk is what this save wrote — it parses,
         # the broken episode closed (the next one backs up again), and
         # the callout stands down.
@@ -1379,11 +1403,38 @@ class SettingsWindow(QMainWindow):
 
     def _watch_config_path(self) -> None:
         """Watch the config file — the external-change seam (#1026).
-        addPath on an absent path is a no-op; save() re-adds after it
-        creates the file."""
+        addPath on an absent path is a no-op, so while the file does not
+        exist yet (a fresh install's first run, a scrubbed box) watch the
+        nearest existing ancestor directory instead: the moment the file
+        appears, #1160 moves the watch onto it. One watch at a time — the
+        file when it is there, an ancestor directory when it is not — so
+        a save's backup file never echoes back as a directory change.
+        save() and reload() re-run this, so the watch follows the file
+        through creation, deletion and recreation."""
         path = user_config_path()
-        if path.is_file() and str(path) not in self._config_watcher.files():
-            self._config_watcher.addPath(str(path))
+        watcher = self._config_watcher
+        watched = set(watcher.files()) | set(watcher.directories())
+        if path.is_file():
+            if str(path) not in watched:
+                watcher.addPath(str(path))
+        else:
+            ancestor = path.parent
+            while not ancestor.is_dir() and ancestor != ancestor.parent:
+                ancestor = ancestor.parent
+            if str(ancestor) not in watched:
+                watcher.addPath(str(ancestor))
+
+    def _config_dir_changed(self, directory: str, *_args) -> None:
+        """The watched directory moved (#1160): the file appeared (a
+        fresh install's first hand edit), was recreated, or was deleted.
+        With the file present the watch moves onto it and the directory
+        watch steps aside; either way the change is the external edit it
+        is, so it reloads."""
+        path = user_config_path()
+        if path.is_file():
+            self._config_watcher.removePath(directory)
+        self._watch_config_path()
+        self._config_file_changed()
 
     def _config_file_changed(self, *_args) -> None:
         """The config file moved under the window (#1026). The window's
@@ -1398,6 +1449,11 @@ class SettingsWindow(QMainWindow):
             content = path.read_text(encoding="utf-8")
         except OSError:
             content = None  # deleted or unreadable: an external event
+        if content == self._seen_config_content:
+            # #1160: config.toml is what the window already loaded — the
+            # event was another file in the directory (monitor.conf) or a
+            # no-op, not a change to the config.
+            return
         if content is not None and content == self._last_written_content:
             return
         if (

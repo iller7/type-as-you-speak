@@ -3091,6 +3091,50 @@ def test_an_unknown_engine_value_rises_a_callout_on_a_clean_file(standalone):
     assert eng_callout.isHidden()
 
 
+def test_the_engine_callout_re_derives_for_a_later_mistake(standalone):
+    # #1160: the callout re-derives from the CURRENT config on every reload
+    # — one message per current problem, not the first one seen. A later,
+    # different invalid engine replaces the callout's text instead of the
+    # first message lingering while the config moves on.
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('engine = "granite2"\n', encoding="utf-8")
+    standalone.reload()
+    callout = standalone._problem_callouts.get("engine")
+    assert callout is not None and not callout.isHidden()
+    assert "granite2" in callout.text()
+    # A LATER, different invalid value re-derives the callout.
+    path.write_text('engine = "coehare"\n', encoding="utf-8")
+    standalone.reload()
+    assert "coehare" in callout.text(), "the callout kept the first message"
+    assert "granite2" not in callout.text()
+
+
+def test_a_hand_created_config_rises_a_callout_without_a_save(standalone):
+    # #1160: a fresh install's first run — the window opened before
+    # config.toml existed, so the watcher watched the directory, not the
+    # file (addPath on an absent path is a no-op). The user hand-creates
+    # the file with an invalid engine; the directory watch detects the
+    # creation, the window reloads, and the callout rises without any save
+    # establishing the watch first. A later hand edit re-derives it — the
+    # watch moved onto the file, so every external edit reloads.
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    assert not path.is_file(), "the fresh-install premise: no config yet"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('engine = "coehare"\n', encoding="utf-8")
+    wait_until(lambda: "engine" in standalone._problem_callouts)
+    callout = standalone._problem_callouts["engine"]
+    assert not callout.isHidden()
+    assert "coehare" in callout.text()
+    path.write_text('engine = "whispera"\n', encoding="utf-8")
+    wait_until(lambda: "whispera" in callout.text())
+    assert "coehare" not in callout.text(), "the callout kept the first message"
+
+
 # ---- one setting-validation layer every control shares (#1080) --------------
 
 
