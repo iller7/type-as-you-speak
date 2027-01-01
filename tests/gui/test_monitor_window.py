@@ -1958,6 +1958,45 @@ def test_the_first_start_advances_the_guide_and_stands_the_callout_down(
     assert not s.callout_install.isVisible()
 
 
+def test_a_blocked_engine_switch_at_step_three_steps_back_down(
+    make_monitor, monkeypatch
+):
+    """#1156: Step 3 is not terminal against a new choice — the journey
+    reached it on the first engine, and a switch to a blocked engine
+    (tools missing) steps back down to Step 1: the callout row rises
+    beside Install system tools and the guide re-points, instead of the
+    row staying hidden and the Help panel keeping the stale engine's
+    copy. The whisper reference behaviour, on the torch path."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    state = {"engine": "whisper", "tools_missing": False, "model_cached": False}
+    _stub_engine_state(monkeypatch, mon, state)
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    s = mon._settings
+    lc = s._lifecycle
+    # Resolve the first engine's blocker and press Start — Step 3.
+    state["model_cached"] = True
+    lc._download_finished("ready", 0)
+    QApplication.processEvents()
+    mon._show_phase({"state": "listening"})
+    QApplication.processEvents()
+    assert s.journey_state() == (True, 3)
+    # The user switches to a torch engine whose tools are missing.
+    state["engine"] = "cohere"
+    state["tools_missing"] = True
+    state["model_cached"] = False
+    lc._apply_engine_state()
+    lc.journey_note_user_choice()
+    QApplication.processEvents()
+    assert s.journey_state() == (True, 1), "the step-3 journey swallowed the switch"
+    assert s.callout_install.isVisible(), "the callout did not rise on the switch"
+    assert not s.callout_download.isVisible()
+
+
 def test_dismissal_ends_the_journey_and_a_refused_start_begins_it_again(
     make_monitor,
 ):
@@ -3528,6 +3567,34 @@ def test_tool_install_success_moves_the_callout_to_download(make_monitor, monkey
     assert "choose Download" in body, (
         "the step guide kept the stale install language after the tools "
         "were installed (#1028)"
+    )
+    # #1156: the status line names the ACTUAL next step — Verify has
+    # nothing to check while the model is not on this machine.
+    assert mon.statusBar().currentMessage() == (
+        "Tools installed. Download the model, then Verify it."
+    )
+
+
+def test_the_install_line_keeps_verify_when_the_model_is_cached(
+    make_monitor, monkeypatch
+):
+    """#1156's other half: with the model cached, the install line's
+    Verify step is the real next one — the conditional wording only
+    moves when the guidance rule actually points at Download."""
+    from PySide6.QtWidgets import QApplication
+
+    mon = make_monitor()
+    state = {"engine": "granite", "tools_missing": True, "model_cached": True}
+    _stub_engine_state(monkeypatch, mon, state)
+    mon.show()
+    QApplication.processEvents()
+    mon._guidance_timer.stop()
+    mon._first_run_guidance()
+    state["tools_missing"] = False
+    mon._settings._lifecycle._install_finished("installed", 0)
+    QApplication.processEvents()
+    assert mon.statusBar().currentMessage() == (
+        "Tools installed. Select Verify to check the model."
     )
 
 

@@ -919,9 +919,18 @@ class SettingsLifecycleController(QObject):
             else:
                 self.install_status.setText("")
                 gui_card.style_error_label(self.install_status, False)
-                self._host._say(
-                    self.tr("Tools installed. Select Verify to check the model.")
-                )
+                # The line names the ACTUAL next step (#1156): Verify has
+                # nothing to check while the model is not on this machine —
+                # the guidance rule's own target decides the wording.
+                btn, _what = self.guidance_target()
+                if btn is self.dl_btn:
+                    self._host._say(
+                        self.tr("Tools installed. Download the model, then Verify it.")
+                    )
+                else:
+                    self._host._say(
+                        self.tr("Tools installed. Select Verify to check the model.")
+                    )
                 # #1028: the journey's language must not go stale — the
                 # guidance rule now points at Download (the tools are
                 # there), so the callout re-points in the non-whisper
@@ -1589,8 +1598,14 @@ class SettingsLifecycleController(QObject):
         selection surface: the guidance rule (guidance_target) decides, the
         row and the bar follow, and the Help panel is re-pushed only when the
         step actually moved (a no-op choice must not steal the user's hover).
+
+        Step 3 is not terminal against a new choice (#1156): the journey
+        reached it on the first engine, and a switch to a blocked engine
+        steps back down to Step 1 like any re-blocked pick — the row rises
+        beside the new target and the guide re-points. A ready selection at
+        Step 3 keeps the guide where it is, quietly.
         """
-        if not self._journey_active or self._journey_step >= 3:
+        if not self._journey_active:
             return
         btn, _what = self.guidance_target()
         step_changed = False
@@ -1611,6 +1626,10 @@ class SettingsLifecycleController(QObject):
             # guide's Step 2 text carries the pick path's words.
             self._journey_step = 2
             step_changed = True
+        elif self._journey_step >= 3:
+            # Ready at Step 3: the guide stays where it is, quietly —
+            # a no-op choice must not retire the bar's echo either.
+            return
         self._retire_stale_completion(btn)
         self.refresh_callouts()
         if step_changed:
