@@ -163,6 +163,24 @@ def _disable_extension() -> None:
         )
         return
     try:
+        enabled = subprocess.run(
+            [exe, "list", "--enabled"], capture_output=True, text=True, check=True
+        )
+    except subprocess.CalledProcessError as e:
+        raise OSError(f"gnome-extensions list failed: {e}") from e
+    if EXTENSION_ID not in enabled.stdout:
+        # The shell never scanned or enabled the extension (installed
+        # mid-session, #1150): there is nothing to disable, and removing
+        # the files makes the shell treat it as missing. Disclose, don't
+        # halt the plan over a disable the shell never owed.
+        print(
+            console.note(
+                "the shell never enabled the extension — nothing to disable; "
+                "removing its files makes the shell treat it as missing."
+            )
+        )
+        return
+    try:
         subprocess.run([exe, "disable", EXTENSION_ID], check=True)
     except subprocess.CalledProcessError as e:
         raise OSError(f"gnome-extensions disable failed: {e}") from e

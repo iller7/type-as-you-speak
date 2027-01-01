@@ -379,18 +379,59 @@ def test_the_uninstaller_offers_to_remove_the_addons_it_placed(
             "/usr/bin/gnome-extensions" if name == "gnome-extensions" else None
         ),
     )
-    monkeypatch.setattr(
-        uninstall.subprocess, "run", lambda argv, **_kw: calls.append(argv)
-    )
+
+    def fake_run(argv, **_kw):
+        calls.append(argv)
+        import subprocess as _sp
+
+        return _sp.CompletedProcess(argv, 0, stdout="tays@iller7-github\n", stderr="")
+
+    monkeypatch.setattr(uninstall.subprocess, "run", fake_run)
     _answers(monkeypatch, "y", "y")  # remove the add-ons, then proceed
     result = uninstall.uninstall()
     out = capsys.readouterr().out
     assert result == 0
     assert not plasmoid.exists()
     assert not extension.exists()
-    # The disable ran before the files went — the ordering the guidance owes.
-    assert calls == [["/usr/bin/gnome-extensions", "disable", "tays@iller7-github"]]
+    # The enabled check ran, then the disable before the files went — the
+    # ordering the guidance owes.
+    assert calls == [
+        ["/usr/bin/gnome-extensions", "list", "--enabled"],
+        ["/usr/bin/gnome-extensions", "disable", "tays@iller7-github"],
+    ]
     assert "Desktop add-on" in out  # the unmissable offer section
+
+
+def test_an_extension_the_shell_never_enabled_is_disclosed_not_halted(
+    home, monkeypatch, capsys
+):
+    """#1150: the shell never scanned the extension (installed mid-session);
+    the disable would answer "does not exist" — the plan must disclose and
+    continue, not halt over a disable the shell never owed."""
+    _install_tree(home)
+    _addon_footprint(home)
+    calls = []
+
+    def fake_run(argv, **_kw):
+        calls.append(argv)
+        import subprocess as _sp
+
+        return _sp.CompletedProcess(argv, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(
+        uninstall.shutil,
+        "which",
+        lambda name: (
+            "/usr/bin/gnome-extensions" if name == "gnome-extensions" else None
+        ),
+    )
+    monkeypatch.setattr(uninstall.subprocess, "run", fake_run)
+    _answers(monkeypatch, "y", "y")  # remove the add-ons, then proceed
+    result = uninstall.uninstall()
+    out = capsys.readouterr().out
+    assert result == 0
+    assert "nothing to disable" in out
+    assert calls == [["/usr/bin/gnome-extensions", "list", "--enabled"]]
 
 
 def test_declining_the_addon_offer_keeps_the_printed_commands(
