@@ -613,6 +613,24 @@ def _apply_palette_on_scheme(_scheme: object) -> None:
 _bridge.scheme_changed.connect(_apply_palette_on_scheme)
 
 
+def style_message_box(box) -> None:
+    """#1158: the confirmation dialogs wear the scheme's tokens directly —
+    surface, body ink and buttons from one palette — because the platform
+    style renders parts of a QMessageBox outside the app palette's reach
+    (the mixed-ink dialog under a dark theme: dark surface, dark body
+    text, light buttons). ONE implementation for every confirmation box,
+    the same token source the card and the app palette read: the box's
+    surface is the face, the body ink is the ink, and the buttons wear
+    the panel-and-stroke register the card's controls use."""
+    t = current_palette()
+    box.setStyleSheet(
+        f"QMessageBox {{ background: {t['face']}; }}"
+        f"QMessageBox QLabel {{ color: {t['ink']}; background: transparent; }}"
+        f"QMessageBox QPushButton {{ background: {t['panel']}; color: {t['ink']}; }}"
+        f"QMessageBox QPushButton:hover {{ border-color: {t['accent']}; }}"
+    )
+
+
 def style_tab_bar(tab_bar) -> None:
     """#677/#836: the tab strip in the scheme's tokens — unselected tabs
     quiet (muted on panel), the selected one raised (ink on face,
