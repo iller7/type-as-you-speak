@@ -1323,7 +1323,6 @@ def test_a_refused_start_relabels_the_bar_and_guides(make_monitor, monkeypatch):
 
     mon = make_monitor()
     mon.show()
-    mon._guidance_timer.stop()  # the open-time guidance stays out of this test
 
     def fake_tays(*args):
         assert args == ("toggle",)
@@ -1370,7 +1369,6 @@ def test_a_torch_engine_with_missing_tools_flashes_install_not_download(
     mon = make_monitor()
     _stub_engine(mon, monkeypatch, "granite", tools_missing=True, model_cached=True)
     mon.show()
-    mon._guidance_timer.stop()
     mon._first_run_guidance()
     assert mon.tabs.currentIndex() == 2
     assert mon._settings.install_btn.graphicsEffect() is not None
@@ -1383,7 +1381,6 @@ def test_tools_come_before_a_missing_model(make_monitor, monkeypatch):
     mon = make_monitor()
     _stub_engine(mon, monkeypatch, "parakeet", tools_missing=True, model_cached=False)
     mon.show()
-    mon._guidance_timer.stop()
     mon._first_run_guidance()
     assert mon._settings.install_btn.graphicsEffect() is not None
     assert mon._settings.dl_btn.graphicsEffect() is None
@@ -1396,7 +1393,6 @@ def test_a_torch_engine_with_tools_but_no_model_flashes_download(
     mon = make_monitor()
     _stub_engine(mon, monkeypatch, "parakeet", tools_missing=False, model_cached=False)
     mon.show()
-    mon._guidance_timer.stop()
     mon._first_run_guidance()
     assert mon._settings.dl_btn.graphicsEffect() is not None
     assert mon._settings.install_btn.graphicsEffect() is None
@@ -1408,7 +1404,6 @@ def test_a_ready_engine_gets_no_guidance(make_monitor, monkeypatch):
     mon = make_monitor()
     _stub_engine(mon, monkeypatch, "granite", tools_missing=False, model_cached=True)
     mon.show()
-    mon._guidance_timer.stop()
     mon._first_run_guidance()
     assert mon.tabs.currentIndex() == 0  # untouched
     assert mon._settings.dl_btn.graphicsEffect() is None
@@ -1430,7 +1425,6 @@ def test_a_blocked_first_open_begins_the_journey_and_raises_the_callout(
     mon = make_monitor()
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     mon._first_run_guidance()
     s = mon._settings
     assert s.journey_state() == (True, 1)
@@ -1455,7 +1449,6 @@ def test_the_callout_moves_to_install_for_a_tooling_engine(make_monitor, monkeyp
     _stub_engine(mon, monkeypatch, "granite", tools_missing=True, model_cached=True)
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     mon._first_run_guidance()
     s = mon._settings
     assert s.journey_state() == (True, 1)
@@ -1487,7 +1480,6 @@ def test_choosing_a_tooling_engine_switches_the_callout_language(
     monkeypatch.setattr(lc, "_model_cached", lambda name: False)
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     mon._first_run_guidance()
     s = mon._settings
     assert s.callout_download.isVisible()
@@ -1514,7 +1506,6 @@ def test_the_model_row_follows_the_slider_selection(make_monitor, monkeypatch):
     monkeypatch.setattr(lc, "_model_cached", lambda name: name == "small.en")
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     s = mon._settings
     # The row lives on the Model & device tab — found by its title, the
     # tab order is the monitor's, not this test's assumption.
@@ -1553,7 +1544,6 @@ def test_a_reload_does_not_begin_the_journey_on_the_model_slider(
     monkeypatch.setattr(lc, "_model_cached", lambda name: False)
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     s = mon._settings
     s.journey_end()  # the dismissal is respected
     # A model the slider moves to: the last notch's name.
@@ -1592,7 +1582,6 @@ def test_the_step_one_wording_differentiates_an_existing_user_from_a_first_run(
     monkeypatch.setattr(gui_system, "_any_model_cached", lambda: state["any_cached"])
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     s = mon._settings
     slider = s._fields["model_name"]
     # The blocked pick begins the journey and raises the row.
@@ -1613,6 +1602,76 @@ def test_the_step_one_wording_differentiates_an_existing_user_from_a_first_run(
     assert "not on this machine" not in text
 
 
+def test_the_step_one_callout_names_a_cached_sibling_size(make_monitor, monkeypatch):
+    """#1164: the maintainer switched Cohere's size from the cached nano to
+    2.0 and read the callout as the model having disappeared. When the
+    selected size is not cached but another size of the same engine is,
+    the callout names the cached one so the size change cannot read as a
+    lost model."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui_system
+
+    mon = make_monitor()
+    s = mon._settings
+    s._eng_btns["cohere"].setChecked(True)
+    QApplication.processEvents()
+    # The selected size (2.0) is not cached; the sibling (2.0-nano) is.
+    monkeypatch.setattr(gui_system, "_any_model_cached", lambda: True)
+    monkeypatch.setattr(
+        gui_system, "_cohere_available", lambda name: name == "2.0-nano"
+    )
+    # A blocked pick begins the journey and raises the row.
+    s.cohere_slider.setValue(1)  # "2.0"
+    QApplication.processEvents()
+    text = s.callout_download.text()
+    assert text.startswith("2.0 is not on this machine yet"), text
+    assert "2.0-nano is cached on this machine" in text
+
+
+def test_the_model_summary_names_a_cached_sibling_size(make_monitor, monkeypatch):
+    """#1164: the compact line under the picker says the same — the
+    selected size is not downloaded, but the engine's other cached size
+    is named so it does not read as lost."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui_system
+
+    mon = make_monitor()
+    s = mon._settings
+    s._eng_btns["cohere"].setChecked(True)
+    QApplication.processEvents()
+    monkeypatch.setattr(gui_system, "_any_model_cached", lambda: True)
+    monkeypatch.setattr(
+        gui_system, "_cohere_available", lambda name: name == "2.0-nano"
+    )
+    s.cohere_slider.setValue(1)  # "2.0"
+    QApplication.processEvents()
+    label = s.model_label.text()
+    assert label.startswith("cohere-transcribe-2.0 · 4.3 GB · not downloaded"), label
+    assert "2.0-nano is cached" in label
+
+
+def test_no_sibling_mention_when_no_other_size_is_cached(make_monitor, monkeypatch):
+    """#1164's negative: with no other size of the engine cached, the
+    callout and the line stay silent about siblings."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import gui_system
+
+    mon = make_monitor()
+    s = mon._settings
+    s._eng_btns["cohere"].setChecked(True)
+    QApplication.processEvents()
+    monkeypatch.setattr(gui_system, "_any_model_cached", lambda: True)
+    monkeypatch.setattr(gui_system, "_cohere_available", lambda name: False)
+    s.cohere_slider.setValue(1)  # "2.0"
+    QApplication.processEvents()
+    assert "is cached on this machine" not in s.callout_download.text()
+    assert "not downloaded" in s.model_label.text()
+    assert "is cached" not in s.model_label.text()
+
+
 def test_the_step_one_pitch_reads_the_models_own_note(make_monitor, monkeypatch):
     """#1083 QA walk: large-v3 was pitched with small.en's "everyday
     balance" — the pitch clause reads the selected model's own note
@@ -1625,7 +1684,6 @@ def test_the_step_one_pitch_reads_the_models_own_note(make_monitor, monkeypatch)
     monkeypatch.setattr(lc, "_model_cached", lambda name: False)
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     s = mon._settings
     slider = s._fields["model_name"]
     default_pos = slider.value()  # small.en — the everyday balance
@@ -1657,7 +1715,6 @@ def test_a_custom_model_names_itself_without_a_pitch(make_monitor, monkeypatch):
     path.write_text('model_name = "smalla.en"\n', encoding="utf-8")
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     mon._settings.reload()  # the off-slider name lands as the custom model
     QApplication.processEvents()
     mon._first_run_guidance()  # the blocked open begins the journey
@@ -1683,7 +1740,6 @@ def test_the_row_follows_two_model_switches_in_both_directions(
     monkeypatch.setattr(lc, "_model_cached", lambda name: name == "small.en")
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     s = mon._settings
     # The row lives on the Model & device tab — found by its title.
     model_tab = next(
@@ -1752,7 +1808,6 @@ def test_verify_reports_on_the_model_tab_and_advances_in_its_own_words(
     monkeypatch.setattr(gs, "ModelDownload", FakeJob)
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     s = mon._settings
     # The #1084 stuck state the walk hit: the journey is active at Step 1
     # while the selected model is cached.
@@ -1909,7 +1964,6 @@ def test_the_callout_flips_to_completion_and_the_global_start_flashes(
     mon = make_monitor()
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     mon._first_run_guidance()
     s = mon._settings
     lc = s._lifecycle
@@ -1942,7 +1996,6 @@ def test_the_first_start_advances_the_guide_and_stands_the_callout_down(
     mon = make_monitor()
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     mon._first_run_guidance()
     s = mon._settings
     lc = s._lifecycle
@@ -1969,7 +2022,6 @@ def test_dismissal_ends_the_journey_and_a_refused_start_begins_it_again(
     mon = make_monitor()
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     mon._first_run_guidance()
     s = mon._settings
     assert s.journey_state() == (True, 1)
@@ -2009,7 +2061,6 @@ def _walk2_journey_at_step_two(mon, monkeypatch, cached=("small.en",)):
     )
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     s = mon._settings
     model_tab = next(
         i for i in range(mon.tabs.count()) if "Model" in mon.tabs.tabText(i)
@@ -2119,7 +2170,6 @@ def test_a_pick_that_resolves_the_blocker_advances_the_journey(
     )
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     s = mon._settings
     model_tab = next(
         i for i in range(mon.tabs.count()) if "Model" in mon.tabs.tabText(i)
@@ -2164,7 +2214,6 @@ def test_the_twin_note_does_not_go_stale_when_the_language_returns(
     monkeypatch.setattr(lc, "_model_cached", lambda name: True)
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     s = mon._settings
     # A non-English pick raises the model-family note.
     s.lang_combo.setCurrentText(gui_data._lang_display("ar"))
@@ -2196,7 +2245,6 @@ def test_a_blocked_language_pick_begins_the_journey_when_none_is_active(
     monkeypatch.setattr(lc, "_model_cached", lambda name: name == "small.en")
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     s = mon._settings
     model_tab = next(
         i for i in range(mon.tabs.count()) if "Model" in mon.tabs.tabText(i)
@@ -2251,7 +2299,6 @@ def test_the_journey_opens_the_panel_with_step_one(make_monitor):
     mon = make_monitor()
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     mon._first_run_guidance()
     assert mon._help.isVisible(), "the first-run user was not given the panel"
     assert mon._help._heading.text() == "Step 1 of 3 — Get your model"
@@ -2272,7 +2319,6 @@ def test_step_one_names_the_tooling_step(make_monitor, monkeypatch):
     _stub_engine(mon, monkeypatch, "granite", tools_missing=True, model_cached=True)
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     mon._first_run_guidance()
     assert mon._help._heading.text() == "Step 1 of 3 — Get your model"
     assert mon._help._body.toPlainText() == mon._settings.callout_install.text()
@@ -2287,7 +2333,6 @@ def test_the_guide_advances_to_step_two_on_validation(make_monitor, monkeypatch)
     mon = make_monitor()
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     mon._first_run_guidance()
     s = mon._settings
     lc = s._lifecycle
@@ -2313,7 +2358,6 @@ def test_step_three_follows_the_first_start_and_the_desktop(make_monitor, monkey
     mon = make_monitor()
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     mon._first_run_guidance()
     s = mon._settings
     lc = s._lifecycle
@@ -2342,7 +2386,6 @@ def test_step_three_on_an_apply_desktop_says_it_binds_right_away(
     mon = make_monitor()
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     mon._first_run_guidance()
     s = mon._settings
     lc = s._lifecycle
@@ -2368,7 +2411,6 @@ def test_an_engine_that_becomes_ready_stands_the_callout_down(
     mon = make_monitor()
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     mon._first_run_guidance()
     s = mon._settings
     assert s.callout_download.isVisible(), "the blocked callout did not rise"
@@ -2394,7 +2436,6 @@ def test_a_view_close_keeps_the_journey_and_an_advance_earns_the_panel_back(
     mon = make_monitor()
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     mon._first_run_guidance()
     s = mon._settings
     mon._help_toggled(False)  # the bar button shuts the panel - a view toggle
@@ -2419,7 +2460,6 @@ def test_dismissal_ends_the_guide_and_hover_works_as_usual(make_monitor):
     mon = make_monitor()
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     mon._first_run_guidance()
     s = mon._settings
     mon._help.closeRequested.emit()
@@ -2446,7 +2486,6 @@ def test_a_ready_engine_never_opens_the_panel(make_monitor, monkeypatch):
     mon.show()
     QApplication.processEvents()
     was_open = mon._help.isVisible()
-    mon._guidance_timer.stop()
     mon._first_run_guidance()
     assert mon._help.isVisible() == was_open, "guidance opened the panel"
     assert mon._settings.journey_step_guide() is None
@@ -2463,7 +2502,6 @@ def test_the_callout_follows_the_scheme(make_monitor, monkeypatch):
     mon = make_monitor()
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     mon._first_run_guidance()
     s = mon._settings
     monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
@@ -2492,7 +2530,6 @@ def test_the_panel_does_not_cover_the_callout(make_monitor):
     mon.resize(620, 480)
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     mon._first_run_guidance()  # the callout up AND the panel open
     QApplication.processEvents()
     callout = mon._settings.callout_download
@@ -2517,7 +2554,6 @@ def test_a_guide_request_applies_the_same_rule(make_monitor, monkeypatch):
     mon = make_monitor()
     _stub_engine(mon, monkeypatch, "granite", tools_missing=True, model_cached=True)
     mon.show()
-    mon._guidance_timer.stop()
     mon._req_file.write_text("guide:4242:1")
     mon._poll_request()
     assert mon.tabs.currentIndex() == 2
@@ -2557,7 +2593,6 @@ def test_the_flash_runs_to_completion_without_an_error(make_monitor, monkeypatch
     monkeypatch.setattr(sys, "excepthook", lambda *a: caught.append(a))
     mon = make_monitor()
     mon.show()
-    mon._guidance_timer.stop()
     mon._first_run_guidance()
     assert mon._settings.dl_btn.graphicsEffect() is not None  # started
     assert _spin_until_done(mon), "the flash never completed"
@@ -2579,7 +2614,6 @@ def test_closing_the_window_mid_flash_is_quiet(make_monitor, monkeypatch):
     monkeypatch.setattr(sys, "excepthook", lambda *a: caught.append(a))
     mon = make_monitor()
     mon.show()
-    mon._guidance_timer.stop()
     mon._first_run_guidance()
     QApplication.processEvents()
     mon.close()
@@ -2920,7 +2954,6 @@ def test_live_polling_follows_tab_and_window_visibility(make_monitor):
     mon._t_req.start()
     mon._status._timer.start()
     mon.show()
-    mon._guidance_timer.stop()
     assert not mon._t_wave.isActive() and not mon._t_text.isActive()
     mon._transcript_file.write_text(json.dumps({"text": "synthetic one"}))
     mon._level_file.write_text(json.dumps({"ts": time.time(), "level": 0.5}))
@@ -2953,7 +2986,6 @@ def test_live_polling_follows_tab_and_window_visibility(make_monitor):
 def test_live_timers_pause_while_minimised(make_monitor, gui_env):
     mon = make_monitor()
     mon.show()
-    mon._guidance_timer.stop()
     gui_env.processEvents()
     assert mon._t_wave.isActive()
     mon.showMinimized()
@@ -3090,7 +3122,6 @@ def test_clear_button_presence_disabled_and_clears_the_pane(make_monitor):
     shared state file, so the pill's preview clears with it."""
     mon = make_monitor()
     mon.show()
-    mon._guidance_timer.stop()
     assert mon.clear_btn.text() == "Clear"
     assert mon.clear_btn.accessibleName() == "Clear"
     assert not mon.clear_btn.isEnabled(), "nothing shown — nothing to clear"
@@ -3331,7 +3362,6 @@ def test_choosing_a_blocked_engine_with_no_journey_begins_it(make_monitor, monke
     _stub_engine_state(monkeypatch, mon, state)
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     mon._first_run_guidance()
     s = mon._settings
     assert s.journey_state() == (False, 0), "a ready engine must not begin the journey"
@@ -3367,7 +3397,6 @@ def test_the_engine_switch_conducts_the_step_guide(make_monitor, monkeypatch):
     _stub_engine_state(monkeypatch, mon, state)
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     mon._first_run_guidance()
     assert mon._settings.journey_state() == (False, 0)
     # The engine radios live on the Model tab — the user is there when
@@ -3400,7 +3429,6 @@ def test_dismissal_then_a_blocked_engine_switch_begins_again(make_monitor, monke
     _stub_engine_state(monkeypatch, mon, state)
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     mon._first_run_guidance()
     s = mon._settings
     assert s.journey_state() == (True, 1)
@@ -3432,7 +3460,6 @@ def test_a_config_reload_does_not_begin_the_journey(make_monitor, monkeypatch):
     _stub_engine_state(monkeypatch, mon, state)
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     mon._first_run_guidance()
     s = mon._settings
     mon._help.closeRequested.emit()
@@ -3465,7 +3492,6 @@ def test_a_real_radio_click_begins_the_journey_end_to_end(make_monitor, monkeypa
     _stub_engine_state(monkeypatch, mon, state)
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     mon._first_run_guidance()
     s = mon._settings
     assert s.journey_state() == (False, 0)
@@ -3506,7 +3532,6 @@ def test_tool_install_success_moves_the_callout_to_download(make_monitor, monkey
     _stub_engine_state(monkeypatch, mon, state)
     mon.show()
     QApplication.processEvents()
-    mon._guidance_timer.stop()
     mon._first_run_guidance()
     s = mon._settings
     assert s.journey_state() == (True, 1)
