@@ -12,11 +12,11 @@ import json
 import math
 import os
 import subprocess
-import time
 
 from . import __version__
 from . import config, gpus, runtime, state_files, system, toolchain, wiring
 from .engines import diagnostic_model
+from .monitor_state import read_level
 
 # A level sample older than this is treated as absent (null) — the engine
 # normally publishes at least every 300 ms while audio flows.
@@ -104,25 +104,6 @@ def _read_live_state(pid: int | None) -> dict | None:
     return None
 
 
-def _read_level() -> dict | None:
-    """The most recent input-level sample (``level``, ``ts``), or None if the
-    level file is absent, unreadable or malformed."""
-    try:
-        d = json.loads(state_files.level_file().read_text())
-        if isinstance(d, dict):
-            level, ts = d.get("level"), d.get("ts")
-            if (
-                type(level) in (int, float)
-                and 0 <= level <= 1
-                and type(ts) in (int, float)
-                and math.isfinite(ts)
-            ):
-                return d
-    except (OSError, ValueError, OverflowError):
-        pass
-    return None
-
-
 def _model_label(cfg: dict, engine: str) -> str:
     """The `model` field of the status contract, engine-aware: whisper reports
     the model_name; granite, parakeet and cohere report their size labels (the
@@ -164,9 +145,9 @@ def _session_status(cfg: dict) -> tuple[dict, bool]:
     if running:
         # Input level for the applet meter: a number 0–1 while a session is
         # running and the sample is recent, null when absent or stale.
-        lvl = _read_level()
-        if lvl is not None and -0.001 <= time.time() - lvl["ts"] <= LEVEL_STALE_S:
-            st["level"] = lvl["level"]
+        sample = read_level(state_files.level_file(), max_age_s=LEVEL_STALE_S)
+        if sample is not None:
+            st["level"] = sample[1]
         live = _read_live_state(pid)
         if live:
             if live.get("state") in state_files.PHASES_RUNNING:

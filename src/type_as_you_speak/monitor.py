@@ -88,7 +88,7 @@ from .gui_help import AboutView, HelpPanel
 from .gui_status import StatusReader
 from .gui_wave import PHASE_LABELS
 from .config import monitor_conf_path
-from .monitor_state import WaveHistory, read_level
+from .monitor_state import SCOPE_MAX_AGE_S, WaveHistory, read_level
 from .transcript_pane import TranscriptPane
 
 # The one tab name→index map (#801): every consumer reads it — the
@@ -611,7 +611,7 @@ class MonitorWindow(QMainWindow):
         gui_wave.freeze_wave(self.wave, self._history)
 
     def _tick_wave(self) -> None:
-        sample = read_level(self._level_file)
+        sample = read_level(self._level_file, max_age_s=SCOPE_MAX_AGE_S)
         if sample is None:
             self._freeze_wave()
             interval = gui_wave.WAVE_IDLE_MS
