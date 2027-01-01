@@ -605,10 +605,8 @@ def cmd_download(_args) -> int:
     cfg = system._config.load_config()
     engine = getattr(_args, "engine", None) or cfg.get("engine")
     if engine not in engines.names():
-        print(
-            f"tays: unknown engine {engine!r} "
-            f"(available: {', '.join(engines.names())})",
-            file=sys.stderr,
+        console.fail(
+            f"unknown engine {engine!r} (available: {', '.join(engines.names())})"
         )
         return 2
     model = getattr(_args, "model", None)
@@ -731,10 +729,8 @@ def cmd_models(_args) -> int:
     cfg = system._config.load_config()
     engine = getattr(_args, "engine", None) or cfg.get("engine")
     if engine not in engines.names():
-        print(
-            f"tays: unknown engine {engine!r} "
-            f"(available: {', '.join(engines.names())})",
-            file=sys.stderr,
+        console.fail(
+            f"unknown engine {engine!r} (available: {', '.join(engines.names())})"
         )
         return 2
     if engine == "granite":
