@@ -277,6 +277,38 @@ def test_consent_applies_the_plan_and_verifies(monkeypatch, capsys):
     assert "make docs" in out
 
 
+def test_the_after_fix_report_names_a_version_that_misses_the_pin(monkeypatch, capsys):
+    """#1162: the package-manager fix installs whatever the distro carries,
+    which need not be the pin the gap line cited. The after-fix report must
+    say so instead of a bare ✓ that reads as the pins being satisfied."""
+    states = [
+        _state(ruby_present=False, ruby_version=None),
+        _state(ruby_version="4.0.10", bundle_version="4.0.20"),
+    ]
+    monkeypatch.setattr(docs_setup, "detect", lambda: states.pop(0))
+    _stdin(monkeypatch, tty=True, answer="y")
+    _fake_install(monkeypatch)
+    assert docs_setup.ensure_docs() == 0
+    out = capsys.readouterr().out
+    assert "ruby 4.0.10 ≠ pinned 3.3.14" in out
+    assert "bundler 4.0.20 ≠ pinned 4.1.1" in out
+    assert "version manager" in out
+
+
+def test_the_after_fix_report_is_silent_when_the_versions_match_the_pins(
+    monkeypatch, capsys
+):
+    states = [
+        _state(ruby_present=False, ruby_version=None),
+        _state(ruby_version="3.3.14", bundle_version="4.1.1"),
+    ]
+    monkeypatch.setattr(docs_setup, "detect", lambda: states.pop(0))
+    _stdin(monkeypatch, tty=True, answer="y")
+    _fake_install(monkeypatch)
+    assert docs_setup.ensure_docs() == 0
+    assert "≠ pinned" not in capsys.readouterr().out
+
+
 def test_assume_yes_applies_without_a_prompt(monkeypatch, capsys):
     states = [_state(ruby_present=False, ruby_version=None), _state()]
     monkeypatch.setattr(docs_setup, "detect", lambda: states.pop(0))
