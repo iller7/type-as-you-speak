@@ -1,6 +1,6 @@
 # Project guidance
 
-GitHub Issues is the source of truth for tasks, priorities and status. Use `CONTRIBUTING.md` for verification and `.agents/guides/python-desktop.md` when working on Python, Qt, audio or Linux integration.
+GitHub Issues is the source of truth for tasks, priorities and status. Use `CONTRIBUTING.md` for verification and workflow rules, `.agents/guides/python-desktop.md` when working on Python, Qt, audio or Linux integration, and the [Developing docs](docs/developing.md) for setup, architecture and testing. Gates an agent runs: a focused `pytest` for behaviour, `make check` for code changes, `make docs` plus `scripts/check-site.py docs/_site` for documentation. This file carries the repo-scoped invariants and stays scannable — a wall of text here is as dead as one in the docs.
 
 ## Working principles
 
@@ -13,6 +13,13 @@ GitHub Issues is the source of truth for tasks, priorities and status. Use `CONT
 - **SOLID** — small, substitutable parts, composed rather than inherited.
 - **Separation of concerns** — keep the seams the codebase already draws: chrome vs behaviour, data vs presentation, UI vs engine.
 - **Law of Demeter** — talk only to immediate friends: cross-surface contracts are declared interfaces (the shared bar's `status_line`/`tays` host interface, #803), never a reach into another part's internals.
+
+## Docs and media
+
+- Land documentation changes in en and fr in the same PR; the translation-parity check fails the build otherwise.
+- Split pages that read as walls (roughly 2000 words and up) at H2 boundaries into child pages, wired into the navigation, with redirect stubs so moved fragment links keep resolving.
+- Screenshots, GIFs and diagrams come from the shipped build through capture recipes that live outside the repo; neutral capture bases keep personal paths out of every asset, and only states a real user can reach appear in them.
+- Verify rendered output on the served site — not file presence — before claiming a media change landed; mermaid blocks and palettes have shipped broken and been caught only at the served build.
 
 ## Backlog upkeep
 
@@ -34,4 +41,4 @@ GitHub Issues is the source of truth for tasks, priorities and status. Use `CONT
 
 ## Licensing
 
-The public core is AGPL-3.0-only. COMMERCIAL.md describes enquiries for separate written terms, not a blanket licence or an existing contract. Preserve required third-party notices and do not claim that removing an old download revokes permissions previously granted. Do not add a proprietary exception, claim contributor relicensing rights or include external code in a commercial edition without documented permission. Issue #10 retains the component/model/contributor-rights audit.
+The public core is AGPL-3.0-only; COMMERCIAL.md describes separate written terms, not a blanket licence or an existing contract. Preserve required third-party notices; do not add a proprietary exception, claim contributor relicensing rights or include external code in a commercial edition without documented permission. Issue #10 retains the component/model/contributor-rights audit.
