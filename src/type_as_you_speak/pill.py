@@ -72,7 +72,7 @@ from . import (
 from .config import monitor_conf_path, user_config_path
 from .gui_status import StatusReader
 from .gui_wave import PHASE_LABELS
-from .monitor_state import WaveHistory, read_level
+from .monitor_state import SCOPE_MAX_AGE_S, WaveHistory, read_level
 from .transcript_pane import TranscriptPane
 from .privacy import python_environment
 
@@ -393,7 +393,7 @@ class PillWindow(QMainWindow):
             QApplication.clipboard().setText(text)
 
     def _tick_wave(self) -> None:
-        sample = read_level(self._level_file)
+        sample = read_level(self._level_file, max_age_s=SCOPE_MAX_AGE_S)
         if sample is None:
             gui_wave.freeze_wave(self.wave, self._history)
             interval = gui_wave.WAVE_IDLE_MS

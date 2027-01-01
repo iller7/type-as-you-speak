@@ -2,7 +2,7 @@
 
 import pytest
 
-from type_as_you_speak.monitor_state import WaveHistory, read_level
+from type_as_you_speak.monitor_state import SCOPE_MAX_AGE_S, WaveHistory, read_level
 
 
 def test_repeated_sample_repaints_only_after_freeze():
@@ -33,4 +33,35 @@ def test_invalid_level_is_idle(monkeypatch, tmp_path, payload):
     monkeypatch.setattr(monitor_state.time, "time", lambda: 50)
     path = tmp_path / "level.json"
     path.write_text(payload)
-    assert read_level(path) is None
+    assert read_level(path, max_age_s=SCOPE_MAX_AGE_S) is None
+
+
+def test_freshness_is_the_consumers_lane(monkeypatch, tmp_path):
+    from type_as_you_speak import monitor_state
+
+    monkeypatch.setattr(monitor_state.time, "time", lambda: 50)
+    path = tmp_path / "level.json"
+    path.write_text('{"ts": 48.5, "level": 0.4}')
+    assert read_level(path, max_age_s=SCOPE_MAX_AGE_S) is None
+    assert read_level(path, max_age_s=2.0) == (48.5, 0.4)
+    # The lane's edge belongs to the sample: age == max_age_s reads.
+    path.write_text('{"ts": 49.0, "level": 0.4}')
+    assert read_level(path, max_age_s=SCOPE_MAX_AGE_S) == (49.0, 0.4)
+
+
+def test_out_of_range_level_is_a_corrupt_file_not_a_sample(monkeypatch, tmp_path):
+    from type_as_you_speak import monitor_state
+
+    monkeypatch.setattr(monitor_state.time, "time", lambda: 50)
+    path = tmp_path / "level.json"
+    path.write_text('{"ts": 50, "level": 1.5}')
+    assert read_level(path, max_age_s=SCOPE_MAX_AGE_S) is None
+
+
+def test_millisecond_rounding_ahead_of_the_reader_still_counts(monkeypatch, tmp_path):
+    from type_as_you_speak import monitor_state
+
+    monkeypatch.setattr(monitor_state.time, "time", lambda: 50)
+    path = tmp_path / "level.json"
+    path.write_text('{"ts": 50.0005, "level": 0.4}')
+    assert read_level(path, max_age_s=SCOPE_MAX_AGE_S) == (50.0005, 0.4)
