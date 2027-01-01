@@ -10,7 +10,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from type_as_you_speak import addons, docs_setup, gpus, gpu_setup, setup
+from type_as_you_speak import (
+    addons,
+    docs_setup,
+    gpus,
+    gpu_setup,
+    setup,
+    torch_backend,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -70,6 +77,11 @@ def _env(monkeypatch, tmp_path, session, present, daemon_running=True, compatibl
     # through the shared shutil patch above — setup tests get a ready
     # toolchain by default; docs tests point it at a missing one.
     monkeypatch.setattr(docs_setup, "detect", lambda: _no_docs_state())
+    # The optional engine chain (#1163) would otherwise read the real
+    # machine's torch install — a CI host runs without it, and a setup test
+    # must not change its verdict with the host's packages. Tests that
+    # exercise the chain fixer point it at a missing chain themselves.
+    monkeypatch.setattr(torch_backend, "missing_deps", lambda: [])
 
 
 def _satisfied_tools():
