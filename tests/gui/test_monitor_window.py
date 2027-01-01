@@ -342,6 +342,21 @@ def test_tab_index_matches_the_built_tab_strip(make_monitor):
     assert all(0 <= i < mon.tabs.count() for i in m.TAB_INDEX.values())
 
 
+def test_tab_changes_publish_the_active_tab(make_monitor):
+    # #1154: the start path's pill guard reads the published active tab —
+    # the window opens on Live and every change republishes, so the guard
+    # can tell "the Live tab renders the surface" from "merely open".
+    from type_as_you_speak import monitor as m
+    from type_as_you_speak import state_files
+
+    mon = make_monitor()
+    assert state_files.tab_file().read_text() == "monitor"  # opens on Live
+    mon.tabs.setCurrentIndex(m.TAB_INDEX["system"])
+    assert state_files.tab_file().read_text() == "system"
+    mon.tabs.setCurrentIndex(m.TAB_INDEX["monitor"])
+    assert state_files.tab_file().read_text() == "monitor"
+
+
 def test_poll_request_ignores_an_empty_file_but_consumes_it(make_monitor):
     mon = make_monitor()
     start_tab = mon.tabs.currentIndex()

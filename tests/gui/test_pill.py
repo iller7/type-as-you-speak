@@ -665,6 +665,32 @@ def test_show_pill_bypasses_the_monitor_guard_but_the_auto_path_keeps_it(
     assert len(spawned) == 2  # Monitor closed: the auto path opens it
 
 
+def test_auto_path_opens_the_pill_when_the_monitor_sits_on_another_tab(
+    monkeypatch, tmp_path
+):
+    """#1154: the #834 guard skips the auto-launched pill only while the
+    Live tab actually renders the surface — the Monitor publishes its
+    active tab, and a Monitor open on another tab renders nothing, so the
+    pill the checked setting promised still opens."""
+    from type_as_you_speak import lifecycle, state_files
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    spawned: list = []
+    monkeypatch.setattr(
+        lifecycle.subprocess, "Popen", lambda argv, **kw: spawned.append(argv)
+    )
+    holder = lifecycle._acquire_lock("monitor.pid", None)  # the open Monitor
+    assert holder is not None
+    state_files.tab_file().parent.mkdir(parents=True, exist_ok=True)
+    state_files.tab_file().write_text("system", encoding="utf-8")
+    lifecycle._ensure_pill()
+    assert len(spawned) == 1  # the System tab renders no dictation surface
+    state_files.tab_file().write_text("monitor", encoding="utf-8")
+    lifecycle._ensure_pill()
+    assert len(spawned) == 1  # Live renders the surface — no doubled pill
+    lifecycle._release_lock(holder)
+
+
 def test_stop_pill_signals_the_lock_holder(monkeypatch, tmp_path):
     """#686: Hide Pill signals the lock holder — the pidfd +
     flock-inode guard, never a bare PID."""
