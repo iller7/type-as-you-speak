@@ -661,6 +661,13 @@ def build_parser() -> argparse.ArgumentParser:
         "checkout without prompting - explicit consent for unattended runs",
     )
     setup_cmd.add_argument(
+        "--fix-tools",
+        action="store_true",
+        help="install the shared torch chain (Granite, Parakeet, Cohere) into "
+        "the app's environment without prompting - explicit consent for "
+        "unattended runs",
+    )
+    setup_cmd.add_argument(
         "--no-addons",
         action="store_true",
         help="skip installing the desktop panel add-on (KDE applet / GNOME "

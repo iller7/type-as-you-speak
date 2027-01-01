@@ -227,6 +227,19 @@ def cmd_setup(_args) -> int:
             or docs_setup.ensure_docs(assume_yes=getattr(_args, "fix_docs", False)) != 0
         )
 
+    # Optional engine tools (#1163): the shared torch chain is absent from a
+    # light sync, and the sheet must never read all-clear while the three
+    # torch engines cannot run. Same consent-gated fixer shape as GPU/docs;
+    # --fix-tools is explicit consent for unattended runs.
+    from . import torch_backend, toolchain
+
+    if torch_backend.missing_deps():
+        fix_failed = (
+            fix_failed
+            or toolchain.ensure_tools(assume_yes=getattr(_args, "fix_tools", False))
+            != 0
+        )
+
     # Configured-engine readiness: the optional torch-chain tools are a real
     # requirement — report them with the same shared hint the start preflight
     # uses (#288, #446), so setup never all-clears an engine that cannot run.
