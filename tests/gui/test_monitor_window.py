@@ -1610,7 +1610,7 @@ def test_the_step_one_callout_names_a_cached_sibling_size(make_monitor, monkeypa
     lost model."""
     from PySide6.QtWidgets import QApplication
 
-    from type_as_you_speak import gui_system
+    from type_as_you_speak import gui_system, torch_backend
 
     mon = make_monitor()
     s = mon._settings
@@ -1621,6 +1621,11 @@ def test_the_step_one_callout_names_a_cached_sibling_size(make_monitor, monkeypa
     monkeypatch.setattr(
         gui_system, "_cohere_available", lambda name: name == "2.0-nano"
     )
+    # Cohere's guidance target is the download button only while its torch
+    # tools are present; without them the step-one row is the tools line and
+    # this callout never rises. The test is about the model register, so the
+    # fixture declares the tools present rather than reading the host's.
+    monkeypatch.setattr(torch_backend, "missing_deps", lambda: [])
     # A blocked pick begins the journey and raises the row.
     s.cohere_slider.setValue(1)  # "2.0"
     QApplication.processEvents()
