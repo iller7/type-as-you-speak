@@ -26,7 +26,10 @@ through this module — marks, sections, ``check_lines``, the fact lines
 ``command_echo``) and the stderr failure line (``fail``) — so one kind of
 fact wears one chrome everywhere.
 Raw ``print`` stays for what this module deliberately does not own:
-structural spacing between sections, and verbatim machine-readable output.
+structural spacing between sections, verbatim machine-readable output,
+and verbatim text that is not a composed fact — usage lines, the
+download-error tables and toolchain help, the remedy line paired with
+a failure.
 Which stream a command's line rides is a command-output rule, stated in
 CONTRIBUTING's "CLI output" section.
 """

@@ -382,7 +382,7 @@ def _allow_start(strict_offline: bool) -> bool:
         try:
             offline.enforce()
         except RuntimeError as error:
-            print(str(error), file=sys.stderr)
+            console.fail(str(error))
             return False
     return True
 
@@ -510,7 +510,7 @@ def cmd_start(_args) -> int:
                 f"Dictation interrupted: {error_detail(error)}. "
                 "Check the audio device and model."
             )
-            print(message, file=sys.stderr)
+            console.fail(message)
             # #869: the dying child answers the ready promise itself — the
             # generalised failure notification, so a non-prep death is
             # never log-only (the #858 pattern on every death path).
