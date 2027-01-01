@@ -353,7 +353,7 @@ def theme_swatch(slug: str, height: int = SWATCH_HEIGHT) -> QPixmap | None:
 
 
 def system_swatch(height: int = SWATCH_HEIGHT) -> QPixmap:
-    """The Dictation Default entry's chip (#1074): the same ink/face/
+    """The System Default entry's chip (#1074): the same ink/face/
     accent bands as every theme row, built from the palette the entry
     resolves to — the identity palette the desktop's current scheme
     selects. The entry has no theme of its own, so it reads as the
@@ -476,12 +476,22 @@ def apply_platform_scheme() -> None:
     correct regardless."""
     hints = QGuiApplication.styleHints()
     appearance = _appearance()
+    before = _effective_scheme()
     if appearance == "dark":
         hints.setColorScheme(Qt.ColorScheme.Dark)
     elif appearance == "light":
         hints.setColorScheme(Qt.ColorScheme.Light)
     else:
         hints.unsetColorScheme()
+    # unsetColorScheme does not raise the platform colorSchemeChanged, so
+    # the bridge never fires for the lift itself (#1148) — and set_appearance
+    # could not emit either, because it runs while styleHints still carries
+    # the forced scheme, so both of its sides read the old value. Re-evaluate
+    # once the override is gone and emit when the effective scheme moved:
+    # returning to "system" re-styles at once instead of at the next restart.
+    after = _effective_scheme()
+    if after != before:
+        _bridge.scheme_changed.emit(after)
 
 
 def _platform_dark() -> bool:
@@ -611,6 +621,24 @@ def _apply_palette_on_scheme(_scheme: object) -> None:
 
 
 _bridge.scheme_changed.connect(_apply_palette_on_scheme)
+
+
+def style_message_box(box) -> None:
+    """#1158: the confirmation dialogs wear the scheme's tokens directly —
+    surface, body ink and buttons from one palette — because the platform
+    style renders parts of a QMessageBox outside the app palette's reach
+    (the mixed-ink dialog under a dark theme: dark surface, dark body
+    text, light buttons). ONE implementation for every confirmation box,
+    the same token source the card and the app palette read: the box's
+    surface is the face, the body ink is the ink, and the buttons wear
+    the panel-and-stroke register the card's controls use."""
+    t = current_palette()
+    box.setStyleSheet(
+        f"QMessageBox {{ background: {t['face']}; }}"
+        f"QMessageBox QLabel {{ color: {t['ink']}; background: transparent; }}"
+        f"QMessageBox QPushButton {{ background: {t['panel']}; color: {t['ink']}; }}"
+        f"QMessageBox QPushButton:hover {{ border-color: {t['accent']}; }}"
+    )
 
 
 def style_tab_bar(tab_bar) -> None:

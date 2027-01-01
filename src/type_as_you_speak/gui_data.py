@@ -698,7 +698,7 @@ TIPS = {
     ),
     "appearance": (
         "Choose the app's colours independently of your desktop. "
-        "Dictation Default - the designed look the app ships with - "
+        "System Default - the designed look the app ships with - "
         "matches your desktop's light or dark setting "
         "and tracks it live; Light and Dark are the product's identity "
         "palettes, and the entries after them are curated themes - each "

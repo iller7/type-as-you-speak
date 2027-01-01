@@ -248,6 +248,24 @@ def _run_step(step: Step) -> bool:
     return True
 
 
+def _pin_mismatches(final: DocsState) -> list[str]:
+    """Tools on PATH at a version that differs from the pin the gap line
+    cited (#1162): the package-manager fix installs whatever the distro
+    carries, which need not be the reproducible pin. Both sides must be
+    known — an unparsable version or an absent pin file says nothing, so
+    it is not reported as a mismatch."""
+    out: list[str] = []
+    if final.ruby_version and final.ruby_pin and final.ruby_version != final.ruby_pin:
+        out.append(f"ruby {final.ruby_version} ≠ pinned {final.ruby_pin}")
+    if (
+        final.bundle_version
+        and final.bundler_pin
+        and final.bundle_version != final.bundler_pin
+    ):
+        out.append(f"bundler {final.bundle_version} ≠ pinned {final.bundler_pin}")
+    return out
+
+
 def ensure_docs(*, assume_yes: bool = False) -> int:
     """The consent-gated fix path. 0 when the docs toolchain is ready (or
     there is no docs tree here to build), 1 when it is not — including when
@@ -335,6 +353,19 @@ def ensure_docs(*, assume_yes: bool = False) -> int:
                 f" + bundler {final.bundle_version or '(version unparsable)'} on PATH"
             )
         )
+        mismatches = _pin_mismatches(final)
+        if mismatches:
+            # #1162: the ✓ above is presence-only — say when the tools are
+            # not at the pins the gap line cited, and name the route that
+            # installs the exact versions.
+            print(
+                console.note(
+                    "(on PATH but not at the pinned versions: "
+                    + "; ".join(mismatches)
+                    + " — the docs CI job uses the pins; a version manager "
+                    "can install the exact versions)"
+                )
+            )
         print(
             console.note(
                 "(run `make docs` to build — the first bundle install needs network)"

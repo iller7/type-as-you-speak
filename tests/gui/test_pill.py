@@ -340,6 +340,29 @@ def test_close_prompt_points_to_settings():
     assert box.buttonRole(cancel) == QMessageBox.ButtonRole.RejectRole
 
 
+def test_close_choice_box_wears_the_scheme_tokens():
+    """#1158: the confirmation dialog wears the scheme's tokens directly —
+    surface, body ink and buttons from one palette — because the platform
+    style renders parts of a QMessageBox outside the app palette's reach
+    (the mixed-ink dialog under a dark theme: dark surface, dark body
+    text, light buttons). Both schemes, one implementation."""
+    from type_as_you_speak import gui_wave, pill as pill_module
+
+    try:
+        for scheme, tokens in (
+            ("dark", gui_wave.THEMES["dark"]),
+            ("light", gui_wave.PALETTE_LIGHT),
+        ):
+            gui_wave.set_appearance(scheme)
+            box, _choices = pill_module._close_choice_box(None)
+            style = box.styleSheet()
+            assert f"background: {tokens['face']}" in style, scheme
+            assert f"color: {tokens['ink']}" in style, scheme
+            assert f"background: {tokens['panel']}" in style, scheme
+    finally:
+        gui_wave.set_appearance(None)
+
+
 def test_copy_button_copies_the_full_transcript(pill, monkeypatch, tmp_path):
     # #661: the pill window takes no keyboard focus, so select-all +
     # Ctrl-C can never work there — the Copy button is the
@@ -663,6 +686,32 @@ def test_show_pill_bypasses_the_monitor_guard_but_the_auto_path_keeps_it(
     lifecycle._release_lock(holder)
     lifecycle._ensure_pill()
     assert len(spawned) == 2  # Monitor closed: the auto path opens it
+
+
+def test_auto_path_opens_the_pill_when_the_monitor_sits_on_another_tab(
+    monkeypatch, tmp_path
+):
+    """#1154: the #834 guard skips the auto-launched pill only while the
+    Live tab actually renders the surface — the Monitor publishes its
+    active tab, and a Monitor open on another tab renders nothing, so the
+    pill the checked setting promised still opens."""
+    from type_as_you_speak import lifecycle, state_files
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    spawned: list = []
+    monkeypatch.setattr(
+        lifecycle.subprocess, "Popen", lambda argv, **kw: spawned.append(argv)
+    )
+    holder = lifecycle._acquire_lock("monitor.pid", None)  # the open Monitor
+    assert holder is not None
+    state_files.tab_file().parent.mkdir(parents=True, exist_ok=True)
+    state_files.tab_file().write_text("system", encoding="utf-8")
+    lifecycle._ensure_pill()
+    assert len(spawned) == 1  # the System tab renders no dictation surface
+    state_files.tab_file().write_text("monitor", encoding="utf-8")
+    lifecycle._ensure_pill()
+    assert len(spawned) == 1  # Live renders the surface — no doubled pill
+    lifecycle._release_lock(holder)
 
 
 def test_stop_pill_signals_the_lock_holder(monkeypatch, tmp_path):

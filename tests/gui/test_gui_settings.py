@@ -861,6 +861,36 @@ def test_language_choice_is_per_engine(standalone):
     assert standalone._lang_values["whisper"] == "en"
 
 
+def test_an_invalid_language_rises_no_callout_on_a_dead_control(standalone):
+    """#1161: an invalid `language` value under a torch-chain engine must
+    not raise a callout the disabled combo cannot fix. The widget pass
+    writes the config's language into the combo under whichever engine is
+    active; under granite/parakeet that value is not their knob, so the
+    store is guarded and the auto-only matrix stands the row down. Under
+    whisper the same value is real: the callout rises and the combo is
+    operable, so the GUI recovers from its own detected error."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Granite with an invalid language: reload twice — the second reload
+    # runs the widget pass with the granite radio already active, the exact
+    # state the walkthrough hit. Neither may raise a callout.
+    path.write_text('engine = "granite"\nlanguage = "eng"\n', encoding="utf-8")
+    standalone.reload()
+    standalone.reload()
+    assert not standalone.lang_combo.isEnabled()
+    assert standalone._problem_callouts.get("language") is None
+    # Whisper with the same value: the callout rises and the combo is live.
+    path.write_text('engine = "whisper"\nlanguage = "eng"\n', encoding="utf-8")
+    standalone.reload()
+    assert standalone.lang_combo.isEnabled()
+    callout = standalone._problem_callouts.get("language")
+    assert callout is not None, "no language callout on an invalid whisper value"
+    assert not callout.isHidden()
+    assert "eng" in callout.text()
+
+
 def test_save_writes_both_language_keys(standalone):
     """Save resolves the effective language per engine: whisper's key
     keeps whisper's value even while cohere is showing, cohere's key
@@ -993,7 +1023,7 @@ def test_picking_a_theme_applies_without_saving(standalone):
 def test_theme_entries_carry_their_swatch(standalone):
     """#938/#1074: every appearance entry shows a mark beside the prose,
     the way the model rows show their vendor marks — the theme rows their
-    colour chip, and the Dictation Default entry the same chip built from
+    colour chip, and the System Default entry the same chip built from
     the palette it resolves to, so the combo reads as one swatch family
     instead of half marked."""
     combo = standalone._fields["appearance"]
@@ -3061,6 +3091,50 @@ def test_an_unknown_engine_value_rises_a_callout_on_a_clean_file(standalone):
     assert eng_callout.isHidden()
 
 
+def test_the_engine_callout_re_derives_for_a_later_mistake(standalone):
+    # #1160: the callout re-derives from the CURRENT config on every reload
+    # — one message per current problem, not the first one seen. A later,
+    # different invalid engine replaces the callout's text instead of the
+    # first message lingering while the config moves on.
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('engine = "granite2"\n', encoding="utf-8")
+    standalone.reload()
+    callout = standalone._problem_callouts.get("engine")
+    assert callout is not None and not callout.isHidden()
+    assert "granite2" in callout.text()
+    # A LATER, different invalid value re-derives the callout.
+    path.write_text('engine = "coehare"\n', encoding="utf-8")
+    standalone.reload()
+    assert "coehare" in callout.text(), "the callout kept the first message"
+    assert "granite2" not in callout.text()
+
+
+def test_a_hand_created_config_rises_a_callout_without_a_save(standalone):
+    # #1160: a fresh install's first run — the window opened before
+    # config.toml existed, so the watcher watched the directory, not the
+    # file (addPath on an absent path is a no-op). The user hand-creates
+    # the file with an invalid engine; the directory watch detects the
+    # creation, the window reloads, and the callout rises without any save
+    # establishing the watch first. A later hand edit re-derives it — the
+    # watch moved onto the file, so every external edit reloads.
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    assert not path.is_file(), "the fresh-install premise: no config yet"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('engine = "coehare"\n', encoding="utf-8")
+    wait_until(lambda: "engine" in standalone._problem_callouts)
+    callout = standalone._problem_callouts["engine"]
+    assert not callout.isHidden()
+    assert "coehare" in callout.text()
+    path.write_text('engine = "whispera"\n', encoding="utf-8")
+    wait_until(lambda: "whispera" in callout.text())
+    assert "coehare" not in callout.text(), "the callout kept the first message"
+
+
 # ---- one setting-validation layer every control shares (#1080) --------------
 
 
@@ -3192,7 +3266,7 @@ def test_the_user_s_edit_stands_the_widget_callout_down(standalone):
 
 def test_an_unknown_appearance_theme_rises_a_callout_naming_the_themes(standalone):
     """#1080: appearance = "ayu-lightd" names no theme. The combo falls back
-    to Dictation Default in silence today — the callout names the valid
+    to System Default in silence today — the callout names the valid
     themes and what the config specifies. The combo library checks the
     option set the combo itself carries (its item data)."""
     from type_as_you_speak import config, gui_wave

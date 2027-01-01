@@ -379,6 +379,11 @@ def test_an_unparseable_file_is_backed_up_and_written_over(settings):
     test_gui_settings.py."""
     _cfg_path().parent.mkdir(parents=True, exist_ok=True)
     _cfg_path().write_text("not = = valid toml\n", encoding="utf-8")
+    # #1160: the window now watches the config's directory, so the write
+    # above is an external change it reloads. Let that settle before the
+    # spin edit makes a pending change out of the window — otherwise the
+    # reload lands on a pending edit and reads as a #1026 conflict.
+    wait_until(lambda: settings._seen_config_content == "not = = valid toml\n")
     key, spin = _spin_field(settings)
     spin.setValue(spin.value() + 1)
     wait_until(lambda: settings.save_state_text() == "Unsaved changes")
@@ -403,12 +408,16 @@ def test_a_second_episode_backs_up_again(settings):
     so a later breakage is a new episode and backs up again."""
     _cfg_path().parent.mkdir(parents=True, exist_ok=True)
     _cfg_path().write_text("not = = valid toml\n", encoding="utf-8")
+    # #1160: let the watcher reload the write before the spin edit makes
+    # it a pending change (else the reload reads as a #1026 conflict).
+    wait_until(lambda: settings._seen_config_content == "not = = valid toml\n")
     key, spin = _spin_field(settings)
     spin.setValue(spin.value() + 1)
     wait_until(lambda: settings.save_state_text() == "Unsaved changes")
     wait_until(lambda: settings.save_state_text() == "All changes saved")
     # A fresh breakage: a new episode, a second backup.
     _cfg_path().write_text("also = = broken\n", encoding="utf-8")
+    wait_until(lambda: settings._seen_config_content == "also = = broken\n")
     spin.setValue(spin.value() + 1)
     wait_until(lambda: settings.save_state_text() == "Unsaved changes")
     wait_until(lambda: settings.save_state_text() == "All changes saved")

@@ -475,17 +475,27 @@ class SettingsLifecycleController(QObject):
         )
 
     def _model_lang_sync(self) -> None:
-        """The combo changed: store the value under the ACTIVE engine (the
-        row is a per-engine view — whisper's is config `language`, cohere's
-        `cohere_language`), then, for whisper only, say which model family
-        the current notch now stands for. The language combo is a selection
-        surface (#1083 QA walk #2, #1076 family): the journey re-derives
-        through the same hook the engine radios and the slider use, so a
-        pick whose twin is not cached raises the callout beside the control
-        instead of dropping the guidance to the status bar alone."""
+        """The combo changed: store the value under the ACTIVE engine when
+        it owns the row (the row is a per-engine view — whisper's is config
+        `language`, cohere's `cohere_language`), then, for whisper only, say
+        which model family the current notch now stands for. The language
+        combo is a selection surface (#1083 QA walk #2, #1076 family): the
+        journey re-derives through the same hook the engine radios and the
+        slider use, so a pick whose twin is not cached raises the callout
+        beside the control instead of dropping the guidance to the status
+        bar alone."""
         lang = self._selected_lang()
         engine = self._engine_value()
-        self._lang_values[engine] = lang
+        # #1161: only the engines that own the row store the combo's text.
+        # The widget pass writes the config's `language` into the combo
+        # under whichever engine is active; under the torch-chain engines
+        # that value is not their knob (the registry says so), so storing
+        # it would judge an inert value against their auto-only matrix and
+        # raise a callout the disabled combo cannot fix. The registry
+        # decides the store and the grey-out alike, so a problem only ever
+        # rises on a live control.
+        if engine in ENGINE_SCOPE["language"]:
+            self._lang_values[engine] = lang
         # The user's own pick re-runs the membership check (#1080): a code
         # in the matrix stands the row down, a typed name outside it
         # raises it. A reload's widget pass is no choice — its set runs
@@ -497,36 +507,52 @@ class SettingsLifecycleController(QObject):
             # selection surface: a blocked pick begins it, an active one
             # re-derives (#1028's rule, #1083 QA walk #2).
             self.journey_note_user_choice()
+        self._refresh_lang_twin_note()
         if engine != "whisper":
             # Under a torch-chain engine nothing else moves: the model
             # family and the download target do not depend on the language
             # (granite/parakeet detect; cohere's picker is size-only).
             return
-        en, ml = gui_data.MODEL_RANKS[self.model_slider.value()]
+        self._refresh_model_label()
+        self._update_download_btn()
+
+    def _refresh_lang_twin_note(self) -> None:
+        """The model-family note for the ACTIVE engine's current language
+        (#1076 family, #1083 QA walk #2, #1160). Whisper's language codes
+        pick the model family, so a non-English pick whose twin is
+        English-only earns the note; English, auto-detect and every other
+        engine stand it down. It is re-derived on the language change AND
+        the engine change alike, so it never outlives the selection that
+        earned it — the stale line the #1160 walk hit survived an engine
+        switch while the config named a different engine."""
         twin_note = ""
-        if self.model_custom is None and lang not in ("auto", "en", "") and en != ml:
-            native = next((n for c, n, _f in gui_data.LANGUAGES if c == lang), lang)
-            state = (
-                self.tr("downloaded")
-                if gui_system._model_available(ml)
-                else self.tr("not downloaded yet - press Download")
-            )
-            twin_note = self.tr(
-                "{e} is English-only - using {m} for {n} ({state})."
-            ).format(e=en, m=ml, n=native, state=state)
-        # The model-family note is re-derived on every language change
-        # (#1076 family, #1083 QA walk #2): it rises for a non-English pick
-        # and stands down with the language, never outliving the choice that
-        # earned it. A stale line lingering after the language returns to
-        # English is exactly the defect the walk hit.
+        if self._engine_value() == "whisper":
+            lang = self._selected_lang()
+            en, ml = gui_data.MODEL_RANKS[self.model_slider.value()]
+            if (
+                self.model_custom is None
+                and lang not in ("auto", "en", "")
+                and en != ml
+            ):
+                native = next((n for c, n, _f in gui_data.LANGUAGES if c == lang), lang)
+                state = (
+                    self.tr("downloaded")
+                    if gui_system._model_available(ml)
+                    else self.tr("not downloaded yet - press Download")
+                )
+                twin_note = self.tr(
+                    "{e} is English-only - using {m} for {n} ({state})."
+                ).format(e=en, m=ml, n=native, state=state)
+        # The note is re-derived on every selection that earns it (#1076
+        # family, #1083 QA walk #2): it rises for a non-English pick and
+        # stands down with the language or the engine, never outliving the
+        # choice that earned it.
         if twin_note:
             self._host._say(twin_note)
             self._lang_twin_note = twin_note
         elif self._lang_twin_note:
             self._host._say("")
             self._lang_twin_note = ""
-        self._refresh_model_label()
-        self._update_download_btn()
 
     # ---- model download: the button, the rolling tail, the outcome ------------
     def _update_download_btn(self) -> None:
@@ -919,9 +945,18 @@ class SettingsLifecycleController(QObject):
             else:
                 self.install_status.setText("")
                 gui_card.style_error_label(self.install_status, False)
-                self._host._say(
-                    self.tr("Tools installed. Select Verify to check the model.")
-                )
+                # The line names the ACTUAL next step (#1156): Verify has
+                # nothing to check while the model is not on this machine —
+                # the guidance rule's own target decides the wording.
+                btn, _what = self.guidance_target()
+                if btn is self.dl_btn:
+                    self._host._say(
+                        self.tr("Tools installed. Download the model, then Verify it.")
+                    )
+                else:
+                    self._host._say(
+                        self.tr("Tools installed. Select Verify to check the model.")
+                    )
                 # #1028: the journey's language must not go stale — the
                 # guidance rule now points at Download (the tools are
                 # there), so the callout re-points in the non-whisper
@@ -1421,6 +1456,11 @@ class SettingsLifecycleController(QObject):
         # torch engines accept no hint and show only auto-detect. The
         # registry decides whether the combo is live at all.
         self._rebuild_lang_combo(engine)
+        # #1160: the model-family note belongs to the ACTIVE engine's
+        # language — re-derive it (or stand it down under a torch-chain
+        # engine) so an engine switch never leaves the old note in the
+        # status bar.
+        self._refresh_lang_twin_note()
         for key, w in self._scope_widgets:
             allowed = ENGINE_SCOPE.get(key)
             w.setEnabled(allowed is None or engine in allowed)
@@ -1589,8 +1629,14 @@ class SettingsLifecycleController(QObject):
         selection surface: the guidance rule (guidance_target) decides, the
         row and the bar follow, and the Help panel is re-pushed only when the
         step actually moved (a no-op choice must not steal the user's hover).
+
+        Step 3 is not terminal against a new choice (#1156): the journey
+        reached it on the first engine, and a switch to a blocked engine
+        steps back down to Step 1 like any re-blocked pick — the row rises
+        beside the new target and the guide re-points. A ready selection at
+        Step 3 keeps the guide where it is, quietly.
         """
-        if not self._journey_active or self._journey_step >= 3:
+        if not self._journey_active:
             return
         btn, _what = self.guidance_target()
         step_changed = False
@@ -1611,6 +1657,10 @@ class SettingsLifecycleController(QObject):
             # guide's Step 2 text carries the pick path's words.
             self._journey_step = 2
             step_changed = True
+        elif self._journey_step >= 3:
+            # Ready at Step 3: the guide stays where it is, quietly —
+            # a no-op choice must not retire the bar's echo either.
+            return
         self._retire_stale_completion(btn)
         self.refresh_callouts()
         if step_changed:

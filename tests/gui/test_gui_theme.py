@@ -185,6 +185,61 @@ def test_bridge_forwards_the_platform_scheme(monkeypatch, tmp_path):
         gui_wave.set_appearance(None)
 
 
+def test_returning_to_system_restyles_at_once(monkeypatch, tmp_path):
+    """#1148: the save path calls set_appearance() then
+    apply_platform_scheme(). The first runs while styleHints still carries
+    the forced scheme — both of its sides read the old value, so nothing
+    emits — and unsetColorScheme does not raise the platform signal. The
+    lift must therefore re-evaluate and emit itself: back to "system" on a
+    light desktop re-styles immediately, not at the next restart."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QGuiApplication
+
+    _isolated_app(monkeypatch, tmp_path)
+    from type_as_you_speak import gui_wave
+
+    class FakeHints:
+        """The platform side offscreen cannot show: a forced scheme that
+        survives until unset, and no colorSchemeChanged for the unset."""
+
+        def __init__(self):
+            self._forced = None
+
+        def colorScheme(self):
+            return self._forced if self._forced is not None else Qt.ColorScheme.Unknown
+
+        def setColorScheme(self, scheme):
+            self._forced = scheme
+
+        def unsetColorScheme(self):
+            self._forced = None
+
+    hints = FakeHints()
+    monkeypatch.setattr(QGuiApplication, "styleHints", staticmethod(lambda: hints))
+
+    seen = []
+
+    def record(scheme):
+        seen.append(scheme)
+
+    gui_wave.scheme_changed.connect(record)
+    gui_wave.set_appearance(None)
+    try:
+        gui_wave.set_appearance("dark")
+        gui_wave.apply_platform_scheme()  # the override lands on the fake
+        assert hints.colorScheme() == Qt.ColorScheme.Dark
+        seen.clear()
+        # The save path, exactly as gui_settings calls it.
+        gui_wave.set_appearance("system")
+        gui_wave.apply_platform_scheme()
+        assert hints.colorScheme() == Qt.ColorScheme.Unknown  # the lift
+        assert seen == [Qt.ColorScheme.Light]  # re-styled at once
+        assert gui_wave.current_palette() is gui_wave.PALETTE_LIGHT
+    finally:
+        gui_wave.scheme_changed.disconnect(record)
+        gui_wave.set_appearance(None)
+
+
 # ---- curated themes (#830) ---------------------------------------------------
 
 
@@ -256,7 +311,7 @@ def test_every_theme_swatch_shows_its_own_colours(monkeypatch, tmp_path):
 
 
 def test_the_system_swatch_shows_the_resolved_palette(monkeypatch, tmp_path):
-    """#1074: the Dictation Default entry has no theme of its own, so its
+    """#1074: the System Default entry has no theme of its own, so its
     chip is built from the palette the entry resolves to — the identity
     palette the desktop's current scheme selects. The same ink/face/
     accent bands as every theme row, so the combo reads as one swatch
@@ -296,19 +351,18 @@ def test_the_appearance_combo_orders_identity_then_alphabetical(monkeypatch, tmp
         assert combo.itemText(i).strip(), f"row {i} has no prose"
 
 
-def test_the_default_entry_is_named_for_the_designed_look(monkeypatch, tmp_path):
-    """#1017: the default entry names the designed look it ships with —
-    "Dictation Default" (#992's acceptance criterion, deferred there
-    until the naming decision and settled by the maintainer's pick).
-    The prose changed, the vocabulary did not: the entry keeps the
-    "system" data and still follows the desktop's scheme — no
-    behaviour change."""
+def test_the_default_entry_is_named_system_default(monkeypatch, tmp_path):
+    """#1147: the default entry is "System Default" — the walkthrough
+    rename that supersedes #1017's "Dictation Default", because the entry
+    follows the desktop's light/dark setting and the new name states what
+    it does. The data stays "system" and the entry still follows the
+    desktop's scheme — no behaviour change."""
     _isolated_app(monkeypatch, tmp_path)
     from type_as_you_speak import gui_pages
 
     page = gui_pages.SystemPage()
     combo = page.fields["appearance"]
-    assert combo.itemText(0).strip() == "Dictation Default"
+    assert combo.itemText(0).strip() == "System Default"
     assert combo.itemData(0) == "system", "the rename changes prose, not the vocabulary"
 
 

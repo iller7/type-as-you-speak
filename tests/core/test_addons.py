@@ -68,10 +68,10 @@ def test_install_kde_refuses_a_foreign_destination(tmp_path):
 # ---- GNOME install --------------------------------------------------------
 
 
-def _fake_run(calls, returncode=0):
+def _fake_run(calls, returncode=0, stdout="", stderr=""):
     def run(argv, **_kwargs):
         calls.append(argv)
-        return SimpleNamespace(returncode=returncode)
+        return SimpleNamespace(returncode=returncode, stdout=stdout, stderr=stderr)
 
     return run
 
@@ -106,6 +106,21 @@ def test_install_gnome_failed_enable_says_so(tmp_path):
     )
     assert result.enabled is False
     assert "not enabled" in result.note
+
+
+def test_install_gnome_enable_failure_that_needs_a_relogin_says_so(tmp_path):
+    """#1152: the shell scans extension directories only at login, so a
+    directory placed mid-session is unknown to it and the enable fails
+    with "does not exist". The note must say the extension takes effect
+    at the next login — not hand a command that cannot succeed now."""
+    result = addons.install_gnome(
+        tmp_path,
+        run=_fake_run([], returncode=1, stderr="Extension does not exist"),
+        which=_which("gnome-extensions"),
+    )
+    assert result.enabled is False
+    assert "takes effect at your next login" in result.note
+    assert "gnome-extensions enable tays@iller7-github" in result.note
 
 
 # ---- dispatch and main ----------------------------------------------------

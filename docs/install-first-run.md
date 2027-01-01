@@ -10,7 +10,7 @@ nav_next: /usage.html
 
 After installing a [Debian/Ubuntu package](install-deb.md), [Fedora RPM](install-fedora.md) or [source snapshot](install-source.md), check desktop integration and download a model before starting dictation.
 
-Nothing starts by itself after installation — that is intended: installing grants no input-device access and does not silently enable the daemon. The tray icon registers as a login entry — the packages install it system-wide, the source installer wires a per-user entry at install time — and it appears at your next login. To start the application now, open **tays Dictation** from the application menu, or run `tays gui`, an alias that opens the Monitor window on the Settings tab; `tays tray` starts the icon alone.
+Nothing starts by itself after installation — that is intended: installing grants no input-device access and does not silently enable the daemon. The tray icon registers as a login entry — the packages install it system-wide, the source installer wires a per-user entry at install time — and it appears at your next login. On GNOME the icon only renders once a StatusNotifier host is on the session bus — install an AppIndicator-style extension if your GNOME has none; without a host the icon shows as a broken placeholder. To start the application now, open **tays Dictation** from the application menu, or run `tays gui`, an alias that opens the Monitor window on the Settings tab; `tays tray` starts the icon alone.
 
 {% include page-outline.md %}
 

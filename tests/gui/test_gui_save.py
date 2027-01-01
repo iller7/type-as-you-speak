@@ -572,7 +572,7 @@ def test_save_records_a_user_fixed_cohere_model(settings):
 
 
 def test_save_does_not_write_back_an_unknown_appearance(settings):
-    """#1080: appearance = "ayu-lightd" falls back to Dictation Default;
+    """#1080: appearance = "ayu-lightd" falls back to System Default;
     saving must not write the default back over the user's value."""
     from type_as_you_speak import config
 
