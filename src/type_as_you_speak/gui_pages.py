@@ -571,10 +571,36 @@ class SystemPage(QWidget):
         self._bug_report_callout = callout
         if callout:
             gui_card.style_callout_label(self.bug_report_status)
+            self._fit_bug_report_callout()
         else:
             self.bug_report_status.setStyleSheet(
                 f"color: {gui_wave.current_palette()['muted']};"
             )
+
+    def _fit_bug_report_callout(self) -> None:
+        """The callout is a word-wrap QLabel, and its sizeHint is the
+        wrapped text height WITHOUT the stylesheet's padding and border.
+        When the page overflows the scroll viewport the layout hands the
+        label exactly that sizeHint, so the multi-line finish steps clip
+        at top and bottom — the bug report's callout was the first one
+        tall enough to show it. Floor the label at the wrapped content
+        height plus the callout frame so it can never clip."""
+        lbl = self.bug_report_status
+        if not lbl.text():
+            return
+        # The sizeHint is Qt's own wrap of the text at the label's width;
+        # it omits only the stylesheet's padding and border, so floor the
+        # label at the sizeHint plus the callout frame. No visibility
+        # guard: sizeHint is valid while hidden, and a resize re-fits at
+        # the real width — skipping the hidden moment would leave the
+        # floor unset whenever the last resize landed before the label
+        # was shown.
+        lbl.setMinimumHeight(lbl.sizeHint().height() + gui_card.CALLOUT_FRAME_V)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        # The callout's wrap depends on its width; a resize re-flows it.
+        self._fit_bug_report_callout()
 
     def _bug_report_scheme_flip(self, _scheme) -> None:
         """#1036: the callout's treatment bakes the scheme's tokens — a

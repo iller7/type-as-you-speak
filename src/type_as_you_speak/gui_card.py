@@ -215,6 +215,15 @@ def unstyle_action_button(btn: QAbstractButton) -> None:
         btn.setProperty(ACTION_KIND_PROPERTY, None)
 
 
+# The callout row's frame, in one home: the stylesheet below and the
+# caller that floors a multi-line callout's height both read these, so
+# the padding can never drift from the height the row is given.
+CALLOUT_PAD_H = 14
+CALLOUT_PAD_V = 6
+CALLOUT_BORDER = 1
+CALLOUT_FRAME_V = 2 * CALLOUT_PAD_V + 2 * CALLOUT_BORDER
+
+
 def style_callout_label(label: QLabel) -> None:
     """The first-run callout row's treatment (#990): a highlighted row
     in the register's family — the tint step, the accent border, the
@@ -226,8 +235,9 @@ def style_callout_label(label: QLabel) -> None:
     t = gui_wave.current_palette()
     label.setStyleSheet(
         f"QLabel {{ background: {t['tint']}; color: {t['ink']};"
-        f" border: 1px solid {t['accent']}; border-radius: 8px;"
-        f" padding: 6px 14px; }}"
+        f" border: {CALLOUT_BORDER}px solid {t['accent']};"
+        f" border-radius: 8px;"
+        f" padding: {CALLOUT_PAD_V}px {CALLOUT_PAD_H}px; }}"
     )
 
 

@@ -233,6 +233,42 @@ def test_the_callout_re_derives_on_a_scheme_flip(monkeypatch, tmp_path):
     assert dark_style != light_style, "the callout kept the stale scheme's tokens"
 
 
+def test_the_callout_is_floored_at_its_wrapped_content(monkeypatch, tmp_path):
+    """The callout is a word-wrap QLabel and its sizeHint omits the
+    stylesheet's padding and border, so when the page overflows the scroll
+    viewport the layout handed it exactly that and the multi-line finish
+    steps clipped at top and bottom. The label is now floored at the
+    wrapped content height plus the frame, so it can never be given less
+    than its text needs."""
+    from PySide6.QtWidgets import QApplication
+
+    from type_as_you_speak import bug_report, gui_card
+
+    page = _isolated_page(monkeypatch, tmp_path)
+    page.resize(900, 700)
+    page.show()
+    monkeypatch.setattr(
+        bug_report,
+        "submit_bundle",
+        lambda **kwargs: {
+            "route": "web",
+            "url": "https://github.com/x",
+            "path": tmp_path / "b.txt",
+            "clipboard": True,
+            "browser_opened": True,
+            "detail": "",
+        },
+    )
+    page.bug_report_button.click()
+    wait_until(lambda: "Submit new issue" in page.bug_report_status.text())
+    QApplication.processEvents()
+    lbl = page.bug_report_status
+    # The floor sits at or above the bare sizeHint and carries the callout
+    # frame, so the label can never be handed less than its wrapped text.
+    assert lbl.minimumHeight() >= lbl.sizeHint().height()
+    assert lbl.minimumHeight() >= gui_card.CALLOUT_FRAME_V
+
+
 # ------------------------------------------------------------- help surface
 
 
