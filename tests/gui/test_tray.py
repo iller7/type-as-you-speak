@@ -112,6 +112,44 @@ def test_tray_icon_pair_ships_and_renders(offscreen):
     assert not active.isNull(), "the active icon would be invisible in the tray"
 
 
+def test_tray_icons_prefer_the_theme_and_carry_its_name(monkeypatch):
+    """The theme is the primary source (#1146): a resolved theme icon keeps
+    its name, and the name is what the StatusNotifier wire sends as
+    IconName — hosts that render by theme name then show the real icon."""
+    from type_as_you_speak import tray as tray_mod
+    from PySide6.QtGui import QIcon
+
+    class ThemedIcon(QIcon):
+        def __init__(self, name):
+            super().__init__()
+            self._theme_name = name
+
+        def name(self):
+            return self._theme_name
+
+        def isNull(self):
+            return False
+
+    monkeypatch.setattr(
+        tray_mod.QIcon, "fromTheme", staticmethod(lambda n: ThemedIcon(n))
+    )
+    idle, active = tray_mod._tray_icons()
+    assert idle.name() == "type-as-you-speak-idle"
+    assert active.name() == "type-as-you-speak-active"
+
+
+def test_tray_icons_fall_back_to_the_packaged_svg(monkeypatch):
+    """With no theme copy (a stripped install) the packaged SVGs render,
+    nameless exactly as before #1146 — the degraded path is unchanged."""
+    from type_as_you_speak import tray as tray_mod
+    from PySide6.QtGui import QIcon
+
+    monkeypatch.setattr(tray_mod.QIcon, "fromTheme", staticmethod(lambda n: QIcon()))
+    idle, active = tray_mod._tray_icons()
+    assert not idle.isNull() and not active.isNull()
+    assert idle.name() == "" and active.name() == ""
+
+
 # ---- the one-line status (the applet's words) ----------------------------------
 
 

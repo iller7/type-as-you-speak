@@ -60,12 +60,20 @@ def _icon_file(name: str) -> QIcon | None:
 
 
 def _tray_icons() -> tuple[QIcon | None, QIcon | None]:
-    """(idle, active) — the grey and red mic pair. The packaged SVGs are the
-    primary source; a theme icon is only a fallback for a stripped install."""
-    idle = _icon_file("type-as-you-speak-idle.svg") or QIcon.fromTheme("microphone")
-    active = _icon_file("type-as-you-speak-active.svg") or QIcon.fromTheme(
-        "media-recorder"
-    )
+    """(idle, active) — the grey and red mic pair. The icon theme is the
+    primary source (setup and the installer place the pair there, and the
+    KDE applet installs beside it), so the StatusNotifier wire carries a
+    resolvable IconName and hosts that render by theme name show the real
+    icon (#1146); the packaged SVGs are the fallback for a stripped
+    install, and a theme icon only as a last resort."""
+    idle = QIcon.fromTheme("type-as-you-speak-idle")
+    if idle.isNull():
+        idle = _icon_file("type-as-you-speak-idle.svg") or QIcon.fromTheme("microphone")
+    active = QIcon.fromTheme("type-as-you-speak-active")
+    if active.isNull():
+        active = _icon_file("type-as-you-speak-active.svg") or QIcon.fromTheme(
+            "media-recorder"
+        )
     return idle, active
 
 

@@ -139,6 +139,68 @@ def test_install_app_icon_returns_none_when_the_publish_fails(monkeypatch, tmp_p
     assert autostart._install_app_icon() is None
 
 
+def test_install_status_icons_copies_the_pair_into_the_theme(monkeypatch, tmp_path):
+    # #1146: the tray's themed icons resolve through the same theme location
+    # the app icon and the KDE applet's pair use — one home, one pair.
+    _home(monkeypatch, tmp_path)
+    icons = tmp_path / "icons"
+    icons.mkdir()
+    for name in autostart.STATUS_ICON_NAMES:
+        (icons / name).write_bytes(b"<svg/>")
+    monkeypatch.setattr(autostart, "__file__", str(tmp_path / "autostart.py"))
+    monkeypatch.setattr(autostart, "_refresh_icon_cache", lambda theme: None)
+    installed = autostart.install_status_icons()
+    theme = autostart.status_icon_path(autostart.STATUS_ICON_NAMES[0]).parent
+    assert [p.name for p in installed] == list(autostart.STATUS_ICON_NAMES)
+    for path in installed:
+        assert path.parent == theme
+        assert path.read_bytes() == b"<svg/>"
+
+
+def test_install_status_icons_installs_what_exists(monkeypatch, tmp_path):
+    _home(monkeypatch, tmp_path)
+    icons = tmp_path / "icons"
+    icons.mkdir()
+    (icons / "type-as-you-speak-idle.svg").write_bytes(b"<svg/>")
+    # The active SVG is missing: only the idle copy lands, no exception.
+    monkeypatch.setattr(autostart, "__file__", str(tmp_path / "autostart.py"))
+    monkeypatch.setattr(autostart, "_refresh_icon_cache", lambda theme: None)
+    installed = autostart.install_status_icons()
+    assert [p.name for p in installed] == ["type-as-you-speak-idle.svg"]
+
+
+def test_install_status_icons_swallows_a_publish_failure(monkeypatch, tmp_path):
+    _home(monkeypatch, tmp_path)
+    icons = tmp_path / "icons"
+    icons.mkdir()
+    for name in autostart.STATUS_ICON_NAMES:
+        (icons / name).write_bytes(b"<svg/>")
+    monkeypatch.setattr(autostart, "__file__", str(tmp_path / "autostart.py"))
+
+    def boom(path, data):
+        raise OSError("read-only theme dir")
+
+    monkeypatch.setattr(autostart, "_publish", boom)
+    assert autostart.install_status_icons() == []
+
+
+def test_write_login_entries_installs_the_status_pair(monkeypatch, tmp_path):
+    # The tray's own writer lands the pair on every route, even when a
+    # system entry owns the menu — the tray still runs and resolves its
+    # icon through the theme.
+    _home(monkeypatch, tmp_path)
+    icons = tmp_path / "icons"
+    icons.mkdir()
+    for name in autostart.STATUS_ICON_NAMES:
+        (icons / name).write_bytes(b"<svg/>")
+    monkeypatch.setattr(autostart, "__file__", str(tmp_path / "autostart.py"))
+    monkeypatch.setattr(autostart, "_refresh_icon_cache", lambda theme: None)
+    autostart.write_login_entries()
+    theme = autostart.status_icon_path(autostart.STATUS_ICON_NAMES[0]).parent
+    assert (theme / "type-as-you-speak-idle.svg").is_file()
+    assert (theme / "type-as-you-speak-active.svg").is_file()
+
+
 def test_refresh_icon_cache_swallows_launch_errors(monkeypatch):
     monkeypatch.setattr(
         autostart.shutil, "which", lambda name: "/usr/bin/gtk-update-icon-cache"
