@@ -200,7 +200,7 @@ def _run_session_harness(monkeypatch):
         NO_REPEAT_NGRAM_SIZE=2,
         CONDITION_ON_PREVIOUS_TEXT=False,
         SILENCE_TIMEOUT_S=1.0,
-        _stop={"flag": False, "cancel": False},
+        STOPS={"flag": False, "cancel": False},
         RUNTIME={"model": "fake", "device": "cpu"},
     )
     for name, value in settings.items():

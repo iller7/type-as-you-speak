@@ -65,7 +65,6 @@ from . import (
 from .runtime import (
     CFG,
     RUNTIME,
-    _stop,
     load_tail_lines,
     load_hotwords,
     MODEL_NAME,
@@ -133,7 +132,6 @@ __all__ = [
     # shared config / state (runtime)
     "CFG",
     "RUNTIME",
-    "_stop",
     "load_tail_lines",
     "load_hotwords",
     "MODEL_NAME",
@@ -332,7 +330,7 @@ def main():
     prepared = _prepare_model(resident_model)
     if prepared is None:
         return 2
-    if runtime._stop["flag"]:
+    if runtime.stop_requested():
         return 3
     input_device = _session_input_device()
     reader = audio.AudioReader(input_device=input_device)

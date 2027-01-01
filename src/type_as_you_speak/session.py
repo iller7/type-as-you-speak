@@ -68,16 +68,14 @@ def _note_round_failure(stream, error):
             "- stopping the session"
         )
         typing.notify_round_failures(stream.consecutive_failures)
-        runtime._stop["flag"] = True
+        runtime.request_stop()
 
 
 def _on_signal(signum, frame):
     # SIGINT/SIGTERM stop the session (finalise what was said); SIGUSR1 cancels
     # it (#458): break the loop as well, but flag the discard so the session
     # throws pending audio away instead of committing it.
-    runtime._stop["flag"] = True
-    if signum == signal.SIGUSR1:
-        runtime._stop["cancel"] = True
+    runtime.request_stop(cancel=signum == signal.SIGUSR1)
 
 
 def _copy_on_end(committed):
@@ -405,7 +403,7 @@ def _prepare_session(prepared=None):
     # VAD warm, typing ready — this is the moment the session can hear
     # speech. Gated on the stop flag like the done notification: a session
     # killed mid-preparation announces nothing.
-    if not runtime._stop["flag"]:
+    if not runtime.stop_requested():
         typing.notify_ready()
     return model, vad, provider, type_text
 
@@ -530,7 +528,7 @@ class _Stream:
 
 def _commit_delivery(stream, new_text, type_text):
     """Type brand-new words after everything committed so far."""
-    if runtime._stop.get("cancel"):
+    if runtime.cancel_requested():
         # Cancel (#458) landed while a round was still decoding and this
         # commit is reached after the signal: inject nothing — the segment
         # is discarded with the rest of the pending audio. True (not False)
@@ -1410,7 +1408,7 @@ def _stream_loop(reader, stream, vad, round_fn, session_start):
     preroll = audio.Preroll(
         int(runtime.PREROLL_S * runtime.SR)
     )  # pre-speech onset margin (#116)
-    while not runtime._stop["flag"]:
+    while not runtime.stop_requested():
         elapsed = time.time() - session_start
         if elapsed > runtime.MAX_SESSION_S:
             session_log.log("max session time reached")
@@ -1439,7 +1437,7 @@ def _stream_loop(reader, stream, vad, round_fn, session_start):
             # never publishes it. The transition is silent (#774): the
             # go-ahead notification already fired at preparation end, and
             # the "first speech after …" line below carries the timing.
-            if not runtime._stop["flag"] and runtime.RUNTIME["state"] != "listening":
+            if not runtime.stop_requested() and runtime.RUNTIME["state"] != "listening":
                 runtime.RUNTIME["state"] = "listening"
                 state_files.write_live_state()
             if stream.last_speech is None:
@@ -1531,13 +1529,13 @@ def run_session(reader, prepared=None):
         # recognising/committing, not listening. State returns to
         # listening once speech has arrived, else ready — the model is
         # up by the first round (#649), so never back to "preparing".
-        if not runtime._stop["flag"]:
+        if not runtime.stop_requested():
             runtime.RUNTIME["state"] = "processing"
             state_files.write_live_state()
         try:
             return _round(stream, engine, *args, **kwargs)
         finally:
-            if not runtime._stop["flag"]:
+            if not runtime.stop_requested():
                 runtime.RUNTIME["state"] = (
                     "listening" if stream.last_speech is not None else "ready"
                 )
@@ -1558,7 +1556,7 @@ def run_session(reader, prepared=None):
         # explicit intent.
         session_log.log(f"cancel: discarding pending audio ({stream.pending_dur:.1f}s)")
 
-    if runtime._stop.get("cancel"):
+    if runtime.cancel_requested():
         _cancel_discard()
         return 3
 
@@ -1567,7 +1565,7 @@ def run_session(reader, prepared=None):
     # Cancel can land while the final decode runs — stop asked to finalise and
     # cancel arrived mid-flight. The commit guard above already refused the
     # injection, so re-check and discard with the same semantics.
-    if runtime._stop.get("cancel"):
+    if runtime.cancel_requested():
         _cancel_discard()
         return 3
     stream.committed = _finalise_whole_transcript(stream.committed)
@@ -1586,7 +1584,7 @@ def run_session(reader, prepared=None):
         stream.copied_any,
         copied_for_end,
     )
-    if not runtime._stop["flag"]:
+    if not runtime.stop_requested():
         if stream.typed_any or stream.copied_any:
             typing.notify_done()
         elif stream.last_speech is not None:

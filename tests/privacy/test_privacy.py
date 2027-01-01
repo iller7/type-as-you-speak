@@ -54,7 +54,7 @@ def test_session_diagnostics_do_not_include_transcripts(monkeypatch, capsys):
     )
     monkeypatch.setattr(engine.typing, "notify_done", lambda: None)
     monkeypatch.setattr(engine.typing, "notify_ready", lambda: None)
-    monkeypatch.setattr(engine.runtime, "_stop", {"flag": False})
+    monkeypatch.setattr(engine.runtime, "STOPS", {"flag": False})
     assert engine.run_session(reader) == 0
     assert secret in " ".join(typed)
     output = capsys.readouterr().err
@@ -130,7 +130,7 @@ def test_decoded_text_logging_is_explicit_and_source_tagged(monkeypatch, capsys)
     )
     monkeypatch.setattr(engine.typing, "notify_done", lambda: None)
     monkeypatch.setattr(engine.typing, "notify_ready", lambda: None)
-    monkeypatch.setattr(engine.runtime, "_stop", {"flag": False})
+    monkeypatch.setattr(engine.runtime, "STOPS", {"flag": False})
     monkeypatch.setattr(engine.runtime, "LOG_DECODED_TEXT", True)
     assert engine.run_session(reader) == 0
     assert secret in " ".join(typed)  # the tail recovery must not lose it
@@ -492,7 +492,7 @@ def _run_synthetic_session(
     )
     monkeypatch.setattr(engine.typing, "notify_done", lambda: None)
     monkeypatch.setattr(engine.typing, "notify_ready", lambda: None)
-    monkeypatch.setattr(engine.runtime, "_stop", {"flag": False})
+    monkeypatch.setattr(engine.runtime, "STOPS", {"flag": False})
     monkeypatch.setattr(engine.runtime, "CLEANUP_TEXT", cleanup)
     if cleanup:
         monkeypatch.setattr(engine.runtime, "CLEANUP_FILLERS", ["sentinel-filler-word"])
@@ -767,7 +767,7 @@ def test_voice_command_phrase_never_reaches_the_model_or_the_log(monkeypatch, ca
     )
     monkeypatch.setattr(engine.typing, "notify_done", lambda: None)
     monkeypatch.setattr(engine.typing, "notify_ready", lambda: None)
-    monkeypatch.setattr(engine.runtime, "_stop", {"flag": False})
+    monkeypatch.setattr(engine.runtime, "STOPS", {"flag": False})
     # 3 = session ended, nothing typed: the command fired instead.
     assert engine.run_session(reader) == 3
     assert sent == [[(29, 31)]]  # ctrl+s

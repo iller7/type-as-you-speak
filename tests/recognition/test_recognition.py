@@ -147,7 +147,7 @@ def _build_recognizer(
         HOTWORD_ENTRIES=[],
         NO_REPEAT_NGRAM_SIZE=2,
         CONDITION_ON_PREVIOUS_TEXT=False,
-        _stop={"flag": False},
+        STOPS={"flag": False},
         ENGINE=engine_name,
         RUNTIME={
             "model": {

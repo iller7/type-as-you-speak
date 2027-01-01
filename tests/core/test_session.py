@@ -71,7 +71,7 @@ def session(monkeypatch, tmp_path):
     monkeypatch.setattr(engine.runtime, "HISTORY_RETENTION", "off")
     # The real stop-flag shape (#458): "cancel" rides alongside "flag" and is
     # set by SIGUSR1 (``tays cancel``).
-    monkeypatch.setattr(engine.runtime, "_stop", {"flag": False, "cancel": False})
+    monkeypatch.setattr(engine.runtime, "STOPS", {"flag": False, "cancel": False})
     monkeypatch.setattr(
         engine.runtime, "RUNTIME", {"model": "base.en", "device": "cuda"}
     )
@@ -767,7 +767,7 @@ def test_stop_during_model_preparation_does_not_open_capture(monkeypatch):
     monkeypatch.setattr(
         engine.runtime, "CFG", {**engine.runtime.CFG, "strict_offline": True}
     )
-    monkeypatch.setattr(engine.runtime, "_stop", {"flag": False, "cancel": False})
+    monkeypatch.setattr(engine.runtime, "STOPS", {"flag": False, "cancel": False})
     monkeypatch.setattr(engine._offline, "enforce", lambda: None)
     monkeypatch.setattr(engine.signal, "signal", lambda *a: None)
     monkeypatch.setattr(engine.models, "_preload_nvidia", lambda: None)
@@ -811,7 +811,7 @@ def test_session_start_announces_the_audio_source_and_returns_the_session_code(
     )
     monkeypatch.setattr(engine._offline, "enforce", lambda: None)
     # The real stop-flag shape (#458): nothing flags a stop in this test.
-    monkeypatch.setattr(engine.runtime, "_stop", {"flag": False, "cancel": False})
+    monkeypatch.setattr(engine.runtime, "STOPS", {"flag": False, "cancel": False})
     monkeypatch.setattr(engine.signal, "signal", lambda *a: None)
     monkeypatch.delenv("DICTATE_WAV", raising=False)  # not a config key
     for key, value in env.items():
@@ -1544,7 +1544,7 @@ def test_persistent_round_failures_stop_the_session_and_notify_once(
     assert rc == 3  # nothing typed: the session stopped before committing
     assert session.round_notified == [3]  # exactly once, at the threshold
     assert "SECRET" not in capsys.readouterr().err
-    assert engine.runtime._stop["flag"] is True  # the user's own stop flag
+    assert engine.runtime.STOPS["flag"] is True  # the user's own stop flag
 
 
 def test_a_successful_round_resets_the_failure_streak(session, monkeypatch):
@@ -1573,7 +1573,7 @@ def test_a_successful_round_resets_the_failure_streak(session, monkeypatch):
 
     assert len(calls) >= 5  # the streak-reset path actually ran
     assert session.round_notified == []
-    assert engine.runtime._stop["flag"] is False
+    assert engine.runtime.STOPS["flag"] is False
     assert rc == 0  # the successful rounds committed text
 
 

@@ -57,7 +57,7 @@ def adapter_session(
     monkeypatch.setattr(
         engine.runtime, "HOTWORD_ENTRIES", [w for w in hotwords.split(",") if w]
     )
-    monkeypatch.setattr(engine.runtime, "_stop", {"flag": False})
+    monkeypatch.setattr(engine.runtime, "STOPS", {"flag": False})
     monkeypatch.setattr(
         engine.runtime,
         "RUNTIME",
