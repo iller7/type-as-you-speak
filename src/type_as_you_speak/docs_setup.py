@@ -215,19 +215,10 @@ def _command_preview(step: Step) -> str:
 def _print_plan_step(step: Step) -> None:
     """One planned step before consent: what it does, and the exact command
     (or guidance) it carries — every command is printed before it runs."""
-    if console.color_enabled():
-        glyph = (
-            console.paint("→", "cyan")
-            if step.argv is not None
-            else console.paint("·", "dim")
-        )
-        print(f"  {glyph} {step.what}")
-        if step.argv is not None:
-            print(f"    {console.paint(_command_preview(step), 'dim')}")
-    else:
-        print(f"  [{'i' if step.argv is None else '$'}] {step.what}")
-        if step.argv is not None:
-            print(f"       {_command_preview(step)}")
+    runs = step.argv is not None
+    print(console.plan_line(step.what, runs=runs))
+    if runs:
+        print(console.plan_detail(_command_preview(step)))
 
 
 def _run_step(step: Step) -> bool:
@@ -237,10 +228,7 @@ def _run_step(step: Step) -> bool:
     if step.sudo and os.getuid() != 0:
         argv = ["sudo", *argv]
     preview = _command_preview(step)
-    if console.color_enabled():
-        print(f"      {console.paint('$ ' + preview, 'dim')}")
-    else:
-        print(f"  $ {preview}")
+    print(console.command_echo(preview))
     try:
         result = subprocess.run(
             argv,
@@ -322,15 +310,9 @@ def ensure_docs(*, assume_yes: bool = False) -> int:
         print(console.section("Applying the fix:"))
         for step in steps:
             if step.argv is None:
-                if console.color_enabled():
-                    print(f"  {console.paint('·', 'dim')} {step.what}")
-                else:
-                    print(f"  [i]  {step.what}")
+                print(console.plan_line(step.what, runs=False))
                 continue
-            if console.color_enabled():
-                print(f"  {console.paint('→', 'cyan')} {step.what}")
-            else:
-                print(f"  ->   {step.what}")
+            print(console.plan_line(step.what, runs=True))
             if not _run_step(step):
                 print()
                 print(

@@ -23,7 +23,7 @@ The parser in `src/type_as_you_speak/cli.py` is the single source of truth for t
 
 ## CLI output
 
-The text CLI's visual language has one home: `src/type_as_you_speak/console.py` — the marks, the colour policy and the report formats (`check_lines`, `note`, `fail_note`, `kv`), with a byte-identical plain mode that logs, scripts and the test suite keep reading. A change to CLI output reads that module first; `tests/core/test_console.py` pins the colour policy and the historical markers.
+The text CLI's visual language has one home: `src/type_as_you_speak/console.py` — the marks, the colour policy and the report formats (`check_lines`, `note`, `fail_note`, `kv`) and the plan dialect (`plan_line`, `plan_detail`, `command_echo`), with a byte-identical plain mode that logs, scripts and the test suite keep reading. A change to CLI output reads that module first; `tests/core/test_console.py` pins the colour policy and the historical markers.
 
 Streams: a command's result rides stdout; its failures ride stderr as `tays: <message>` — the failure paths in `bug_report` and `lifecycle` show the shape. One exception is documented where it lives: the blocked-start hint rides stdout because the Monitor's status bar reads it (`lifecycle`'s start path). JSON surfaces print machine-readable output on stdout and never go through the console module. Raw `print` remains for structural spacing and verbatim output — a new report surface uses the console helpers rather than inventing a second chrome.
 

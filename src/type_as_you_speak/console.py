@@ -21,7 +21,8 @@ surfaces do not go through here at all.
 The visual-language convention for the text CLI surfaces (#1134): a report
 or fixer surface (``setup``, ``uninstall``, ``doctor``, the fixers) speaks
 through this module — marks, sections, ``check_lines``, ``note``,
-``fail_note``, ``kv`` — so one kind of fact wears one chrome everywhere.
+``fail_note``, ``kv``, the plan dialect (``plan_line``, ``plan_detail``,
+``command_echo``) — so one kind of fact wears one chrome everywhere.
 Raw ``print`` stays for what this module deliberately does not own:
 structural spacing between sections, and verbatim machine-readable output.
 Which stream a command's line rides is a command-output rule, stated in
@@ -133,3 +134,32 @@ def fail_note(text: str) -> str:
 def kv(key: str, value: str) -> str:
     """``  key: value`` — the key dimmed on a terminal, plain otherwise."""
     return f"  {paint(key, 'dim')}: {value}"
+
+
+def plan_line(what: str, *, runs: bool) -> str:
+    """One planned step's headline — the fixers' shared plan dialect
+    (#1134): ``→`` on a terminal and ``[$]`` in plain mode when the step
+    runs a command or writes a file, ``·`` / ``[i]`` when it is guidance
+    the user carries out. The consent plan and the apply loop head a step
+    with the same line, so a step never changes marks between the two."""
+    if color_enabled():
+        glyph = paint("→", "cyan") if runs else paint("·", "dim")
+        return f"  {glyph} {what}"
+    return f"  {'[$]' if runs else '[i]'} {what}"
+
+
+def plan_detail(text: str) -> str:
+    """The exact command, file write or path a planned step carries, on
+    its own line under the headline: dim on a terminal, indented to the
+    headline's text column otherwise."""
+    if color_enabled():
+        return f"    {paint(text, 'dim')}"
+    return f"      {text}"
+
+
+def command_echo(command: str) -> str:
+    """The ``$ command`` line printed immediately before a step runs —
+    every command is visible before it executes."""
+    if color_enabled():
+        return f"      {paint('$ ' + command, 'dim')}"
+    return f"  $ {command}"

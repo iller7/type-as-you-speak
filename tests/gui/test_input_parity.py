@@ -183,7 +183,7 @@ def test_approving_runs_the_approved_steps_off_thread(monkeypatch, tmp_path):
 
     def fake_apply(steps, emit):
         applied.extend(steps)
-        emit("  ->   enable and start the daemon unit")
+        emit("  [$] enable and start the daemon unit")
         emit("  $ systemctl --user enable --now ydotoold.service")
         return True
 
