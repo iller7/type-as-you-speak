@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
-from type_as_you_speak import runtime, system, typing
+from type_as_you_speak import autostart, runtime, system, typing
 
 
 def test_notify_done_is_silent_in_dry_run(monkeypatch):
@@ -43,6 +43,9 @@ def test_notify_done_still_notifies_when_not_dry(monkeypatch):
     )
     typing.notify_done()
     assert calls and calls[0][0] == "notify-send"
+    # #1157: the icon is the app's own installed name, never a
+    # theme-dependent hard-code that degrades to a broken glyph.
+    assert calls[0][4] == autostart.APP_ICON_NAME
     assert calls[0][5] == "Dictation"
     assert calls[0][6] == "Dictation finished."
 

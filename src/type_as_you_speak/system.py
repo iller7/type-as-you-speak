@@ -22,6 +22,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from . import autostart
 from . import config as _config
 from . import engines
 from . import gpus
@@ -504,7 +505,11 @@ def _notify(summary: str, body: str) -> None:
                 "-a",
                 "tays Dictation",
                 "-i",
-                "audio-microphone",
+                # The app's own icon: installed by the desktop writer into
+                # the user's hicolor theme, so it resolves on every theme
+                # instead of a hard-coded name that degrades to a broken
+                # glyph (#1157).
+                autostart.APP_ICON_NAME,
                 summary,
                 body,
             ],
