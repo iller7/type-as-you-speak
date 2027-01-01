@@ -122,6 +122,36 @@ def test_detects_the_snapshot_tree_and_its_footprint(home):
     assert state.session_pid is None
 
 
+def test_detects_and_removes_the_qt_caches_under_both_names(home):
+    """#1151: the app's Qt caches — the current and the legacy name — are
+    app-owned and regenerate on the next launch, so the plan removes them
+    rather than leaving them silent. Detection covers whichever exist."""
+    cache = home / ".cache"
+    current = cache / "type-as-you-speak"
+    legacy = cache / "tays"
+    (current / "qtshadercache-1").mkdir(parents=True)
+    (legacy / "qmlcache").mkdir(parents=True)
+    state = uninstall.detect()
+    assert state.caches == [current, legacy]
+    steps, _guidance = uninstall.build_plan(state, keep_history=None)
+    cache_step = next(
+        step for step in steps if step.what == "remove the app's Qt caches"
+    )
+    assert cache_step.target == f"{current}, {legacy}"
+    cache_step.apply()
+    assert not current.exists()
+    assert not legacy.exists()
+
+
+def test_the_cache_detection_takes_whichever_names_exist(home):
+    """#1151: only the cache directories that exist are detected — a box
+    that never ran under the legacy name has no legacy cache to remove."""
+    legacy = home / ".cache" / "tays"
+    (legacy / "qmlcache").mkdir(parents=True)
+    state = uninstall.detect()
+    assert state.caches == [legacy]
+
+
 def test_detects_source_first_wiring(home):
     state_file = _wiring(home)
     state = uninstall.detect()

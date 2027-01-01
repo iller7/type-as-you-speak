@@ -47,6 +47,11 @@ ICON_NAMES = (
     "type-as-you-speak-idle.svg",
     "type-as-you-speak-active.svg",
 )
+# The app's Qt cache directories under the XDG cache home: the current
+# application name and the legacy one, whichever exist. They are app-owned
+# and regenerate on the next launch, so the uninstaller removes them rather
+# than leaving them silent (#1151).
+CACHE_NAMES = (PROJECT_NAME, "tays")
 # The KDE panel applet's id — the directory the installer and ``tays setup``
 # place under the XDG data home (#999: the uninstaller offers to remove what
 # it placed; the conservative boundary for anything else is by construction —
@@ -73,6 +78,7 @@ class State:
     icons: list[Path]  # the placed hicolor icons that exist
     man_page: Path | None
     completions: list[Path]
+    caches: list[Path]  # the app's Qt cache dirs that exist (both names)
     history_file: Path | None  # the store (history.db), when present
     history_in_tree: bool  # it lives inside the tree removal would delete
     plasmoid: Path | None  # the KDE panel applet, when present
@@ -173,6 +179,13 @@ def _unlink_all(paths: list[Path]) -> None:
         path.unlink(missing_ok=True)
 
 
+def _rmtree_all(paths: list[Path]) -> None:
+    # The caches are regenerable scratch: a directory that is already gone
+    # (or will not budge) is not a failure the plan stops for (#1151).
+    for path in paths:
+        shutil.rmtree(path, ignore_errors=True)
+
+
 def detect() -> State:
     """Every install route and desktop surface the removal must consider.
     Read-only: detection alone changes nothing on disk."""
@@ -198,6 +211,7 @@ def detect() -> State:
         xdg_data / "bash-completion" / "completions" / "tays",
         xdg_data / "zsh" / "site-functions" / "_tays",
     ]
+    cache_dir = xdg_base("XDG_CACHE_HOME", ".cache")
     autostart_entry = autostart.entry_path()
     app_entry = autostart.app_entry_path()
     history_file = history.store_path()
@@ -220,6 +234,9 @@ def detect() -> State:
         icons=[icons_dir / name for name in ICON_NAMES if _placed(icons_dir / name)],
         man_page=man_page if _placed(man_page) else None,
         completions=[path for path in completions if _placed(path)],
+        caches=[
+            cache_dir / name for name in CACHE_NAMES if (cache_dir / name).is_dir()
+        ],
         history_file=history_file if history_file.is_file() else None,
         history_in_tree=bool(
             history_file.is_file()
@@ -346,6 +363,15 @@ def build_plan(
                 what="remove the shell completions",
                 target=", ".join(str(path) for path in staged),
                 apply=lambda: _unlink_all(staged),
+            )
+        )
+    if state.caches:
+        caches = list(state.caches)
+        steps.append(
+            Step(
+                what="remove the app's Qt caches",
+                target=", ".join(str(path) for path in caches),
+                apply=lambda: _rmtree_all(caches),
             )
         )
     if state.wiring is not None:

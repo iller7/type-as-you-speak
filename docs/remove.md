@@ -32,7 +32,7 @@ Optional add-ons live in their own places: the KDE panel applet (`${XDG_DATA_HOM
 
 ## Manual fallback
 
-The manual procedure stays as the fallback — for example when the app itself is broken — and covers the same surfaces: the install tree, the PATH link, the desktop entries and icons, the staged manual page, the shell completions and the wiring state.
+The manual procedure stays as the fallback — for example when the app itself is broken — and covers the same surfaces: the install tree, the PATH link, the desktop entries and icons, the staged manual page, the shell completions, the app's Qt caches and the wiring state.
 
 ```bash
 # The install tree: environments, launcher, links and the install lock.
@@ -55,6 +55,11 @@ rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/type-as-
 rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/man/man1/tays.1"
 rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion/completions/tays"
 rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/zsh/site-functions/_tays"
+
+# The app's Qt cache directories — the current and the legacy name. They
+# are regenerable scratch, so removing them is always safe.
+rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/type-as-you-speak" \
+       "${XDG_CACHE_HOME:-$HOME/.cache}/tays"
 
 # The source-first wiring state: without it, `tays` resolves to the
 # snapshot install (or your PATH) again instead of the checkout.
