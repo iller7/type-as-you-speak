@@ -122,8 +122,9 @@ _MODEL_TAB_INDEX = TAB_INDEX["model"]
 # Aliases (model/settings, advanced/typing_stability) share an index; the
 # first declaration wins, and the guard only ever compares against Live.
 _TAB_NAME: dict[int, str] = {}
-for _name, _index in TAB_INDEX.items():
-    _TAB_NAME.setdefault(_index, _name)
+for name, index in TAB_INDEX.items():
+    _TAB_NAME.setdefault(index, name)
+del name, index
 
 # "History" — the tab added second, next to Live (see the addTab order in
 # MonitorWindow.__init__); opening it refreshes the entry list from the
