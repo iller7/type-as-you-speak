@@ -1546,6 +1546,23 @@ def run_session(reader, prepared=None):
     # Freeze the buffer before deciding whether it is safe to finalise. Stop can arrive while a slow decode is still running.
     reader.close()
 
+    # #1159: flush the in-flight tail after freezing the reader, not before.
+    # The loop exits on the stop flag while the drainer has already buffered
+    # the trailing utterance, and close() does not drain — so without this
+    # the final commit decodes only what the loop read and the tail is
+    # silently lost. The order matters: close() sets the closed flag under
+    # the same lock the drainer extends the buffer with, so once it has run
+    # the drainer can never add another chunk — a drain before close() would
+    # leave a one-read window where a late chunk is buffered after the pop
+    # and still lost. Readers that model no buffer (the test doubles) have
+    # nothing to flush, hence the guarded call.
+    drain = getattr(reader, "drain_buffer", None)
+    if drain is not None:
+        tail = drain()
+        if tail is not None and tail.size:
+            stream.pending.append(tail)
+            stream.pending_dur += tail.size / runtime.SR
+
     def _cancel_discard():
         # Cancel (#458): discard everything held for this session — the pending
         # audio (the final commit below is skipped) and the uncommitted words —

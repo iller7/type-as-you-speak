@@ -261,24 +261,48 @@ class AudioReader:
             )
             if self._closed or not available or not self._buf:
                 return None
-            count = min(len(self._buf), runtime.CHUNK_BYTES)
-            torn = count % 4
-            if torn:
-                # The source ended mid-frame (#795): deliver the complete
-                # float32 frames and drop the unframable tail — 1-3 bytes,
-                # under one sample, so nothing audible is lost. Raising
-                # instead let the exception escape the streaming loop
-                # (no handler for it) and crash the session past its
-                # final commit; None below is the EOF contract.
-                del self._buf[count - torn :]
-                count -= torn
-            if not count:
+            data = self._pop_framable(min(len(self._buf), runtime.CHUNK_BYTES))
+            if data is None:
                 return None
-            # Give the caller an immutable snapshot without a second chunk-sized copy.
-            with memoryview(self._buf) as buf:
-                data = bytes(buf[:count])
-            del self._buf[:count]
-            self._ready.notify_all()
+        return self._np.frombuffer(data, dtype=self._np.float32)
+
+    def _pop_framable(self, count: int) -> "bytes | None":
+        """Pop up to ``count`` buffered bytes as one frame-aligned snapshot,
+        under the caller's hold on ``self._ready``. The source can end
+        mid-frame (#795): deliver the complete float32 frames and drop the
+        unframable tail — 1-3 bytes, under one sample, so nothing audible
+        is lost. Returns None when nothing framable remains. One home for
+        the frame-alignment fact: both the chunk read and the stop-time
+        drain (#1159) pop through here."""
+        torn = count % 4
+        if torn:
+            count -= torn
+            del self._buf[count:]
+        if not count:
+            return None
+        # Give the caller an immutable snapshot without a second chunk-sized copy.
+        with memoryview(self._buf) as buf:
+            data = bytes(buf[:count])
+        del self._buf[:count]
+        self._ready.notify_all()
+        return data
+
+    def drain_buffer(self) -> "np.ndarray | None":
+        """Pop the buffered audio the loop has not read yet (#1159).
+
+        A manual stop tears capture down while the trailing utterance is
+        still in flight: the loop exits on the stop flag, but the drainer
+        had already buffered the tail, and close() freezes the reader
+        without draining it. Without this flush the final commit round
+        decodes only what the loop read and the tail is silently lost.
+        Returns the remaining frame-aligned audio as one array, or None
+        when the buffer holds nothing framable. Thread-safe against the
+        drainer: the pop happens under the same condition the drainer
+        extends the buffer with."""
+        with self._ready:
+            data = self._pop_framable(len(self._buf))
+            if data is None:
+                return None
         return self._np.frombuffer(data, dtype=self._np.float32)
 
     def close(self) -> None:
