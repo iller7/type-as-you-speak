@@ -366,7 +366,8 @@ class SettingsLifecycleController(QObject):
                 base = cohere_asr.model_label({"cohere_model": name})
                 size = gui_data._cohere_size(name)
                 cached = gui_system._cohere_available(name)
-            self.model_label.setText(self._model_summary(base, size, cached))
+            sibling = None if cached else self._cached_sibling(name)
+            self.model_label.setText(self._model_summary(base, size, cached, sibling))
             return
         name = gui_data._model_name_at(self.model_slider.value(), self._selected_lang())
         self.model_label.setText(
@@ -402,16 +403,22 @@ class SettingsLifecycleController(QObject):
             ).format(m=name)
         )
 
-    def _model_summary(self, name: str, size: str, cached: bool) -> str:
+    def _model_summary(
+        self, name: str, size: str, cached: bool, sibling: str | None = None
+    ) -> str:
         """The line under the model picker, compact: name · size · state.
         The Download button right above already says what pressing it
-        does, so the state stops spelling it out (user walk, 2026-12-27)."""
+        does, so the state stops spelling it out (user walk, 2026-12-27).
+        When the selected size is not cached but another size of the same
+        engine is, the state names it so a size change cannot read as a
+        lost model (#1164)."""
         parts = [name]
         if size:
             parts.append(size)
-        parts.append(
-            self.tr("cached locally ✓") if cached else self.tr("not downloaded")
-        )
+        state = self.tr("cached locally ✓") if cached else self.tr("not downloaded")
+        if not cached and sibling:
+            state += " — " + self.tr("{sibling} is cached").format(sibling=sibling)
+        parts.append(state)
         return " · ".join(parts)
 
     def _rebuild_lang_combo(self, engine: str) -> None:
@@ -1510,6 +1517,25 @@ class SettingsLifecycleController(QObject):
             return gui_system._cohere_available(name)
         return gui_system._model_available(name)
 
+    def _cached_sibling(self, name: str) -> str | None:
+        """A cached size of the selected engine other than the selected one
+        (#1164): when the user changes size, the cached model must not
+        disappear from view — the callout and the summary name it. Only the
+        torch-chain engines have size families; whisper has none."""
+        engine = self._engine_value()
+        if engine == "granite":
+            siblings = list(gui_data._granite_sizes())
+        elif engine == "parakeet":
+            siblings = list(gui_data._parakeet_sizes())
+        elif engine == "cohere":
+            siblings = list(gui_data._cohere_sizes())
+        else:
+            return None
+        for sibling in siblings:
+            if sibling != name and self._model_cached(sibling):
+                return sibling
+        return None
+
     def guidance_target(self):
         """The button that fixes whatever blocks Start, or None when the
         engine is ready. One rule for every engine (#288 walk — every
@@ -1813,10 +1839,18 @@ class SettingsLifecycleController(QObject):
             ).format(engine=engine.capitalize())
         name = self._selected_download()[1]
         if gui_system._any_model_cached():
-            return self.tr(
+            text = self.tr(
                 "{model} is not on this machine yet — choose Download to "
                 "fetch it; it stays on this machine."
             ).format(model=name)
+            sibling = self._cached_sibling(name)
+            if sibling:
+                # #1164: a size change must not read as a lost model — name
+                # the engine's other cached size so the user sees it.
+                text += " " + self.tr("{sibling} is cached on this machine.").format(
+                    sibling=sibling
+                )
+            return text
         if engine == "whisper":
             note = gui_data._model_note(name)
             pitch = f"{name} — {note}" if note else name
