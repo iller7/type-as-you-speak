@@ -152,7 +152,22 @@ def install_gnome(
     )
     result.enabled = completed.returncode == 0
     if not result.enabled:
-        result.note = f"extension installed but not enabled — enable it with: {enable}"
+        # #1152: the shell scans extension directories only at login, so a
+        # directory placed mid-session is unknown to the running shell and
+        # the enable fails with "does not exist" — re-running the command in
+        # this session fails identically. Word the note for that case: the
+        # extension takes effect at the next login, where the enable works.
+        output = f"{completed.stderr or ''}{completed.stdout or ''}".lower()
+        if "doesn't exist" in output or "does not exist" in output:
+            result.note = (
+                f"extension installed — the shell scans extension directories "
+                f"at login, so the extension takes effect at your next login; "
+                f"enable it there with: {enable} (or the Extensions app)"
+            )
+        else:
+            result.note = (
+                f"extension installed but not enabled — enable it with: {enable}"
+            )
     return result
 
 
