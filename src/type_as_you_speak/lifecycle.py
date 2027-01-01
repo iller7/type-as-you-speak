@@ -682,10 +682,7 @@ def cmd_toggle(_args) -> int:
             env=env,
         )
     except Exception as e:
-        print(
-            f"tays: failed to launch session: {type(e).__name__}",
-            file=sys.stderr,
-        )
+        console.fail(f"failed to launch session: {type(e).__name__}")
         return 1
     finally:
         out.close()
@@ -693,10 +690,9 @@ def cmd_toggle(_args) -> int:
     time.sleep(1.2)
     if child.poll() is not None:
         _cleanup_session(child.pid)
-        print(
-            f"tays: session failed to start "
-            f"(exit {child.returncode}); see {system._logfile()}",
-            file=sys.stderr,
+        console.fail(
+            f"session failed to start "
+            f"(exit {child.returncode}); see {system._logfile()}"
         )
         if getattr(_args, "json", False):
             print(json.dumps(status._status_dict()))
