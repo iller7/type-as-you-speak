@@ -1543,6 +1543,19 @@ def run_session(reader, prepared=None):
 
     _stream_loop(reader, stream, vad, do_round, session_start)
 
+    # #1159: flush the in-flight tail before freezing the reader. The loop
+    # exits on the stop flag while the drainer has already buffered the
+    # trailing utterance, and close() does not drain — so without this the
+    # final commit decodes only what the loop read and the tail is silently
+    # lost. Readers that model no buffer (the test doubles) have nothing to
+    # flush, hence the guarded call.
+    drain = getattr(reader, "drain_buffer", None)
+    if drain is not None:
+        tail = drain()
+        if tail is not None and tail.size:
+            stream.pending.append(tail)
+            stream.pending_dur += tail.size / runtime.SR
+
     # Freeze the buffer before deciding whether it is safe to finalise. Stop can arrive while a slow decode is still running.
     reader.close()
 

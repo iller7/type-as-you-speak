@@ -68,6 +68,33 @@ def test_empty_recording_ends_without_audio():
     assert buffered_reader([]).read_chunk(timeout_s=0) is None
 
 
+def test_drain_buffer_pops_the_whole_remaining_buffer():
+    # #1159: a manual stop tears capture down while the trailing utterance
+    # is still buffered. drain_buffer pops the entire remainder so the final
+    # commit decodes it instead of the loop having read only part of it.
+    samples = np.arange(engine.CHUNK_BYTES // 4 + 100, dtype=np.float32)
+    reader = buffered_reader(samples)
+    reader.read_chunk(timeout_s=0)  # consume one full chunk
+    tail = reader.drain_buffer()
+    assert tail is not None
+    np.testing.assert_array_equal(tail, samples[engine.CHUNK_BYTES // 4 :])
+    assert not reader._buf, "the drain must leave the buffer empty"
+
+
+def test_drain_buffer_on_an_empty_buffer_returns_none():
+    assert buffered_reader([]).drain_buffer() is None
+
+
+def test_drain_buffer_drops_an_unframable_tail():
+    # The same frame contract as read_chunk (#795): a 1-3 byte remainder can
+    # never become audio and must not linger in the buffer.
+    samples = np.arange(4, dtype=np.float32)
+    reader = buffered_reader(samples)
+    reader._buf.extend(b"\x00\x01")
+    np.testing.assert_array_equal(reader.drain_buffer(), samples)
+    assert not reader._buf
+
+
 def _sine(amplitude: float, n: int = 256) -> list:
     import math
 

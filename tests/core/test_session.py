@@ -141,6 +141,7 @@ def session(monkeypatch, tmp_path):
         stop=False,
         cancel=0,
         src="",
+        buffered=None,
     ):
         chunks = iter(
             chunks if chunks is not None else [np.ones(16000, dtype=np.float32)]
@@ -167,6 +168,10 @@ def session(monkeypatch, tmp_path):
             # drive it the way they always have.
             is_realtime=bool(src) and bool(os.environ.get("DICTATE_REALTIME")),
             describe=lambda: "drain=EOF, buf=0b, thread_alive=False",
+            # #1159: the real reader buffers the trailing utterance the
+            # loop has not read yet; drain_buffer pops it at teardown. The
+            # fake mirrors that with the ``buffered`` tail (None = empty).
+            drain_buffer=(lambda: buffered) if buffered is not None else (lambda: None),
         )
 
         def transcribe(audio, **kwargs):
@@ -516,6 +521,26 @@ def test_stop_signal_flushes_pending_words_without_completion_notification(sessi
     assert session.run(stop=True) == 0
     assert session.typed == ["Hello world."]
     assert session.notified == []
+
+
+def test_stop_flushes_the_buffered_tail_into_the_final_commit(session):
+    # #1159: the stop arrived while the trailing utterance was still in the
+    # reader's buffer — the loop exited on the stop flag before reading it,
+    # and close() froze the reader without draining. The teardown flushes
+    # the buffer into the final commit instead of tearing the tail down.
+    seen = []
+
+    def decode(audio, kwargs):
+        seen.append(len(audio))
+        return iter([segment("Hello world.")])
+
+    chunk = np.ones(16000, dtype=np.float32)
+    tail = np.ones(16000, dtype=np.float32) * 2.0
+    assert session.run(chunks=[chunk], buffered=tail, decode=decode, stop=True) == 0
+    # The final round's main decode covered the flushed tail, not just what
+    # the loop read (the whisper path then tail-recovers the uncommitted rest).
+    assert len(chunk) + len(tail) in seen
+    assert session.typed == ["Hello world."]
 
 
 def test_failed_input_does_not_report_a_successful_session(session, monkeypatch):

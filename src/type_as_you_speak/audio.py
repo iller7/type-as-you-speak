@@ -281,6 +281,34 @@ class AudioReader:
             self._ready.notify_all()
         return self._np.frombuffer(data, dtype=self._np.float32)
 
+    def drain_buffer(self) -> "np.ndarray | None":
+        """Pop the buffered audio the loop has not read yet (#1159).
+
+        A manual stop tears capture down while the trailing utterance is
+        still in flight: the loop exits on the stop flag, but the drainer
+        had already buffered the tail, and close() freezes the reader
+        without draining it. Without this flush the final commit round
+        decodes only what the loop read and the tail is silently lost.
+        Returns the remaining frame-aligned audio as one array, or None
+        when the buffer holds nothing framable. Thread-safe against the
+        drainer: the pop happens under the same condition the drainer
+        extends the buffer with."""
+        with self._ready:
+            if not self._buf:
+                return None
+            count = len(self._buf)
+            torn = count % 4
+            if torn:
+                count -= torn
+                del self._buf[count:]
+            if not count:
+                return None
+            with memoryview(self._buf) as buf:
+                data = bytes(buf[:count])
+            del self._buf[:count]
+            self._ready.notify_all()
+        return self._np.frombuffer(data, dtype=self._np.float32)
+
     def close(self) -> None:
         with self._ready:
             if self._closed:
