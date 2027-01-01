@@ -355,29 +355,19 @@ def _command_preview(step: Step) -> str:
 def _print_plan_step(step: Step) -> None:
     """One planned step before consent: what it does, and the exact command
     (or guidance) it carries — every command is printed before it runs."""
-    if console.color_enabled():
-        glyph = console.paint("→", "cyan") if _runs(step) else console.paint("·", "dim")
-        print(f"  {glyph} {step.what}")
-        if _runs(step):
-            print(f"    {console.paint(_command_preview(step), 'dim')}")
-        for command in step.commands:
-            print(f"    {console.paint(command, 'dim')}")
-    else:
-        print(f"  [{'i' if not _runs(step) else '$'}] {step.what}")
-        if _runs(step):
-            print(f"       {_command_preview(step)}")
-        for command in step.commands:
-            print(f"       {command}")
+    runs = _runs(step)
+    print(console.plan_line(step.what, runs=runs))
+    if runs:
+        print(console.plan_detail(_command_preview(step)))
+    for command in step.commands:
+        print(console.plan_detail(command))
 
 
 def _run_step(step: Step) -> bool:
     """Run one planned step. Returns False on failure (the plan stops)."""
     assert step.argv is not None
     preview = _command_preview(step)
-    if console.color_enabled():
-        print(f"      {console.paint('$ ' + preview, 'dim')}")
-    else:
-        print(f"  $ {preview}")
+    print(console.command_echo(preview))
     try:
         result = subprocess.run(
             step.argv,
@@ -498,15 +488,9 @@ def ensure_gpu(*, assume_yes: bool = False) -> int:
         print(console.section("Applying the fix:"))
         for step in steps:
             if not _runs(step):
-                if console.color_enabled():
-                    print(f"  {console.paint('·', 'dim')} {step.what}")
-                else:
-                    print(f"  [i]  {step.what}")
+                print(console.plan_line(step.what, runs=False))
                 continue
-            if console.color_enabled():
-                print(f"  {console.paint('→', 'cyan')} {step.what}")
-            else:
-                print(f"  ->   {step.what}")
+            print(console.plan_line(step.what, runs=True))
             if not _run_step(step):
                 print()
                 print(

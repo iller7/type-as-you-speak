@@ -99,3 +99,26 @@ def test_paint_is_a_no_op_when_colour_is_off(monkeypatch):
     assert console.paint("x", "red", "bold") == "x"
     assert console.paint("", "red") == ""
     assert console.section("Requirements") == "Requirements"
+
+
+def test_the_plan_dialect_has_one_home(monkeypatch):
+    # The fixers' plan lines: → / · with a dim detail and a $-prefixed run
+    # echo on a terminal, [$] / [i] in plain mode (#1134).
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    assert console.plan_line("install it", runs=True) == "  \033[36m→\033[0m install it"
+    assert console.plan_line("do it yourself", runs=False) == (
+        "  \033[2m·\033[0m do it yourself"
+    )
+    assert (
+        console.plan_detail("uv pip install x") == "    \033[2muv pip install x\033[0m"
+    )
+    assert console.command_echo("uv pip install x") == (
+        "      \033[2m$ uv pip install x\033[0m"
+    )
+    monkeypatch.delenv("FORCE_COLOR")
+    monkeypatch.setenv("TERM", "dumb")
+    assert console.plan_line("install it", runs=True) == "  [$] install it"
+    assert console.plan_line("do it yourself", runs=False) == "  [i] do it yourself"
+    assert console.plan_detail("uv pip install x") == "      uv pip install x"
+    assert console.command_echo("uv pip install x") == "  $ uv pip install x"

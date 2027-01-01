@@ -405,19 +405,9 @@ def _print_plan_step(step: Step) -> None:
     """One planned step before consent: what it does, and the exact command
     (or file write) it will run — every command is printed before it runs."""
     what, preview = consent_items([step])[0]
-    if console.color_enabled():
-        glyph = (
-            console.paint("→", "cyan")
-            if preview is not None
-            else console.paint("·", "dim")
-        )
-        print(f"  {glyph} {what}")
-        if preview is not None:
-            print(f"    {console.paint(preview, 'dim')}")
-    else:
-        print(f"  [{'i' if preview is None else '$'}] {what}")
-        if preview is not None:
-            print(f"       {preview}")
+    print(console.plan_line(what, runs=preview is not None))
+    if preview is not None:
+        print(console.plan_detail(preview))
 
 
 def _run_step(step: Step, *, emit: Callable[[str], None] = print) -> bool:
@@ -441,10 +431,7 @@ def _run_step(step: Step, *, emit: Callable[[str], None] = print) -> bool:
     if step.sudo and os.getuid() != 0:
         argv = ["sudo", *argv]
     preview = _command_preview(step)
-    if console.color_enabled():
-        emit(f"      {console.paint('$ ' + preview, 'dim')}")
-    else:
-        emit(f"  $ {preview}")
+    emit(console.command_echo(preview))
     try:
         result = subprocess.run(
             argv,
@@ -475,11 +462,7 @@ def apply_steps(steps: list[Step], emit: Callable[[str], None]) -> bool:
     failure. Returns True when every step ran."""
     for step in steps:
         runs = _runs(step)
-        if console.color_enabled():
-            glyph = console.paint("→" if runs else "·", "cyan" if runs else "dim")
-            emit(f"  {glyph} {step.what}")
-        else:
-            emit(f"  ->   {step.what}" if runs else f"  [i]  {step.what}")
+        emit(console.plan_line(step.what, runs=runs))
         if runs and not _run_step(step, emit=emit):
             return False
     return True

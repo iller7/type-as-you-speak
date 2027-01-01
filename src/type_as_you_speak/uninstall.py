@@ -443,26 +443,15 @@ def _route_lines(state: State) -> list[str]:
 
 def _print_step(step: Step) -> None:
     """One planned removal before consent: what it does and the exact path."""
-    if console.color_enabled():
-        print(f"  {console.paint('→', 'cyan')} {step.what}")
-        if step.target:
-            print(f"    {console.paint(step.target, 'dim')}")
-    else:
-        print(f"  -> {step.what}")
-        if step.target:
-            print(f"     {step.target}")
+    print(console.plan_line(step.what, runs=True))
+    if step.target:
+        print(console.plan_detail(step.target))
 
 
 def _print_guidance(item: Guidance) -> None:
-    if console.color_enabled():
-        print(f"  {console.paint('·', 'dim')} {item.what}")
-    else:
-        print(f"  [i] {item.what}")
+    print(console.plan_line(item.what, runs=False))
     for command in item.commands:
-        if console.color_enabled():
-            print(f"      {console.paint('$ ' + command, 'dim')}")
-        else:
-            print(f"      $ {command}")
+        print(console.plan_detail(command))
 
 
 def uninstall() -> int:
@@ -657,10 +646,7 @@ def uninstall() -> int:
     print()
     print(console.section("Removing:"))
     for step in steps:
-        if console.color_enabled():
-            print(f"  {console.paint('→', 'cyan')} {step.what}")
-        else:
-            print(f"  -> {step.what}")
+        print(console.plan_line(step.what, runs=True))
         try:
             step.apply()
         except OSError as e:

@@ -604,7 +604,7 @@ def test_answering_yes_applies_the_printed_plan(monkeypatch, capsys):
     assert input_setup.ensure_input() == 0
     assert calls == [["systemctl", "--user", "enable", "--now", "ydotool.service"]]
     assert (
-        "->   enable and start the existing ydotool.service" in capsys.readouterr().out
+        "[$] enable and start the existing ydotool.service" in capsys.readouterr().out
     )
 
 
@@ -617,7 +617,7 @@ def test_answering_yes_still_only_prints_guidance_steps(monkeypatch, capsys):
     monkeypatch.setattr(input_setup.sys, "stdin", SimpleNamespace(isatty=lambda: True))
     monkeypatch.setattr("builtins.input", lambda prompt="": "yes")
     assert input_setup.ensure_input() == 1
-    assert "[i]  no systemctl found" in capsys.readouterr().out
+    assert "[i] no systemctl found" in capsys.readouterr().out
 
 
 # ---- the last resort and the final report ------------------------------------
