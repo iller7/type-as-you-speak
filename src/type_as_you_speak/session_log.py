@@ -2,9 +2,14 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The writer side of the session log: one diagnostic line per call (#697).
 
-Every line goes to the live process's stderr behind the ``[live]`` prefix —
-for a detached session that descriptor is the bounded ``live.log`` (the
-system module's log family caps and owns the file; ``tays logs`` reads it).
+Every line is written once, by this module (#1133): the registered file
+sink carries the stamped record to the bounded ``live.log`` in every
+launch mode — attached or detached — and the ``[live]``-prefixed stderr
+mirror is the live view. A detached session's stderr already is the log
+file (the launcher points the descriptor at it), so there the mirror
+stays off and the file carries the line exactly once; the system module
+decides that once, where the file facts live, and registers the sink —
+this leaf keeps its stdlib-only imports. ``tays logs`` reads the file.
 The helper was ``runtime._log``: a private name called from a dozen modules,
 a shared logging utility disguised as an internal. This leaf module is its
 honest home — it depends on nothing but the standard library, so every
@@ -56,10 +61,36 @@ def is_enabled() -> bool:
     return _enabled
 
 
+# The file destination and the mirror decision, registered by the system
+# log family (#1133): this leaf owns the line — prefix, stamp, mute gate —
+# and the registrant owns the file (0600, cap) plus the once-per-process
+# decision of whether stderr already is the log. Without a registrant the
+# writer mirrors only, the pre-#1133 behaviour for a process without the
+# base layer.
+_file_sink = None
+_mirror_stderr = True
+
+
+def set_file_sink(sink, *, mirror_stderr: bool = True) -> None:
+    """Register the family's file append and its mirror decision (#1133).
+    ``sink`` takes the ready stamped line; ``mirror_stderr`` is False when
+    the process's stderr already is the log file (a detached session), so
+    the mirror would double every line."""
+    global _file_sink, _mirror_stderr
+    _file_sink = sink
+    _mirror_stderr = mirror_stderr
+
+
 def log(msg):
+    """The one writer for the diagnostic family (#1133): stamp once,
+    consult the master switch once, and let the registered sink carry the
+    record in every launch mode; the ``[live]`` mirror is the live view."""
     if not _enabled:
         return
-    print(f"[live] {msg}", file=sys.stderr, flush=True)
+    if _file_sink is not None:
+        _file_sink(f"{_stamp()} {msg}")
+    if _mirror_stderr:
+        print(f"[live] {msg}", file=sys.stderr, flush=True)
 
 
 def _stamp():

@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -104,13 +105,41 @@ def _bounded_log(path: Path) -> None:
 
 
 def _log_line(msg: str) -> None:
-    if not session_log.is_enabled():
-        return  # the diagnostics master switch mutes the family (#965)
+    """The lifecycle lines ride the family's one writer (#1133):
+    ``session_log.log`` owns the stamp, the mute gate (#965) and the
+    destinations; this module owns the file side — the registered sink
+    below — and keeps the declared seam name."""
+    session_log.log(msg)
+
+
+def _append_log_file(line: str) -> None:
+    """Append one ready stamped line to the bounded log: the file family
+    keeps the 0600 guarantee and the cap, the writer owns the stamp."""
     try:
         with open(_logfile(), "a", encoding="utf-8") as f:
-            f.write(f"{time.strftime(session_log.STAMP_FORMAT)} {msg}\n")
+            f.write(f"{line}\n")
     except OSError:
         pass
+
+
+def _log_writer_mirrors() -> bool:
+    """Whether the family's ``[live]`` mirror prints: off when this
+    process's stderr already is the session log — a detached session,
+    whose launcher points the descriptor at it — where the file append
+    is the record and the mirror would double every line (#1133)."""
+    try:
+        here = os.fstat(sys.stderr.fileno())
+        there = os.stat(_session_log())
+        return (here.st_dev, here.st_ino) != (there.st_dev, there.st_ino)
+    except OSError:
+        return True
+
+
+# The one writer (#1133): session_log.log owns the diagnostic line and
+# registers here, where the file facts live. The decision is made once,
+# at import: a detached session's launcher has already pointed stderr at
+# the log, and no later rewiring of sys.stderr changes that.
+session_log.set_file_sink(_append_log_file, mirror_stderr=_log_writer_mirrors())
 
 
 # ---- environment (safe when launched from a trimmed agent) --------------------
