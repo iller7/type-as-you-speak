@@ -48,7 +48,7 @@ import shutil
 import sys
 import time
 
-from . import text
+from . import console, text
 
 # ---- feature switch -----------------------------------------------------------
 # Descoped (maintainer decision 2026-12-28, record on #490) on top of
@@ -574,10 +574,9 @@ def _verify_hosted_envelope(directory):
         or not isinstance(data.get("prefix"), str)
         or not isinstance(data.get("suffix"), str)
     ):
-        print(
+        console.fail(
             f"The pre-converted cleanup model at {HOSTED_CT2_REPO} carries "
-            "an envelope that does not match the pinned system prompt.",
-            file=sys.stderr,
+            "an envelope that does not match the pinned system prompt."
         )
         raise ModelValidationError
 
@@ -662,12 +661,11 @@ def download_command(*, force=False):
     """
     available = mem_available_gb()
     if available is not None and available < MIN_FREE_RAM_GB:
-        print(
+        console.fail(
             f"The cleanup model needs about {MIN_FREE_RAM_GB:.1f} GB of free "
             f"memory for its calibration run; this machine reports "
             f"{available:.1f} GB available. Close other applications and "
-            "retry.",
-            file=sys.stderr,
+            "retry."
         )
         return 1
     try:

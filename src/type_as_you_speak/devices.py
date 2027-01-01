@@ -13,9 +13,8 @@ output is safe to read, share or paste into an issue.
 
 import os
 import subprocess
-import sys
 
-from . import config
+from . import config, console
 
 # A hanging audio server must not hang the CLI, the picker or the session
 # start: every probe carries an explicit timeout and a failure answer.
@@ -83,11 +82,10 @@ def cmd_devices(_args) -> int:
     """``tays devices`` — list the capture sources, mark the current one."""
     sources = list_sources()
     if sources is None:
-        print(
+        console.fail(
             "could not list capture sources: pactl is missing or the audio "
             "server is not running (install pulseaudio-utils or pipewire-pulse, "
-            "then retry)",
-            file=sys.stderr,
+            "then retry)"
         )
         return 1
     cfg = config.load_config()

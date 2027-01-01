@@ -357,10 +357,7 @@ def cmd_monitor(_args) -> int:
             from . import monitor
         except ImportError as e:
             missing = e.name or "PySide6"
-            print(
-                f"The window needs the 'gui' extra (missing: {missing}).",
-                file=sys.stderr,
-            )
+            console.fail(f"The window needs the 'gui' extra (missing: {missing}).")
             print(
                 "Install it with:  pip install 'tays[gui]'",
                 file=sys.stderr,
@@ -420,10 +417,7 @@ def cmd_tray(_args) -> int:
             from . import tray
         except ImportError as e:
             missing = e.name or "PySide6"
-            print(
-                f"The tray icon needs the 'gui' extra (missing: {missing}).",
-                file=sys.stderr,
-            )
+            console.fail(f"The tray icon needs the 'gui' extra (missing: {missing}).")
             print(
                 "Install it with:  pip install 'tays[gui]'",
                 file=sys.stderr,
@@ -506,10 +500,7 @@ def cmd_pill(_args) -> int:
             from . import pill as pill_module
         except ImportError as e:
             missing = e.name or "PySide6"
-            print(
-                f"The pill needs the 'gui' extra (missing: {missing}).",
-                file=sys.stderr,
-            )
+            console.fail(f"The pill needs the 'gui' extra (missing: {missing}).")
             print(
                 "Install it with:  pip install 'tays[gui]'",
                 file=sys.stderr,
@@ -897,24 +888,23 @@ def main(argv: list[str] | None = None) -> int:
         "use-snapshot",
         "uninstall",
     }:
-        print(
-            "Desktop integration currently requires Linux. macOS and Windows are not supported yet.",
-            file=sys.stderr,
+        console.fail(
+            "Desktop integration currently requires Linux. macOS and Windows are not supported yet."
         )
         return 2
     try:
         environment = lifecycle.source_environment_lock()
     except OSError:
-        print(
-            "Cannot lock the source environment. Retry with the current tays launcher.",
-            file=sys.stderr,
+        console.fail(
+            "Cannot lock the source environment. Retry with the current tays launcher."
         )
         return 1
     try:
         with environment:
             return args.func(args)
     except KeyboardInterrupt:
-        print("\ninterrupted", file=sys.stderr)
+        print(file=sys.stderr)
+        console.fail("interrupted")
         return 130
 
 
