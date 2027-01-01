@@ -475,17 +475,27 @@ class SettingsLifecycleController(QObject):
         )
 
     def _model_lang_sync(self) -> None:
-        """The combo changed: store the value under the ACTIVE engine (the
-        row is a per-engine view — whisper's is config `language`, cohere's
-        `cohere_language`), then, for whisper only, say which model family
-        the current notch now stands for. The language combo is a selection
-        surface (#1083 QA walk #2, #1076 family): the journey re-derives
-        through the same hook the engine radios and the slider use, so a
-        pick whose twin is not cached raises the callout beside the control
-        instead of dropping the guidance to the status bar alone."""
+        """The combo changed: store the value under the ACTIVE engine when
+        it owns the row (the row is a per-engine view — whisper's is config
+        `language`, cohere's `cohere_language`), then, for whisper only, say
+        which model family the current notch now stands for. The language
+        combo is a selection surface (#1083 QA walk #2, #1076 family): the
+        journey re-derives through the same hook the engine radios and the
+        slider use, so a pick whose twin is not cached raises the callout
+        beside the control instead of dropping the guidance to the status
+        bar alone."""
         lang = self._selected_lang()
         engine = self._engine_value()
-        self._lang_values[engine] = lang
+        # #1161: only the engines that own the row store the combo's text.
+        # The widget pass writes the config's `language` into the combo
+        # under whichever engine is active; under the torch-chain engines
+        # that value is not their knob (the registry says so), so storing
+        # it would judge an inert value against their auto-only matrix and
+        # raise a callout the disabled combo cannot fix. The registry
+        # decides the store and the grey-out alike, so a problem only ever
+        # rises on a live control.
+        if engine in ENGINE_SCOPE["language"]:
+            self._lang_values[engine] = lang
         # The user's own pick re-runs the membership check (#1080): a code
         # in the matrix stands the row down, a typed name outside it
         # raises it. A reload's widget pass is no choice — its set runs

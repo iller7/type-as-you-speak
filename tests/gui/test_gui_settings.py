@@ -861,6 +861,36 @@ def test_language_choice_is_per_engine(standalone):
     assert standalone._lang_values["whisper"] == "en"
 
 
+def test_an_invalid_language_rises_no_callout_on_a_dead_control(standalone):
+    """#1161: an invalid `language` value under a torch-chain engine must
+    not raise a callout the disabled combo cannot fix. The widget pass
+    writes the config's language into the combo under whichever engine is
+    active; under granite/parakeet that value is not their knob, so the
+    store is guarded and the auto-only matrix stands the row down. Under
+    whisper the same value is real: the callout rises and the combo is
+    operable, so the GUI recovers from its own detected error."""
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Granite with an invalid language: reload twice — the second reload
+    # runs the widget pass with the granite radio already active, the exact
+    # state the walkthrough hit. Neither may raise a callout.
+    path.write_text('engine = "granite"\nlanguage = "eng"\n', encoding="utf-8")
+    standalone.reload()
+    standalone.reload()
+    assert not standalone.lang_combo.isEnabled()
+    assert standalone._problem_callouts.get("language") is None
+    # Whisper with the same value: the callout rises and the combo is live.
+    path.write_text('engine = "whisper"\nlanguage = "eng"\n', encoding="utf-8")
+    standalone.reload()
+    assert standalone.lang_combo.isEnabled()
+    callout = standalone._problem_callouts.get("language")
+    assert callout is not None, "no language callout on an invalid whisper value"
+    assert not callout.isHidden()
+    assert "eng" in callout.text()
+
+
 def test_save_writes_both_language_keys(standalone):
     """Save resolves the effective language per engine: whisper's key
     keeps whisper's value even while cohere is showing, cohere's key
