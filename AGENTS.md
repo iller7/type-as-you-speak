@@ -6,6 +6,14 @@ GitHub Issues is the source of truth for tasks, priorities and status. Use `CONT
 
 - Prefer established, maintainable practices that fit a local desktop dictation app. Record evidence and trade-offs in the backlog before introducing a new framework, language, packaging channel or service.
 
+## Coding principles
+
+- **KISS** — the simplest change that fits the existing pattern beats a clever one; complexity is the enemy of maintainability, testing and onboarding.
+- **DRY** — every piece of knowledge has one home: before adding a constant, vocabulary, validator or branch, grep for its existing home and extend it; extract shared logic rather than let the same fact live twice.
+- **SOLID** — small, substitutable parts, composed rather than inherited.
+- **Separation of concerns** — keep the seams the codebase already draws: chrome vs behaviour, data vs presentation, UI vs engine.
+- **Law of Demeter** — talk only to immediate friends: cross-surface contracts are declared interfaces (the shared bar's `status_line`/`tays` host interface, #803), never a reach into another part's internals.
+
 ## Backlog upkeep
 
 - GitHub Issues owns tasks, priority, acceptance criteria, progress and verification evidence. Add discoveries and follow-ups there, checking for duplicates first. Use GitHub issue numbers as the only task identifiers; do not add a second numbering scheme.
