@@ -476,12 +476,22 @@ def apply_platform_scheme() -> None:
     correct regardless."""
     hints = QGuiApplication.styleHints()
     appearance = _appearance()
+    before = _effective_scheme()
     if appearance == "dark":
         hints.setColorScheme(Qt.ColorScheme.Dark)
     elif appearance == "light":
         hints.setColorScheme(Qt.ColorScheme.Light)
     else:
         hints.unsetColorScheme()
+    # unsetColorScheme does not raise the platform colorSchemeChanged, so
+    # the bridge never fires for the lift itself (#1148) — and set_appearance
+    # could not emit either, because it runs while styleHints still carries
+    # the forced scheme, so both of its sides read the old value. Re-evaluate
+    # once the override is gone and emit when the effective scheme moved:
+    # returning to "system" re-styles at once instead of at the next restart.
+    after = _effective_scheme()
+    if after != before:
+        _bridge.scheme_changed.emit(after)
 
 
 def _platform_dark() -> bool:
