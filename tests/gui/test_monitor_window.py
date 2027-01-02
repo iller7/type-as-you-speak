@@ -667,8 +667,12 @@ def test_the_show_pill_button_opens_the_pill_while_the_monitor_is_up(
     window and a patched Popen for the detached launch."""
     import sys
 
-    from type_as_you_speak import lifecycle
+    from type_as_you_speak import gui_wave, lifecycle
 
+    # The portal probe reads through subprocess; this test patches Popen for
+    # the detached launch, so the probe is silenced to keep its busctl call
+    # out of the patched Popen.
+    monkeypatch.setattr(gui_wave, "_read_portal_scheme", lambda: None)
     holder = lifecycle._acquire_lock("monitor.pid", None)  # the open Monitor
     assert holder is not None
     spawned: list = []

@@ -18,7 +18,7 @@ import re
 import subprocess
 import time
 
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QColor, QPainter, QPalette, QPixmap
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import QApplication
@@ -415,25 +415,65 @@ def _effective_scheme() -> Qt.ColorScheme:
 # styleHints never carries it (#1194): the xdg-desktop-portal Settings
 # interface reads org.freedesktop.appearance color-scheme — 1 dark,
 # 2 light; 0, a missing interface or a failing probe says nothing.
-# Cached per process — a palette lookup must never pay for a dbus call —
-# and re-probed when the platform signal fires, because on a desktop Qt
-# does not track that signal carries no movement either.
+# Cached per process once an answer lands — a palette lookup must never
+# pay for a dbus call — and re-probed when the platform signal fires,
+# because on a desktop Qt does not track that signal carries no movement
+# either. A failed read is not cached (#1204): a window opened while the
+# portal was still starting probes again on the next lookup, and the
+# first answer that lands emits through the bridge so the baked surfaces
+# restyle without a manual flip.
 _portal_probed = False
 _portal_value: bool | None = None
+# A silent startup schedules its own re-probe: nothing else re-reads the
+# portal after a silent bake, so the failure itself queues the next
+# attempt until the first answer lands (#1204). Bounded, so a desktop
+# with no portal at all does not loop forever.
+_portal_retry = 0
+_PORTAL_RETRY_MS = 700
+_PORTAL_RETRY_MAX = 8
 
 
 def _portal_scheme() -> bool | None:
-    global _portal_probed, _portal_value
+    global _portal_probed, _portal_value, _portal_retry
     if not _portal_probed:
+        value = _read_portal_scheme()
+        if value is None:
+            # The portal was not answering yet — a session window opened
+            # while xdg-desktop-portal was still starting reads no answer
+            # and bakes light while the palette lands dark later (#1204).
+            # A failed read is not a fact, so it is not cached; and because
+            # nothing else re-reads the portal after a silent bake, the
+            # failure queues the next attempt so the first answer that
+            # arrives emits through the bridge and restyles the window.
+            if _portal_retry < _PORTAL_RETRY_MAX:
+                _portal_retry += 1
+                QTimer.singleShot(_PORTAL_RETRY_MS, _portal_scheme)
+            return None
         _portal_probed = True
-        _portal_value = _read_portal_scheme()
+        _portal_value = value
+        # The desktop's own report arrived after a silent startup: that is
+        # a movement the surfaces must see, so the one bridge path emits
+        # and every baked surface restyles without user action.
+        _bridge.scheme_changed.emit(_effective_scheme())
     return _portal_value
 
 
 def _read_portal_scheme() -> bool | None:
-    """One read of the portal's colour-scheme value. Every failure path —
-    no busctl, no portal, no such interface, a silent value — degrades to
-    None instead of raising: detection is read-only and safe anywhere."""
+    """One read of the desktop's colour scheme. The portal is the source;
+    where it is not answering yet — a session window opened while
+    xdg-desktop-portal was still starting — the desktop's own gsettings
+    answers at once, so the first bake is the scheme's truth instead of a
+    light guess that lands dark after the surfaces have already painted
+    (#1204/#1208). Every failure path degrades to None instead of raising:
+    detection is read-only and safe anywhere."""
+    value = _read_portal_value()
+    if value is None:
+        value = _read_gsettings_scheme()
+    return value
+
+
+def _read_portal_value() -> bool | None:
+    """One read of the portal's colour-scheme value."""
     try:
         result = subprocess.run(
             [
@@ -467,11 +507,41 @@ def _read_portal_scheme() -> bool | None:
     return None
 
 
+def _read_gsettings_scheme() -> bool | None:
+    """The desktop's own colour-scheme setting, read straight from
+    gsettings. "prefer-dark"/"prefer-light" are the explicit choices;
+    "default" (follow the system) and any read failure degrade to None so
+    the bounded retry still runs."""
+    try:
+        result = subprocess.run(
+            [
+                "gsettings",
+                "get",
+                "org.gnome.desktop.interface",
+                "color-scheme",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result is None or result.returncode != 0:
+        return None
+    text = result.stdout.decode(errors="replace")
+    if "dark" in text:
+        return True
+    if "light" in text:
+        return False
+    return None
+
+
 def _forward_platform_scheme(_scheme) -> None:
     # The platform moved: the desktop's own scheme report may have moved
     # with it, so the portal probe re-runs on the next lookup (#1194).
-    global _portal_probed, _platform_at_force
+    global _portal_probed, _portal_retry, _platform_at_force
     _portal_probed = False
+    _portal_retry = 0
     if _platform_at_force is not None:
         # A force is active and the platform moved under it: refresh the
         # remembered reading through the portal, so the lift returns to the
@@ -746,6 +816,18 @@ def install_app_identity(app) -> None:
     never a second copy of the identity."""
     app.setApplicationName(APP_ENTRY_ID)
     app.setDesktopFileName(APP_ENTRY_ID)
+
+
+def ensure_scheme_resolved(timeout_s: float = 2.0) -> None:
+    """Resolve the desktop's colour scheme before the first bake, so the
+    window's initial paint is the scheme's truth rather than a silent
+    light guess that every surface then has to re-wear away (#1208). The
+    portal answers within a second of the session; the wait is bounded, so
+    a desktop with no portal proceeds after the timeout and stays light.
+    Called by the window entry points before the first apply_app_palette."""
+    deadline = time.monotonic() + timeout_s
+    while _portal_scheme() is None and time.monotonic() < deadline:
+        time.sleep(0.05)
 
 
 def apply_app_palette() -> None:

@@ -33,9 +33,8 @@ import os
 import weakref
 
 from PySide6.QtCore import QObject, Qt
-from PySide6.QtGui import QIcon, QPalette
+from PySide6.QtGui import QColor, QIcon, QPalette
 from PySide6.QtWidgets import (
-    QApplication,
     QButtonGroup,
     QCheckBox,
     QComboBox,
@@ -91,12 +90,16 @@ class _MutedLabel(QLabel):
         self._follow_hint_grey()
 
     def _follow_hint_grey(self) -> None:
-        app = QApplication.instance()
-        source = app.palette() if app is not None else self.palette()
+        """Read the token table (the one source of the roles, gui_wave),
+        not the app palette: the app palette is re-worn by the bridge's own
+        restiler, and copying it here races that emission — a label that
+        re-wears first takes the old scheme's grey onto the new scheme's
+        face (#1208). The token table is correct the moment the scheme
+        moves, whatever the emission order."""
         pal = self.palette()
         pal.setColor(
             QPalette.ColorRole.WindowText,
-            source.color(QPalette.ColorRole.PlaceholderText),
+            QColor(gui_wave.current_palette()["muted"]),
         )
         self.setPalette(pal)
 

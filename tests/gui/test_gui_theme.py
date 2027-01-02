@@ -257,6 +257,126 @@ def test_the_portal_probe_is_cached_and_reprobed_on_the_platform_signal(
     assert len(calls) == 2  # the platform signal re-probed
 
 
+def test_a_failed_portal_read_is_not_cached_and_the_first_answer_emits(
+    monkeypatch, tmp_path
+):
+    """#1204: a window opened while xdg-desktop-portal was still starting
+    reads no answer — a failed read is not a fact, so it is not cached:
+    the next lookup probes again, and the first answer that lands emits
+    through the one bridge path, so every baked surface restyles without
+    a manual flip."""
+    from PySide6.QtCore import Qt
+
+    _isolated_app(monkeypatch, tmp_path)
+    from type_as_you_speak import gui_wave
+
+    from types import SimpleNamespace
+
+    calls = []
+
+    def fake(argv, **kwargs):
+        calls.append(list(argv))
+        if len(calls) == 1:
+            return SimpleNamespace(returncode=1, stdout=b"", stderr=b"portal starting")
+        return SimpleNamespace(returncode=0, stdout=b"v v u 1\n", stderr=b"")
+
+    monkeypatch.setattr(gui_wave.subprocess, "run", fake)
+    monkeypatch.setattr(gui_wave, "_read_gsettings_scheme", lambda: None)
+    monkeypatch.setattr(gui_wave, "_portal_probed", False)
+    monkeypatch.setattr(gui_wave, "_portal_value", None)
+    QGuiApplication = gui_wave.QGuiApplication
+    QGuiApplication.styleHints().setColorScheme(Qt.ColorScheme.Light)
+    seen = []
+
+    def record(scheme):
+        seen.append(scheme)
+
+    gui_wave.scheme_changed.connect(record)
+    try:
+        assert gui_wave._portal_scheme() is None  # the portal was not answering
+        assert seen == []  # silence is not a movement
+        assert gui_wave._portal_scheme() is True  # the next lookup probes again
+        assert len(calls) == 2
+        assert seen == [Qt.ColorScheme.Dark]  # the first answer restyles
+        assert gui_wave._portal_scheme() is True
+        assert len(calls) == 2  # the answer is cached now
+    finally:
+        gui_wave.scheme_changed.disconnect(record)
+        QGuiApplication.styleHints().unsetColorScheme()
+
+
+def test_a_silent_startup_schedules_a_reprobe_that_emits_the_first_answer(
+    monkeypatch, tmp_path
+):
+    """#1204: at boot nothing re-reads the portal after a silent bake, so
+    the failure itself queues the next attempt — the scheduled re-probe
+    lands the first answer and emits it through the bridge, restyling the
+    window without a manual flip or a platform signal."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
+
+    _isolated_app(monkeypatch, tmp_path)
+    from type_as_you_speak import gui_wave
+
+    from types import SimpleNamespace
+
+    calls = []
+
+    def fake(argv, **kwargs):
+        calls.append(list(argv))
+        if len(calls) == 1:
+            return SimpleNamespace(returncode=1, stdout=b"", stderr=b"")
+        return SimpleNamespace(returncode=0, stdout=b"v v u 1\n", stderr=b"")
+
+    monkeypatch.setattr(gui_wave.subprocess, "run", fake)
+    monkeypatch.setattr(gui_wave, "_read_gsettings_scheme", lambda: None)
+    monkeypatch.setattr(gui_wave, "_portal_probed", False)
+    monkeypatch.setattr(gui_wave, "_portal_value", None)
+    monkeypatch.setattr(gui_wave, "_portal_retry", 0)
+    monkeypatch.setattr(gui_wave, "_PORTAL_RETRY_MS", 0)
+    QGuiApplication = gui_wave.QGuiApplication
+    QGuiApplication.styleHints().setColorScheme(Qt.ColorScheme.Light)
+    seen = []
+
+    def record(scheme):
+        seen.append(scheme)
+
+    gui_wave.scheme_changed.connect(record)
+    try:
+        assert gui_wave._portal_scheme() is None  # the portal was not answering
+        assert seen == []
+        app = QApplication.instance()
+        for _ in range(10):
+            app.processEvents()  # the scheduled re-probe fires and lands
+        assert len(calls) == 2  # the re-probe ran without a manual lookup
+        assert seen == [Qt.ColorScheme.Dark]
+    finally:
+        gui_wave.scheme_changed.disconnect(record)
+        QGuiApplication.styleHints().unsetColorScheme()
+
+
+def test_a_silent_portal_falls_back_to_gsettings_for_the_first_bake(
+    monkeypatch, tmp_path
+):
+    """#1204/#1208: where the portal is not answering yet, the desktop's own
+    gsettings answers at once, so the first bake is the scheme's truth instead
+    of a light guess that lands dark after the surfaces have already painted."""
+    from types import SimpleNamespace
+
+    _isolated_app(monkeypatch, tmp_path)
+    from type_as_you_speak import gui_wave
+
+    monkeypatch.setattr(gui_wave, "_read_portal_value", lambda: None)
+    monkeypatch.setattr(
+        gui_wave.subprocess,
+        "run",
+        lambda argv, **kw: SimpleNamespace(
+            returncode=0, stdout=b"'prefer-dark'\n", stderr=b""
+        ),
+    )
+    assert gui_wave._read_portal_scheme() is True
+
+
 def test_refresh_appearance_applies_a_config_move(monkeypatch, tmp_path):
     """#1155: a surface in its own process cannot hear the settings save's
     emit — refresh_appearance re-reads the config and applies a move

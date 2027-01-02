@@ -710,6 +710,14 @@ class MonitorWindow(QMainWindow):
         w.installEventFilter(self)
         self._help_targets[w] = (title, tip)
 
+    def changeEvent(self, event) -> None:
+        # The window's own minimise/restore drives the live timers too: the
+        # live tab's Show/Hide alone does not re-fire on every platform's
+        # minimise path, so the window state is the reliable seam (#1206).
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.WindowStateChange:
+            self._set_live_visible(self.isVisible() and not self.isMinimized())
+
     def eventFilter(self, obj, ev) -> bool:
         if ev.type() in (QEvent.Type.Show, QEvent.Type.Hide) and obj is self._live_tab:
             self._set_live_visible(
@@ -1097,6 +1105,7 @@ def main(initial_tab: int = 0) -> int:
     session_log.install_qt_message_handler()
     app = QApplication.instance() or QApplication(sys_argv())
     gui_wave.install_app_identity(app)
+    gui_wave.ensure_scheme_resolved()
     gui_wave.apply_app_palette()
     win = MonitorWindow(initial_tab)
     win.show()

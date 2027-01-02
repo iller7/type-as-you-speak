@@ -43,6 +43,7 @@ def _clean_appearance_seam():
     gui_wave._platform_at_force = None
     gui_wave._forced_scheme = None
     gui_wave._last_forced_scheme = None
+    gui_wave._portal_retry = 0
     yield
 
 
