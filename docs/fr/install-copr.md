@@ -2,7 +2,7 @@
 lang: fr
 title: "Fedora / Copr (planifié)"
 parent: Installation
-nav_order: 8
+nav_order: 9
 translated_from: install-copr.md
 ---
 

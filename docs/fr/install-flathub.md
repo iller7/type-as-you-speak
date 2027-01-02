@@ -2,7 +2,7 @@
 lang: fr
 title: "Flatpak / Flathub (planifié)"
 parent: Installation
-nav_order: 9
+nav_order: 10
 translated_from: install-flathub.md
 ---
 

@@ -2,7 +2,7 @@
 lang: en
 title: "Flatpak / Flathub (planned)"
 parent: Installation
-nav_order: 9
+nav_order: 10
 ---
 
 # Flatpak / Flathub (planned)

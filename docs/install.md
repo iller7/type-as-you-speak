@@ -42,7 +42,7 @@ Continue with [First run and models](install-first-run.md) to check desktop tool
 
 ## Other installation routes
 
-[Install from source](install-source.md) covers the one-step `curl … | bash` route, `install.sh`, pipx/pip, system prerequisites, updates, rollback and removal. The top of that page compares the three routes — including the `install.sh` duality: run from a clone it installs the checkout's source; piped from the one-step URL it installs the latest published release. `tays uninstall` removes any of these installations with consent — it detects the route, prints the exact plan and prints (never runs) the commands for the steps it does not own, such as the package manager — see [Remove the installation](remove.md). For package updates or removal, use the [Debian/Ubuntu](install-deb.md#update-or-remove) or [Fedora](install-fedora.md#update-or-remove) guide. Arch users can build an unofficial package with the [Arch guide](install-arch.md). Contributors should use [contributor setup](contributor-setup.md).
+[Install from source](install-source.md) covers the one-step `curl … | bash` route, `install.sh`, pipx/pip, system prerequisites, updates, rollback and removal. The top of that page compares the three routes — including the `install.sh` duality: run from a clone it installs the checkout's source; piped from the one-step URL it installs the latest published release. `tays uninstall` removes any of these installations with consent — it detects the route, prints the exact plan and prints (never runs) the commands for the steps it does not own, such as the package manager — see [Remove the installation](remove.md). For package updates or removal, use the [Debian/Ubuntu](install-deb.md#update-or-remove) or [Fedora](install-fedora.md#update-or-remove) guide. Arch users can build an unofficial package with the [Arch guide](install-arch.md). Contributors should use [contributor setup](contributor-setup.md). The `tays` package is also published on [PyPI](install-pypi.md) — `pip install "tays[gui]"` — with a step-by-step [walkthrough](install-pypi-walkthrough.md) that verifies the install end to end.
 
 ## Planned package-manager channels
 
@@ -50,7 +50,6 @@ These channels are **not yet published**. Use the published packages above today
 
 | Channel | Status | Tracking |
 | --- | --- | --- |
-| [PyPI](install-pypi.md) | In progress — name ownership and trusted publishing being set up | [#327](https://github.com/iller7/type-as-you-speak/issues/327) / [#15](https://github.com/iller7/type-as-you-speak/issues/15) |
 | Arch / AUR | Planned — [unofficial build guide](install-arch.md); not submitted | [#15](https://github.com/iller7/type-as-you-speak/issues/15) |
 | [Fedora / Copr](install-copr.md) | Planned — SRPM profile and FOSS eligibility review pending | [#326](https://github.com/iller7/type-as-you-speak/issues/326) |
 | [Flatpak / Flathub](install-flathub.md) | Experimental — not published; submission to be authored by hand | [#328](https://github.com/iller7/type-as-you-speak/issues/328) / [#25](https://github.com/iller7/type-as-you-speak/issues/25) |
