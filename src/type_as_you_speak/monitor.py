@@ -1105,10 +1105,6 @@ def main(initial_tab: int = 0) -> int:
     session_log.install_qt_message_handler()
     app = QApplication.instance() or QApplication(sys_argv())
     gui_wave.install_app_identity(app)
-    # Fusion honours the Qt palette so native controls wear the scheme like
-    # the custom-painted surfaces (#1208); the platform style can draw them
-    # from the desktop's GTK theme instead.
-    app.setStyle("Fusion")
     gui_wave.ensure_scheme_resolved()
     gui_wave.apply_app_palette()
     win = MonitorWindow(initial_tab)
