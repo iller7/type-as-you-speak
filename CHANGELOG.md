@@ -2,6 +2,13 @@
 
 All notable changes to **type-as-you-speak** are documented here. New entries are generated automatically by [release-please](https://github.com/googleapis/release-please) from the Conventional Commit titles of merged pull requests; the same entry becomes the GitHub release notes, so the two never drift. The project follows [Semantic Versioning](https://semver.org/). Do not hand-edit entries above the pre-automation history.
 
+## [0.14.2](https://github.com/iller7/type-as-you-speak/compare/v0.14.1...v0.14.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* the upgrade lane skips a predecessor that published no package for it ([#1216](https://github.com/iller7/type-as-you-speak/issues/1216)) ([f6056fd](https://github.com/iller7/type-as-you-speak/commit/f6056fd5a6c67bb5633d16de59369f512e758606)), refs [#1215](https://github.com/iller7/type-as-you-speak/issues/1215)
+
 ## [0.14.1](https://github.com/iller7/type-as-you-speak/compare/v0.14.0...v0.14.1) (2027-01-02)
 
 
