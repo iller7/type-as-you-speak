@@ -582,6 +582,10 @@ class PillWindow(QMainWindow):
             app = QApplication.instance()
             if app is not None:
                 app.quit()
+            # #1143: teardown has begun — restore the default disposition
+            # so a late SIGTERM landing during interpreter shutdown cannot
+            # reach the handler that closes this window.
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
 
 
 def _on_wayland() -> bool:
@@ -601,7 +605,17 @@ def _hide_on_signal(win: PillWindow) -> None:
     ends this process with SIGTERM (lifecycle.stop_pill). The handler
     closes through the normal close path — the button is the explicit
     choice, so no confirmation — and closeEvent still saves the position
-    on the way out. The engine installs its stop handlers the same way."""
+    on the way out. The engine installs its stop handlers the same way.
+    A signal can land while teardown is already in progress (#1143): the
+    closure holds the Python wrapper, not a liveness guarantee, so the
+    handler checks the C++ object is still alive and stays quiet when it
+    is not — closing a deleted window raised inside shiboken."""
+    try:
+        from shiboken6 import isValid
+    except ImportError:  # pragma: no cover - gui extra not installed
+        isValid = None
+    if isValid is not None and not isValid(win):
+        return
     win._close_confirmed = True
     win.close()
 
