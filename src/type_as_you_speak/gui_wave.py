@@ -454,7 +454,7 @@ def _read_portal_scheme() -> bool | None:
         )
     except (OSError, subprocess.TimeoutExpired):
         return None
-    if result.returncode != 0:
+    if result is None or result.returncode != 0:
         return None
     match = re.search(r"\bu\s+(\d+)\b", result.stdout.decode(errors="replace"))
     if not match:
@@ -470,8 +470,16 @@ def _read_portal_scheme() -> bool | None:
 def _forward_platform_scheme(_scheme) -> None:
     # The platform moved: the desktop's own scheme report may have moved
     # with it, so the portal probe re-runs on the next lookup (#1194).
-    global _portal_probed
+    global _portal_probed, _platform_at_force
     _portal_probed = False
+    if _platform_at_force is not None:
+        # A force is active and the platform moved under it: refresh the
+        # remembered reading through the portal, so the lift returns to the
+        # platform's new truth rather than the reading from before the move
+        # (#1195). A silent portal leaves the remembered reading standing.
+        portal = _portal_scheme()
+        if portal is not None:
+            _platform_at_force = portal
     _bridge.scheme_changed.emit(_effective_scheme())
 
 
@@ -550,27 +558,68 @@ def refresh_appearance() -> bool:
     return False
 
 
+# The platform's resolved darkness, remembered across a forced scheme: on
+# some platforms the read-back after unsetColorScheme sticks — styleHints
+# still carries the forced scheme — so the lift cannot re-evaluate through
+# it and the window keeps the forced palette while another surface re-reads
+# the platform and moves (#1195). The lift returns to this reading instead.
+# It is captured at the first force and kept across lifts (a stuck read-back
+# would poison a later capture); the platform signal refreshes it through
+# the portal when the desktop moves under a force.
+_platform_at_force: bool | None = None
+# The override currently applied, and the scheme the last force carried:
+# together they tell a stuck read-back apart from a true platform scheme —
+# after the lift, styleHints reporting the last forced scheme with no
+# override active is the stick, not the desktop.
+_forced_scheme: Qt.ColorScheme | None = None
+_last_forced_scheme: Qt.ColorScheme | None = None
+
+
 def apply_platform_scheme() -> None:
     """Best effort: ask the platform to match the appearance override so
     native dialogs/title bars follow and any surface still listening to the
     platform signal restyles. A platform without app-level scheme support
     ignores this; the app's own surfaces read scheme_is_dark() and are
     correct regardless."""
+    global _platform_at_force, _forced_scheme, _last_forced_scheme
     hints = QGuiApplication.styleHints()
     appearance = _appearance()
     before = _effective_scheme()
     if appearance == "dark":
+        if _platform_at_force is None:
+            _platform_at_force = _platform_dark()
         hints.setColorScheme(Qt.ColorScheme.Dark)
+        _forced_scheme = Qt.ColorScheme.Dark
+        _last_forced_scheme = Qt.ColorScheme.Dark
     elif appearance == "light":
+        if _platform_at_force is None:
+            _platform_at_force = _platform_dark()
         hints.setColorScheme(Qt.ColorScheme.Light)
+        _forced_scheme = Qt.ColorScheme.Light
+        _last_forced_scheme = Qt.ColorScheme.Light
     else:
+        # The lift. unsetColorScheme does not raise the platform
+        # colorSchemeChanged, so the bridge never fires for it (#1148), and
+        # the read-back may stick, so re-evaluating through styleHints sees
+        # no movement (#1195). The lift returns to the remembered platform
+        # reading and emits when the effective scheme moved; with nothing
+        # remembered — no force in this process — it re-evaluates as before.
+        platform = _platform_at_force
         hints.unsetColorScheme()
-    # unsetColorScheme does not raise the platform colorSchemeChanged, so
-    # the bridge never fires for the lift itself (#1148) — and set_appearance
-    # could not emit either, because it runs while styleHints still carries
-    # the forced scheme, so both of its sides read the old value. Re-evaluate
-    # once the override is gone and emit when the effective scheme moved:
-    # returning to "system" re-styles at once instead of at the next restart.
+        _forced_scheme = None
+        after = (
+            _effective_scheme()
+            if platform is None
+            else (Qt.ColorScheme.Dark if platform else Qt.ColorScheme.Light)
+        )
+        if after != before:
+            _bridge.scheme_changed.emit(after)
+        return
+    # set_appearance could not emit either, because it runs while styleHints
+    # still carries the forced scheme, so both of its sides read the old
+    # value. Re-evaluate once the override is applied and emit when the
+    # effective scheme moved: returning to "system" re-styles at once
+    # instead of at the next restart.
     after = _effective_scheme()
     if after != before:
         _bridge.scheme_changed.emit(after)
@@ -578,6 +627,15 @@ def apply_platform_scheme() -> None:
 
 def _platform_dark() -> bool:
     scheme = QGuiApplication.styleHints().colorScheme()
+    if (
+        _forced_scheme is None
+        and _last_forced_scheme is not None
+        and scheme == _last_forced_scheme
+    ):
+        # The read-back sticks: styleHints still carries the last forced
+        # scheme with no override active, so it is not the desktop's
+        # reading (#1195). The remembered platform reading is the truth.
+        return bool(_platform_at_force)
     if scheme == Qt.ColorScheme.Dark:
         return True
     # Qt's styleHints does not carry the desktop's scheme on every desktop
