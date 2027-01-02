@@ -304,6 +304,55 @@ def test_a_failed_portal_read_is_not_cached_and_the_first_answer_emits(
         QGuiApplication.styleHints().unsetColorScheme()
 
 
+def test_a_silent_startup_schedules_a_reprobe_that_emits_the_first_answer(
+    monkeypatch, tmp_path
+):
+    """#1204: at boot nothing re-reads the portal after a silent bake, so
+    the failure itself queues the next attempt — the scheduled re-probe
+    lands the first answer and emits it through the bridge, restyling the
+    window without a manual flip or a platform signal."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
+
+    _isolated_app(monkeypatch, tmp_path)
+    from type_as_you_speak import gui_wave
+
+    from types import SimpleNamespace
+
+    calls = []
+
+    def fake(argv, **kwargs):
+        calls.append(list(argv))
+        if len(calls) == 1:
+            return SimpleNamespace(returncode=1, stdout=b"", stderr=b"")
+        return SimpleNamespace(returncode=0, stdout=b"v v u 1\n", stderr=b"")
+
+    monkeypatch.setattr(gui_wave.subprocess, "run", fake)
+    monkeypatch.setattr(gui_wave, "_portal_probed", False)
+    monkeypatch.setattr(gui_wave, "_portal_value", None)
+    monkeypatch.setattr(gui_wave, "_portal_retry", 0)
+    monkeypatch.setattr(gui_wave, "_PORTAL_RETRY_MS", 0)
+    QGuiApplication = gui_wave.QGuiApplication
+    QGuiApplication.styleHints().setColorScheme(Qt.ColorScheme.Light)
+    seen = []
+
+    def record(scheme):
+        seen.append(scheme)
+
+    gui_wave.scheme_changed.connect(record)
+    try:
+        assert gui_wave._portal_scheme() is None  # the portal was not answering
+        assert seen == []
+        app = QApplication.instance()
+        for _ in range(10):
+            app.processEvents()  # the scheduled re-probe fires and lands
+        assert len(calls) == 2  # the re-probe ran without a manual lookup
+        assert seen == [Qt.ColorScheme.Dark]
+    finally:
+        gui_wave.scheme_changed.disconnect(record)
+        QGuiApplication.styleHints().unsetColorScheme()
+
+
 def test_refresh_appearance_applies_a_config_move(monkeypatch, tmp_path):
     """#1155: a surface in its own process cannot hear the settings save's
     emit — refresh_appearance re-reads the config and applies a move

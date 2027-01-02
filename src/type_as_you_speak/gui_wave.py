@@ -18,7 +18,7 @@ import re
 import subprocess
 import time
 
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QColor, QPainter, QPalette, QPixmap
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import QApplication
@@ -424,18 +424,30 @@ def _effective_scheme() -> Qt.ColorScheme:
 # restyle without a manual flip.
 _portal_probed = False
 _portal_value: bool | None = None
+# A silent startup schedules its own re-probe: nothing else re-reads the
+# portal after a silent bake, so the failure itself queues the next
+# attempt until the first answer lands (#1204). Bounded, so a desktop
+# with no portal at all does not loop forever.
+_portal_retry = 0
+_PORTAL_RETRY_MS = 700
+_PORTAL_RETRY_MAX = 8
 
 
 def _portal_scheme() -> bool | None:
-    global _portal_probed, _portal_value
+    global _portal_probed, _portal_value, _portal_retry
     if not _portal_probed:
         value = _read_portal_scheme()
         if value is None:
             # The portal was not answering yet — a session window opened
             # while xdg-desktop-portal was still starting reads no answer
             # and bakes light while the palette lands dark later (#1204).
-            # A failed read is not a fact, so it is not cached: the next
-            # lookup probes again until the first answer lands.
+            # A failed read is not a fact, so it is not cached; and because
+            # nothing else re-reads the portal after a silent bake, the
+            # failure queues the next attempt so the first answer that
+            # arrives emits through the bridge and restyles the window.
+            if _portal_retry < _PORTAL_RETRY_MAX:
+                _portal_retry += 1
+                QTimer.singleShot(_PORTAL_RETRY_MS, _portal_scheme)
             return None
         _portal_probed = True
         _portal_value = value
@@ -486,8 +498,9 @@ def _read_portal_scheme() -> bool | None:
 def _forward_platform_scheme(_scheme) -> None:
     # The platform moved: the desktop's own scheme report may have moved
     # with it, so the portal probe re-runs on the next lookup (#1194).
-    global _portal_probed, _platform_at_force
+    global _portal_probed, _portal_retry, _platform_at_force
     _portal_probed = False
+    _portal_retry = 0
     if _platform_at_force is not None:
         # A force is active and the platform moved under it: refresh the
         # remembered reading through the portal, so the lift returns to the
