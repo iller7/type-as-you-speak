@@ -4,7 +4,7 @@
 
 Name:           type-as-you-speak
 # x-release-please-start-version
-Version:        0.13.0
+Version:        0.14.0
 # x-release-please-end
 Release:        1%{?dist}
 Summary:        AI voice dictation - privacy-first local dictation for Linux (Wayland and X11)
