@@ -140,7 +140,9 @@ class SystemPage(QWidget):
             )
         )
         pill_hint.setObjectName("pill_hint")
-        pill_hint.setStyleSheet(f"color: {gui_wave.current_palette()['muted']};")
+        self.pill_hint = pill_hint
+        self._style_pill_hint()
+        gui_wave.scheme_changed.connect(self._style_pill_hint)
         form.addRow(pill_hint)
         # #1029: KDE-only. On KDE the Monitor's "Pin on top" button is
         # gone from the row — the desktop does the pinning itself (the
@@ -602,12 +604,19 @@ class SystemPage(QWidget):
         # The callout's wrap depends on its width; a resize re-flows it.
         self._fit_bug_report_callout()
 
+    def _style_pill_hint(self, _scheme: object = None) -> None:
+        """#1208: the hint bakes the muted colour at construction; a scheme
+        flip re-wears it through the one read so it never sits dark-on-dark
+        on the dark face. A bound method, not a lambda (#922)."""
+        self.pill_hint.setStyleSheet(f"color: {gui_wave.current_palette()['muted']};")
+
     def _bug_report_scheme_flip(self, _scheme) -> None:
         """#1036: the callout's treatment bakes the scheme's tokens — a
         flip re-derives it while the finish steps are up (the lifecycle's
-        callout pass, #990's precedent)."""
-        if self._bug_report_callout:
-            gui_card.style_callout_label(self.bug_report_status)
+        callout pass, #990's precedent). #1208: the plain muted register
+        re-derives too, so a non-callout result never keeps its baked
+        light colour on the dark face."""
+        self._style_bug_report_status(callout=self._bug_report_callout)
 
 
 class TypingPage(QWidget):
