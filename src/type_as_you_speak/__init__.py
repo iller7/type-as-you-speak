@@ -16,7 +16,7 @@ from .privacy import configure_environment as _configure_environment
 
 _configure_environment()
 
-__version__ = "0.14.1"  # x-release-please-version
+__version__ = "0.14.2"  # x-release-please-version
 
 # Product tagline: the single declaration. The CLI help reads this constant;
 # packaging and metadata surfaces embed it verbatim and are pinned by
