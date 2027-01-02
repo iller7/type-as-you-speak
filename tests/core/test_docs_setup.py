@@ -23,6 +23,7 @@ def _state(**overrides):
         bundle_version="4.1.1",
         ruby_pin="3.3.14",
         bundler_pin="4.1.1",
+        ruby_headers=True,
     )
     base.update(overrides)
     return docs_setup.DocsState(**base)
@@ -104,9 +105,14 @@ def test_detect_reads_versions_and_pins(monkeypatch, tmp_path):
     docs = _checkout(tmp_path)
     monkeypatch.setattr(docs_setup, "CHECKOUT_GEMFILE", docs / "Gemfile")
     _fake_which(monkeypatch, {"dnf", "apt-get", "ruby", "bundle"})
+    hdr = tmp_path / "include"
+    hdr.mkdir()
+    (hdr / "ruby.h").write_text("/* ruby */\n", encoding="utf-8")
 
     def fake_run(argv, **kwargs):
-        if argv[0] == "ruby":
+        if argv[0] == "ruby" and len(argv) > 1 and argv[1] == "-rrbconfig":
+            stdout = str(hdr).encode()
+        elif argv[0] == "ruby":
             stdout = b"ruby 3.3.14 (2026-11-19 revision f4c37f481b) [x86_64-linux]\n"
         else:
             stdout = b"4.1.1\n"
@@ -121,6 +127,35 @@ def test_detect_reads_versions_and_pins(monkeypatch, tmp_path):
     assert state.bundle_version == "4.1.1"
     assert state.ruby_pin == "3.3.14"
     assert state.bundler_pin == "4.1.1"
+    assert state.ruby_headers is True
+
+
+def test_detect_reports_missing_headers(monkeypatch, tmp_path):
+    """The runtime packages alone carry no ruby.h: native gems in the docs
+    build fail to compile, so the probe must see the empty header dir."""
+    docs = _checkout(tmp_path)
+    monkeypatch.setattr(docs_setup, "CHECKOUT_GEMFILE", docs / "Gemfile")
+    _fake_which(monkeypatch, {"apt-get", "ruby", "bundle"})
+    hdr = tmp_path / "include"
+    hdr.mkdir()  # the directory exists, ruby.h does not
+
+    def fake_run(argv, **kwargs):
+        if argv[0] == "ruby" and len(argv) > 1 and argv[1] == "-rrbconfig":
+            stdout = str(hdr).encode()
+        elif argv[0] == "ruby":
+            stdout = b"ruby 4.0.10 (2026-11-19 revision a704b7cd95) [x86_64-linux]\n"
+        else:
+            stdout = b"4.1.1\n"
+        return SimpleNamespace(returncode=0, stdout=stdout, stderr=b"")
+
+    monkeypatch.setattr(docs_setup.subprocess, "run", fake_run)
+    state = docs_setup.detect()
+    assert state.ruby_headers is False
+    gaps = docs_setup.gaps(state)
+    assert any("Ruby headers" in g for g in gaps)
+    steps = docs_setup.plan(state)
+    assert len(steps) == 1
+    assert steps[0].argv == ["apt-get", "install", "-y", "ruby-dev"]
 
 
 def test_detect_degrades_on_failing_probes(monkeypatch, tmp_path):
@@ -196,6 +231,27 @@ def test_plan_maps_only_the_missing_tool():
     steps = docs_setup.plan(_state(pm="dnf", bundle_present=False))
     assert len(steps) == 1
     assert steps[0].argv == ["dnf", "install", "-y", "rubygem-bundler"]
+
+
+def test_plan_adds_the_headers_package_to_the_same_call():
+    steps = docs_setup.plan(
+        _state(ruby_present=False, bundle_present=False, ruby_headers=False)
+    )
+    assert len(steps) == 1
+    assert steps[0].argv == [
+        "apt-get",
+        "install",
+        "-y",
+        "ruby",
+        "ruby-bundler",
+        "ruby-dev",
+    ]
+
+
+def test_plan_headers_only_uses_the_distro_development_package():
+    steps = docs_setup.plan(_state(pm="dnf", ruby_headers=False))
+    assert len(steps) == 1
+    assert steps[0].argv == ["dnf", "install", "-y", "ruby-devel"]
 
 
 def test_plan_guidance_without_a_package_manager():
@@ -346,6 +402,19 @@ def test_a_step_that_could_not_run_stops_the_plan(monkeypatch, capsys):
     monkeypatch.setattr(docs_setup.subprocess, "run", exploding_run)
     assert docs_setup.ensure_docs(assume_yes=True) == 1
     assert "could not run" in capsys.readouterr().out
+
+
+def test_the_after_fix_report_fails_while_headers_are_still_missing(
+    monkeypatch, capsys
+):
+    """The ✓ is presence-and-headers: a fix that installed ruby and bundler
+    but left the header dir empty must not report the toolchain ready."""
+    states = [_state(ruby_headers=False), _state(ruby_headers=False)]
+    monkeypatch.setattr(docs_setup, "detect", lambda: states.pop(0))
+    _stdin(monkeypatch, tty=False)
+    _fake_install(monkeypatch)
+    assert docs_setup.ensure_docs(assume_yes=True) == 1
+    assert "still missing" in capsys.readouterr().out
 
 
 def test_guidance_route_changes_nothing_and_fails(monkeypatch, capsys):
