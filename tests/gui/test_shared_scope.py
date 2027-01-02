@@ -423,6 +423,7 @@ def test_popup_meter_reads_atomic_replacements_and_stops_when_hidden(
         "level",
         "ts",
     ]
+
     def read_state(expect):
         """Read until the written state's classification arrives. Under
         load Core.Settings' sync can lag the file by a write — a read

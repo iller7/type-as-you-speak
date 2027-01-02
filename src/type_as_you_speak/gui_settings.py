@@ -62,6 +62,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QRadioButton,
     QSpinBox,
     QSlider,
@@ -200,6 +201,18 @@ def _heading_of(label_text: str) -> str:
     stripped - the words the field itself resolves for its heading."""
     lines = label_text.strip().splitlines()
     return lines[0].rstrip(":").strip() if lines else ""
+
+
+def _scroll_into_view(widget: QWidget) -> None:
+    """Scroll the widget's ancestor scroll area so the widget is on
+    screen (#1198): a callout that rises beside its control is guidance
+    the user must see, wherever they had scrolled to. A widget outside
+    any scroll area needs no scroll."""
+    host = widget.parentWidget()
+    while host is not None and not isinstance(host, QScrollArea):
+        host = host.parentWidget()
+    if host is not None:
+        host.ensureWidgetVisible(widget, 0, 8)
 
 
 class SettingsWindow(QMainWindow):
@@ -394,6 +407,10 @@ class SettingsWindow(QMainWindow):
         # the renderer must find every store it reads already there.
         self._broken_file_backed_up = False
         self._problem_callouts: dict[str, QLabel] = {}
+        # The settings whose callout the previous refresh already showed
+        # (#1198): a callout that rises for the first time is scrolled
+        # into view, one that merely persists stays put.
+        self._problem_seen: set[str] = set()
         self._problem_top_callouts: dict[QWidget, QLabel] = {}
         # #1080: the one setting-validation layer every control shares. The
         # GUI-side problems (a loaded value the widget cannot represent — a
@@ -1714,6 +1731,7 @@ class SettingsWindow(QMainWindow):
         )
         live: set[str] = set()
         top_lines: list[str] = []
+        risen: list[QLabel] = []
         for problem in problems:
             key = problem["key"]
             if key is None:
@@ -1728,13 +1746,29 @@ class SettingsWindow(QMainWindow):
                 continue
             label.setText(self._problem_line(problem))
             gui_card.style_callout_label(label)
+            if key not in self._problem_seen:
+                risen.append(label)
             label.setVisible(True)
         # A setting whose problem went away (the file was repaired)
         # stands its row down.
         for key, label in self._problem_callouts.items():
             if key not in live:
                 label.setVisible(False)
+        top = self._problem_top_callouts.get(self._pages["model"])
+        had_top = top is not None and top.isVisible()
         self._refresh_top_problem_callout(top_lines)
+        # #1198: a callout that rises for the first time is scrolled into
+        # view — the view follows the guidance instead of leaving it off
+        # screen at whatever the user scrolled to. One scroll per refresh,
+        # to the first risen row; the top row rides when it is new too.
+        top = self._problem_top_callouts.get(self._pages["model"])
+        if risen:
+            # The row's geometry settles with the event loop, so the
+            # scroll waits for it rather than racing the layout.
+            QTimer.singleShot(0, lambda w=risen[0]: _scroll_into_view(w))
+        elif top_lines and top is not None and top.isVisible() and not had_top:
+            QTimer.singleShot(0, lambda w=top: _scroll_into_view(w))
+        self._problem_seen = live
 
     def _setting_problem_callout(self, key: str) -> QLabel | None:
         """The setting's own callout row, created at the affected
