@@ -1100,6 +1100,7 @@ def main(initial_tab: int = 0) -> int:
     gui_wave.apply_app_palette()
     win = MonitorWindow(initial_tab)
     win.show()
+    gui_wave.rewear_windows()
     return app.exec()
 
 

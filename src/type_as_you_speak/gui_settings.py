@@ -2319,4 +2319,5 @@ def main() -> int:
     # leaves an empty band at the bottom.
     win.adjustSize()
     win.show()
+    gui_wave.rewear_windows()
     return app.exec()
