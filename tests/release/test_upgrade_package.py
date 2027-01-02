@@ -34,6 +34,8 @@ if fault == 'malformed ' + stage:
     sys.exit(0)
 if args[0] == 'api':
     print(os.environ['TAYS_RELEASES'])
+elif stage == 'release view':
+    print(os.environ.get('TAYS_ASSETS', ''))
 elif stage == 'release verify':
     print(os.environ['TAYS_VERIFIED'])
 elif stage == 'release download':
@@ -59,6 +61,7 @@ def run_helper(
     distro="ubuntu24.04",
     output=None,
     candidate="0.6.0",
+    assets=None,
 ):
     # Exercise the CLI against a fixed project fixture, independent of release-please bumps.
     project = tmp_path / "project"
@@ -76,6 +79,11 @@ def run_helper(
     temporary.mkdir()
     output = output or tmp_path / "context"
     releases = releases if releases is not None else [[release("0.5.7")]]
+    if assets is None:
+        if distro.startswith("fedora"):
+            assets = [f"type-as-you-speak-0.5.7-1.fc{distro[6:]}.x86_64.rpm"]
+        else:
+            assets = [f"type-as-you-speak_0.5.7_{distro}_amd64.deb"]
     subject = (
         subject
         if subject is not None
@@ -101,6 +109,8 @@ def run_helper(
                 {"verificationResult": {"statement": {"subject": subject}}}
             ),
             "TAYS_FAULT": fault,
+            "TAYS_ASSETS": ",".join(assets),
+            "GITHUB_OUTPUT": str(tmp_path / "gh_output"),
             "TMPDIR": str(temporary),
         },
         capture_output=True,
@@ -131,6 +141,17 @@ def test_verified_package_has_exact_distro_arch_and_trusted_provenance(
     assert "--paginate" in commands[0] and "--slurp" in commands[0]
     assert commands[1] == [
         "release",
+        "view",
+        "v0.5.7",
+        "--repo",
+        REPO,
+        "--json",
+        "assets",
+        "-q",
+        ".assets[].name",
+    ]
+    assert commands[2] == [
+        "release",
         "verify",
         "v0.5.7",
         "--repo",
@@ -138,7 +159,7 @@ def test_verified_package_has_exact_distro_arch_and_trusted_provenance(
         "--format",
         "json",
     ]
-    download = commands[2]
+    download = commands[3]
     name = download[download.index("--pattern") + 1]
     expected = (
         f"type-as-you-speak-0.5.7-1.fc{distro[6:]}.x86_64.rpm"
@@ -146,7 +167,7 @@ def test_verified_package_has_exact_distro_arch_and_trusted_provenance(
         else f"type-as-you-speak_0.5.7_{distro}_amd64.deb"
     )
     assert name == expected
-    asset, provenance = commands[3:]
+    asset, provenance = commands[4:]
     assert asset[:3] == ["release", "verify-asset", "v0.5.7"]
     assert Path(asset[3]).name == expected
     assert provenance[:2] == ["attestation", "verify"]
@@ -236,7 +257,10 @@ def test_untrusted_source_identity_fails_before_download(
     result, commands, output = run_helper(tmp_path, monkeypatch, subject=subject)
     assert result.returncode != 0
     assert not output.exists()
-    assert len(commands) == 2
+    assert len(commands) == 3
+    assert not [
+        command for command in commands if command[:2] == ["release", "download"]
+    ]
 
 
 def test_nonempty_output_preserves_existing_files_before_network(tmp_path, monkeypatch):
@@ -274,3 +298,23 @@ def test_malformed_inventory_fails_closed(tmp_path, monkeypatch, releases):
     assert result.returncode != 0
     assert len(commands) == 1
     assert not output.exists()
+
+
+def test_predecessor_without_the_lane_package_skips_the_upgrade_check(
+    tmp_path, monkeypatch
+):
+    result, commands, output = run_helper(tmp_path, monkeypatch, assets=[])
+    assert result.returncode == 0, result.stderr
+    assert "upgrade check skipped" in result.stdout
+    assert output.is_dir() and not any(output.iterdir())
+    assert not [
+        command for command in commands if command[:2] == ["release", "download"]
+    ]
+    assert "require=0" in (tmp_path / "gh_output").read_text()
+
+
+def test_a_prepared_predecessor_reports_the_upgrade_requirement(tmp_path, monkeypatch):
+    result, _, output = run_helper(tmp_path, monkeypatch)
+    assert result.returncode == 0, result.stderr
+    assert [path.name for path in output.iterdir()] == ["previous.deb"]
+    assert "require=1" in (tmp_path / "gh_output").read_text()
