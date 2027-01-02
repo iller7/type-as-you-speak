@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -88,6 +89,20 @@ def validate_output(directory: Path) -> None:
         raise ValueError("Output directory must be fresh or empty")
 
 
+def report_require(value: int) -> None:
+    """Tell the workflow whether the upgrade lane has a predecessor to test.
+
+    The step's GITHUB_OUTPUT carries ``require`` so the Docker build asks for
+    the upgrade check exactly when a verified predecessor package was placed;
+    a predecessor release that published no package for the lane leaves the
+    output directory empty and the lane skips the check with a disclosure.
+    """
+    path = os.environ.get("GITHUB_OUTPUT")
+    if path:
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(f"require={value}\n")
+
+
 def prepare(distro: str, output_dir: Path, repo: str) -> None:
     if distro not in DISTROS:
         raise ValueError("Unsupported native package distro")
@@ -98,7 +113,6 @@ def prepare(distro: str, output_dir: Path, repo: str) -> None:
         "version"
     ]
     tag = predecessor(candidate, repo)
-    sha = source_commit(tag, repo)
     version = tag[1:]
     if distro.startswith("fedora"):
         asset = f"type-as-you-speak-{version}-1.fc{distro[6:]}.x86_64.rpm"
@@ -106,6 +120,26 @@ def prepare(distro: str, output_dir: Path, repo: str) -> None:
     else:
         asset = f"type-as-you-speak_{version}_{distro}_amd64.deb"
         canonical = "previous.deb"
+    published = gh(
+        "release",
+        "view",
+        tag,
+        "--repo",
+        repo,
+        "--json",
+        "assets",
+        "-q",
+        ".assets[].name",
+    ).split()
+    if asset not in published:
+        print(f"Predecessor {tag} published no {asset}; upgrade check skipped.")
+        # The build always names the previous context, so leave it present but
+        # empty; the Dockerfile's upgrade stage skips on a missing predecessor.
+        validate_output(output_dir)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        report_require(0)
+        return
+    sha = source_commit(tag, repo)
     with tempfile.TemporaryDirectory(prefix="tays-upgrade-") as temporary:
         directory = Path(temporary)
         gh(
@@ -145,6 +179,7 @@ def prepare(distro: str, output_dir: Path, repo: str) -> None:
         validate_output(output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
         shutil.move(str(payload), output_dir / canonical)
+    report_require(1)
     print(f"Prepared verified {tag} {distro} predecessor: {canonical}")
 
 

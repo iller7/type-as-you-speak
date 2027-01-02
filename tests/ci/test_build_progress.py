@@ -48,6 +48,7 @@ exit "$RESULT"
             "BASE_IMAGE": "example:1",
             "DISTRO": "fixture",
             "FEDORA_VERSION": "45",
+            "REQUIRE_UPGRADE": "1",
             "NO_CACHE_FILTER": "toolchain",
             "RUNNER_TEMP": str(tmp_path),
         }

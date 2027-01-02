@@ -61,6 +61,7 @@ jobs:
               print("image=" + profile["image"], file=output)
               print("os=" + profile["os"], file=output)
       - name: Prepare a verified predecessor for upgrade checks
+        id: upgrade
         if: ${{ !inputs.toolchain_only }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -103,10 +104,11 @@ jobs:
           BASE_IMAGE: ${{ steps.profile.outputs.image }}
           DISTRO: ${{ matrix.distro }}
           OS_NAME: ${{ steps.profile.outputs.os }}
+          REQUIRE_UPGRADE: ${{ steps.upgrade.outputs.require }}
         run: |
           bash scripts/build-with-report.sh "$OS_NAME" package packaging/containers/debian.Dockerfile \
             --build-context "previous=${RUNNER_TEMP}/previous-package" \
-            --build-arg "BASE_IMAGE=${BASE_IMAGE}" --build-arg "REQUIRE_UPGRADE=1" \
+            --build-arg "BASE_IMAGE=${BASE_IMAGE}" --build-arg "REQUIRE_UPGRADE=${REQUIRE_UPGRADE}" \
             --cache-from "type=gha,scope=tays-toolchain-v1-${DISTRO}" \
             --output "type=local,dest=dist/packages/${DISTRO}"
       - name: Upload the build report
@@ -154,6 +156,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Prepare a verified predecessor for upgrade checks
+        id: upgrade
         if: ${{ !inputs.toolchain_only }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -209,11 +212,12 @@ jobs:
           FEDORA_VERSION: ${{ matrix.version }}
           DISTRO: ${{ matrix.distro }}
           OS_NAME: ${{ matrix.os }}
+          REQUIRE_UPGRADE: ${{ steps.upgrade.outputs.require }}
         run: |
           bash scripts/build-with-report.sh "$OS_NAME" package packaging/containers/fedora.Dockerfile \
             --build-context "previous=${RUNNER_TEMP}/previous-package" \
             --build-arg "BASE_IMAGE=${BASE_IMAGE}" \
-            --build-arg "EXPECTED_FEDORA=${FEDORA_VERSION}" --build-arg "REQUIRE_UPGRADE=1" \
+            --build-arg "EXPECTED_FEDORA=${FEDORA_VERSION}" --build-arg "REQUIRE_UPGRADE=${REQUIRE_UPGRADE}" \
             --cache-from "type=gha,scope=tays-toolchain-v1-${DISTRO}" \
             --output "type=local,dest=dist/packages/${DISTRO}"
       - name: Upload the build report
