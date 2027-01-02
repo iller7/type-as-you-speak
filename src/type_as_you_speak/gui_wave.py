@@ -459,9 +459,21 @@ def _portal_scheme() -> bool | None:
 
 
 def _read_portal_scheme() -> bool | None:
-    """One read of the portal's colour-scheme value. Every failure path —
-    no busctl, no portal, no such interface, a silent value — degrades to
-    None instead of raising: detection is read-only and safe anywhere."""
+    """One read of the desktop's colour scheme. The portal is the source;
+    where it is not answering yet — a session window opened while
+    xdg-desktop-portal was still starting — the desktop's own gsettings
+    answers at once, so the first bake is the scheme's truth instead of a
+    light guess that lands dark after the surfaces have already painted
+    (#1204/#1208). Every failure path degrades to None instead of raising:
+    detection is read-only and safe anywhere."""
+    value = _read_portal_value()
+    if value is None:
+        value = _read_gsettings_scheme()
+    return value
+
+
+def _read_portal_value() -> bool | None:
+    """One read of the portal's colour-scheme value."""
     try:
         result = subprocess.run(
             [
@@ -491,6 +503,35 @@ def _read_portal_scheme() -> bool | None:
     if value == 1:
         return True
     if value == 2:
+        return False
+    return None
+
+
+def _read_gsettings_scheme() -> bool | None:
+    """The desktop's own colour-scheme setting, read straight from
+    gsettings. "prefer-dark"/"prefer-light" are the explicit choices;
+    "default" (follow the system) and any read failure degrade to None so
+    the bounded retry still runs."""
+    try:
+        result = subprocess.run(
+            [
+                "gsettings",
+                "get",
+                "org.gnome.desktop.interface",
+                "color-scheme",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result is None or result.returncode != 0:
+        return None
+    text = result.stdout.decode(errors="replace")
+    if "dark" in text:
+        return True
+    if "light" in text:
         return False
     return None
 

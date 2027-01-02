@@ -281,6 +281,7 @@ def test_a_failed_portal_read_is_not_cached_and_the_first_answer_emits(
         return SimpleNamespace(returncode=0, stdout=b"v v u 1\n", stderr=b"")
 
     monkeypatch.setattr(gui_wave.subprocess, "run", fake)
+    monkeypatch.setattr(gui_wave, "_read_gsettings_scheme", lambda: None)
     monkeypatch.setattr(gui_wave, "_portal_probed", False)
     monkeypatch.setattr(gui_wave, "_portal_value", None)
     QGuiApplication = gui_wave.QGuiApplication
@@ -328,6 +329,7 @@ def test_a_silent_startup_schedules_a_reprobe_that_emits_the_first_answer(
         return SimpleNamespace(returncode=0, stdout=b"v v u 1\n", stderr=b"")
 
     monkeypatch.setattr(gui_wave.subprocess, "run", fake)
+    monkeypatch.setattr(gui_wave, "_read_gsettings_scheme", lambda: None)
     monkeypatch.setattr(gui_wave, "_portal_probed", False)
     monkeypatch.setattr(gui_wave, "_portal_value", None)
     monkeypatch.setattr(gui_wave, "_portal_retry", 0)
@@ -351,6 +353,28 @@ def test_a_silent_startup_schedules_a_reprobe_that_emits_the_first_answer(
     finally:
         gui_wave.scheme_changed.disconnect(record)
         QGuiApplication.styleHints().unsetColorScheme()
+
+
+def test_a_silent_portal_falls_back_to_gsettings_for_the_first_bake(
+    monkeypatch, tmp_path
+):
+    """#1204/#1208: where the portal is not answering yet, the desktop's own
+    gsettings answers at once, so the first bake is the scheme's truth instead
+    of a light guess that lands dark after the surfaces have already painted."""
+    from types import SimpleNamespace
+
+    _isolated_app(monkeypatch, tmp_path)
+    from type_as_you_speak import gui_wave
+
+    monkeypatch.setattr(gui_wave, "_read_portal_value", lambda: None)
+    monkeypatch.setattr(
+        gui_wave.subprocess,
+        "run",
+        lambda argv, **kw: SimpleNamespace(
+            returncode=0, stdout=b"'prefer-dark'\n", stderr=b""
+        ),
+    )
+    assert gui_wave._read_portal_scheme() is True
 
 
 def test_refresh_appearance_applies_a_config_move(monkeypatch, tmp_path):
