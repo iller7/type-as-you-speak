@@ -770,10 +770,16 @@ def rewear_windows() -> None:
     if app is None:
         return
     pal = app_palette()
+    default = QPalette()
     for win in app.topLevelWidgets():
         for widget in win.findChildren(QWidget):
-            widget.setPalette(pal)
-        win.setPalette(pal)
+            # Only the widgets the platform theme handed a palette of their
+            # own need putting back; the rest inherit the app palette and
+            # would only cost a redundant repaint if touched.
+            if widget.palette() != default:
+                widget.setPalette(pal)
+        if win.palette() != default:
+            win.setPalette(pal)
 
 
 # The bridge's palette path: every scheme change re-wears the palette.
