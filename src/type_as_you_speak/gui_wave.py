@@ -14,6 +14,8 @@ Requires the optional ``gui`` extra (PySide6); the core stays lean.
 from __future__ import annotations
 
 import os
+import re
+import subprocess
 import time
 
 from PySide6.QtCore import QObject, Qt, Signal
@@ -409,7 +411,67 @@ def _effective_scheme() -> Qt.ColorScheme:
     return Qt.ColorScheme.Dark if scheme_is_dark() else Qt.ColorScheme.Light
 
 
+# The desktop's own colour-scheme report, for desktops where Qt's
+# styleHints never carries it (#1194): the xdg-desktop-portal Settings
+# interface reads org.freedesktop.appearance color-scheme — 1 dark,
+# 2 light; 0, a missing interface or a failing probe says nothing.
+# Cached per process — a palette lookup must never pay for a dbus call —
+# and re-probed when the platform signal fires, because on a desktop Qt
+# does not track that signal carries no movement either.
+_portal_probed = False
+_portal_value: bool | None = None
+
+
+def _portal_scheme() -> bool | None:
+    global _portal_probed, _portal_value
+    if not _portal_probed:
+        _portal_probed = True
+        _portal_value = _read_portal_scheme()
+    return _portal_value
+
+
+def _read_portal_scheme() -> bool | None:
+    """One read of the portal's colour-scheme value. Every failure path —
+    no busctl, no portal, no such interface, a silent value — degrades to
+    None instead of raising: detection is read-only and safe anywhere."""
+    try:
+        result = subprocess.run(
+            [
+                "busctl",
+                "--user",
+                "call",
+                "org.freedesktop.portal.Desktop",
+                "/org/freedesktop/portal/desktop",
+                "org.freedesktop.portal.Settings",
+                "Read",
+                "ss",
+                "org.freedesktop.appearance",
+                "color-scheme",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0:
+        return None
+    match = re.search(r"\bu\s+(\d+)\b", result.stdout.decode(errors="replace"))
+    if not match:
+        return None
+    value = int(match.group(1))
+    if value == 1:
+        return True
+    if value == 2:
+        return False
+    return None
+
+
 def _forward_platform_scheme(_scheme) -> None:
+    # The platform moved: the desktop's own scheme report may have moved
+    # with it, so the portal probe re-runs on the next lookup (#1194).
+    global _portal_probed
+    _portal_probed = False
     _bridge.scheme_changed.emit(_effective_scheme())
 
 
@@ -515,7 +577,13 @@ def apply_platform_scheme() -> None:
 
 
 def _platform_dark() -> bool:
-    return QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark
+    scheme = QGuiApplication.styleHints().colorScheme()
+    if scheme == Qt.ColorScheme.Dark:
+        return True
+    # Qt's styleHints does not carry the desktop's scheme on every desktop
+    # (#1194): where it reports light or unknown, the desktop's own report
+    # through the portal decides, and a silent portal leaves it light.
+    return bool(_portal_scheme())
 
 
 def _face_is_dark(tokens: dict[str, str]) -> bool:

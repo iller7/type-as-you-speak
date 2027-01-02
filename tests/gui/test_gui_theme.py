@@ -137,6 +137,8 @@ def test_bridge_emits_when_the_appearance_changes(monkeypatch, tmp_path):
     _isolated_app(monkeypatch, tmp_path)
     from type_as_you_speak import gui_wave
 
+    monkeypatch.setattr(gui_wave, "_portal_scheme", lambda: None)
+
     seen = []
 
     def record(scheme):
@@ -173,6 +175,8 @@ def test_bridge_forwards_the_platform_scheme(monkeypatch, tmp_path):
 
     gui_wave.scheme_changed.connect(record)
     gui_wave.set_appearance(None)
+    # A silent portal: the platform reading stands alone (#1194).
+    monkeypatch.setattr(gui_wave, "_portal_scheme", lambda: None)
     try:
         gui_wave._forward_platform_scheme(Qt.ColorScheme.Unknown)
         assert seen == [Qt.ColorScheme.Light]  # unknown reads as light
@@ -185,6 +189,74 @@ def test_bridge_forwards_the_platform_scheme(monkeypatch, tmp_path):
         gui_wave.set_appearance(None)
 
 
+def test_system_follows_the_portal_when_qt_reports_light(monkeypatch, tmp_path):
+    """#1194: on a desktop whose colour scheme Qt's styleHints never
+    carries, System Default follows the desktop's own report through the
+    portal — the desktop is dark while Qt says light, and the app must
+    wear dark, not light."""
+    from PySide6.QtCore import Qt
+
+    _isolated_app(monkeypatch, tmp_path)
+    from type_as_you_speak import gui_wave
+
+    monkeypatch.setattr(gui_wave, "_portal_scheme", lambda: True)
+    gui_wave.set_appearance(None)
+    try:
+        QGuiApplication = gui_wave.QGuiApplication
+        QGuiApplication.styleHints().setColorScheme(Qt.ColorScheme.Light)
+        assert gui_wave.scheme_is_dark() is True
+        assert gui_wave.current_palette() is gui_wave.PALETTE_DARK
+    finally:
+        QGuiApplication.styleHints().unsetColorScheme()
+        gui_wave.set_appearance(None)
+
+
+def test_system_stays_light_when_the_portal_is_silent(monkeypatch, tmp_path):
+    """A desktop without a portal scheme report leaves the platform
+    reading alone: light stays light."""
+    from PySide6.QtCore import Qt
+
+    _isolated_app(monkeypatch, tmp_path)
+    from type_as_you_speak import gui_wave
+
+    monkeypatch.setattr(gui_wave, "_portal_scheme", lambda: None)
+    gui_wave.set_appearance(None)
+    try:
+        QGuiApplication = gui_wave.QGuiApplication
+        QGuiApplication.styleHints().setColorScheme(Qt.ColorScheme.Light)
+        assert gui_wave.scheme_is_dark() is False
+    finally:
+        QGuiApplication.styleHints().unsetColorScheme()
+        gui_wave.set_appearance(None)
+
+
+def test_the_portal_probe_is_cached_and_reprobed_on_the_platform_signal(
+    monkeypatch, tmp_path
+):
+    """The probe is a dbus call: one per process, re-run when the platform
+    signal fires, because a palette lookup must never pay for it."""
+    _isolated_app(monkeypatch, tmp_path)
+    from type_as_you_speak import gui_wave
+
+    from types import SimpleNamespace
+
+    calls = []
+
+    def fake(argv, **kwargs):
+        calls.append(list(argv))
+        return SimpleNamespace(returncode=0, stdout=b"v v u 1\n", stderr=b"")
+
+    monkeypatch.setattr(gui_wave.subprocess, "run", fake)
+    monkeypatch.setattr(gui_wave, "_portal_probed", False)
+    monkeypatch.setattr(gui_wave, "_portal_value", None)
+    assert gui_wave._portal_scheme() is True
+    assert gui_wave._portal_scheme() is True
+    assert len(calls) == 1  # cached
+    gui_wave._forward_platform_scheme(None)
+    assert gui_wave._portal_scheme() is True
+    assert len(calls) == 2  # the platform signal re-probed
+
+
 def test_refresh_appearance_applies_a_config_move(monkeypatch, tmp_path):
     """#1155: a surface in its own process cannot hear the settings save's
     emit — refresh_appearance re-reads the config and applies a move
@@ -194,6 +266,8 @@ def test_refresh_appearance_applies_a_config_move(monkeypatch, tmp_path):
 
     _isolated_app(monkeypatch, tmp_path)
     from type_as_you_speak import gui_wave
+
+    monkeypatch.setattr(gui_wave, "_portal_scheme", lambda: None)
 
     cfg = tmp_path / "type-as-you-speak"
     cfg.mkdir()
@@ -232,6 +306,8 @@ def test_returning_to_system_restyles_at_once(monkeypatch, tmp_path):
 
     _isolated_app(monkeypatch, tmp_path)
     from type_as_you_speak import gui_wave
+
+    monkeypatch.setattr(gui_wave, "_portal_scheme", lambda: None)
 
     class FakeHints:
         """The platform side offscreen cannot show: a forced scheme that
@@ -426,6 +502,8 @@ def test_an_unknown_appearance_falls_back_to_the_system(monkeypatch, tmp_path):
     _isolated_app(monkeypatch, tmp_path)
     from type_as_you_speak import gui_wave
 
+    monkeypatch.setattr(gui_wave, "_portal_scheme", lambda: None)
+
     gui_wave.set_appearance(None)
     try:
         gui_wave.set_appearance("not-a-theme")
@@ -616,6 +694,7 @@ def test_an_open_card_restyles_through_the_bridge(monkeypatch, tmp_path):
         from type_as_you_speak import gui_card, gui_wave
     except ImportError as e:  # pragma: no cover - gui extra not installed
         pytest.skip(f"PySide6 not available: {e}")
+    monkeypatch.setattr(gui_wave, "_portal_scheme", lambda: None)
     app = _isolated_app(monkeypatch, tmp_path)
     assert app is not None
     gui_wave.set_appearance(None)  # the offscreen platform reads as light

@@ -208,6 +208,8 @@ def test_the_callout_re_derives_on_a_scheme_flip(monkeypatch, tmp_path):
 
     from type_as_you_speak import bug_report, gui_wave
 
+    # A silent portal: the scheme seam reads the platform alone (#1194).
+    monkeypatch.setattr(gui_wave, "_portal_scheme", lambda: None)
     page = _isolated_page(monkeypatch, tmp_path)
     monkeypatch.setattr(
         bug_report,
