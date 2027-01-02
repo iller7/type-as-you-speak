@@ -50,7 +50,7 @@ Le workflow Linux ARM64 vérifie un paquet DEB expérimental Ubuntu 24.04 sur un
 | Pull request contenant uniquement de la documentation statique reconnue | Lint qualité/sécurité, régressions de politique CI et vérifications de métadonnées roue/source ; vérifications de build/liens du site quand les entrées du site changent ; pas de matrice de plateformes, de téléchargements de reconnaissance ni de builds de paquets natifs |
 | Autres pull requests, incluant les changements d'exécution, de dépendances, d'empaquetage ou de workflow | Validation complète qualité, plateforme/reconnaissance et paquets natifs ; les PRs qualifient Ubuntu 26.04, Fedora 45 et Arch. Les builds planifiés, manuels et de release exécutent la matrice DEB complète |
 | CI manuelle et planifiée par défaut | Validation complète application/paquet et build de documentation |
-| CI manuelle avec `validation=granite`, `validation=parakeet` ou `validation=cohere` | Uniquement la [sonde CPU sélectionnée](test-evidence.md) |
+| CI manuelle avec `validation=granite`, `validation=parakeet` ou `validation=cohere` | Uniquement la [sonde CPU sélectionnée](evidence-cpu-probes.md) |
 | Publisher de tag de release | Qualification application/paquet complète et vérification de release ; Pages a un déclencheur de publication séparé |
 | Pushs sur master | Pas de CI application/paquet en double ; les changements de toolchain pertinents rafraîchissent les caches partagés sans qualification applicative ; CodeQL, release-please et Pages conservent des déclencheurs séparés |
 
@@ -79,4 +79,4 @@ La couverture automatisée n'est pas une certification plateforme complète. [#4
 
 ## Où vivent les détails
 
-Les lignes de base de reconnaissance, les sondes, les vérifications matérielles et les preuves de cycle de vie vivent dans [Preuves de tests](test-evidence.md) ; comment exécuter localement la suite rapide vit dans [Exécuter la suite de tests](contributor-setup.md).
+Les lignes de base de reconnaissance, les sondes, les vérifications matérielles et les preuves de cycle de vie vivent dans [Preuves de tests](test-evidence.md) ; comment exécuter localement la suite rapide vit dans [Exécuter la suite de tests](setup-tests.md).

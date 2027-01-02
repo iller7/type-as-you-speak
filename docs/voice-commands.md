@@ -13,12 +13,12 @@ Matching is whole-utterance by design (the #430 decision): the recognised segmen
 
 ```mermaid
 flowchart TD
-    U[Recognised utterance] --> N[Normalise case, punctuation, whitespace]
-    N --> E{Equals a command phrase?}
-    E -- no --> D[Dictation: the words are typed]
-    E -- yes --> K[The key combo is sent instead]
-    K --> X{Keystrokes delivered?}
-    X -- no --> R[Keep the audio and retry; the phrase is never typed]
+    U["Recognised utterance"] --> N["Normalise case, punctuation, whitespace"]
+    N --> E{"Equals a command phrase?"}
+    E -- "no" --> D["Dictation: the words are typed"]
+    E -- "yes" --> K["The key combo is sent instead"]
+    K --> X{"Keystrokes delivered?"}
+    X -- "no" --> R["Keep the audio and retry; the phrase is never typed"]
 ```
 
 Your own commands live in `voice_commands_file`: one `phrase => key combo` per line. Lines starting with `#` and blank lines are skipped; a `#` elsewhere in the line stays part of the phrase. `+` joins a modifier and the key ("ctrl+shift+v"), `,` separates several combos sent in order. Entries add to the built-in table or override a built-in of the same phrase. Malformed lines are skipped with a count, never their content. The built-in vocabulary is fixed; the toggle switches the whole feature on or off.

@@ -8,7 +8,7 @@ translated_from: setup-run.md
 
 # Exécuter l'application sur Linux
 
-Suivez les [exigences système](install-source.md) pour ffmpeg, `pactl`, un accès de saisie ydotool/client-daemon compatible, les outils de presse-papiers, les notifications et libseccomp. `tays setup` diagnostique les outils et crée une configuration d'exemple ; avec votre accord, il peut installer les paquets système manquants (pile de saisie, runtime GPU, outil de documentation), mais il n'accorde pas les permissions d'appareil.
+Suivez les [exigences système](requirements.md) pour ffmpeg, `pactl`, un accès de saisie ydotool/client-daemon compatible, les outils de presse-papiers, les notifications et libseccomp. `tays setup` diagnostique les outils et crée une configuration d'exemple ; avec votre accord, il peut installer les paquets système manquants (pile de saisie, runtime GPU, outil de documentation), mais il n'accorde pas les permissions d'appareil.
 
 ```sh
 uv run --locked tays setup

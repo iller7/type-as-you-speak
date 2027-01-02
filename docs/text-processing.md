@@ -13,14 +13,14 @@ How a committed segment is tidied, rewritten and delivered — cleanup, replacem
 
 ```mermaid
 flowchart TD
-    S[Committed segment] --> G[Guards: hyphen re-joining, capitalisation, hallucination tails]
-    G --> C[Cleanup rules]
-    C --> R[Replacements]
-    R --> V[Voice commands]
-    V --> H[Text hook]
-    H --> O{Injection?}
-    O -- works --> T[Type at the cursor]
-    O -- fails --> F[Clipboard fallback]
+    S["Committed segment"] --> G["Guards: hyphen re-joining, capitalisation, hallucination tails"]
+    G --> C["Cleanup rules"]
+    C --> R["Replacements"]
+    R --> V["Voice commands"]
+    V --> H["Text hook"]
+    H --> O{"Injection?"}
+    O -- "works" --> T["Type at the cursor"]
+    O -- "fails" --> F["Clipboard fallback"]
 ```
 
 How each stage behaves, one page each:

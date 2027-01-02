@@ -32,7 +32,7 @@ granite_model = "470m"   # la seule version publiée ; un identifiant complet pr
 Choisissez **Install system tools** dans les Paramètres, puis **Verify** pour vérifier que le modèle se charge. Whisper n'a besoin d'aucun de ces paquets optionnels.
 
 - **Installations DEB, RPM et Python système** exécutent la chaîne via `uv`. Les paquets AUR et Fedora en dépendent ; le paquet deb le recommande — une distribution qui ne le pakage pas (Ubuntu 24.04 LTS, par exemple) s'installe quand même, et l'application comble le manque : elle résout `uv` au-delà du PATH du bureau (par exemple `~/.local/bin`, où pipx l'installe), et si `uv` manque vraiment, **Install system tools** affiche la commande d'installation exacte au lieu d'échouer. Le bouton installe des roues binaires pour torch, transformers et torchaudio sous `$XDG_DATA_HOME/type-as-you-speak/tools/<python-tag>`. L'emplacement par défaut est `~/.local/share/type-as-you-speak/tools/` suivi d'un répertoire comme `cpython-314`. Un répertoire d'outils sert Granite, Parakeet et Cohere de la même façon — les installations antérieures au renommage continuent d'utiliser l'ancien répertoire `granite/`, donc pas de nouveau téléchargement. Aucun privilège d'administrateur ni modification du pip système n'est nécessaire pour les outils.
-- **[Installer depuis les sources](install-source.md) et environnements virtuels** installent l'extra correspondant dans l'environnement de l'application avec son pip ou, à défaut, uv.
+- **[Installer depuis les sources](source-installer.md#outils-optionnels-du-moteur) et environnements virtuels** installent l'extra correspondant dans l'environnement de l'application avec son pip ou, à défaut, uv.
 
 Après une mise à niveau du Python de la distribution, choisissez à nouveau **Install system tools** pour la nouvelle version de Python. Si une installation native interrompue laisse des outils qui échouent à la vérification, fermez l'application, mettez de côté le répertoire du tag Python affecté et réessayez. Gardez le cache de modèle séparé. Évitez `sudo pip` et `--break-system-packages`.
 
@@ -78,12 +78,12 @@ Désactivé par défaut. Avec `resident_engine = true`, un processus résident d
 
 ```mermaid
 flowchart TD
-    Start[La session démarre] --> W{Holder chaud ?}
-    W -- oui --> Conn[Connexion par le socket Unix réservé au propriétaire]
-    W -- non --> Local[Charge le modèle localement, comme avant]
-    Local --> Spawn[Au mieux : lance un holder pour la session suivante]
-    Conn --> Die{Le holder meurt en cours de session ?}
-    Die -- oui --> L[Échelle de re-décodage : sonde un holder relancé, sinon reconstruit sur CPU]
+    Start["La session démarre"] --> W{"Holder chaud ?"}
+    W -- "oui" --> Conn["Connexion par le socket Unix réservé au propriétaire"]
+    W -- "non" --> Local["Charge le modèle localement, comme avant"]
+    Local --> Spawn["Au mieux : lance un holder pour la session suivante"]
+    Conn --> Die{"Le holder meurt en cours de session ?"}
+    Die -- "oui" --> L["Échelle de re-décodage : sonde un holder relancé, sinon reconstruit sur CPU"]
 ```
 
 Le holder se termine après `holder_idle_s` (300 secondes par défaut) sans connexion de session ouverte ni requête en cours, libérant complètement la RAM et la VRAM — sortie du processus, et non simple lâchage du modèle. Une session en cours maintient une connexion persistante pendant toute sa durée, donc la minuterie ne peut jamais se déclencher en pleine session ; la fermeture de la connexion à la fin de la session démarre le compte à rebours. Une valeur qui n'est pas un nombre positif fini retombe sur le défaut — le schéma de `text_hook_timeout_s` ; il n'existe volontairement pas de sentinelle « 0 veut dire pour toujours », car un holder oublié qui épinglerait la mémoire pour toujours est un piège. `tays stop` n'arrête pas le holder : le garder au chaud entre les sessions est la fonctionnalité.
