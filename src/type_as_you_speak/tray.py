@@ -46,6 +46,7 @@ from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from . import console, gui_data, gui_wave, privacy, session_log
+from .autostart import install_status_icons
 from .gui_status import StatusReader
 from .gui_wave import PHASE_SHORT
 
@@ -287,8 +288,19 @@ class TrayIcon(QObject):
 _HEADLESS_PLATFORMS = frozenset({"offscreen", "minimal"})
 
 
+def _ensure_status_icons() -> None:
+    """#1196: the status pair must be in the theme before the icons are
+    built. A checkout, or a theme an uninstall emptied, misses the themed
+    lookup and the StatusNotifier wire carries a nameless icon — hosts
+    that render by theme name then show it statically, never red. The
+    install is best effort and idempotent; the packaged SVGs stay the
+    fallback when the copy fails."""
+    install_status_icons()
+
+
 def main() -> int:
     session_log.install_qt_message_handler()  # #964: one sink for every GUI child
+    _ensure_status_icons()
     app = QApplication.instance() or QApplication(sys.argv)
     gui_wave.install_app_identity(app)
     gui_wave.apply_app_palette()
