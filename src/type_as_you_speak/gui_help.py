@@ -569,18 +569,20 @@ class HelpPanel(QWidget):
         self.show_hint()
 
     def _restyle_body(self) -> None:
-        """#1208: the body is a QTextBrowser — its document viewport
-        resolves its palette at construction and never re-resolves when the
-        application palette moves afterwards, so a panel built before the
-        dark palette landed kept the default white document while the rest
-        of the window went dark. Wear the active palette's document colours
-        explicitly — the token table, so it is correct whatever the
-        application-palette state — and re-wear on every scheme change."""
+        """#1208: the body is a QTextBrowser — its document renders with the
+        WIDGET's palette (the viewport only drives the background), and that
+        palette resolves at construction and never re-resolves, so a panel
+        built before the dark palette landed kept the default black document
+        text on a dark face. Wear the active palette's document colours on
+        both the widget and its viewport — the token table, so it is correct
+        whatever the application-palette state — and re-wear on every scheme
+        change."""
         t = gui_wave.current_palette()
-        pal = self._body.viewport().palette()
-        pal.setColor(QPalette.ColorRole.Base, QColor(t["panel"]))
-        pal.setColor(QPalette.ColorRole.Text, QColor(t["ink"]))
-        self._body.viewport().setPalette(pal)
+        for pal_owner in (self._body, self._body.viewport()):
+            pal = pal_owner.palette()
+            pal.setColor(QPalette.ColorRole.Base, QColor(t["panel"]))
+            pal.setColor(QPalette.ColorRole.Text, QColor(t["ink"]))
+            pal_owner.setPalette(pal)
         self._body.viewport().setAutoFillBackground(True)
 
     def _on_scheme_changed(self, _scheme: object) -> None:
