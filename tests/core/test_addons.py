@@ -42,6 +42,60 @@ def test_detect_desktop_environment_beats_binaries():
     assert addons.detect_desktop(env=env, which=_which("plasmashell")) == "gnome"
 
 
+# ---- the active panel surface (#1207) ---------------------------------------
+
+
+def test_active_panel_addon_gnome_when_the_shell_has_it_enabled(tmp_path, monkeypatch):
+    (tmp_path / "gnome-shell" / "extensions" / "tays@iller7-github").mkdir(parents=True)
+    monkeypatch.setattr(
+        addons.subprocess,
+        "run",
+        lambda argv, **kw: SimpleNamespace(
+            returncode=0, stdout="tays@iller7-github\nother.ext\n", stderr=""
+        ),
+    )
+    assert (
+        addons.active_panel_addon(which=_which("gnome-extensions"), data_home=tmp_path)
+        == "gnome"
+    )
+
+
+def test_active_panel_addon_gnome_not_enabled_is_none(tmp_path, monkeypatch):
+    (tmp_path / "gnome-shell" / "extensions" / "tays@iller7-github").mkdir(parents=True)
+    monkeypatch.setattr(
+        addons.subprocess,
+        "run",
+        lambda argv, **kw: SimpleNamespace(
+            returncode=0, stdout="other.ext\n", stderr=""
+        ),
+    )
+    assert (
+        addons.active_panel_addon(which=_which("gnome-extensions"), data_home=tmp_path)
+        is None
+    )
+
+
+def test_active_panel_addon_gnome_dir_without_tooling_is_the_surface(tmp_path):
+    (tmp_path / "gnome-shell" / "extensions" / "tays@iller7-github").mkdir(parents=True)
+    assert addons.active_panel_addon(which=_which(), data_home=tmp_path) == "gnome"
+
+
+def test_active_panel_addon_kde_when_the_panel_references_it(tmp_path, monkeypatch):
+    data = tmp_path / "data"
+    cfg = tmp_path / "config"
+    (data / "plasma" / "plasmoids" / "org.iller7.tays").mkdir(parents=True)
+    cfg.mkdir()
+    (cfg / "plasma-org.kde.plasma.desktop-appletsrc").write_text(
+        "[Containment][1]\nplugin=org.iller7.tays\n"
+    )
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(cfg))
+    assert addons.active_panel_addon(which=_which(), data_home=data) == "kde"
+
+
+def test_active_panel_addon_none_when_nothing_is_placed(tmp_path):
+    assert addons.active_panel_addon(which=_which(), data_home=tmp_path) is None
+
+
 # ---- KDE install ----------------------------------------------------------
 
 
