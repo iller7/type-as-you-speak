@@ -37,7 +37,10 @@ def pill(idle_status, monkeypatch, tmp_path, destroy_window):
     # #682: every close routes through the confirmation — teardown closes
     # directly, without the dialog.
     win._close_confirmed = True
-    win.close()
+    try:
+        win.close()
+    except RuntimeError:
+        pass  # the test deleted the C++ object already (#1143)
     destroy_window(win)
 
 
@@ -811,9 +814,44 @@ def test_signal_hide_closes_without_the_dialog(pill, monkeypatch):
         "_ask_close_choice",
         lambda *_a: pytest.fail("the signal hide must not ask"),
     )
-    pill_module._hide_on_signal(pill)
-    assert pill._close_confirmed
-    assert not pill.isVisible()
+    import signal as signal_module
+
+    saved = signal_module.getsignal(signal_module.SIGTERM)
+    try:
+        pill_module._hide_on_signal(pill)
+        assert pill._close_confirmed
+        assert not pill.isVisible()
+    finally:
+        signal_module.signal(signal_module.SIGTERM, saved)
+
+
+def test_the_signal_handler_stays_quiet_on_a_deleted_window(pill):
+    """#1143: SIGTERM can land while teardown is already in progress —
+    the closure holds the Python wrapper, not a liveness guarantee. With
+    the C++ object gone the handler must stay quiet instead of raising
+    inside shiboken."""
+    from shiboken6 import delete
+
+    from type_as_you_speak import pill as pill_module
+
+    delete(pill)
+    pill_module._hide_on_signal(pill)  # must not raise
+
+
+def test_teardown_restores_the_default_sigterm_disposition(pill):
+    """#1143: after an accepted close the disposition is the default
+    again, so a late signal during interpreter shutdown cannot reach the
+    handler that closes the window."""
+    import signal as signal_module
+
+    from type_as_you_speak import pill as pill_module
+
+    saved = signal_module.getsignal(signal_module.SIGTERM)
+    try:
+        pill_module._hide_on_signal(pill)  # the accepted close begins teardown
+        assert signal_module.getsignal(signal_module.SIGTERM) is signal_module.SIG_DFL
+    finally:
+        signal_module.signal(signal_module.SIGTERM, saved)
 
 
 # ---- placeholder-screen recovery (#828) -----------------------------------------
