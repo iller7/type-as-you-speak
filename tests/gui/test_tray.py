@@ -623,8 +623,12 @@ def test_launch_tray_runs_off_the_ui_thread(offscreen, monkeypatch, destroy_wind
     # once; the child itself runs on a worker thread.
     import threading
 
-    from type_as_you_speak import gui, gui_settings
+    from type_as_you_speak import gui, gui_settings, gui_wave
 
+    # The portal probe reads through subprocess; this test patches
+    # subprocess.run to capture the tray launch, so the probe is silenced
+    # to keep its busctl call out of the capture.
+    monkeypatch.setattr(gui_wave, "_read_portal_scheme", lambda: None)
     seen = []
     ran = threading.Event()
 
