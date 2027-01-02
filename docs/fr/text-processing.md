@@ -14,14 +14,14 @@ Comment un segment validé est rangé, réécrit et livré — nettoyage, substi
 
 ```mermaid
 flowchart TD
-    S[Segment validé] --> G[Gardes : recollage des césures, capitalisation, queues d'hallucination]
-    G --> C[Règles de nettoyage]
-    C --> R[Substitutions]
-    R --> V[Commandes vocales]
-    V --> H[Hook texte]
-    H --> O{Injection ?}
-    O -- oui --> T[Frappe au curseur]
-    O -- non --> F[Repli presse-papiers]
+    S["Segment validé"] --> G["Gardes : recollage des césures, capitalisation, queues d'hallucination"]
+    G --> C["Règles de nettoyage"]
+    C --> R["Substitutions"]
+    R --> V["Commandes vocales"]
+    V --> H["Hook texte"]
+    H --> O{"Injection ?"}
+    O -- "oui" --> T["Frappe au curseur"]
+    O -- "non" --> F["Repli presse-papiers"]
 ```
 
 Le comportement de chaque étape, une page chacune :

@@ -77,12 +77,12 @@ Off by default. With `resident_engine = true`, a separate long-lived holder proc
 
 ```mermaid
 flowchart TD
-    Start[Session starts] --> W{Holder warm?}
-    W -- yes --> Conn[Connect over the owner-only Unix socket]
-    W -- no --> Local[Load the model locally, as before]
-    Local --> Spawn[Best-effort: spawn a holder for the next session]
-    Conn --> Die{Holder dies mid-session?}
-    Die -- yes --> L[Re-decode ladder: probe a respawned holder, else rebuild on CPU]
+    Start["Session starts"] --> W{"Holder warm?"}
+    W -- "yes" --> Conn["Connect over the owner-only Unix socket"]
+    W -- "no" --> Local["Load the model locally, as before"]
+    Local --> Spawn["Best-effort: spawn a holder for the next session"]
+    Conn --> Die{"Holder dies mid-session?"}
+    Die -- "yes" --> L["Re-decode ladder: probe a respawned holder, else rebuild on CPU"]
 ```
 
 The holder exits after `holder_idle_s` (300 seconds by default) with no open session connection and no request in flight, releasing RAM and VRAM completely — process exit, not merely dropping the model. A running session holds one persistent connection for its lifetime, so the timer can never fire mid-session; the connection drop at session end starts the countdown. A value that is not a positive finite number falls back to the default — the `text_hook_timeout_s` pattern; there is deliberately no "0 means forever" sentinel, because a forgotten holder pinning memory forever is a footgun. `tays stop` does not stop the holder: keeping it warm between sessions is the feature.

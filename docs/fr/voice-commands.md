@@ -14,12 +14,12 @@ La correspondance est intégrale par conception (la décision #430) : le segment
 
 ```mermaid
 flowchart TD
-    U[Énoncé reconnu] --> N[Normalisation : casse, ponctuation, espaces]
-    N --> E{Égale une phrase de commande ?}
-    E -- non --> D[Dictée : les mots sont tapés]
-    E -- oui --> K[La combinaison de touches est envoyée à la place]
-    K --> X{Frappes délivrées ?}
-    X -- non --> R[L'audio est gardé et l'essai répété ; la phrase n'est jamais tapée]
+    U["Énoncé reconnu"] --> N["Normalisation : casse, ponctuation, espaces"]
+    N --> E{"Égale une phrase de commande ?"}
+    E -- "non" --> D["Dictée : les mots sont tapés"]
+    E -- "oui" --> K["La combinaison de touches est envoyée à la place"]
+    K --> X{"Frappes délivrées ?"}
+    X -- "non" --> R["L'audio est gardé et l'essai répété ; la phrase n'est jamais tapée"]
 ```
 
 Vos propres commandes vivent dans `voice_commands_file` : une ligne `phrase => touche` par ligne. Les lignes commençant par `#` et les lignes vides sont ignorées ; un `#` ailleurs dans la ligne fait partie de la phrase. `+` relie un modificateur et la touche (« ctrl+shift+v »), `,` sépare plusieurs combinaisons envoyées dans l'ordre. Les entrées s'ajoutent à la table intégrée ou remplacent une entrée intégrée de la même phrase. Les lignes malformées sont sautées avec un comptage, jamais leur contenu. Le vocabulaire intégré est fixe ; le commutateur active ou désactive toute la fonctionnalité.

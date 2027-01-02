@@ -11,12 +11,12 @@ Words are typed as you speak. When dictation ends, the app can silently replace 
 
 ```mermaid
 flowchart TD
-    E[Dictation ends] --> M{Typed text == final version?}
-    M -- yes --> N[Nothing happens]
-    M -- no --> S[Select the recorded span, read the field back]
-    S --> L{Selection landed where expected?}
-    L -- no --> K[Nothing changes; the final text stays in the panel]
-    L -- yes --> T[Type the final text, confirm by read-back]
+    E["Dictation ends"] --> M{"Typed text == final version?"}
+    M -- "yes" --> N["Nothing happens"]
+    M -- "no" --> S["Select the recorded span, read the field back"]
+    S --> L{"Selection landed where expected?"}
+    L -- "no" --> K["Nothing changes; the final text stays in the panel"]
+    L -- "yes" --> T["Type the final text, confirm by read-back"]
 ```
 
 The app records exactly what it typed and compares it with the final transcript. When the two match — the common case — nothing happens. When they differ, it selects the recorded span, reads the field back, and types the final text only if the selection landed where expected; a read-back after typing confirms the result. If the check cannot run — the field is not readable, the span is missing or ambiguous, or the target app does not expose its text to the desktop accessibility interface (AT-SPI) — nothing changes and the final text stays in the capture panel with a notification.
