@@ -45,7 +45,7 @@ from PySide6.QtCore import QObject, QTimer
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from . import console, gui_data, gui_wave, privacy, session_log
+from . import addons, console, gui_data, gui_wave, privacy, session_log
 from .autostart import install_status_icons
 from .gui_status import StatusReader
 from .gui_wave import PHASE_SHORT
@@ -312,6 +312,18 @@ def main() -> int:
             "appear. Start the tray from a desktop session instead."
         )
         return 1
+    addon = addons.active_panel_addon()
+    if addon is not None:
+        # The panel add-on is the active surface on this desktop: the tray
+        # defers to it so the panel shows one icon, not two (#1207). This
+        # is the expected exit, not a failure.
+        print(
+            console.note(
+                f"the {addon} panel add-on is the active surface - the tray "
+                "defers to it so the panel shows one icon, not two."
+            )
+        )
+        return 0
     icon = TrayIcon()
     icon.tray_icon.show()
     if not icon.tray_available():

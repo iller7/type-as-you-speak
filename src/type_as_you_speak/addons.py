@@ -43,6 +43,45 @@ class AddonResult:
     note: str | None = None
 
 
+def _plasma_panel_reference() -> bool:
+    """Read-only: does the Plasma panel layout reference the applet? The
+    layout file is the session's own configuration — read, never written:
+    a stale reference over-guides (safe), a missing file means never added."""
+    layout = (
+        xdg_base("XDG_CONFIG_HOME", ".config")
+        / "plasma-org.kde.plasma.desktop-appletsrc"
+    )
+    try:
+        return KDE_APPLET_ID in layout.read_text(errors="replace")
+    except OSError:
+        return False
+
+
+def active_panel_addon(*, which=shutil.which, data_home=None) -> str | None:
+    """The panel add-on that is the active surface on this desktop, or None.
+    GNOME: the extension directory is present and the shell has it enabled.
+    KDE: the applet directory is present and the panel layout references it.
+    The tray defers to whichever is active so the desktop shows one icon,
+    not two (#1207)."""
+    data_home = _data_home() if data_home is None else data_home
+    extension = data_home / "gnome-shell" / "extensions" / GNOME_EXTENSION_ID
+    if extension.is_dir():
+        exe = which("gnome-extensions")
+        if exe is None:
+            return "gnome"  # dir present, no tooling to ask: the shell owns it
+        try:
+            out = subprocess.run(
+                [exe, "list", "--enabled"], capture_output=True, text=True, timeout=10
+            )
+        except (OSError, subprocess.SubprocessError):
+            return "gnome"
+        return "gnome" if GNOME_EXTENSION_ID in out.stdout else None
+    applet = data_home / "plasma" / "plasmoids" / KDE_APPLET_ID
+    if applet.is_dir() and _plasma_panel_reference():
+        return "kde"
+    return None
+
+
 def detect_desktop(env=None, which=shutil.which) -> str | None:
     """'kde' or 'gnome' for the session's desktop, None when neither is
     identifiable. ``XDG_CURRENT_DESKTOP`` / ``XDG_SESSION_DESKTOP`` win

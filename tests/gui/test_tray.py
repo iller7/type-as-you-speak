@@ -491,6 +491,21 @@ def test_main_refuses_a_headless_platform(offscreen, capsys):
     assert "headless" in capsys.readouterr().err
 
 
+def test_main_defers_to_the_active_panel_addon(offscreen, monkeypatch, capsys):
+    """#1207: when the panel add-on is the active surface, the tray exits
+    before building its icon so the panel shows one icon, not two. The
+    platform is patched to a real one so the headless refusal does not
+    fire first."""
+    from PySide6.QtGui import QGuiApplication
+
+    from type_as_you_speak import addons, tray as tray_mod
+
+    monkeypatch.setattr(QGuiApplication, "platformName", lambda self: "wayland")
+    monkeypatch.setattr(addons, "active_panel_addon", lambda: "gnome")
+    assert tray_mod.main() == 0
+    assert "panel add-on is the active surface" in capsys.readouterr().out
+
+
 # ---- the autostart entry (enable / disable / Hidden) ----------------------------
 
 
