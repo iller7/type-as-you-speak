@@ -2,7 +2,7 @@
 lang: en
 title: "Fedora / Copr (planned)"
 parent: Installation
-nav_order: 8
+nav_order: 9
 ---
 
 # Fedora / Copr (planned)
