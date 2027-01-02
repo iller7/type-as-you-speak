@@ -2313,6 +2313,11 @@ del _name
 def main() -> int:
     app = QApplication.instance() or QApplication(sys.argv)
     gui_wave.install_app_identity(app)
+    # The platform style can draw native controls from the desktop's GTK
+    # theme, ignoring the dark Qt palette (the white combo in a dark
+    # window, #1208). Fusion honours the Qt palette, so every native
+    # control wears the scheme like the custom-painted surfaces.
+    app.setStyle("Fusion")
     gui_wave.ensure_scheme_resolved()
     gui_wave.apply_app_palette()
     win = SettingsWindow()
