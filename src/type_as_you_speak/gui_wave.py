@@ -777,6 +777,18 @@ def install_app_identity(app) -> None:
     app.setDesktopFileName(APP_ENTRY_ID)
 
 
+def ensure_scheme_resolved(timeout_s: float = 2.0) -> None:
+    """Resolve the desktop's colour scheme before the first bake, so the
+    window's initial paint is the scheme's truth rather than a silent
+    light guess that every surface then has to re-wear away (#1208). The
+    portal answers within a second of the session; the wait is bounded, so
+    a desktop with no portal proceeds after the timeout and stays light.
+    Called by the window entry points before the first apply_app_palette."""
+    deadline = time.monotonic() + timeout_s
+    while _portal_scheme() is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+
+
 def apply_app_palette() -> None:
     """Wear the identity palette app-wide (#836). Every entry point calls
     it after the QApplication exists, and the bridge calls it on every

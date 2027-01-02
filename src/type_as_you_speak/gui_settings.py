@@ -2313,6 +2313,7 @@ del _name
 def main() -> int:
     app = QApplication.instance() or QApplication(sys.argv)
     gui_wave.install_app_identity(app)
+    gui_wave.ensure_scheme_resolved()
     gui_wave.apply_app_palette()
     win = SettingsWindow()
     # Size the window to its content — with the compact tabs a fixed size

@@ -1097,6 +1097,7 @@ def main(initial_tab: int = 0) -> int:
     session_log.install_qt_message_handler()
     app = QApplication.instance() or QApplication(sys_argv())
     gui_wave.install_app_identity(app)
+    gui_wave.ensure_scheme_resolved()
     gui_wave.apply_app_palette()
     win = MonitorWindow(initial_tab)
     win.show()
