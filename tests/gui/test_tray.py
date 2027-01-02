@@ -150,6 +150,23 @@ def test_tray_icons_fall_back_to_the_packaged_svg(monkeypatch):
     assert idle.name() == "" and active.name() == ""
 
 
+def test_the_tray_guarantees_the_status_pair_before_building_icons(
+    monkeypatch, tmp_path
+):
+    """#1196: a checkout, or a theme an uninstall emptied, misses the
+    themed lookup and the wire carries a nameless icon the name-rendering
+    hosts show statically, never red. The tray's startup installs the pair
+    into the theme first, so the lookup resolves and the wire carries the
+    name."""
+    from type_as_you_speak import autostart, tray as tray_mod
+
+    theme = tmp_path / "icons"
+    monkeypatch.setattr(autostart, "status_icon_path", lambda name: theme / name)
+    tray_mod._ensure_status_icons()
+    assert (theme / "type-as-you-speak-idle.svg").is_file()
+    assert (theme / "type-as-you-speak-active.svg").is_file()
+
+
 # ---- the one-line status (the applet's words) ----------------------------------
 
 
