@@ -5,7 +5,7 @@
 import html
 
 from PySide6.QtCore import QEvent, QUrl, Signal
-from PySide6.QtGui import Qt, QTextDocument
+from PySide6.QtGui import QColor, QPalette, Qt, QTextDocument
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHeaderView,
@@ -557,6 +557,7 @@ class HelpPanel(QWidget):
         # distance from the body's edge, and the Qt default (4) read
         # cramped against the panel's words.
         self._body.document().setDocumentMargin(gui_spacing.SPACE_ROW)
+        self._restyle_body()
         v.addLayout(header)
         v.addWidget(self._body, 1)
         # The last tip shown, for the scheme-change re-render (#750): the
@@ -567,10 +568,29 @@ class HelpPanel(QWidget):
         gui_wave.scheme_changed.connect(self._on_scheme_changed)
         self.show_hint()
 
+    def _restyle_body(self) -> None:
+        """#1208: the body is a QTextBrowser — its document renders with the
+        WIDGET's palette (the viewport only drives the background), and that
+        palette resolves at construction and never re-resolves, so a panel
+        built before the dark palette landed kept the default black document
+        text on a dark face. Wear the active palette's document colours on
+        both the widget and its viewport — the token table, so it is correct
+        whatever the application-palette state — and re-wear on every scheme
+        change."""
+        t = gui_wave.current_palette()
+        for pal_owner in (self._body, self._body.viewport()):
+            pal = pal_owner.palette()
+            pal.setColor(QPalette.ColorRole.Base, QColor(t["panel"]))
+            pal.setColor(QPalette.ColorRole.Text, QColor(t["ink"]))
+            pal_owner.setPalette(pal)
+        self._body.viewport().setAutoFillBackground(True)
+
     def _on_scheme_changed(self, _scheme: object) -> None:
-        """The bridge carries the new scheme: repaint the tip the panel
-        baked (#750/#937). A bound method, not a lambda — the closure
-        would hold every HelpPanel alive for the app's lifetime (#922)."""
+        """The bridge carries the new scheme: re-wear the body's document
+        colours and repaint the tip the panel baked (#750/#937). A bound
+        method, not a lambda — the closure would hold every HelpPanel alive
+        for the app's lifetime (#922)."""
+        self._restyle_body()
         self._reshow_last()
 
     def show_hint(self) -> None:

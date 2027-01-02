@@ -21,7 +21,7 @@ import time
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QColor, QPainter, QPalette, QPixmap
 from PySide6.QtQuickWidgets import QQuickWidget
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QWidget
 
 from .autostart import APP_ENTRY_ID
 from .monitor_state import WaveHistory
@@ -839,6 +839,31 @@ def apply_app_palette() -> None:
         app.setPalette(app_palette())
 
 
+def rewear_windows() -> None:
+    """Put the app palette back on every widget of every top-level window.
+    The platform theme hands each native control a palette of its own at
+    creation, and ``app.setPalette`` does not reach a widget that already
+    carries one — the combo kept the desktop's light face inside the dark
+    window (#1208). One walk of the windows on startup and on every scheme
+    change so no surface wears a palette the scheme did not choose; the
+    surfaces that own a deliberate palette (the help body's viewport, the
+    hint grey) re-wear through their own hooks right after."""
+    app = QApplication.instance()
+    if app is None:
+        return
+    pal = app_palette()
+    default = QPalette()
+    for win in app.topLevelWidgets():
+        for widget in win.findChildren(QWidget):
+            # Only the widgets the platform theme handed a palette of their
+            # own need putting back; the rest inherit the app palette and
+            # would only cost a redundant repaint if touched.
+            if widget.palette() != default:
+                widget.setPalette(pal)
+        if win.palette() != default:
+            win.setPalette(pal)
+
+
 # The bridge's palette path: every scheme change re-wears the palette.
 # A module-level function, not a lambda, so no connection line carries a
 # closure (#922).
@@ -846,6 +871,7 @@ def apply_app_palette() -> None:
 
 def _apply_palette_on_scheme(_scheme: object) -> None:
     apply_app_palette()
+    rewear_windows()
 
 
 _bridge.scheme_changed.connect(_apply_palette_on_scheme)

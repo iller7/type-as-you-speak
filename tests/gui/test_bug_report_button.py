@@ -235,6 +235,34 @@ def test_the_callout_re_derives_on_a_scheme_flip(monkeypatch, tmp_path):
     assert dark_style != light_style, "the callout kept the stale scheme's tokens"
 
 
+def test_a_plain_muted_result_rewears_and_the_hint_inherits(monkeypatch, tmp_path):
+    """#1208: the plain (non-callout) bug-report register re-derives its
+    muted colour through the one styling door on a flip; the pill hint
+    carries no baked stylesheet and inherits the app palette, so it is
+    light ink on the dark face."""
+    from PySide6.QtGui import QPalette
+    from PySide6.QtWidgets import QApplication, QLabel
+
+    from type_as_you_speak import gui_wave
+
+    # A silent portal: the scheme seam reads the platform alone (#1194).
+    monkeypatch.setattr(gui_wave, "_portal_scheme", lambda: None)
+    page = _isolated_page(monkeypatch, tmp_path)
+    page._style_bug_report_status(callout=False)  # the plain muted register
+    light_status = page.bug_report_status.styleSheet()
+    assert gui_wave.current_palette()["muted"] in light_status
+    monkeypatch.setattr(gui_wave, "scheme_is_dark", lambda: True)
+    gui_wave.scheme_changed.emit(None)
+    QApplication.processEvents()
+    dark_status = page.bug_report_status.styleSheet()
+    assert gui_wave.current_palette()["muted"] in dark_status
+    assert dark_status != light_status, "the plain register kept the stale muted"
+    hint = page.findChild(QLabel, "pill_hint")
+    assert hint.palette().color(QPalette.ColorRole.WindowText).lightness() >= 128, (
+        "the hint did not inherit the dark scheme's ink"
+    )
+
+
 def test_the_callout_is_floored_at_its_wrapped_content(monkeypatch, tmp_path):
     """The callout is a word-wrap QLabel and its sizeHint omits the
     stylesheet's padding and border, so when the page overflows the scroll

@@ -270,3 +270,36 @@ def test_session_buttons_stream_their_help(settings):
 
         QApplication.sendEvent(panel.session_btn, QEvent(QEvent.Type.Enter))
         assert seen and seen[0] == panel._help_tips[panel.session_btn]
+
+
+def test_help_panel_body_follows_the_scheme(monkeypatch, tmp_path):
+    """#1208: the body is a QTextBrowser whose document viewport resolves
+    its palette at construction and never re-resolves when the application
+    palette moves; a panel built before the dark palette landed kept the
+    default white document while the rest of the window went dark. The body
+    re-wears the active palette's document colours at construction and on
+    every scheme change, so it goes dark with the rest of the window."""
+    from PySide6.QtGui import QPalette
+    from PySide6.QtWidgets import QApplication
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    QApplication.instance() or QApplication([])
+    from type_as_you_speak import gui_help, gui_wave
+
+    R = QPalette.ColorRole
+    # the portal's answer, light at first — the same stub the theme pins use
+    scheme = {"value": False}
+    monkeypatch.setattr(gui_wave, "_read_portal_scheme", lambda: scheme["value"])
+    monkeypatch.setattr(gui_wave, "_portal_probed", False)
+    monkeypatch.setattr(gui_wave, "_portal_value", None)
+
+    panel = gui_help.HelpPanel()  # built while the portal reads light
+    assert panel._body.viewport().palette().color(R.Base).lightness() >= 128
+    # the desktop moves dark and the bridge emits the new scheme
+    scheme["value"] = True
+    monkeypatch.setattr(gui_wave, "_portal_probed", False)
+    gui_wave.scheme_changed.emit(gui_wave._effective_scheme())
+    assert panel._body.viewport().palette().color(R.Base).lightness() < 128
+    panel.close()
+    panel.deleteLater()
