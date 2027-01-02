@@ -415,9 +415,13 @@ def _effective_scheme() -> Qt.ColorScheme:
 # styleHints never carries it (#1194): the xdg-desktop-portal Settings
 # interface reads org.freedesktop.appearance color-scheme — 1 dark,
 # 2 light; 0, a missing interface or a failing probe says nothing.
-# Cached per process — a palette lookup must never pay for a dbus call —
-# and re-probed when the platform signal fires, because on a desktop Qt
-# does not track that signal carries no movement either.
+# Cached per process once an answer lands — a palette lookup must never
+# pay for a dbus call — and re-probed when the platform signal fires,
+# because on a desktop Qt does not track that signal carries no movement
+# either. A failed read is not cached (#1204): a window opened while the
+# portal was still starting probes again on the next lookup, and the
+# first answer that lands emits through the bridge so the baked surfaces
+# restyle without a manual flip.
 _portal_probed = False
 _portal_value: bool | None = None
 
@@ -425,8 +429,20 @@ _portal_value: bool | None = None
 def _portal_scheme() -> bool | None:
     global _portal_probed, _portal_value
     if not _portal_probed:
+        value = _read_portal_scheme()
+        if value is None:
+            # The portal was not answering yet — a session window opened
+            # while xdg-desktop-portal was still starting reads no answer
+            # and bakes light while the palette lands dark later (#1204).
+            # A failed read is not a fact, so it is not cached: the next
+            # lookup probes again until the first answer lands.
+            return None
         _portal_probed = True
-        _portal_value = _read_portal_scheme()
+        _portal_value = value
+        # The desktop's own report arrived after a silent startup: that is
+        # a movement the surfaces must see, so the one bridge path emits
+        # and every baked surface restyles without user action.
+        _bridge.scheme_changed.emit(_effective_scheme())
     return _portal_value
 
 
