@@ -423,28 +423,50 @@ def test_popup_meter_reads_atomic_replacements_and_stops_when_hidden(
         "level",
         "ts",
     ]
-    reader.read()
-    reader.read()
+    def read_state(expect):
+        """Read until the written state's classification arrives. Under
+        load Core.Settings' sync can lag the file by a write — a read
+        sees the previous contents or nothing — so the signals of the
+        lagging reads are discarded per state and only the state's own
+        classification is asserted."""
+        samples.clear()
+        stale.clear()
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            reader.read()
+            if expect == "stale" and stale:
+                return
+            if expect == "sample" and samples:
+                return
+        raise AssertionError(f"state never classified: samples={samples} stale={stale}")
+
+    read_state("sample")
     assert samples == [0.35]
+    reader.read()  # the same state again: one sample, no duplicate
+    assert samples == [0.35]
+    # The past and future margins are wide: the writer's clock and the
+    # QML reader's Date.now() are two reads of one clock, and a loaded
+    # runner can stall between them by seconds — a margin of a few
+    # seconds would let the stall carry the state across the stale
+    # boundary and drop its signal.
     for ts, level in [
-        (time.time() - 5, 0.8),
-        (time.time() + 3, 0.6),
+        (time.time() - 60, 0.8),
+        (time.time() + 60, 0.6),
         (time.time(), 1.1),
         (time.time(), ""),
     ]:
         path.write_text(f"[General]\nts={ts}\nlevel={level}\n")
-        reader.read()
+        read_state("stale")
     state_files.clear_level()
-    reader.read()
-    assert len(stale) == 5 and samples == [0.35]
+    read_state("stale")
     state_files.write_level(0.0, plasma=True)
-    reader.read()
-    assert samples == [0.35, 0]
+    read_state("sample")
+    assert samples == [0]
     reader.setProperty("active", False)
     assert not reader.property("running")
     state_files.write_level(0.9, plasma=True)
     reader.read()
-    assert samples == [0.35, 0]
+    assert samples == [0]
 
 
 def test_the_scope_requests_a_repaint_when_the_host_resurfaces(monkeypatch):

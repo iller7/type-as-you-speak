@@ -9,6 +9,14 @@ from PySide6.QtGui import QColor
 
 from type_as_you_speak import gui_data, gui_vendors, gui_wave
 
+
+@pytest.fixture(autouse=True)
+def _silent_portal(monkeypatch):
+    """#1194: the portal probe is a machine fact — these marks test the
+    scheme seam, not the desktop's own report."""
+    monkeypatch.setattr(gui_wave, "_portal_scheme", lambda: None)
+
+
 # The engines this product ships — the metadata table must cover exactly
 # these, no more and no fewer.
 _ENGINES = {"whisper", "cohere", "granite", "parakeet"}
@@ -389,7 +397,7 @@ def test_device_logos_re_wear_on_a_scheme_flip(history_env):
         after = first_painted_rgb()
         dark_ink = QColor(gui_wave.current_palette()["ink"]).getRgb()[:3]
     finally:
-        gui_wave.set_appearance("light")
+        gui_wave.set_appearance(None)  # leave no cache behind for other tests
     assert before is not None and after is not None
     assert after != before
     assert _close(after, dark_ink, 3)

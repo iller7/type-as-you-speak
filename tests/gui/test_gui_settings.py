@@ -947,12 +947,14 @@ def test_seeded_corrections_files_fill_the_boxes_on_reload(standalone):
 # ---- appearance picker (#830) ------------------------------------------------
 
 
-def test_appearance_override_drives_scheme_is_dark(gui_env):
+def test_appearance_override_drives_scheme_is_dark(gui_env, monkeypatch):
     """#830: the appearance choice wins over the platform scheme - "dark"
     and "light" force the palette; "system" follows the desktop (an unknown
     platform scheme reads as light, the docs' light theme)."""
     from type_as_you_speak import gui_wave
 
+    # A silent portal: the scheme seam reads the platform alone (#1194).
+    monkeypatch.setattr(gui_wave, "_portal_scheme", lambda: None)
     gui_wave.set_appearance("dark")
     try:
         assert gui_wave.scheme_is_dark() is True

@@ -272,10 +272,14 @@ def test_the_report_follows_a_scheme_flip(monkeypatch, tmp_path):
     colours re-render from the new scheme's table on a flip — the stored
     payload, not a re-probe."""
     _stub_probes(monkeypatch, checks=_MISSES, gaps=["packages"])
+    from type_as_you_speak import gui_wave
+
+    # A silent portal: the scheme seam reads the platform alone (#1194),
+    # set before the page builds so it bakes the light palette.
+    monkeypatch.setattr(gui_wave, "_portal_scheme", lambda: None)
     page = _isolated_page(monkeypatch, tmp_path)
     page.show()
     wait_until(lambda: page.input_fix_btn.isVisible())
-    from type_as_you_speak import gui_wave
 
     from PySide6.QtWidgets import QApplication
 
