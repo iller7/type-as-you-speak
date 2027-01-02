@@ -225,6 +225,52 @@ def test_a_pure_checkout_owns_nothing(home, capsys):
     assert "your own code" in out
 
 
+# ---- the running tray icon (#1205) -------------------------------------------
+
+
+def _tray_pid_file(home: Path, pid: int) -> Path:
+    path = home / ".local" / "state" / "type-as-you-speak" / "tray.pid"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"{pid}\n")
+    return path
+
+
+def test_a_running_tray_is_detected_and_stopped_by_the_plan(home, monkeypatch):
+    """#1205: the uninstaller removed the tray's autostart entry and theme
+    icons but never stopped the process — its icon and its tray
+    registration outlived the removal. Detection now reports the running
+    tray and the plan stops it before the icons go."""
+    import os
+
+    _install_tree(home)
+    _desktop_footprint(home)
+    _tray_pid_file(home, os.getpid())
+    state = uninstall.detect()
+    assert state.tray_pid == os.getpid()
+    stopped = []
+    monkeypatch.setattr(uninstall.lifecycle, "stop_tray", lambda: stopped.append(True))
+    steps, _guidance = uninstall.build_plan(state, keep_history=None)
+    tray_step = next(
+        step for step in steps if step.what == "stop the running tray icon"
+    )
+    icon_step = next(
+        step for step in steps if step.what == "remove the installed icons"
+    )
+    assert steps.index(tray_step) < steps.index(icon_step)
+    tray_step.apply()
+    assert stopped == [True]
+
+
+def test_a_stopped_tray_owes_no_stop_step(home):
+    """No tray.pid: the plan owes no stop step — the tray is already gone."""
+    _install_tree(home)
+    _desktop_footprint(home)
+    state = uninstall.detect()
+    assert state.tray_pid is None
+    steps, _guidance = uninstall.build_plan(state, keep_history=None)
+    assert not any(step.what == "stop the running tray icon" for step in steps)
+
+
 # ---- the consent flow ---------------------------------------------------------
 
 

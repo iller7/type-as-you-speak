@@ -35,7 +35,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import autostart, config, console, history, system, wiring
+from . import autostart, config, console, history, lifecycle, system, wiring
 from .xdg import xdg_base
 
 PROJECT_NAME = "type-as-you-speak"
@@ -75,6 +75,7 @@ class State:
     native_package: bool  # running from a distro package prefix
     autostart_entry: Path | None
     app_entry: Path | None
+    tray_pid: int | None  # the running tray icon's pid, None when stopped
     icons: list[Path]  # the placed hicolor icons that exist
     man_page: Path | None
     completions: list[Path]
@@ -233,6 +234,10 @@ def detect() -> State:
     autostart_entry = autostart.entry_path()
     app_entry = autostart.app_entry_path()
     history_file = history.store_path()
+    # The running tray icon is a surface the removal owns: its autostart
+    # entry and theme icons go, but the process itself keeps its icon and
+    # its StatusNotifier registration until it is stopped (#1205).
+    tray_pid = lifecycle.tray_pid()
 
     def _placed(path: Path) -> bool:
         # lexists: a broken symlink left behind still has to be removable.
@@ -249,6 +254,7 @@ def detect() -> State:
         native_package=Path(sys.prefix).is_relative_to(Path("/usr")),
         autostart_entry=autostart_entry if _placed(autostart_entry) else None,
         app_entry=app_entry if _placed(app_entry) else None,
+        tray_pid=tray_pid,
         icons=[icons_dir / name for name in ICON_NAMES if _placed(icons_dir / name)],
         man_page=man_page if _placed(man_page) else None,
         completions=[path for path in completions if _placed(path)],
@@ -354,6 +360,20 @@ def build_plan(
                 what="remove the app-menu entry",
                 target=str(app_entry),
                 apply=lambda: app_entry.unlink(missing_ok=True),
+            )
+        )
+    if state.tray_pid is not None:
+        # The running tray keeps its icon and its StatusNotifier
+        # registration until it is stopped (#1205) — stop it before the
+        # theme icons go, so the desktop is not left re-resolving a
+        # removed icon. Best effort like the icon-cache refresh: a tray
+        # that already exited needs no stop, and one that ignores the
+        # signal is disclosed by its icon still being there.
+        steps.append(
+            Step(
+                what="stop the running tray icon",
+                target=None,
+                apply=lambda: lifecycle.stop_tray(),
             )
         )
     if state.icons:

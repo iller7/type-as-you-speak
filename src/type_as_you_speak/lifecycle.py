@@ -160,10 +160,18 @@ def _stop_owner(
         return False
 
 
+def tray_pid() -> int | None:
+    """The running tray icon's pid, None when no tray holds the lock. The
+    tray process owns tray.pid for its entire lifetime (#1205): a stale
+    pidfile from a dead tray reads as not running."""
+    pid = _read_pid_file(system._state_dir() / "tray.pid")
+    return pid if pid is not None and system._alive(pid) else None
+
+
 def stop_tray() -> bool:
     """The tray process owns tray.lock for its entire lifetime."""
     path = system._state_dir() / "tray.pid"
-    pid = _read_pid_file(path)
+    pid = tray_pid()
     return pid is not None and _stop_owner(path, pid, escalate=False)
 
 

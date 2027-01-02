@@ -15,7 +15,7 @@ nav_order: 6
 
 Uninstall is terminal-only by design — it needs terminal consent, and it runs after dictation, the Monitor and the tray have stopped. Stop dictation, close the monitor and quit the tray first, then run it from a terminal.
 
-`tays uninstall` detects the route and every desktop surface the app may have placed, prints the exact plan — what will be removed, what is kept (configuration, model cache and session history by default) — and applies only the steps you approve. Declining, or a non-interactive run, leaves the system unchanged; nothing is removed partially. A running dictation session blocks removal until it is stopped, and the session history is offered a copy before the install tree takes it, so it is never silently lost.
+`tays uninstall` detects the route and every desktop surface the app may have placed, prints the exact plan — what will be removed, what is kept (configuration, model cache and session history by default) — and applies only the steps you approve. A running tray icon is stopped as part of the approved plan, before its theme icons go, so its icon and its tray registration do not outlive the removal. Declining, or a non-interactive run, leaves the system unchanged; nothing is removed partially. A running dictation session blocks removal until it is stopped, and the session history is offered a copy before the install tree takes it, so it is never silently lost.
 
 ## What goes, what stays, what is yours
 
