@@ -351,6 +351,120 @@ def test_returning_to_system_restyles_at_once(monkeypatch, tmp_path):
         gui_wave.set_appearance(None)
 
 
+def test_returning_to_system_restyles_when_the_readback_sticks(monkeypatch, tmp_path):
+    """#1195: on a desktop whose read-back sticks, unsetColorScheme leaves
+    styleHints carrying the forced scheme, so re-evaluating through it sees
+    no movement and the window keeps the dark palette while the pill — its
+    own process, never forced — re-reads the platform and goes light. The
+    lift returns to the platform reading remembered at the force instead:
+    both surfaces wear the same scheme in one emit."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QGuiApplication
+
+    _isolated_app(monkeypatch, tmp_path)
+    from type_as_you_speak import gui_wave
+
+    monkeypatch.setattr(gui_wave, "_portal_scheme", lambda: None)
+
+    class StickingHints:
+        """The platform side that sticks: the forced scheme survives the
+        unset, exactly as the read-back does on the affected desktop."""
+
+        def __init__(self):
+            self._forced = None
+
+        def colorScheme(self):
+            return self._forced if self._forced is not None else Qt.ColorScheme.Unknown
+
+        def setColorScheme(self, scheme):
+            self._forced = scheme
+
+        def unsetColorScheme(self):
+            pass  # the read-back sticks (#1195)
+
+    hints = StickingHints()
+    monkeypatch.setattr(QGuiApplication, "styleHints", staticmethod(lambda: hints))
+
+    seen = []
+
+    def record(scheme):
+        seen.append(scheme)
+
+    gui_wave.scheme_changed.connect(record)
+    gui_wave.set_appearance(None)
+    try:
+        gui_wave.set_appearance("dark")
+        gui_wave.apply_platform_scheme()  # the force lands, the reading remembered
+        assert hints.colorScheme() == Qt.ColorScheme.Dark
+        seen.clear()
+        # The save path, exactly as gui_settings calls it.
+        gui_wave.set_appearance("system")
+        gui_wave.apply_platform_scheme()
+        assert seen == [Qt.ColorScheme.Light]  # one emit, back to the platform
+        assert gui_wave.current_palette() is gui_wave.PALETTE_LIGHT
+    finally:
+        gui_wave.scheme_changed.disconnect(record)
+        gui_wave.set_appearance(None)
+
+
+def test_the_remembered_platform_reading_follows_a_move_under_a_force(
+    monkeypatch, tmp_path
+):
+    """#1195: the desktop moves while a force is active — the platform
+    signal refreshes the remembered reading through the portal, so the lift
+    returns to the platform's new truth. Dark forced, the portal turns the
+    desktop dark: the lift sees no movement and stays quiet, because the
+    window already wears dark."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QGuiApplication
+
+    _isolated_app(monkeypatch, tmp_path)
+    from type_as_you_speak import gui_wave
+
+    monkeypatch.setattr(gui_wave, "_portal_scheme", lambda: False)
+
+    class StickingHints:
+        def __init__(self):
+            self._forced = None
+
+        def colorScheme(self):
+            return self._forced if self._forced is not None else Qt.ColorScheme.Unknown
+
+        def setColorScheme(self, scheme):
+            self._forced = scheme
+
+        def unsetColorScheme(self):
+            pass
+
+    hints = StickingHints()
+    monkeypatch.setattr(QGuiApplication, "styleHints", staticmethod(lambda: hints))
+
+    seen = []
+
+    def record(scheme):
+        seen.append(scheme)
+
+    gui_wave.scheme_changed.connect(record)
+    gui_wave.set_appearance(None)
+    try:
+        gui_wave.set_appearance("dark")
+        gui_wave.apply_platform_scheme()
+        seen.clear()
+        # The desktop turns dark under the force: the signal refreshes the
+        # remembered reading through the portal.
+        monkeypatch.setattr(gui_wave, "_portal_scheme", lambda: True)
+        gui_wave._forward_platform_scheme(Qt.ColorScheme.Dark)
+        assert gui_wave._platform_at_force is True
+        seen.clear()
+        gui_wave.set_appearance("system")
+        gui_wave.apply_platform_scheme()
+        assert seen == []  # dark already worn, dark now the platform: quiet
+        assert gui_wave.current_palette() is gui_wave.PALETTE_DARK
+    finally:
+        gui_wave.scheme_changed.disconnect(record)
+        gui_wave.set_appearance(None)
+
+
 # ---- curated themes (#830) ---------------------------------------------------
 
 

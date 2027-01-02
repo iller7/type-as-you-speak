@@ -30,6 +30,23 @@ def _no_unguarded_modals(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _clean_appearance_seam():
+    """The appearance seam holds per-process state — the remembered
+    platform reading and the active override (#1195). A test that forces a
+    scheme and never lifts it must not leak into the next one: every gui
+    test starts from a clean seam. The cached appearance and the portal
+    probe are the machine's own facts, read once per process, and are not
+    reset — a test that stubs the config read relies on the cache already
+    holding its answer."""
+    from type_as_you_speak import gui_wave
+
+    gui_wave._platform_at_force = None
+    gui_wave._forced_scheme = None
+    gui_wave._last_forced_scheme = None
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _fake_toolchain_probe(monkeypatch):
     """#909: the install row's ✓ is earned by a proof child process, and
     the GUI suite never spawns the real one — a torch import inside a test
