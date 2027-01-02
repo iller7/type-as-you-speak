@@ -3062,6 +3062,48 @@ def test_a_broken_config_rises_a_callout_and_a_fixed_file_stands_it_down(standal
         assert label.isHidden()
 
 
+def test_a_newly_risen_callout_is_scrolled_into_view(standalone):
+    """#1198: the callout rises beside its control and the view follows
+    it — a user scrolled elsewhere still sees the guidance the moment it
+    rises. A callout that merely persists stays put: the second reload
+    leaves the view where the user put it."""
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QApplication, QScrollArea, QVBoxLayout, QWidget
+
+    from type_as_you_speak import config
+
+    path = config.user_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('engine = "whispera"\n', encoding="utf-8")
+    standalone.resize(700, 420)
+    scr = QScrollArea()
+    scr.setWidgetResizable(True)
+    scr.setWidget(standalone)
+    host = QWidget()
+    lay = QVBoxLayout(host)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.addWidget(scr)
+    host.resize(700, 420)
+    host.show()
+    QApplication.processEvents()
+    standalone.reload()
+    QApplication.processEvents()
+    eng = standalone._problem_callouts["engine"]
+    pos = eng.mapTo(scr.viewport(), QPoint(0, 0))
+    assert pos.y() >= 0, "the risen callout is above the viewport"
+    assert pos.y() + eng.height() <= scr.viewport().height(), (
+        "the risen callout is below the viewport"
+    )
+    # The view follows the user from here: a reload with the file
+    # unchanged scrolls nothing.
+    bar = scr.verticalScrollBar()
+    bar.setValue(bar.maximum())
+    QApplication.processEvents()
+    standalone.reload()
+    QApplication.processEvents()
+    assert bar.value() == bar.maximum()
+
+
 def test_an_unknown_engine_value_rises_a_callout_on_a_clean_file(standalone):
     """#1072: the file parses, but "coherae" names no engine the app can
     honour — the resolution would fall back to whisper in silence (the
